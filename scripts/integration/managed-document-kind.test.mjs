@@ -12,6 +12,8 @@ import { createContentCompatibility } from "../../server/managed/content-compati
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { createMoveServices } from "../../server/managed/move-services.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
+import { storedHeadingIds } from "../../server/managed/content-services.mjs";
+import { copyHeadingIds } from "../../server/managed/public-copies.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
@@ -644,7 +646,11 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
     "type: Research Note",
     "type: Research Output",
   );
-  const publishFolderProposal = async (documentId, summary) => {
+  const publishFolderProposal = async (
+    documentId,
+    summary,
+    approver = review,
+  ) => {
     const head = (await row(documentId)).head_revision_id;
     const proposal = await review.submit({
       actor: alice,
@@ -661,7 +667,7 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
       actor: erin,
       proposalId: proposal.id,
     });
-    await review.approve({
+    await approver.approve({
       actor: erin,
       proposalId: proposal.id,
       input: {
@@ -675,17 +681,25 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
     });
     const published = (
       await db.query(
-        "SELECT id,revision_document_id,revision_id FROM publications WHERE proposal_id=$1",
+        "SELECT id,document_id,revision_document_id,revision_id FROM publications WHERE proposal_id=$1",
         [proposal.id],
       )
     ).rows[0];
     assert.ok(published);
-    // One publication of one revision holding the whole text, valid.
+    // One publication of one revision holding the whole text, valid. DG-434:
+    // a heading the submitted text has no id for gets the id the new Public
+    // document's id derives (`copyHeadingIds`); a text whose headings all
+    // have ids (every save since DG-317) is published byte for byte.
     const text = (await revisionRow(head)).text;
     assert.deepEqual(await revisionRow(published.revision_id), {
       schema_version: "1",
       valid: true,
-      text,
+      text: storedHeadingIds(
+        "doc",
+        text,
+        undefined,
+        copyHeadingIds(published.document_id),
+      ).text,
     });
     return published;
   };
@@ -838,6 +852,24 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
         source.id,
         "Share the older runbook.",
       );
+      // DG-434: the approval gives each heading an id (the Public document's
+      // id derives it, `publishFolderProposal`), every other byte as sent.
+      const publishedText = (await revisionRow(published.revision_id)).text;
+      assertStoredWithIds(
+        publishedText,
+        older,
+        "the publication stores every heading with its id",
+      );
+      assert.equal(headingIds(publishedText).length, 2);
+      // A publication made before DG-434 holds the id-less text: written here
+      // directly, as the source's head above.
+      await db.query("BEGIN");
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(
+        "UPDATE revisions SET source_bytes=convert_to($1,'UTF8'),content_hash=$2 WHERE id=$3",
+        [older, `sha256:${sha(older)}`, published.revision_id],
+      );
+      await db.query("COMMIT");
       assert.equal(
         (await revisionRow(published.revision_id)).text,
         older,
@@ -864,6 +896,237 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
         older,
         "the source revision is unchanged",
       );
+    },
+  );
+
+  await t.test(
+    "DG-434: the database takes an approval into Public with heading ids inserted, and nothing else changed",
+    async () => {
+      // Migration 097: the created revision may differ from the submitted one
+      // only by ` {#s-…}` runs at the end of lines. The service's own check
+      // (`assertRewriteOnly`) runs before the write, so the bytes are changed
+      // as the repository writes them, past it.
+      const bind = (target, key) => {
+        const value = target[key];
+        return typeof value === "function" ? value.bind(target) : value;
+      };
+      const tampering = (change) =>
+        createReviewServices({
+          ...settings,
+          administratorEvidence,
+          store: new Proxy(store, {
+            get(target, key) {
+              if (key !== "transaction") return bind(target, key);
+              return (fn, options) =>
+                target.transaction(
+                  (tx) =>
+                    fn(
+                      new Proxy(tx, {
+                        get(t, k) {
+                          if (k !== "documents") return bind(t, k);
+                          return new Proxy(t.documents, {
+                            get(d, m) {
+                              if (m !== "createWithRevision") return bind(d, m);
+                              return (input, ...rest) =>
+                                d.createWithRevision(
+                                  {
+                                    ...input,
+                                    revision: {
+                                      ...input.revision,
+                                      sourceBytes: new Uint8Array(
+                                        Buffer.from(
+                                          change(
+                                            Buffer.from(
+                                              input.revision.sourceBytes,
+                                            ).toString("utf8"),
+                                          ),
+                                          "utf8",
+                                        ),
+                                      ),
+                                    },
+                                  },
+                                  ...rest,
+                                );
+                            },
+                          });
+                        },
+                      }),
+                    ),
+                  options,
+                );
+            },
+          }),
+        });
+      const idless =
+        "# Pager duty\n\nWho answers.\n\n## Handover\n\nAt nine.\n";
+      const idlessDoc = async (title) => {
+        const created = (
+          await createDoc(alice, personal["personal-diagrams"], title, idless)
+        ).value;
+        const head = (await row(created.id)).head_revision_id;
+        await db.query("BEGIN");
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          "UPDATE revisions SET source_bytes=convert_to($1,'UTF8'),content_hash=$2 WHERE id=$3",
+          [idless, `sha256:${sha(idless)}`, head],
+        );
+        await db.query("COMMIT");
+        return created.id;
+      };
+      const publications = async () =>
+        (await db.query("SELECT count(*)::int AS n FROM publications")).rows[0]
+          .n;
+      // Ids inserted and one byte changed elsewhere, on a line without an id
+      // or on a line with one; ids inserted and a line added: refused, and
+      // nothing is published.
+      const changes = [
+        (text) => text.replace("At nine.", "At ten."),
+        (text) => text.replace("# Pager duty {#", "# Pager duties {#"),
+        (text) => `${text}\n`,
+      ];
+      for (const [n, change] of changes.entries()) {
+        const id = await idlessDoc(`Pager duty ${n}`);
+        const before = await publications();
+        // Refused by migration 097's trigger, not by anything before it.
+        await assert.rejects(
+          publishFolderProposal(id, "Share pager duty.", tampering(change)),
+          (error) => {
+            assert.equal(error.code, "invalid-input");
+            let cause = error.cause;
+            while (
+              cause &&
+              !(
+                cause.code === "23514" &&
+                /exact approved publication required in transaction/.test(
+                  cause.message ?? "",
+                )
+              )
+            )
+              cause = cause.cause;
+            assert.ok(cause, "the database's approval check refused it");
+            return true;
+          },
+        );
+        assert.equal(await publications(), before);
+      }
+      // The control: through the same wrapper, untampered, the text is
+      // published with its ids (`publishFolderProposal` compares them with
+      // the derived ones).
+      const published = await publishFolderProposal(
+        await idlessDoc("Pager duty"),
+        "Share pager duty.",
+        tampering((text) => text),
+      );
+      assertStoredWithIds(
+        (await revisionRow(published.revision_id)).text,
+        idless,
+      );
+    },
+  );
+
+  await t.test(
+    "DG-434: an update approved from the Personal original stores the ids the Public document's id derives, also with a part published along",
+    async () => {
+      // An update from the Personal original of a Public copy is appended
+      // to the Public document (`appendSwitched`); a legacy head without
+      // ids (written directly, as above) gets the derived ids there.
+      const original = (
+        await createDoc(
+          alice,
+          personal["personal-diagrams"],
+          "Escalation",
+          "# Escalation\n\nCall the lead.\n",
+        )
+      ).value;
+      const publicId = (
+        await publishFolderProposal(original.id, "Share escalation.")
+      ).document_id;
+      const publishedAs = async (id) =>
+        (await db.query("SELECT published_as FROM documents WHERE id=$1", [id]))
+          .rows[0].published_as;
+      assert.equal(await publishedAs(original.id), publicId);
+      const latestPublication = async () =>
+        (
+          await db.query(
+            "SELECT id FROM publications WHERE document_id=$1 ORDER BY number DESC LIMIT 1",
+            [publicId],
+          )
+        ).rows[0].id;
+      const approveUpdate = async (text) => {
+        // A save inherits its head's review base; after an approved update
+        // that base is out of date, so each update names the latest one.
+        await saveDoc(alice, original.id, text, {
+          reviewBasePublicationId: await latestPublication(),
+        });
+        const head = (await row(original.id)).head_revision_id;
+        await db.query("BEGIN");
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          "UPDATE revisions SET source_bytes=convert_to($1,'UTF8'),content_hash=$2 WHERE id=$3",
+          [text, `sha256:${sha(text)}`, head],
+        );
+        await db.query("COMMIT");
+        assert.equal((await revisionRow(head)).text, text);
+        const expectedPublicationId = await latestPublication();
+        const proposal = await review.submit({
+          actor: alice,
+          input: {
+            targetDocumentId: publicId,
+            submittedDocumentId: original.id,
+            submittedRevisionId: head,
+            expectedPublicationId,
+            summary: "Update escalation.",
+          },
+          requestId: randomUUID(),
+        });
+        const current = await review.proposal({
+          actor: erin,
+          proposalId: proposal.id,
+        });
+        await review.approve({
+          actor: erin,
+          proposalId: proposal.id,
+          input: {
+            expectedPublicationId,
+            submittedRevisionId: head,
+            comment: "Approved.",
+          },
+          ifMatch: current.etag,
+          idempotencyKey: randomUUID(),
+          requestId: randomUUID(),
+        });
+        return (await revisionRow((await row(publicId)).head_revision_id)).text;
+      };
+      const derived = (text) =>
+        storedHeadingIds("doc", text, undefined, copyHeadingIds(publicId)).text;
+      // No part: the Public head is the submitted text with derived ids.
+      const plain =
+        "# Escalation\n\nCall the lead.\n\n## After hours\n\nPage the on-call.\n";
+      const head = await approveUpdate(plain);
+      assert.equal(head, derived(plain));
+      assertStoredWithIds(head, plain);
+      // A part (an unpublished Personal document it includes) is published
+      // along, so the text names the part's Public copy (`publicRevision`)
+      // and gets its ids after that.
+      const part = (
+        await createDoc(
+          alice,
+          personal["personal-diagrams"],
+          "Escalation contacts",
+          "# Contacts {#s-one}\n\nThe list.\n",
+        )
+      ).value;
+      const withPart = `${plain}\n::include{ref=ws/${part.id} section=s-one}\n`;
+      const partHead = await approveUpdate(withPart);
+      const partCopy = await publishedAs(part.id);
+      assert.ok(partCopy, "the part was published along");
+      assert.notEqual(partCopy, part.id);
+      assert.equal(
+        partHead,
+        derived(withPart.replace(`ws/${part.id}`, `ws/${partCopy}`)),
+      );
+      // The unchanged headings keep the ids the first update gave them.
+      assert.deepEqual(headingIds(partHead), headingIds(head));
     },
   );
 

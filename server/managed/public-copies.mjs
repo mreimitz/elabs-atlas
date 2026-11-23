@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
+import {
+  documentBodyStart,
+  parseDocumentBody,
+} from "./document-references.mjs";
 
 /**
  * DG-181: the revision a Public copy publishes. A folder publication copies
@@ -112,6 +116,57 @@ export function switchPlan(pins, copies) {
 }
 
 /**
+ * DG-434 (migration 097): an id run a server write inserts after a heading's
+ * text (`addMissingHeadingIds`): a space and `{#s-…}`, followed on its line by
+ * nothing but blanks and a closing `#` sequence. Migration 097's
+ * `check_review_publication()` uses the same pattern; keep the two equal.
+ */
+export const INSERTED_HEADING_ID =
+  / \{#(s-[a-z0-9]{3,8})\}(?=(?:[ \t]+#+)?[ \t]*\r?$)/;
+/** A `{#…}` of any content where `INSERTED_HEADING_ID` would stand: an id already there. */
+const ID_AT_END = /\{#[^{}\r\n]*\}(?=(?:[ \t]+#+)?[ \t]*\r?$)/;
+
+/**
+ * DG-434: whether `stored` is `submitted` with heading ids inserted and
+ * nothing else. Line by line (both split at "\n", the same number of lines):
+ * every line is the submitted one, or the submitted one, which does not end
+ * with a `{#…}` of its own (`ID_AT_END`), with one `INSERTED_HEADING_ID` run
+ * inserted (migration 097 checks exactly this much),
+ * and each inserted run is the `{#id}` of a heading of `stored`
+ * (`parseDocumentBody`), so no id lands in a paragraph, a code block or the
+ * front matter. Equal texts qualify.
+ */
+export function headingIdsInserted(submitted, stored) {
+  if (submitted === stored) return true;
+  const before = submitted.split("\n"),
+    after = stored.split("\n");
+  if (before.length !== after.length) return false;
+  const inserted = [];
+  let offset = 0;
+  for (let i = 0; i < after.length; i++) {
+    const line = after[i];
+    if (line !== before[i]) {
+      const run = INSERTED_HEADING_ID.exec(line);
+      if (
+        !run ||
+        ID_AT_END.test(before[i]) ||
+        line.slice(0, run.index) + line.slice(run.index + run[0].length) !==
+          before[i]
+      )
+        return false;
+      // Where the run's `{` stands in `stored`, and its id.
+      inserted.push([offset + run.index + 1, run[1]]);
+    }
+    offset += line.length + 1;
+  }
+  const ids = new Map();
+  for (const heading of parseDocumentBody(stored, documentBodyStart(stored))
+    .headings)
+    if (heading.id && heading.idRange) ids.set(heading.idRange[0], heading.id);
+  return inserted.every(([at, id]) => ids.get(at) === id);
+}
+
+/**
  * DG-315 (migration 072): refuses, as an internal failure that writes
  * nothing, a Public revision's bytes (`rewritten`) that are not the
  * submitted bytes (`original`) with only the `ws/` references of `ids`
@@ -120,28 +175,49 @@ export function switchPlan(pins, copies) {
  * exactly (the ids of `ids` compared in lower case, as the rewrite writes
  * them). Two sources standing for one document, or a text that already
  * named a Public document it maps to, cannot be told apart and are refused.
+ * DG-434 (migration 097): with `headingIds` (a Markdown document published
+ * into Public), the text mapped back may also have heading ids inserted
+ * (`headingIdsInserted`), and nothing else. With no `ids` there is nothing
+ * to map back and no `engine` is needed.
  */
-export function assertRewriteOnly(engine, original, rewritten, ids) {
-  if (typeof engine?.rewriteWsRefs !== "function")
-    throw new StoreError("unavailable");
-  const back = {},
-    same = {};
-  for (const [from, to] of ids) {
-    const source = from.toLowerCase(),
-      copy = to.toLowerCase();
-    if (Object.hasOwn(back, copy) || Object.hasOwn(same, copy))
-      throw new StoreError("unavailable");
-    back[copy] = source;
-    same[source] = source;
-  }
+export function assertRewriteOnly(
+  engine,
+  original,
+  rewritten,
+  ids,
+  { headingIds = false } = {},
+) {
   const text = (bytes) => Buffer.from(bytes).toString("utf8");
   const submitted = text(original);
+  let back = null,
+    same = null;
+  if (ids.size) {
+    if (typeof engine?.rewriteWsRefs !== "function")
+      throw new StoreError("unavailable");
+    back = {};
+    same = {};
+    for (const [from, to] of ids) {
+      const source = from.toLowerCase(),
+        copy = to.toLowerCase();
+      if (Object.hasOwn(back, copy) || Object.hasOwn(same, copy))
+        throw new StoreError("unavailable");
+      back[copy] = source;
+      same[source] = source;
+    }
+    if (
+      Object.keys(back).some(
+        (copy) => engine.rewriteWsRefs(submitted, { [copy]: copy }).count,
+      )
+    )
+      throw new StoreError("unavailable");
+  }
+  const mapped = back
+      ? engine.rewriteWsRefs(text(rewritten), back).text
+      : text(rewritten),
+    expected = same ? engine.rewriteWsRefs(submitted, same).text : submitted;
   if (
-    Object.keys(back).some(
-      (copy) => engine.rewriteWsRefs(submitted, { [copy]: copy }).count,
-    ) ||
-    engine.rewriteWsRefs(text(rewritten), back).text !==
-      engine.rewriteWsRefs(submitted, same).text
+    mapped !== expected &&
+    !(headingIds && headingIdsInserted(expected, mapped))
   )
     throw new StoreError("unavailable");
 }

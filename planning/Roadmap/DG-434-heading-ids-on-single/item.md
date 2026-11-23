@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Heading ids on single-document approvals into Public"
 description: "A single document's approval into the Public area stores every id-less Markdown heading with a {#id}, as folder publication copies do since DG-425, with the approval-integrity checks still proving the published bytes are the submitted ones apart from ws/ rewrites and heading ids."
 tags: ["roadmap", "DG-434"]
-timestamp: "2026-11-23T00:49:35Z"
-status: "planned"
+timestamp: "2026-11-23T03:54:35Z"
+status: "active"
 mcp: "n/a: server writes stay inside existing calls, no new capability"
 ---
 

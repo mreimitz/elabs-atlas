@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { historySchema } from "./repositories/common.mjs";
 import {
@@ -69,11 +70,14 @@ import {
   APPROVED_COPY_SWITCH_SUMMARY,
   approvedCopyPlan,
   assertRewriteOnly,
+  copyHeadingIds,
   keptBasisRevisions,
   pinFields,
   publicRevision,
   switchPlan,
 } from "./public-copies.mjs";
+import { storedHeadingIds } from "./content-services.mjs";
+import { diagnosticsInStored } from "./document-heading-ids.mjs";
 import {
   mergeIntoCurrent,
   proposalMergeMode,
@@ -123,6 +127,36 @@ import {
   validateSuccessBinding,
 } from "./review-preparation.mjs";
 const subject = (s) => ({ id: s.id, displayName: s.displayName });
+/**
+ * DG-434: what a single document's approval writes into the Public document
+ * `publicDocumentId` for the Public revision `next` (`publicRevision`'s) of
+ * source revision `r`, as a folder publication's copies are written since
+ * DG-425 (folder-publication-services.mjs `copyBytes`): a Markdown
+ * document's id-less headings get the ids `copyHeadingIds` names (a function
+ * of the Public document and the heading, never random, so every read of a
+ * plan gives the same text and a heading that keeps its level and text keeps
+ * its id when the document is published again), every other kind and every
+ * other character as they are. `sourceBytes` and `diagnostics` (moved with
+ * the ids) replace `next`'s and `r`'s; `headingIds` says whether any id was
+ * inserted, which migration 097's approval check and `assertRewriteOnly`
+ * then accept.
+ */
+export function publishedWithHeadingIds(kind, r, next, publicDocumentId) {
+  const bytes = next?.sourceBytes ?? r.sourceBytes,
+    ided = storedHeadingIds(
+      kind,
+      Buffer.from(bytes).toString("utf8"),
+      undefined,
+      copyHeadingIds(publicDocumentId),
+    );
+  return ided.insertions.length
+    ? {
+        sourceBytes: new Uint8Array(Buffer.from(ided.text, "utf8")),
+        diagnostics: diagnosticsInStored(r.diagnostics, ided.insertions),
+        headingIds: true,
+      }
+    : { sourceBytes: bytes, diagnostics: r.diagnostics, headingIds: false };
+}
 // DG-315 (owner decision 2026-11-05): the kinds a publication into Public
 // copies along from its author's Personal area, and the most documents one
 // publication publishes or copies along with it.
@@ -1130,16 +1164,21 @@ export function createReviewServices(config) {
       engine = replay.plan?.ids.size ? await contentEngine() : null,
       // DG-315: the revision with the pins (and `ws/` ids) of the parts
       // published along with it (`draftPlan`).
-      next = replay.plan ? publicRevision(engine, r, bases, replay.plan) : null;
+      next = replay.plan ? publicRevision(engine, r, bases, replay.plan) : null,
+      // DG-434: the new document's id is chosen here, so its headings' ids
+      // are those its later publications give them too.
+      createdId = randomUUID(),
+      published = publishedWithHeadingIds(submitted.kind, r, next, createdId);
     // DG-315 (migration 072): its text differs from the submitted one only
-    // by the Public documents its parts were published as, or nothing is
-    // written.
-    if (engine)
+    // by the Public documents its parts were published as (DG-434, migration
+    // 097: and its headings' ids), or nothing is written.
+    if (engine || published.headingIds)
       assertRewriteOnly(
         engine,
         r.sourceBytes,
-        next.sourceBytes,
-        replay.plan.ids,
+        published.sourceBytes,
+        engine ? replay.plan.ids : new Map(),
+        { headingIds: published.headingIds },
       );
     // DG-222-D: a brand template's first publication still takes a free template name.
     if (submitted.kind === "story-template")
@@ -1163,6 +1202,7 @@ export function createReviewServices(config) {
     // Owner report 2026-11-06 (production defect): the person who published
     // it owns the copy, not the reviewer who approved it.
     const created = await tx.documents.createWithRevision({
+      id: createdId,
       folderId: p.targetFolderId,
       ownerId: p.authorId,
       title: p.displayMetadata.title,
@@ -1170,13 +1210,13 @@ export function createReviewServices(config) {
       visibility: "shared",
       catalogSource: submitted.catalogSource ?? null,
       revision: {
-        sourceBytes: next?.sourceBytes ?? r.sourceBytes,
+        sourceBytes: published.sourceBytes,
         actorId: p.authorId,
         schemaVersion: r.schemaVersion,
         rendererVersion: r.rendererVersion,
         summary: "",
         valid: r.valid,
-        diagnostics: r.diagnostics,
+        diagnostics: published.diagnostics,
         reviewBasePublicationId: null,
         dependencies: next?.dependencies ?? r.dependencies,
         // DG-138: the submitted revision's override bases, with its pins.
@@ -1953,19 +1993,21 @@ export function createReviewServices(config) {
             bases,
             drafts,
           ),
+          // DG-434: its headings' ids, as the Public document names them.
+          published = publishedWithHeadingIds(target.kind, r, next, target.id),
           t = await tx.documents.get(target.id),
           appended = await tx.documents.append({
             documentId: target.id,
             expectedHeadRevisionId: t.headRevisionId,
             expectedVersion: t.version,
             revision: {
-              sourceBytes: next.sourceBytes,
+              sourceBytes: published.sourceBytes,
               actorId: where.authorId,
               schemaVersion: r.schemaVersion,
               rendererVersion: r.rendererVersion,
               summary: "",
               valid: r.valid,
-              diagnostics: r.diagnostics,
+              diagnostics: published.diagnostics,
               reviewBasePublicationId: base,
               dependencies: next.dependencies,
               overrideBases: next.overrideBases,
@@ -2267,6 +2309,8 @@ export function createReviewServices(config) {
           tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
           plan,
         ),
+        // DG-434: its headings' ids, as the Public document names them.
+        published = publishedWithHeadingIds(d.kind, r, next, d.id),
         details = { from: "publish-together", documentId: d.id },
         audit = {
           ...commandAudit(actor, "publication.approve", run.requestId),
@@ -2279,11 +2323,12 @@ export function createReviewServices(config) {
         revision: {
           ...revisionFrom(
             r,
-            Buffer.from(next.sourceBytes).toString("utf8"),
+            Buffer.from(published.sourceBytes).toString("utf8"),
             "",
             actor,
             d.publicationId,
           ),
+          diagnostics: published.diagnostics,
           dependencies: next.dependencies,
           overrideBases: next.overrideBases,
           pinsRefIds: next.pinsRefIds,
@@ -2338,19 +2383,21 @@ export function createReviewServices(config) {
         r,
         tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
         plan,
-      );
+      ),
+      // DG-434: its headings' ids, as the Public document names them.
+      published = publishedWithHeadingIds(target.kind, r, next, target.id);
     const head = await tx.documents.append({
       documentId: target.id,
       expectedHeadRevisionId: target.headRevisionId,
       expectedVersion: target.version,
       revision: {
-        sourceBytes: next.sourceBytes,
+        sourceBytes: published.sourceBytes,
         actorId: p.authorId,
         schemaVersion: r.schemaVersion,
         rendererVersion: r.rendererVersion,
         summary: "",
         valid: r.valid,
-        diagnostics: r.diagnostics,
+        diagnostics: published.diagnostics,
         reviewBasePublicationId: p.expectedPublicationId,
         dependencies: next.dependencies,
         overrideBases: next.overrideBases,
@@ -3725,7 +3772,15 @@ export function createReviewServices(config) {
                   bases,
                   along,
                 )
-              : null;
+              : null,
+            // DG-434: its headings' ids, as the Public document names them
+            // (a merge saved since DG-317 has them already).
+            published = publishedWithHeadingIds(
+              target.kind,
+              r,
+              next,
+              target.id,
+            );
           await productDefaultsPublished(tx, c, actor, state, {
             kind: target.kind,
             text: await plannedText(text, along),
@@ -3736,13 +3791,13 @@ export function createReviewServices(config) {
             expectedHeadRevisionId: saved.headRevisionId,
             expectedVersion: saved.version,
             revision: {
-              sourceBytes: next?.sourceBytes ?? r.sourceBytes,
+              sourceBytes: published.sourceBytes,
               actorId: p.authorId,
               schemaVersion: r.schemaVersion,
               rendererVersion: r.rendererVersion,
               summary: "",
               valid: r.valid,
-              diagnostics: r.diagnostics,
+              diagnostics: published.diagnostics,
               reviewBasePublicationId: p.expectedPublicationId,
               dependencies: next?.dependencies ?? r.dependencies.map(pinFields),
               overrideBases:

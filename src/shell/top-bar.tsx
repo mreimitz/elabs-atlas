@@ -65,7 +65,6 @@ import {
   Popover,
   PopoverAnchor,
   PopoverContent,
-  SidebarTrigger,
   useIsMobile,
   useSidebar,
   ThemeSwitcher,
@@ -78,6 +77,7 @@ import {
   TooltipTrigger,
   cn,
 } from "@elabs-ai/components-ui";
+import { PhoneMenuButton } from "./doc-tabs"; // DG-422: a phone's one bar
 import { useStory } from "../story/story-store";
 import { toHash, useRoute, type Route } from "../routes/use-hash"; // catalog crumbs (maintainer 2026-09-27)
 import {
@@ -640,6 +640,9 @@ export function TopBar() {
     `${route.kind}:${shownPath ?? ""}:${edit}:${kind}:${drilling}`,
     onDoc,
   );
+  // DG-422 (RS-32 v2 target-10): on a phone the bar holds Edit and More; a story's and a Markdown
+  // document's Export items move into More (the compact bar's options menu holds them already).
+  const exportInMore = isMobile && onDoc && !compact;
   const inspectorOpen = useDiagram((s) => s.inspectorOpen); // DG-14
   // Maintainer 2026-10-03: edit mode offers "Move to trash…" for the open workspace file.
   const workspacePath = useWorkspace((s) => s.current?.path ?? null);
@@ -712,7 +715,8 @@ export function TopBar() {
           "bg-hairline-stripes h-header items-center gap-2 border-b px-4",
           (route.kind === "home" || route.kind === "catalog") &&
             "h-auto min-h-header flex-wrap py-2 sm:h-header sm:flex-nowrap sm:py-0",
-          onDoc && !compact && !drilling && centred
+          // DG-422: a phone's bar is Menu, the name and the actions; the name takes the room.
+          onDoc && !compact && !drilling && centred && !isMobile
             ? "grid grid-cols-[minmax(0,1fr)_max-content_minmax(0,1fr)]"
             : // Off centre, the free room sits either side of the centre controls.
               cn("flex", onDoc && !compact && !drilling && "justify-between"),
@@ -724,12 +728,14 @@ export function TopBar() {
             "flex min-w-0 items-center gap-2 [&>nav]:min-w-0 [&>*:not(nav)]:shrink-0",
             (route.kind === "home" || route.kind === "catalog") &&
               "w-full sm:w-auto",
-            ((onDoc && (compact || drilling)) ||
+            ((onDoc && (compact || drilling || isMobile)) ||
               (route.kind === "managed" && route.view === "design")) &&
               "flex-1",
           )}
         >
-          {hasTabs || !isMobile ? null : <SidebarTrigger />}
+          {/* DG-422 (RS-32 v2 target-10/11): a phone has one bar, opened by Menu; the reader
+            keeps its back arrow there instead (target-28). */}
+          {isMobile && !readerBar ? <PhoneMenuButton /> : null}
           {readerBar ? <ReaderBarBack model={readerBar} /> : null}
           {route.kind === "managed" && route.view === "design" ? (
             <ShellToolbarLocation />
@@ -738,8 +744,9 @@ export function TopBar() {
           ) : (
             <TitleCrumbs
               route={route}
-              trail={trail && !compact && !readerBar}
-              titleOnTab={hasTabs && !readerBar}
+              trail={trail && !compact && !readerBar && !isMobile}
+              titleOnTab={hasTabs && !readerBar && !isMobile}
+              prominent={isMobile}
             />
           )}
           {readerBar ? <ReaderBarPlace model={readerBar} /> : null}
@@ -976,7 +983,8 @@ export function TopBar() {
                     managedPath !== null ? "managed-document-edit" : undefined
                   }
                   accent={edit && storyBar}
-                  icon={!edit && storyBar && !compact}
+                  // DG-422: a phone's Edit is the story page's pencil on every document.
+                  icon={!edit && ((storyBar && !compact) || isMobile)}
                 />
               </>
             ) : null}
@@ -1004,12 +1012,15 @@ export function TopBar() {
             !(storyBar && edit && !compact) &&
             !readerBar ? (
               <ExportMenu
-                compact={compact}
+                compact={compact || (exportInMore && presentStoryId !== null)}
                 {...(presentStoryId ? { story: presentStoryId } : {})}
               />
             ) : null}
             {documentExport ? (
-              <ExportMenu compact={compact} document={managedPath} />
+              <ExportMenu
+                compact={compact || exportInMore}
+                document={managedPath}
+              />
             ) : null}
             {/* DG-284 (owner decision M1, 2026-10-31): the File items are the bar's More menu,
               last; the compact bar's options menu below holds them instead. */}
@@ -1017,7 +1028,17 @@ export function TopBar() {
               managedPath !== null ? (
                 <FileMenu
                   trashPath={null}
-                  items={<ManagedFileItems path={managedPath} />}
+                  items={
+                    <>
+                      <ManagedFileItems path={managedPath} />
+                      {/* DG-422: a phone's bar holds Edit and More only (target-10). */}
+                      {exportInMore && presentStoryId !== null ? (
+                        <ExportMenuItems story={presentStoryId} />
+                      ) : exportInMore && documentExport ? (
+                        <ExportMenuItems document={managedPath} />
+                      ) : null}
+                    </>
+                  }
                   actions={moreActions}
                 />
               ) : (
@@ -1067,11 +1088,12 @@ export function TopBar() {
                 ) : null}
               </>
             ) : null}
-            {hasTabs ? null : <FeedbackButton />}
-            {hasTabs ? null : <InboxButton />}
+            {/* DG-422: a phone's sidebar sheet holds these three (`PhoneShellTools`). */}
+            {hasTabs || isMobile ? null : <FeedbackButton />}
+            {hasTabs || isMobile ? null : <InboxButton />}
             {/* The library's family layout, as the website shows it: pick the brand, then light,
           dark or system (maintainer ruling 2026-09-27). */}
-            {hasTabs ? null : (
+            {hasTabs || isMobile ? null : (
               <ThemeSwitcher
                 variant="ghost"
                 size="sm"
@@ -1107,6 +1129,7 @@ function TitleCrumbs({
   route,
   trail,
   titleOnTab,
+  prominent = false,
 }: {
   route: Route;
   /** False when room is short: a document shows its name, its folder path on hover. */
@@ -1116,6 +1139,8 @@ function TitleCrumbs({
    * show its name again; the name stays the page's heading for screen readers.
    */
   titleOnTab: boolean;
+  /** DG-422 (RS-32 v2 target-10): a phone's one bar names the document in bold, as its title. */
+  prominent?: boolean;
 }) {
   const shownPath = useDiagram((s) => s.path);
   const browserState = useBrowserState();
@@ -1251,12 +1276,20 @@ function TitleCrumbs({
         {documentName && pageTitled ? (
           <span
             data-crumb-name=""
-            className="block min-w-0 truncate text-body font-medium"
+            className={cn(
+              "block min-w-0 truncate text-body font-medium",
+              prominent && "font-semibold text-foreground",
+            )}
           >
             <span aria-current="page">{heading}</span>
           </span>
         ) : (
-          <h1 className="min-w-0 truncate text-body font-medium">
+          <h1
+            className={cn(
+              "min-w-0 truncate text-body font-medium",
+              prominent && documentName && "font-semibold text-foreground",
+            )}
+          >
             {documentName ? (
               <span aria-current="page">{heading}</span>
             ) : (

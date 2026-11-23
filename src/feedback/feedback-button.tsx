@@ -60,7 +60,8 @@ function HostedFeedbackButton() {
   const [capture, setCapture] = useState<Capture | null>(null);
   const [busy, setBusy] = useState(false);
   const returnTo = useRef<HTMLElement | null>(null);
-  const modal = useOpenModal(capture === null);
+  // DG-422: inside a phone's open sidebar sheet the button itself is reachable; no copy.
+  const modal = useOpenModal(capture === null, button);
 
   async function start() {
     if (busy || capture) return;

@@ -18,6 +18,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
   SkipLink,
+  useIsMobile,
   useSidebar,
   cn,
 } from "@elabs-ai/components-ui";
@@ -39,7 +40,7 @@ import { useLiveReload } from "../workspace/live-reload";
 import { useAutosave } from "../workspace/use-autosave";
 import { flushAuthoring } from "../state/authoring-flush";
 import { useWorkspace } from "../workspace/workspace-store";
-import { DocTabs } from "./doc-tabs";
+import { DocTabs, PhoneOpenTabs, PhoneShellTools } from "./doc-tabs";
 import {
   docTabId,
   focusDocTab,
@@ -151,8 +152,11 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
   const library = useLibraryAutoRail(sidebarOpen, sidebarWidth);
   // The workspace is the shown tab's panel (the strip's `aria-controls` points here).
   const tabPath = routeTabPath(route);
+  // DG-422: a phone draws no strip, so the workspace is no tab's panel there (no label that
+  // points at a missing tab); opening a document hands focus to the workspace instead.
+  const phone = useIsMobile();
   const tabpanel =
-    tabPath !== null && openPaths.includes(tabPath)
+    tabPath !== null && openPaths.includes(tabPath) && !phone
       ? { role: "tabpanel", "aria-labelledby": docTabId(tabPath) }
       : {};
   // DG-153: the file explorer is the design system's modal dialog over the whole app. The top
@@ -262,6 +266,8 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
             aria-hidden={sidebarCovered || undefined}
             className="overflow-hidden overscroll-none"
           >
+            {/* DG-422: a phone's open tabs, which its one bar no longer shows. */}
+            {sidebarCovered ? null : <PhoneOpenTabs />}
             {sidebarCovered ? null : <RailNav />}
           </SidebarContent>
           <SidebarFooter
@@ -271,6 +277,8 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
             {/* P4: library gap — NavUser has no signed-out / local state: `user` (name and
               email) is required and "Sign out" always shows (docs/findings/DG-22-shell-v2.md).
               The row reflects the gate's one session probe; it never fetches on its own. */}
+            {/* DG-422: feedback, notifications and theme, from a phone's tab strip. */}
+            <PhoneShellTools />
             <div data-settings-account>
               <SessionAccount
                 session={gateSession}
@@ -354,7 +362,7 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
 /**
  * The brand row: the Q mark and app name, with the collapse control at its end. On the
  * collapsed icon rail only the Q mark remains, and it becomes the control that reopens the
- * sidebar. A phone's sheet keeps the plain mark; the tab strip opens it there.
+ * sidebar. A phone's sheet keeps the plain mark; the bar's Menu opens it there (DG-422).
  */
 function SidebarBrand() {
   const { state, isMobile, setOpen } = useSidebar();

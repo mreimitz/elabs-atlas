@@ -5,7 +5,7 @@
  * `alert-dialog-overlay`, `drawer-overlay`, any `*-overlay` slot), an open alert dialog, or an
  * element that declares itself `aria-modal`. Elements inside the feedback overlay never count.
  */
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 
 export const MODAL_SELECTOR = [
   '[data-slot$="-overlay"][data-state="open"]',
@@ -40,20 +40,37 @@ export function findOpenDialog(root: ParentNode): HTMLElement | null {
 }
 
 /**
- * Follow the document and report whether a modal is open: once now, then after every change
- * that can open or close one (an element added or removed, `data-state` or `aria-modal`
- * changing), at most once per frame.
+ * DG-422: whether an open modal covers `anchor`. A control inside the topmost open dialog (the
+ * lightbulb in a phone's sidebar sheet) is reachable as it is, so nothing covers it; with no
+ * anchor, any open modal does.
+ */
+export function modalCovers(root: ParentNode, anchor: Element | null): boolean {
+  if (findOpenModal(root) === null) return false;
+  if (!anchor) return true;
+  const dialogs = [
+    ...root.querySelectorAll(
+      '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="dialog"][aria-modal="true"]',
+    ),
+  ].filter((element) => !element.closest(`[${FEEDBACK_OVERLAY_ATTRIBUTE}]`));
+  return !dialogs.at(-1)?.contains(anchor);
+}
+
+/**
+ * Follow the document and report whether a modal covers `anchor` (any open modal when there is
+ * none): once now, then after every change that can open or close one (an element added or
+ * removed, `data-state` or `aria-modal` changing), at most once per frame.
  */
 export function watchOpenModal(
   doc: Document,
   onChange: (open: boolean) => void,
+  anchor: () => Element | null = () => null,
 ): () => void {
-  let open = findOpenModal(doc) !== null;
+  let open = modalCovers(doc, anchor());
   onChange(open);
   let frame = 0;
   const check = () => {
     frame = 0;
-    const next = findOpenModal(doc) !== null;
+    const next = modalCovers(doc, anchor());
     if (next === open) return;
     open = next;
     onChange(open);
@@ -78,15 +95,21 @@ export function watchOpenModal(
   };
 }
 
-/** Whether a modal covers the app; `enabled: false` stops watching (the feedback overlay is up). */
-export function useOpenModal(enabled: boolean): boolean {
+/**
+ * Whether a modal covers the app, or `anchor` when given; `enabled: false` stops watching (the
+ * feedback overlay is up).
+ */
+export function useOpenModal(
+  enabled: boolean,
+  anchor?: RefObject<Element | null>,
+): boolean {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!enabled || typeof document === "undefined") {
       setOpen(false);
       return;
     }
-    return watchOpenModal(document, setOpen);
-  }, [enabled]);
+    return watchOpenModal(document, setOpen, () => anchor?.current ?? null);
+  }, [enabled, anchor]);
   return open;
 }

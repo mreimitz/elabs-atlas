@@ -19,7 +19,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { ChevronDown, CircleAlert, Home, X } from "lucide-react";
+import { ChevronDown, CircleAlert, Home, Menu, X } from "lucide-react";
 import {
   Button,
   ConfirmDialog,
@@ -28,7 +28,14 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  SidebarTrigger,
+  IconButton,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuAction,
+  SidebarMenuButton,
+  SidebarMenuItem,
   ThemeSwitcher,
   TooltipProvider,
   useSidebar,
@@ -83,6 +90,9 @@ const TAB_LABELS = {
     "Someone else saved this diagram while this tab had unsaved edits. Closing drops your edits and keeps their version.",
   closeConfirm: "Close without saving",
   keepOpen: "Keep it open",
+  // DG-422 (RS-32 v2 target-10/11): a phone's one bar opens the sidebar sheet from "Menu".
+  menu: "Menu",
+  tools: "Feedback, notifications and theme",
 } as const;
 
 function DocumentIcon({ path }: { path: string }) {
@@ -161,7 +171,8 @@ export function DocTabs() {
   const [windowStart, setWindowStart] = useState(0);
   const hasTabs = docs.length > 0;
   const inboxShown = useInboxShown();
-  // The sidebar's own header holds its toggle; a phone's sheet is hidden, so open it from here.
+  // DG-422: on a phone the strip gives way to the one document bar; its tabs are in the
+  // sidebar sheet (`PhoneOpenTabs`), and only the close confirmation stays here.
   const { isMobile } = useSidebar();
 
   useLayoutEffect(() => {
@@ -197,7 +208,8 @@ export function DocTabs() {
     observer.observe(row);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [hasTabs, inboxShown]);
+    // DG-422: the row is only there off a phone, so measure again when the width crosses over.
+  }, [hasTabs, inboxShown, isMobile]);
 
   const activeIndex = docs.findIndex((doc) => doc.path === shown);
   // DG-284 (RS-24 §3, A10), owner 2026-11-19: every document tab one width; all shrink
@@ -226,7 +238,7 @@ export function DocTabs() {
     setWindowStart(start);
   }, [intent, start]);
   if (!hasTabs) return null;
-  // On a phone the strip is the shown tab alone; every tab is in the "Tabs · N" switcher.
+  // On a narrow strip only the shown tab fits; every tab is in the "Tabs · N" switcher.
   const visibleDocs = room.phone
     ? docs.filter((doc) => doc.path === shown)
     : docs.slice(start, start + allocation.widths.length);
@@ -283,6 +295,43 @@ export function DocTabs() {
     if (modeStore.get().pendingClose === null) focusSelectedTab();
   };
 
+  // Destructive-action rule: closing a tab whose autosave failed drops text; ask.
+  const closeDialog = (
+    <ConfirmDialog
+      open={pendingClose !== null}
+      // The dialog hands focus to <body> when it closes (focus.ts): "Keep it open" and Esc
+      // go back to the kept tab, "Close without saving" to the tab shown next.
+      onOpenChange={(open) => {
+        if (open || pendingClose === null) return;
+        modeActions.cancelClose();
+        focusDocTab(pendingClose);
+      }}
+      tone="destructive"
+      title={TAB_LABELS.closeTitle(pendingTitle)}
+      description={
+        pendingClose !== null && isManagedPath(pendingClose)
+          ? external[pendingClose]?.conflict
+            ? TAB_LABELS.closeDescriptionManagedConflict
+            : TAB_LABELS.closeDescriptionManaged
+          : localConflict
+            ? TAB_LABELS.closeDescriptionConflict
+            : TAB_LABELS.closeDescription
+      }
+      confirmLabel={TAB_LABELS.closeConfirm}
+      cancelLabel={TAB_LABELS.keepOpen}
+      onConfirm={() => {
+        if (pendingClose === null) return;
+        // SF1: discard the edits in memory first — never write them, and never navigate
+        // through a save that could fail and send `closeTab` back onto the wrong tab.
+        modeActions.closeTab(pendingClose, { discard: true });
+        // The disk change's Reload / Keep toast is answered by this close: take it down.
+        dismissDiskChange();
+        focusSelectedTab();
+      }}
+    />
+  );
+  if (isMobile) return closeDialog;
+
   return (
     <TooltipProvider>
       <div
@@ -290,8 +339,6 @@ export function DocTabs() {
         data-slot="doc-tabs"
         className="flex h-header min-w-0 shrink-0 items-center gap-2 border-b px-4"
       >
-        {isMobile ? <SidebarTrigger /> : null}
-
         <div
           ref={listRef}
           className="flex h-full min-w-0 flex-1 items-end pt-1.5"
@@ -561,38 +608,146 @@ export function DocTabs() {
             setThemeChoice(next as Parameters<typeof setThemeChoice>[0])
           }
         />
-        {/* Destructive-action rule: closing a tab whose autosave failed drops text; ask. */}
-        <ConfirmDialog
-          open={pendingClose !== null}
-          // The dialog hands focus to <body> when it closes (focus.ts): "Keep it open" and Esc
-          // go back to the kept tab, "Close without saving" to the tab shown next.
-          onOpenChange={(open) => {
-            if (open || pendingClose === null) return;
-            modeActions.cancelClose();
-            focusDocTab(pendingClose);
-          }}
-          tone="destructive"
-          title={TAB_LABELS.closeTitle(pendingTitle)}
-          description={
-            pendingClose !== null && isManagedPath(pendingClose)
-              ? external[pendingClose]?.conflict
-                ? TAB_LABELS.closeDescriptionManagedConflict
-                : TAB_LABELS.closeDescriptionManaged
-              : localConflict
-                ? TAB_LABELS.closeDescriptionConflict
-                : TAB_LABELS.closeDescription
+        {closeDialog}
+      </div>
+    </TooltipProvider>
+  );
+}
+
+/**
+ * DG-422 (RS-32 v2 target-10, target-11): a phone's document bar starts with this control. It
+ * opens the sidebar sheet, which holds what the tab strip and the bar's right end held on a
+ * wider window: the open tabs (`PhoneOpenTabs`) and feedback, notifications and theme
+ * (`PhoneShellTools`). It replaces the strip's sidebar opener.
+ */
+export function PhoneMenuButton() {
+  const { openMobile, setOpenMobile } = useSidebar();
+  return (
+    <IconButton
+      icon={<Menu aria-hidden="true" />}
+      label={TAB_LABELS.menu}
+      variant="ghost"
+      size="icon-sm"
+      data-slot="phone-menu"
+      aria-expanded={openMobile}
+      className="-ms-2 shrink-0"
+      onClick={() => setOpenMobile(!openMobile)}
+    />
+  );
+}
+
+/**
+ * DG-422: the open tabs in a phone's sidebar sheet, in their order (Home is the sheet's own
+ * first entry). The shown one is the current page (marked by more than colour); choosing one
+ * shows it and closes the sheet.
+ * A title open twice carries its location on a second line, as the switcher did (DG-284).
+ * Closing asks first when the tab's autosave failed (`requestClose`, the strip's dialog).
+ */
+export function PhoneOpenTabs() {
+  const docs = useShellTabs();
+  const route = useRoute();
+  const shown = routeTabPath(route);
+  const external = useExternalDocuments();
+  const knownFolders = useKnownFolders();
+  const { isMobile, setOpenMobile } = useSidebar();
+  const colliding = collidingTitles(docs.map((doc) => doc.title));
+  useLayoutEffect(() => {
+    // A same-titled tab's folder may sit below the levels the areas list.
+    if (isMobile && colliding.size > 0) void managedNavActions.loadIndex();
+  }, [isMobile, colliding.size]);
+  // Home is the sheet's own first entry already (`RailNav`): one entry per action.
+  const open = docs.filter((doc) => doc.path !== HOME_TAB);
+  if (!isMobile || open.length === 0) return null;
+  const locationOf = (path: string): string => {
+    if (path === HOME_TAB) return "";
+    if (isManagedPath(path))
+      return folderTrail(knownFolders, external[path]?.folderId).join(" / ");
+    return folderOf(path);
+  };
+  return (
+    <SidebarGroup
+      data-slot="phone-open-tabs"
+      className="max-h-[40%] shrink-0 overflow-y-auto border-b border-sidebar-border"
+    >
+      <SidebarGroupLabel>{TAB_LABELS.strip}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu aria-label={TAB_LABELS.strip}>
+          {open.map((doc) => {
+            const selected = doc.path === shown;
+            const location = colliding.has(doc.title)
+              ? locationOf(doc.path)
+              : "";
+            return (
+              <SidebarMenuItem key={doc.path} data-slot="phone-open-tab">
+                <SidebarMenuButton
+                  isActive={selected}
+                  aria-current={selected ? "page" : undefined}
+                  className="h-auto min-h-11 items-start py-2"
+                  onClick={() => {
+                    setOpenMobile(false);
+                    if (!selected) modeActions.selectTab(doc.path);
+                  }}
+                >
+                  <span className="mt-0.5 flex">
+                    <DocumentIcon path={doc.path} />
+                  </span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="whitespace-normal break-words">
+                      {doc.title}
+                    </span>
+                    {location ? (
+                      <span
+                        data-slot="document-tab-location"
+                        className="text-meta whitespace-normal break-words text-muted-foreground"
+                      >
+                        {location}
+                      </span>
+                    ) : null}
+                  </span>
+                </SidebarMenuButton>
+                <SidebarMenuAction
+                  aria-label={TAB_LABELS.close(doc.title)}
+                  data-slot="document-tab-close"
+                  className="top-1.5 size-8"
+                  onClick={() => modeActions.requestClose(doc.path)}
+                >
+                  <X />
+                </SidebarMenuAction>
+              </SidebarMenuItem>
+            );
+          })}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
+/**
+ * DG-422: feedback, notifications and theme in a phone's sidebar sheet, where the tab strip's
+ * right end held them on a wider window. Off a phone it draws nothing.
+ */
+export function PhoneShellTools() {
+  const { isMobile } = useSidebar();
+  const themeChoice = useThemeChoice();
+  if (!isMobile) return null;
+  return (
+    <TooltipProvider>
+      <div
+        role="group"
+        aria-label={TAB_LABELS.tools}
+        data-slot="phone-shell-tools"
+        className="flex items-center gap-1"
+      >
+        <FeedbackButton />
+        <InboxButton />
+        <ThemeSwitcher
+          variant="ghost"
+          size="sm"
+          mode="dropdown"
+          preference={themeChoice}
+          onPreferenceChange={(next) =>
+            setThemeChoice(next as Parameters<typeof setThemeChoice>[0])
           }
-          confirmLabel={TAB_LABELS.closeConfirm}
-          cancelLabel={TAB_LABELS.keepOpen}
-          onConfirm={() => {
-            if (pendingClose === null) return;
-            // SF1: discard the edits in memory first — never write them, and never navigate
-            // through a save that could fail and send `closeTab` back onto the wrong tab.
-            modeActions.closeTab(pendingClose, { discard: true });
-            // The disk change's Reload / Keep toast is answered by this close: take it down.
-            dismissDiskChange();
-            focusSelectedTab();
-          }}
         />
       </div>
     </TooltipProvider>

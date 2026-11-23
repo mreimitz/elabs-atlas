@@ -162,6 +162,37 @@ test("modal detection: focus falls back into the topmost open dialog, never the 
   host.remove();
 });
 
+test("DG-422 modal detection: a lightbulb inside the open sheet is not covered; one outside it is", async () => {
+  const host = html(
+    '<div id="bar"><button id="outside"></button></div>' +
+      '<div data-slot="sheet-overlay" data-state="open"></div>' +
+      '<div role="dialog" data-state="open" data-slot="sidebar" data-mobile="true" id="sheet"><button id="inside"></button></div>',
+  );
+  const inside = host.querySelector("#inside");
+  const outside = host.querySelector("#outside");
+  assert.equal(fb.modalCovers(host, inside), false, "the sheet's own button");
+  assert.equal(fb.modalCovers(host, outside), true, "the bar's button");
+  assert.equal(fb.modalCovers(host, null), true, "no anchor: any modal");
+  // A confirm opened above the sheet covers the sheet's button too.
+  host.insertAdjacentHTML(
+    "beforeend",
+    '<div role="alertdialog" data-state="open" id="confirm"></div>',
+  );
+  assert.equal(fb.modalCovers(host, inside), true, "a dialog above the sheet");
+  host.querySelector("#confirm").remove();
+  // The watcher follows the anchor: the sheet's button gets no floating copy.
+  const seen = [];
+  const stop = fb.watchOpenModal(
+    document,
+    (open) => seen.push(open),
+    () => inside,
+  );
+  assert.deepEqual(seen, [false]);
+  stop();
+  host.remove();
+  assert.equal(fb.modalCovers(document, inside), false, "no modal open");
+});
+
 test("modal detection: the watcher reports a modal opening and closing", async () => {
   const seen = [];
   // The watcher reports at most once per frame; under a loaded full run a frame can come

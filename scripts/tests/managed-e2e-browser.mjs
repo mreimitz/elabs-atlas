@@ -8778,7 +8778,7 @@ async function publicCoOwnerWalk(
   try {
     await freshHome(colleague, origin, colleagueName);
     await colleague
-      .getByRole("button", { name: "Toggle Sidebar" })
+      .getByRole("button", { name: "Menu", exact: true })
       .first()
       .click();
     publicArea = await openPublicDiagrams(colleague);
@@ -11882,7 +11882,7 @@ async function explorerPhoneChecks(
   );
   // Show in Explorer in the phone's sidebar sheet opens the single-column explorer, and the sheet
   // gives way to it.
-  await page.getByRole("button", { name: "Toggle Sidebar" }).first().click();
+  await page.getByRole("button", { name: "Menu", exact: true }).first().click();
   const phoneSheet = page.locator('[data-slot="sidebar"][data-mobile="true"]');
   await phoneSheet
     .getByRole("button", { name: `Actions for folder ${folderName}` })
@@ -12009,15 +12009,16 @@ async function explorerPhoneChecks(
   await shot(page, `t7-390-${label}-details`);
   await detailsSheet.locator('[data-detail-action="open"]').click();
   await verify(
-    `${who}: Open in the Details sheet opens the document and puts focus on its tab`,
+    // DG-422: a phone has no tab strip; the opened document's workspace takes the focus, and
+    // it is no tab's panel there.
+    `${who}: Open in the Details sheet opens the document and puts focus on its workspace`,
     async () => {
       await expect(page.locator(EXPLORER)).toHaveCount(0, { timeout: 10000 });
       await expect(page).toHaveURL(new RegExp(`#m/doc/${docOne}`));
-      await expect(
-        page.locator(
-          '[data-slot="doc-tabs"] [role="tab"][aria-selected="true"]',
-        ),
-      ).toBeFocused({ timeout: 10000 });
+      await expect(page.locator('[data-slot="doc-tabs"]')).toHaveCount(0);
+      const workspace = page.locator("#diagram-workspace");
+      await expect(workspace).toBeFocused({ timeout: 10000 });
+      await expect(workspace).not.toHaveAttribute("aria-labelledby", /.*/);
     },
   );
 }
@@ -29104,7 +29105,7 @@ async function productTreeWalk(origin, { admin, adminName }) {
       let sidebar;
       if (phone) {
         await admin
-          .getByRole("button", { name: "Toggle Sidebar" })
+          .getByRole("button", { name: "Menu", exact: true })
           .first()
           .click();
         sidebar = admin.locator('[data-slot="sidebar"][data-mobile="true"]');
@@ -32493,7 +32494,10 @@ async function productFromCatalogWalk(origin, { admin, adminName }) {
     await preferTheme(admin, LIGHT);
     await admin.setViewportSize(PHONE);
     await freshHome(admin, origin, adminName);
-    await admin.getByRole("button", { name: "Toggle Sidebar" }).first().click();
+    await admin
+      .getByRole("button", { name: "Menu", exact: true })
+      .first()
+      .click();
     const sheet = admin.locator('[data-slot="sidebar"][data-mobile="true"]');
     await verify(
       `${who} (phone): the picker opens from the sidebar sheet and fits the phone's width`,
@@ -34695,7 +34699,7 @@ async function documentMediaWalk(origin, { admin, adminName }) {
     await expect(dialog).toHaveCount(0, { timeout: 10000 });
     if (phone)
       await admin
-        .getByRole("button", { name: "Toggle Sidebar" })
+        .getByRole("button", { name: "Menu", exact: true })
         .first()
         .click();
     else await expandSidebar(admin);
@@ -35748,7 +35752,7 @@ async function documentBlocksWalk(
     await shot(admin, `block-page-${file}`);
     if (size === PHONE)
       await admin
-        .getByRole("button", { name: "Toggle Sidebar" })
+        .getByRole("button", { name: "Menu", exact: true })
         .first()
         .click();
     else await expandSidebar(admin);
@@ -80299,6 +80303,59 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
         JSON.stringify({ surface, title: facts.title, promise: facts.promise }),
       );
       await shot(reader, `story-page-phone-${theme}`);
+      // DG-422 (RS-32 v2 target-10, target-11): one bar on a phone. Menu and the story's name,
+      // no tab strip; Export is in More, once; feedback and theme are in the sidebar sheet.
+      const phoneBar = await reader.evaluate(() => ({
+        strip: document.querySelectorAll('[data-slot="doc-tabs"]').length,
+        menu: [...document.querySelectorAll('[data-slot="phone-menu"]')].map(
+          (button) => button.getAttribute("aria-label"),
+        ),
+        exportButtons: [
+          ...document.querySelectorAll('button[aria-label="Export"]'),
+        ].length,
+        feedback: document.querySelectorAll(
+          'header button[aria-label="Send feedback"]',
+        ).length,
+      }));
+      check(
+        `Story page (phone, ${theme}): one bar with Menu, no tab strip, no Export or feedback beside More (DG-422)`,
+        phoneBar.strip === 0 &&
+          phoneBar.menu.length === 1 &&
+          phoneBar.menu[0] === "Menu" &&
+          phoneBar.exportButtons === 0 &&
+          phoneBar.feedback === 0,
+        JSON.stringify(phoneBar),
+      );
+      await reader.locator('[data-slot="document-file-menu"]').first().click();
+      await verify(
+        `Story page (phone, ${theme}): More holds the story's Export, once (DG-422)`,
+        async () => {
+          await expect(
+            reader.getByRole("menu").getByRole("group", { name: "Export" }),
+          ).toHaveCount(1, { timeout: 10000 });
+        },
+      );
+      await reader.keyboard.press("Escape");
+      await expect(reader.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
+      await reader.getByRole("button", { name: "Menu", exact: true }).click();
+      const phoneSheet = reader.locator(
+        '[data-slot="sidebar"][data-mobile="true"]',
+      );
+      await verify(
+        `Story page (phone, ${theme}): the sidebar sheet holds feedback, notifications and theme (DG-422)`,
+        async () => {
+          const tools = phoneSheet.getByRole("group", {
+            name: "Feedback, notifications and theme",
+          });
+          await expect(tools).toBeVisible({ timeout: 10000 });
+          await expect(
+            tools.getByRole("button", { name: "Send feedback" }),
+          ).toHaveCount(1);
+        },
+      );
+      await shot(reader, `dg422-story-page-sheet-phone-${theme}`);
+      await reader.keyboard.press("Escape");
+      await expect(phoneSheet).toHaveCount(0, { timeout: 10000 });
       // DG-361 phone layout (once, dark), on the DG-411 board: one row per route (no route picker,
       // chooser or wide map), each route's stations numbered along its own line, a detour under
       // its stop, and a Play per row.
@@ -92107,9 +92164,10 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
  * the order stays, choosing a shown tab leaves the window where it is and a hidden one from More
  * comes back focused. Close targets are 32 px with a 14 px glyph, kept while the glyph hides;
  * tabs are 34 px tall with 12 px icons and titles (GitHub issue 1, owner 2026-11-19);
- * closing the shown tab selects and focuses its neighbour. At 390 px the shown tab and a
- * "Tabs · N" switcher: every tab in order, Home first, a check on the shown one, a location line
- * under the two same-titled ones, the chosen tab focused after. light and dark captured.
+ * closing the shown tab selects and focuses its neighbour. At 390 px (DG-422) no strip: the
+ * bar's Menu opens the sidebar sheet, whose "Open tabs" list holds every open tab but Home in
+ * order, the shown one current, a location line under the two same-titled ones; choosing one
+ * shows it and closes the sheet; back at 1718 the strip is whole again. light and dark captured.
  * Adds two folders and eleven documents to Personal/Documents.
  */
 async function workspaceTabStrip(
@@ -92237,11 +92295,11 @@ async function workspaceTabStrip(
     });
   const order = ["Home", ...specs.map((spec) => spec.title)];
   /** The shown tabs are the open tabs' order, without gaps. */
-  const inOrder = (facts) => {
-    const first = order.indexOf(facts.tabs[0]?.title);
+  const inOrder = (facts, open = order) => {
+    const first = open.indexOf(facts.tabs[0]?.title);
     return (
       first >= 0 &&
-      facts.tabs.every((tab, index) => tab.title === order[first + index])
+      facts.tabs.every((tab, index) => tab.title === open[first + index])
     );
   };
   // Owner 2026-11-19: Home 80 px; every document tab one width, 120–160 px.
@@ -92480,75 +92538,99 @@ async function workspaceTabStrip(
   );
   const left = order.filter((name) => name !== shownTitle);
 
-  // The phone: the shown tab and the "Tabs · N" switcher.
+  // DG-422 (RS-32 v2 target-10, target-11): a phone has no strip. The bar's Menu opens the
+  // sidebar sheet, whose "Open tabs" list holds every open tab but Home (the sheet's own first
+  // entry), in order, the shown one current, the same-titled ones with their folders.
   await page.setViewportSize({ width: 390, height: 844 });
-  await openDoc(made[2]);
+  const barTitle = page
+    .locator(
+      'h1 [aria-current="page"], [data-crumb-name] [aria-current="page"]',
+    )
+    .first();
+  const openOnPhone = async (doc) => {
+    await page.goto(`${origin}/#m/doc/${doc.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(barTitle).toContainText(doc.title, { timeout: 60000 });
+  };
+  const sheet = page.locator('[data-slot="sidebar"][data-mobile="true"]');
+  const openTabs = sheet.locator('[data-slot="phone-open-tabs"]');
+  const listed = left.filter((name) => name !== "Home");
+  await openOnPhone(made[2]);
   await settle();
   for (const theme of [LIGHT, DARK]) {
     if (theme === DARK) {
       await preferTheme(page, theme);
       await page.reload({ waitUntil: "domcontentloaded" });
-      await expect(selected).toContainText(twin, { timeout: 60000 });
+      await expect(barTitle).toContainText(twin, { timeout: 60000 });
       await settle();
     }
     const phone = await strip();
     check(
-      `${where} (390, ${theme}): the shown tab alone with a "Tabs · ${left.length}" switcher, nothing sideways`,
-      phone.tabs.length === 1 &&
-        phone.tabs[0].active &&
-        phone.tabs[0].title === twin &&
-        phone.switcher === `Tabs · ${left.length}` &&
-        phone.more === null &&
+      `${where} (390, ${theme}): no tab strip, a Menu control in the bar, nothing sideways`,
+      phone.tabs.length === 0 &&
+        (await page.locator('[data-slot="doc-tabs"]').count()) === 0 &&
+        (await page
+          .getByRole("button", { name: "Menu", exact: true })
+          .count()) === 1 &&
         !phone.sideways,
       JSON.stringify(phone),
     );
-    const switcher = page.locator('[data-slot="document-tab-switcher"]');
-    await switcher.click();
-    const menu = page.locator('[data-slot="document-tab-switcher-menu"]');
-    await expect(menu).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await expect(openTabs).toBeVisible({ timeout: 10000 });
     // The location lines need the folder index; give it its moment.
     await expect
-      .poll(() => menu.locator('[data-slot="document-tab-location"]').count(), {
-        timeout: 15000,
-      })
+      .poll(
+        () => openTabs.locator('[data-slot="document-tab-location"]').count(),
+        { timeout: 15000 },
+      )
       .toBe(2);
-    // The menu opens zoomed from 95 %: measure once its opening animation has ended.
-    await menu.evaluate((element) =>
+    // The sheet slides in: measure once its opening animation has ended.
+    await sheet.evaluate((element) =>
       Promise.all(
         element
           .getAnimations({ subtree: true })
           .map((animation) => animation.finished.catch(() => {})),
       ),
     );
-    const items = await menu.getByRole("menuitemcheckbox").evaluateAll((rows) =>
-      rows.map((row) => ({
-        text: row.textContent?.trim() ?? "",
-        checked: row.getAttribute("aria-checked"),
-        location:
-          row
-            .querySelector('[data-slot="document-tab-location"]')
-            ?.textContent?.trim() ?? null,
-        height: Math.round(row.getBoundingClientRect().height),
-        marks: row.querySelectorAll("svg").length,
-      })),
-    );
+    const items = await openTabs
+      .locator('[data-slot="phone-open-tab"]')
+      .evaluateAll((rows) =>
+        rows.map((row) => {
+          const button = row.querySelector('[data-sidebar="menu-button"]');
+          return {
+            text: button?.textContent?.trim() ?? "",
+            current: button?.getAttribute("aria-current"),
+            weight: button ? getComputedStyle(button).fontWeight : "",
+            location:
+              row
+                .querySelector('[data-slot="document-tab-location"]')
+                ?.textContent?.trim() ?? null,
+            height: Math.round(button?.getBoundingClientRect().height ?? 0),
+            close: row
+              .querySelector('[data-slot="document-tab-close"]')
+              ?.getAttribute("aria-label"),
+          };
+        }),
+      );
     const twins = items.filter((item) => item.location !== null);
     check(
-      `${where} (390, ${theme}): the switcher lists every tab in order, Home first, each at least 44 px tall`,
-      items.length === left.length &&
-        items.every((item, index) => item.text.startsWith(left[index])) &&
-        items.every((item) => item.height >= 44),
+      `${where} (390, ${theme}): the sheet lists every open tab but Home in order, each at least 44 px tall with its own Close`,
+      items.length === listed.length &&
+        items.every((item, index) => item.text.startsWith(listed[index])) &&
+        items.every((item) => item.height >= 44) &&
+        items.every((item) => item.close?.startsWith("Close “")),
       JSON.stringify(items),
     );
+    const current = items.filter((item) => item.current === "page");
     check(
-      `${where} (390, ${theme}): only the shown tab is checked (a checkmark, not a colour)`,
-      items.filter((item) => item.checked === "true").length === 1 &&
-        items.find((item) => item.checked === "true")?.text.startsWith(twin) &&
+      `${where} (390, ${theme}): only the shown tab is the current page, marked by weight as well as colour`,
+      current.length === 1 &&
+        current[0].text.startsWith(twin) &&
         items.every(
           (item) =>
-            item.marks ===
-            Math.min(...items.map((one) => one.marks)) +
-              (item.checked === "true" ? 1 : 0),
+            item.current === "page" ||
+            Number(item.weight) < Number(current[0].weight),
         ),
       JSON.stringify(items),
     );
@@ -92560,36 +92642,44 @@ async function workspaceTabStrip(
         twins.some((item) => item.location.endsWith(southName)),
       JSON.stringify(twins),
     );
+    check(
+      `${where} (390, ${theme}): nothing scrolls sideways with the sheet open`,
+      !(await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 1,
+      )),
+    );
     await expect.poll(() => appliedTheme(page), { timeout: 10000 }).toBe(theme);
-    await shot(page, `dg284-tabs-switcher-390-${theme}`);
-    // Choosing a tab shows it and puts focus on it.
+    await shot(page, `dg422-open-tabs-390-${theme}`);
+    // Choosing a tab shows it and closes the sheet.
     const target = specs[5].title;
-    await menu
-      .getByRole("menuitemcheckbox")
+    await openTabs
+      .locator('[data-slot="phone-open-tab"]')
       .filter({ hasText: target })
       .first()
+      .locator('[data-sidebar="menu-button"]')
       .click();
     await verify(
-      `${where} (390, ${theme}): the tab chosen in the switcher is shown and focused`,
+      `${where} (390, ${theme}): the tab chosen in the sheet is shown and the sheet closes`,
       async () => {
-        await expect(menu).toHaveCount(0, { timeout: 10000 });
-        await expect(selected).toContainText(target, { timeout: 30000 });
-        await expect
-          .poll(() =>
-            page.evaluate(
-              () =>
-                document.activeElement?.getAttribute("aria-selected") ===
-                "true",
-            ),
-          )
-          .toBe(true);
+        await expect(sheet).toHaveCount(0, { timeout: 10000 });
+        await expect(barTitle).toContainText(target, { timeout: 30000 });
       },
     );
-    await openDoc(made[2]);
+    await openOnPhone(made[2]);
     await settle();
   }
+  // Back on a wide window the strip measures its room again: every tab, no switcher.
   await page.setViewportSize({ width: 1718, height: 900 });
   await settle();
+  const wideAgain = await strip();
+  check(
+    `${where} (1718 after 390): the strip is back with its tabs and no "Tabs · N" switcher`,
+    wideAgain.switcher === null &&
+      wideAgain.tabs.length > 1 &&
+      // The tabs still open: one was closed above.
+      inOrder(wideAgain, left),
+    JSON.stringify(wideAgain),
+  );
   await expect.poll(() => appliedTheme(page), { timeout: 10000 }).toBe(DARK);
   await shot(page, `dg284-tabs-12-1718-${DARK}`);
   await page.context().close();

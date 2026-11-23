@@ -108,7 +108,6 @@
 * [Story primitive looks and design table styling](DG-431-story-primitive-looks-and/) - Browse story primitive looks and design table styling.
 * [Open story page follows a new head revision](DG-432-open-story-page-follows/) - Browse open story page follows a new head revision.
 * [Deck rebuild fixtures and side-by-side check](DG-433-deck-rebuild-fixtures-and/) - Browse deck rebuild fixtures and side-by-side check.
-* [Heading ids on single-document approvals into Public](DG-434-heading-ids-on-single/) - Browse heading ids on single-document approvals into public.
 * [Byte check on update approvals into Public](DG-437-byte-check-on-update/) - Browse byte check on update approvals into public.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.

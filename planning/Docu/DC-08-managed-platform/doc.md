@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T06:22:53Z"
+timestamp: "2026-11-23T07:09:45Z"
 status: "current"
 ---
 
@@ -2154,6 +2154,22 @@ Completed 2026-11-22. Roadmap item: [DG-428](/Roadmap/completed/DG-428-engine-bu
 **Where the code lives:**
 
 - `scripts/`
+
+### DG-434 — Heading ids on single-document approvals into Public
+
+Completed 2026-11-23. Roadmap item: [DG-434](/Roadmap/completed/DG-434-heading-ids-on-single/item.md).
+
+**Shipped:** Approvals into Public of a single Markdown document store heading ids: every publicRevision caller in review-services writes ids by copyHeadingIds (deterministic from the Public document id), migration 097 lets check_review_publication accept the submitted bytes with only trailing {#s-…} runs inserted on id-less heading lines, and assertRewriteOnly checks the same in the service (landed 8a9e9bcd; supervisor --db all green on 8a9e9bcd, 2375 s)
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** A Public document's own legacy head approved as it is (plan === null in publishDocumentProposal) publishes the existing revision unchanged, so an id-less legacy head there still publishes without ids; The on-top, reseal and merged-append update paths had no DB test that fails without their wiring, and update approvals were byte-checked by neither layer; continued in DG-437
+
+**Where the code lives:**
+
+- `server/managed/migrations/097-heading-ids-on-approval.sql`
+- `server/managed/public-copies.mjs`
+- `server/managed/review-services.mjs`
 
 ### DG-435 — Seven DB suites follow stored heading ids
 

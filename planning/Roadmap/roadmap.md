@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T06:25:04Z"
+timestamp: "2026-11-23T07:09:45Z"
 status: "active"
 ---
 
@@ -138,7 +138,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-431-story-primitive-looks-and](DG-431-story-primitive-looks-and/item.md) — Story primitive looks and design table styling · `planned`
 * [DG-432-open-story-page-follows](DG-432-open-story-page-follows/item.md) — Open story page follows a new head revision · `planned`
 * [DG-433-deck-rebuild-fixtures-and](DG-433-deck-rebuild-fixtures-and/item.md) — Deck rebuild fixtures and side-by-side check · `planned`
-* [DG-434-heading-ids-on-single](DG-434-heading-ids-on-single/item.md) — Heading ids on single-document approvals into Public · `active`
 * [DG-437-byte-check-on-update](DG-437-byte-check-on-update/item.md) — Byte check on update approvals into Public · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
@@ -424,6 +423,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-427-marketecture-a-two-way](completed/DG-427-marketecture-a-two-way/item.md) — Marketecture: a two-way arrow between neighbours keeps a minimum length · `done`
 * [DG-428-engine-bundle-before-tests](completed/DG-428-engine-bundle-before-tests/item.md) — DB suites build the managed engine bundle when it is missing or stale · `done`
 * [DG-43-publish-interactive-html](completed/DG-43-publish-interactive-html/item.md) — Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed · `done`
+* [DG-434-heading-ids-on-single](completed/DG-434-heading-ids-on-single/item.md) — Heading ids on single-document approvals into Public · `done`
 * [DG-435-seven-db-suites-follow](completed/DG-435-seven-db-suites-follow/item.md) — Seven DB suites follow stored heading ids · `done`
 * [DG-436-twelve-document-area-walk](completed/DG-436-twelve-document-area-walk/item.md) — Twelve document-area walk steps pass on main again · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`

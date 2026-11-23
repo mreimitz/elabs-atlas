@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Heading ids on single-document approvals into Public"
 description: "A single document's approval into the Public area stores every id-less Markdown heading with a {#id}, as folder publication copies do since DG-425, with the approval-integrity checks still proving the published bytes are the submitted ones apart from ws/ rewrites and heading ids."
 tags: ["roadmap", "DG-434"]
-timestamp: "2026-11-23T03:54:35Z"
-status: "active"
+timestamp: "2026-11-23T07:09:45Z"
+status: "done"
 mcp: "n/a: server writes stay inside existing calls, no new capability"
 ---
 
@@ -20,9 +20,9 @@ Migration 072's check_review_publication trigger and assertRewriteOnly in public
 
 ## Milestones
 
-- [ ] A new migration lets check_review_publication accept the submitted bytes with heading ids inserted (and only that), and assertRewriteOnly checks the same, each with a test that a changed byte elsewhere is still refused
-- [ ] publicRevision callers in review-services.mjs store ids by copyHeadingIds (deterministic, so the two plan reads agree), with a DB test that fails without the wiring
-- [ ] Gates: pnpm gate and the DB suites the change reaches (the approval suites)
+- [x] A new migration lets check_review_publication accept the submitted bytes with heading ids inserted (and only that), and assertRewriteOnly checks the same, each with a test that a changed byte elsewhere is still refused
+- [x] publicRevision callers in review-services.mjs store ids by copyHeadingIds (deterministic, so the two plan reads agree), with a DB test that fails without the wiring
+- [x] Gates: pnpm gate and the DB suites the change reaches (the approval suites)
 
 ## Linked research
 

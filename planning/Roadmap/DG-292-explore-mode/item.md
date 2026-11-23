@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Explore mode: independent exploration with orientation, explanations and endings"
 description: "Let a reader open a story alone: an opening that orients, a map that shows where they are, scene explanations in place of spoken narration, accessible navigation on desktop and phone, optional detail they can enter and leave, and endings that suggest what to read next; it consumes the same session manifest and navigation controller as Present and hides presenter notes as a mode, not as a secret."
 tags: ["roadmap", "DG-292"]
-timestamp: "2026-11-13T12:57:53Z"
+timestamp: "2026-11-23T18:50:40Z"
 status: "active"
 depends_on: ["DG-289", "DG-290", "DG-223"]
 effort: "M (4 days)"
@@ -25,7 +25,7 @@ Journey 5 and owner decision S5: independent exploration is part of the first us
 
 - [ ] Opening, map, explanation panel, detail entry and return, endings; keyboard-only run of the pilot story recorded.
 - [ ] Phone width: one-column stage, touch navigation, no horizontal scroll; light and dark.
-- [ ] Restricted and withdrawn scenes, missing demo and video shown as fallbacks; the reader is never shown a presenter note.
+- [x] Restricted and withdrawn scenes, missing demo and video shown as fallbacks; the reader is never shown a presenter note.
 - [ ] Reader comprehension check with three colleagues on the pilot story recorded as a finding.
 
 ## Linked research

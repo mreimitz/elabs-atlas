@@ -81650,6 +81650,372 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
 }
 
 /**
+ * DG-292 milestone 3 (acceptance 11): the fallbacks a reader meets inside Explore, on the hosted
+ * server. One story by the reader walks its main route through every case: an opening slide with
+ * a presenter note, a colleague's diagram later unshared from the reader (restricted), the
+ * reader's own diagram moved to the Trash after the story was saved (withdrawn), a demo on a site
+ * that refuses framing (its authored fallback and Open in a new tab, no frame) and a video at a
+ * plain `http:` address (it cannot play, so its fallback and explanation). Each scene shows its
+ * state, Next goes on to the route's end, and no presenter note reaches the manifest or the page.
+ * The two-page harness (`story-explore-browser.mjs`) proves the same on a hand-made manifest; this
+ * proves the server's own statuses reach the reader.
+ */
+async function storyExploreFallbacksWalk(
+  origin,
+  { admin, reader, readerName },
+) {
+  const stamp = Date.now();
+  const note = `Fallback walk presenter note ${stamp}: say this only when presenting.`;
+  const unreadable = "The plan is shared in the meeting.";
+  const adminRoot = await personalRootId(admin);
+  const principalOf = async (displayName) => {
+    const found = await api(
+      admin,
+      "GET",
+      `/api/v1/folders/${adminRoot}/principals?query=${encodeURIComponent(displayName)}&type=user`,
+    );
+    const hit = found.body?.items?.find((p) => p.displayName === displayName);
+    return (
+      hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
+    );
+  };
+  const owner = await principalOf(
+    (await sessionStatus(admin)).body?.subject?.displayName,
+  );
+  const author = await principalOf(readerName);
+  const sharedFolder = await api(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `Explore fallbacks shared ${stamp}`,
+    accessMode: "restricted",
+    owners: [owner],
+    grants: [
+      { principal: owner, role: "folder-owner" },
+      { principal: author, role: "contributor" },
+    ],
+  });
+  const diagramBody = (folderId, name) => ({
+    folderId,
+    title: name,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${name}\nnodes:\n  - { id: plan, title: Plan node ${stamp} }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const hidden = await api(
+    admin,
+    "POST",
+    "/api/v1/documents",
+    diagramBody(sharedFolder.body?.id, `Explore fallbacks hidden ${stamp}`),
+  );
+  const authorFolder = await personalRootId(reader);
+  const gone = await api(
+    reader,
+    "POST",
+    "/api/v1/documents",
+    diagramBody(authorFolder, `Explore fallbacks trashed ${stamp}`),
+  );
+  // Withdrawn means a publication the reader could read, now in the Trash; a trashed draft is
+  // restricted. The reader publishes their own diagram (approving their own change) first.
+  const proposal = await api(reader, "POST", "/api/v1/proposals", {
+    targetDocumentId: gone.body?.id,
+    submittedDocumentId: gone.body?.id,
+    submittedRevisionId: gone.body?.headRevisionId,
+    expectedPublicationId: null,
+    summary: "The diagram the fallback walk withdraws.",
+  });
+  const review = await api(
+    reader,
+    "GET",
+    `/api/v1/proposals/${proposal.body?.id}`,
+  );
+  const approval = await api(
+    reader,
+    "POST",
+    `/api/v1/proposals/${proposal.body?.id}/approve`,
+    {
+      expectedPublicationId: null,
+      submittedRevisionId: gone.body?.headRevisionId,
+      comment: "Published by its author (fallback walk).",
+    },
+    { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+  );
+  const yaml = [
+    "---",
+    "kind: customer-pitch",
+    "template: corporate",
+    `title: "Explore fallbacks ${stamp}"`,
+    'customer: ""',
+    "story:",
+    "  scenes:",
+    "    - type: slide",
+    "      id: s-open",
+    '      explanation: "Four parts of this story cannot be shown here."',
+    "    - type: diagram",
+    "      id: sc-locked",
+    `      title: "Locked plan ${stamp}"`,
+    `      ref: ws/${hidden.body?.id}`,
+    `      fallback: "${unreadable}"`,
+    "    - type: diagram",
+    "      id: sc-gone",
+    `      title: "Old plan ${stamp}"`,
+    `      ref: ws/${gone.body?.id}`,
+    `      fallback: "${unreadable}"`,
+    "    - type: demo",
+    "      id: sc-demo",
+    '      title: "The live app"',
+    "      ref: https://refuse.example.test/app",
+    '      explanation: "The sales app in use."',
+    '      fallback: "A screenshot of the sales app."',
+    "    - type: video",
+    "      id: sc-vid",
+    '      title: "Checkout walkthrough"',
+    "      src: http://example.invalid/walkthrough.mp4",
+    '      explanation: "A short walkthrough of the checkout."',
+    '      fallback: "The walkthrough shows the checkout in three steps."',
+    "  routes:",
+    "    - id: rt-main",
+    "      title: Main",
+    "      default: true",
+    "      stops: [s-open, sc-locked, sc-gone, sc-demo, sc-vid, s-end]",
+    "---",
+    "",
+    "--- {#s-open layout=cover}",
+    `# Explore fallbacks ${stamp}`,
+    "## What a reader sees when a part cannot be shown",
+    "",
+    "::notes",
+    note,
+    "::",
+    "",
+    "--- {#s-end layout=end}",
+    "::slot{name=cta}",
+    "Thank you",
+    "",
+  ].join("\n");
+  const created = await api(reader, "POST", "/api/v1/stories", {
+    folderId: authorFolder,
+    title: `Explore fallbacks ${stamp}`,
+    yaml,
+  });
+  const id = created.body?.id;
+  // Unshare the colleague's diagram, then move the reader's own diagram to the Trash.
+  const sharing = await api(
+    admin,
+    "GET",
+    `/api/v1/folders/${sharedFolder.body?.id}/grants`,
+  );
+  const unshared = await api(
+    admin,
+    "PUT",
+    `/api/v1/folders/${sharedFolder.body?.id}/grants`,
+    {
+      accessMode: "restricted",
+      owners: [owner],
+      grants: [{ principal: owner, role: "folder-owner" }],
+      acknowledgeLockout: true,
+    },
+    { "If-Match": sharing.etag },
+  );
+  const goneNow = await api(
+    reader,
+    "GET",
+    `/api/v1/documents/${gone.body?.id}`,
+  );
+  const trashed = await api(
+    reader,
+    "DELETE",
+    `/api/v1/documents/${gone.body?.id}`,
+    undefined,
+    { "If-Match": goneNow.etag },
+  );
+  const manifest = id
+    ? await api(
+        reader,
+        "GET",
+        `/api/v1/stories/${id}/manifest?view=revision-live&mode=explore`,
+      )
+    : { status: 0, body: null };
+  const sceneOf = (key) => manifest.body?.scenes?.find((s) => s.id === key);
+  const statuses = {
+    locked: sceneOf("sc-locked")?.status,
+    gone: sceneOf("sc-gone")?.status,
+  };
+  check(
+    `Setup: ${readerName}'s story names a colleague's diagram (then unshared) and their own (then trashed)`,
+    hidden.status === 201 &&
+      gone.status === 201 &&
+      approval.status === 201 &&
+      created.status === 201 &&
+      unshared.status === 200 &&
+      trashed.status < 300 &&
+      statuses.locked === "restricted" &&
+      statuses.gone === "withdrawn",
+    `${sharedFolder.status} ${hidden.status} ${gone.status} approve ${approval.status} ${JSON.stringify(approval.body?.code ?? "")} create ${created.status} ${JSON.stringify(created.body?.error ?? "")} unshare ${unshared.status} trash ${trashed.status} manifest ${manifest.status} ${JSON.stringify(statuses)}`,
+  );
+  if (!id || manifest.status !== 200) return;
+  const text = JSON.stringify(manifest.body);
+  check(
+    "The Explore manifest carries no presenter note, and nothing of the unreadable scenes' titles",
+    (manifest.body?.scenes ?? []).every((s) => !("notes" in s)) &&
+      !text.includes(note) &&
+      !text.includes(`Locked plan ${stamp}`) &&
+      !text.includes(`Old plan ${stamp}`),
+  );
+
+  const strip = reader.locator(
+    '[data-slot="explore-scene"] [data-slot="story-pad"]',
+  );
+  const at = (scene) => new RegExp(`#story/${id}/${scene}(?:&.*)?$`);
+  const stage = (scene) =>
+    reader.locator(`[data-story-stage][data-scene="${scene}"]`);
+  const title = reader.locator('[data-explore="scene-title"]');
+  const told = reader.locator('[data-explore="told"]');
+  const next = async (scene) => {
+    await strip.locator('[data-pad="next"]').click();
+    await expect(reader).toHaveURL(at(scene));
+  };
+  // The demo's site never reaches the internet: the link check (`/api/v1/link-info`, which would
+  // fetch it) is answered by a stand-in saying the site refuses frames, and any request to the
+  // site itself is counted (none may happen: a refused demo is never framed).
+  const outsideAsked = [];
+  const outsideSite = async (route) => {
+    outsideAsked.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: "text/html", body: "" });
+  };
+  const linkInfo = async (route) => {
+    const url = new URL(route.request().url()).searchParams.get("url") ?? "";
+    if (!url.startsWith("https://refuse.example.test/"))
+      return route.continue();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        url,
+        domain: "refuse.example.test",
+        title: null,
+        description: null,
+        image: null,
+        siteName: null,
+        frameable: false,
+      }),
+    });
+  };
+  await reader.context().route("https://refuse.example.test/**", outsideSite);
+  await reader.route("**/api/v1/link-info?**", linkInfo);
+  const errors = [];
+  const onError = (error) => errors.push(String(error));
+  reader.on("pageerror", onError);
+  try {
+    await reader.goto(`${origin}/#story/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const opening = reader.locator('[data-slot="explore-opening"]');
+    await expect(opening).toBeVisible({ timeout: 60000 });
+    await opening.locator('[data-explore="start"]').click();
+    await expect(reader).toHaveURL(at("s-open"));
+    await expect(strip).toBeVisible({ timeout: 30000 });
+
+    // Restricted and withdrawn: the same neutral card, the author's fallback, no title.
+    const panels = {};
+    for (const scene of ["sc-locked", "sc-gone"]) {
+      await next(scene);
+      await expect(title).toHaveText("Content unavailable", { timeout: 30000 });
+      await expect(reader.locator('[data-explore="unavailable"]')).toHaveText(
+        unreadable,
+      );
+      await expect(stage(scene)).toContainText("Content unavailable");
+      panels[scene] = {
+        told: await told.evaluate((el) => el.innerHTML),
+        stage: await stage(scene).evaluate((el) => el.innerHTML),
+        page: await reader.locator('[data-slot="explore-scene"]').innerText(),
+      };
+    }
+    const leaked = (p) =>
+      p.page.includes(`Locked plan ${stamp}`) ||
+      p.page.includes(`Old plan ${stamp}`) ||
+      p.page.includes(`Plan node ${stamp}`) ||
+      /restricted|withdrawn|no longer|trash/i.test(p.told + p.stage);
+    check(
+      "Explore: a restricted and a withdrawn scene each show Content unavailable and the author's fallback, without title",
+      !leaked(panels["sc-locked"]) && !leaked(panels["sc-gone"]),
+      JSON.stringify(panels).slice(0, 400),
+    );
+    check(
+      "Explore: the restricted and the withdrawn scene look the same to the reader (DG-288)",
+      panels["sc-locked"].told === panels["sc-gone"].told &&
+        panels["sc-locked"].stage === panels["sc-gone"].stage,
+    );
+
+    // The demo at a plain http address: Start demo frames nothing and shows the fallback.
+    await next("sc-demo");
+    const demo = stage("sc-demo");
+    await expect(demo).toBeVisible({ timeout: 30000 });
+    const startDemo = demo.getByRole("button", { name: /Start demo/i });
+    if (await startDemo.count()) await startDemo.click();
+    await expect(demo.getByText("A screenshot of the sales app.")).toBeVisible({
+      timeout: 30000,
+    });
+    const demoState = {
+      frames: await demo.locator("iframe").count(),
+      newTab: await demo.getByRole("link", { name: /new tab/i }).count(),
+      href: await demo
+        .getByRole("link", { name: /new tab/i })
+        .first()
+        .getAttribute("href")
+        .catch(() => null),
+    };
+    check(
+      "Explore: a demo that cannot be framed shows its authored fallback and Open in a new tab, no frame",
+      demoState.frames === 0 &&
+        demoState.newTab > 0 &&
+        demoState.href === "https://refuse.example.test/app" &&
+        outsideAsked.length === 0,
+      JSON.stringify({ ...demoState, outsideAsked }),
+    );
+
+    // The video at a plain http address: no player, its fallback and its explanation.
+    await next("sc-vid");
+    const video = stage("sc-vid");
+    await expect(
+      video.getByText("The walkthrough shows the checkout in three steps."),
+    ).toBeVisible({ timeout: 30000 });
+    const videoState = {
+      players: await video.locator("video").count(),
+      told: (await told.innerText()).trim(),
+    };
+    check(
+      "Explore: a video that cannot play shows its fallback and its explanation, no player",
+      videoState.players === 0 &&
+        videoState.told.includes("A short walkthrough of the checkout."),
+      JSON.stringify(videoState),
+    );
+    await shot(reader, "story-explore-fallbacks-video");
+
+    // The route goes on past every fallback to its end.
+    await next("s-end");
+    await expect(reader.locator('[data-explore="route-position"]')).toHaveText(
+      "6 of 6",
+    );
+    check(
+      "Explore: Next goes on past every fallback to the route's last scene (6 of 6)",
+      true,
+    );
+    const html = await reader.content();
+    check(
+      "No presenter note reaches the Explore page, and no page error",
+      !html.includes(note) && errors.length === 0,
+      errors.join(" | "),
+    );
+  } finally {
+    reader.off("pageerror", onError);
+    await reader.unroute("**/api/v1/link-info?**", linkInfo);
+    await reader
+      .context()
+      .unroute("https://refuse.example.test/**", outsideSite);
+  }
+}
+
+/**
  * tests/fixtures/stories/minimal-mixed.md with its two `ws/` references made real: a hosted
  * create refuses a story naming documents that do not exist, and its closing slide fills
  * the end layout's required call to action, which the fixture leaves empty for tests that
@@ -88285,6 +88651,14 @@ function walkSteps(origin) {
     step(storyPageReaderWalk, async (w) => {
       await starter(w);
       return storyPageReaderWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+      });
+    }),
+    // DG-292: restricted, withdrawn, unframeable demo and unplayable video scenes read in Explore.
+    step(storyExploreFallbacksWalk, async (w) => {
+      await starter(w);
+      return storyExploreFallbacksWalk(origin, {
         ...(await w.admin()),
         ...(await chris(w)),
       });

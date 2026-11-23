@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T15:09:44Z"
+timestamp: "2026-11-23T15:13:20Z"
 status: "active"
 ---
 
@@ -54,7 +54,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-227-mcp-tools-spec-guide](DG-227-mcp-tools-spec-guide/item.md) — Story MCP tools, story facade and authoring skill · `active`
 * [DG-228-kinds-starters-template-pin](DG-228-kinds-starters-template-pin/item.md) — Kinds, starters, template pin and compare, migration · `active`
 * [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `planned`
-* [DG-239-illustration-motion-playback](DG-239-illustration-motion-playback/item.md) — Illustration reveal and step playback · `active`
 * [DG-241-crosscut-bar-follow-ups](DG-241-crosscut-bar-follow-ups/item.md) — Cross-cutting bar follow-ups · `planned`
 * [DG-287-story-kind-and-envelope](DG-287-story-kind-and-envelope/item.md) — Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes · `active`
 * [DG-288-story-resolver-and-session-manifest](DG-288-story-resolver-and-session-manifest/item.md) — Story resolver, references and the session manifest · `active`
@@ -282,6 +281,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-236-deployment-artifacts-replicas](completed/DG-236-deployment-artifacts-replicas/item.md) — Deployment artifacts and replica badges · `done`
 * [DG-237-illustration-archetypes-motion](completed/DG-237-illustration-archetypes-motion/item.md) — Illustration archetype references and motion contract · `done`
 * [DG-238-comment-reader-anchors-follow-publication](completed/DG-238-comment-reader-anchors-follow-publication/item.md) — Comment reader anchors follow publication · `done`
+* [DG-239-illustration-motion-playback](completed/DG-239-illustration-motion-playback/item.md) — Illustration reveal and step playback · `done`
 * [DG-24-catalog-service](completed/DG-24-catalog-service/item.md) — Catalog service + metadata: catalog/<vendor>.yaml (MCP-filled, hand-curated), parts, merge with icon index, read-only pages · `done`
 * [DG-240-deployment-catalog-defaults](completed/DG-240-deployment-catalog-defaults/item.md) — Deployment catalog defaults and completion test · `done`
 * [DG-242-calm-flow-lines](completed/DG-242-calm-flow-lines/item.md) — Calm flow lines for architecture · `done`

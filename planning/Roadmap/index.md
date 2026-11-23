@@ -24,7 +24,6 @@
 * [Story MCP tools, story facade and authoring skill](DG-227-mcp-tools-spec-guide/) - Browse story mcp tools, story facade and authoring skill.
 * [Kinds, starters, template pin and compare, migration](DG-228-kinds-starters-template-pin/) - Browse kinds, starters, template pin and compare, migration.
 * [Collaboration: comments on slides and areas, thumbnails in history and compare](DG-229-collaboration-comments-on-slides/) - Browse collaboration: comments on slides and areas, thumbnails in history and compare.
-* [Illustration reveal and step playback](DG-239-illustration-motion-playback/) - Browse illustration reveal and step playback.
 * [Cross-cutting bar follow-ups](DG-241-crosscut-bar-follow-ups/) - Browse cross-cutting bar follow-ups.
 * [Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes](DG-287-story-kind-and-envelope/) - Browse story kind: presentations become stories; the envelope gains scenes, sections, connections and routes.
 * [Story resolver, references and the session manifest](DG-288-story-resolver-and-session-manifest/) - Browse story resolver, references and the session manifest.

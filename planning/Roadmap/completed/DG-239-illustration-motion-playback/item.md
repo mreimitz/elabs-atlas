@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Illustration reveal and step playback"
 description: "The published viewer and the canvas play an illustration's recorded reveal and step sequence (from the illustration sidecar), honour reduced motion, and the skill's dry run producing the plan message before any file is written is machine-checked."
 tags: ["roadmap", "DG-239"]
-timestamp: "2026-11-23T17:30:00Z"
-status: "active"
+timestamp: "2026-11-23T15:13:19Z"
+status: "done"
 mcp: "n/a: playback rendering, no new capability"
 ---
 

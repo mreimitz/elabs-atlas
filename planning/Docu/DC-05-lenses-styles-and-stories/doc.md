@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-23T13:49:38Z"
+timestamp: "2026-11-23T15:13:19Z"
 status: "current"
 ---
 
@@ -175,6 +175,21 @@ Completed 2026-10-25. Roadmap item: [DG-237](/Roadmap/completed/DG-237-illustrat
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-239 — Illustration reveal and step playback
+
+Completed 2026-11-23. Roadmap item: [DG-239](/Roadmap/completed/DG-239-illustration-motion-playback/item.md).
+
+**Shipped:** An illustration's step playback is its story walk: walk step illustrationStoryWalk proves the story on the canvas and in the Interactive HTML export, with motion and under reduced motion as a static frame (data-motion-off, no SMIL, no running animations), same parts per step (parity); illustration-skill-plan.test.mjs (7 tests) guards that the skill sends its plan before any write (f100a780; illustrationStoryWalk 31/0 in 66s; pnpm gate exit 0 183s)
+
+**Planned vs delivered:** Owner decision 2026-11-23: step playback is the existing illustration story walk; no stored reveal sequence, dialect key or MCP work. Milestone 2 is a structural check because Atlas calls no model
+
+**Known gaps:** The hosted path of the illustrations skill does not state the plan-message rule itself (it links it only for a repo checkout); the whole walk runs in tonight's supervisor proof
+
+**Where the code lives:**
+
+- `scripts/tests/helpers/illustration-story-walk.mjs`
+- `scripts/tests/illustration-skill-plan.test.mjs`
 
 ### DG-242 — Calm flow lines for architecture
 

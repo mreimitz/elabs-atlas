@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Technical illustration skills — executable trials and comparison gallery"
 description: "Bounded hands-on comparison of six external skills against Atlas's native illustration kit for technical wireframes, layered architectures, spatial illustrations and explanatory motion; preserves failures, standalone ownership and evidence boundaries."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-11-01T11:02:28Z"
+timestamp: "2026-11-23T15:13:19Z"
 status: "review"
 ---
 
@@ -109,5 +109,5 @@ No hosted browser import/render proof, database/revocation/publication test, scr
 - [Illustration standard](../../../../docs/illustration-standard.md)
 - [Illustration runtime contract](../../../../docs/illustration-runtime.md)
 - [Shared SVG validator](../../../../server/managed/svg-contract.mjs)
-- [Existing playback item](../../../Roadmap/DG-239-illustration-motion-playback/item.md)
+- [Existing playback item](../../../Roadmap/completed/DG-239-illustration-motion-playback/item.md)
 - [Story platform investigations](../../RS-26-story-platform-investigations/outputs/2026-10-31-study-plan.md)

@@ -143,6 +143,7 @@
 * [Deployment artifacts and replica badges](DG-236-deployment-artifacts-replicas/) - Browse deployment artifacts and replica badges.
 * [Illustration archetype references and motion contract](DG-237-illustration-archetypes-motion/) - Browse illustration archetype references and motion contract.
 * [Comment reader anchors follow publication](DG-238-comment-reader-anchors-follow-publication/) - Browse comment reader anchors follow publication.
+* [Illustration reveal and step playback](DG-239-illustration-motion-playback/) - Browse illustration reveal and step playback.
 * [Catalog service + metadata: catalog/<vendor>.yaml (MCP-filled, hand-curated), parts, merge with icon index, read-only pages](DG-24-catalog-service/) - Browse catalog service + metadata: catalog/<vendor>.yaml (mcp-filled, hand-curated), parts, merge with icon index, read-only pages.
 * [Deployment catalog defaults and completion test](DG-240-deployment-catalog-defaults/) - Browse deployment catalog defaults and completion test.
 * [Calm flow lines for architecture](DG-242-calm-flow-lines/) - Browse calm flow lines for architecture.

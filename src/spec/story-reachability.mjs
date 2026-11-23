@@ -2,7 +2,7 @@
  * DG-295 (a): route reachability, the "Unreachable stop" readiness class. A pure diagnostic over
  * a compiled `story:` envelope (server/managed/story-envelope.mjs `compileStory(...).story`):
  * no Node APIs, no I/O, no imports, React free. One function serves every surface that reports
- * it: the readiness report (server/managed/story-readiness.mjs), MCP `story_validate`
+ * it: the readiness report (server/managed/story-readiness.mjs), MCP `story` (verb validate)
  * (server/managed/story-validation.mjs) and the studio, so they cannot disagree.
  *
  * What "unreachable" means here. A route's Continue follows its stops in order (the story

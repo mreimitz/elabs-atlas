@@ -16,7 +16,7 @@
  * partial change otherwise. The body is written by the source-edit engine (`setSlotText`,
  * `appendSlotText`), so its rules for block values hold here too. Pure TypeScript, React free.
  *
- * Not registered in the dispatch here: the lead registers it in the dispatch, `story_write`, the
+ * Not registered in the dispatch here: the lead registers it in the dispatch, `story` (verb write), the
  * guide, the docs and the skill (DG-365 report).
  */
 import { parsePresentation } from "../../../server/managed/story-source.mjs";

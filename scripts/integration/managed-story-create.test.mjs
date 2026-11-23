@@ -1,13 +1,13 @@
 /**
  * DG-227 on PostgreSQL through the real composition: POST /api/v1/stories and the hosted MCP
- * tool story_create. An editor's create stores a valid story whose reference pins are exactly
+ * tool story verb create. An editor's create stores a valid story whose reference pins are exactly
  * those a story save derives from the same text; the MCP create stores the identical revision,
  * its kind `mcp` instead of `edit`; a folder reader's create is the same 404 `not-found` as the
  * generic document create's and as an unknown folder's (every policy denial is not-found, so no
  * folder's existence leaks), over HTTP and MCP alike, and writes nothing; and the generic
- * create still refuses the story kind, naming POST /api/v1/stories and story_create.
+ * create still refuses the story kind, naming POST /api/v1/stories and story verb create.
  *
- * story_write: operations run through the content engine's studio dispatch and store exactly
+ * story verb write: operations run through the content engine's studio dispatch and store exactly
  * the revision a text write of the same result stores; a stale precondition, a refused
  * operation and a reader's write each write nothing.
  */
@@ -610,9 +610,10 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
   );
 
   await t.test(
-    "story_create stores the REST create's revision with kind mcp",
+    "story verb create stores the REST create's revision with kind mcp",
     async () => {
-      const result = await tool(editor, "story_create", {
+      const result = await tool(editor, "story", {
+        verb: "create",
         folderId: team.id,
         title: "Host over MCP",
         text: HOST,
@@ -677,7 +678,8 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
         withoutRequestId(story.json),
         withoutRequestId(unknown.json),
       );
-      const viaMcp = await tool(reader, "story_create", {
+      const viaMcp = await tool(reader, "story", {
+        verb: "create",
         folderId: team.id,
         title: "Not mine",
         text: HOST,
@@ -687,7 +689,8 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
         title: "Not mine",
         from: { kind: "text", text: "# Not mine\n" },
       });
-      const unknownMcp = await tool(editor, "story_create", {
+      const unknownMcp = await tool(editor, "story", {
+        verb: "create",
         folderId: randomUUID(),
         title: "Nowhere",
         text: HOST,
@@ -728,7 +731,7 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
     },
   );
   await t.test(
-    "story_write: operations store the text write's revision; stale, refused and reader writes write nothing",
+    "story verb write: operations store the text write's revision; stale, refused and reader writes write nothing",
     async () => {
       const operations = [
         { op: "renameScene", id: "sc-arch", title: "The platform" },
@@ -745,7 +748,8 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
         });
         assert.equal(made.status, 201, made.body);
         created.push(made.json.id);
-        const read = await tool(editor, "story_read", {
+        const read = await tool(editor, "story", {
+          verb: "read",
           documentId: made.json.id,
         });
         assert.equal(read.ok, true, JSON.stringify(read.value));
@@ -765,14 +769,16 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
 
       // Operations, then the same result as text: the same stored revision.
       const byOperations = await story("Written by operations");
-      const written = await tool(editor, "story_write", {
+      const written = await tool(editor, "story", {
+        verb: "write",
         ...byOperations,
         operations,
       });
       assert.equal(written.ok, true, JSON.stringify(written.value));
       assert.equal(written.value.valid, true);
       const byText = await story("Written as text");
-      const text = await tool(editor, "story_write", {
+      const text = await tool(editor, "story", {
+        verb: "write",
         ...byText,
         text: expected.text,
       });
@@ -793,7 +799,8 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
 
       // The precondition of the first read is stale now: refused, nothing written.
       const count = await revisionsOf(byOperations.documentId);
-      const stale = await tool(editor, "story_write", {
+      const stale = await tool(editor, "story", {
+        verb: "write",
         ...byOperations,
         operations,
       });
@@ -806,7 +813,8 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
       assert.equal(await headOf(byOperations.documentId), operationsHead);
 
       // A refused operation names its index and writes nothing.
-      const current = await tool(editor, "story_read", {
+      const current = await tool(editor, "story", {
+        verb: "read",
         documentId: byOperations.documentId,
       });
       const fresh = {
@@ -814,7 +822,8 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
         etag: current.value.etag,
         expectedRevisionId: current.value.revisionId,
       };
-      const refused = await tool(editor, "story_write", {
+      const refused = await tool(editor, "story", {
+        verb: "write",
         ...fresh,
         operations: [
           { op: "renameScene", id: "sc-arch", title: "Again" },
@@ -829,7 +838,11 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
 
       // A folder reader's write, by text or operations, is refused and writes nothing.
       for (const args of [{ operations }, { text: expected.text }]) {
-        const denied = await tool(reader, "story_write", { ...fresh, ...args });
+        const denied = await tool(reader, "story", {
+          verb: "write",
+          ...fresh,
+          ...args,
+        });
         assert.equal(denied.ok, false);
         assert.equal(
           denied.value.code,
@@ -898,20 +911,25 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
       assert.deepEqual(storedFindings(first), [["warning", SENTENCE]]);
 
       // An MCP client hears it on its read, its check and its save, and the save stands.
-      const read = await tool(editor, "story_read", { documentId: id });
+      const read = await tool(editor, "story", {
+        verb: "read",
+        documentId: id,
+      });
       assert.equal(read.ok, true, JSON.stringify(read.value));
       const warned = (diagnostics) =>
         diagnostics.filter((d) => d.code === "L-003" && d.severity === "warn");
       assert.equal(warned(read.value.diagnostics).length, 1);
       assert.equal(warned(read.value.diagnostics)[0].slide, "s-new");
-      const validated = await tool(editor, "story_validate", {
+      const validated = await tool(editor, "story", {
+        verb: "validate",
         text: UNFINISHED,
         documentId: id,
       });
       assert.equal(validated.ok, true, JSON.stringify(validated.value));
       assert.equal(validated.value.valid, true);
       assert.ok(warned(validated.value.diagnostics).length >= 1);
-      const edited = await tool(editor, "story_write", {
+      const edited = await tool(editor, "story", {
+        verb: "write",
         documentId: id,
         etag: read.value.etag,
         expectedRevisionId: read.value.revisionId,
@@ -992,8 +1010,12 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
       );
 
       // Filled, the finding goes and the same story publishes.
-      const again = await tool(editor, "story_read", { documentId: id });
-      const filled = await tool(editor, "story_write", {
+      const again = await tool(editor, "story", {
+        verb: "read",
+        documentId: id,
+      });
+      const filled = await tool(editor, "story", {
+        verb: "write",
         documentId: id,
         etag: again.value.etag,
         expectedRevisionId: again.value.revisionId,
@@ -1049,9 +1071,10 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
 
   /** An owner's save over MCP, in Public: it publishes unless something holds it back. */
   const writeLive = async (id, text) => {
-    const read = await tool(owner, "story_read", { documentId: id });
+    const read = await tool(owner, "story", { verb: "read", documentId: id });
     assert.equal(read.ok, true, JSON.stringify(read.value));
-    const saved = await tool(owner, "story_write", {
+    const saved = await tool(owner, "story", {
+      verb: "write",
       documentId: id,
       etag: read.value.etag,
       expectedRevisionId: read.value.revisionId,
@@ -1397,10 +1420,12 @@ The first slide.
         { "If-Match": still.headers.etag },
       );
       assert.equal(declined.status, 200, declined.body);
-      const read = await tool(editor, "story_read", {
+      const read = await tool(editor, "story", {
+        verb: "read",
         documentId: askedStory.json.id,
       });
-      const filled = await tool(editor, "story_write", {
+      const filled = await tool(editor, "story", {
+        verb: "write",
         documentId: askedStory.json.id,
         etag: read.value.etag,
         expectedRevisionId: read.value.revisionId,
@@ -1426,10 +1451,12 @@ The first slide.
         "SELECT id, publication_id FROM documents WHERE title=$1 AND folder_id<>ALL($2::uuid[])",
         ["Asked talk", personalIds],
       );
-      const reread = await tool(editor, "story_read", {
+      const reread = await tool(editor, "story", {
+        verb: "read",
         documentId: askedStory.json.id,
       });
-      const emptied = await tool(editor, "story_write", {
+      const emptied = await tool(editor, "story", {
+        verb: "write",
         documentId: askedStory.json.id,
         etag: reread.value.etag,
         expectedRevisionId: reread.value.revisionId,

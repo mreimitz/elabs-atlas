@@ -1,5 +1,5 @@
 /**
- * DG-227 story_render images (owner decision 2026-11-07, "short-lived link"): each render's
+ * DG-227 story verb render images (owner decision 2026-11-07, "short-lived link"): each render's
  * imageUrl is a sealed link to GET /api/v1/stories/{documentId}/render-image that serves that
  * slide's PNG from the kept route render, for the person who asked only, for at most five
  * minutes. Fake manifest service, read adapter, grants and render service; the real tool, export
@@ -212,9 +212,9 @@ async function world(t, { cacheTtlMs, cacheEntries, cacheBytes } = {}) {
       people[name] = actor;
     },
     render: (actor, args = {}) =>
-      tools.get("story_render").run({
+      tools.get("story").run({
         actor,
-        args: { documentId: STORY, ...args },
+        args: { verb: "render", documentId: STORY, ...args },
         requestId: randomUUID(),
         state: {},
       }),
@@ -306,7 +306,7 @@ test("a link lives at most as long as the kept render it is answered from (5 min
   assert.equal(STORY_RENDER_IMAGE_PURPOSE, "story-render-image");
 });
 
-test("story_render gives each slide a link that serves its PNG to the same person, from one PNG job", async (t) => {
+test("story verb render gives each slide a link that serves its PNG to the same person, from one PNG job", async (t) => {
   const w = await world(t);
   const alice = person();
   w.signIn("alice", alice.session);

@@ -171,7 +171,7 @@ test("managed OpenAPI references, operation IDs and path identities are complete
 
 /**
  * The /api operations that also accept a personal API key: exactly these, by operationId
- * (owner decision 2026-11-07, DG-227 story_render picture links). No pattern or prefix.
+ * (owner decision 2026-11-07, DG-227 story verb render picture links). No pattern or prefix.
  */
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze(["getStoryRenderImage"]);
 
@@ -2942,7 +2942,7 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
       "One family at a time, as each facade ships (find, guide, story, ...); the tool groups cover the families not yet folded.",
   });
   // DG-335 added the lock, thread, inbox, history, media, people and design
-  // facades.
+  // facades, DG-227 the story facade.
   assert.deepEqual(mcp.facades.offered, [
     "find",
     "guide",
@@ -2953,8 +2953,10 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     "media",
     "people",
     "design",
+    "story",
   ]);
-  assert.equal(SERVER_INFO.version.split(".")[0], "3");
+  // DG-227 folded the six story tools into the story facade: the major bump.
+  assert.equal(SERVER_INFO.version.split(".")[0], "4");
   const offeredNames = offeredTools.map((tool) => tool.name);
   for (const removed of ["reference_search", "catalog_search", "spec_guide"]) {
     assert.ok(!offeredNames.includes(removed), removed);
@@ -4667,11 +4669,9 @@ test("DG-382 render features: the contract says a deployment without a render se
     assert.match(op.description, /not retryable and without Retry-After/, id);
     assert.match(op.description, /This deployment has no render service/, id);
   }
-  const tool = contract["x-managed-mcp"].tools.find(
-    (t) => t.name === "story_render",
-  );
+  const tool = contract["x-managed-mcp"].tools.find((t) => t.name === "story");
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.21.0");
+  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0.
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.0.0");
 });

@@ -15,7 +15,7 @@ import { createDesignImpactServices } from "./design-impact-services.mjs";
 
 /**
  * DG-222-D: the compiler contract of a published brand template, by template name and optional
- * version, as `GET /api/v1/story-contract` serves it and DG-227's `story_contract`
+ * version, as `GET /api/v1/story-contract` serves it and DG-227's `story` (verb contract)
  * will call it.
  *
  * - Resolution: the publications of live `story-template` documents whose manifest names

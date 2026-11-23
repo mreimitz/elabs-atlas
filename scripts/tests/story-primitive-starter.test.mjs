@@ -1,8 +1,8 @@
 // DG-365: a primitive's starter comes from the design (RS-32 operations contract: "inserting a
 // primitive needs a starter body per primitive from the design (a `starter` text in the design's
-// primitive entry, served by `story_contract`)"). The story template schema takes an optional
+// primitive entry, served by story verb contract)"). The story template schema takes an optional
 // `starter` on a primitive; the shipped design gives every primitive one that compiles; the
-// contract and story_contract carry it; the slide editor inserts it; a design without one still
+// contract and story verb contract carry it; the slide editor inserts it; a design without one still
 // gets the starter src/spec/story-primitive-starter.ts derives from the definition.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -161,7 +161,7 @@ test("a design without starters gets the one derived from each primitive's defin
   );
 });
 
-test("the contract carries each primitive's starter, and story_contract answers it", async () => {
+test("the contract carries each primitive's starter, and story verb contract answers it", async () => {
   const contract = contractFromManifest(shipped.manifest);
   for (const primitive of contract.primitives)
     assert.equal(
@@ -187,10 +187,10 @@ test("the contract carries each primitive's starter, and story_contract answers 
       createStory: async () => null,
     },
   });
-  const storyContract = tools.find((t) => t.name === "story_contract");
+  const storyContract = tools.find((t) => t.name === "story");
   const answer = await storyContract.run({
     actor: {},
-    args: { template: "corporate", sections: ["primitives"] },
+    args: { verb: "contract", template: "corporate", sections: ["primitives"] },
     requestId: "r",
     state: {},
   });

@@ -19,7 +19,7 @@ import {
  *   the live view while the as-approved view keeps the recorded theme and its values.
  * - Resolving 500 story publications takes a fixed number of queries, whatever the count
  *   (one statement per record kind per batch), and fewer when the facts are cached.
- * - GET /api/v1/story-contract (what the MCP tool story_contract calls) serves the template's
+ * - GET /api/v1/story-contract (what the MCP tool story verb contract calls) serves the template's
  *   effective theme, live, and no value of a theme the reader may not read.
  * - A story that switches to another template follows that template's latest: the template
  *   version its previous publication recorded applies only to the template it was recorded for.

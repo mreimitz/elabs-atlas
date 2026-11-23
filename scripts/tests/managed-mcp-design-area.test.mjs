@@ -737,7 +737,7 @@ test("the contract lists the facade with its operations, actions and version", (
     assert.ok(!mcp.exclusions.planned.some((e) => e.family === family), family);
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw.operations.includes("getThemeArtwork"));
-  assert.equal(mcp.serverInfo.version, "3.21.0"); // DG-335 design to 3.21.0
+  assert.equal(mcp.serverInfo.version, "4.0.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0
   assert.ok(GUIDE_TOPICS.includes("design"));
   // The DG-420 design tools stay as they are.
   for (const name of [

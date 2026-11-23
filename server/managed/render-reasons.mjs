@@ -1,7 +1,7 @@
 /**
  * DG-419 (RS-36 contract B7): why a render feature answered 503 `render-unavailable`. Each
  * reason names the one precondition that failed, never a value (no URL, token, host or
- * message), so it may reach the structured log (error-chain.mjs `reason`) and the story_render
+ * message), so it may reach the structured log (error-chain.mjs `reason`) and the story (verb render)
  * refusal (`reason`, with advice) alike.
  *
  * - `not-configured`: the web server has no render service (`ATLAS_RENDER_SERVICE_URL` and

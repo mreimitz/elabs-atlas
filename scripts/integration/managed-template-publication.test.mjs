@@ -342,7 +342,7 @@ test("brand template publication: version rules, migration report and contract o
         requestId: randomUUID(),
       })
     ).value;
-  // No service creates a Presentation yet (DG-227's story_write will), so the fixture
+  // No service creates a Presentation yet (DG-227's story verb write will), so the fixture
   // stores them through the store's repository, as a later save would leave them.
   const presentation = (who, folderId, title, text) =>
     store.transaction((tx) =>

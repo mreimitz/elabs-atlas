@@ -1,6 +1,6 @@
 /**
- * DG-227 part a: the hosted MCP story tools story_contract, story_read, story_create,
- * story_write and story_validate over fake route adapters. They forward the person and their arguments to
+ * DG-227 part a: the hosted MCP story facade (one tool `story`, verbs contract, read, create,
+ * write and validate; contract 4.0.0 removed the six story_* tools) over fake route adapters. They forward the person and their arguments to
  * the services the HTTP routes use (stories.contract, stories.manifest, stories.createStory,
  * a dry-run writes.saveRevision), answer the shared story compiler's diagnostics, and a
  * create into Public goes to the person's Personal top unless editLive (DG-315 owner
@@ -22,7 +22,12 @@ import {
   createCursorPagination,
 } from "../../server/managed/cursors.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
-import { PUBLIC_GUARDED_TOOLS } from "../../server/managed/mcp/public-edit.mjs";
+import {
+  PUBLIC_GUARDED_TOOLS,
+  PUBLIC_GUARDED_VERBS,
+} from "../../server/managed/mcp/public-edit.mjs";
+import { facadeProblems } from "../../server/managed/mcp/facades.mjs";
+import { compileInput } from "../../server/managed/mcp/schemas.mjs";
 import {
   STORY_CONTRACT_SECTIONS,
   STORY_DIAGNOSTICS,
@@ -187,13 +192,27 @@ function world(overrides = {}) {
 
 const toolsOf = (adapters) =>
   new Map(createManagedTools(adapters).map((tool) => [tool.name, tool]));
-const STORY_TOOLS = [
+const OLD_STORY_TOOLS = [
   "story_contract",
   "story_read",
   "story_create",
   "story_write",
   "story_validate",
+  "story_render",
 ];
+// The arguments one verb takes: the facade's input schema with the verb's own `if/then` branch.
+const verbSchema = (tools, verb) => {
+  const schema = tools.get("story").inputSchema;
+  const branch = schema.allOf.find(
+    (rule) => rule.if.properties.verb.const === verb,
+  ).then;
+  const own = Object.fromEntries(
+    Object.entries(schema.properties).filter(
+      ([key]) => key !== "verb" && branch.properties[key] !== false,
+    ),
+  );
+  return { properties: own, required: branch.required };
+};
 const run = (tools, name, args, state = {}) =>
   tools.get(name).run({ actor, args, requestId, state });
 const named = (calls, name) => calls.filter(([n]) => n === name);
@@ -204,47 +223,63 @@ const SERVICES = new Set([
   "saveRevision",
 ]);
 
-test("the story tools exist only with a story adapter, with their costs and write flag", () => {
+test("the story facade exists only with a story adapter, with its verbs' costs and write hints", async () => {
   const { reads, writes, stories, personal } = world();
   const without = toolsOf({ reads, writes, personal });
-  for (const name of STORY_TOOLS) assert.equal(without.has(name), false);
+  assert.equal(without.has("story"), false);
   const partial = toolsOf({
     reads,
     writes,
     personal,
     stories: { contract() {}, manifest() {} },
   });
-  for (const name of STORY_TOOLS) assert.equal(partial.has(name), false);
+  assert.equal(partial.has("story"), false);
   const tools = toolsOf({ reads, writes, personal, stories });
+  // Contract 4.0.0: the six story_* tools are gone, with no alias.
+  for (const name of OLD_STORY_TOOLS) assert.equal(tools.has(name), false);
+  const story = tools.get("story");
+  assert.deepEqual(facadeProblems(story), []);
   assert.deepEqual(
-    STORY_TOOLS.map((name) => [
-      name,
-      tools.get(name)?.cost,
-      tools.get(name)?.write,
+    Object.entries(story.facade.verbs).map(([verb, spec]) => [
+      verb,
+      spec.cost,
+      spec.hint,
+      story.costFor({ verb }),
+      story.writeFor({ verb }),
     ]),
     [
-      ["story_contract", 2, false],
-      ["story_read", 3, false],
-      ["story_create", 4, true],
-      ["story_write", 2, true],
-      ["story_validate", 4, false],
+      ["contract", 2, "read", 2, false],
+      ["read", 3, "read", 3, false],
+      ["create", 4, "write", 4, true],
+      ["from-document", 5, "write", 5, true],
+      ["write", 2, "write", 2, true],
+      ["validate", 4, "read", 4, false],
+      ["render", 6, "read", 6, false],
     ],
   );
-  // story_create is a Public-guarded create: it takes editLive.
-  const create = tools.get("story_create").inputSchema;
+  // Verb create is a Public-guarded create: it takes editLive.
+  const create = verbSchema(tools, "create");
   assert.equal(create.properties.editLive.type, "boolean");
   assert.deepEqual(create.required, ["title", "text"]);
   // Its folder check follows the same rule (lead ruling, review round 1).
   assert.equal(
-    tools.get("story_validate").inputSchema.properties.editLive.type,
+    verbSchema(tools, "validate").properties.editLive.type,
     "boolean",
+  );
+  // Another verb's argument is refused by the published input schema.
+  const { validate } = compileInput(story.inputSchema);
+  assert.equal(validate({ verb: "contract", template: "corporate" }), true);
+  assert.equal(
+    validate({ verb: "contract", template: "corporate", text: "x" }),
+    false,
   );
 });
 
-test("story_contract reads the named template, or the one a story names, and filters sections", async () => {
+test("story verb contract reads the named template, or the one a story names, and filters sections", async () => {
   const { calls, ...adapters } = world();
   const tools = toolsOf(adapters);
-  const byName = await run(tools, "story_contract", {
+  const byName = await run(tools, "story", {
+    verb: "contract",
     template: "corporate",
     sections: ["canvas", "layouts"],
   });
@@ -256,7 +291,10 @@ test("story_contract reads the named template, or the one a story names, and fil
   assert.deepEqual(Object.keys(byName.contract), ["canvas", "layouts"]);
   assert.deepEqual(byName.contract.layouts, corporate.layouts);
   assert.equal(byName.publicationId, ID(40));
-  const byStory = await run(tools, "story_contract", { documentId: STORY });
+  const byStory = await run(tools, "story", {
+    verb: "contract",
+    documentId: STORY,
+  });
   assert.deepEqual(named(calls, "contract")[1][1], {
     actor,
     template: "corporate",
@@ -270,27 +308,34 @@ test("story_contract reads the named template, or the one a story names, and fil
     { documentId: STORY, version: "1.0.0" },
   ])
     await assert.rejects(
-      run(tools, "story_contract", args),
+      run(tools, "story", { verb: "contract", ...args }),
       { name: "ToolArgumentError" },
       JSON.stringify(args),
     );
   // A diagram is not a story: not-found, before any contract read.
   const before = named(calls, "contract").length;
-  await assert.rejects(run(tools, "story_contract", { documentId: DIAGRAM }), {
-    code: "not-found",
-  });
+  await assert.rejects(
+    run(tools, "story", { verb: "contract", documentId: DIAGRAM }),
+    {
+      code: "not-found",
+    },
+  );
   assert.equal(named(calls, "contract").length, before);
 });
 
-test("story_contract keeps the effective theme by default and leaves it out unless sections names it", async () => {
+test("story verb contract keeps the effective theme by default and leaves it out unless sections names it", async () => {
   const { calls, ...adapters } = world();
   const tools = toolsOf(adapters);
   // No sections: the whole answer, as GET /api/v1/story-contract serves it.
-  const whole = await run(tools, "story_contract", { template: "corporate" });
+  const whole = await run(tools, "story", {
+    verb: "contract",
+    template: "corporate",
+  });
   assert.deepEqual(whole.theme, EFFECTIVE_THEME);
   assert.deepEqual(whole.contract, corporate);
   // sections without "theme": no theme key at all.
-  const without = await run(tools, "story_contract", {
+  const without = await run(tools, "story", {
+    verb: "contract",
     template: "corporate",
     sections: ["canvas"],
   });
@@ -298,26 +343,27 @@ test("story_contract keeps the effective theme by default and leaves it out unle
   assert.deepEqual(Object.keys(without.contract), ["canvas"]);
   assert.equal(without.publicationId, ID(40));
   // "theme" alone: the theme and an empty contract.
-  const only = await run(tools, "story_contract", {
+  const only = await run(tools, "story", {
+    verb: "contract",
     template: "corporate",
     sections: ["theme"],
   });
   assert.deepEqual(only.theme, EFFECTIVE_THEME);
   assert.deepEqual(only.contract, {});
-  const both = await run(tools, "story_contract", {
+  const both = await run(tools, "story", {
+    verb: "contract",
     template: "corporate",
     sections: ["layouts", "theme"],
   });
   assert.deepEqual(both.theme, EFFECTIVE_THEME);
   assert.deepEqual(Object.keys(both.contract), ["layouts"]);
   // The input schema names "theme" next to the contract sections, and nothing else new.
-  const tool = tools.get("story_contract");
-  const names = tool.inputSchema.properties.sections.items.enum;
+  const names = verbSchema(tools, "contract").properties.sections.items.enum;
   assert.deepEqual(names, [...STORY_CONTRACT_SECTIONS, "theme"]);
   assert.equal(named(calls, "contract").length, 4);
 });
 
-test("story_contract answers the design's six motion keys, the section 1 defaults filled in (RS-32 motion contract section 9)", async () => {
+test("story verb contract answers the design's six motion keys, the section 1 defaults filled in (RS-32 motion contract section 9)", async () => {
   const parsed = parseTemplate(
     readFileSync(
       new URL(
@@ -338,7 +384,8 @@ test("story_contract answers the design's six motion keys, the section 1 default
       theme: EFFECTIVE_THEME,
     }),
   });
-  const answer = await run(toolsOf(adapters), "story_contract", {
+  const answer = await run(toolsOf(adapters), "story", {
+    verb: "contract",
     template: "corporate",
     sections: ["motion"],
   });
@@ -360,10 +407,10 @@ test("story_contract answers the design's six motion keys, the section 1 default
   assert.deepEqual(motion.meaning, parsed.manifest.motion.meaning ?? {});
 });
 
-test("story_read answers the text, slides, diagnostics and the readable scenes without their notes", async () => {
+test("story verb read answers the text, slides, diagnostics and the readable scenes without their notes", async () => {
   const { calls, ...adapters } = world();
   const tools = toolsOf(adapters);
-  const result = await run(tools, "story_read", { documentId: STORY });
+  const result = await run(tools, "story", { verb: "read", documentId: STORY });
   assert.equal(result.text, VALID);
   assert.equal(result.etag, ETAG);
   assert.equal(result.revisionId, HEAD);
@@ -395,20 +442,28 @@ test("story_read answers the text, slides, diagnostics and the readable scenes w
   });
   const { calls: _c, ...brokenAdapters } = broken;
   assert.equal(
-    (await run(toolsOf(brokenAdapters), "story_read", { documentId: STORY }))
-      .readable,
+    (
+      await run(toolsOf(brokenAdapters), "story", {
+        verb: "read",
+        documentId: STORY,
+      })
+    ).readable,
     null,
   );
   // Any other kind is not-found.
-  await assert.rejects(run(tools, "story_read", { documentId: DIAGRAM }), {
-    code: "not-found",
-  });
+  await assert.rejects(
+    run(tools, "story", { verb: "read", documentId: DIAGRAM }),
+    {
+      code: "not-found",
+    },
+  );
 });
 
-test("story_create forwards the person, folder, title and text to createStory and answers the document", async () => {
+test("story verb create forwards the person, folder, title and text to createStory and answers the document", async () => {
   const { calls, ...adapters } = world();
   const tools = toolsOf(adapters);
-  const result = await run(tools, "story_create", {
+  const result = await run(tools, "story", {
+    verb: "create",
     folderId: TEAM,
     title: "Pitch",
     text: VALID,
@@ -419,6 +474,7 @@ test("story_create forwards the person, folder, title and text to createStory an
     requestId,
   });
   assert.deepEqual(result, {
+    verb: "create",
     document: {
       id: CREATED,
       folderId: TEAM,
@@ -431,10 +487,11 @@ test("story_create forwards the person, folder, title and text to createStory an
     diagnostics: [],
   });
   // Without folderId: the top of the person's Personal area.
-  await run(tools, "story_create", { title: "Mine", text: VALID });
+  await run(tools, "story", { verb: "create", title: "Mine", text: VALID });
   assert.equal(named(calls, "createStory")[1][1].input.folderId, PERSONAL);
   // dryRun is forwarded and writes nothing of its own.
-  const dry = await run(tools, "story_create", {
+  const dry = await run(tools, "story", {
+    verb: "create",
     folderId: TEAM,
     title: "Pitch",
     text: VALID,
@@ -442,6 +499,7 @@ test("story_create forwards the person, folder, title and text to createStory an
   });
   assert.equal(named(calls, "createStory")[2][1].dryRun, true);
   assert.deepEqual(dry, {
+    verb: "create",
     dryRun: true,
     valid: true,
     diagnosticCount: 0,
@@ -449,7 +507,123 @@ test("story_create forwards the person, folder, title and text to createStory an
   });
 });
 
-test("story_create refuses an invalid story with the compiler's diagnostics, and an oversize text before any call", async () => {
+test("story verb from-document builds the story from a readable Markdown document and creates it as verb create does", async () => {
+  // The document id the fixture story names as its source.
+  const DOC = "11111111-2222-4333-8444-555555555555";
+  const dir = "../../tests/fixtures/stories/from-document/";
+  const source = readFileSync(
+    new URL(`${dir}source.md`, import.meta.url),
+    "utf8",
+  );
+  const expected = readFileSync(
+    new URL(`${dir}expected.story.md`, import.meta.url),
+    "utf8",
+  );
+  // The shipped corporate design, which has the from-document slide kind.
+  const design = contractFromManifest(
+    parseTemplate(
+      readFileSync(
+        new URL(
+          "../../pack/neutral/workspace/templates/corporate.story-template.yaml",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ).manifest,
+  );
+  const { calls, ...adapters } = world({
+    getDocument: ({ documentId }) => {
+      if (documentId === DOC)
+        return {
+          value: {
+            id: DOC,
+            folderId: TEAM,
+            title: "Order platform",
+            kind: "doc",
+            headRevisionId: HEAD,
+          },
+          etag: ETAG,
+        };
+      if (documentId === DIAGRAM)
+        return {
+          value: { id: DIAGRAM, kind: "diagram", headRevisionId: HEAD },
+          etag: ETAG,
+        };
+      throw new StoreError("not-found");
+    },
+    getRevision: () => ({ id: HEAD, yaml: source }),
+    contract: ({ template, version }) => ({
+      template: template ?? "corporate",
+      version: version ?? "1.0.0",
+      publicationId: ID(40),
+      documentId: ID(41),
+      contract: design,
+      theme: EFFECTIVE_THEME,
+    }),
+  });
+  const tools = toolsOf(adapters);
+  const result = await run(tools, "story", {
+    verb: "from-document",
+    documentId: DOC,
+    folderId: TEAM,
+  });
+  // The document is read at its head revision, the design is the tenant's default.
+  assert.equal(named(calls, "getRevision")[0][1].revisionId, HEAD);
+  assert.deepEqual(named(calls, "contract")[0][1], {
+    actor,
+    tenantDefault: true,
+    version: null,
+    theme: false,
+  });
+  // The create is verb create's: the built text, the document's title.
+  assert.deepEqual(named(calls, "createStory")[0][1], {
+    actor,
+    input: { folderId: TEAM, title: "Order platform", yaml: expected },
+    requestId,
+  });
+  assert.equal(result.verb, "from-document");
+  assert.equal(result.valid, true);
+  assert.equal(result.document.id, CREATED);
+  assert.equal(result.sourceDocumentId, DOC);
+  assert.deepEqual(result.placeholders, ["next-step"]);
+  assert.equal(result.slides[0].id, "s-cover");
+  assert.equal(result.slides.at(-1).layout, "end");
+  assert.equal(result.text, undefined);
+  // dryRun answers the text that would be created; title names the story and its cover.
+  const dry = await run(tools, "story", {
+    verb: "from-document",
+    documentId: DOC,
+    title: "Events",
+    template: "corporate",
+    dryRun: true,
+  });
+  assert.equal(dry.dryRun, true);
+  assert.equal(
+    dry.text,
+    expected
+      .replace('title: "Order platform: from batch to events"', "title: Events")
+      .replace("# Order platform: from batch to events", "# Events"),
+  );
+  assert.equal(named(calls, "createStory")[1][1].input.title, "Events");
+  assert.equal(named(calls, "contract")[1][1].template, "corporate");
+  // Another kind is not-found and an unknown heading invalid-request; neither creates.
+  const before = named(calls, "createStory").length;
+  await assert.rejects(
+    run(tools, "story", { verb: "from-document", documentId: DIAGRAM }),
+    { code: "not-found" },
+  );
+  await assert.rejects(
+    run(tools, "story", {
+      verb: "from-document",
+      documentId: DOC,
+      headings: ["No such section"],
+    }),
+    { name: "ToolArgumentError" },
+  );
+  assert.equal(named(calls, "createStory").length, before);
+});
+
+test("story verb create refuses an invalid story with the compiler's diagnostics, and an oversize text before any call", async () => {
   const invalid = world({
     createStory: () => {
       throw new StoreError("invalid-content");
@@ -461,8 +635,8 @@ test("story_create refuses an invalid story with the compiler's diagnostics, and
   await assert.rejects(
     run(
       tools,
-      "story_create",
-      { folderId: TEAM, title: "Pitch", text: INVALID },
+      "story",
+      { verb: "create", folderId: TEAM, title: "Pitch", text: INVALID },
       state,
     ),
     { code: "invalid-content" },
@@ -473,12 +647,13 @@ test("story_create refuses an invalid story with the compiler's diagnostics, and
   assert.equal(state.diagnosis.diagnostics[0].severity, "error");
   // The tool's error answer carries the diagnosis.
   assert.deepEqual(
-    tools.get("story_create").errorExtra(state),
+    tools.get("story").errorExtra({ ...state, verb: "create" }),
     state.diagnosis,
   );
   const before = calls.filter(([n]) => SERVICES.has(n)).length;
   await assert.rejects(
-    run(tools, "story_create", {
+    run(tools, "story", {
+      verb: "create",
       folderId: TEAM,
       title: "Pitch",
       text: "x".repeat(STORY_TEXT_MAX_BYTES + 1),
@@ -488,10 +663,11 @@ test("story_create refuses an invalid story with the compiler's diagnostics, and
   assert.equal(calls.filter(([n]) => SERVICES.has(n)).length, before);
 });
 
-test("story_create into a Public folder creates at the Personal top unless editLive (DG-315)", async () => {
+test("story verb create into a Public folder creates at the Personal top unless editLive (DG-315)", async () => {
   const { calls, ...adapters } = world();
   const tools = toolsOf(adapters);
-  const redirected = await run(tools, "story_create", {
+  const redirected = await run(tools, "story", {
+    verb: "create",
     folderId: PUBLIC_ASSETS,
     title: "Pitch",
     text: VALID,
@@ -509,7 +685,8 @@ test("story_create into a Public folder creates at the Personal top unless editL
   });
   assert.match(redirected.message, /Public is unchanged/);
   // With editLive the create goes into the Public folder itself.
-  const live = await run(tools, "story_create", {
+  const live = await run(tools, "story", {
+    verb: "create",
     folderId: PUBLIC_ASSETS,
     title: "Pitch",
     text: VALID,
@@ -519,7 +696,8 @@ test("story_create into a Public folder creates at the Personal top unless editL
   assert.equal(live.live, true);
   assert.equal(live.document.folderId, PUBLIC_ASSETS);
   // A folder outside Public is created in as given, without the Public fields.
-  const team = await run(tools, "story_create", {
+  const team = await run(tools, "story", {
+    verb: "create",
     folderId: TEAM,
     title: "Pitch",
     text: VALID,
@@ -529,10 +707,11 @@ test("story_create into a Public folder creates at the Personal top unless editL
   assert.equal(team.createdIn, undefined);
 });
 
-test("story_validate checks a Public folder's create where story_create would make it", async () => {
+test("story verb validate checks a Public folder's create where verb create would make it", async () => {
   const { calls, ...adapters } = world();
   const tools = toolsOf(adapters);
-  const redirected = await run(tools, "story_validate", {
+  const redirected = await run(tools, "story", {
+    verb: "validate",
     folderId: PUBLIC_ASSETS,
     text: VALID,
   });
@@ -543,7 +722,8 @@ test("story_validate checks a Public folder's create where story_create would ma
   assert.equal(redirected.live, false);
   assert.equal(redirected.next, undefined);
   assert.equal(redirected.createdIn, undefined);
-  const live = await run(tools, "story_validate", {
+  const live = await run(tools, "story", {
+    verb: "validate",
     folderId: PUBLIC_ASSETS,
     text: VALID,
     editLive: true,
@@ -554,7 +734,8 @@ test("story_validate checks a Public folder's create where story_create would ma
   assert.equal(live.live, true);
   // documentId with a Public folderId is still "not both", not a save check.
   await assert.rejects(
-    run(tools, "story_validate", {
+    run(tools, "story", {
+      verb: "validate",
       text: VALID,
       documentId: STORY,
       folderId: PUBLIC_ASSETS,
@@ -564,7 +745,7 @@ test("story_validate checks a Public folder's create where story_create would ma
   assert.equal(named(calls, "createStory").length, 2);
 });
 
-test("story_validate checks the text alone, as a save of a story, or as a create in a folder", async () => {
+test("story verb validate checks the text alone, as a save of a story, or as a create in a folder", async () => {
   const { calls, ...adapters } = world({
     saveRevision: () => ({
       dryRun: true,
@@ -583,7 +764,7 @@ test("story_validate checks the text alone, as a save of a story, or as a create
     }),
   });
   const tools = toolsOf(adapters);
-  const text = await run(tools, "story_validate", { text: INVALID });
+  const text = await run(tools, "story", { verb: "validate", text: INVALID });
   assert.equal(text.valid, false);
   assert.equal(text.checked, "text");
   assert.equal(text.referencesResolved, false);
@@ -596,7 +777,8 @@ test("story_validate checks the text alone, as a save of a story, or as a create
     0,
   );
 
-  const save = await run(tools, "story_validate", {
+  const save = await run(tools, "story", {
+    verb: "validate",
     text: VALID,
     documentId: STORY,
   });
@@ -622,7 +804,8 @@ test("story_validate checks the text alone, as a save of a story, or as a create
     [["dependency-unreadable", "dependencies", "error"]],
   );
 
-  const create = await run(tools, "story_validate", {
+  const create = await run(tools, "story", {
+    verb: "validate",
     text: VALID,
     folderId: TEAM,
   });
@@ -639,7 +822,8 @@ test("story_validate checks the text alone, as a save of a story, or as a create
   );
 
   await assert.rejects(
-    run(tools, "story_validate", {
+    run(tools, "story", {
+      verb: "validate",
       text: VALID,
       documentId: STORY,
       folderId: TEAM,
@@ -647,12 +831,12 @@ test("story_validate checks the text alone, as a save of a story, or as a create
     { name: "ToolArgumentError" },
   );
   await assert.rejects(
-    run(tools, "story_validate", { text: VALID, documentId: DIAGRAM }),
+    run(tools, "story", { verb: "validate", text: VALID, documentId: DIAGRAM }),
     { code: "not-found" },
   );
 });
 
-test("story_contract by documentId of a story naming no design answers the tenant's default, as its save compiles; with no default, not-found", async () => {
+test("story verb contract by documentId of a story naming no design answers the tenant's default, as its save compiles; with no default, not-found", async () => {
   const UNNAMED = VALID.replace(/^template: corporate\n/m, "");
   assert.notEqual(UNNAMED, VALID);
   const worldOf = (text, contract) => {
@@ -685,7 +869,8 @@ test("story_contract by documentId of a story naming no design answers the tenan
     };
   };
   const unnamed = worldOf(UNNAMED, theDefault);
-  const answer = await run(unnamed.tools, "story_contract", {
+  const answer = await run(unnamed.tools, "story", {
+    verb: "contract",
     documentId: STORY,
   });
   assert.equal(answer.template, "corporate");
@@ -698,7 +883,7 @@ test("story_contract by documentId of a story naming no design answers the tenan
     throw new StoreError("not-found");
   });
   await assert.rejects(
-    run(without.tools, "story_contract", { documentId: STORY }),
+    run(without.tools, "story", { verb: "contract", documentId: STORY }),
     { code: "not-found" },
   );
   // A story that names a design reads that one, with a default set or not.
@@ -709,13 +894,13 @@ test("story_contract by documentId of a story naming no design answers the tenan
     contract: corporate,
     theme: null,
   }));
-  await run(naming.tools, "story_contract", { documentId: STORY });
+  await run(naming.tools, "story", { verb: "contract", documentId: STORY });
   assert.deepEqual(naming.asked, [
     { actor, template: "corporate", version: null },
   ]);
 });
 
-test("story_validate agrees with a save on a story naming no design: the tenant's default, or L-001 without one (DG-329)", async () => {
+test("story verb validate agrees with a save on a story naming no design: the tenant's default, or L-001 without one (DG-329)", async () => {
   const UNNAMED = VALID.replace(/^template: corporate\n/m, "");
   assert.notEqual(UNNAMED, VALID);
   const asked = [];
@@ -734,14 +919,18 @@ test("story_validate agrees with a save on a story naming no design: the tenant'
     if (!tenantDefault) throw new StoreError("not-found");
     return { template: "corporate", version: "1.0.0", contract: corporate };
   });
-  const defaulted = await run(withDefault, "story_validate", { text: UNNAMED });
+  const defaulted = await run(withDefault, "story", {
+    verb: "validate",
+    text: UNNAMED,
+  });
   assert.equal(defaulted.valid, true, JSON.stringify(defaulted.diagnostics));
   assert.deepEqual(defaulted.diagnostics, []);
   assert.deepEqual(asked, [
     { actor, tenantDefault: true, version: null, theme: false },
   ]);
   // The default's contract still checks the text: a layout it does not have is refused.
-  const wrongLayout = await run(withDefault, "story_validate", {
+  const wrongLayout = await run(withDefault, "story", {
+    verb: "validate",
     text: INVALID.replace(/^template: corporate\n/m, ""),
   });
   assert.equal(wrongLayout.valid, false);
@@ -750,7 +939,10 @@ test("story_validate agrees with a save on a story naming no design: the tenant'
   const without = worldWith(() => {
     throw new StoreError("not-found");
   });
-  const refused = await run(without, "story_validate", { text: UNNAMED });
+  const refused = await run(without, "story", {
+    verb: "validate",
+    text: UNNAMED,
+  });
   assert.equal(refused.valid, false);
   assert.deepEqual(
     refused.diagnostics.map((d) => [d.code, d.message]),
@@ -758,7 +950,10 @@ test("story_validate agrees with a save on a story naming no design: the tenant'
   );
   // A story that names a design never takes the default, even with one set.
   asked.length = 0;
-  const named = await run(withDefault, "story_validate", { text: VALID });
+  const named = await run(withDefault, "story", {
+    verb: "validate",
+    text: VALID,
+  });
   assert.equal(named.valid, false, "the fake answers the default only");
   assert.deepEqual(asked, [
     { actor, template: "corporate", version: null, theme: false },
@@ -768,7 +963,8 @@ test("story_validate agrees with a save on a story naming no design: the tenant'
 test("a story with no readable template reports L-001, and the diagnostics list is bounded", async () => {
   const { ...adapters } = world();
   const tools = toolsOf(adapters);
-  const unknown = await run(tools, "story_validate", {
+  const unknown = await run(tools, "story", {
+    verb: "validate",
     text: VALID.replace("template: corporate", "template: harbour"),
   });
   assert.equal(unknown.valid, false);
@@ -783,7 +979,7 @@ test("a story with no readable template reports L-001, and the diagnostics list 
     { length: STORY_DIAGNOSTICS + 5 },
     (_, n) => slide(n),
   ).join("\n")}`;
-  const bounded = await run(tools, "story_validate", { text: many });
+  const bounded = await run(tools, "story", { verb: "validate", text: many });
   assert.ok(
     bounded.diagnosticCount > STORY_DIAGNOSTICS,
     bounded.diagnosticCount,
@@ -824,10 +1020,10 @@ const appending = (calls) => ({
 });
 const WRITE = { documentId: STORY, etag: ETAG, expectedRevisionId: HEAD };
 
-test("story_write takes exactly one of text and operations, is a guarded save, and bounds the operations", async () => {
+test("story verb write takes exactly one of text and operations, is a guarded save, and bounds the operations", async () => {
   const { calls, ...adapters } = world();
   const tools = toolsOf({ ...adapters, flow: appending(calls) });
-  const schema = tools.get("story_write").inputSchema;
+  const schema = verbSchema(tools, "write");
   assert.deepEqual(schema.required, [
     "documentId",
     "etag",
@@ -835,17 +1031,22 @@ test("story_write takes exactly one of text and operations, is a guarded save, a
   ]);
   assert.equal(schema.properties.operations.maxItems, 64);
   assert.equal(schema.properties.editLive.type, "boolean");
-  assert.ok(PUBLIC_GUARDED_TOOLS.includes("story_write"));
+  assert.ok(PUBLIC_GUARDED_VERBS.story.includes("write"));
+  assert.deepEqual(
+    PUBLIC_GUARDED_TOOLS.filter((name) => name.startsWith("story")),
+    [],
+  );
   for (const args of [
     { ...WRITE },
     { ...WRITE, text: VALID, operations: [{ op: "add", line: "x" }] },
   ])
-    await assert.rejects(run(tools, "story_write", args), {
+    await assert.rejects(run(tools, "story", { verb: "write", ...args }), {
       name: "ToolArgumentError",
       issues: ["Give exactly one of text and operations."],
     });
   await assert.rejects(
-    run(tools, "story_write", {
+    run(tools, "story", {
+      verb: "write",
       ...WRITE,
       text: "x".repeat(STORY_TEXT_MAX_BYTES + 1),
     }),
@@ -855,11 +1056,12 @@ test("story_write takes exactly one of text and operations, is a guarded save, a
   assert.deepEqual(calls, []);
 });
 
-test("story_write saves the whole text as the studio's save, with revision fields and no text back", async () => {
+test("story verb write saves the whole text as the studio's save, with revision fields and no text back", async () => {
   const { calls, ...adapters } = world({ saveRevision: stored });
   const tools = toolsOf(adapters);
   const text = `${VALID}\n`;
-  const result = await run(tools, "story_write", {
+  const result = await run(tools, "story", {
+    verb: "write",
     ...WRITE,
     text,
     summary: "Tightened the opening",
@@ -889,14 +1091,15 @@ test("story_write saves the whole text as the studio's save, with revision field
   );
 });
 
-test("story_write applies operations to the named revision's text and saves exactly what the text path saves", async () => {
+test("story verb write applies operations to the named revision's text and saves exactly what the text path saves", async () => {
   const { calls, ...adapters } = world({ saveRevision: stored });
   const tools = toolsOf({ ...adapters, flow: appending(calls) });
   const operations = [
     { op: "add", line: "\nOne" },
     { op: "add", line: "\nTwo" },
   ];
-  const viaOperations = await run(tools, "story_write", {
+  const viaOperations = await run(tools, "story", {
+    verb: "write",
     ...WRITE,
     operations,
   });
@@ -909,7 +1112,8 @@ test("story_write applies operations to the named revision's text and saves exac
     documentId: STORY,
     revisionId: HEAD,
   });
-  const viaText = await run(tools, "story_write", {
+  const viaText = await run(tools, "story", {
+    verb: "write",
     ...WRITE,
     text: `${VALID}\nOne\nTwo`,
   });
@@ -923,15 +1127,16 @@ test("story_write applies operations to the named revision's text and saves exac
   assert.deepEqual(rest, viaText);
 });
 
-test("a refused operation refuses the whole story_write with its index, and nothing is saved", async () => {
+test("a refused operation refuses the whole verb write with its index, and nothing is saved", async () => {
   const { calls, ...adapters } = world({ saveRevision: stored });
   const tools = toolsOf({ ...adapters, flow: appending(calls) });
   const state = {};
   await assert.rejects(
     run(
       tools,
-      "story_write",
+      "story",
       {
+        verb: "write",
         ...WRITE,
         operations: [{ op: "add", line: "x" }, { op: "refuse" }],
       },
@@ -953,11 +1158,12 @@ test("a refused operation refuses the whole story_write with its index, and noth
   assert.deepEqual(named(calls, "saveRevision"), []);
 });
 
-test("story_write refuses another kind, an unreadable story and a missing engine without saving", async () => {
+test("story verb write refuses another kind, an unreadable story and a missing engine without saving", async () => {
   const { calls, ...adapters } = world({ saveRevision: stored });
   const withEngine = toolsOf({ ...adapters, flow: appending(calls) });
   await assert.rejects(
-    run(withEngine, "story_write", {
+    run(withEngine, "story", {
+      verb: "write",
       ...WRITE,
       documentId: DIAGRAM,
       text: VALID,
@@ -966,7 +1172,8 @@ test("story_write refuses another kind, an unreadable story and a missing engine
   );
   // A story the person may not read (a reader's of another's draft included) is not-found.
   await assert.rejects(
-    run(withEngine, "story_write", {
+    run(withEngine, "story", {
+      verb: "write",
       ...WRITE,
       documentId: ID(12),
       text: VALID,
@@ -980,38 +1187,41 @@ test("story_write refuses another kind, an unreadable story and a missing engine
     },
   });
   await assert.rejects(
-    run(
-      toolsOf({ ...hiddenAdapters, flow: appending(hidden) }),
-      "story_write",
-      {
-        ...WRITE,
-        operations: [{ op: "add", line: "x" }],
-      },
-    ),
+    run(toolsOf({ ...hiddenAdapters, flow: appending(hidden) }), "story", {
+      verb: "write",
+      ...WRITE,
+      operations: [{ op: "add", line: "x" }],
+    }),
     { code: "not-found" },
   );
   assert.deepEqual(named(hidden, "storyOperations"), []);
   // Without the content engine the operations path is unavailable, the text path still saves.
   const withoutEngine = toolsOf(adapters);
   await assert.rejects(
-    run(withoutEngine, "story_write", {
+    run(withoutEngine, "story", {
+      verb: "write",
       ...WRITE,
       operations: [{ op: "add", line: "x" }],
     }),
     { code: "unavailable" },
   );
   assert.deepEqual(named(calls, "saveRevision"), []);
-  assert.equal(withoutEngine.has("story_write"), true);
+  assert.equal(withoutEngine.has("story"), true);
 });
 
-test("story_write: an unchanged text and a dry run write nothing, an invalid story answers its diagnostics", async () => {
+test("story verb write: an unchanged text and a dry run write nothing, an invalid story answers its diagnostics", async () => {
   const { calls, ...adapters } = world({ saveRevision: stored });
   const tools = toolsOf(adapters);
-  const same = await run(tools, "story_write", { ...WRITE, text: VALID });
-  assert.deepEqual(same, { unchanged: true, revisionId: HEAD });
+  const same = await run(tools, "story", {
+    verb: "write",
+    ...WRITE,
+    text: VALID,
+  });
+  assert.deepEqual(same, { verb: "write", unchanged: true, revisionId: HEAD });
   // The save still proves the etag, revision and right to save, as a dry run.
   assert.equal(named(calls, "saveRevision")[0][1].dryRun, true);
-  const dry = await run(tools, "story_write", {
+  const dry = await run(tools, "story", {
+    verb: "write",
     ...WRITE,
     text: `${VALID}\n`,
     dryRun: true,
@@ -1026,7 +1236,12 @@ test("story_write: an unchanged text and a dry run write nothing, an invalid sto
   });
   const state = {};
   await assert.rejects(
-    run(toolsOf(refusing), "story_write", { ...WRITE, text: INVALID }, state),
+    run(
+      toolsOf(refusing),
+      "story",
+      { verb: "write", ...WRITE, text: INVALID },
+      state,
+    ),
     { code: "invalid-content" },
   );
   assert.equal(state.diagnosis.valid, false);
@@ -1057,11 +1272,16 @@ test("a refusal caused by a missing or non-text argument says so, with no interp
   ]) {
     const state = {};
     await assert.rejects(
-      run(tools, "story_write", { ...WRITE, operations: [operation] }, state),
+      run(
+        tools,
+        "story",
+        { verb: "write", ...WRITE, operations: [operation] },
+        state,
+      ),
       {
         name: "ToolArgumentError",
         issues: [
-          "Operation 0 (setSceneNotes): an argument is missing or is not text; story_read lists the ids.",
+          "Operation 0 (setSceneNotes): an argument is missing or is not text; verb read lists the ids.",
         ],
       },
     );
@@ -1070,7 +1290,7 @@ test("a refusal caused by a missing or non-text argument says so, with no interp
       op: "setSceneNotes",
       reason: "unknown-scene",
       message:
-        "Operation 0 (setSceneNotes): an argument is missing or is not text; story_read lists the ids.",
+        "Operation 0 (setSceneNotes): an argument is missing or is not text; verb read lists the ids.",
     });
     assert.doesNotMatch(
       JSON.stringify(state.diagnosis),
@@ -1080,7 +1300,7 @@ test("a refusal caused by a missing or non-text argument says so, with no interp
   assert.deepEqual(named(calls, "saveRevision"), []);
 });
 
-test("story_write operations on a Public story save into the Personal copy's head, like a text write", async () => {
+test("story verb write operations on a Public story save into the Personal copy's head, like a text write", async () => {
   const COPY = ID(60);
   const COPY_HEAD = ID(61);
   const PUBLICATION = ID(50);
@@ -1141,7 +1361,11 @@ test("story_write operations on a Public story save into the Personal copy's hea
     },
   });
   const operations = [{ op: "add", line: "\nOne" }];
-  const result = await run(tools, "story_write", { ...WRITE, operations });
+  const result = await run(tools, "story", {
+    verb: "write",
+    ...WRITE,
+    operations,
+  });
   assert.deepEqual(named(calls, "createCopy")[0][1], {
     sourcePublicationId: PUBLICATION,
   });
@@ -1164,12 +1388,12 @@ test("story_write operations on a Public story save into the Personal copy's hea
   assert.equal(saves[0][1].input.yaml, `${VALID}\nOne`);
 });
 
-// DG-227 slide operations: story_write's description names the thirteen slide operations the
+// DG-227 slide operations: the story facade's description (verb write) names the thirteen slide operations the
 // shared dispatch joined and the three behaviours a client cannot guess from their names.
-test("story_write's description names the slide operations and their limits", () => {
+test("the story facade's description names verb write's slide operations and their limits", () => {
   const { reads, writes, stories, personal } = world();
   const { description } = toolsOf({ reads, writes, personal, stories }).get(
-    "story_write",
+    "story",
   );
   for (const op of [
     "insertSlide",
@@ -1196,7 +1420,7 @@ test("story_write's description names the slide operations and their limits", ()
   );
 });
 
-test("story_contract exposes the design stage as a selectable section", async () => {
+test("story verb contract exposes the design stage as a selectable section", async () => {
   const stage = {
     background: {
       kind: "gradient",
@@ -1218,12 +1442,13 @@ test("story_contract exposes the design stage as a selectable section", async ()
     }),
   );
   assert.ok(
-    tools
-      .get("story_contract")
-      .inputSchema.properties.sections.items.enum.includes("stage"),
+    verbSchema(tools, "contract").properties.sections.items.enum.includes(
+      "stage",
+    ),
     "remote clients can select stage in the published input schema",
   );
-  const result = await run(tools, "story_contract", {
+  const result = await run(tools, "story", {
+    verb: "contract",
     template: "corporate",
     sections: ["stage"],
   });
@@ -1231,7 +1456,7 @@ test("story_contract exposes the design stage as a selectable section", async ()
   assert.equal(Object.hasOwn(result, "theme"), false);
 });
 
-test("story_contract exposes the authored waiting screen as a selectable section", async () => {
+test("story verb contract exposes the authored waiting screen as a selectable section", async () => {
   const waitingScreen = {
     source: "--- {#s-waiting layout=cover}\n# Waiting\n",
   };
@@ -1248,11 +1473,12 @@ test("story_contract exposes the authored waiting screen as a selectable section
     }),
   );
   assert.ok(
-    tools
-      .get("story_contract")
-      .inputSchema.properties.sections.items.enum.includes("waitingScreen"),
+    verbSchema(tools, "contract").properties.sections.items.enum.includes(
+      "waitingScreen",
+    ),
   );
-  const result = await run(tools, "story_contract", {
+  const result = await run(tools, "story", {
+    verb: "contract",
     template: "corporate",
     sections: ["waitingScreen"],
   });

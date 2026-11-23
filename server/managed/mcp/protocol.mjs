@@ -240,8 +240,10 @@ export function instructionsFor(toolNames) {
           "Products: guide kind product, then the product_* tools (group products).",
         ]
       : []),
-    ...(has("story_read")
-      ? ["Stories: guide kind story, then the story_* tools (group stories)."]
+    ...(has("story")
+      ? [
+          "Stories: guide kind story, then the story tool and its verbs (group stories).",
+        ]
       : []),
     // Confirmations name actions, not tools: most of those tools are outside
     // the core group a new key lists.

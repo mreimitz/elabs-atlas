@@ -1360,7 +1360,7 @@
           "$ref": "#/$defs/text"
         },
         "starter": {
-          "description": "The text the slide editor inserts for this primitive: the primitive's own story source (its fence, attributes, children and placeholder words), neutral and compiling. Served by `story_contract`; without it the editor builds one from the definition.",
+          "description": "The text the slide editor inserts for this primitive: the primitive's own story source (its fence, attributes, children and placeholder words), neutral and compiling. Served by `story` (verb contract); without it the editor builds one from the definition.",
           "type": "string",
           "minLength": 1,
           "maxLength": 4000

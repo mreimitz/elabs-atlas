@@ -435,7 +435,7 @@ function placeholderInformation(uses) {
 /**
  * A `doc` only: anything else is refused, naming the tool that takes it; an
  * Image asset (DG-145) is changed only in Atlas, a story (DG-221)
- * with story_write and a brand template in Atlas.
+ * with story (verb write) and a brand template in Atlas.
  */
 function requireMarkdown(document, documentId) {
   refuseImageKind(document?.kind);

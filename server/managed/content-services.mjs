@@ -423,7 +423,7 @@ export function createContentServices(config) {
     // DG-260: nor a project file; only createProject (project-services.mjs)
     // makes one, with its folder and its owner's grant. DG-288: nor a story,
     // whose references are followed now; only createStory (DG-227: the
-    // POST /api/v1/stories route and the MCP story_create) makes one, and it
+    // POST /api/v1/stories route and the MCP story (verb create)) makes one, and it
     // alone passes `options.story`, which admits the story kind and nothing else.
     // The generic create's refusal of a story names that create
     // (`story-create-elsewhere`, 400 invalid-request); it reads nothing first.

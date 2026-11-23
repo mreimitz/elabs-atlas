@@ -1,7 +1,7 @@
 /**
- * DG-227 story_render image links through the composed services (owner decisions 2026-11-07,
+ * DG-227 story verb render image links through the composed services (owner decisions 2026-11-07,
  * "short-lived link" and "a link also opens with the person's API key"). Everything between the
- * fakes is what `composeManagedServices` wires: the MCP story_render tool, the story export
+ * fakes is what `composeManagedServices` wires: the MCP story verb render tool, the story export
  * service and its kept route renders, the render grants, the render service client (against a
  * stub service over HTTP), the link service and the render-image route with its key admission.
  * The fakes are the store-backed read, history, story resolution and contract services, the
@@ -322,8 +322,8 @@ async function world(t, { mcpEnabled = true, mcpRateLimit } = {}) {
           id: 1,
           method: "tools/call",
           params: {
-            name: "story_render",
-            arguments: { documentId: STORY, ...args },
+            name: "story",
+            arguments: { verb: "render", documentId: STORY, ...args },
           },
         }),
         {
@@ -408,14 +408,14 @@ const slidePng = (job, slideId) =>
 
 /** The genuine link still opens for its person: every refusal test's positive control. */
 async function opens(w, url, who, credential = cookie) {
-  assert.equal(typeof url, "string", "story_render gave no imageUrl");
+  assert.equal(typeof url, "string", "story verb render gave no imageUrl");
   const response = await w.get(target(url), credential(who));
   assert.equal(response.status, 200, JSON.stringify(response.json));
   assert.equal(response.headers["content-type"], "image/png");
   return response;
 }
 
-test("composition wires story_render links and the render-image key admission", async (t) => {
+test("composition wires story verb render links and the render-image key admission", async (t) => {
   const w = await world(t);
   const { storyRenderImages, renderImageKeys, mcp } = w.composed.dependencies;
   assert.equal(typeof storyRenderImages?.render, "function");
@@ -436,7 +436,7 @@ test("composition wires story_render links and the render-image key admission", 
   assert.equal(off.composed.dependencies.renderImageKeys, undefined);
 });
 
-test("a composed story_render link serves the slide's PNG with the person's session or API key", async (t) => {
+test("a composed story verb render link serves the slide's PNG with the person's session or API key", async (t) => {
   const w = await world(t);
   const alice = person("alice", w.now);
   w.signIn(alice);

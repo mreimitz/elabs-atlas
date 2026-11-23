@@ -1,8 +1,8 @@
 /**
- * DG-295 criterion 10, parity: the studio readiness report and the hosted MCP story_validate
+ * DG-295 criterion 10, parity: the studio readiness report and the hosted MCP story verb validate
  * run the same Unreachable stop diagnostic (src/spec/story-reachability.mjs), so for the
- * shared fixture story_validate's `reachability` is the report's unreachable rows, route for
- * route. The literal rows story_validate answers are pinned in
+ * shared fixture story verb validate's `reachability` is the report's unreachable rows, route for
+ * route. The literal rows story verb validate answers are pinned in
  * managed-story-validate-reachability.test.mjs.
  */
 import assert from "node:assert/strict";
@@ -15,7 +15,7 @@ import { actor, validateText } from "./helpers/story-validate-world.mjs";
 const STORY = "00000000-0000-4000-8000-000000000010";
 const HEAD = "00000000-0000-4000-8000-000000000020";
 
-test("story_validate reports the readiness report's Unreachable stops for the shared fixture", async () => {
+test("story verb validate reports the readiness report's Unreachable stops for the shared fixture", async () => {
   const text = readFileSync(
     new URL(
       "../../tests/fixtures/stories/readiness/unreachable-stops.md",
@@ -64,7 +64,7 @@ test("story_validate reports the readiness report's Unreachable stops for the sh
   assert.equal(rows[1].unreachable.length, 2);
 });
 
-test("the inline fixture of the story_validate reachability test is the shared fixture file", () => {
+test("the inline fixture of the story verb validate reachability test is the shared fixture file", () => {
   const file = readFileSync(
     new URL(
       "../../tests/fixtures/stories/readiness/unreachable-stops.md",

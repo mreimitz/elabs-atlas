@@ -3430,7 +3430,7 @@ export function createManagedTools({
         readBodyBytes: READ_BODY_BYTES,
       }),
     );
-  // DG-227: story_contract, story_read, story_create, story_write and story_validate.
+  // DG-227: the story facade (contract, read, create, from-document, write, validate, render).
   if (stories)
     tools.push(
       ...storyTools({ tool, reads, writes, stories, flow, personalRootId }),

@@ -642,7 +642,7 @@ export function createContentCompatibility({
 
   /**
    * DG-222: the compiler contract of a valid template manifest (what
-   * `story_contract` returns), its icon inventory from the content
+   * `story` (verb contract) returns), its icon inventory from the content
    * engine; null for no manifest or an invalid one.
    */
   async function presentationContract(manifest) {

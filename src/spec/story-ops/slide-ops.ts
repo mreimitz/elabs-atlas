@@ -2,7 +2,7 @@
  * Slide operations (DG-227 operations milestone; RS-18 MCP contract §2.4 "Edit operations
  * (P46)"): insert, delete and move a slide, set its header attributes and speaker notes, set or
  * append a region, set, insert and delete a positioned box, set or replace an embed, and set the
- * front matter. The MCP `story_write` tool replays them through the dispatch module, so a client
+ * front matter. The MCP `story` (verb write) tool replays them through the dispatch module, so a client
  * can edit slides without sending the whole source.
  *
  * Every operation is the slide editor's own edit: the region, notes, box and layout writes call

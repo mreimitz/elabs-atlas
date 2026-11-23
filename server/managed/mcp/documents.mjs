@@ -45,7 +45,7 @@ import {
  *
  * DG-221 (renamed by DG-287): a story (kind `story`) and a story template
  * (kind `story-template`) are refused by every tool that refuses an Image
- * asset, a story naming story_write (STORY_ASSET), a
+ * asset, a story naming story (verb write) (STORY_ASSET), a
  * template that it is changed in Atlas (STORY_TEMPLATE_ASSET); a
  * person decides their proposals, as a document's (PERSON_DECIDES).
  *
@@ -109,7 +109,7 @@ export function refuseProductKind(kind) {
 
 /**
  * Raises the refusal for a story (kind `story`), naming
- * story_write, and for a story template (kind
+ * story (verb write), and for a story template (kind
  * `story-template`).
  */
 export function refuseStoryKind(kind) {

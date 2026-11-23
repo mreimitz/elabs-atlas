@@ -10,7 +10,7 @@ import { contractField, uuid } from "./schemas.mjs";
  * after the person confirmed: every signed-in person sees it immediately.
  *
  * - A save (diagram_write, document_write, template_fields with values,
- *   compose_*, story_write) of a Public document without editLive saves into the caller's
+ *   compose_*, the story facade's verb write) of a Public document without editLive saves into the caller's
  *   private Personal copy of it instead: the caller's own live copy of that
  *   document whose head is based on its current publication, else a new copy
  *   of that publication (the content services' copy, as POST /api/v1/copies).
@@ -110,26 +110,41 @@ const SAVE_TOOLS = new Set([
   "compose_set",
   "compose_add_nodes",
   "compose_add_flows",
-  // DG-227: a story save (whole text or operations) goes to the Personal copy like document_write.
-  "story_write",
 ]);
 /** The creates that go to the Personal top, by their folder argument. */
 const CREATE_TOOLS = Object.freeze({
   diagram_create: "folderId",
   document_create: "folderId",
   component_create: "folderId",
-  // DG-227: a story create in Public goes to the Personal top like document_create.
-  story_create: "folderId",
-  // DG-227: story_validate's folder check (a story create's dry run) follows the same
-  // redirect and editLive, so it checks the create story_create would make.
-  story_validate: "folderId",
 });
 /**
- * The creates that only check (CHECK_TOOLS ⊂ CREATE_TOOLS): redirected like a
- * create, but nothing is created, so no proposal_submit follows. Without its
- * folder the tool is told (`personalTop`) to check at the Personal top.
+ * DG-227: the facades whose verbs are guarded, per verb: a save goes to the
+ * Personal copy like document_write, a create in Public to the Personal top
+ * like document_create. A check (`checkOnly`) is redirected like a create, but
+ * nothing is created, so no proposal_submit follows; without its folder the
+ * verb is told (`personalTop`) to check at the Personal top. A facade carries
+ * editLive and its Public sentences in its own schema and verb summaries; its
+ * other verbs run unguarded.
  */
-const CHECK_TOOLS = new Set(["story_validate"]);
+const FACADE_VERBS = Object.freeze({
+  story: Object.freeze({
+    write: { kind: "save" },
+    create: { kind: "create", field: "folderId" },
+    "from-document": { kind: "create", field: "folderId" },
+    // Verb validate's folder check (a story create's dry run) follows the same
+    // redirect and editLive, so it checks the create verb create would make.
+    validate: { kind: "create", field: "folderId", checkOnly: true },
+  }),
+});
+/** The guarded verbs of each facade (docs and tests). */
+export const PUBLIC_GUARDED_VERBS = Object.freeze(
+  Object.fromEntries(
+    Object.entries(FACADE_VERBS).map(([name, verbs]) => [
+      name,
+      Object.freeze(Object.keys(verbs)),
+    ]),
+  ),
+);
 const byDocument = (name) => ({ documents: (args) => [args[name]] });
 const byFolder = (name) => ({ folders: (args) => [args[name]] });
 /** The changes with no copy: allowed in Public only with editLive. */
@@ -187,17 +202,17 @@ const BLOCK_TOOLS = new Set(["document_block_put", "document_block_delete"]);
 const BLOCK_REFUSED_HINT =
   "Only an owner, co-owner or administrator of the folder may change this block in Public. A block has no Personal copy: without editLive the change is refused; to suggest a change, work in your own copy of the document (document_copy) and propose it with proposal_submit.";
 
-const EDIT_LIVE = Object.freeze({
+export const EDIT_LIVE = Object.freeze({
   save: "true: change the Public document itself, live: every signed-in person sees it at once. Only an owner, co-owner or administrator of its folder, and only after the person confirmed. Default false: a change to a Public document is saved in your own Personal copy and Public stays unchanged; etag and expectedRevisionId are still those you read (diagram_read/document_read, or the publication: its publicationId in quotes as etag, \"<publicationId>\", and its revisionId); the result's etag and revision are the copy's (savedTo), and next is the proposal_submit that suggests it back.",
   create:
     "true: create directly in a Public folder, live: every signed-in person sees it at once. Only an owner, co-owner or administrator of that folder, and only after the person confirmed. Default false: a create in a Public folder goes to the top of your Personal area instead, and next is the proposal_submit into that folder.",
   check:
-    "true: check the create directly in the Public folder, as story_create with editLive: true would make it (that create is only for an owner, co-owner or administrator of the folder, and only after the person confirmed). Default false: with a Public folder this checks the create at the top of your Personal area, where story_create without editLive puts it. Nothing is written either way.",
+    "true: check the create directly in the Public folder, as story with verb create and editLive: true would make it (that create is only for an owner, co-owner or administrator of the folder, and only after the person confirmed). Default false: with a Public folder this checks the create at the top of your Personal area, where verb create without editLive puts it. Nothing is written either way.",
   block:
     "true: change this block of a Public document. Only an owner, co-owner or administrator of its folder, and only after the person confirmed. This changes the block only: readers of the document see it when its text is next saved and published, not at once. Default false: a change in Public is refused (conflict, reason public-live-edit-required) and nothing is written; a block has no Personal copy.",
   live: "true: make this change in Public, live: every signed-in person sees it at once. Only an owner, co-owner or administrator, and only after the person confirmed. Default false: a change in Public is refused (conflict, reason public-live-edit-required) and nothing is written.",
 });
-const DESCRIBED = Object.freeze({
+export const PUBLIC_DESCRIBED = Object.freeze({
   block:
     " A change in Public needs editLive: true, only after the person confirmed (see editLive); the block itself changes, and readers see it when the document's text is next saved and published.",
   save: " In Public (what every signed-in person sees) this saves into your own Personal copy unless editLive: true (see editLive).",
@@ -529,8 +544,57 @@ export function publicEditing({
     return { ...(await run(context)), live: true };
   }
 
+  /**
+   * DG-227: one guarded facade: the chosen verb's save or create is guarded,
+   * every other verb runs as it is. Its schema and description are its own.
+   */
+  function guardFacade(tool) {
+    const { run, mapError, mapErrorFor, errorExtra } = tool;
+    const verbs = FACADE_VERBS[tool.name];
+    const refused = (map) => (error) =>
+      error instanceof PublicEditRefusal ? error.transport : map(error);
+    return {
+      ...tool,
+      mapError: refused(mapError),
+      mapErrorFor: (state) => refused(mapErrorFor?.(state) ?? mapError),
+      errorExtra: (state) => ({
+        ...(errorExtra?.(state) ?? {}),
+        ...(state.publicCopy ?? {}),
+        ...(state.publicEdit ?? {}),
+      }),
+      run: async (context) => {
+        const memo = new Map();
+        // The facade's own argument checks that need no read come first.
+        await tool.precheck?.(context);
+        const spec = Object.hasOwn(verbs, context.args?.verb)
+          ? verbs[context.args.verb]
+          : undefined;
+        try {
+          if (!spec) return await run(context);
+          if (spec.kind === "save")
+            return await guardedSave(tool, run, context, memo);
+          return await guardedCreate(
+            spec.field,
+            run,
+            context,
+            memo,
+            spec.checkOnly === true,
+          );
+        } catch (error) {
+          if (error instanceof PublicEditRefusal)
+            context.state.publicEdit = {
+              reason: error.reason,
+              hint: error.hint,
+            };
+          throw error;
+        }
+      },
+    };
+  }
+
   /** One guarded tool: editLive in its schema and description, its run and errors wrapped. */
   function guard(tool) {
+    if (Object.hasOwn(FACADE_VERBS, tool.name)) return guardFacade(tool);
     const kind = SAVE_TOOLS.has(tool.name)
       ? "save"
       : Object.hasOwn(CREATE_TOOLS, tool.name)
@@ -539,16 +603,11 @@ export function publicEditing({
           ? "live"
           : undefined;
     if (!kind) return tool;
-    const checkOnly = CHECK_TOOLS.has(tool.name);
-    const text = checkOnly
-      ? "check"
-      : BLOCK_TOOLS.has(tool.name)
-        ? "block"
-        : kind;
+    const text = BLOCK_TOOLS.has(tool.name) ? "block" : kind;
     const { run, mapError, errorExtra } = tool;
     return {
       ...tool,
-      description: tool.description + DESCRIBED[text],
+      description: tool.description + PUBLIC_DESCRIBED[text],
       inputSchema: {
         ...tool.inputSchema,
         properties: {
@@ -579,7 +638,7 @@ export function publicEditing({
               run,
               context,
               memo,
-              checkOnly,
+              false,
             );
           return await guardedLive(LIVE_TOOLS[tool.name], run, context, memo);
         } catch (error) {

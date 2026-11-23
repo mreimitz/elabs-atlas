@@ -68,6 +68,6 @@ stage background or transition is an appearance change requiring at least a patc
 publishing the design.
 
 The compiler contract includes `stage` when authored. MCP contract `3.2.0` exposes it through
-`story_contract`, including `sections: ["stage"]`; absent `stage` means the defaults above.
+`story` verb `contract`, including `sections: ["stage"]`; absent `stage` means the defaults above.
 Story designs reach MCP through the `design` tool (DG-335, contract 3.21.0: the Design area, drafts, the impact report) with `proposal_submit` for review; administrators also read and write a whole Story design with `story_template_read` and `story_template_write`.
 Generic Story and document write tools do not bypass that boundary; edit the design in Atlas.

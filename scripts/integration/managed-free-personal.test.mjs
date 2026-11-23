@@ -356,7 +356,7 @@ test("free-form Personal on PostgreSQL: every kind in a nested ordinary folder",
       })
     ).value;
   }
-  // No service creates a Presentation yet (DG-227's story_write will), so the fixture
+  // No service creates a Presentation yet (DG-227's story verb write will), so the fixture
   // stores one through the store's repository, as managed-template-publication does.
   const presentation = (who, folderId, title) =>
     store.transaction((tx) =>

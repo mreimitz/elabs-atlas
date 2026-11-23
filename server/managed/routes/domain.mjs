@@ -437,7 +437,7 @@ export const ASSET_GRANTS_REFUSED = Object.freeze({
 });
 /** DG-227: the generic create's refusal of a story (kind `story`). */
 export const STORY_CREATE_ELSEWHERE =
-  'A story (kind "story") is created with POST /api/v1/stories (the MCP tool story_create), never with POST /api/v1/documents.';
+  'A story (kind "story") is created with POST /api/v1/stories (the MCP tool story, verb create), never with POST /api/v1/documents.';
 
 export function writeError(error) {
   switch (error?.name === "StoreError" ? error.code : undefined) {

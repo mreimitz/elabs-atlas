@@ -409,38 +409,51 @@ test("a create in a Public folder goes to Personal unless editLive", async () =>
   assert.deepEqual(runs[2], { folderId: PERSONAL, title: "Mine" });
 });
 
-test("story_validate checks a Public folder's create at the Personal top unless editLive", async () => {
-  // DG-227: its folder check is story_create's dry run, so it follows the same redirect.
+test("the story facade's verb validate checks a Public folder's create at the Personal top unless editLive", async () => {
+  // DG-227: its folder check is verb create's dry run, so it follows the same redirect.
   const w = world();
   const runs = [];
-  const validate = guarded(w, {
-    ...saveTool("story_validate").tool,
+  const story = guarded(w, {
+    ...saveTool("story").tool,
     run: async ({ args, personalTop }) => (
       runs.push({ args, personalTop }),
       { valid: true, checked: "create" }
     ),
   });
-  assert.match(validate.description, /checks the create in your Personal area/);
-  assert.match(
-    validate.inputSchema.properties.editLive.description,
-    /Nothing is written/,
+  const result = await story.run(
+    context(READER, { verb: "validate", folderId: SUBFOLDER, text: "x" }),
   );
-  const result = await validate.run(
-    context(READER, { folderId: SUBFOLDER, text: "x" }),
-  );
-  assert.deepEqual(runs[0], { args: { text: "x" }, personalTop: true });
+  assert.deepEqual(runs[0], {
+    args: { verb: "validate", text: "x" },
+    personalTop: true,
+  });
   // A check creates nothing: no Personal create to propose.
   assert.deepEqual(result, { valid: true, checked: "create", live: false });
-  const live = await validate.run(
-    context(OWNER, { folderId: SUBFOLDER, text: "x", editLive: true }),
+  const live = await story.run(
+    context(OWNER, {
+      verb: "validate",
+      folderId: SUBFOLDER,
+      text: "x",
+      editLive: true,
+    }),
   );
   assert.equal(runs[1].args.folderId, SUBFOLDER);
   assert.equal(runs[1].personalTop, undefined);
   assert.equal(live.live, true);
   // A Personal folder is not Public: unchanged.
-  await validate.run(context(READER, { folderId: PERSONAL, text: "x" }));
+  await story.run(
+    context(READER, { verb: "validate", folderId: PERSONAL, text: "x" }),
+  );
   assert.deepEqual(runs[2], {
-    args: { folderId: PERSONAL, text: "x" },
+    args: { verb: "validate", folderId: PERSONAL, text: "x" },
+    personalTop: undefined,
+  });
+  // A verb the guard does not name (read) runs as it is, its Public folder untouched.
+  await story.run(
+    context(READER, { verb: "read", folderId: SUBFOLDER, text: "x" }),
+  );
+  assert.deepEqual(runs[3], {
+    args: { verb: "read", folderId: SUBFOLDER, text: "x" },
     personalTop: undefined,
   });
 });

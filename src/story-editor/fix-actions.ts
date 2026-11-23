@@ -45,7 +45,7 @@ export interface FixableDiagnostic {
 
 /** What a fix needs besides the text: the template contract and the slide's current layout. */
 export interface FixContext {
-  /** The template's compiled contract (`story_contract`); no contract, no fix. */
+  /** The template's compiled contract (`story` (verb contract)); no contract, no fix. */
   contract: SlideLayoutContract | null | undefined;
   /** The layout id the slide has in the text the diagnostic was computed for. */
   layoutOf(slideId: string): string | undefined;

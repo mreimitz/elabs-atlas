@@ -58,7 +58,7 @@ export interface ValidationSources {
   /** The head revision's diagnostics and the text they point into (the last save). */
   saved?: { diagnostics: readonly Diagnostic[]; text: string } | null;
   /**
-   * The template's compiled contract (`story_contract`); undefined or null while it is not
+   * The template's compiled contract (`story` (verb contract)); undefined or null while it is not
    * loaded, then the client compile does not run and no fix is offered.
    */
   contract?: Record<string, unknown> | null;

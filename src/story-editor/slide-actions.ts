@@ -3,7 +3,7 @@
  * section 3, "From UI action to operation"). The editor never splices the source itself: typing
  * into a slot or an empty region's placeholder, insert, duplicate, the filmstrip's add, duplicate,
  * hide and delete, and a layout change with its remedy all build operations here and run them
- * through `applyEditorOperations`, so the bytes the editor writes are the bytes `story_write`
+ * through `applyEditorOperations`, so the bytes the editor writes are the bytes `story` (verb write)
  * writes for the same operations. One run is one source change, so one undo step.
  *
  * `addRegion` and `moveRegion` (`region-ops.ts`) are not in the dispatch yet; until the lead
@@ -122,7 +122,7 @@ export function insertablePrimitives(manifest: TemplateManifest): string[] {
 
 /**
  * The starter text of primitive `id`: the design's own `starter` when its primitive entry has one
- * (the operations contract's `starter`, served by `story_contract`), else one built from the
+ * (the operations contract's `starter`, served by `story` (verb contract)), else one built from the
  * primitive's definition: its required attributes and title, its minimum children, a sentence.
  */
 export function primitiveStarter(

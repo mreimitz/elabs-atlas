@@ -94,7 +94,7 @@ export interface BoxEditOptions {
   chrome?: readonly string[];
 }
 
-/** The minimal template contract `setLayout` needs (`story_contract`'s shape). */
+/** The minimal template contract `setLayout` needs (verb contract's shape). */
 export interface SlideLayoutContract {
   layouts?: readonly { id: string; regions?: readonly { name: string }[] }[];
   [key: string]: unknown;

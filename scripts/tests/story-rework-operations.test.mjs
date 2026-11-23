@@ -1,6 +1,6 @@
 // RS-32 stories rework, operations contract §5: every fixture under
 // tests/fixtures/stories-rework/operations/ (and every refusal under its refusals/) replays
-// through the one dispatch the studio and MCP `story_write` share (src/spec/story-ops/dispatch.ts),
+// through the one dispatch the studio and MCP story verb write share (src/spec/story-ops/dispatch.ts),
 // byte for byte, with its previews, its repeat behaviour and its new story diagnostics. The
 // fixtures' `todayDiagnostics` recorded what the compiler said before the rework accepted its
 // syntax; recomputed now, only the entries the contracts keep remain (L-003 for a detail scene

@@ -82,7 +82,7 @@ const CORPORATE_TEMPLATE = findStarterContent(
  * and its parts (each part's revision its publication's, the foreign key's assumption), the
  * audit naming the default route and the revision, `no-store`, a placeholder page with nothing
  * of a section the second person may not read, and 404 for a non-reader as for an unknown id.
- * Its last part (DG-227) opens a story_render picture link with the person's session and with
+ * Its last part (DG-227) opens a story verb render picture link with the person's session and with
  * a real personal API key (the key authentication and mcp.connect decision /mcp uses), then
  * closes it with a real folder policy change (404 for both) and a real key revocation (401).
  */
@@ -698,7 +698,7 @@ story:
           body.pageUrl,
         );
       assert.ok(page, body.pageUrl);
-      // `&draft` is the story's head (story_render's `revision-live`).
+      // `&draft` is the story's head (story verb render's `revision-live`).
       const view = page[3] ? "revision-live" : "publication-live";
       const { actor, claims } = await grants.verify({
         grant: body.grant,
@@ -1082,7 +1082,7 @@ story:
   );
 
   await t.test(
-    "story_render's picture link: a real key opens it, a real revocation closes it",
+    "story verb render's picture link: a real key opens it, a real revocation closes it",
     async () => {
       // The pieces composition.mjs wires for the link (DG-227, owner decision 2026-11-07):
       // the read adapter over the policy-checked read and history services, the image links
@@ -1148,7 +1148,7 @@ story:
         limiter: createRateLimiter({ clock: Date.now }),
       });
 
-      // story_render draws the head, an authoring read (as story_read): a reader of a shared
+      // story verb render draws the head, an authoring read (as story verb read): a reader of a shared
       // folder has no draft access (policy.mjs draftAccess), so Carol becomes a contributor.
       await teamPolicy([[carol, "contributor"]]);
       // Carol creates a real key in her browser session.
@@ -1164,7 +1164,7 @@ story:
       assert.equal(keyActor.id, carol.id);
       assert.equal(keyActor.sessionId, created.key.id);
 
-      // story_render as the key: one PNG job of the head, one link for the slide.
+      // story verb render as the key: one PNG job of the head, one link for the slide.
       const [link] = await images.render({
         actor: keyActor,
         storyId,
@@ -1270,7 +1270,7 @@ story:
   await t.test(
     "thumbnails of a revision: the head draft and an older revision for an author, 404 for a publication reader",
     async () => {
-      // The story_render subtest took Carol out of Team; she reads the publication again,
+      // The story verb render subtest took Carol out of Team; she reads the publication again,
       // as the fixture made her: a publication reader, not a reader of the revisions.
       await teamPolicy([[carol, "reader"]]);
       // Alice saves a draft head with a slide the publication does not have.

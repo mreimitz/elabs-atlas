@@ -2,7 +2,7 @@
  * The starter text of a design primitive (DG-365; RS-32 operations contract: "inserting a
  * primitive needs a starter body per primitive from the design"). A design's primitive entry may
  * carry its own `starter` (the `starter` key of a story template's primitive, served by
- * `story_contract`); that text wins. A design without one still gets a starter that compiles,
+ * `story` (verb contract)); that text wins. A design without one still gets a starter that compiles,
  * built from the primitive's definition: its required attributes and title, its minimum
  * children and a sentence. Pure TypeScript: no React, no DOM, no I/O.
  */

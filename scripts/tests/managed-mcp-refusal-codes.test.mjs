@@ -166,7 +166,7 @@ test("image_create's download limits answer image-download-limited, not capacity
 
 test("a busy renderer is limit-reached with retry advice; a manifest past its read budget stays read-budget", async (t) => {
   // The render service answers 429: the real client's refusal, as
-  // story_render maps it (RenderJobError, then the route's TransportError).
+  // story verb render maps it (RenderJobError, then the route's TransportError).
   const server = createServer((req, res) => {
     req.resume();
     req.on("end", () => {
@@ -211,7 +211,7 @@ test("a busy renderer is limit-reached with retry advice; a manifest past its re
   );
   assert.equal(value.code, "limit-reached");
   assert.match(value.hint, /renderer is busy/);
-  assert.match(value.hint, /call story_render again/);
+  assert.match(value.hint, /call story with verb render again/);
   assert.doesNotMatch(value.hint, /narrow it|fails the same way/);
   // A story manifest read past its budget is a read budget.
   const manifest = renderReadError(new StoreError("read-budget-exceeded"));

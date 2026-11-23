@@ -17,7 +17,7 @@ import { normalizeKeyring } from "./cursors.mjs";
  *   feedback_settings, migration 066): `createFeedbackTokenSeal`;
  * - a render grant (DG-226, render-grant.mjs): `createRenderGrantSeal`,
  *   never stored, opened only by the web server that sealed it;
- * - a story render image link (DG-227 story_render, story-render-images.mjs):
+ * - a story render image link (DG-227 story (verb render), story-render-images.mjs):
  *   `createStoryRenderImageSeal`, never stored, valid a few minutes.
  *
  *   base64url( version | keyIdLength | keyId | salt(16) | nonce(12) | ciphertext | tag(16) )
@@ -42,7 +42,7 @@ export const TOKEN_SEAL_INFO = "atlas-held-directory-token-v1";
 export const FEEDBACK_TOKEN_SEAL_INFO = "atlas-feedback-github-token-v1";
 /** The render grant's own HKDF info string (DG-226). */
 export const RENDER_GRANT_SEAL_INFO = "atlas-render-grant-v1";
-/** A story render image link's own HKDF info string (DG-227 story_render). */
+/** A story render image link's own HKDF info string (DG-227 story (verb render)). */
 export const STORY_RENDER_IMAGE_SEAL_INFO = "atlas-story-render-image-v1";
 /** Longest refresh token sealed, in UTF-8 bytes (directory.mjs MAX_TOKEN_LENGTH). */
 export const MAX_SEALED_TOKEN_BYTES = 16384;
@@ -257,7 +257,7 @@ function storyRenderImageBinding(tenantId, objectId) {
 
 /**
  * `createStoryRenderImageSeal(keys)`: the claims of a story render image
- * link (DG-227 story_render, story-render-images.mjs). Same keyring and
+ * link (DG-227 story (verb render), story-render-images.mjs). Same keyring and
  * format, its own info string and the AAD binding
  * `story-render-image/<tenant>/<objectId>` of the person who asked, so a
  * link opens for no other person or tenant, no other kind of seal (and no

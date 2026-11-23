@@ -1,6 +1,6 @@
 /**
- * DG-227 criterion 3: `story_render`, the measured stage (L-201..L-203) of a saved story through
- * the DG-226 render path. The tool runs story_read's own read first (same refusal for the same
+ * DG-227 criterion 3: story verb render, the measured stage (L-201..L-203) of a saved story through
+ * the DG-226 render path. The tool runs story verb read's own read first (same refusal for the same
  * person), then `stories.measure`, which is story-exports.mjs `measure` over the requester's
  * manifest (view `revision-live`, the print page's `&draft`) and one render-service `measure`
  * job under a one-job grant. Fake manifest service, grants and render service; the real tool,
@@ -180,15 +180,21 @@ function toolWorld({ measure, readable = () => true } = {}) {
 const run = (tools, name, actor, args) =>
   tools.get(name).run({ actor, args, requestId: randomUUID(), state: {} });
 
-test("story_render is a read tool of rate weight 6 with the contract's caps in its schema", () => {
+test("the story facade's verb render is a read of rate weight 6 with the contract's caps in its schema", () => {
   const { tools } = toolWorld({ measure: async () => ({}) });
-  const render = tools.get("story_render");
-  assert.ok(render, "story_render is offered with the story adapter");
-  assert.equal(render.cost, 6);
-  assert.equal(render.write, false);
-  assert.deepEqual(render.inputSchema.required, ["documentId"]);
-  const { validate } = compileInput(render.inputSchema);
-  const ok = (args) => validate({ documentId: STORY, ...args });
+  const story = tools.get("story");
+  assert.ok(story, "the story facade is offered with the story adapter");
+  assert.equal(story.facade.verbs.render.cost, 6);
+  assert.equal(story.costFor({ verb: "render" }), 6);
+  assert.equal(story.facade.verbs.render.hint, "read");
+  assert.equal(story.writeFor({ verb: "render" }), false);
+  const branch = story.inputSchema.allOf.find(
+    (rule) => rule.if.properties.verb.const === "render",
+  ).then;
+  assert.deepEqual(branch.required, ["documentId"]);
+  const { validate } = compileInput(story.inputSchema);
+  assert.equal(validate({ verb: "render" }), false, "documentId is required");
+  const ok = (args) => validate({ verb: "render", documentId: STORY, ...args });
   assert.equal(ok({}), true);
   assert.equal(ok({ width: 1920 }), true);
   assert.equal(ok({ width: 1921 }), false, "at most 1920 pixels wide");
@@ -203,15 +209,17 @@ test("story_render is a read tool of rate weight 6 with the contract's caps in i
   assert.equal(ok({ slides: ["S Bad"] }), false);
 });
 
-test("story_render answers renders and the measured diagnostics of the head revision, as the person", async () => {
+test("story verb render answers renders and the measured diagnostics of the head revision, as the person", async () => {
   const world = setup();
   const actor = keyPerson();
   const { calls, tools } = toolWorld({ measure: world.exports.measure });
-  const answer = await run(tools, "story_render", actor, {
+  const answer = await run(tools, "story", actor, {
+    verb: "render",
     documentId: STORY,
     revisionId: HEAD,
   });
   assert.deepEqual(answer, {
+    verb: "render",
     revisionId: HEAD,
     renders: SLIDES.map((slideId) => ({
       slideId,
@@ -226,7 +234,7 @@ test("story_render answers renders and the measured diagnostics of the head revi
       "L-203": MEASURED_MEANINGS["L-203"],
     },
   });
-  // story_read's read first, then the manifest as this person at the head (revision-live).
+  // story verb read's read first, then the manifest as this person at the head (revision-live).
   assert.deepEqual(calls, [
     ["getDocument", STORY],
     ["getRevision", HEAD],
@@ -251,11 +259,12 @@ test("story_render answers renders and the measured diagnostics of the head revi
   assert.equal(world.minted[0].actor, actor.id);
 });
 
-test("story_render narrows to the named slides and refuses one off the default route", async () => {
+test("story verb render narrows to the named slides and refuses one off the default route", async () => {
   const world = setup();
   const actor = keyPerson();
   const { tools } = toolWorld({ measure: world.exports.measure });
-  const one = await run(tools, "story_render", actor, {
+  const one = await run(tools, "story", actor, {
+    verb: "render",
     documentId: STORY,
     slides: ["lib/s-a"],
     width: 1920,
@@ -269,7 +278,8 @@ test("story_render narrows to the named slides and refuses one off the default r
   assert.deepEqual(Object.keys(one.meanings), ["L-203"]);
   assert.equal(world.jobs.at(-1).width, 1920);
   await assert.rejects(
-    run(tools, "story_render", actor, {
+    run(tools, "story", actor, {
+      verb: "render",
       documentId: STORY,
       slides: ["s-hidden"],
     }),
@@ -280,7 +290,7 @@ test("story_render narrows to the named slides and refuses one off the default r
   );
 });
 
-test("story_render refuses more than 30 renders, an unsaved text, another revision and another step", async () => {
+test("story verb render refuses more than 30 renders, an unsaved text, another revision and another step", async () => {
   const many = {
     plan: Array.from({ length: 31 }, (_, i) => ({
       key: `s-${i}`,
@@ -331,14 +341,24 @@ test("story_render refuses more than 30 renders, an unsaved text, another revisi
     },
   });
   const actor = keyPerson();
-  for (const args of [
-    { text: "---\nkind: story\n---\n" },
-    { step: "first" },
-    { step: 1 },
-    { revisionId: OTHER },
-  ])
+  // An unsaved text is another verb's argument: the facade's input schema refuses it for render.
+  const { validate } = compileInput(tools.get("story").inputSchema);
+  assert.equal(validate({ verb: "render", documentId: STORY }), true);
+  assert.equal(
+    validate({
+      verb: "render",
+      documentId: STORY,
+      text: "---\nkind: story\n---\n",
+    }),
+    false,
+  );
+  for (const args of [{ step: "first" }, { step: 1 }, { revisionId: OTHER }])
     await assert.rejects(
-      run(tools, "story_render", actor, { documentId: STORY, ...args }),
+      run(tools, "story", actor, {
+        verb: "render",
+        documentId: STORY,
+        ...args,
+      }),
       (error) => error.name === "ToolArgumentError",
       JSON.stringify(args),
     );
@@ -347,24 +367,24 @@ test("story_render refuses more than 30 renders, an unsaved text, another revisi
   assert.equal(calls.filter(([name]) => name === "getDocument").length, 1);
 });
 
-test("a person who may not read the story gets story_read's refusal from story_render, and nothing is drawn", async () => {
+test("a person who may not read the story gets verb read's refusal from verb render, and nothing is drawn", async () => {
   const world = setup();
   const outsider = keyPerson();
   const { tools } = toolWorld({
     measure: world.exports.measure,
     readable: (actor) => actor.id !== outsider.id,
   });
-  const failure = async (name) => {
-    const tool = tools.get(name);
+  const failure = async (verb) => {
+    const tool = tools.get("story");
     try {
-      await run(tools, name, outsider, { documentId: STORY });
+      await run(tools, "story", outsider, { verb, documentId: STORY });
     } catch (error) {
-      return toolFailure(error, tool.mapError);
+      return toolFailure(error, tool.mapErrorFor({ verb }));
     }
-    assert.fail(`${name} answered`);
+    assert.fail(`${verb} answered`);
   };
-  const read = await failure("story_read");
-  const render = await failure("story_render");
+  const read = await failure("read");
+  const render = await failure("render");
   assert.deepEqual(render, read);
   assert.equal(render.code, "not-found");
   assert.equal(world.manifestReads.length, 0);
@@ -473,17 +493,20 @@ test("the service's measured answer is checked: only L-201..L-203 of stage measu
   );
 });
 
-test("without a render service story_render answers 503 render-unavailable after the read", async () => {
+test("without a render service verb render answers 503 render-unavailable after the read", async () => {
   const unconfigured = createStoryExports({
     manifests: { manifest: async () => fixture.manifest },
   });
   const { calls, tools } = toolWorld({ measure: unconfigured.measure });
-  const tool = tools.get("story_render");
+  const tool = tools.get("story");
   let failure;
   try {
-    await run(tools, "story_render", keyPerson(), { documentId: STORY });
+    await run(tools, "story", keyPerson(), {
+      verb: "render",
+      documentId: STORY,
+    });
   } catch (error) {
-    failure = toolFailure(error, tool.mapError);
+    failure = toolFailure(error, tool.mapErrorFor({ verb: "render" }));
   }
   // DG-382: a deployment without a render service says so.
   assert.deepEqual(failure, {
@@ -495,11 +518,17 @@ test("without a render service story_render answers 503 render-unavailable after
   // An adapter without measure (no render path composed) answers the same.
   const bare = toolWorld();
   try {
-    await run(bare.tools, "story_render", keyPerson(), { documentId: STORY });
+    await run(bare.tools, "story", keyPerson(), {
+      verb: "render",
+      documentId: STORY,
+    });
     assert.fail("answered");
   } catch (error) {
     assert.equal(
-      toolFailure(error, bare.tools.get("story_render").mapError).code,
+      toolFailure(
+        error,
+        bare.tools.get("story").mapErrorFor({ verb: "render" }),
+      ).code,
       "render-unavailable",
     );
   }
@@ -507,19 +536,19 @@ test("without a render service story_render answers 503 render-unavailable after
 
 test("DG-419: a render-unavailable refusal names its reason and the advice for it", async () => {
   const refusal = async (tools, measureArgs = {}) => {
-    const tool = tools.get("story_render");
+    const tool = tools.get("story");
     const state = {};
     try {
       await tool.run({
         actor: keyPerson(),
-        args: { documentId: STORY, ...measureArgs },
+        args: { verb: "render", documentId: STORY, ...measureArgs },
         requestId: randomUUID(),
         state,
       });
     } catch (error) {
       return JSON.parse(
         toolError(error, {
-          mapError: tool.mapError,
+          mapError: tool.mapErrorFor(state),
           requestId: "r-1",
           extra: tool.errorExtra(state),
         }).content[0].text,
@@ -590,21 +619,19 @@ test("DG-419: a render-unavailable refusal names its reason and the advice for i
 
 test("DG-382: a deployment without a render service is not retryable; a busy or unreachable one is", async () => {
   const refusal = async (measure) => {
-    const tool = toolWorld(measure ? { measure } : {}).tools.get(
-      "story_render",
-    );
+    const tool = toolWorld(measure ? { measure } : {}).tools.get("story");
     const state = {};
     try {
       await tool.run({
         actor: keyPerson(),
-        args: { documentId: STORY },
+        args: { verb: "render", documentId: STORY },
         requestId: randomUUID(),
         state,
       });
     } catch (error) {
       return JSON.parse(
         toolError(error, {
-          mapError: tool.mapError,
+          mapError: tool.mapErrorFor(state),
           requestId: "r-1",
           extra: tool.errorExtra(state),
         }).content[0].text,
@@ -623,7 +650,7 @@ test("DG-382: a deployment without a render service is not retryable; a busy or 
     assert.equal(answer.reason, "not-configured");
     assert.equal(answer.retryable, false);
     assert.match(answer.hint, /Retrying does not help/);
-    assert.match(answer.hint, /story_validate/);
+    assert.match(answer.hint, /story \(verb validate\)/);
     assert.match(answer.hint, /L-004/);
     assert.match(answer.hint, /slides were not seen/);
   }

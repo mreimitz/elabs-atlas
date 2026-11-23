@@ -45,7 +45,7 @@
  *   refuses every `none` kind, and the story kind by its format (it
  *   follows its references, DG-288): a story is created only by
  *   content-services `createStory` (DG-227: POST /api/v1/stories and the
- *   MCP `story_create`), a brand template by DG-222's create.
+ *   MCP `story` (verb create)), a brand template by DG-222's create.
  * - `dependencySource`: the source-selection kind under which a revision of
  *   this kind may itself be pinned as a dependency (`diagram`, `catalog`,
  *   `doc`, `image`, `project`, `product` or `story`), or null when
@@ -244,7 +244,7 @@ const ENTRIES = [
     // envelope names (shared sections, asset scenes; story-references.mjs).
     // Like a `none` kind it is never made by the generic create or an
     // import and takes no uploaded picture. Its body embeds use the document
-    // references routes; envelope scenes/sections use its manifest. Only createStory (DG-227: POST /api/v1/stories, story_create) makes one.
+    // references routes; envelope scenes/sections use its manifest. Only createStory (DG-227: POST /api/v1/stories, story (verb create)) makes one.
     id: "story",
     mediaType: "text/markdown",
     maxBytes: 2000000,

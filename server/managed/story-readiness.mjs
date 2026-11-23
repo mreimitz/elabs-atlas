@@ -29,7 +29,7 @@
  * - `media-missing`: `source` (the video names no https address) or `poster` (no https poster;
  *   the presenter shows the poster when the video cannot play, study 7);
  * - `unreachable`: `unknown` or `empty-section` (src/spec/story-reachability.mjs, shared with
- *   MCP `story_validate`);
+ *   MCP `story` (verb validate));
  * - `source-changed`: `republished` (a shared section's source moved past the revision the
  *   story pins, `observe.changed`);
  * - `over-budget`: the budget exceeded (`embeds`, `pins`, `sourceBytes`, `resolvedBytes`,

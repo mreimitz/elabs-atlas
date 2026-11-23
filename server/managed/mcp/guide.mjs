@@ -209,33 +209,34 @@ export function workedCalls(kind) {
   if (kind === STORY_GUIDE_KIND)
     return [
       call(
-        "story_contract",
-        "Read the brand template's layouts, regions and primitives. template is the name a story's front matter gives (the example below uses corporate); no tool lists templates, so take the name from an existing story (story_contract with its documentId reads the template its front matter names, or the tenant default) or from the person.",
-        { template: "corporate" },
+        "story",
+        "Read the brand template's layouts, regions and primitives. template is the name a story's front matter gives (the example below uses corporate); no tool lists templates, so take the name from an existing story (verb contract with its documentId reads the template its front matter names, or the tenant default) or from the person.",
+        { verb: "contract", template: "corporate" },
       ),
-      call("story_validate", "Check the whole source before creating it.", {
+      call("story", "Check the whole source before creating it.", {
+        verb: "validate",
         folderId: "<folderId>",
         text: STORY_GUIDE.example,
       }),
-      call("story_create", "Create the story from the checked source.", {
+      call("story", "Create the story from the checked source.", {
+        verb: "create",
         folderId: "<folderId>",
         title: "Order platform story",
         text: STORY_GUIDE.example,
       }),
-      call(
-        "story_read",
-        "Read its slide index, etag and expectedRevisionId.",
-        ids,
-      ),
-      call("story_write", "Change it with operations, applied in order.", {
+      call("story", "Read its slide index, etag and expectedRevisionId.", {
+        verb: "read",
+        ...ids,
+      }),
+      call("story", "Change it with operations, applied in order.", {
+        verb: "write",
         ...versioned,
         operations: STORY_GUIDE_OPERATIONS_EXAMPLE,
       }),
-      call(
-        "story_render",
-        "Render the slides and read the measured diagnostics.",
-        ids,
-      ),
+      call("story", "Render the slides and read the measured diagnostics.", {
+        verb: "render",
+        ...ids,
+      }),
       propose,
     ];
   const yaml = EXAMPLE_YAML(kind);
@@ -371,7 +372,7 @@ const FIND = {
     "product_list returns the tree below Public › Products; product_uses lists where a product is used (products group).",
   ],
   [STORY_GUIDE_KIND]: [
-    "story_read lists a story's slides; the scenes, sections and routes are in its envelope (stories group).",
+    "story (verb read) lists a story's slides; the scenes, sections and routes are in its envelope (stories group).",
   ],
 };
 
@@ -390,7 +391,7 @@ const READ = {
     "product_get {documentId} returns the resolved product, its etag and a viewUrl (products group).",
   ],
   [STORY_GUIDE_KIND]: [
-    "story_read {documentId} returns the text, etag, expectedRevisionId, slide index, compiled envelope summary and diagnostics (stories group).",
+    'story {verb: "read", documentId} returns the text, etag, expectedRevisionId, slide index, compiled envelope summary and diagnostics (stories group).',
   ],
   common: [
     "A change sends the etag of your latest read (and expectedRevisionId where the tool takes it). A stale one fails with precondition-failed or conflict: read again and redo the change on the new text.",

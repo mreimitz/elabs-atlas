@@ -55,6 +55,16 @@ export const TOOL_ERROR_CODES = Object.freeze([
   "session-read-only",
   "authentication-required",
   "service-unavailable",
+  // DG-227: the story facade's verb render answers a render job's refusal as
+  // its route does (routes/story-exports.mjs storyExportError).
+  "render-unavailable",
+  "render-timeout",
+  "render-failed",
+  "render-scope-too-large",
+  "too-many-pages",
+  "render-no-pages",
+  "render-too-large",
+  "unknown-route",
 ]);
 
 /** The per-verb hints and the words the description uses for them. */

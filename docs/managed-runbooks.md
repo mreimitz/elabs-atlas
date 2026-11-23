@@ -134,11 +134,11 @@ There are two different actions, with different speeds.
 
 ## 7. Story rendering answers `render-unavailable`
 
-A story's PDF, its slide thumbnails and the `story_render` MCP tool are drawn by the private render service (`render-service/`, [managed-policy.md](managed-policy.md#render-grant-dg-226)). When one of them answers 503 `render-unavailable`, the cause is one failed precondition, named by a reason code (DG-419, `server/managed/render-reasons.mjs`). No reason value carries the service URL, the token or any message.
+A story's PDF, its slide thumbnails and the `story` verb `render` MCP tool are drawn by the private render service (`render-service/`, [managed-policy.md](managed-policy.md#render-grant-dg-226)). When one of them answers 503 `render-unavailable`, the cause is one failed precondition, named by a reason code (DG-419, `server/managed/render-reasons.mjs`). No reason value carries the service URL, the token or any message.
 
 **Find the reason.**
 
-1. `story_render` answers it in its refusal: `{error, code: "render-unavailable", requestId, reason, hint}`. The PDF and thumbnail routes answer only the code.
+1. `story` verb `render` answers it in its refusal: `{error, code: "render-unavailable", requestId, reason, hint}`. The PDF and thumbnail routes answer only the code.
 2. Every 503 writes one `request-failed` line with the request ID; its `cause` chain carries `reason` (and, for `unreachable`, the Node system code such as `ECONNREFUSED` or `ENOTFOUND`). In Log Analytics: `ContainerAppConsoleLogs_CL | where Log_s contains '"requestId":"<request id>"' | project TimeGenerated, Log_s`. Before DG-419 the line has no `reason`; its `cause[].frame` still tells: `server/managed/composition.mjs` or `server/managed/story-exports.mjs` means no render path was composed (`not-configured`, `config-invalid` or `keys-required`), `server/managed/render-service-client.mjs` means the service was called and failed.
 3. At start the web server logs `managed-services-composed`. It has a `render` field only when the render settings are present: `configured`, `invalid` (`config-invalid`) or `keys-required`. No `render` field means no render service is configured (`not-configured`).
 
@@ -157,7 +157,7 @@ A story's PDF, its slide thumbnails and the `story_render` MCP tool are drawn by
 
 A service that answers but refuses the job's origin (its `ATLAS_RENDER_ALLOWED_ORIGINS` lacks the web server's public origin, `ATLAS_PUBLIC_ORIGIN`) is 400 `origin-not-allowed` there, which the web server answers as 500 `render-failed`, not `render-unavailable`.
 
-**Verify.** `story_render` on a saved story answers its measured diagnostics; the next `request-failed` line for a render no longer appears.
+**Verify.** `story` verb `render` on a saved story answers its measured diagnostics; the next `request-failed` line for a render no longer appears.
 
 **Not verified live.** No render service has been run on Azure from this repository; the Log Analytics query is written against the log fields in `server/managed/http.mjs` and `server/managed/error-chain.mjs`.
 

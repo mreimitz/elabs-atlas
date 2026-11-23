@@ -2,7 +2,7 @@
  * DG-361: the story page's edits on its route map, React free. Each function turns one page
  * gesture into a plan (the story operations to run, as one studio apply and so one Undo, and the
  * sentence announced afterwards) or a plain-words reason it cannot be done. Every operation is an
- * existing story operation (src/spec/story-ops), so the page and `story_write` write the same bytes.
+ * existing story operation (src/spec/story-ops), so the page and `story` (verb write) write the same bytes.
  *
  * The page's columns are the routes' top-level stops in the merged order (`route-order.ts`): a
  * position on a route is "after the route's stops that sit in earlier columns". A change to the

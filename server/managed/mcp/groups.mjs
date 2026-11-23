@@ -55,7 +55,7 @@ export const GROUP_PURPOSES = Object.freeze({
   admin:
     "Administration (administrators only): users, administrators, orphaned folders, and reading and changing themes and story templates.",
   stories:
-    "Stories: the story contract, read, create, write, validate and render.",
+    "Stories: the story contract, read, create, building one from a document, write, validate and render.",
 });
 
 /**
@@ -224,14 +224,8 @@ const MEMBERS = {
     "story_template_read",
     "story_template_write",
   ],
-  stories: [
-    "story_contract",
-    "story_read",
-    "story_create",
-    "story_write",
-    "story_validate",
-    "story_render",
-  ],
+  // DG-227: one facade since contract 4.0.0 (the six story_* tools are gone).
+  stories: ["story"],
 };
 
 const GROUP_OF = new Map(

@@ -182,7 +182,7 @@ test("the guide names every dispatched operation and none outside them", () => {
     STORY_GUIDE.operations.setSceneBeats,
     /add, rename, move or remove/,
   );
-  assert.match(skillText, /start from its `starter` in `story_contract`/);
+  assert.match(skillText, /start from its `starter` in verb `contract`/);
 });
 
 test("DG-411 (contract 3.13.0): the guide and the skill say insertScene takes an owned section instead of a route", () => {
@@ -215,12 +215,12 @@ test("DG-382 (contract 3.15.0): the guide and the skills say what a client does 
     ],
   ]) {
     assert.match(text, /render-unavailable`? with `?retryable:? false/, label);
-    assert.match(text, /story_validate/, label);
+    assert.match(text, /verb `?validate`?/, label);
     assert.match(text, /L-004`?,? needs no renderer/, label);
     assert.match(text, /tell the person the slides were not seen/, label);
   }
   // A busy or unreachable renderer is still worth one more call.
-  assert.match(step, /retryable is true .*call story_render again/);
+  assert.match(step, /retryable is true .*call verb render again/);
 });
 
 test("DG-386 (contract 3.16.0): the guide, the skill and the docs document the stamp key", () => {
@@ -247,19 +247,28 @@ test("the guide says ungroupSection refuses a shared section and points to remov
   );
 });
 
-test("the guide names the tools of the authoring loop", () => {
-  for (const name of [
-    "story_contract",
-    "story_read",
-    "story_create",
-    "story_validate",
-    "story_write",
-    "story_render",
-    "find",
+test("the guide names the story facade's verbs of the authoring loop, and no removed story_* tool", () => {
+  // DG-227 (contract 4.0.0): one story tool, its verb picks the operation.
+  assert.match(guideText, /the story tool/);
+  assert.ok(skillText.includes("The `story` tool"), "the skill names `story`");
+  for (const verb of [
+    "contract",
+    "read",
+    "create",
+    "from-document",
+    "validate",
+    "write",
+    "render",
   ]) {
-    assert.ok(guideText.includes(name), name);
-    assert.ok(skillText.includes(name) || name === "story_create", name);
+    assert.ok(guideText.includes(`verb ${verb}`), verb);
+    assert.ok(skillText.includes(`verb \`${verb}\``), verb);
   }
+  assert.ok(guideText.includes("find"));
+  for (const text of [guideText, skillText])
+    assert.doesNotMatch(
+      text,
+      /\bstory_(contract|read|create|write|validate|render)\b/,
+    );
   // DG-331: find is named as the tool (a backticked name in the skill, "with
   // find" in the guide), and the removed tool is named nowhere.
   assert.ok(skillText.includes("`find`"), "the skill names `find`");
@@ -360,5 +369,5 @@ test("the guide documents the RS-32 motion contract: the transition order, the b
   // Sections 7 and 8.
   assert.match(text, /L-010 warns/);
   assert.match(text, /hidden is retired \(L-413\)/);
-  assert.match(text, /story_contract sections: \["motion"\]/);
+  assert.match(text, /verb contract sections: \["motion"\]/);
 });

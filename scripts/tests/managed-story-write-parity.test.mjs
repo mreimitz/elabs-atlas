@@ -1,5 +1,5 @@
 /**
- * DG-227 (with DG-293 and DG-294): the hosted MCP story_write runs operations through the
+ * DG-227 (with DG-293 and DG-294): the hosted MCP story verb write runs operations through the
  * studio's one dispatch (src/spec/story-ops/dispatch.ts, reached through the content engine's
  * `flowAdapter().storyOperations`, as the managed server reaches it) and saves the result by
  * the same save as its text path. Every structure, scene and section fixture, and a studio
@@ -95,11 +95,11 @@ function world(head) {
       },
     },
     // The managed server's own engine adapter, over the real dispatch (an engine always
-    // carries the flow conversion, which story_write never calls).
+    // carries the flow conversion, which story verb write never calls).
     flow: flowAdapter({
       loadEngine: () => ({
         flowFromDirectionText: () => {
-          throw new Error("story_write does not convert flows.");
+          throw new Error("story verb write does not convert flows.");
         },
         dispatchStoryOperations: (text, operations) => {
           engine.push(operations.length);
@@ -108,14 +108,19 @@ function world(head) {
       }),
     }),
   });
-  const write = tools.find((tool) => tool.name === "story_write");
+  const write = tools.find((tool) => tool.name === "story");
   const run = (args, state = {}) =>
-    write.run({ actor, args: { ...WRITE, ...args }, requestId, state });
+    write.run({
+      actor,
+      args: { verb: "write", ...WRITE, ...args },
+      requestId,
+      state,
+    });
   return { saves, engine, run };
 }
 
 /**
- * Replays `operations` over `before` through story_write, then writes `after` as text, and
+ * Replays `operations` over `before` through story verb write, then writes `after` as text, and
  * checks both saves are the same save of exactly `after`.
  */
 async function replay(name, before, operations, expected, previews) {
@@ -152,7 +157,7 @@ async function fixturesIn(dir) {
   );
 }
 
-test("every structure and scene fixture replayed through story_write saves its after text, as the text path does", async () => {
+test("every structure and scene fixture replayed through story verb write saves its after text, as the text path does", async () => {
   const fixtures = [
     ...(await fixturesIn("tests/fixtures/story-ops/")),
     ...(await fixturesIn("tests/fixtures/story-ops/scene-ops/")),
@@ -172,7 +177,7 @@ test("every structure and scene fixture replayed through story_write saves its a
     );
 });
 
-test("every section fixture replayed through story_write saves its after text, as the text path does", async () => {
+test("every section fixture replayed through story verb write saves its after text, as the text path does", async () => {
   const fixtures = (
     await Promise.all(
       testFixtureEntries("tests/fixtures/stories/edits/")

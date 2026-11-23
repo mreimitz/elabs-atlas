@@ -13597,7 +13597,7 @@
             "name": "token",
             "in": "query",
             "required": true,
-            "description": "The opaque link token of one story_render imageUrl (MCP), copied as given. It names nothing in plain text.",
+            "description": "The opaque link token of one story (verb render) imageUrl (MCP), copied as given. It names nothing in plain text.",
             "schema": { "type": "string", "minLength": 1, "maxLength": 2048 }
           }
         ],
@@ -13647,7 +13647,7 @@
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
         },
-        "description": "DG-227 story_render images (owner decision 2026-11-07, short-lived link): one slide's picture from the render a story_render call drew, for the person who asked only. The token is sealed (the deployment's cursor keyring under its own HKDF info, bound to the tenant and the asking person) and binds the purpose story-render-image, the person, the story, the drawn revision, the slide, the step, the width and an expiry of at most 5 minutes, never later than the kept render. It is bound to the person, not the credential. Exactly one credential is accepted (owner decision 2026-11-07; the one /api operation that names personalApiKey): the session cookie, or one 'Authorization: Bearer <personal API key>' checked exactly as /mcp checks it and counted against the same per-key, per-person and process limits (429 with Retry-After). A cookie and a key together are 400 invalid-request; a missing, malformed, unknown, expired or revoked key is 401 with 'WWW-Authenticate: Bearer realm=\"atlas\"'; a key request carrying an Origin header is 403 csrf-invalid, and no CORS headers are sent, so no web page can use a key. Without hosted MCP no key is accepted (401). At request time the same reads as story_read (getDocument and getRevision of the sealed revision) and the story's revision-live manifest run again as the caller. A token that does not open for the caller (another person, tampered, another kind of seal or a public cursor), another purpose, an expired token, another story than the path's, a story the caller may no longer read, a head that moved on and a render no longer kept are all the same 404 not-found; the reason goes only to the server's structured log. Never renders: a dropped render stays 404 until story_render is called again. Cache-Control no-store (browsers, proxies and shared caches keep nothing); X-Content-Type-Options nosniff, a sandboxing Content-Security-Policy, Cross-Origin-Resource-Policy same-origin, Referrer-Policy no-referrer and an inline Content-Disposition. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382); an unreachable or busy service is retryable, with Retry-After. Reads only: no audit or ETag."
+        "description": "DG-227 story (verb render) images (owner decision 2026-11-07, short-lived link): one slide's picture from the render a story (verb render) call drew, for the person who asked only. The token is sealed (the deployment's cursor keyring under its own HKDF info, bound to the tenant and the asking person) and binds the purpose story-render-image, the person, the story, the drawn revision, the slide, the step, the width and an expiry of at most 5 minutes, never later than the kept render. It is bound to the person, not the credential. Exactly one credential is accepted (owner decision 2026-11-07; the one /api operation that names personalApiKey): the session cookie, or one 'Authorization: Bearer <personal API key>' checked exactly as /mcp checks it and counted against the same per-key, per-person and process limits (429 with Retry-After). A cookie and a key together are 400 invalid-request; a missing, malformed, unknown, expired or revoked key is 401 with 'WWW-Authenticate: Bearer realm=\"atlas\"'; a key request carrying an Origin header is 403 csrf-invalid, and no CORS headers are sent, so no web page can use a key. Without hosted MCP no key is accepted (401). At request time the same reads as the story read verb (getDocument and getRevision of the sealed revision) and the story's revision-live manifest run again as the caller. A token that does not open for the caller (another person, tampered, another kind of seal or a public cursor), another purpose, an expired token, another story than the path's, a story the caller may no longer read, a head that moved on and a render no longer kept are all the same 404 not-found; the reason goes only to the server's structured log. Never renders: a dropped render stays 404 until story (verb render) is called again. Cache-Control no-store (browsers, proxies and shared caches keep nothing); X-Content-Type-Options nosniff, a sandboxing Content-Security-Policy, Cross-Origin-Resource-Policy same-origin, Referrer-Policy no-referrer and an inline Content-Disposition. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382); an unreachable or busy service is retryable, with Retry-After. Reads only: no audit or ETag."
       }
     },
     "/api/v1/stories/{documentId}/manifest": {
@@ -21010,7 +21010,7 @@
       "personalApiKey": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A personal Atlas API key (CreatedApiKey.secret) as 'Authorization: Bearer <secret>', for the hosted MCP endpoint (x-managed-mcp, DG-82) and, as its one exception among the /api routes, getStoryRenderImage (DG-227 story_render picture links, owner decision 2026-11-07). The request acts as the key's person with that person's current permissions. Every other /api route requires managedSession and never accepts a key."
+        "description": "A personal Atlas API key (CreatedApiKey.secret) as 'Authorization: Bearer <secret>', for the hosted MCP endpoint (x-managed-mcp, DG-82) and, as its one exception among the /api routes, getStoryRenderImage (DG-227 story (verb render) picture links, owner decision 2026-11-07). The request acts as the key's person with that person's current permissions. Every other /api route requires managedSession and never accepts a key."
       }
     },
     "parameters": {
@@ -24591,7 +24591,7 @@
       },
       "StoryContract": {
         "type": "object",
-        "description": "DG-222-D: the compiler contract of a published brand template (what DG-227's story_contract returns). template and version name the resolved publication: exactly the requested version, else the highest version among the publications the caller may read (publication.read). contract is derived from that publication's manifest (schema/story-template.v1.json): the template's canvas, role tokens, scale, surfaces, contrast pairs, fixed zones, layouts with their slot schemas, primitives with typed attributes, the issued class vocabulary, the icon sets with the content engine's icon inventory, motion, optional stage (audience background and default transition), optional waitingScreen (one static slide source), tones and kinds. Its inner shape follows the template contract and may gain fields additively.",
+        "description": "DG-222-D: the compiler contract of a published brand template (what DG-227's story verb contract returns). template and version name the resolved publication: exactly the requested version, else the highest version among the publications the caller may read (publication.read). contract is derived from that publication's manifest (schema/story-template.v1.json): the template's canvas, role tokens, scale, surfaces, contrast pairs, fixed zones, layouts with their slot schemas, primitives with typed attributes, the issued class vocabulary, the icon sets with the content engine's icon inventory, motion, optional stage (audience background and default transition), optional waitingScreen (one static slide source), tones and kinds. Its inner shape follows the template contract and may gain fields additively.",
         "properties": {
           "template": {
             "type": "string",
@@ -24612,7 +24612,7 @@
           },
           "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
           "theme": {
-            "description": "DG-321 D2: the template publication's effective theme, live, as the caller may read it; null when it resolves none. Served by getStoryContract and story_contract; the template version routes that share this schema leave it out.",
+            "description": "DG-321 D2: the template publication's effective theme, live, as the caller may read it; null when it resolves none. Served by getStoryContract and story (verb contract); the template version routes that share this schema leave it out.",
             "oneOf": [
               { "$ref": "#/components/schemas/EffectiveTheme" },
               { "type": "null" }
@@ -43765,7 +43765,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.21.0"
+      "version": "4.0.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44496,88 +44496,25 @@
         "authorization": "DG-144. Dry runs only: saveRevision (with documentId: the head's etag and revision) or createDocument (with folderId) with dryRun, under the same checks as a real save or create; nothing is saved. Without either, the text alone is checked."
       },
       {
-        "name": "story_contract",
-        "group": "stories",
-        "operations": ["getStoryContract", "getDocument", "getRevision"],
-        "actions": [
-          "mcp.connect",
-          "publication.read",
-          "document.read",
-          "history.read"
-        ],
-        "authorization": "DG-227. getStoryContract exactly as GET /api/v1/story-contract: the highest published version of the template the caller may read, or exactly version; an unknown template, a version never published and an unreadable one are the same not-found. theme (DG-321 D2) is the template publication's EffectiveTheme, resolved over the theme and design publications the caller may read (publication.read); an unreadable theme contributes no value. sections keeps theme only when it names theme; without sections the answer equals the web route's. With documentId, the story's head is first read as getDocument and getRevision (any other kind, or a story without a template, is not-found). Writes nothing."
-      },
-      {
-        "name": "story_read",
+        "name": "story",
         "group": "stories",
         "operations": [
+          "getStoryContract",
           "getDocument",
           "getRevision",
-          "getStoryContract",
-          "getStoryManifest"
-        ],
-        "actions": [
-          "mcp.connect",
-          "document.read",
-          "history.read",
-          "publication.read"
-        ],
-        "authorization": "DG-227. A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), validated against the template its front matter names as the caller reads it (getStoryContract). readable is getStoryManifest's revision-live explore view under the caller's rights: each scene and shared section the caller may not read is a placeholder, never its title or notes. Writes nothing."
-      },
-      {
-        "name": "story_create",
-        "group": "stories",
-        "operations": ["createStory", "getStoryContract"],
-        "actions": ["mcp.connect", "document.create", "publication.read"],
-        "authorization": "DG-227. createStory exactly as POST /api/v1/stories: document.create in folderId (default the caller's Personal top), the folder's kind refusals, the shared story compiler and the reference pins a story save derives, audited as document.create; the revision kind is mcp. A folder the caller may not write, a reader's included, is the same not-found as an unknown one. In Public without editLive the story is created at the caller's Personal top (DG-315). getStoryContract only feeds the diagnostics. dryRun writes nothing."
-      },
-      {
-        "name": "story_write",
-        "group": "stories",
-        "operations": [
-          "getDocument",
-          "getRevision",
-          "getStoryContract",
+          "getStoryManifest",
+          "createStory",
           "saveRevision"
         ],
         "actions": [
           "mcp.connect",
+          "publication.read",
           "document.read",
           "history.read",
-          "publication.read",
+          "document.create",
           "document.write"
         ],
-        "authorization": "DG-227. A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), saved through saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the studio's save; stores via mcp. With operations, the studio's operation dispatch applies them to the text of expectedRevisionId and that text is saved by the same call, so text and operations store identical text; a refused operation refuses the call with its index and nothing is written. Checked by the shared story compiler against the template its front matter names as the caller reads it (getStoryContract). In Public, without editLive the save goes to the caller's Personal copy (the Public edit rule of document_write)."
-      },
-      {
-        "name": "story_validate",
-        "group": "stories",
-        "operations": [
-          "getStoryContract",
-          "getDocument",
-          "saveRevision",
-          "createStory"
-        ],
-        "actions": [
-          "mcp.connect",
-          "publication.read",
-          "document.read",
-          "document.write",
-          "document.create"
-        ],
-        "authorization": "DG-227. Dry runs only: with documentId, getDocument then saveRevision with dryRun under the head's etag and revision (document.write); with folderId, createStory with dryRun (document.create in that folder; a Public folder without editLive is checked at the caller's Personal top, where story_create would create, DG-315); nothing is saved. Without either, the text is checked alone against the template the caller may read (getStoryContract)."
-      },
-      {
-        "name": "story_render",
-        "group": "stories",
-        "operations": ["getDocument", "getRevision", "getStoryManifest"],
-        "actions": [
-          "mcp.connect",
-          "document.read",
-          "history.read",
-          "publication.read"
-        ],
-        "authorization": "DG-227. First the same reads as story_read (getDocument and getRevision of the head as the caller; any other kind, and a story the caller may not read, is the same not-found story_read answers). Then getStoryManifest's revision-live view as the caller and one measure job of the private render service (DG-226) on the story's print page under a one-job render grant minted from that manifest, which lets the service's browser read only what that manifest granted, read-only, rechecking the caller's API key on every read. Answers the measured stage (L-201..L-203) of the default route's slide scenes, at most 30. Then one PNG job of the same route through the kept route renders thumbnails use (none when that render is kept), and per chosen slide an imageUrl: a link to getStoryRenderImage, valid at most 5 minutes and only for the same person, with their browser session or their personal API key (null when the render was too large to keep). The render service answers one kind per job, so measure and PNG are two jobs. An unsaved text, another revision than the head and a step other than last are invalid-request. Without a usable render service 503 render-unavailable with retryable false (none configured: \"This deployment has no render service\"; contract 3.15.0, DG-382): rely on story_validate and tell the person the slides were not seen. A busy or unreachable service is render-unavailable with retryable true. Writes nothing."
+        "authorization": "DG-227 facade over the six story tools it replaces (contract 4.0.0, no alias) and the from-document verb. Each verb calls the same services as before, as the key's person, with the same checks. contract: getStoryContract exactly as GET /api/v1/story-contract: the highest published version of the template the caller may read, or exactly version; an unknown template, a version never published and an unreadable one are the same not-found. theme (DG-321 D2) is the template publication's EffectiveTheme, resolved over the theme and design publications the caller may read (publication.read); an unreadable theme contributes no value. sections keeps theme only when it names theme; without sections the answer equals the web route's. With documentId, the story's head is first read as getDocument and getRevision (any other kind, or a story without a template, is not-found). Writes nothing. read: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), validated against the template its front matter names as the caller reads it (getStoryContract). readable is getStoryManifest's revision-live explore view under the caller's rights: each scene and shared section the caller may not read is a placeholder, never its title or notes. Writes nothing. create: createStory exactly as POST /api/v1/stories: document.create in folderId (default the caller's Personal top), the folder's kind refusals, the shared story compiler and the reference pins a story save derives, audited as document.create; the revision kind is mcp. A folder the caller may not write, a reader's included, is the same not-found as an unknown one. In Public without editLive the story is created at the caller's Personal top (DG-315). getStoryContract only feeds the diagnostics. dryRun writes nothing. from-document: the Markdown document (kind doc) the caller may read through getDocument and getRevision of its head (any other kind, and a document the caller may not read, is not-found), the design's contract as the caller reads it (getStoryContract; the design must have the slide kind from-document), then the story built from it is created exactly as verb create creates (createStory under document.create, DG-315 in Public). It reads the document once and follows no later change. dryRun writes nothing. write: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), saved through saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the studio's save; stores via mcp. With operations, the studio's operation dispatch applies them to the text of expectedRevisionId and that text is saved by the same call, so text and operations store identical text; a refused operation refuses the call with its index and nothing is written. Checked by the shared story compiler against the template its front matter names as the caller reads it (getStoryContract). In Public, without editLive the save goes to the caller's Personal copy (the Public edit rule of document_write). validate: Dry runs only: with documentId, getDocument then saveRevision with dryRun under the head's etag and revision (document.write); with folderId, createStory with dryRun (document.create in that folder; a Public folder without editLive is checked at the caller's Personal top, where verb create would create, DG-315); nothing is saved. Without either, the text is checked alone against the template the caller may read (getStoryContract). render: First the same reads as verb read (getDocument and getRevision of the head as the caller; any other kind, and a story the caller may not read, is the same not-found verb read answers). Then getStoryManifest's revision-live view as the caller and one measure job of the private render service (DG-226) on the story's print page under a one-job render grant minted from that manifest, which lets the service's browser read only what that manifest granted, read-only, rechecking the caller's API key on every read. Answers the measured stage (L-201..L-203) of the default route's slide scenes, at most 30. Then one PNG job of the same route through the kept route renders thumbnails use (none when that render is kept), and per chosen slide an imageUrl: a link to getStoryRenderImage, valid at most 5 minutes and only for the same person, with their browser session or their personal API key (null when the render was too large to keep). The render service answers one kind per job, so measure and PNG are two jobs. An unsaved text, another revision than the head and a step other than last are invalid-request. Without a usable render service 503 render-unavailable with retryable false (none configured: \"This deployment has no render service\"; contract 3.15.0, DG-382): rely on verb validate and tell the person the slides were not seen. A busy or unreachable service is render-unavailable with retryable true. Writes nothing."
       },
       {
         "name": "asset_stats",
@@ -45073,7 +45010,8 @@
         "history",
         "media",
         "people",
-        "design"
+        "design",
+        "story"
       ]
     },
     "deprecation": {
@@ -45123,7 +45061,7 @@
         },
         {
           "family": "raw-bytes",
-          "reason": "Image and thumbnail bytes for the browser; tools answer metadata or short-lived links (story_render's imageUrl) instead.",
+          "reason": "Image and thumbnail bytes for the browser; tools answer metadata or short-lived links (the story render verb's imageUrl) instead.",
           "decided": "2026-11-08",
           "decision": "DG-330 seed exclusion list (item intake 2026-11-08); not a separate owner answer",
           "operations": [

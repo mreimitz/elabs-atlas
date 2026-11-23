@@ -79,7 +79,7 @@ export class RenderJobError extends Error {
 /**
  * DG-382: the refusal of a render feature on a deployment without a usable render service
  * (`reason` one of RENDER_SETUP_REASONS, else `not-configured`). Retrying never cures it, so it
- * is not retryable: the routes send no `Retry-After` and story_render answers `retryable: false`.
+ * is not retryable: the routes send no `Retry-After` and story (verb render) answers `retryable: false`.
  */
 export const renderSetupError = (reason = "not-configured") =>
   new RenderJobError("render-unavailable", 503, {

@@ -45,7 +45,7 @@ names) and a placeholder sentence. That fallback lives in `src/spec/story-primit
 
 ## Where it is served
 
-The compiled contract keeps `starter` on each entry of `primitives`, so `story_contract` (and
+The compiled contract keeps `starter` on each entry of `primitives`, so `story` verb `contract` (and
 `GET /api/v1/story-contract`) answer it unchanged. An external agent writing a story can insert the
 same text the editor does.
 

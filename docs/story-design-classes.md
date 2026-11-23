@@ -1,8 +1,8 @@
 # Story design classes
 
 A Story design (`story-template`, schema `schema/story-template.v1.json`) issues the only classes a
-slide's free HTML may use. `story_contract` lists them (`sections: ["classes"]`) and
-`story_validate` refuses any other class, an inline style, a literal colour and inline SVG. This
+slide's free HTML may use. `story` verb `contract` lists them (`sections: ["classes"]`) and
+`story` verb `validate` refuses any other class, an inline style, a literal colour and inline SVG. This
 page covers the parts of that vocabulary added for RS-36 (DG-418), the ink precedence fixed
 with DG-419, the type scale on a wrapper and Markdown tables fixed with DG-421, and the region
 type keys of RS-37 (DG-429), and the panel frames, layout utilities, arrow labels and legend of
@@ -28,7 +28,7 @@ the title key phrase keep the fourteen roles.
 
 `vocabulary.outlines` lists tokens. Each issues two classes on a transparent background:
 `pr-outline-<token>` (a 2px solid border) and `pr-outline-dashed-<token>` (a 2px dashed border).
-`story_contract` reports them under `classes.outline` with the token and the line style. A panel
+`story` verb `contract` reports them under `classes.outline` with the token and the line style. A panel
 name that would issue the same class is refused.
 
 ## Arrows

@@ -19,7 +19,7 @@
  * - `REFERENCE_PURPOSES` the purposes `options.purpose` takes.
  * - `STAGES` the stage of each rule family.
  *
- * `contract` is the template's compiled manifest (the shape `story_contract` returns:
+ * `contract` is the template's compiled manifest (the shape `story` (verb contract) returns:
  * `template`, `tokens`, `surfaces`, `contrast`, `fixed`, `layouts`, `primitives`, `classes`,
  * `icons`, `motion`, `tones`, `kinds`), or null when the named template is not found; then only
  * the template-independent rules run. `resolver` is optional: `{ self, resolve(ref) }`, `self`

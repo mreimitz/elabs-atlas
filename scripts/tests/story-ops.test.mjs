@@ -870,7 +870,7 @@ test("DG-361: setting a route's audience changes only its audience line; null re
   assert.equal(back.ok, true, back.message);
   assert.equal(storyOf(back.text).story.routes[1].audience, "Investors");
   assert.deepEqual(topology(back.text), topology(mixed));
-  // Through the dispatch table, as story_write sends it.
+  // Through the dispatch table, as story verb write sends it.
   assert.ok(STORY_OPERATIONS.includes("setRouteAudience"));
   const viaTable = applyStoryOperation(mixed, {
     op: "setRouteAudience",
@@ -991,7 +991,7 @@ test("DG-411: a slide added to a section lands after its last member, its block 
     "s-end",
   ]);
   assert.deepEqual(newCodes(SECTIONED, result.text), []);
-  // Through the dispatch table, as story_write sends it.
+  // Through the dispatch table, as story verb write sends it.
   const viaTable = applyStoryOperation(SECTIONED, {
     op: "insertScene",
     section: "se-problem",

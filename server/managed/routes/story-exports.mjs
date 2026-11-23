@@ -40,8 +40,8 @@ import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
  *   the revision read, else the same 404 as an unknown story.
  *
  * - `GET /api/v1/stories/{documentId}/render-image?token=<link token>`
- *   (getStoryRenderImage, DG-227 story_render) → 200 `image/png`, one slide
- *   of the kept render a story_render call drew, for the person it was drawn
+ *   (getStoryRenderImage, DG-227 story (verb render)) → 200 `image/png`, one slide
+ *   of the kept render a story (verb render) call drew, for the person it was drawn
  *   for (story-render-images.mjs `serve`). Exactly one credential: the
  *   session cookie, or (owner decision 2026-11-07, the one /api route that
  *   takes it) one `Authorization: Bearer <personal API key>` checked by the

@@ -1041,8 +1041,8 @@ test("the source size limit is 2,000,000 UTF-8 bytes for every kind, create and 
     },
   );
   assert.match(STORY_CREATE_ELSEWHERE, /POST \/api\/v1\/stories/);
-  assert.match(STORY_CREATE_ELSEWHERE, /\bstory_create\b/);
-  assert.doesNotMatch(STORY_CREATE_ELSEWHERE, /story_write/);
+  assert.match(STORY_CREATE_ELSEWHERE, /the MCP tool story, verb create/);
+  assert.doesNotMatch(STORY_CREATE_ELSEWHERE, /story_/);
   const createImage = (descriptor) =>
     services.preparedCommands.prepareCreateImage({
       actor,

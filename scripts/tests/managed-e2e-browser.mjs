@@ -77957,7 +77957,7 @@ async function deckRebuildWalk(origin, { admin }) {
  * Back and no Return, "Story overview" and "Start the main route" instead. Navigating writes
  * nothing to the server (every non-GET request is counted).
  *
- * Written before it can pass: it needs a hosted story create (DG-227, `story_create`; the generic
+ * Written before it can pass: it needs a hosted story create (DG-227, story verb create; the generic
  * document create refuses the story kind today) and the hosted story player page that mounts the
  * control strip at `#story/<id>/<scene>` (DG-291). The strip, its keys and the tab-only state are
  * proven today on a harness page (scripts/tests/story-chrome-browser.mjs).

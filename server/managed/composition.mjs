@@ -495,7 +495,7 @@ export function domainWriteAdapter({ folderServices, contentServices }) {
         ...(dryRun === undefined ? {} : { dryRun }),
         ...(revisionKind === undefined ? {} : { revisionKind }),
       }),
-    // DG-227: POST /api/v1/stories and the MCP story_create, story_validate.
+    // DG-227: POST /api/v1/stories and the MCP story verbs create and validate.
     createStory: ({ actor, input, requestId, dryRun, revisionKind }) =>
       contentServices.createStory({
         actor,
@@ -1831,7 +1831,7 @@ function composeWith({
                     dependencies.presentationContracts.contract(args),
                   manifest: (args) =>
                     dependencies.storyManifests.manifest(args),
-                  // DG-227 story_render: read at call time, because the render
+                  // DG-227 story (verb render): read at call time, because the render
                   // service is composed below; 503 render-unavailable without it.
                   measure: (args) => {
                     if (
@@ -1845,7 +1845,7 @@ function composeWith({
                       );
                     return dependencies.storyExports.measure(args);
                   },
-                  // DG-227 story_render image links (owner decision 2026-11-07):
+                  // DG-227 story (verb render) image links (owner decision 2026-11-07):
                   // composed with the render service below; without it every
                   // render's imageUrl stays null.
                   renderImages: async (args) =>
@@ -1922,7 +1922,7 @@ function composeWith({
           logger: (event) => logSafely(logger ?? (() => {}), event),
           clock,
         });
-      // DG-227 story_render image links: sealed under the cursor keyring (own
+      // DG-227 story (verb render) image links: sealed under the cursor keyring (own
       // HKDF info), bound to the tenant and the asking person, answered from
       // the kept route renders only.
       if (dependencies.storyExports?.configured && dependencies.reads)

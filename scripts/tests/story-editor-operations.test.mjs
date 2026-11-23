@@ -1,5 +1,5 @@
 // DG-365 (RS-32 slide editor): every fixture under tests/fixtures/stories-rework/editor/ replays
-// through the one dispatch the studio and MCP `story_write` share
+// through the one dispatch the studio and MCP story verb write share
 // (src/spec/story-ops/dispatch.ts), byte for byte, with its previews and its repeat refusal: the
 // same checks story-rework-operations.test.mjs makes for operations/*.json.
 import assert from "node:assert/strict";

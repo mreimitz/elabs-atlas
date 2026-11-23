@@ -4,8 +4,8 @@ import { compileStory } from "./story-envelope.mjs";
 import { parsePresentation } from "./story-source.mjs";
 
 /**
- * DG-227: the story validation the hosted MCP story tools answer with (`story_validate`,
- * `story_create`'s dry run, `story_read`). One pure pass of the shared story compiler
+ * DG-227: the story validation the hosted MCP story tools answer with (`story` (verb validate),
+ * verb create's dry run, `story` (verb read)). One pure pass of the shared story compiler
  * (story-compile.mjs `compilePresentation`, the same pass a story save runs in
  * content-compatibility.mjs), so a fixture validates here exactly as tests/fixtures expect it.
  *

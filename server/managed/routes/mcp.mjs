@@ -392,7 +392,7 @@ export function flowAdapter({ loadEngine } = {}) {
     blankDocument: async (title) =>
       (await documentEngine("newDocumentSource"))(title),
     fromDirection: async (yaml) => (await engine()).flowFromDirectionText(yaml),
-    // DG-227: story_write's operations, through the studio's one dispatch
+    // DG-227: verb write's operations, through the studio's one dispatch
     // (src/spec/story-ops/dispatch.ts): text in, text out or a typed refusal
     // with its index. An engine without it is unavailable.
     storyOperations: async (text, operations) =>
@@ -654,12 +654,12 @@ export function mcpAdapter({
           manifest: stories.manifest,
           createStory: (args) =>
             writes.createStory({ ...args, revisionKind: "mcp" }),
-          // DG-227 story_render: the measured stage through the render service
+          // DG-227 story (verb render): the measured stage through the render service
           // (story-exports.mjs `measure`), absent without one.
           ...(typeof stories.measure === "function"
             ? { measure: stories.measure }
             : {}),
-          // DG-227 story_render image links (story-render-images.mjs `render`).
+          // DG-227 story (verb render) image links (story-render-images.mjs `render`).
           ...(typeof stories.renderImages === "function"
             ? { renderImages: stories.renderImages }
             : {}),

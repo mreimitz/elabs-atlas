@@ -1,5 +1,5 @@
 /**
- * DG-295: the hosted MCP story_validate tool over fake adapters, for the files that check its
+ * DG-295: the hosted MCP story verb validate tool over fake adapters, for the files that check its
  * reachability field (managed-story-validate-reachability, story-readiness-parity). Imports
  * only modules that existed before DG-295, so a test over it can be revert-proven.
  */
@@ -30,7 +30,7 @@ export const actor = {
   groupIds: [],
 };
 
-/** Adapters for a text-only story_validate: the corporate brand contract and nothing else. */
+/** Adapters for a text-only story verb validate: the corporate brand contract and nothing else. */
 function adapters() {
   const pagination = createCursorPagination(
     createCursorCodec({ keys: [{ id: "unit", key: Buffer.alloc(32, 5) }] }),
@@ -59,14 +59,14 @@ function adapters() {
   };
 }
 
-/** story_validate's answer for `text` (checked "text": no save or create). */
+/** story verb validate's answer for `text` (checked "text": no save or create). */
 export async function validateText(text) {
   const tools = new Map(
     createManagedTools(adapters()).map((tool) => [tool.name, tool]),
   );
-  return tools.get("story_validate").run({
+  return tools.get("story").run({
     actor,
-    args: { text },
+    args: { verb: "validate", text },
     requestId: ID(999),
     state: {},
   });

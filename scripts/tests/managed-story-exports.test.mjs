@@ -803,7 +803,7 @@ test("DG-382 route: without a render service every render route says so, not ret
       `/api/v1/stories/${STORY}/thumbnail?scene=s-open&revision=${randomUUID()}`,
       { headers: cookie("alice") },
     ],
-    // story_render's image links.
+    // story verb render's image links.
     [
       "render image",
       `/api/v1/stories/${STORY}/render-image?token=t`,

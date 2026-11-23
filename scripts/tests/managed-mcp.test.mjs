@@ -496,7 +496,7 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       }),
     },
     // DG-227: the brand contract and story manifest services (story_*);
-    // story_create writes through writes.createStory.
+    // story verb create writes through writes.createStory.
     stories: {
       contract: method("contract", {
         template: "corporate",
@@ -506,7 +506,7 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         contract: {},
       }),
       manifest: method("manifest", { scenes: [], sections: [] }),
-      // story_render's measure job (DG-227, the render service of DG-226).
+      // story verb render's measure job (DG-227, the render service of DG-226).
       measure: method("measure", {
         manifest: { scenes: [], sections: [] },
         plan: [{ page: "slide", key: "s-a" }],
@@ -708,7 +708,7 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       createDocument: method("createDocument", {
         value: documentOf(ID(12), ID(1), "Plan"),
       }),
-      // DG-227: POST /api/v1/stories (story_create).
+      // DG-227: POST /api/v1/stories (story verb create).
       createStory: method("createStory", {
         value: documentOf(ID(64), ID(1), "Pitch", { kind: "story" }),
         etag: ETAG,
@@ -1317,18 +1317,8 @@ const VALID = {
   },
   // DG-313: a one-pixel PNG.
   document_copy: { documentId: ID(2) },
-  // DG-227: the story tools.
-  story_contract: { template: "corporate" },
-  story_read: { documentId: ID(17) },
-  story_create: { title: "Pitch", text: "# One\n" },
-  story_write: {
-    documentId: ID(17),
-    etag: ETAG,
-    expectedRevisionId: ID(3),
-    text: "---\ntemplate: corporate\n---\n# One\n",
-  },
-  story_validate: { text: "---\ntemplate: corporate\n---\n# One\n" },
-  story_render: { documentId: ID(17) },
+  // DG-227: the story facade (contract 4.0.0), one verb.
+  story: { verb: "contract", template: "corporate" },
   image_create: {
     folderId: ID(1),
     title: "Logo",
@@ -1671,7 +1661,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.21.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0
+    version: "4.0.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1764,7 +1754,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.21.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0
+    version: "4.0.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0
   },
 };
 
@@ -2172,13 +2162,14 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       // DG-334: tools_enable saves the key's tool groups (a preference).
       entry.name !== "tools_enable" &&
       // DG-335: the lock, thread, inbox, history, media and design facades
-      // have write verbs.
+      // have write verbs; DG-227: so has the story facade.
       entry.name !== "lock" &&
       entry.name !== "thread" &&
       entry.name !== "inbox" &&
       entry.name !== "history" &&
       entry.name !== "media" &&
       entry.name !== "design" &&
+      entry.name !== "story" &&
       !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue|put)$/.test(
         entry.name,
       );
@@ -7183,7 +7174,7 @@ test("every diagram and Markdown tool refuses an Image asset as one, before any 
 });
 
 // DG-221: a Presentation (kind "story") is Markdown slides changed
-// with story_write, and a brand template (kind
+// with story verb write, and a brand template (kind
 // "story-template") is changed in Atlas. Every tool that refuses an
 // Image asset refuses them as such, before any write, revision read or
 // content engine call; a person decides their proposals.
@@ -7229,7 +7220,7 @@ function presentationFakes() {
   };
 }
 
-test("every tool that refuses an Image asset refuses a Presentation naming story_write, and a brand template, before any write or content engine call", async (t) => {
+test("every tool that refuses an Image asset refuses a Presentation naming the story facade's verb write, and a brand template, before any write or content engine call", async (t) => {
   const { mcp, calls } = build({ overrides: presentationFakes() });
   const port = await serve(t, { mcp });
   for (const [documentId, issue, hint] of [
@@ -7263,7 +7254,7 @@ test("every tool that refuses an Image asset refuses a Presentation naming story
         `${label}: ${made.join(", ")}`,
       );
     }
-  assert.match(STORY_REFUSAL, /story_write/);
+  assert.match(STORY_REFUSAL, /story \(verb write\)/);
   assert.equal(documentRefusal(STORY_ASSET), STORY_REFUSAL);
   assert.equal(documentRefusal(STORY_TEMPLATE_ASSET), STORY_TEMPLATE_REFUSAL);
   // The slides never leave a refusal.
@@ -7273,23 +7264,35 @@ test("every tool that refuses an Image asset refuses a Presentation naming story
   );
 });
 
-// DG-227: the story tools are offered over the endpoint, and story_create
-// writes through the write adapter's createStory with revision kind mcp.
-test("DG-227: the endpoint offers the story tools and story_create stores an mcp revision", async (t) => {
+// DG-227: the story facade is offered over the endpoint, without the removed story_* tools
+// (contract 4.0.0), and its verb create writes through the write adapter's createStory with revision kind mcp.
+test("DG-227: the endpoint offers the story facade and its verb create stores an mcp revision", async (t) => {
   const { mcp, calls } = build();
   const port = await serve(t, { mcp });
   const names = (await listAll(port)).json.result.tools.map(
     (entry) => entry.name,
   );
+  assert.ok(names.includes("story"));
   for (const name of [
     "story_contract",
     "story_read",
     "story_create",
+    "story_write",
     "story_validate",
     "story_render",
   ])
-    assert.ok(names.includes(name), name);
-  const result = await tool(port, "story_create", {
+    assert.equal(names.includes(name), false, name);
+  // A removed name has no alias: the endpoint answers it as an unknown tool.
+  const removed = await rpc(port, "tools/call", {
+    name: "story_create",
+    arguments: { title: "Pitch", text: "# One\n" },
+  });
+  assert.deepEqual(removed.json.error, {
+    code: -32602,
+    message: "Unknown tool.",
+  });
+  const result = await tool(port, "story", {
+    verb: "create",
     folderId: ID(1),
     title: "Pitch",
     text: "---\ntemplate: corporate\n---\n\n--- {#s-a layout=title}\n# One\n",
@@ -7306,13 +7309,14 @@ test("DG-227: the endpoint offers the story tools and story_create stores an mcp
   });
 });
 
-test("DG-287: the story refusals name story_read and story_write and never the word presentation", async (t) => {
+test("DG-287: the story refusals name the story facade's verbs read and write and never the word presentation", async (t) => {
   const { mcp } = build({ overrides: presentationFakes() });
   const port = await serve(t, { mcp });
-  assert.match(STORY_REFUSAL, /\bstory_read\b/);
-  assert.match(STORY_REFUSAL, /\bstory_write\b/);
-  assert.match(STORY_HINT, /\bstory_read\b/);
-  assert.match(STORY_HINT, /\bstory_write\b/);
+  assert.match(STORY_REFUSAL, /story \(verb read\)/);
+  assert.match(STORY_REFUSAL, /story \(verb write\)/);
+  assert.match(STORY_HINT, /story \(verb read\)/);
+  assert.match(STORY_HINT, /story \(verb write\)/);
+  assert.doesNotMatch(STORY_REFUSAL + STORY_HINT, /story_/);
   assert.match(STORY_REFUSAL, /kind "story"/);
   assert.match(STORY_TEMPLATE_REFUSAL, /kind "story-template"/);
   for (const text of [

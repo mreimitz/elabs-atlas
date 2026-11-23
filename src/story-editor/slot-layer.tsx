@@ -475,7 +475,7 @@ export function SlotLayer({
   const commit = useCallback(
     (slot: SlideSlot, next: string): SlotCommit => {
       // DG-365: through the story operations (`setSlot`, or `addRegion` for a region the slide
-      // does not open yet), so the editor writes what `story_write` writes.
+      // does not open yet), so the editor writes what `story` (verb write) writes.
       const operation = fillSlotOperation(latest.current, slideId, slot, next);
       if (operation) {
         const result = applyEditorOperations(latest.current, [operation]);

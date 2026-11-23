@@ -235,6 +235,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // splice it builds on (SHARED_SPEC_RUNTIME; both import the runtime dependency yaml).
   "src/spec/artwork-splice.mjs",
   "src/spec/design-splice.mjs",
+  // DG-227: the story the hosted MCP story facade's verb from-document builds from a document
+  // (SHARED_SPEC_RUNTIME; imports the runtime dependency yaml only).
+  "src/spec/story-starters/document-story.mjs",
   "server/managed/migrations/*.sql",
   "starter-content/",
 ]);
@@ -933,6 +936,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // the design splice it imports; they import the runtime dependency yaml and each other only.
   "src/spec/artwork-splice.mjs",
   "src/spec/design-splice.mjs",
+  // DG-227: the story a document builds (the story facade's verb from-document); imports the
+  // runtime dependency yaml only.
+  "src/spec/story-starters/document-story.mjs",
 ]);
 
 /**

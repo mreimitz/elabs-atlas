@@ -96,7 +96,7 @@ export {
   addStoryStepIds,
   storyStepIdsOf,
 } from "../../src/spec/dialect/story-step-ids";
-// DG-227: story_write's operations run through the studio's one operation entry point
+// DG-227: verb write's operations run through the studio's one operation entry point
 // (structure, scene, section and route operations), so a replayed studio session saves the
 // same text the studio saved.
 export { dispatchStoryOperations } from "../../src/spec/story-ops/dispatch";

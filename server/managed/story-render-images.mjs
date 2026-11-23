@@ -4,7 +4,7 @@ import { THUMBNAIL_CACHE_TTL_MS } from "./story-exports.mjs";
 import { createStoryRenderImageSeal } from "./token-seal.mjs";
 
 /**
- * DG-227 story_render images (owner decision 2026-11-07, "short-lived link"): each render's
+ * DG-227 story (verb render) images (owner decision 2026-11-07, "short-lived link"): each render's
  * `imageUrl` is a private link that shows that slide's picture for a few minutes, to the
  * person who asked only. Nothing new is drawn for it and no image travels inside an MCP reply.
  *
@@ -28,7 +28,7 @@ import { createStoryRenderImageSeal } from "./token-seal.mjs";
  * `story-render-image-refused` log entry), a token that does not open for this person and
  * tenant (tampered, another person's, another kind of seal or a public cursor), another purpose
  * or version, an expired one, one for another story than the path's, a story the person may no
- * longer read at that revision (story_read's own read, `reads.getDocument` and
+ * longer read at that revision (verb read's own read, `reads.getDocument` and
  * `reads.getRevision`, again at request time, then the manifest as the person), a head that has
  * moved on (checked before the head's plan is read), and a render no longer kept or whose plan
  * cannot be read again (422, 429). It never renders. The person may come with a browser session
@@ -41,7 +41,7 @@ export const STORY_RENDER_IMAGE_VERSION = 1;
 export const STORY_RENDER_IMAGE_TTL_MS = THUMBNAIL_CACHE_TTL_MS;
 /** The longest token accepted; a sealed link is about 400 characters. */
 export const STORY_RENDER_IMAGE_TOKEN_MAX = 2048;
-/** The story's views a link may name (story_render draws the head). */
+/** The story's views a link may name (story (verb render) draws the head). */
 const VIEW = "revision-live";
 const STEPS = Object.freeze(["last"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -195,7 +195,7 @@ export function createStoryRenderImages({
       if (!claims) throw refuse(reason);
       if (typeof storyId !== "string" || storyId.toLowerCase() !== claims.s)
         throw refuse("other-story");
-      // story_read's own read, as the person, at the sealed revision.
+      // verb read's own read, as the person, at the sealed revision.
       try {
         const found = await reads.getDocument({ actor, documentId: claims.s });
         if (found?.value?.kind !== "story") throw refuse("not-a-story");

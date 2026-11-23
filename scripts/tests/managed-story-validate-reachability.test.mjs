@@ -1,5 +1,5 @@
 /**
- * DG-295 criterion 10: the hosted MCP story_validate answers `reachability`, the studio
+ * DG-295 criterion 10: the hosted MCP story verb validate answers `reachability`, the studio
  * readiness report's Unreachable stop rows, per route, default route first. Expected values
  * are literals and the file imports only modules that existed before DG-295, so it fails, not
  * crashes, without the change. The parity with the readiness report itself is
@@ -56,7 +56,7 @@ story:
 # Thank you
 `;
 
-test("story_validate reports the Unreachable stops of the shared readiness fixture", async () => {
+test("story verb validate reports the Unreachable stops of the shared readiness fixture", async () => {
   const { reachability } = await validateText(SHARED);
   assert.deepEqual(reachability, [
     {
@@ -84,7 +84,7 @@ test("story_validate reports the Unreachable stops of the shared readiness fixtu
   ]);
 });
 
-test("story_validate cuts titles and stop ids to 400 characters and lists at most 50 rows a route", async () => {
+test("story verb validate cuts titles and stop ids to 400 characters and lists at most 50 rows a route", async () => {
   const long = "x".repeat(450);
   const stops = Array.from({ length: 55 }, (_, i) => `s-${i}-${long}`);
   const text = `---

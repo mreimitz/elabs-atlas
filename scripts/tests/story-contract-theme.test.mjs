@@ -11,7 +11,7 @@ import { sampleDesign } from "./helpers/presentation-brand.mjs";
 
 /**
  * DG-321 D2 (milestone "Defaults and MCP read tools serve the effective contract"): the
- * story contract (`GET /api/v1/story-contract` and the MCP tool story_contract, both
+ * story contract (`GET /api/v1/story-contract` and the MCP tool story verb contract, both
  * server/managed/story-contract-services.mjs `contract`) carries the template publication's
  * effective theme, resolved over the design publications the caller may read. An in-memory
  * transaction stands in for the store; the reader's `publication.read` decision is a set of

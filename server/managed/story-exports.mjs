@@ -68,7 +68,7 @@ import {
  *   publication's.
  *
  * - `measure({ actor, storyId, view, width })` → `{ manifest, plan, diagnostics, cache }`
- *   (DG-227 story_render): the measured stage (L-201..L-203, checked by `checkedDiagnostics`) of
+ *   (DG-227 story (verb render)): the measured stage (L-201..L-203, checked by `checkedDiagnostics`) of
  *   the default route's slide pages as the requester reads them, `view` `publication-live` (the
  *   print page's default) or `revision-live` (the story's head, the print page's `&draft`: the
  *   server answers it to the story's authors only, anyone else `not-found`). A personal API key
@@ -388,7 +388,7 @@ export function createStoryExports({
     return { pages: await pending, hit: false };
   }
 
-  /** story_render's PNG route render: checked arguments, the plan read as the requester. */
+  /** verb render's PNG route render: checked arguments, the plan read as the requester. */
   async function imagePlan({ actor, storyId, view, width }) {
     if (
       !MEASURE_VIEWS.includes(view) ||
@@ -636,7 +636,7 @@ export function createStoryExports({
     },
 
     /**
-     * DG-227 story_render images: the PNG route render of `view` at `width` as the requester
+     * DG-227 story (verb render) images: the PNG route render of `view` at `width` as the requester
      * reads it, through the same kept renders and shared jobs as thumbnails (one PNG job per
      * route). `{ manifest, plan, pages, expiresAt }`: `pages` and `expiresAt` (when the kept
      * render is dropped) are null when the render was too large to keep, since an image link
@@ -693,7 +693,7 @@ export function createStoryExports({
     },
 
     /**
-     * One slide's kept PNG of a story_render image link: the plan is read again as the
+     * One slide's kept PNG of a story (verb render) image link: the plan is read again as the
      * requester (so a person who may no longer read the story is `not-found`), the head must
      * still be `revisionId`, and the page comes from the kept render under the requester's own
      * key only. Never runs a job: a dropped or expired render is `not-found`.
@@ -782,7 +782,7 @@ export function createStoryExports({
         }
         if (plan.length > MAX_RENDER_PAGES)
           throw new RenderJobError("too-many-pages", 422);
-        // A revision's pages key apart from the publication's and from story_render's head; an
+        // A revision's pages key apart from the publication's and from verb render's head; an
         // off-route scene's page keys apart from every route render and does not depend on the
         // route's order.
         const key = thumbnailKey(actor, manifest, plan, drawn, [

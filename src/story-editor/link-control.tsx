@@ -3,7 +3,7 @@
  * editor's Link control. A selected element (a box, an element of the design, an embed) links to
  * a scene of this story, picked by its label, or to a web address, and a link is removed the
  * same way; every change is one `linkElement` operation run through `applyEditorOperations`, so
- * the bytes the editor writes are the bytes `story_write` writes. Selected words in a text slot
+ * the bytes the editor writes are the bytes `story` (verb write) writes. Selected words in a text slot
  * link through the slot's own text editor (`WordsLinkButton`): the contract says linked words
  * are ordinary Markdown `[words](#scene)` the text editor writes, so the words' link is a mark in
  * that editor and reaches the source through the slot's `setSlot` write, never `linkElement`.

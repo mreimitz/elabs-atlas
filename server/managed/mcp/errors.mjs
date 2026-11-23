@@ -65,16 +65,16 @@ export const IMAGE_HINT =
   'An Image asset (kind "image") is a picture with its title, alt text, caption and credit. find (verb search) with kind "image" gives the Markdown image that shows it in a document.';
 /**
  * DG-221, renamed by DG-287: `instead` for a story (kind `story`). No diagram or
- * Markdown tool reads or writes its slides: story_read and
- * story_write (DG-227) do.
+ * Markdown tool reads or writes its slides: the story facade's verbs read
+ * and write (DG-227) do.
  */
 export const STORY_ASSET = "story";
 /** The refusal of a diagram or Markdown tool on a story. */
 export const STORY_REFUSAL =
-  'This is a story (kind "story"), not a diagram or a Markdown document: read it with story_read and change it with story_write.';
+  'This is a story (kind "story"), not a diagram or a Markdown document: read it with story (verb read) and change it with story (verb write).';
 /** The refusal's `hint` for a story. */
 export const STORY_HINT =
-  'A story (kind "story") is Markdown slides and scenes on a brand template; story_read reads it and story_write changes it, never diagram_read, diagram_write, document_read or document_write.';
+  'A story (kind "story") is Markdown slides and scenes on a brand template; story (verb read) reads it and story (verb write) changes it, never diagram_read, diagram_write, document_read or document_write.';
 /**
  * DG-221: `instead` for a brand template (kind `story-template`). No
  * diagram or Markdown tool reads or writes its manifest: a person changes it
@@ -118,7 +118,7 @@ const TOOL_NAME = /^[a-z]+(?:_[a-z]+)+$/;
  * The one issue of a refusal: which tool to use for a document instead
  * (`instead`, a tool name), for PERSON_DECIDES that a person decides, for
  * IMAGE_ASSET that an Image asset is changed in Atlas, for STORY_ASSET
- * that story_write changes a story, or for
+ * that story (verb write) changes a story, or for
  * STORY_TEMPLATE_ASSET that a story template is changed in Atlas, or
  * for PROJECT_FILE that the project_* tools change a project file (DG-256:
  * PRODUCT_FILE, the product_* tools a product file). A missing
@@ -279,7 +279,7 @@ const LIMIT_HINTS = Object.freeze({
     "This person has as many uploaded comment pictures on this document as may wait unused. Post a comment that uses one of them first; retrying the same upload fails the same way.",
   busy: "Too many of this person's reads or searches are running at once. Wait a few seconds, then retry the same call.",
   "renderer-busy":
-    "The renderer is busy: wait a few seconds, then call story_render again.",
+    "The renderer is busy: wait a few seconds, then call story with verb render again.",
   "builder-busy":
     "The illustration builder is busy: wait a few seconds, then call the same tool again.",
 });

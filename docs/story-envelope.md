@@ -19,7 +19,7 @@ whose walkthrough exists; the envelope does not read or change it.
 Status: the kind is live. The slide compiler runs the story stage
 (`compileStory`, `server/managed/story-compile.mjs`), so a save, a create and every other caller of
 `compilePresentation` see these diagnostics in the compiler's own shape. A save from the hosted
-editor runs the id pass (`saveCodec("story")`); a whole-text MCP `story_write` does not, so an
+editor runs the id pass (`saveCodec("story")`); a whole-text MCP `story` verb `write` does not, so an
 element it writes without an id stays without one until a person's next save from the editor.
 
 ## 1. A minimal mixed story

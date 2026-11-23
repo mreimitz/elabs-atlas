@@ -599,7 +599,7 @@ function referenceProblems(manifest) {
 
 /**
  * The motion block of the compiler contract: the manifest's, with the section 1 defaults for
- * the keys it leaves out, so `story_contract` always answers all six.
+ * the keys it leaves out, so `story` (verb contract) always answers all six.
  */
 function motionOf(motion) {
   return {
@@ -911,7 +911,7 @@ const dropFalse = (object, keys) => {
 
 /**
  * The compiled contract of a manifest (what story-compile.mjs and, later,
- * `story_contract` read), or null when the manifest is invalid.
+ * `story` (verb contract) read), or null when the manifest is invalid.
  */
 export function contractFromManifest(manifest, { icons = {} } = {}) {
   if (validateTemplate(manifest).length) return null;

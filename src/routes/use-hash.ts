@@ -205,7 +205,7 @@ export type Route =
    * (`render`, read only beside `print-pdf`) marks the service's load: no print dialog, no
    * toolbar. Both win over `present`. DG-227: `&draft` (`draft`, read only beside `print-pdf`)
    * draws the story's head revision (manifest view `revision-live`, which the server answers to
-   * the story's authors only) instead of its current publication; `story_render` asks for it.
+   * the story's authors only) instead of its current publication; `story` (verb render) asks for it.
    * `&scene=<key>` (`scene`, read only beside `print-pdf`, a runtime scene key) prints that one
    * scene's page instead of the default route: the render service's thumbnail of a scene off
    * the default route (server/managed/story-exports.mjs).

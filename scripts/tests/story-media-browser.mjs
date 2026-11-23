@@ -28,6 +28,9 @@
  *   and the frame's load) and the placeholder match the committed baselines. Demo and video
  *   have no load phase (nothing is read before a press), so they get no loading shot. Each shot
  *   also proves nothing in it is clipped or off the viewport (plus evidence shots of the demo fallback and video Resume).
+ * - DG-449: the presenter's Next press frame (the harness's `previews=1`) shows content for every
+ *   native kind when the thumbnail service has no picture, and a demo there is its poster card:
+ *   title, site and an Atlas poster, with nothing to press.
  *
  * Run: node scripts/tests/story-media-browser.mjs
  */
@@ -75,6 +78,51 @@ const report = [];
 const note = (line) => {
   report.push(line);
   console.log(`ok - ${line}`);
+};
+
+/**
+ * DG-448: the demo scene's controls (its bar and the fallback's link) as drawn: each is the gray
+ * plate (a fill) with no border and no visible ring, because the bar sits inside the scene's
+ * bordered frame (`.claude/rules/ui-controls.md`).
+ */
+const demoControls = (scope) =>
+  scope
+    .locator(
+      '[data-slot="demo-bar"] :is(a, button), [data-slot="media-scene-fallback"] a',
+    )
+    .evaluateAll((controls) =>
+      controls.map((control) => {
+        const style = getComputedStyle(control);
+        const clear = (colour) =>
+          colour === "transparent" || /rgba\(.*,\s*0\)$/.test(colour);
+        return {
+          slot: control.getAttribute("data-slot"),
+          border:
+            style.borderTopStyle !== "none" &&
+            parseFloat(style.borderTopWidth) > 0 &&
+            !clear(style.borderTopColor),
+          ring:
+            style.boxShadow !== "none" &&
+            (style.boxShadow.match(/rgba?\([^)]*\)/g) ?? []).some(
+              (colour) => !clear(colour),
+            ),
+          plate: !clear(style.backgroundColor),
+        };
+      }),
+    );
+const assertQuietControls = async (scope, slots, where) => {
+  const controls = await demoControls(scope);
+  assert.deepEqual(
+    controls.map((control) => control.slot),
+    slots,
+    `${where}: the controls`,
+  );
+  for (const control of controls)
+    assert.deepEqual(
+      { border: control.border, ring: control.ring, plate: control.plate },
+      { border: false, ring: false, plate: true },
+      `${where}: ${control.slot} is the gray plate without a border`,
+    );
 };
 
 // ── Outside assets: a certificate, a picture, a clip with a visible clock ─────────────────
@@ -291,6 +339,10 @@ async function open({
       }),
     });
   });
+  // No thumbnail service, as on a server without a render service (DG-449's previews).
+  await page.route("**/api/v1/stories/*/thumbnail?*", (route) =>
+    route.fulfill({ status: 503, body: "" }),
+  );
   await page.route("**/api/v1/assets/*/content?*", (route) =>
     hold
       ? undefined
@@ -402,6 +454,11 @@ const outsideOf = (requests) =>
   assert.deepEqual(outsideSeen, []);
   assert.deepEqual(linkInfoAsked, []);
   note("criterion 6: no frame and no request before Start");
+  await assertQuietControls(
+    demo,
+    ["demo-open-tab", "demo-leave"],
+    "demo poster",
+  );
 
   await demo.locator('[data-slot="demo-start"]').click();
   const frame = demo.locator('[data-slot="demo-frame"]');
@@ -422,6 +479,10 @@ const outsideOf = (requests) =>
   assert.equal(await harness(page, "state").then((s) => s.node), "demo");
   note(
     "criterion 6: Start frames the page sandboxed with no referrer; the scene id stays demo",
+  );
+  await assertQuietControls(demo, ["demo-open-tab", "demo-leave"], "demo live");
+  note(
+    "DG-448: Open in a new tab and Leave demo are gray plates without a border, on the poster and while the demo runs",
   );
 
   // Leaving removes the frame; Leave demo goes on like Continue (owner decision 2026-11-06).
@@ -461,6 +522,12 @@ const outsideOf = (requests) =>
   assert.equal(
     await harness(page, "state").then((s) => s.node),
     "demo-refused",
+  );
+  // The fallback carries the one Open in a new tab; the bar keeps Leave demo.
+  await assertQuietControls(
+    refused,
+    ["demo-leave", "demo-open-tab"],
+    "demo fallback",
   );
   note(
     "criterion 6: link-info's frameable:false shows the fallback at once, the site is never contacted",
@@ -637,6 +704,143 @@ for (const author of [false, true]) {
 }
 note(
   "captions: a site without CORS still plays the video, without captions; only an author sees the note",
+);
+
+// ── DG-449: the presenter's Next press frame shows every native kind ───────────────────────
+
+/**
+ * What each Next press frame shows, as drawn: whether some layer over the frame's glyph-and-title
+ * layer holds visible content (text, a loaded picture, an icon), whether a layer over it has a
+ * fill that hides it, and whether that glyph-and-title layer then shows. A frame shows something
+ * when a covering layer does, or when no covering layer hides the glyph and title (DG-449: an
+ * empty filled layer over them was the empty grey box).
+ */
+const previewLooks = (page) =>
+  page.locator('[data-slot="present-preview-next"]').evaluateAll((frames) =>
+    frames.map((frame) => {
+      const clear = (colour) =>
+        colour === "transparent" || /rgba\(.*,\s*0\)$/.test(colour);
+      const shows = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) return false;
+        const style = getComputedStyle(el);
+        if (style.visibility === "hidden" || style.display === "none")
+          return false;
+        if (el instanceof HTMLImageElement)
+          return el.complete && el.naturalWidth > 0;
+        if (el instanceof SVGSVGElement) return true;
+        return [...el.childNodes].some(
+          (node) =>
+            node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== "",
+        );
+      };
+      const content = (layer) =>
+        [layer, ...layer.querySelectorAll("*")].some(shows);
+      const [under, ...over] = frame.children;
+      const fills = (layer) =>
+        [layer, ...layer.querySelectorAll("*")].some((el) => {
+          const r = el.getBoundingClientRect();
+          const box = frame.getBoundingClientRect();
+          return (
+            !clear(getComputedStyle(el).backgroundColor) &&
+            r.width >= box.width - 2 &&
+            r.height >= box.height - 2
+          );
+        });
+      const kind = frame.parentElement.dataset.kind;
+      const covered = over.some(content);
+      const hidden = over.some(fills);
+      return {
+        scene: frame.dataset.scene,
+        kind,
+        visible: covered || (!hidden && content(under)),
+        controls: frame.querySelectorAll("a, button, iframe, video").length,
+      };
+    }),
+  );
+
+for (const theme of ["light", "dark"]) {
+  const { context, page, errors } = await open({
+    theme,
+    query: "&previews=1",
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('[data-slot="present-preview-next"]').length >
+        0 &&
+      !document.querySelector(
+        '[data-preview-state="loading"], [data-slot="explore-scene-picture"]:not([data-thumbnail="failed"])',
+      ),
+    null,
+    { timeout: 30000 },
+  );
+  await page.waitForTimeout(250);
+  const looks = await previewLooks(page);
+  assert.deepEqual(
+    [...new Set(looks.map((look) => look.kind))].sort(),
+    [
+      "demo",
+      "diagram",
+      "document-excerpt",
+      "illustration",
+      "image",
+      "slide",
+      "video",
+    ],
+    `${theme}: every native kind has a Next press frame`,
+  );
+  for (const look of looks)
+    assert.ok(
+      look.visible,
+      `${theme}: the Next press frame of ${look.scene} (${look.kind}) shows content, not an empty box: ${JSON.stringify(look)}`,
+    );
+  // A demo is its poster card: title and the site it opens, nothing to press, no frame.
+  const host = new URL(demoOrigin).host;
+  for (const [scene, title] of [
+    ["demo", "Live dashboard"],
+    ["demo-refused", "Partner portal"],
+    ["demo-never", "Slow report"],
+  ]) {
+    const look = looks.find((candidate) => candidate.scene === scene);
+    const frame = page.locator(
+      `[data-slot="present-preview-next"][data-scene="${scene}"]`,
+    );
+    assert.equal(
+      await frame.locator('[data-slot="demo-still"]').count(),
+      1,
+      `${theme}: ${scene}'s Next press is its poster card`,
+    );
+    assert.equal(
+      (await frame.locator('[data-slot="demo-still"]').innerText())
+        .replace(/\s+/g, " ")
+        .trim(),
+      `${title} ${host}`,
+      `${theme}: ${scene}'s card`,
+    );
+    assert.equal(look.controls, 0, `${theme}: ${scene}'s card has no control`);
+  }
+  // The poster picture only when it is in Atlas (demo-refused's outside poster is never asked).
+  const posters = await page
+    .locator('[data-slot="demo-still-image"]')
+    .evaluateAll((images) =>
+      images.map((img) => ({
+        scene: img.closest("[data-preview-of]").dataset.previewOf,
+        loaded: img.complete && img.naturalWidth > 0,
+      })),
+    );
+  assert.deepEqual(posters, [{ scene: "demo-never", loaded: true }]);
+  assert.deepEqual(
+    errors.filter((e) => !/Failed to load resource/.test(e)),
+    [],
+  );
+  await writeFile(
+    join(out, `next-press-previews-${theme}.png`),
+    await page.screenshot({ animations: "disabled" }),
+  );
+  await context.close();
+}
+note(
+  "DG-449: the presenter's Next press frame shows content for every native kind without a thumbnail service; a demo shows its poster card (title, site, an Atlas poster) with nothing to press",
 );
 
 // ── Criterion 10: screenshots against the baselines ───────────────────────────────────────

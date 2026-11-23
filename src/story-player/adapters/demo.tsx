@@ -19,10 +19,19 @@
  *   at all times, because keys pressed after a click into the frame reach only the frame and the
  *   frame may swallow Escape. "Leave demo" acts like the chrome's Continue: it calls
  *   `signals.continue()` (owner decision 2026-11-06), so the story goes on to the next step.
+ *   Both are the gray plate with their words (DG-448, `.claude/rules/ui-controls.md`): the bar
+ *   sits inside the scene's bordered frame, so no control in it has a border, and an icon alone
+ *   would be guessed wrong (Leave demo goes on to the next step, it does not close the story).
+ *   The fallback panel's Open in a new tab is the same plate. The scene draws in the audience
+ *   window too, where a hover tooltip would open in the presenter's document, so the name stays
+ *   on the button.
  * - Leaving the scene (`pause`) removes the frame at once and returns to the poster: nothing of
  *   the page keeps running or is captured. The scene id never changes while the demo runs.
  * - An address that is not `https:` (an Atlas reference or a plain http page) is never framed:
  *   it shows the static fallback when started (the hosted policy frames `https:` pages only).
+ * - A still preview (`still`, DG-449: the presenter's Next press) draws the poster card alone:
+ *   the poster picture when it is in Atlas, the title and the site it opens. No bar, no Start,
+ *   nothing to press, and no frame is ever made.
  */
 import { Button, Heading, Text } from "@elabs-ai/components-ui";
 import {
@@ -64,6 +73,8 @@ export interface DemoSceneOptions {
   readonly frameTimeoutMs?: number;
   /** Defaults to the link Preview's cached `link-info` read. */
   readonly linkInfo?: (url: string) => Promise<LinkInfoResult>;
+  /** DG-449: a still preview draws the poster card alone, with nothing to press. */
+  readonly still?: boolean;
 }
 
 export type DemoView = "poster" | "checking" | "live" | "fallback";
@@ -175,9 +186,9 @@ function createLiveDemoAdapter(
 
   const loaded = () => stopTimer();
 
-  const openLink = (variant: "outline" | "ghost") =>
+  const openLink = () =>
     href ? (
-      <Button asChild variant={variant} size="sm">
+      <Button asChild variant="secondary" size="sm">
         <a
           data-slot="demo-open-tab"
           href={href}
@@ -189,8 +200,49 @@ function createLiveDemoAdapter(
       </Button>
     ) : null;
 
+  // DG-449: the still card has no border of its own (the preview's frame has the one hairline).
+  const stillCard = () => (
+    <StageSurface
+      scene={scene}
+      kind="demo"
+      state="still"
+      description={description}
+    >
+      <div
+        data-slot="demo-still"
+        className="flex size-full min-h-0 flex-col items-center justify-center gap-2 overflow-hidden p-4 text-center"
+      >
+        {poster ? (
+          <img
+            data-slot="demo-still-image"
+            src={poster}
+            alt=""
+            className="max-h-[55%] min-h-0 max-w-full rounded-sm object-contain"
+          />
+        ) : null}
+        <Text as="p" className="line-clamp-2 font-semibold">
+          {scene.title}
+        </Text>
+        <Text
+          as="p"
+          variant="caption"
+          tone="muted"
+          translate="no"
+          data-slot="demo-still-site"
+          className="max-w-full truncate"
+        >
+          {url ? host : MEDIA_SCENE_LABELS.demoRefused}
+        </Text>
+      </div>
+    </StageSurface>
+  );
+
   const draw = () => {
     if (!mount) return;
+    if (options.still) {
+      mount.draw(stillCard());
+      return;
+    }
     mount.draw(
       <StageSurface
         scene={scene}
@@ -212,10 +264,10 @@ function createLiveDemoAdapter(
             {opens}
           </Text>
           {/* The fallback panel carries the one "Open in a new tab" while it shows. */}
-          {view === "fallback" ? null : openLink("ghost")}
+          {view === "fallback" ? null : openLink()}
           <Button
             data-slot="demo-leave"
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() => options.signals.continue()}
           >
@@ -237,7 +289,7 @@ function createLiveDemoAdapter(
             <SceneFallbackPanel
               reason={MEDIA_SCENE_LABELS.demoCannotShow}
               fallback={fallback()}
-              action={openLink("outline")}
+              action={openLink()}
             />
           ) : (
             <div

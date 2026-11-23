@@ -15,7 +15,9 @@
  * Query: `theme=light|dark`, `holdExcerpt=1` (the excerpt's read never answers),
  * `demo=<https origin>`, `video=<https origin>`, `timeout=<ms>`, `start=<scene id>`,
  * `author=1` (the viewer may edit the story: author notes show), `plainVideo=1` (the video comes
- * from a path that sends no CORS headers, so its captions cannot be read).
+ * from a path that sends no CORS headers, so its captions cannot be read), `previews=1` (DG-449:
+ * instead of the stage, the presenter's Next press frame for one scene of every native kind, with
+ * the presenter's still preview adapters and the hosted thumbnail service as its picture).
  */
 import { harnessTheme } from "../../harness-theme";
 import "@elabs-ai/components-tokens/styles.css";
@@ -27,6 +29,7 @@ import {
   EXCERPT_TEXT,
   EXCERPT_TITLE,
   IDS,
+  MEDIA_STORY_ID,
   mediaManifest,
 } from "../../fixtures/story-player/media-scenes.mjs";
 import {
@@ -51,6 +54,8 @@ import {
 } from "../../../src/story-player/adapters/document-excerpt";
 import { createDemoAdapter } from "../../../src/story-player/adapters/demo";
 import { createVideoAdapter } from "../../../src/story-player/adapters/video";
+import { NextPressFrame } from "../../../src/story-player/present/presenter-previews";
+import { hostedScenePicture } from "../../../src/story-player/page/scene-picture";
 import {
   DocumentSectionBody,
   loadDocumentSection,
@@ -263,5 +268,81 @@ window.mediaHarness = {
   dialogExcerpt,
 };
 
-await show(state);
+// ── DG-449: the presenter's Next press frame for every native kind ─────────────────────────
+
+/**
+ * The three kinds this harness has no reader for, so the frame shows what a presenter sees when
+ * one cannot be drawn: a slide whose read fails, a diagram and an illustration with no picture.
+ */
+const OTHER_KINDS: ReadableScene[] = (
+  [
+    ["preview-slide", "slide", "Quarterly plan"],
+    ["preview-diagram", "diagram", "System context"],
+    ["preview-illustration", "illustration", "Order flow"],
+  ] as const
+).map(([id, type, title]) => ({
+  id,
+  status: "ok",
+  type,
+  title,
+  capabilities: ["show"],
+  documentId: IDS.storyDocument,
+  revisionId: IDS.storyRevision,
+}));
+
+/** The harness has no slide reader: the slide's read fails, as an unreachable one would. */
+const unreadSlide = (): SceneAdapter =>
+  ({
+    load: () => Promise.reject(new Error("no slide reader in the harness")),
+    render: () => undefined,
+    pause: () => undefined,
+    dispose: () => undefined,
+  }) as unknown as SceneAdapter;
+
+/** The presenter's preview adapters: a demo is still (`still`, as the story route asks). */
+function previewAdapterFor(scene: ReadableScene): SceneAdapter {
+  if (scene.type === "slide") return unreadSlide();
+  if (scene.type === "demo")
+    return createDemoAdapter(scene, {
+      entry: entries[scene.id] ?? {},
+      signals: { continue: () => undefined },
+      still: true,
+    });
+  return adapterFor(scene);
+}
+
+function showPreviews() {
+  const scenes = [
+    ...manifest.scenes.filter(
+      (scene): scene is ReadableScene =>
+        "type" in scene &&
+        scene.capabilities.includes("show") &&
+        scene.id !== "detail",
+    ),
+    ...OTHER_KINDS,
+  ];
+  // The hosted presenter's picture: the thumbnail service of the story's revision.
+  const picture = hostedScenePicture(MEDIA_STORY_ID, IDS.storyRevision);
+  document.getElementById("chrome")!.hidden = true;
+  createRoot(stage).render(
+    <div
+      data-slot="harness-previews"
+      className="absolute inset-0 grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] content-start gap-6 overflow-auto bg-background p-6 text-foreground"
+    >
+      {scenes.map((scene) => (
+        <div key={scene.id} data-preview-of={scene.id} data-kind={scene.type}>
+          <NextPressFrame
+            scene={scene}
+            beat={0}
+            adapterFor={previewAdapterFor}
+            {...(picture ? { picture } : {})}
+          />
+        </div>
+      ))}
+    </div>,
+  );
+}
+
+if (params.get("previews") === "1") showPreviews();
+else await show(state);
 document.documentElement.dataset.harness = "ready";

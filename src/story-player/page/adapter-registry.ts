@@ -44,6 +44,11 @@ export interface AdapterRegistryOptions {
    * `.claude/rules/ui-controls.md`). A surface outside the player (the print view) turns it on.
    */
   readonly showRevisionBanner?: boolean;
+  /**
+   * DG-449: still previews (the presenter's Next press). A demo draws its poster card alone,
+   * with nothing to press; every other kind draws as it does without this.
+   */
+  readonly still?: boolean;
 }
 
 export type AdapterFactory = (scene: ReadableScene) => SceneAdapter;
@@ -76,6 +81,7 @@ export function sceneFactories(
       createDemoAdapter(scene, {
         entry: sources.entry(scene),
         signals: { continue: () => signals.continue() },
+        ...(options.still ? { still: true } : {}),
       }),
     video: (scene) =>
       createVideoAdapter(scene, { entry: sources.entry(scene) }),

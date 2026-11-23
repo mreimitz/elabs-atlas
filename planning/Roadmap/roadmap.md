@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T20:42:41Z"
+timestamp: "2026-11-23T21:20:17Z"
 status: "active"
 ---
 
@@ -95,7 +95,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `active`
 * [DG-383-mcp-story-in-core-readable-approvals](DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `planned`
-* [DG-384-import-recipe-for-ai-clients](DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `planned`
+* [DG-384-import-recipe-for-ai-clients](DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `active`
 * [DG-385-story-map-card-details-button](DG-385-story-map-card-details-button/item.md) — Story map: the card's panel button always answers · `active`
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `planned`
 * [DG-389-release-versions-image-labels](DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `planned`
@@ -123,8 +123,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-447-smoke-managed-rejects-every](DG-447-smoke-managed-rejects-every/item.md) — smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree) · `planned`
-* [DG-448-demo-scene-leave-demo](DG-448-demo-scene-leave-demo/item.md) — Demo scene: Leave demo as a bare control · `planned`
-* [DG-449-presenter-next-press-preview](DG-449-presenter-next-press-preview/item.md) — Presenter Next press preview draws demo scenes · `planned`
+* [DG-448-demo-scene-leave-demo](DG-448-demo-scene-leave-demo/item.md) — Demo scene: Leave demo as a bare control · `active`
+* [DG-449-presenter-next-press-preview](DG-449-presenter-next-press-preview/item.md) — Presenter Next press preview draws demo scenes · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

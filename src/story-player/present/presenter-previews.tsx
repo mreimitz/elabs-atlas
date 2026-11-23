@@ -115,7 +115,10 @@ export function StaticScene({
  * still (`StaticScene` at that build), a diagram or illustration by the figure renderer as the
  * stage shows it, at that build's step (`livePicture`, so a server without a thumbnail service
  * still shows it: the scene a detour returns to is often one; never the scene adapter, since
- * the stage holds the one live canvas), any other scene by its picture or its glyph and title.
+ * the stage holds the one live canvas), a demo as its poster card (DG-449: the still preview
+ * adapter draws title, site and an Atlas poster, never a frame), any other scene by its picture
+ * or its glyph and title. A picture that cannot be drawn leaves the glyph and title in view: the
+ * picture's layer has no fill of its own (DG-449: it hid them, an empty grey box).
  */
 export function NextPressFrame({
   scene,
@@ -140,7 +143,9 @@ export function NextPressFrame({
   const renders =
     readable &&
     adapterFor &&
-    (readable.type === "slide" || readable.type === "image");
+    (readable.type === "slide" ||
+      readable.type === "image" ||
+      readable.type === "demo");
   const live =
     readable && !renders ? (livePicture?.(readable, beat) ?? null) : null;
   const still =
@@ -164,9 +169,7 @@ export function NextPressFrame({
           beat={beat}
         />
       ) : still ? (
-        <div className="absolute inset-0 bg-muted [&_img]:object-contain">
-          {still}
-        </div>
+        <div className="absolute inset-0 [&_img]:object-contain">{still}</div>
       ) : null}
     </div>
   );

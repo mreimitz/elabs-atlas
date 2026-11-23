@@ -313,6 +313,7 @@ export function StoryRoute({
           providers,
           signals,
           slideMode: "render",
+          still: true,
         }),
       readStructure: load.sources.structure,
       prepareSources: load.sources.prepareForPresentation,

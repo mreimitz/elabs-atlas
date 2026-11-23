@@ -80353,6 +80353,27 @@ story:
     // Criterion 1: Next at the last beat leaves the scene.
     await next();
     await at("sc-diagram", 3);
+    // DG-449: the next press is the demo; the presenter's Next press frame is its poster card
+    // (title and the site it opens, nothing to press), never an empty grey box.
+    const nextDemo = page.locator(
+      '[data-slot="present-preview-next"][data-scene="sc-demo"] [data-slot="demo-still"]',
+    );
+    await expect(nextDemo).toBeVisible({ timeout: 30000 });
+    const nextDemoCard = {
+      text: (await nextDemo.innerText()).replace(/\s+/g, " ").trim(),
+      controls: await page
+        .locator(
+          '[data-slot="present-preview-next"] :is(a, button, iframe, video)',
+        )
+        .count(),
+    };
+    await shot(page, "story-scenes-next-press-demo");
+    check(
+      "Scenes: the presenter's Next press shows the coming demo as its poster card (title and site, nothing to press)",
+      nextDemoCard.text === `The live app ${new URL(DEMO).host}` &&
+        nextDemoCard.controls === 0,
+      JSON.stringify(nextDemoCard),
+    );
     await next();
     await at("sc-demo");
     check("Scenes: Next at the diagram's last step leaves the scene", true);
@@ -80369,6 +80390,36 @@ story:
       frames: await demo.locator("iframe").count(),
       asked: demoAsked.length,
     };
+
+    // DG-448: the demo bar's controls are gray plates with no border and no visible ring (the
+    // bar sits inside the scene's bordered frame, `.claude/rules/ui-controls.md`).
+    const demoBarLooks = () =>
+      demo
+        .locator('[data-slot="demo-bar"] :is(a, button)')
+        .evaluateAll((controls) =>
+          controls.map((control) => {
+            const style = getComputedStyle(control);
+            const clear = (colour) =>
+              colour === "transparent" || /rgba\(.*,\s*0\)$/.test(colour);
+            return {
+              slot: control.getAttribute("data-slot"),
+              border:
+                style.borderTopStyle !== "none" &&
+                parseFloat(style.borderTopWidth) > 0 &&
+                !clear(style.borderTopColor),
+              ring:
+                style.boxShadow !== "none" &&
+                (style.boxShadow.match(/rgba?\([^)]*\)/g) ?? []).some(
+                  (colour) => !clear(colour),
+                ),
+              plate: !clear(style.backgroundColor),
+            };
+          }),
+        );
+    const quietBar = (looks) =>
+      looks.map((look) => look.slot).join(",") === "demo-open-tab,demo-leave" &&
+      looks.every((look) => !look.border && !look.ring && look.plate);
+    const posterBar = await demoBarLooks();
     await shot(page, "story-scenes-demo-poster");
     check(
       "Scenes: the demo shows its poster and the site it opens, with no frame and no request before Start demo",
@@ -80394,6 +80445,12 @@ story:
       url: await sceneInUrl(),
     };
     await shot(page, "story-scenes-demo-live");
+    const liveBar = await demoBarLooks();
+    check(
+      "Scenes: the demo bar's Open in a new tab and Leave demo are gray plates without a border, on the poster and while the demo runs",
+      quietBar(posterBar) && quietBar(liveBar),
+      JSON.stringify({ posterBar, liveBar }),
+    );
     check(
       "Scenes: Start demo frames the page with the shared sandbox and no referrer, and the scene stays put",
       started.sandbox ===

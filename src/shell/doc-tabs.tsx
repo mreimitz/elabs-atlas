@@ -57,7 +57,17 @@ import { FeedbackButton } from "../feedback/feedback-button"; // DG-308: the fee
 import { isManagedPath, managedDocumentId } from "../state/managed-path";
 import { useExternalDocuments } from "../state/external-documents";
 import { setThemeChoice, useThemeChoice } from "./theme-preference";
-import { docTabId, focusDocTab, focusSelectedTab, WORKSPACE_ID } from "./focus";
+import {
+  docTabId,
+  focusAfterClose,
+  focusDocTab,
+  focusSelectedTab,
+  WORKSPACE_ID,
+  workspaceElement,
+} from "./focus";
+
+/** A phone's sidebar sheet while it is open or fading out. */
+const PHONE_SHEET = '[data-slot="sidebar"][data-mobile="true"]';
 import {
   modeActions,
   modeStore,
@@ -686,6 +696,9 @@ export function PhoneOpenTabs() {
                   onClick={() => {
                     setOpenMobile(false);
                     if (!selected) modeActions.selectTab(doc.path);
+                    // DG-422: no strip on a phone, so the chosen document's workspace takes
+                    // the focus once the closing sheet has handed it back to Menu.
+                    focusAfterClose(PHONE_SHEET, workspaceElement);
                   }}
                 >
                   <span className="mt-0.5 flex">

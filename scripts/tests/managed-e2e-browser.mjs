@@ -92665,6 +92665,19 @@ async function workspaceTabStrip(
         await expect(barTitle).toContainText(target, { timeout: 30000 });
       },
     );
+    // DG-422: a phone has no strip, so the chosen document's workspace takes the focus (as
+    // when a document opens from the explorer), not the Menu control the sheet came from.
+    await verify(
+      `${where} (390, ${theme}): after choosing a tab in the sheet, focus is on its workspace`,
+      async () => {
+        await expect(page.locator("#diagram-workspace")).toBeFocused({
+          timeout: 10000,
+        });
+        // And it stays there: the closing sheet's own hand-back does not take it after.
+        await page.waitForTimeout(600);
+        await expect(page.locator("#diagram-workspace")).toBeFocused();
+      },
+    );
     await openOnPhone(made[2]);
     await settle();
   }

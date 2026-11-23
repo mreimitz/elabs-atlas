@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "V2 backlog — after the organization internal platform"
 description: "Items the owner postponed to V2 on 2026-10-02 and why."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-23T09:24:24Z"
+timestamp: "2026-11-23T09:44:45Z"
 status: "planned"
 ---
 
@@ -65,7 +65,7 @@ The owner explicitly postponed these seven items on 2026-10-02, and on 2026-10-0
 | [DG-429](../completed/DG-429-story-slide-frame-region/item.md) | Story slide frame: region weight, ink and alignment reaching the title and subtitle, mirrored section layout, box budget (RS-37, allocated 2026-11-22, order 1 of 5) |
 | [DG-430](../completed/DG-430-story-panels-layout-utilities/item.md) | Story panel fill, border and header label; u-fill, u-stretch, u-middle, u-span, u-regular, u-light; arrow labels; generated legend (order 2 of 5) |
 | [DG-431](../completed/DG-431-story-primitive-looks-and/item.md) | Story primitive looks (inline-icon card, title marker, kicker callout and band, chevron steps) and design table styling (order 3 of 5) |
-| [DG-432](../DG-432-open-story-page-follows/item.md) | Open story page follows a new head revision (order 4 of 5, parallel track) |
+| [DG-432](../completed/DG-432-open-story-page-follows/item.md) | Open story page follows a new head revision (order 4 of 5, parallel track) |
 | [DG-433](../completed/DG-433-deck-rebuild-fixtures-and/item.md) | Deck rebuild fixture design, twenty-slide fixture story and side-by-side check (order 5 of 5, after DG-429 to DG-431) |
 
 DG-66 is the formal employee enablement/adoption program. Ordinary V1 workflow verification with approved employee test accounts and operator handover remains in DG-83; the first launch does not wait for cohort recruitment, training videos, office hours, or adoption metrics.

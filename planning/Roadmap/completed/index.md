@@ -278,6 +278,7 @@
 * [Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed](DG-43-publish-interactive-html/) - Browse publish: self-contained interactive html (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed.
 * [Story panels, layout utilities, labelled arrows and a generated legend](DG-430-story-panels-layout-utilities/) - Browse story panels, layout utilities, labelled arrows and a generated legend.
 * [Story primitive looks and design table styling](DG-431-story-primitive-looks-and/) - Browse story primitive looks and design table styling.
+* [Open story page follows a new head revision](DG-432-open-story-page-follows/) - Browse open story page follows a new head revision.
 * [Deck rebuild fixtures and side-by-side check](DG-433-deck-rebuild-fixtures-and/) - Browse deck rebuild fixtures and side-by-side check.
 * [Heading ids on single-document approvals into Public](DG-434-heading-ids-on-single/) - Browse heading ids on single-document approvals into public.
 * [Seven DB suites follow stored heading ids](DG-435-seven-db-suites-follow/) - Browse seven db suites follow stored heading ids.

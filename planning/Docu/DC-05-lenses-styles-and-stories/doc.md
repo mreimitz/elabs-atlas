@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-23T09:24:23Z"
+timestamp: "2026-11-23T09:44:44Z"
 status: "current"
 ---
 
@@ -583,6 +583,22 @@ Completed 2026-11-23. Roadmap item: [DG-431](/Roadmap/completed/DG-431-story-pri
 - `server/managed/story-render.mjs`
 - `server/managed/story-template-schema.mjs`
 - `schema/story-template.v1.json`
+
+### DG-432 — Open story page follows a new head revision
+
+Completed 2026-11-23. Roadmap item: [DG-432](/Roadmap/completed/DG-432-open-story-page-follows/item.md).
+
+**Shipped:** An open story page that shows the head revision takes a newer saved head (for example one saved through MCP), also while a diagram scene is on screen, as a document page does; pages opened at a named revision or at the publication stay as they are. Fix d6467dbf with unit test story-page-follows-head.test.mjs (fails without the fix, passes with it); hosted walk step storyHeadFollowWalk landed as 68d302c7. Supervisor walk of storyPageEditWalk and storyHeadFollowWalk on 985bb31f green (exit 0); the supervisor's full proof gate on 985bb31f green (827 s).
+
+**Planned vs delivered:** No new refresh path: the existing document head-follow gave up when a story scene drew its own diagram in the diagram store; it now takes the new head into the Markdown store in that case and leaves the scene's drawing alone (managed editing gained follow and a shared takeHead).
+
+**Known gaps:** A page opened at a named revision or a publication does not offer to jump to the new head; unchanged behaviour.
+
+**Where the code lives:**
+
+- `src/managed/document-view.tsx`
+- `src/managed/editing/managed-editing.ts`
+- `scripts/tests/helpers/story-head-follow-walk.mjs`
 
 ### DG-433 — Deck rebuild fixtures and side-by-side check
 

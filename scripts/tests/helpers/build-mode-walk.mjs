@@ -168,6 +168,31 @@ export async function runBuildModeWalk(origin, { admin }, deps) {
     true,
   );
   await shot(admin, "build-mode-scrubbed");
+
+  // Drag to reorder: the second row's grip dropped on the first row swaps the order, one write.
+  const row = (element) => admin.locator(`[data-build-row="${element}"]`);
+  await row("b-engine").locator("[data-build-grip]").dragTo(row("b-sources"));
+  check(
+    `${who}: dragging the second row onto the first swaps the build order`,
+    await saved(
+      id,
+      (text) =>
+        text.includes(":::box{#b-engine x=36 y=10 w=28 h=40 reveal=1-}") &&
+        text.includes(":::box{#b-sources x=4 y=10 w=28 h=40 reveal=2-}"),
+      "dragged build order saved",
+    ),
+  );
+  check(
+    `${who}: after the drag the badges and the list follow the new order`,
+    (await admin
+      .locator('[data-build-target="b-engine"] [data-build-badge="1"]')
+      .count()) === 1 &&
+      (await admin
+        .locator('[data-slot="story-build-steps"] > li')
+        .first()
+        .getAttribute("data-build-row")) === "b-engine",
+  );
+  await shot(admin, "build-mode-dragged");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
 

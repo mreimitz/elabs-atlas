@@ -278,6 +278,7 @@
 * [Heading ids on single-document approvals into Public](DG-434-heading-ids-on-single/) - Browse heading ids on single-document approvals into public.
 * [Seven DB suites follow stored heading ids](DG-435-seven-db-suites-follow/) - Browse seven db suites follow stored heading ids.
 * [Twelve document-area walk steps pass on main again](DG-436-twelve-document-area-walk/) - Browse twelve document-area walk steps pass on main again.
+* [Byte check on update approvals into Public](DG-437-byte-check-on-update/) - Browse byte check on update approvals into public.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

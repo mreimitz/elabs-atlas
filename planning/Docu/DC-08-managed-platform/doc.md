@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T07:09:45Z"
+timestamp: "2026-11-23T08:14:28Z"
 status: "current"
 ---
 
@@ -2184,6 +2184,20 @@ Completed 2026-11-23. Roadmap item: [DG-435](/Roadmap/completed/DG-435-seven-db-
 **Where the code lives:**
 
 - `server/managed/starter-seed.mjs`
+
+### DG-437 — Byte check on update approvals into Public
+
+Completed 2026-11-23. Roadmap item: [DG-437](/Roadmap/completed/DG-437-byte-check-on-update/item.md).
+
+**Shipped:** Update approvals into the Public area store only the approved bytes: the service runs the rewrite-only byte check (heading ids included) before appending on every update path, and migration 098 adds the matching database check. Landed as 2d282f25; pnpm gate green on the landed head; supervisor pnpm gate --db all on 2d282f25 green (exit 0, 2,708 s).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** An unmarked reseal is checked by the service only, not by the database constraint.; No raw-SQL subtests exercise migration 098's constraints directly.; The faulty-engine DB proof covers only the switched path.; The regular expression in the byte check has a performance note, not a measured bound.
+
+**Where the code lives:**
+
+- `server/managed/review-services.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

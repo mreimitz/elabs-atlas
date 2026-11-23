@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Byte check on update approvals into Public"
 description: "Approvals that update an existing Public document (switched append, on top, reseal, merged append) refuse any stored bytes other than the approved text with heading ids inserted, checked in the service and in the database"
 tags: ["roadmap", "DG-437"]
-timestamp: "2026-11-23T06:31:22Z"
-status: "active"
+timestamp: "2026-11-23T08:14:28Z"
+status: "done"
 mcp: "n/a: integrity check inside existing approval calls, no new capability"
 ---
 
@@ -20,9 +20,9 @@ DG-434 review found these four paths run no assertRewriteOnly and migration 097'
 
 ## Milestones
 
-- [ ] assertRewriteOnly(..., {headingIds}) runs before tx.documents.append on each update path, with a unit test that a changed byte is refused
-- [ ] The database check covers update approvals into Public, as a new migration, with a DB test per path that fails without it
-- [ ] Gates: pnpm gate and the approval DB suites
+- [x] assertRewriteOnly(..., {headingIds}) runs before tx.documents.append on each update path, with a unit test that a changed byte is refused
+- [x] The database check covers update approvals into Public, as a new migration, with a DB test per path that fails without it
+- [x] Gates: pnpm gate and the approval DB suites
 
 ## Linked research
 

@@ -188,6 +188,9 @@ test("a phone's bar starts with Menu and the document's name in bold, with no cr
   )?.[0];
   assert.ok(header, "the bar renders");
   assert.ok(!/class="[^"]*\bgrid\b/.test(header), header);
+  // Menu and More sit near the edges, as in target-10/11: 4 px side padding, not 16.
+  assert.match(header, /class="[^"]*\bpx-1\b/);
+  assert.ok(!/class="[^"]*\bpx-4\b/.test(header), header);
 });
 
 test("a phone's Edit is a bare pencil on a document, as on a story page", () => {

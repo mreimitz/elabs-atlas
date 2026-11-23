@@ -713,6 +713,9 @@ export function TopBar() {
         aria-busy={loading}
         className={cn(
           "bg-hairline-stripes h-header items-center gap-2 border-b px-4",
+          // DG-422 (target-10/11): a phone's Menu and More sit near the edges; the name gets
+          // the room between them.
+          isMobile && "px-1",
           (route.kind === "home" || route.kind === "catalog") &&
             "h-auto min-h-header flex-wrap py-2 sm:h-header sm:flex-nowrap sm:py-0",
           // DG-422: a phone's bar is Menu, the name and the actions; the name takes the room.

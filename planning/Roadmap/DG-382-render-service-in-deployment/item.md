@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Render service in the hosted deployment"
 description: "A deployment made from the repository runs the render service, so story_render, the pictures in history and compare, and the story PDF work on hosted; a deployment without it says so in a way a client and an administrator can act on."
 tags: ["roadmap", "DG-382"]
-timestamp: "2026-11-23T21:00:00Z"
+timestamp: "2026-11-23T17:03:12Z"
 status: "active"
 mcp: "in-item"
 ---
@@ -38,4 +38,4 @@ On 2026-11-21 story_render on the hosted instance answered render-unavailable, a
 - Files: `render-service/`, `infra/azure/main.bicep`, `infra/azure/modules/`, `infra/azure/release-task.yaml`, `docs/deploy-to-azure.md`; for the answer of an absent service `server/managed/composition.mjs` and `server/managed/mcp/story-tools.mjs` (both answer `retryable: true` today), `server/managed/render-service-client.mjs`, `docs/managed-mcp.md`, `docs/managed-platform-contract.md`, `docs/managed-policy.md`.
 - Boundary: [DG-226](../DG-226-export-and-visual-gate/item.md) owns the service's code and its own milestones; this item owns the service's presence in a deployment and what a deployment without it answers. Neither item changes the other.
 - Owner and live steps: the security review (first milestone) and the hosted proof (last milestone) need the owner or the live system. Open decision: D1 (review and deploy now).
-- Order: the honest answer (fourth milestone) is code only and can ship before the deployment. The deployment unblocks [DG-386](../DG-386-story-status-stamp/item.md) and [DG-387](../DG-387-compare-scenes-full-size/item.md).
+- Order: the honest answer (fourth milestone) is code only and can ship before the deployment. The deployment unblocks [DG-386](../completed/DG-386-story-status-stamp/item.md) and [DG-387](../DG-387-compare-scenes-full-size/item.md).

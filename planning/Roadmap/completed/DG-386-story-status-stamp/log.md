@@ -7,6 +7,7 @@
 * **Export record**: the stamp word goes into the record's audit details and the `ExportRecord` answer (`stamp`, null when none); no new column, so no migration.
 * **Default design measured**: the stamp place now lies outside every content region of every layout (31 regions, `scripts/tests/story-stamp.test.mjs`). The title-content-image layout narrows it to 800 wide so it stays in the left column; the design's version is unchanged, so organisations already seeded keep the old geometry until they take the new design. The full-canvas image layout has no place outside its figure: there the stamp is drawn over the image, as the page number is.
 * **Walk**: new step `storyStampWalk` (Present and the print page show the stamp; a story without the key shows none).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 5 milestone(s) ticked. (task board waived)
 
 ## 2026-11-21
 

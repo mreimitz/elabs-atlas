@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-23T15:13:19Z"
+timestamp: "2026-11-23T17:03:12Z"
 status: "current"
 ---
 
@@ -489,6 +489,25 @@ Completed 2026-11-23. Roadmap item: [DG-380](/Roadmap/completed/DG-380-audience-
 **Where the code lives:**
 
 - `src/story-player/present/channel.ts`
+
+### DG-386 — Story status stamp: Draft on exports of an unpublished version
+
+Completed 2026-11-23. Roadmap item: [DG-386](/Roadmap/completed/DG-386-story-status-stamp/item.md).
+
+**Shipped:** A story's front matter key stamp (one line, at most 40 characters, such as Draft or Confidential) is drawn in the design's fixed confidentiality zone on every slide in Present, on the print page and in the story PDF; without the key nothing is drawn. The compiler refuses a value that is not one line of text (L-001) or over 40 characters (L-004); setFrontmatter sets and unsets it; the story PDF's export record and audit row name the stamp (null when none). API contract 1.14.0, MCP contract 3.16.0 with the story guide, the atlas-stories skill and docs/managed-mcp.md. Commit 88afb9b8.
+
+**Planned vs delivered:** Owner answers 2026-11-23 (D5 'Off by default', 'No new switch'): no automatic Draft stamp on an unpublished head and no export dialog control; the stamp is the story's own word, drawn on head and publication alike.; The stamp place reuses the design's existing fixed text zone confidentiality instead of a new fixed text kind; the default design's title-content-image layout narrows it to 800 wide. On the full-canvas image layout there is no place outside the figure, so the stamp is drawn over the image, as the page number is.
+
+**Known gaps:** The PDF made by the live render service was not checked; the print page it loads was walked (storyStampWalk). Owner or live step.; Organisations already seeded with the default design keep its earlier stamp geometry; the design version was not bumped.
+
+**Where the code lives:**
+
+- `server/managed/story-stamp.mjs`
+- `server/managed/story-compile.mjs`
+- `server/managed/story-render.mjs`
+- `server/managed/export-records.mjs`
+- `src/spec/story-ops/slide-ops.ts`
+- `scripts/tests/story-stamp.test.mjs`
 
 ### DG-411 — Story page v2: routes as rows, a Scenes tab and the control rules
 

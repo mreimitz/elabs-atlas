@@ -24,6 +24,7 @@ import { canonicalMetadata } from "./content-compatibility.mjs";
 import { ASSET_KINDS, assetKind } from "./asset-kinds.mjs";
 import { kindsPlaceable } from "./catalog-documents.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
+import { yamlBoundsDiagnostics } from "./safe-yaml.mjs";
 
 /**
  * B7 dry-run-first import of local YAML documents into one managed folder.
@@ -146,6 +147,20 @@ export function kindForPath(path) {
   const segments = path.split("/");
   if (isDocumentPath(segments)) return "doc";
   return segments[0] === "components" ? "component" : "diagram";
+}
+/**
+ * DG-440: an import's refusal of a YAML text past its kind's resource bounds (safe-yaml.mjs
+ * `yamlBoundsDiagnostics`, the bounds every YAML write holds), or null within them (and for a
+ * Markdown document). `{ reason: "content-unreadable", diagnostics }`, the one
+ * `content-unreadable` diagnostic a save of that text is refused with. A refused text is never
+ * inspected or written: the current file is a `rejected` item, an earlier version a skipped
+ * one, so a private draft cannot carry it past the bounds either.
+ */
+export function importBoundsRefusal(kind, text) {
+  const diagnostics = yamlBoundsDiagnostics(kind, text);
+  return diagnostics === null
+    ? null
+    : { reason: "content-unreadable", diagnostics };
 }
 export function contentHashOf(bytes) {
   return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -382,6 +397,7 @@ export function planHistoryChain({ source, versions, disposition }) {
     if (!v.decoded.ok) return skip(v.decoded.reason);
     const current = v.provenance.source === "working-tree";
     if (!current && v.bytes.includes(0)) return skip("binary");
+    if (v.refused) return skip(v.refused.reason);
     const out = { ...base, valid: v.valid, diagnosticCount: v.diagnosticCount };
     if (disposition === "shared" && !v.valid)
       return { ...out, action: "skip", reason: "invalid-for-shared-document" };
@@ -552,7 +568,14 @@ export async function planChain(
         contentHash: contentHashOf(v.bytes),
         byteLength: v.bytes.byteLength,
       };
-    if (decoded.ok && (current || !v.bytes.includes(0))) {
+    // DG-440: an earlier version past the YAML bounds is skipped, never inspected. The
+    // current file was refused before its chain was planned.
+    const refused =
+      decoded.ok && !current && !v.bytes.includes(0)
+        ? importBoundsRefusal(l.kind, decoded.text)
+        : null;
+    if (refused) a.refused = refused;
+    else if (decoded.ok && (current || !v.bytes.includes(0))) {
       const { text } = storedHeadingIds(l.kind, decoded.text, head);
       head = text;
       const handle = follows(l.kind)
@@ -697,6 +720,9 @@ export function createImportServices(config) {
         if (!p.ok) return { ...base, ok: false, reason: p.reason };
         if (!decoded.ok) return { ...base, ok: false, reason: decoded.reason };
         const kind = kindForPath(item.path);
+        // DG-440: past the YAML bounds the item is rejected before any inspection.
+        const refused = importBoundsRefusal(kind, decoded.text);
+        if (refused) return { ...base, ok: false, ...refused };
         // DG-408: a Markdown document is stored with every heading's id (DG-317's rule), its
         // diagnostics positioned in that text; `contentHash` stays the file's, as the
         // receipts record it.
@@ -856,8 +882,11 @@ export function createImportServices(config) {
                 assetKind(l.kind)?.schemaVersion ?? inspection.dialectVersion,
               )
             : null,
-          diagnosticCount: inspection ? inspection.diagnostics.length : 0,
-          // DG-408: positioned in the file the operator sent.
+          diagnosticCount: inspection
+            ? inspection.diagnostics.length
+            : (l.diagnostics?.length ?? 0),
+          // DG-408: positioned in the file the operator sent. DG-440: a refusal past the
+          // YAML bounds carries its one diagnostic, positioned in that file already.
           diagnostics: inspection
             ? diagnosticsInSent(
                 inspection.diagnostics.slice(
@@ -866,7 +895,7 @@ export function createImportServices(config) {
                 ),
                 l.insertions,
               )
-            : [],
+            : (l.diagnostics ?? []),
           action: decision.action,
           ...(decision.disposition
             ? { disposition: decision.disposition }

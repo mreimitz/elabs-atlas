@@ -460,7 +460,7 @@ test("guard and schema: override accepted exactly, unknown keys refused", () => 
  * shows "The order arrives". `allow(action, resource)` answers each basis check: true, false
  * (a policy refusal) or a StoreError code to throw.
  */
-async function basisFor(allow, publications = [R2]) {
+async function basisFor(allow, publications = [R2], partYaml = DIAGRAM) {
   const PUB = "00000000-0000-4000-8000-0000000000c3",
     CURRENT = "00000000-0000-4000-8000-000000000103";
   const text = lines(`:::story{ref=ws/${B} step=st-one}`, "Mine", ":::", "");
@@ -525,7 +525,7 @@ async function basisFor(allow, publications = [R2]) {
         documentId: B,
         displayMetadata: { status: "recorded", title: "Orders" },
       },
-      r: { id: CURRENT, documentId: B, yaml: DIAGRAM, dependencies: [] },
+      r: { id: CURRENT, documentId: B, yaml: partYaml, dependencies: [] },
     }),
   };
   const resolution = createDocumentResolution({
@@ -580,4 +580,24 @@ test("resolver: the basis is a part revision, else a publication of it, else nei
       code: "policy-unavailable",
     },
   );
+});
+
+test("resolver: a part past the YAML bounds cannot be compared, so its override is not flagged (DG-440)", async () => {
+  // The step still reads "The order arrives" (not the basis "then"), inside a part with one
+  // mapping of 6000 keys: past the key bound, stored before DG-64.
+  const wide = lines(
+    DIAGRAM.trimEnd(),
+    "metadata:",
+    ...Array.from({ length: 6000 }, (_, i) => `  k${i}: 1`),
+    "",
+  );
+  assert.deepEqual(await basisFor(() => true, [R2], wide), {
+    sourceChanged: false,
+  });
+  // A readable part that lacks the step still counts as changed (unchanged behaviour).
+  const stepless = DIAGRAM.replace("- id: st-one", "- id: st-zero");
+  assert.deepEqual(await basisFor(() => true, [R2], stepless), {
+    sourceChanged: true,
+    basisRevisionId: R2,
+  });
 });

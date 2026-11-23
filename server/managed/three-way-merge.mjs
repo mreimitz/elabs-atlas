@@ -6,6 +6,7 @@ import {
   parseDocument,
   stringify,
 } from "yaml";
+import { YAML_WRITE_LIMITS, yamlWriteProblem } from "./safe-yaml.mjs";
 
 /**
  * Pure structural three-way merge of YAML documents (DG-76 step 5, stale
@@ -41,6 +42,20 @@ export const MERGE_LIMITS = Object.freeze({
   maxPathSegmentLength: 4096,
 });
 
+/**
+ * DG-440: the YAML resource bounds every write holds (safe-yaml.mjs), with the nesting the
+ * merge has always reached (`MERGE_LIMITS.maxDepth`, deeper than a write's 48): a stored text
+ * within them merges as before, and only a text past one (aliases and their expansion, key
+ * comparisons, a token, the YAML 1.1 schema, a non-JSON tag, nesting past the merge's own)
+ * is refused unparsed. Nesting stays at 64, not 48: 64 is the merge's own structural limit,
+ * and a merged result deeper than 48 is still refused when it is saved.
+ */
+const MERGE_YAML_LIMITS = Object.freeze({
+  ...YAML_WRITE_LIMITS,
+  depth: MERGE_LIMITS.maxDepth,
+  flowDepth: MERGE_LIMITS.maxDepth,
+});
+
 const ABSENT = Symbol("absent");
 
 /** The three inputs together exceed `MERGE_LIMITS.maxInputBytes`. */
@@ -48,6 +63,21 @@ export class MergeTooLargeError extends Error {
   constructor() {
     super("The documents are too large to merge.");
     this.name = "MergeTooLargeError";
+  }
+}
+
+/**
+ * DG-440: one of the texts is past a YAML resource bound (safe-yaml.mjs `yamlWriteProblem`,
+ * `YAML_WRITE_LIMITS` nested to `MERGE_LIMITS.maxDepth`), so it is not parsed. `side` is `base`, `ours` or `theirs`; `problem`
+ * is the bound found (`{ bound, message, range? }`, `range` an offset in that side's text).
+ * A stored revision written before DG-64 may be past one.
+ */
+export class MergeBoundsError extends Error {
+  constructor(side, problem) {
+    super("A document to merge is past a server limit.");
+    this.name = "MergeBoundsError";
+    this.side = side;
+    this.problem = problem;
   }
 }
 
@@ -227,13 +257,24 @@ function apply(doc, node, ours, merged) {
  * `{ yaml: null, conflicts: [...], truncated }` with at most
  * `MERGE_LIMITS.maxConflicts` conflicts. `base` may be null. Throws
  * `MergeTooLargeError`, before any parsing, when the three texts together
- * exceed `MERGE_LIMITS.maxInputBytes`.
+ * exceed `MERGE_LIMITS.maxInputBytes`, then `MergeBoundsError`, still before
+ * any parsing, for the first text (base, ours, theirs) past a YAML resource
+ * bound (DG-440).
  */
 export function threeWayYamlMerge({ base, ours, theirs }) {
   let bytes = 0;
   for (const side of [base, ours, theirs])
     if (typeof side === "string") bytes += Buffer.byteLength(side);
   if (bytes > MERGE_LIMITS.maxInputBytes) throw new MergeTooLargeError();
+  for (const [side, text] of [
+    ["base", base],
+    ["ours", ours],
+    ["theirs", theirs],
+  ]) {
+    if (typeof text !== "string") continue;
+    const problem = yamlWriteProblem(text, MERGE_YAML_LIMITS);
+    if (problem !== null) throw new MergeBoundsError(side, problem);
+  }
   // Whatever cannot be merged or reported structurally (non-plain input, an
   // edited text that does not parse back to the merged value, a conflict
   // path the contract cannot carry) is one conflict at the root path,

@@ -37,6 +37,7 @@ import {
   overrideContainers,
   overrideEngineOf,
   overrideKey,
+  overridePartPastBounds,
   overrideSourceHashes,
 } from "./document-overrides.mjs";
 
@@ -940,6 +941,15 @@ export function createDocumentResolution(config) {
         }),
       );
       if (!engine) return { sourceChanged: false };
+      // DG-440: a target part past the YAML bounds (stored before DG-64) is never parsed, so
+      // its source text cannot be compared: never flagged. A readable part that lacks the
+      // step or element still counts as changed.
+      if (
+        once(`bounds:${hit.target.revisionId}`, () =>
+          overridePartPastBounds(hit.text),
+        )
+      )
+        return { sourceChanged: false };
       const now = await hashes(
         hit.target.revisionId,
         hit.text,

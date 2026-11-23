@@ -37,7 +37,9 @@ import {
  *   while drawing changes nothing): a story they can no longer read is `not-found`, and a plan
  *   that no longer draws the same parts (root, publication, and per page its scene, kind,
  *   status and ids: a drawn part's access changed or the publication was replaced) is 409
- *   `export-parts-changed`, with no record and no file. One page per planned page, after the
+ *   `export-parts-changed`, with no record and no file; the record's own transaction decides each
+ *   drawn part's access once more (DG-440), so a change committed after this reread is refused
+ *   the same way. One page per planned page, after the
  *   export record (`records.recordStoryPdf`, naming the route's id and, for a draft, the
  *   revision) is written. No record, no file. A personal API key is `not-found` (browser
  *   sessions only).
@@ -499,7 +501,9 @@ export function createStoryExports({
         // withdrawn). Read the plan again as the person: a story they can no longer read is
         // the same 404, and a plan that no longer draws the same parts sends no file. A draft
         // is read again pinned to the revision drawn (the one the grant sealed), so a head that
-        // moved while drawing (an autosave) does not fail the export.
+        // moved while drawing (an autosave) does not fail the export. This reread saves the
+        // record's work; the authority is the record's own transaction (DG-440:
+        // `recordStoryPdf` decides every drawn part's access again inside it).
         const now = await readPlan(actor, storyId, {
           view,
           route,

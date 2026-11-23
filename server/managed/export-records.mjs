@@ -3,7 +3,10 @@ import { StoreError } from "./store-errors.mjs";
 import { commandAudit, createServiceContext } from "./service-context.mjs";
 import { requireUuid } from "./facts.mjs";
 import { assetKind } from "./asset-kinds.mjs";
-import { createSourceSelection } from "./source-selection.mjs";
+import {
+  createSourceSelection,
+  requireAuthoring,
+} from "./source-selection.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { frontMatterOf } from "./document-inspection.mjs";
 import { STORY_ID } from "./story-envelope.mjs";
@@ -254,6 +257,70 @@ export function createExportRecords(config) {
     return references;
   }
 
+  /**
+   * DG-440: read access to every part a story PDF drew, decided again as the person in the
+   * record's own transaction (the post-drawing reread runs in its own read transaction, so a
+   * grant change committing after it would otherwise still be delivered). Each distinct part
+   * once: a part read through a publication is `publication.read` of that publication (which
+   * must still be the drawn revision's), a draft part `document.read` of the drawn revision,
+   * directly, and authoring of its document, exactly as the manifest read it (source-selection
+   * `selected`). A refused part of the story itself is `not-found` (the story became
+   * unreadable, as the reread answers); any other refused part is `export-parts-changed`.
+   * Infrastructure, budget and session failures propagate unchanged; the caller's transaction
+   * rolls back either way, so nothing is recorded.
+   */
+  async function requireDrawnParts(tx, actor, state, storyId, parts) {
+    const decided = new Set();
+    for (const part of parts) {
+      if (part.documentId === null) continue;
+      const key = part.publicationId
+        ? `publication:${part.publicationId}`
+        : `revision:${part.documentId}:${part.revisionId}`;
+      if (decided.has(key)) continue;
+      decided.add(key);
+      try {
+        if (part.publicationId) {
+          const resource = { kind: "publication", id: part.publicationId };
+          const facts = await c.load(
+            tx,
+            actor,
+            state,
+            "publication.read",
+            resource,
+          );
+          c.decide(facts, actor, state.now, "publication.read", resource);
+          const p = facts.publications[part.publicationId];
+          if (
+            p?.revisionId !== part.revisionId ||
+            ![p.documentId, p.revisionDocumentId].includes(part.documentId)
+          )
+            throw new StoreError("not-found");
+        } else {
+          const resource = {
+            kind: "document",
+            id: part.documentId,
+            revisionId: part.revisionId,
+          };
+          const facts = await c.load(
+            tx,
+            actor,
+            state,
+            "document.read",
+            resource,
+          );
+          c.decide(facts, actor, state.now, "document.read", resource);
+          requireAuthoring(facts, actor, state.now, part.documentId);
+        }
+      } catch (error) {
+        if (error instanceof StoreError && error.code === "not-found")
+          throw new StoreError(
+            part.documentId === storyId ? "not-found" : "export-parts-changed",
+          );
+        throw error;
+      }
+    }
+  }
+
   return Object.freeze({
     async record({ actor, documentId, input, requestId } = {}) {
       if (actor?.credential !== undefined) throw new StoreError("not-found");
@@ -432,7 +499,10 @@ export function createExportRecords(config) {
      * a revision, the manifest must be rooted at it, and the record is view `revision` with no
      * publication. Either way in one write transaction with the session rechecked, acknowledged
      * as ungoverned; the audience and customer come from the story revision's front matter; the
-     * record is `pdf`, parts view `live`, and its parts are `storyPdfParts(plan)`.
+     * record is `pdf`, parts view `live`, and its parts are `storyPdfParts(plan)`. DG-440: in
+     * the same transaction the person's read access to every drawn part is decided again
+     * (`requireDrawnParts`): a refused part of the story is `not-found`, any other
+     * `export-parts-changed`, and nothing is written.
      */
     async recordStoryPdf({
       actor,
@@ -511,6 +581,8 @@ export function createExportRecords(config) {
           throw new StoreError("not-found");
         if (resource.revisionId !== manifest.revisionId.toLowerCase())
           throw new StoreError("export-parts-changed");
+        // DG-440: the authority on every drawn part's access, in this transaction.
+        await requireDrawnParts(tx, actor, state, documentId, parts);
         const front = exportFrontMatter(revision.yaml);
         const id = randomUUID(),
           createdAt = new Date(state.now);

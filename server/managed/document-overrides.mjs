@@ -27,7 +27,9 @@
  *
  * `overrideSourceHash(content, yamlText, { directive, fragment })` is the one source hash both the
  * save and the reader compare, and the one DG-143's inbox trigger calls on a new part revision:
- * the part is read under `safeYaml`'s bounds (the server's bound for every diagram read), then
+ * the part is held to the write bounds (`yamlWriteProblem`, DG-440: a part revision stored before
+ * DG-64 may be past them) and read under `safeYaml`'s bounds (the server's bound for every diagram
+ * read), then
  * parsed by the content engine (`readOverrideSource`, the engine's `parseArchYaml` plus
  * normalization) and hashed as `sha256:` of the UTF-8 `overrideSourceText`. It resolves to null
  * when that text is null or the YAML is unreadable or over the bounds. `content` is the content
@@ -44,7 +46,7 @@ import {
   documentBodyStart,
   parseDocumentBody,
 } from "./document-references.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import { StoreError } from "./store-errors.mjs";
 
 export const OVERRIDE_DIRECTIVES = Object.freeze([
@@ -113,9 +115,23 @@ export async function overrideEngineOf(content) {
 }
 const engineOf = overrideEngineOf;
 
-/** The engine's reading of a part's YAML, or null when unreadable or over the read bounds. */
+/**
+ * DG-440: whether a part's stored YAML is past the write bounds (stored before DG-64). Such a
+ * part is never parsed: its source hash is null, and a reader cannot compare it.
+ */
+export function overridePartPastBounds(yamlText) {
+  return typeof yamlText === "string" && yamlWriteProblem(yamlText) !== null;
+}
+
+/**
+ * The engine's reading of a part's YAML, or null when unreadable or over the write or read
+ * bounds. DG-440: the write bounds hold first, so neither `safeYaml` nor the engine parses a
+ * stored text past one (its pairwise key check, a token past the bound); the part then counts
+ * as unreadable, its stored bytes unchanged.
+ */
 function readPart(engine, yamlText) {
   if (typeof yamlText !== "string") return null;
+  if (overridePartPastBounds(yamlText)) return null;
   try {
     if (!safeYaml(yamlText).ok) return null;
   } catch (e) {

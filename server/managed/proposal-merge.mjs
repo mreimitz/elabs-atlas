@@ -1,5 +1,9 @@
 import { assetKind } from "./asset-kinds.mjs";
-import { MergeTooLargeError, threeWayYamlMerge } from "./three-way-merge.mjs";
+import {
+  MergeBoundsError,
+  MergeTooLargeError,
+  threeWayYamlMerge,
+} from "./three-way-merge.mjs";
 import { threeWayTextMerge } from "./three-way-text-merge.mjs";
 
 /**
@@ -44,8 +48,10 @@ export function reconcileMerge(kind) {
  * Returns `{ outcome: "merged", text }`, `{ outcome: "conflicts",
  * conflicts, truncated }` with each conflict labelled as a
  * ReconcileConflict is (`ours` the submitted side, `theirs` the current
- * one), or `{ outcome: "unavailable" }` for a kind that is not merged or
- * texts too large to merge (MERGE_LIMITS.maxInputBytes). Pure.
+ * one), or `{ outcome: "unavailable" }` for a kind that is not merged,
+ * texts too large to merge (MERGE_LIMITS.maxInputBytes) or, for a YAML
+ * merge, a text past a YAML resource bound (DG-440: a revision stored before
+ * DG-64; never parsed). Pure.
  */
 export function mergeIntoCurrent({ kind, base, current, submitted }) {
   const mode = proposalMergeMode(kind);
@@ -55,7 +61,11 @@ export function mergeIntoCurrent({ kind, base, current, submitted }) {
   try {
     result = merge({ base, ours: current, theirs: submitted });
   } catch (error) {
-    if (error instanceof MergeTooLargeError) return { outcome: "unavailable" };
+    if (
+      error instanceof MergeTooLargeError ||
+      error instanceof MergeBoundsError
+    )
+      return { outcome: "unavailable" };
     throw error;
   }
   if (result.yaml !== null) return { outcome: "merged", text: result.yaml };

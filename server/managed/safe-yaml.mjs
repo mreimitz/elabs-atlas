@@ -385,7 +385,14 @@ export function yamlBoundsDiagnostics(kind, yaml) {
     yaml,
     format === "atlas-catalog" ? YAML_CATALOG_WRITE_LIMITS : YAML_WRITE_LIMITS,
   );
-  if (found === null) return null;
+  return found === null ? null : yamlProblemDiagnostics(found);
+}
+/**
+ * DG-440: the contract diagnostics of a bound `yamlWriteProblem` found (`{ message, range? }`):
+ * the one `content-unreadable` error `yamlBoundsDiagnostics` reports, with its range when the
+ * problem has one.
+ */
+export function yamlProblemDiagnostics(found) {
   return [
     {
       severity: "error",
@@ -397,6 +404,16 @@ export function yamlBoundsDiagnostics(kind, yaml) {
   ];
 }
 /**
+ * DG-440: the refusal of YAML past a bound, `invalid-content` (HTTP 422) carrying `diagnostics`
+ * (`yamlProblemDiagnostics`) and `yamlLimit: true`, as `requireYamlBounds` throws it.
+ */
+export function yamlLimitError(diagnostics) {
+  return Object.assign(new StoreError("invalid-content"), {
+    diagnostics,
+    yamlLimit: true,
+  });
+}
+/**
  * DG-64: refuses YAML source past its kind's bounds (`yamlBoundsDiagnostics`) as
  * `invalid-content` (HTTP 422), before any kind's parser, the store or the catalog reads it,
  * a private draft included. The error carries those `diagnostics` and `yamlLimit: true`.
@@ -404,9 +421,5 @@ export function yamlBoundsDiagnostics(kind, yaml) {
  */
 export function requireYamlBounds(kind, yaml) {
   const diagnostics = yamlBoundsDiagnostics(kind, yaml);
-  if (diagnostics !== null)
-    throw Object.assign(new StoreError("invalid-content"), {
-      diagnostics,
-      yamlLimit: true,
-    });
+  if (diagnostics !== null) throw yamlLimitError(diagnostics);
 }

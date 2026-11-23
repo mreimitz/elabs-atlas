@@ -16,7 +16,10 @@ import {
   RenderJobError,
   planRenderPages,
 } from "../../server/managed/render-jobs.mjs";
-import { storyPdfParts } from "../../server/managed/export-records.mjs";
+import {
+  createExportRecords,
+  storyPdfParts,
+} from "../../server/managed/export-records.mjs";
 import {
   STORY_PRINT_VIEW,
   createStoryExports,
@@ -1914,4 +1917,218 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   const route = contract.components.schemas.ExportRecord.properties.route;
   assert.equal(route.enum, undefined);
   assert.equal(route.pattern, "^[a-z][a-z0-9-]{0,63}$");
+});
+
+// DG-440: the story PDF record's own transaction is the authority on every drawn part's access.
+// The real export records over a fake context: transactions commit only when their body
+// resolves, and the policy refuses an `action:id` that `revoked` holds.
+const STORY_REV = fixture.manifest.revisionId;
+const STORY_PUB = fixture.manifest.publicationId;
+const MAP_PUB = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const LIB_PUB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const STORY_PUBLICATIONS = {
+  [STORY_PUB]: [STORY, STORY_REV],
+  [MAP_PUB]: [
+    "55555555-5555-4555-8555-555555555555",
+    "66666666-6666-4666-8666-666666666666",
+  ],
+  [LIB_PUB]: [
+    "33333333-3333-4333-8333-333333333333",
+    "44444444-4444-4444-8444-444444444444",
+  ],
+};
+
+/**
+ * The fixture with every drawn scene read through a publication (`STORY_PUBLICATIONS`), except
+ * the scenes `drafts` names, which stay draft parts.
+ */
+function publishedManifest(drafts = []) {
+  const manifest = structuredClone(fixture.manifest);
+  const by = Object.fromEntries(
+    Object.entries(STORY_PUBLICATIONS).map(([id, [documentId]]) => [
+      documentId,
+      id,
+    ]),
+  );
+  for (const scene of manifest.scenes) {
+    if (scene.status !== "ok" || !scene.revisionId) continue;
+    if (drafts.includes(scene.id)) delete scene.publicationId;
+    else scene.publicationId = by[scene.documentId];
+  }
+  return manifest;
+}
+
+function recordContext() {
+  const committed = { exports: [], parts: [], audit: [] };
+  const revoked = new Set();
+  const decisions = [];
+  const publications = Object.fromEntries(
+    Object.entries(STORY_PUBLICATIONS).map(([id, [documentId, revisionId]]) => [
+      id,
+      { id, documentId, revisionDocumentId: documentId, revisionId },
+    ]),
+  );
+  const revisions = {
+    [STORY_REV]: {
+      id: STORY_REV,
+      documentId: STORY,
+      yaml: "---\ntitle: Story\n---\n",
+    },
+  };
+  const harness = {
+    committed,
+    revoked,
+    decisions,
+    transactions: 0,
+    beforeTransaction: null,
+  };
+  const context = {
+    store: {
+      async transaction(body) {
+        const hook = harness.beforeTransaction;
+        harness.beforeTransaction = null;
+        if (hook) await hook();
+        harness.transactions += 1;
+        const pending = { exports: [], parts: [], audit: [] };
+        const tx = {
+          async query(sql, params) {
+            if (sql.includes("FROM public.publications")) {
+              const p = publications[params[0]];
+              return {
+                rows:
+                  p && p.documentId === params[1]
+                    ? [
+                        {
+                          revision_document_id: p.revisionDocumentId,
+                          revision_id: p.revisionId,
+                        },
+                      ]
+                    : [],
+              };
+            }
+            if (sql.includes("INSERT INTO public.exports")) {
+              pending.exports.push(params);
+              return { rows: [] };
+            }
+            if (sql.includes("INSERT INTO public.export_parts")) {
+              pending.parts.push(params);
+              return { rows: [] };
+            }
+            throw new Error(`unexpected query: ${sql}`);
+          },
+          audit: { append: async (row) => pending.audit.push(row) },
+        };
+        const value = await body(tx);
+        for (const key of Object.keys(pending))
+          committed[key].push(...pending[key]);
+        return value;
+      },
+    },
+    authenticate: async () => ({ now: Date.now() }),
+    load: async () => ({ publications, revisions, documents: {} }),
+    decide(facts, actor, now, action, resource) {
+      decisions.push(`${action}:${resource.id}`);
+      if (revoked.has(`${action}:${resource.id}`))
+        throw new StoreError("not-found");
+    },
+  };
+  harness.records = createExportRecords({
+    context,
+    sources: {},
+    resolution: {},
+  });
+  return harness;
+}
+
+/** A story PDF over the real export records; `harness.beforeTransaction` runs after the reread. */
+function recordSetup(manifest) {
+  const harness = recordContext();
+  const t = setup({ manifest });
+  const exports = createStoryExports({
+    manifests: t.manifests,
+    renderGrants: t.grants.grants,
+    renderService: t.service.service,
+    records: harness.records,
+    logger: (entry) => t.logs.push(entry),
+  });
+  return { ...t, harness, exports };
+}
+
+test("pdf: DG-440 control, every drawn part still readable in the record's transaction: recorded", async () => {
+  const t = recordSetup(publishedManifest());
+  const result = await t.exports.pdf({
+    actor: person(),
+    storyId: STORY,
+    requestId: "r1",
+  });
+  assert.equal(result.record.view, "publication");
+  assert.equal(t.harness.committed.exports.length, 1);
+  assert.equal(t.harness.committed.audit.length, 1);
+  // Each distinct drawn publication decided once, in the record's transaction.
+  assert.deepEqual(
+    t.harness.decisions.filter((d) => d.startsWith("publication.read:")).sort(),
+    [STORY_PUB, MAP_PUB, LIB_PUB].map((id) => `publication.read:${id}`).sort(),
+  );
+  assert.ok(
+    result.record.parts.some((part) => part.publicationId === LIB_PUB),
+    "the library's pages are drawn parts",
+  );
+});
+
+test("pdf: DG-440 a drawn part's access removed after the reread, before the record: 409, no record", async () => {
+  const t = recordSetup(publishedManifest());
+  t.harness.beforeTransaction = () => {
+    // Drawn and read again as the person, both before the grant change commits.
+    assert.equal(t.service.jobs.length, 1, "it was drawn");
+    assert.equal(t.manifests.reads.length, 2, "the plan was read again");
+    t.harness.revoked.add(`publication.read:${LIB_PUB}`);
+  };
+  const error = await t.exports
+    .pdf({ actor: person(), storyId: STORY, requestId: "r1" })
+    .then(
+      () => assert.fail("no PDF is answered"),
+      (caught) => caught,
+    );
+  assert.ok(error instanceof StoreError, String(error));
+  assert.equal(error.code, "export-parts-changed");
+  assert.equal(
+    t.harness.transactions,
+    1,
+    "refused inside the record's transaction",
+  );
+  assert.deepEqual(t.harness.committed, { exports: [], parts: [], audit: [] });
+  const log = t.logs.find((entry) => entry.event === "story-export");
+  assert.equal(log.outcome, "export-parts-changed");
+});
+
+test("pdf: DG-440 a drawn draft part refused in the record's transaction: 409; the story's own: 404", async () => {
+  // A draft part of another document: document.read of the drawn revision refused.
+  const other = recordSetup(publishedManifest(["s-map"]));
+  other.harness.beforeTransaction = () =>
+    other.harness.revoked.add(
+      "document.read:55555555-5555-4555-8555-555555555555",
+    );
+  await assert.rejects(
+    other.exports.pdf({ actor: person(), storyId: STORY, requestId: "r1" }),
+    (error) =>
+      error instanceof StoreError && error.code === "export-parts-changed",
+  );
+  assert.deepEqual(other.harness.committed, {
+    exports: [],
+    parts: [],
+    audit: [],
+  });
+  // A draft part of the story itself: the story became unreadable, the reread's 404.
+  const own = recordSetup(publishedManifest(["s-end"]));
+  own.harness.beforeTransaction = () =>
+    own.harness.revoked.add(`document.read:${STORY}`);
+  await assert.rejects(
+    own.exports.pdf({ actor: person(), storyId: STORY, requestId: "r1" }),
+    (error) => error instanceof StoreError && error.code === "not-found",
+  );
+  assert.deepEqual(own.harness.committed, {
+    exports: [],
+    parts: [],
+    audit: [],
+  });
 });

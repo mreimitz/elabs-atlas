@@ -319,12 +319,14 @@ test("long-running jobs respect a permission change between start and delivery, 
       "a corporate story template: the pack's or tests/fixtures/design/corporate.story-template.yaml",
     );
     // Carol keeps access (the control); Gus loses the story's folder, Lee the library's
-    // folder (a part the PDF draws), Sid is suspended. Each reads Team and Library.
+    // folder (a part the PDF draws), Sid is suspended. Each reads Team and Library. DG-440:
+    // Ria loses the library's folder after the post-drawing reread, before the record.
     const carol = await employee("Carol"),
       gus = await employee("Gus"),
       lee = await employee("Lee"),
-      sid = await employee("Sid");
-    const readers = [carol, gus, lee, sid].map((who) => [who, "reader"]);
+      sid = await employee("Sid"),
+      ria = await employee("Ria");
+    const readers = [carol, gus, lee, sid, ria].map((who) => [who, "reader"]);
     const team = await folderWith("Team", readers),
       library = await folderWith("Library", readers),
       brand = await folderWith("Brand", []);
@@ -446,15 +448,36 @@ story:
         return { pdf: PDF, pageCount: plan.length };
       },
     };
+    const exportRecords = createExportRecords({
+      ...settings,
+      ...compatibility,
+    });
     const storyExports = createStoryExports({
       manifests,
       renderGrants: grants,
       renderService,
-      records: exportRecordsAdapter({
-        records: createExportRecords({ ...settings, ...compatibility }),
-      }),
+      records: exportRecordsAdapter({ records: exportRecords }),
     });
     assert.equal(storyExports.configured, true);
+    // DG-440: the same exports, with `beforeRecord` run once the post-drawing reread passed and
+    // before the record's transaction starts (a grant change committing in that window).
+    let beforeRecord = null;
+    const windowExports = createStoryExports({
+      manifests,
+      renderGrants: grants,
+      renderService,
+      records: exportRecordsAdapter({
+        records: {
+          record: (input) => exportRecords.record(input),
+          async recordStoryPdf(input) {
+            const hook = beforeRecord;
+            beforeRecord = null;
+            if (hook) await hook();
+            return exportRecords.recordStoryPdf(input);
+          },
+        },
+      }),
+    });
     const exportsOf = async (person) =>
       (
         await db.query(
@@ -595,6 +618,112 @@ story:
         assert.equal(publicError(error).status, 401, String(error?.stack));
         assert.deepEqual(await exportsOf(sid), []);
         assert.deepEqual(await exportAuditOf(sid), []);
+      },
+    );
+
+    /** Ria's PDF with `change` run after the reread, before the record's transaction. */
+    async function windowPdf(change) {
+      let ran = false;
+      const drawn = jobs.length;
+      beforeRecord = async () => {
+        assert.equal(jobs.length, drawn + 1, "the PDF was drawn first");
+        await change();
+        ran = true;
+      };
+      const outcome = await windowExports
+        .pdf({ actor: ria, storyId, requestId: randomUUID() })
+        .then(
+          (value) => ({ value }),
+          (error) => ({ error }),
+        );
+      assert.equal(
+        ran,
+        true,
+        "the change ran between the reread and the record",
+      );
+      return outcome;
+    }
+
+    await t.test(
+      "DG-440 control: nothing changes after the reread, the PDF and its record are delivered",
+      async () => {
+        const { value, error } = await windowPdf(async () => {});
+        assert.equal(error, undefined, String(error?.stack));
+        assert.deepEqual(value.pdf, PDF);
+        assert.equal(value.pageCount, 3);
+        assert.deepEqual(await exportsOf(ria), [
+          {
+            id: value.record.id,
+            document_id: storyId,
+            publication_id: storyPublication.publicationId,
+          },
+        ]);
+        assert.equal((await exportAuditOf(ria)).length, 1);
+      },
+    );
+
+    await t.test(
+      "DG-440: a drawn part's folder grant removed after the reread: the record's transaction refuses, no file, no record",
+      async () => {
+        const before = await exportsOf(ria),
+          audited = await exportAuditOf(ria);
+        assert.equal(before.length, 1);
+        const { value, error } = await windowPdf(() => withdraw(library, ria));
+        assert.equal(
+          value,
+          undefined,
+          "no PDF with the library's pages is delivered",
+        );
+        assert.equal(
+          publicError(storyExportError(error)).status,
+          409,
+          String(error?.stack),
+        );
+        assert.equal(
+          publicError(storyExportError(error)).code,
+          "export-parts-changed",
+        );
+        assert.deepEqual(await exportsOf(ria), before);
+        assert.deepEqual(await exportAuditOf(ria), audited);
+      },
+    );
+
+    await t.test(
+      "DG-440 control: a draft's record decides its own draft parts as the author, on real facts",
+      async () => {
+        // Pat owns Team: the story's head draft is theirs to read, and its own slides are
+        // draft parts the record's transaction decides with document.read and authoring.
+        const manifest = await manifests.manifest({
+          actor: pat,
+          documentId: storyId,
+          view: "revision-live",
+        });
+        const plan = planRenderPages(manifest, { scenes: null });
+        assert.ok(
+          plan.some(
+            (page) =>
+              page.page !== "placeholder" &&
+              page.entry.documentId === storyId &&
+              !page.entry.publicationId,
+          ),
+          "the draft draws a part of its own",
+        );
+        const before = (await exportsOf(pat)).map((row) => row.id);
+        const record = await exportRecords.recordStoryPdf({
+          actor: pat,
+          storyId,
+          manifest,
+          plan,
+          requestId: randomUUID(),
+          route: "rt-main",
+          revisionId: manifest.revisionId,
+        });
+        assert.equal(record.view, "revision");
+        assert.ok(record.parts.some((part) => part.status === "draft"));
+        assert.deepEqual(
+          (await exportsOf(pat)).map((row) => row.id).sort(),
+          [...before, record.id].sort(),
+        );
       },
     );
   });

@@ -543,12 +543,20 @@ export function pngProblem(bytes) {
  * Refused: scripts and other documents; event handlers and animations (`animate`, `set`, ...)
  * whose `attributeName` is a link or an event handler; `javascript:`-like schemes in attribute
  * values and style text; links (`href`, `xlink:href`) and CSS `url()` other than a fragment or
- * a PNG, JPEG, GIF or WebP data URL; `xml:base`; `@import`, `image-set()` and CSS escapes in
- * style text and SVG (unprefixed) attribute values; any DOCTYPE but the W3C SVG one, entity
- * declarations, named references other than XML's five, processing instructions other than
- * the leading XML declaration. Ordinary icon markup (`<style>`, gradients, `defs`, metadata,
- * editor attributes, other animations) stays allowed. Every pass is linear in the text: each
- * piece (an attribute value, a text run, a CDATA section, a `url()` value) is read once.
+ * a PNG, JPEG, GIF or WebP data URL; `xml:base`; (DG-440) HTML elements that load or run
+ * something (`img`, `video`, `audio`, `source`, `form`, `meta`, ...) without a prefix, a
+ * declaration of the XHTML namespace, and the unprefixed HTML URL attributes (`src`, `data`,
+ * `poster`, `action`, `srcset`, `ping`, ...) on any element unless every URL in them is local
+ * as for a link (a srcset with a parenthesis is refused); `@import`, `image-set()` and CSS
+ * escapes in style text and SVG (unprefixed) attribute values; any DOCTYPE but the W3C SVG
+ * one, entity declarations, named references other than XML's five (names read by the XML
+ * NameStartChar and NameChar rules, and an `&` before a name character that cannot start a
+ * name), processing instructions other than the leading XML declaration; (DG-440) comments
+ * an HTML parser would end earlier than XML does (`commentProblem`) and any `<` in a CDATA
+ * section (`cdataProblem`). Ordinary icon markup (`<style>`, gradients, `defs`, metadata,
+ * editor attributes, generator comments, other animations) stays allowed. Every pass is
+ * linear in the text: each piece (an attribute value, a text run, a CDATA section, a `url()`
+ * value) is read once.
  */
 export function svgProblem(text) {
   if (text.includes("\uFFFD")) return "The SVG is not UTF-8 text.";
@@ -586,28 +594,44 @@ const SVG_DOCTYPE =
 
 const XML_REFERENCES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
+// XML 1.0 (fifth edition) NameStartChar and NameChar, as regular expression class bodies.
+const NAME_START_CHARS =
+  ":A-Z_a-z\\u{c0}-\\u{d6}\\u{d8}-\\u{f6}\\u{f8}-\\u{2ff}\\u{370}-\\u{37d}\\u{37f}-\\u{1fff}\\u{200c}-\\u{200d}\\u{2070}-\\u{218f}\\u{2c00}-\\u{2fef}\\u{3001}-\\u{d7ff}\\u{f900}-\\u{fdcf}\\u{fdf0}-\\u{fffd}\\u{10000}-\\u{effff}";
+const NAME_CHARS = `${NAME_START_CHARS}\\-.0-9\\u{b7}\\u{300}-\\u{36f}\\u{203f}-\\u{2040}`;
+// A reference: `&#x` hex, `&#` decimal, or `&` and a run of XML name characters (one class,
+// one quantifier, so it never backtracks). A run that does not start with a NameStartChar is
+// no reference in XML (the `&` makes the file not well-formed) and is refused like an unknown
+// name; the five known names all start with a letter, so only they decode. A bare `&` before a
+// space or other non-name character is no match and stays accepted on purpose ("R & D").
+// NameChar includes the combining marks U+0300 to U+036F as a range on purpose (they are name
+// characters, not a combined glyph).
+const REFERENCE = new RegExp(
+  // eslint-disable-next-line no-misleading-character-class
+  `&(?:#[xX]([0-9a-fA-F]+)|#([0-9]+)|([${NAME_CHARS}]+));?`,
+  "gu",
+);
+
 /**
  * `text` with its numeric character references (decimal or hex, with or without `;`, any
  * leading zeros) and XML's five named ones decoded, the way a browser reads them; null when it
- * uses another named reference (XML refuses it, an HTML parser would decode it).
+ * uses another named reference (XML refuses it, an HTML parser would decode it) or an `&`
+ * followed by name characters that are no XML name (a digit, `-`, `.` first). Names follow the
+ * XML 1.0 NameStartChar and NameChar rules, so a non-ASCII, `_` or `:` name is read whole.
  */
 function decodeReferences(text) {
   let unknown = false;
-  const decoded = text.replace(
-    /&(?:#[xX]([0-9a-fA-F]+)|#([0-9]+)|([A-Za-z][A-Za-z0-9]*));?/g,
-    (whole, hex, decimal, name) => {
-      if (name === undefined) {
-        const code = hex === undefined ? Number(decimal) : parseInt(hex, 16);
-        return code > 0 && code <= 0x10ffff
-          ? String.fromCodePoint(code)
-          : "\uFFFD";
-      }
-      if (whole.endsWith(";") && Object.hasOwn(XML_REFERENCES, name))
-        return XML_REFERENCES[name];
-      unknown = true;
-      return whole;
-    },
-  );
+  const decoded = text.replace(REFERENCE, (whole, hex, decimal, name) => {
+    if (name === undefined) {
+      const code = hex === undefined ? Number(decimal) : parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : "\uFFFD";
+    }
+    if (whole.endsWith(";") && Object.hasOwn(XML_REFERENCES, name))
+      return XML_REFERENCES[name];
+    unknown = true;
+    return whole;
+  });
   return unknown ? null : decoded;
 }
 
@@ -716,6 +740,100 @@ const localName = (name) => name.slice(name.lastIndexOf(":") + 1).toLowerCase();
 const NOT_WELL_FORMED = "The SVG is not well-formed.";
 const ONLY_LOCAL_LINKS =
   "The SVG may only link to its own elements or embedded images.";
+const NO_HTML = "The SVG may not contain HTML elements.";
+
+// HTML elements that load or run something (DG-440). An icon is drawn as an image, but one
+// inlined into an HTML page would let an HTML parser leave the SVG at `<img>` or `<meta>`, so
+// these names are refused without a prefix. A prefixed name (`dc:source`, `h:img`) is never one
+// of them to an HTML parser, and in XML it is XHTML only through a declaration of the XHTML
+// namespace, which is refused on its own. `iframe`, `embed`, `object` and `foreignObject` are
+// refused before as other documents.
+const HTML_ELEMENTS = new Set([
+  "applet",
+  "audio",
+  "base",
+  "button",
+  "fencedframe",
+  "form",
+  "frame",
+  "frameset",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "picture",
+  "portal",
+  "source",
+  "track",
+  "video",
+]);
+// Attributes whose value an HTML element (or SVG 2 `ping`) loads or sends to as one URL, a
+// srcset candidate list or a space-separated URL list. On any element, without a prefix, each
+// URL must stay in the file like a link. A prefixed one (`stEvt:action`, `x:src`) is no HTML
+// attribute, and `xmlns:data` declares a namespace; they get only the scheme check.
+const URL_ATTRIBUTES = new Set([
+  "action",
+  "background",
+  "codebase",
+  "data",
+  "dynsrc",
+  "formaction",
+  "longdesc",
+  "lowsrc",
+  "manifest",
+  "poster",
+  "src",
+]);
+const SRCSET_ATTRIBUTES = new Set(["imagesrcset", "srcset"]);
+const URL_LIST_ATTRIBUTES = new Set(["attributionsrc", "ping"]);
+const isHtmlSpace = (code) =>
+  code === 0x20 ||
+  code === 0x09 ||
+  code === 0x0a ||
+  code === 0x0c ||
+  code === 0x0d;
+
+/**
+ * Every URL a browser reads from a srcset value without parentheses (the caller refuses one
+ * with them: HTML lets a comma inside parentheses continue a candidate's descriptors, which
+ * would hide the next URL, and real descriptors never use one), read the way HTML does: a
+ * candidate's URL is the run of non-space characters after any spaces and commas (trailing
+ * commas dropped); its descriptors end at the next comma. One pass, linear.
+ */
+function srcsetUrls(value) {
+  const urls = [];
+  let at = 0;
+  for (;;) {
+    while (
+      at < value.length &&
+      (isHtmlSpace(value.charCodeAt(at)) || value[at] === ",")
+    )
+      at++;
+    if (at >= value.length) return urls;
+    let end = at;
+    while (end < value.length && !isHtmlSpace(value.charCodeAt(end))) end++;
+    let last = end;
+    while (last > at && value[last - 1] === ",") last--;
+    urls.push(value.slice(at, last));
+    at = end;
+    if (last === end) {
+      const comma = value.indexOf(",", at);
+      at = comma < 0 ? value.length : comma;
+    }
+  }
+}
+
+/** Whether every URL an unprefixed HTML URL attribute (`name`, lower case) loads stays local. */
+function urlAttributeLocal(name, value) {
+  if (URL_ATTRIBUTES.has(name)) return localReference(value);
+  if (SRCSET_ATTRIBUTES.has(name))
+    return !value.includes("(") && srcsetUrls(value).every(localReference);
+  if (URL_LIST_ATTRIBUTES.has(name))
+    return value
+      .split(/[\t\n\f\r ]+/)
+      .every((url) => url === "" || localReference(url));
+  return true;
+}
 
 /** Why one start tag's attributes are refused, or null. */
 function attributesProblem(element, body) {
@@ -730,6 +848,15 @@ function attributesProblem(element, body) {
     if (local.startsWith("on")) return "The SVG may not carry event handlers.";
     if (name === "xml:base") return ONLY_LOCAL_LINKS;
     if (local === "href" && !localReference(value)) return ONLY_LOCAL_LINKS;
+    if (!name.includes(":") && !urlAttributeLocal(name, value))
+      return ONLY_LOCAL_LINKS;
+    // Every element in the XHTML namespace needs it declared; foreignObject, the one SVG place
+    // for it, is refused, so declaring it at all is refused.
+    if (
+      (name === "xmlns" || name.startsWith("xmlns:")) &&
+      compact(value).includes("w3.org/1999/xhtml")
+    )
+      return NO_HTML;
     if (ANIMATIONS.has(element) && local === "attributename") {
       const target = localName(compact(value.slice(0, REFERENCE_PREFIX)));
       if (target === "href" || target.startsWith("on"))
@@ -746,6 +873,37 @@ function attributesProblem(element, body) {
   }
   return /^\s*\/?$/.test(body.slice(end)) ? null : NOT_WELL_FORMED;
 }
+
+const HIDDEN_MARKUP =
+  "The SVG may not hide markup in a comment or CDATA section.";
+// The end of an HTML raw text or escapable raw text element. After an HTML parser has left the
+// SVG (at `<p>` or `<div>`, say), `<title>` or `<style>` reads as text up to this, whatever an
+// XML comment around it says. It keeps the full HTML set on purpose, not only SVG's names.
+const RAW_TEXT_END =
+  /<\/(?:iframe|noembed|noframes|noscript|plaintext|script|style|textarea|title|xmp)/i;
+
+/**
+ * DG-440: why a comment body (between `<!--` and its first `-->`) is refused, or null. XML
+ * reads it as one opaque piece, but an icon inlined into an HTML page may be read by an HTML
+ * parser that has left the SVG, and there a comment also ends at `--!>` or at a leading `>` or
+ * `->` (`<!-->`, `<!--->`); whatever follows is markup. So a comment may not hold `--` (XML
+ * forbids it too, and it covers `--!>`), start with `>` or `->`, or hold the end of a raw
+ * text element. Each check reads the body once.
+ */
+function commentProblem(body) {
+  if (body.includes("--")) return NOT_WELL_FORMED;
+  if (body.startsWith(">") || body.startsWith("->")) return HIDDEN_MARKUP;
+  return RAW_TEXT_END.test(body) ? HIDDEN_MARKUP : null;
+}
+
+/**
+ * DG-440: why a CDATA section's text is refused, or null. Outside foreign content an HTML
+ * parser reads `<![CDATA[` as a bogus comment that ends at the first `>`, and a `<style>` is
+ * not raw text everywhere (inside `<select>` under the older parse rules it is not), so no
+ * CDATA section, `<style>` included, may hold a `<`: without one, nothing after an early end
+ * can be markup. CSS selectors keep `>`.
+ */
+const cdataProblem = (piece) => (piece.includes("<") ? HIDDEN_MARKUP : null);
 
 /**
  * Why the document is refused, or null: one pass in document order. Comments are skipped,
@@ -778,11 +936,16 @@ function documentProblem(text) {
     if (text.startsWith("<!--", open)) {
       const close = text.indexOf("-->", open + 4);
       if (close < 0) return NOT_WELL_FORMED;
+      const problem = commentProblem(text.slice(open + 4, close));
+      if (problem) return problem;
       at = close + 3;
     } else if (text.startsWith("<![CDATA[", open)) {
       const close = text.indexOf("]]>", open + 9);
       if (close < 0) return NOT_WELL_FORMED;
-      style?.push(text.slice(open + 9, close));
+      const cdata = text.slice(open + 9, close);
+      const problem = cdataProblem(cdata);
+      if (problem) return problem;
+      style?.push(cdata);
       at = close + 3;
     } else if (text.startsWith("<?", open)) {
       if (open !== declarationAt)
@@ -813,6 +976,7 @@ function documentProblem(text) {
         return "The SVG may not contain scripts.";
       if (/^(foreignobject|iframe|embed|object)$/.test(element))
         return "The SVG may not embed other documents.";
+      if (!tag[1].includes(":") && HTML_ELEMENTS.has(element)) return NO_HTML;
       const problem = attributesProblem(element, tag[2]);
       if (problem) return problem;
       if (element === "style" && !style && !/\/\s*$/.test(tag[2])) style = [];

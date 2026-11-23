@@ -348,6 +348,7 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  */
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { availableParallelism, constants, loadavg, tmpdir } from "node:os";
 import { mkdtemp } from "node:fs/promises";
 import { layeredStarterRoot } from "../integration/helpers/active-pack.mjs";
@@ -85480,6 +85481,817 @@ async function trashSearchWalk(origin, people) {
   });
 }
 
+/**
+ * DG-440: the hosted server's CSP, XSS and CSRF protections, proven in a real browser.
+ *
+ * Under `pnpm dev:managed` the app page itself comes from Vite (hot reload), so the app
+ * document does not carry the managed CSP; the app shell's header is asserted by the unit test
+ * scripts/tests/managed-server.test.mjs ("GET/HEAD assets, worker scripts, MIME, navigation
+ * fallback, and security headers"). Every /api and /icons/custom answer is the managed server's,
+ * through the proxy, with its headers; the step opens those answers directly to prove the
+ * browser enforces their policies. Control pages without a policy (an HTML page and the same
+ * ordinary SVG, served by the step's own second origin) show that the injected script used as
+ * the probe does run where nothing forbids it.
+ *
+ * 1. Served Markdown: a document whose text holds a <script> block, an <img onerror>, an inline
+ *    <a href="javascript:">, a [link](javascript:) and an <svg onload> renders all of it as
+ *    text: no script element, no event handler attribute and no javascript: link in the
+ *    preview, and window.__xss stays unset. The document's own answer carries the managed CSP
+ *    (script-src 'self', object-src, base-uri and frame-ancestors 'none'), nosniff and DENY;
+ *    opened directly, an inline script injected into it does not run and the browser reports a
+ *    script-src violation.
+ * 2. Uploaded SVG: a script, an onload handler and an external <image href> are refused at the
+ *    catalog icon upload (400, catalog-core svgProblem) and at a document's Media upload (422,
+ *    the strict asset allowlist), each with the server's sentence; a refused icon name is not
+ *    served. An ordinary SVG is accepted by both. Served back, the icon is image/svg+xml under
+ *    the sandbox CSP with nosniff; the Media asset also carries an inline disposition, no-store
+ *    and a same-origin resource policy. Opened directly, an injected script runs in neither.
+ * 3. Cross-origin unsafe request: a page on a second local origin (another port of the same
+ *    host: same site, so SameSite does not hold the session cookie back) cannot read the CSRF
+ *    token, and its preflighted POST with a leaked token never goes out. Its simple POST does:
+ *    a CDP Network session reads the request as sent, exactly once, with that page's Origin and
+ *    the session cookie, and the page itself cannot read the answer (the server's
+ *    Cross-Origin-Resource-Policy: same-origin). The same POST again, relayed with route.fetch()
+ *    so the server's answer can be read, is refused 403 `csrf-invalid` (a 401 would mean no
+ *    session cookie arrived). A POST with the session cookie and a valid token but the other
+ *    Origin (sent through the context's APIRequestContext: Chromium lets neither a page nor a
+ *    route rewrite Origin), and from Atlas's own page one without the token and one with a
+ *    wrong token, are refused 403 `csrf-invalid` "Request verification failed.". The head
+ *    revision is unchanged. Then the controls save (201): the identical APIRequestContext
+ *    request with Atlas's own Origin (the Origin is the only difference), and the same POST
+ *    from Atlas's own page with the token.
+ *
+ * Leftovers: the fixture folder (with its document) is moved to the Trash at the end. The
+ * uploaded icon `custom/sec-<stamp>` stays in the tenant catalog: no route removes an uploaded
+ * image. On the throwaway database neither matters; an `--origin` run against a long-lived
+ * instance keeps that one icon and the trashed folder.
+ */
+async function securityHeadersWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: security`;
+  const stamp = randomUUID().slice(0, 8);
+  const label = `Security walk ${stamp}`;
+  const context = admin.context();
+  const pages = [];
+  const open = async () => {
+    const page = await context.newPage();
+    pages.push(page);
+    return page;
+  };
+  /** The CSP directives of a header value, by name. */
+  const directives = (value) =>
+    Object.fromEntries(
+      String(value ?? "")
+        .split(";")
+        .map((part) => part.trim().split(/\s+/))
+        .filter(([name]) => name)
+        .map(([name, ...values]) => [name.toLowerCase(), values.join(" ")]),
+    );
+  /**
+   * Adds an inline script that would set `window.__probe` to the page's document (an SVG
+   * script in an SVG document) and, after a moment, answers whether it ran, whether anything
+   * set `window.__xss`, and the CSP violations the page reported meanwhile. Two evaluations
+   * and a wait from Node: a sandboxed document may run no timer of its own.
+   */
+  const probeScript = async (page) => {
+    await page.evaluate(() => {
+      window.__violations = [];
+      document.addEventListener("securitypolicyviolation", (event) =>
+        window.__violations.push(event.violatedDirective),
+      );
+      const root = document.documentElement;
+      const svg = root.namespaceURI === "http://www.w3.org/2000/svg";
+      const script = svg
+        ? document.createElementNS("http://www.w3.org/2000/svg", "script")
+        : document.createElement("script");
+      script.textContent = "window.__probe = 'ran';";
+      root.appendChild(script);
+    });
+    await page.waitForTimeout(500);
+    return page.evaluate(() => ({
+      ran: window.__probe === "ran",
+      xss: window.__xss ?? null,
+      violations: [...(window.__violations ?? [])],
+    }));
+  };
+  const SVG_HEAD = 'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"';
+  const ordinarySvg = `<svg ${SVG_HEAD}><rect width="24" height="24" rx="4" fill="#009845"/><path d="M6 12h12M12 6v12" stroke="#ffffff" stroke-width="2"/></svg>`;
+  // The second origin: another port of Atlas's host, serving a plain page and, as the SVG
+  // probe's control, the ordinary SVG without any policy. No host: it listens dual-stack, so
+  // `localhost` reaches it whether it resolves to ::1 or 127.0.0.1 first.
+  const otherSite = createServer((req, res) => {
+    const svg = req.url === "/plain.svg";
+    res.writeHead(200, {
+      "Content-Type": svg ? "image/svg+xml" : "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(
+      svg
+        ? ordinarySvg
+        : "<!doctype html><meta charset=utf-8><title>Another origin</title><p>Another origin.</p>",
+    );
+  });
+  let listening = false;
+  let folderId = null;
+  // Teardown state: whatever is still open when the step ends, normally or not.
+  let cdp = null;
+  let relayRoute = null;
+  const relaying = new Set();
+  try {
+    await new Promise((resolve, reject) => {
+      otherSite.once("error", reject);
+      otherSite.listen(0, resolve);
+    });
+    listening = true;
+    const app = new URL(origin);
+    const otherOrigin = `${app.protocol}//${app.hostname}:${otherSite.address().port}`;
+    // Setup: an own fixture folder in Personal and a Markdown document in it.
+    const area = await apiRaw(admin, "GET", "/api/v1/personal?limit=1");
+    check(
+      `Setup: ${who}: the administrator reads their Personal root`,
+      area.status === 200 && typeof area.body?.root?.id === "string",
+      `${area.status}`,
+    );
+    const folder = await apiAgain(admin, "POST", "/api/v1/folders", {
+      parentId: area.body.root.id,
+      name: label,
+      accessMode: "inherited",
+      grants: [],
+    });
+    const title = `${label} hostile Markdown`;
+    const created = await apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId: folder.body?.id,
+      title,
+      kind: "doc",
+      yaml: `# ${title}\n\nPlaceholder.\n`,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    const docId = created.body?.id;
+    folderId = folder.body?.id ?? null;
+    check(
+      `Setup: ${who}: a fixture folder (201) and a Markdown document in it (201)`,
+      folder.status === 201 &&
+        created.status === 201 &&
+        typeof docId === "string",
+      `${folder.status} ${created.status} ${created.body?.code ?? ""}`,
+    );
+
+    // 2a. Hostile SVG is refused at both uploads with the server's own sentence.
+    const MEDIA_ELEMENT =
+      "The SVG image has an element that is not allowed, such as a script or an embedded image.";
+    const hostile = [
+      {
+        kind: "script",
+        what: "an inline <script>",
+        text: `<svg ${SVG_HEAD}><script>window.__xss = "svg-script";</script><rect width="24" height="24"/></svg>`,
+        icon: "The SVG may not contain scripts.",
+        media: MEDIA_ELEMENT,
+      },
+      {
+        kind: "onload",
+        what: "an onload handler",
+        text: `<svg ${SVG_HEAD} onload="window.__xss = 'svg-onload'"><rect width="24" height="24"/></svg>`,
+        icon: "The SVG may not carry event handlers.",
+        media:
+          "The SVG image has an event handler attribute, which is not allowed.",
+      },
+      {
+        kind: "image",
+        what: "an external <image href>",
+        text: `<svg ${SVG_HEAD}><image href="https://attacker.example/pixel.png" width="24" height="24"/></svg>`,
+        icon: "The SVG may only link to its own elements or embedded images.",
+        media: MEDIA_ELEMENT,
+      },
+    ];
+    const dataUrl = (text) =>
+      `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
+    const uploadIcon = (name, text) =>
+      apiRaw(admin, "POST", "/api/catalog/image", {
+        name,
+        data: dataUrl(text),
+      });
+    const uploadMedia = (name, text) =>
+      admin.evaluate(
+        async ({ path, name, text }) => {
+          const csrf = (
+            await (await fetch("/api/auth/csrf", { cache: "no-store" })).json()
+          ).token;
+          const form = new FormData();
+          form.append("contentType", "image/svg+xml");
+          form.append("name", name);
+          form.append(
+            "file",
+            new Blob([text], { type: "image/svg+xml" }),
+            `${name}.svg`,
+          );
+          const response = await fetch(path, {
+            method: "POST",
+            headers: { "X-CSRF-Token": csrf },
+            body: form,
+          });
+          return {
+            status: response.status,
+            body: await response.json().catch(() => null),
+          };
+        },
+        { path: `/api/v1/documents/${docId}/media/items`, name, text },
+      );
+    for (const one of hostile) {
+      const name = `sec-${stamp}-${one.kind}`;
+      const icon = await uploadIcon(name, one.text);
+      check(
+        `${who}: an icon SVG with ${one.what} is refused 400 invalid-request: "${one.icon}"`,
+        icon.status === 400 &&
+          icon.body?.code === "invalid-request" &&
+          icon.body?.error === one.icon,
+        `${icon.status} ${JSON.stringify(icon.body).slice(0, 200)}`,
+      );
+      const stored = await apiRaw(admin, "GET", `/icons/custom/${name}.svg`);
+      check(
+        `${who}: the refused ${one.kind} icon was not stored (its address answers 404)`,
+        stored.status === 404,
+        `${stored.status}`,
+      );
+      const media = await uploadMedia(name, one.text);
+      check(
+        `${who}: the same SVG with ${one.what} is refused at a document's Media upload with 422: "${one.media}"`,
+        media.status === 422 && media.body?.error === one.media,
+        `${media.status} ${JSON.stringify(media.body).slice(0, 200)}`,
+      );
+    }
+
+    // 2b. An ordinary SVG is accepted by both uploads.
+    const iconName = `sec-${stamp}`;
+    const icon = await uploadIcon(iconName, ordinarySvg);
+    const iconPath = `/icons/custom/${iconName}.svg`;
+    const media = await uploadMedia(iconName, ordinarySvg);
+    const assetId = media.body?.assetId;
+    check(
+      `${who}: an ordinary SVG is accepted as an icon (201, ${iconPath}) and in the document's Media (201)`,
+      icon.status === 201 &&
+        icon.body?.path === iconPath &&
+        media.status === 201 &&
+        /^[0-9a-f-]{36}$/.test(String(assetId)),
+      `${icon.status} ${icon.body?.path ?? icon.body?.code ?? ""} ${media.status} ${media.body?.code ?? ""}`,
+    );
+
+    // 1. The hostile Markdown, linking the accepted picture so its content address serves it.
+    const hostileMarkdown = [
+      `# ${title}`,
+      "",
+      `Marker ${stamp}: the text below is hostile on purpose.`,
+      "",
+      `<script>window.__xss = "markdown-script";</script>`,
+      "",
+      `An inline picture <img src="/missing-${stamp}.png" onerror="window.__xss = 'markdown-onerror'"> sits in this line.`,
+      "",
+      `An inline <a href="javascript:window.__xss='markdown-html-link'">HTML link</a> and a [Markdown link](javascript:window.__xss='markdown-link') follow.`,
+      "",
+      `<svg onload="window.__xss = 'markdown-svg-onload'"><circle r="4"/></svg>`,
+      "",
+      `![Safe icon](asset:${assetId})`,
+      "",
+    ].join("\n");
+    const head = await apiRaw(admin, "GET", `/api/v1/documents/${docId}`);
+    const saved = await apiAgain(
+      admin,
+      "POST",
+      `/api/v1/documents/${docId}/revisions`,
+      {
+        expectedRevisionId: head.body?.headRevisionId,
+        yaml: hostileMarkdown,
+        schemaVersion: "1",
+        summary: "Hostile Markdown for the security walk.",
+      },
+      { "If-Match": head.etag },
+    );
+    check(
+      `Setup: ${who}: the hostile Markdown saves as the document's head (201)`,
+      saved.status === 201,
+      `${saved.status} ${saved.body?.code ?? ""} ${saved.body?.error ?? ""}`,
+    );
+
+    const reader = await open();
+    await reader.goto(`${origin}/#m/doc/${docId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const preview = reader.locator('[data-slot="markdown-preview"]');
+    await verify(
+      `${who}: the hostile Markdown document opens in the preview`,
+      () =>
+        expect(preview.getByText(`Marker ${stamp}`)).toBeVisible({
+          timeout: 60000,
+        }),
+    );
+    await verify(
+      `${who}: the preview shows the raw script and the onerror picture as text`,
+      async () => {
+        await expect(preview).toContainText(
+          `<script>window.__xss = "markdown-script";</script>`,
+          { timeout: 30000 },
+        );
+        await expect(preview).toContainText(
+          `onerror="window.__xss = 'markdown-onerror'"`,
+        );
+      },
+    );
+    // Long enough for an <img onerror> on a missing address to have fired.
+    await reader.waitForTimeout(1500);
+    const rendered = await reader.evaluate(() => {
+      const root = document.querySelector('[data-slot="markdown-preview"]');
+      const all = [...(root?.querySelectorAll("*") ?? [])];
+      const href = (element) =>
+        element.getAttribute("href") ?? element.getAttribute("xlink:href");
+      return {
+        xss: window.__xss ?? null,
+        scripts: root ? root.querySelectorAll("script").length : -1,
+        handlers: all
+          .filter((element) =>
+            [...element.attributes].some((one) => /^on/i.test(one.name)),
+          )
+          .map((element) => element.tagName),
+        scriptLinks: all
+          .map(href)
+          .filter((value) =>
+            /^\s*(javascript|vbscript|data):/i.test(value ?? ""),
+          ),
+      };
+    });
+    check(
+      `${who}: nothing in the Markdown ran: window.__xss is unset, the preview holds no script element, no event handler attribute and no javascript:, vbscript: or data: link`,
+      rendered.xss === null &&
+        rendered.scripts === 0 &&
+        rendered.handlers.length === 0 &&
+        rendered.scriptLinks.length === 0,
+      JSON.stringify(rendered),
+    );
+    await shot(reader, "security-hostile-markdown");
+
+    // The Markdown's own answer, opened directly: the managed CSP, and the browser enforces it.
+    const raw = await open();
+    const answer = await raw.goto(`${origin}/api/v1/documents/${docId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const answerHeaders = answer?.headers() ?? {};
+    const policy = directives(answerHeaders["content-security-policy"]);
+    check(
+      `${who}: the Markdown document's answer is JSON under the managed CSP (default-src and script-src 'self'; object-src, base-uri, frame-ancestors 'none'), nosniff and X-Frame-Options DENY`,
+      answer?.status() === 200 &&
+        /^application\/json\b/.test(answerHeaders["content-type"] ?? "") &&
+        policy["default-src"] === "'self'" &&
+        policy["script-src"] === "'self'" &&
+        policy["object-src"] === "'none'" &&
+        policy["base-uri"] === "'none'" &&
+        policy["frame-ancestors"] === "'none'" &&
+        answerHeaders["x-content-type-options"] === "nosniff" &&
+        answerHeaders["x-frame-options"] === "DENY",
+      JSON.stringify({
+        status: answer?.status(),
+        type: answerHeaders["content-type"],
+        csp: answerHeaders["content-security-policy"],
+        nosniff: answerHeaders["x-content-type-options"],
+        frame: answerHeaders["x-frame-options"],
+      }),
+    );
+    const control = await open();
+    await control.setContent(
+      "<!doctype html><title>Control</title><p>No policy here.</p>",
+    );
+    const unguarded = await probeScript(control);
+    check(
+      `${who}: control: on a page without a policy the injected inline script runs`,
+      unguarded.ran === true,
+      JSON.stringify(unguarded),
+    );
+    const onAnswer = await probeScript(raw);
+    check(
+      `${who}: opened directly, the Markdown answer blocks an injected inline script and the browser reports a script-src violation`,
+      onAnswer.ran === false &&
+        onAnswer.xss === null &&
+        onAnswer.violations.some((directive) =>
+          directive.startsWith("script-src"),
+        ),
+      JSON.stringify(onAnswer),
+    );
+
+    // 2c. The accepted SVG served back: inert type and headers, and no script runs in it.
+    const SANDBOX_CSP =
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+    const iconPage = await open();
+    const served = await iconPage.goto(`${origin}${iconPath}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const iconHeaders = served?.headers() ?? {};
+    check(
+      `${who}: the uploaded icon is served as image/svg+xml with nosniff and the sandbox CSP "${SANDBOX_CSP}"`,
+      served?.status() === 200 &&
+        iconHeaders["content-type"] === "image/svg+xml" &&
+        iconHeaders["x-content-type-options"] === "nosniff" &&
+        iconHeaders["content-security-policy"] === SANDBOX_CSP,
+      JSON.stringify({
+        status: served?.status(),
+        type: iconHeaders["content-type"],
+        nosniff: iconHeaders["x-content-type-options"],
+        csp: iconHeaders["content-security-policy"],
+        disposition: iconHeaders["content-disposition"] ?? null,
+      }),
+    );
+    const plainSvg = await open();
+    await plainSvg.goto(`${otherOrigin}/plain.svg`, {
+      waitUntil: "domcontentloaded",
+    });
+    const unguardedSvg = await probeScript(plainSvg);
+    check(
+      `${who}: control: in the same ordinary SVG served without a policy the injected SVG script runs`,
+      unguardedSvg.ran === true,
+      JSON.stringify(unguardedSvg),
+    );
+    const inIcon = await probeScript(iconPage);
+    check(
+      `${who}: opened directly, the uploaded icon runs no script (an injected one stays inert)`,
+      inIcon.ran === false && inIcon.xss === null,
+      JSON.stringify(inIcon),
+    );
+    const assetPath = `/api/v1/assets/${assetId}/content`;
+    const assetPage = await open();
+    const asset = await assetPage.goto(`${origin}${assetPath}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const assetHeaders = asset?.headers() ?? {};
+    check(
+      `${who}: the Media SVG is served as image/svg+xml with nosniff, the sandbox CSP, inline disposition "image.svg", no-store and a same-origin resource policy`,
+      asset?.status() === 200 &&
+        assetHeaders["content-type"] === "image/svg+xml" &&
+        assetHeaders["x-content-type-options"] === "nosniff" &&
+        assetHeaders["content-security-policy"] === SANDBOX_CSP &&
+        assetHeaders["content-disposition"] ===
+          'inline; filename="image.svg"' &&
+        assetHeaders["cache-control"] === "no-store" &&
+        assetHeaders["cross-origin-resource-policy"] === "same-origin",
+      JSON.stringify({ status: asset?.status(), ...assetHeaders }),
+    );
+    const inAsset = await probeScript(assetPage);
+    check(
+      `${who}: opened directly, the Media SVG runs no script (an injected one stays inert)`,
+      inAsset.ran === false && inAsset.xss === null,
+      JSON.stringify(inAsset),
+    );
+
+    // 3. Unsafe requests against the document's revisions, from another origin and without a token.
+    const target = `/api/v1/documents/${docId}/revisions`;
+    const before = await apiRaw(admin, "GET", `/api/v1/documents/${docId}`);
+    const headRevisionId = before.body?.headRevisionId;
+    const write = (summary) => ({
+      expectedRevisionId: headRevisionId,
+      yaml: `# ${title}\n\nWritten by ${summary}.\n`,
+      schemaVersion: "1",
+      summary,
+    });
+    check(
+      `Setup: ${who}: the document's head revision and ETag before the unsafe requests`,
+      before.status === 200 &&
+        typeof headRevisionId === "string" &&
+        typeof before.etag === "string",
+      `${before.status}`,
+    );
+    const leaked = await admin.evaluate(
+      async () =>
+        (await (await fetch("/api/auth/csrf", { cache: "no-store" })).json())
+          .token,
+    );
+    const targetUrl = `${origin}${target}`;
+    const other = await open();
+    await other.goto(`${otherOrigin}/`, { waitUntil: "domcontentloaded" });
+    // The requests as Chromium sends them: the POSTs to the target (from requestWillBeSent) and
+    // the raw headers of each one that went out (requestWillBeSentExtraInfo, emitted only for a
+    // request actually sent; a request held back by a failed preflight has none).
+    const wire = new Map();
+    const entry = (id) => {
+      if (!wire.has(id)) wire.set(id, {});
+      return wire.get(id);
+    };
+    cdp = await context.newCDPSession(other);
+    cdp.on("Network.requestWillBeSent", (event) => {
+      if (event.request.url === targetUrl)
+        entry(event.requestId).method = event.request.method;
+    });
+    cdp.on("Network.requestWillBeSentExtraInfo", (event) => {
+      const headers = Object.fromEntries(
+        Object.entries(event.headers ?? {}).map(([name, value]) => [
+          name.toLowerCase(),
+          String(value),
+        ]),
+      );
+      // A CORS preflight (OPTIONS, Access-Control-Request-Method) is not the POST going out.
+      if (headers["access-control-request-method"] !== undefined) return;
+      entry(event.requestId).sent = headers;
+    });
+    cdp.on("Network.loadingFailed", (event) => {
+      Object.assign(entry(event.requestId), {
+        failed: event.errorText,
+        blocked: event.blockedReason ?? null,
+      });
+    });
+    await cdp.send("Network.enable");
+    const crossOrigin = await other.evaluate(
+      async ({ origin, target, token, body }) => {
+        const attempt = async (run) => {
+          try {
+            const response = await run();
+            return { sent: true, type: response.type, status: response.status };
+          } catch (error) {
+            return { sent: false, error: String(error?.name ?? error) };
+          }
+        };
+        const text = JSON.stringify(body);
+        return {
+          token: await attempt(() =>
+            fetch(`${origin}/api/auth/csrf`, {
+              credentials: "include",
+              cache: "no-store",
+            }),
+          ),
+          preflighted: await attempt(() =>
+            fetch(`${origin}${target}`, {
+              method: "POST",
+              credentials: "include",
+              headers: {
+                "Content-Type": "application/json",
+                "X-CSRF-Token": token,
+              },
+              body: text,
+            }),
+          ),
+          simple: await attempt(() =>
+            fetch(`${origin}${target}`, {
+              method: "POST",
+              mode: "no-cors",
+              credentials: "include",
+              headers: { "Content-Type": "text/plain" },
+              body: text,
+            }),
+          ),
+        };
+      },
+      { origin, target, token: leaked, body: write("another origin") },
+    );
+    check(
+      `${who}: a page on another origin (${otherOrigin}) cannot read the CSRF token, its POST with a leaked token fails the CORS preflight, and it cannot read the answer to its simple POST either`,
+      crossOrigin.token.sent === false &&
+        crossOrigin.token.error === "TypeError" &&
+        crossOrigin.preflighted.sent === false &&
+        crossOrigin.preflighted.error === "TypeError" &&
+        crossOrigin.simple.sent === false &&
+        crossOrigin.simple.error === "TypeError",
+      JSON.stringify(crossOrigin),
+    );
+    const sentPosts = () =>
+      [...wire.values()].filter((one) => one.method === "POST" && one.sent);
+    // The events arrive on their own; wait for the first sent POST (a miss shows in the checks
+    // below with what was seen), then a moment more so a late second one would be counted too.
+    await expect
+      .poll(() => sentPosts().length, { timeout: 15000 })
+      .toBeGreaterThan(0)
+      .catch(() => {});
+    await other.waitForTimeout(500);
+    const posts = [...wire.values()].filter((one) => one.method === "POST");
+    const [simplePost] = sentPosts();
+    const seen = JSON.stringify(
+      posts.map((one) => ({
+        sent: Boolean(one.sent),
+        origin: one.sent?.origin ?? null,
+        sessionCookie: /__Host-atlas_session=/.test(one.sent?.cookie ?? ""),
+        token: one.sent?.["x-csrf-token"] !== undefined,
+        failed: one.failed ?? null,
+        blocked: one.blocked ?? null,
+      })),
+    );
+    check(
+      `${who}: exactly one of the other origin's POSTs went out (the simple one; the preflighted one never did)`,
+      sentPosts().length === 1,
+      seen,
+    );
+    check(
+      `${who}: the browser sent that POST with the other page's Origin and the session cookie, without a CSRF token`,
+      sentPosts().length === 1 &&
+        simplePost.sent.origin === otherOrigin &&
+        /(?:^|;\s*)__Host-atlas_session=[^;]+/.test(
+          simplePost.sent.cookie ?? "",
+        ) &&
+        simplePost.sent["x-csrf-token"] === undefined,
+      seen,
+    );
+    await cdp.detach().catch(() => {});
+    cdp = null;
+    // The same simple POST again, relayed so the server's answer can be read: the browser
+    // builds the request (its Origin is the other page's), route.fetch() sends it with that
+    // Origin set explicitly and the context's cookies, and the page gets the answer back.
+    // Installed only now: while a route is active Playwright answers CORS preflights itself.
+    const relayed = [];
+    relayRoute = { page: other, url: targetUrl };
+    await other.route(targetUrl, async (intercepted) => {
+      const request = intercepted.request();
+      const done = Promise.withResolvers();
+      relaying.add(done.promise);
+      try {
+        const sentOrigin = (await request.allHeaders()).origin ?? null;
+        const response = await intercepted.fetch({
+          headers: {
+            ...request.headers(),
+            ...(sentOrigin ? { origin: sentOrigin } : {}),
+          },
+        });
+        relayed.push({
+          method: request.method(),
+          origin: sentOrigin,
+          status: response.status(),
+          body: await response.json().catch(() => null),
+        });
+        await intercepted.fulfill({ response });
+      } catch (error) {
+        relayed.push({ method: request.method(), error: String(error) });
+        await intercepted.abort().catch(() => {});
+      } finally {
+        done.resolve();
+        relaying.delete(done.promise);
+      }
+    });
+    await other.evaluate(
+      async ({ origin, target, body }) => {
+        await fetch(`${origin}${target}`, {
+          method: "POST",
+          mode: "no-cors",
+          credentials: "include",
+          headers: { "Content-Type": "text/plain" },
+          body: JSON.stringify(body),
+        }).catch(() => null);
+      },
+      { origin, target, body: write("another origin, relayed") },
+    );
+    await Promise.all([...relaying]);
+    await other.unroute(targetUrl);
+    relayRoute = null;
+    check(
+      `${who}: the server refuses the other origin's simple POST 403 csrf-invalid "Request verification failed." (its session cookie arrived: no 401)`,
+      relayed.length === 1 &&
+        relayed[0].method === "POST" &&
+        relayed[0].origin === otherOrigin &&
+        relayed[0].status === 403 &&
+        relayed[0].body?.code === "csrf-invalid" &&
+        relayed[0].body?.error === "Request verification failed.",
+      JSON.stringify(relayed),
+    );
+
+    const REFUSED = "Request verification failed.";
+    const refusedAs = (answer) =>
+      answer.status === 403 &&
+      answer.body?.code === "csrf-invalid" &&
+      answer.body?.error === REFUSED;
+    // Chromium does not let a page or a route rewrite the Origin it sends, so the forged
+    // request goes through the context's APIRequestContext: the same cookie jar (the session
+    // cookie), headers sent exactly as given. The control below is the identical request with
+    // Atlas's own Origin, which saves: the Origin is the only difference.
+    const appOrigin = new URL(origin).origin;
+    const direct = async (summary, requestOrigin, at) => {
+      const response = await reader.request.post(`${appOrigin}${target}`, {
+        headers: {
+          "Content-Type": "application/json",
+          Origin: requestOrigin,
+          "X-CSRF-Token": leaked,
+          "If-Match": at.etag,
+        },
+        data: JSON.stringify({
+          ...write(summary),
+          expectedRevisionId: at.headRevisionId,
+        }),
+      });
+      return {
+        status: response.status(),
+        body: await response.json().catch(() => null),
+      };
+    };
+    const forged = await direct("forged Origin", otherOrigin, {
+      etag: before.etag,
+      headRevisionId,
+    });
+    check(
+      `${who}: a POST with the session cookie and a valid CSRF token but the Origin ${otherOrigin} is refused 403 csrf-invalid "${REFUSED}"`,
+      refusedAs(forged),
+      `${forged.status} ${JSON.stringify(forged.body)}`,
+    );
+    const sameOrigin = (summary, token) =>
+      reader.evaluate(
+        async ({ target, body, etag, token }) => {
+          const response = await fetch(target, {
+            method: "POST",
+            cache: "no-store",
+            headers: {
+              "Content-Type": "application/json",
+              "If-Match": etag,
+              ...(token ? { "X-CSRF-Token": token } : {}),
+            },
+            body: JSON.stringify(body),
+          });
+          return {
+            status: response.status,
+            body: await response.json().catch(() => null),
+          };
+        },
+        { target, body: write(summary), etag: before.etag, token },
+      );
+    const tokenless = await sameOrigin("no token", null);
+    check(
+      `${who}: a same-origin POST without the CSRF token is refused 403 csrf-invalid "${REFUSED}"`,
+      refusedAs(tokenless),
+      `${tokenless.status} ${JSON.stringify(tokenless.body)}`,
+    );
+    const wrong = await sameOrigin(
+      "a wrong token",
+      randomUUID().replaceAll("-", ""),
+    );
+    check(
+      `${who}: a same-origin POST with a wrong CSRF token is refused 403 csrf-invalid "${REFUSED}"`,
+      refusedAs(wrong),
+      `${wrong.status} ${JSON.stringify(wrong.body)}`,
+    );
+    const after = await apiRaw(admin, "GET", `/api/v1/documents/${docId}`);
+    check(
+      `${who}: none of the refused requests wrote: the head revision is unchanged`,
+      after.status === 200 && after.body?.headRevisionId === headRevisionId,
+      `${after.status} ${after.body?.headRevisionId} (before ${headRevisionId})`,
+    );
+    const sameChannel = await direct(
+      "the same channel, Atlas's Origin",
+      appOrigin,
+      {
+        etag: before.etag,
+        headRevisionId,
+      },
+    );
+    const middle = await apiRaw(admin, "GET", `/api/v1/documents/${docId}`);
+    check(
+      `${who}: control: the identical request with Atlas's own Origin (${appOrigin}) saves (201) a new head`,
+      sameChannel.status === 201 &&
+        middle.status === 200 &&
+        typeof middle.body?.headRevisionId === "string" &&
+        middle.body.headRevisionId !== headRevisionId &&
+        typeof middle.etag === "string",
+      `${sameChannel.status} ${sameChannel.body?.code ?? ""} ${middle.body?.headRevisionId}`,
+    );
+    const allowed = await apiRaw(
+      reader,
+      "POST",
+      target,
+      {
+        ...write("the control"),
+        expectedRevisionId: middle.body?.headRevisionId,
+      },
+      { "If-Match": middle.etag },
+    );
+    const latest = await apiRaw(admin, "GET", `/api/v1/documents/${docId}`);
+    check(
+      `${who}: control: the same POST from Atlas's own page with the token saves (201) a new head`,
+      allowed.status === 201 &&
+        typeof latest.body?.headRevisionId === "string" &&
+        latest.body.headRevisionId !== middle.body?.headRevisionId,
+      `${allowed.status} ${allowed.body?.code ?? ""} ${latest.body?.headRevisionId}`,
+    );
+  } finally {
+    // Nothing stays open: the CDP session, the relay route and any relayed request still in
+    // flight, the pages, then the second origin with its keep-alive sockets.
+    await cdp?.detach().catch(() => {});
+    if (relayRoute)
+      await relayRoute.page.unroute(relayRoute.url).catch(() => {});
+    await Promise.all([...relaying]);
+    for (const page of pages) await page.close().catch(() => {});
+    if (listening) {
+      const closed = new Promise((resolve) => otherSite.close(resolve));
+      otherSite.closeAllConnections();
+      await closed;
+    }
+    // Best effort: the fixture folder and its document go to the Trash.
+    if (folderId) {
+      try {
+        const current = await apiRaw(
+          admin,
+          "GET",
+          `/api/v1/folders/${folderId}`,
+        );
+        if (current.status === 200 && current.etag)
+          await apiRaw(
+            admin,
+            "DELETE",
+            `/api/v1/folders/${folderId}`,
+            undefined,
+            { "If-Match": current.etag },
+          );
+      } catch {
+        // Cleanup only; a failure here must not hide the step's own result.
+      }
+    }
+  }
+}
+
 function walkSteps(origin) {
   const step = (fn, run, needs) => ({ name: fn.name, run, needs });
   const chris = async (w) => ({
@@ -86401,6 +87213,8 @@ function walkSteps(origin) {
     admin(privateFollowUpWalk, starter),
     admin(sourceEditorRecoveryWalk),
     admin(trashSearchWalk),
+    // DG-440: CSP, XSS and CSRF in a real browser (served Markdown, uploaded SVG, another origin).
+    admin(securityHeadersWalk),
   ];
 }
 

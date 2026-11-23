@@ -4,7 +4,8 @@ import { validateRequest } from "./service-context.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import { hashContent } from "./content-compatibility.mjs";
 import { validateManagedModel } from "./projections.mjs";
-import { MergeTooLargeError } from "./three-way-merge.mjs";
+import { MergeBoundsError, MergeTooLargeError } from "./three-way-merge.mjs";
+import { yamlLimitError, yamlProblemDiagnostics } from "./safe-yaml.mjs";
 import { reconcileMerge } from "./proposal-merge.mjs";
 
 /**
@@ -85,6 +86,12 @@ export function createReconcileServices({
         throw new StoreError("transaction-retry-required");
       // The three texts together are capped before any parsing
       // (MERGE_LIMITS.maxInputBytes): 413 `request-too-large`, nothing written.
+      // DG-440: a YAML text past a resource bound (a revision stored before
+      // DG-64) is never parsed: the refusal a save of it makes, 422
+      // `invalid-content` with one `content-unreadable` diagnostic naming the
+      // bound, nothing written. Its range is kept only for the submitted text
+      // (the author's own); a range in the base or current text would point
+      // into a text the author is not editing.
       const merge = reconcileMerge(plan.kind);
       if (merge === null) throw new StoreError("invalid-input");
       let merged;
@@ -97,6 +104,14 @@ export function createReconcileServices({
       } catch (error) {
         if (error instanceof MergeTooLargeError)
           throw new StoreError("content-too-large");
+        if (error instanceof MergeBoundsError) {
+          const { range, ...found } = error.problem;
+          throw yamlLimitError(
+            yamlProblemDiagnostics(
+              error.side === "ours" ? { ...found, range } : found,
+            ),
+          );
+        }
         throw error;
       }
       const result = (outcome, revisionId, conflicts = [], truncated = false) =>

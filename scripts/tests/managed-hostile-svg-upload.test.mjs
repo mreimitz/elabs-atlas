@@ -14,6 +14,7 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import {
   CatalogError,
   parseImageUpload,
@@ -478,6 +479,267 @@ const HIDDEN = [
   ],
 ];
 
+const XHTML = 'xmlns="http://www.w3.org/1999/xhtml"';
+const H = 'xmlns:h="http://www.w3.org/1999/xhtml"';
+const NO_HTML = "The SVG may not contain HTML elements.";
+const ONLY_LOCAL =
+  "The SVG may only link to its own elements or embedded images.";
+const XML_REFS = "The SVG may only use XML character references.";
+const NOT_WELL_FORMED = "The SVG is not well-formed.";
+const HIDDEN_MARKUP =
+  "The SVG may not hide markup in a comment or CDATA section.";
+const EVIL_IMG = "<img src=https://evil.example/x.png>";
+/**
+ * DG-440 review gaps: [case name, SVG text, the exact refusal]. HTML elements that load or run
+ * something, the XHTML namespace, HTML URL attributes on any element, and `&` names read by the
+ * XML NameStartChar and NameChar rules. Each was accepted before DG-440.
+ */
+const HTML_AND_NAMES = [
+  // HTML elements, with no namespace, the XHTML namespace, a prefix or upper case.
+  ["img src", svg('<img src="https://evil.example/x.png"/>'), NO_HTML],
+  [
+    "img in the XHTML namespace",
+    svg(`<img ${XHTML} src="https://evil.example/x.png"/>`),
+    NO_HTML,
+  ],
+  [
+    "h:img with an XHTML prefix",
+    svg(`<h:img ${H} src="https://evil.example/x.png"/>`),
+    NO_HTML,
+  ],
+  ["IMG upper case", svg('<IMG SRC="https://evil.example/x.png"/>'), NO_HTML],
+  [
+    "video poster",
+    svg('<video poster="https://evil.example/x.png"/>'),
+    NO_HTML,
+  ],
+  ["video src", svg('<video src="https://evil.example/x.mp4"/>'), NO_HTML],
+  ["audio src", svg('<audio src="https://evil.example/x.mp3"/>'), NO_HTML],
+  [
+    "picture source srcset",
+    svg(
+      `<picture ${XHTML}><source srcset="https://evil.example/x.png 1x"/></picture>`,
+    ),
+    NO_HTML,
+  ],
+  [
+    "source srcset",
+    svg('<source srcset="https://evil.example/x.png"/>'),
+    NO_HTML,
+  ],
+  ["track src", svg('<track src="https://evil.example/x.vtt"/>'), NO_HTML],
+  [
+    "form action",
+    svg('<form action="https://evil.example/"><input name="q"/></form>'),
+    NO_HTML,
+  ],
+  [
+    "input type=image src",
+    svg('<input type="image" src="https://evil.example/x.png"/>'),
+    NO_HTML,
+  ],
+  [
+    "button formaction",
+    svg('<button formaction="https://evil.example/">x</button>'),
+    NO_HTML,
+  ],
+  [
+    "meta refresh",
+    svg('<meta http-equiv="refresh" content="0;url=https://evil.example/"/>'),
+    NO_HTML,
+  ],
+  [
+    "link stylesheet to a fragment",
+    svg('<link rel="stylesheet" href="#s"/>'),
+    NO_HTML,
+  ],
+  ["base element", svg('<base target="_top"/>'), NO_HTML],
+
+  // The XHTML namespace declared on a harmless element.
+  ["XHTML default namespace on g", svg(`<g ${XHTML}/>`), NO_HTML],
+  ["XHTML prefix on the root", svg("", ` ${H}`), NO_HTML],
+  [
+    "XHTML namespace, encoded",
+    svg('<g xmlns="http://www.w3.org/1999/&#120;html"/>'),
+    NO_HTML,
+  ],
+
+  // HTML URL attributes on any element, with any prefix or encoding.
+  ["rect src", svg('<rect src="https://evil.example/x.png"/>'), ONLY_LOCAL],
+  [
+    "rect src, encoded",
+    svg('<rect src="&#104;ttps://evil.example/x.png"/>'),
+    ONLY_LOCAL,
+  ],
+  [
+    "rect src, data:image/svg+xml",
+    svg(`<rect src="data:image/svg+xml;base64,${B64_SVG}"/>`),
+    ONLY_LOCAL,
+  ],
+  ["g data", svg('<g data="https://evil.example/x.svg"/>'), ONLY_LOCAL],
+  ["g poster", svg('<g poster="https://evil.example/x.png"/>'), ONLY_LOCAL],
+  [
+    "a action",
+    svg('<a href="#r" action="https://evil.example/"/>'),
+    ONLY_LOCAL,
+  ],
+  ["g formaction", svg('<g formaction="https://evil.example/"/>'), ONLY_LOCAL],
+  [
+    "g background",
+    svg('<g background="https://evil.example/x.png"/>'),
+    ONLY_LOCAL,
+  ],
+  [
+    "srcset, external second candidate",
+    svg('<g srcset="#a 1x, https://evil.example/x.png 2x"/>'),
+    ONLY_LOCAL,
+  ],
+  [
+    "srcset, external after a descriptor comma",
+    svg('<g srcset="#a 1x,https://evil.example/x.png"/>'),
+    ONLY_LOCAL,
+  ],
+  [
+    "srcset, external after trailing commas",
+    svg('<g srcset="#a,,, https://evil.example/x.png"/>'),
+    ONLY_LOCAL,
+  ],
+  [
+    "srcset, data:image/svg+xml",
+    svg(`<g srcset="data:image/svg+xml;base64,${B64_SVG} 1x"/>`),
+    ONLY_LOCAL,
+  ],
+  [
+    "imagesrcset",
+    svg('<g imagesrcset="https://evil.example/x.png 1x"/>'),
+    ONLY_LOCAL,
+  ],
+  ["a ping", svg('<a href="#r" ping="#r https://evil.example/"/>'), ONLY_LOCAL],
+  // Review round 1 (DG-440): a comma inside parentheses continues HTML's descriptors and hid
+  // the next candidate; a srcset with a parenthesis is refused.
+  [
+    "srcset, external after a comma in parentheses",
+    svg('<g srcset="#a 1x (a,#b),https://evil.example/x.png 2x"/>'),
+    ONLY_LOCAL,
+  ],
+  [
+    "image srcset, external after a comma in parentheses",
+    svg(
+      '<image href="#a" srcset="#a 1x (a,#b),https://evil.example/x.png 2x"/>',
+    ),
+    ONLY_LOCAL,
+  ],
+  [
+    "srcset, encoded parenthesis",
+    svg('<g srcset="#a 1x &#40;a,#b),https://evil.example/x.png 2x"/>'),
+    ONLY_LOCAL,
+  ],
+  [
+    "a attributionsrc",
+    svg('<a href="#r" attributionsrc="#r https://evil.example/"/>'),
+    ONLY_LOCAL,
+  ],
+  [
+    "prefixed img, unprefixed external src",
+    svg('<x:img xmlns:x="urn:x" src="https://evil.example/x.png"/>'),
+    ONLY_LOCAL,
+  ],
+
+  // DG-440 C2: comments and CDATA that an HTML parser, having left the SVG at `<p>`, ends
+  // earlier than XML does, so the `<img>` after the early end is real markup there.
+  [
+    "comment closed by --!>",
+    svg(`<p/><!-- --!>${EVIL_IMG} -->`),
+    NOT_WELL_FORMED,
+  ],
+  ["comment holding --", svg("<!-- a -- b --><rect/>"), NOT_WELL_FORMED],
+  [
+    "comment holding -- before the root",
+    `<!-- Generator: x -- y -->${svg("")}`,
+    NOT_WELL_FORMED,
+  ],
+  [
+    "abrupt empty comment <!-->",
+    svg(`<p/><!-->${EVIL_IMG} -->`),
+    HIDDEN_MARKUP,
+  ],
+  [
+    "abrupt empty comment <!--->",
+    svg(`<p/><!--->${EVIL_IMG} -->`),
+    HIDDEN_MARKUP,
+  ],
+  [
+    "comment hiding the end of a title",
+    svg(`<p/><title><!-- </title>${EVIL_IMG} --></title>`),
+    HIDDEN_MARKUP,
+  ],
+  [
+    "comment hiding the end of a style",
+    svg(`<p/><style><!-- </STYLE>${EVIL_IMG} --></style>`),
+    HIDDEN_MARKUP,
+  ],
+  [
+    "CDATA holding markup outside style",
+    svg(`<p/><![CDATA[>${EVIL_IMG}]]>`),
+    HIDDEN_MARKUP,
+  ],
+  [
+    "CDATA holding markup in text",
+    svg(`<p/><text><![CDATA[a >${EVIL_IMG}]]></text>`),
+    HIDDEN_MARKUP,
+  ],
+  [
+    "CDATA holding markup in a prefixed style",
+    svg(`<p/><x:style xmlns:x="urn:x"><![CDATA[>${EVIL_IMG}]]></x:style>`),
+    HIDDEN_MARKUP,
+  ],
+  [
+    "CDATA hiding the end of a style",
+    svg(`<p/><style><![CDATA[</style>${EVIL_IMG}]]></style>`),
+    HIDDEN_MARKUP,
+  ],
+  // DG-440 C2 review: inside `<select>` under the older HTML parse rules (parse5 7.3) a
+  // `<style>` is not raw text, so its CDATA is a bogus comment ending at the first `>`. Any `<`
+  // in CDATA is refused, style included.
+  [
+    "CDATA in a style inside select, after a breakout",
+    svg(
+      "<p/><select><style><![CDATA[><input type=image src=https://evil.example/x.png>]]></style></select>",
+    ),
+    HIDDEN_MARKUP,
+  ],
+  [
+    "CDATA in a style inside select, inside desc",
+    svg(
+      "<desc><select><style><![CDATA[><input type=image src=https://evil.example/x.png>]]></style></select></desc>",
+    ),
+    HIDDEN_MARKUP,
+  ],
+  [
+    "CDATA style holding a<b (an HTML b tag)",
+    svg(
+      '<!-- Foo&Bar --><style><![CDATA[/* R&D: a<b */ .a{fill:red}]]></style><rect class="a" width="8" height="8"/>',
+    ),
+    HIDDEN_MARKUP,
+  ],
+
+  // `&` names by the XML NameStartChar and NameChar rules, in text and in attribute values.
+  ["non-ASCII name in text", svg("<text>&\u00e9;</text>"), XML_REFS],
+  ["underscore name in text", svg("<text>&_x;</text>"), XML_REFS],
+  ["colon name in text", svg("<text>&:x;</text>"), XML_REFS],
+  ["name above the BMP in text", svg("<text>&\u{10000}x;</text>"), XML_REFS],
+  ["name starting with a digit", svg("<text>&1x;</text>"), XML_REFS],
+  ["name starting with -", svg("<text>&-x;</text>"), XML_REFS],
+  ["name starting with .", svg("<text>&.x;</text>"), XML_REFS],
+  ["non-ASCII name in an attribute", svg('<g class="&\u00e9;"/>'), XML_REFS],
+  ["underscore name in an attribute", svg('<g class="&_x;"/>'), XML_REFS],
+  [
+    "non-ASCII name in style text",
+    svg("<style>.a{fill:red}&\u00e9;</style>"),
+    XML_REFS,
+  ],
+];
+
 const refused = (text) => {
   const problem = svgProblem(text);
   assert.equal(typeof problem, "string", `accepted: ${text}`);
@@ -493,6 +755,18 @@ test("hostile SVG corpus: every case is refused", async (t) => {
 test("hidden tags: non-ASCII names, CDATA and split style text are refused", async (t) => {
   for (const [name, text] of HIDDEN)
     await t.test(`hidden tag is refused: ${name}`, () => refused(text));
+});
+
+test("HTML elements, URL attributes and XML names are refused with their reason", async (t) => {
+  for (const [name, text, problem] of HTML_AND_NAMES)
+    await t.test(`refused: ${name}`, () => {
+      assert.equal(
+        svgProblem(text),
+        problem,
+        `accepted or other reason: ${text}`,
+      );
+      assert.equal(uploadProblem(text), problem);
+    });
 });
 
 /** Ordinary icon markup that must keep passing. */
@@ -547,7 +821,84 @@ const ORDINARY = [
   [
     "ampersands in comments and CDATA",
     svg(
-      '<!-- Foo&Bar --><style><![CDATA[/* R&D: a<b */ .a{fill:red}]]></style><rect class="a" width="8" height="8"/>',
+      '<!-- Foo&Bar --><style><![CDATA[/* R&D: a>b */ .a{fill:red}]]></style><rect class="a" width="8" height="8"/>',
+    ),
+  ],
+  [
+    "an editor's data-name and a bare ampersand",
+    svg(
+      '<g data-name="Layer 1" id="layer-1"><rect width="8" height="8"/></g><text>Tom &amp; Jerry, R & D</text>',
+    ),
+  ],
+  [
+    "local URL attributes",
+    svg(
+      `<g src="#a" data="data:image/png;base64,${PNG_B64}" srcset="data:image/png;base64,${PNG_B64} 1x, #a 2x" id="a"/><a href="#a" ping=" #a  #a "/>`,
+    ),
+  ],
+  // Review round 1 (DG-440): prefixed names are no HTML element or attribute to an HTML parser
+  // and XHTML only through a refused namespace declaration; metadata uses them.
+  [
+    "Atlas's stamped download metadata (dc:source)",
+    svg(
+      '<metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description><dc:title>Icon</dc:title><dc:source>https://atlas.example/d/doc-1</dc:source><dc:identifier>r1</dc:identifier><dc:description>v1</dc:description><dc:date>2026-11-23</dc:date><dc:rights>Uncontrolled copy</dc:rights></rdf:Description></rdf:RDF></metadata><rect width="8" height="8"/>',
+    ),
+  ],
+  [
+    "Inkscape work metadata (dc:source)",
+    svg(
+      '<metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#"><cc:Work rdf:about=""><dc:format>image/svg+xml</dc:format><dc:source>https://example.com/original.svg</dc:source></cc:Work></rdf:RDF></metadata>',
+    ),
+  ],
+  [
+    "Illustrator XMP (stEvt:action, photoshop:Source)",
+    svg(
+      '<metadata><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"><photoshop:Source>scan.tif</photoshop:Source><xmpMM:History><rdf:Seq><rdf:li stEvt:action="saved" stEvt:instanceID="xmp.iid:1" stEvt:when="2026-11-23T10:00:00Z" stEvt:softwareAgent="Adobe Illustrator"/></rdf:Seq></xmpMM:History></rdf:Description></rdf:RDF></x:xmpmeta></metadata>',
+    ),
+  ],
+  [
+    "a namespace prefix named data",
+    svg('<g xmlns:data="urn:x" data:kind="icon"/>'),
+  ],
+  // Moved from the refused cases: they encoded the over-broad any-prefix rule (DG-440 round 1).
+  // The image check still refuses an unprefixed external `src`, so this copy carries none.
+  ["img with a non-ASCII prefix", svg(`<\u00e9:img ${E} width="8"/>`)],
+  [
+    "rect x:src with a prefix",
+    svg('<rect xmlns:x="urn:x" x:src="https://evil.example/x.png"/>'),
+  ],
+  // DG-440 C2: design tool exports, with generator comments and CDATA-wrapped style.
+  [
+    "Illustrator export with a generator comment",
+    `<?xml version="1.0" encoding="utf-8"?>\n<!-- Generator: Adobe Illustrator 29.6.1, SVG Export Plug-In . SVG Version: 9.03 Build 0)  -->\n<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 24 24" style="enable-background:new 0 0 24 24;" xml:space="preserve">\n<style type="text/css">\n\t.st0{fill:#FFFFFF;}\n</style>\n<path class="st0" d="M0 0h24v24H0z"/>\n</svg>\n`,
+  ],
+  [
+    "Illustrator export with CDATA style",
+    `<?xml version="1.0" encoding="utf-8"?>\n<!-- Generator: Adobe Illustrator 24.0.2, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><style type="text/css"><![CDATA[\n\t.st0{fill:#FFFFFF;}\n]]></style><path class="st0" d="M0 0h24v24H0z"/></svg>`,
+  ],
+  [
+    "Inkscape export",
+    `<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n<!-- Created with Inkscape (http://www.inkscape.org/) -->\n\n<svg width="24" height="24" viewBox="0 0 24 24" version="1.1" id="svg1" inkscape:version="1.3 (0e150ed6c4, 2023-07-21)" sodipodi:docname="icon.svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg">\n  <sodipodi:namedview id="namedview1" pagecolor="#ffffff" inkscape:zoom="1"/>\n  <defs id="defs1"/>\n  <g inkscape:label="Layer 1" inkscape:groupmode="layer" id="layer1"><rect style="fill:#000000;stroke-width:1" width="8" height="8"/></g>\n</svg>\n`,
+  ],
+  [
+    "Sketch export",
+    `<?xml version="1.0" encoding="UTF-8"?>\n<svg width="24px" height="24px" viewBox="0 0 24 24" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">\n    <!-- Generator: Sketch 64 (93537) - https://sketch.com -->\n    <title>icon</title>\n    <desc>Created with Sketch.</desc>\n    <g id="Page-1" stroke="none" fill="none" fill-rule="evenodd"><rect fill="#000" width="8" height="8"/></g>\n</svg>`,
+  ],
+  [
+    "Figma export",
+    `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">\n<g clip-path="url(#clip0_1_2)">\n<path d="M0 0h24v24H0z" fill="#000"/>\n</g>\n<defs>\n<clipPath id="clip0_1_2">\n<rect width="24" height="24" fill="white"/>\n</clipPath>\n</defs>\n</svg>\n`,
+  ],
+  [
+    "CDATA style with child combinators, comments with > and an empty comment",
+    svg(
+      '<!-- a > b --><!----><!-- x ---><style type="text/css"><![CDATA[ svg > g .a{fill:red} g>path{stroke:#000} ]]></style><g><path class="a" d="M0 0h8"/></g>',
+    ),
+  ],
+  ["CDATA text with > and no <", svg("<text><![CDATA[a > b && c]]></text>")],
+  [
+    "a bare xmlns on a child",
+    svg(
+      '<g xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></g>',
     ),
   ],
   [
@@ -566,35 +917,134 @@ test("ordinary icon markup passes", async (t) => {
     });
 });
 
-/** 512 KiB inputs shaped to make a backtracking or rescanning check slow. */
+/**
+ * 512 KiB inputs shaped to make a backtracking or rescanning check slow: [input, the exact
+ * result (refusal or null)].
+ */
 const PATHOLOGICAL = (() => {
   const size = 512 * 1024;
   const head = '<svg xmlns="http://www.w3.org/2000/svg">';
   const fill = (piece) =>
     head + piece.repeat(Math.floor((size - head.length) / piece.length));
   return {
-    "nested url(#": fill("<style>") + "url(#".repeat(size / 5),
-    "nested url(# in an attribute": `${head}<rect fill="${"url(#".repeat(size / 5)}"/>`,
-    'unclosed url("': fill('url("'),
-    "unclosed quotes in tags": fill('<a "'),
-    "repeated DOCTYPE": "<!DOCTYPE".repeat(size / 9),
-    "a long attribute name": `${head}<rect ${"a".repeat(size - 60)}`,
-    "many attributes": `${head}<rect${' a="1"'.repeat(size / 6)}`,
-    "many references": fill("&#106;"),
-    "unclosed comments": head + "<!--".repeat(size / 4),
-    "many ordinary shapes": `${fill('<rect x="1" y="2" fill="url(#g)"/>')}</svg>`,
-    "a long tag name with no >": `${head}<${"a".repeat(size - head.length - 1)}`,
-    "40 comments before a non-svg root": `${"<!-- -->".repeat(40)}<x/>`,
+    "nested url(#": [fill("<style>") + "url(#".repeat(size / 5), null],
+    "nested url(# in an attribute": [
+      `${head}<rect fill="${"url(#".repeat(size / 5)}"/>`,
+      null,
+    ],
+    'unclosed url("': [fill('url("'), null],
+    "unclosed quotes in tags": [fill('<a "'), NOT_WELL_FORMED],
+    "repeated DOCTYPE": [
+      "<!DOCTYPE".repeat(size / 9),
+      "The SVG may only use the standard SVG DOCTYPE.",
+    ],
+    "a long attribute name": [
+      `${head}<rect ${"a".repeat(size - 60)}`,
+      NOT_WELL_FORMED,
+    ],
+    "many attributes": [
+      `${head}<rect${' a="1"'.repeat(size / 6)}`,
+      NOT_WELL_FORMED,
+    ],
+    "many references": [fill("&#106;"), null],
+    "unclosed comments": [head + "<!--".repeat(size / 4), NOT_WELL_FORMED],
+    "many ordinary shapes": [
+      `${fill('<rect x="1" y="2" fill="url(#g)"/>')}</svg>`,
+      null,
+    ],
+    "a long tag name with no >": [
+      `${head}<${"a".repeat(size - head.length - 1)}`,
+      NOT_WELL_FORMED,
+    ],
+    "40 comments before a non-svg root": [
+      `${"<!-- -->".repeat(40)}<x/>`,
+      "The file is not an SVG image.",
+    ],
+    // DG-440: the srcset, ping and XML name readers.
+    "a long srcset of local candidates": [
+      `${head}<g srcset="${"#a 1x,".repeat(size / 6 - 10)}"/></svg>`,
+      null,
+    ],
+    "a srcset of commas": [
+      `${head}<g srcset="#a${",".repeat(size - 80)} x"/></svg>`,
+      ONLY_LOCAL,
+    ],
+    "a long ping list": [
+      `${head}<a href="#a" ping="${"#a ".repeat(size / 3 - 30)}"/></svg>`,
+      null,
+    ],
+    "a long non-ASCII reference name": [
+      `${head}<text>&${"\u00e9".repeat(size - 80)};</text></svg>`,
+      XML_REFS,
+    ],
+    "many ampersands before digits": [fill("&1"), XML_REFS],
+    "many known references": [`${fill("&amp;")}</svg>`, null],
+    // DG-440 C2: the comment and CDATA checks.
+    "many comments": [`${fill("<!-- a > b -->")}</svg>`, null],
+    "a long CDATA style": [
+      `${head}<style><![CDATA[${"g > a{}".repeat(size / 7 - 20)}]]></style></svg>`,
+      null,
+    ],
+    "a long comment of dashes": [
+      `${head}<!--${"-".repeat(size - 60)}--></svg>`,
+      NOT_WELL_FORMED,
+    ],
   };
 })();
 
-test("a 512 KiB nested url( input, and other slow shapes, are checked within 1 s", () => {
-  for (const [name, text] of Object.entries(PATHOLOGICAL)) {
-    const start = performance.now();
-    svgProblem(text);
-    const ms = performance.now() - start;
-    assert.ok(ms < 1000, `${name} took ${Math.round(ms)} ms`);
-  }
+// The worker that runs one slow case. A check that does not answer within the deadline is
+// terminated and its case fails by name, so a catastrophic regression fails instead of hanging
+// the run. The deadline only guards against a hang; the check's own time is still held to
+// the 1 s bound below.
+const SLOW_WORKER = new URL(
+  "./managed-hostile-svg-worker.mjs",
+  import.meta.url,
+);
+const WORKER_START_MS = 30_000;
+const CHECK_DEADLINE_MS = 5_000;
+
+/** `svgProblem(text)` run in a fresh worker: `{ problem, ms }`, or a rejection on a deadline. */
+function checkInWorker(name, text) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(SLOW_WORKER, { stdout: true });
+    worker.stdout.resume();
+    let timer;
+    const arm = (ms, what) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        worker.terminate();
+        reject(new Error(`${name}: ${what} did not finish within ${ms} ms`));
+      }, ms);
+    };
+    const settle = (fn, value) => {
+      clearTimeout(timer);
+      worker.terminate();
+      fn(value);
+    };
+    arm(WORKER_START_MS, "the worker start");
+    worker.on("message", (message) => {
+      if (message === "ready") {
+        arm(CHECK_DEADLINE_MS, "the check");
+        worker.postMessage(text);
+      } else settle(resolve, message);
+    });
+    worker.on("error", (error) => settle(reject, error));
+    worker.on("exit", (code) =>
+      settle(
+        reject,
+        new Error(`${name}: worker exited (${code}) without a result`),
+      ),
+    );
+  });
+}
+
+test("a 512 KiB nested url( input, and other slow shapes, are checked within 1 s", async (t) => {
+  for (const [name, [text, expected]] of Object.entries(PATHOLOGICAL))
+    await t.test(`slow shape: ${name}`, async () => {
+      const { problem, ms } = await checkInWorker(name, text);
+      assert.equal(problem, expected, `${name}: unexpected result`);
+      assert.ok(ms < 1000, `${name} took ${Math.round(ms)} ms`);
+    });
 });
 
 /** Every `.svg` the repository ships as catalog or theme content. */

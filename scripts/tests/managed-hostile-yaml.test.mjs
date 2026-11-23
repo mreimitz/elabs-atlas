@@ -13,13 +13,23 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { createContentQueryServices } from "../../server/managed/content-query-services.mjs";
-import { inspectContent } from "../../server/managed/content-compatibility.mjs";
+import {
+  createContentCompatibility,
+  inspectContent,
+} from "../../server/managed/content-compatibility.mjs";
 import { ASSET_KINDS } from "../../server/managed/asset-kinds.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { writeError } from "../../server/managed/routes/domain.mjs";
 // A namespace import, so each assertion on the guard fails on its own where it is missing.
 import * as safe from "../../server/managed/safe-yaml.mjs";
+// DG-440: the read paths over stored revisions and the import plan, as namespaces for the same
+// reason.
+import * as merging from "../../server/managed/three-way-merge.mjs";
+import * as proposalMerge from "../../server/managed/proposal-merge.mjs";
+import * as overrides from "../../server/managed/document-overrides.mjs";
+import * as importing from "../../server/managed/import-services.mjs";
+import { createReconcileServices } from "../../server/managed/reconcile-services.mjs";
 import { starterDesignContent } from "../build-managed.mjs";
 import { managedInputs } from "../kind-managed-baseline.mjs";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
@@ -739,5 +749,420 @@ test("every kind-baseline input the platform can publish stays within the bounds
         null,
         `${kind} / ${name}`,
       );
+  }
+});
+
+// DG-440: the read paths over stored revisions (merge, document overrides) and the YAML import
+// plan meet the same bounds before any parser reads the text. A revision stored before DG-64
+// may be past them; its stored bytes are never changed.
+
+test("a block scalar whose body starts with # is a value held to the token bound; only a real comment is exempt", () => {
+  // Pins the behaviour DG-64 shipped: the lexer reads the body as the scalar's source.
+  const problem = (text) => safe.yamlWriteProblem(text)?.bound ?? null;
+  assert.equal(
+    problem("|\n#" + "x".repeat(safe.YAML_WRITE_LIMITS.lexeme) + "\n"),
+    "lexeme",
+  );
+  assert.equal(
+    problem("a: |\n  #" + "x".repeat(safe.YAML_WRITE_LIMITS.lexeme) + "\n"),
+    "lexeme",
+  );
+  assert.equal(
+    problem("#" + "x".repeat(safe.YAML_WRITE_LIMITS.lexeme) + "\na: 1\n"),
+    null,
+  );
+});
+
+/** The bounds the merge holds a text to: the write bounds, nested to its own depth. */
+const MERGE_BOUNDS = Object.freeze({
+  ...safe.YAML_WRITE_LIMITS,
+  depth: merging.MERGE_LIMITS.maxDepth,
+  flowDepth: merging.MERGE_LIMITS.maxDepth,
+});
+const SIDES = ["base", "ours", "theirs"];
+const bytesOf = (...texts) =>
+  texts.reduce((n, t) => n + (t === null ? 0 : Buffer.byteLength(t)), 0);
+
+test("the three-way merge refuses a text past a bound on any side before parsing it, quickly", async () => {
+  assert.equal(typeof merging.threeWayYamlMerge, "function");
+  const admitted = [];
+  for (const { name, text } of REFUSED) {
+    const bound = safe.yamlWriteProblem(text, MERGE_BOUNDS)?.bound ?? null;
+    if (bound === null) {
+      admitted.push(name);
+      continue;
+    }
+    for (const side of SIDES) {
+      const input = { base: PLAIN, ours: PLAIN, theirs: PLAIN, [side]: text };
+      const { value, error, ms } = await timed(() =>
+        merging.threeWayYamlMerge(input),
+      );
+      assert.ok(ms < BUDGET_MS, `${name} as ${side}: ${Math.round(ms)} ms`);
+      if (
+        bytesOf(input.base, input.ours, input.theirs) >
+        merging.MERGE_LIMITS.maxInputBytes
+      ) {
+        assert.equal(error?.name, "MergeTooLargeError", `${name} as ${side}`);
+        continue;
+      }
+      assert.equal(
+        error?.name,
+        "MergeBoundsError",
+        `${name} as ${side}: ${error ?? JSON.stringify(value)?.slice(0, 120)}`,
+      );
+      assert.equal(error.side, side, name);
+      assert.equal(error.problem.bound, bound, name);
+    }
+  }
+  // Only the nesting the merge has always reached (64 levels) is wider than a write's.
+  assert.deepEqual(admitted, ["flow-depth-49", "deep-block-map-narrow"]);
+});
+
+test("every YAML the repository ships still merges: the merge bounds refuse none of it", async () => {
+  for (const { name, text } of await shippedYaml()) {
+    const { error } = await timed(() =>
+      merging.threeWayYamlMerge({ base: null, ours: text, theirs: text }),
+    );
+    assert.equal(error, undefined, `${name}: ${error}`);
+  }
+});
+
+test("an approval's merge of a stale proposal past a bound is unavailable, never parsed", async () => {
+  assert.equal(typeof proposalMerge.mergeIntoCurrent, "function");
+  for (const { name, text } of REFUSED) {
+    if (safe.yamlWriteProblem(text, MERGE_BOUNDS) === null) continue;
+    for (const side of ["base", "current", "submitted"]) {
+      const input = {
+        kind: "diagram",
+        base: PLAIN,
+        current: PLAIN,
+        submitted: PLAIN,
+        [side]: text,
+      };
+      const { value, error, ms } = await timed(() =>
+        proposalMerge.mergeIntoCurrent(input),
+      );
+      assert.equal(error, undefined, `${name} as ${side}: threw ${error}`);
+      assert.ok(ms < BUDGET_MS, `${name} as ${side}: ${Math.round(ms)} ms`);
+      assert.deepEqual(value, { outcome: "unavailable" }, `${name} as ${side}`);
+    }
+  }
+});
+
+/** A reconcile over fake services: the plan, the review and the current publication's text. */
+function reconcileWith({ base, ours, theirs }) {
+  const saves = [];
+  const id = {
+    submitted: randomUUID(),
+    head: randomUUID(),
+    base: randomUUID(),
+    current: randomUUID(),
+  };
+  const services = createReconcileServices({
+    tenantId: TENANT,
+    reviewServices: {
+      async reconcilePlan() {
+        return {
+          kind: "diagram",
+          submittedDocumentId: randomUUID(),
+          submittedRevisionId: id.submitted,
+          expectedPublicationId: id.base,
+          currentPublicationId: id.current,
+          documentVersion: "3",
+          head: {
+            id: id.head,
+            contentHash: "sha256:none",
+            reviewBasePublicationId: id.base,
+          },
+        };
+      },
+    },
+    readServices: {
+      async review() {
+        return {
+          submitted: {
+            root: { revisionId: id.submitted, yaml: ours, schemaVersion: "1" },
+          },
+          base: { root: { yaml: base } },
+        };
+      },
+      async publicationSnapshot() {
+        return { snapshot: { root: { yaml: theirs } } };
+      },
+    },
+    contentServices: {
+      async save(args) {
+        saves.push(args);
+        return { value: { id: randomUUID() } };
+      },
+    },
+  });
+  return {
+    saves,
+    run: () =>
+      services.reconcile({
+        actor,
+        proposalId: randomUUID(),
+        input: { expectedRevisionId: id.head },
+        ifMatch: `"${"a".repeat(43)}"`,
+        requestId: randomUUID(),
+      }),
+  };
+}
+
+test("a reconcile over a stored text past a bound is the save's refusal, with nothing written", async () => {
+  for (const { name, text } of REFUSED) {
+    const found = safe.yamlWriteProblem(text, MERGE_BOUNDS);
+    if (found === null) continue;
+    for (const side of SIDES) {
+      const texts = { base: PLAIN, ours: PLAIN, theirs: PLAIN, [side]: text };
+      if (bytesOf(...Object.values(texts)) > merging.MERGE_LIMITS.maxInputBytes)
+        continue;
+      const { saves, run } = reconcileWith(texts);
+      const { error, ms } = await timed(run);
+      assert.ok(ms < BUDGET_MS, `${name} as ${side}: ${Math.round(ms)} ms`);
+      assertStructuredRefusal(error, `${name} as ${side}`);
+      assert.equal(error.code, "invalid-content", `${name} as ${side}`);
+      assert.equal(error.yamlLimit, true, `${name} as ${side}`);
+      // The range points into the author's own (submitted) text only.
+      assert.deepEqual(
+        error.diagnostics,
+        [
+          {
+            severity: "error",
+            stage: "dialect",
+            code: "content-unreadable",
+            message: found.message,
+            ...(side === "ours" && found.range ? { range: found.range } : {}),
+          },
+        ],
+        `${name} as ${side}`,
+      );
+      assert.equal(saves.length, 0, `${name} as ${side}: saved`);
+      assert.equal(writeError(error).status, 422, `${name} as ${side}`);
+    }
+  }
+});
+
+test("an override's source part past a bound is unreadable: no engine parse, no hash", async () => {
+  let parsed = 0;
+  const engine = {
+    readOverrideSource: (text) => (parsed++, { text }),
+    overrideSourceText: () => "source",
+  };
+  const key = { directive: "diagram", fragment: "" };
+  // Control: a part within the bounds is parsed and hashed.
+  assert.match(
+    await overrides.overrideSourceHash(engine, PLAIN, key),
+    /^sha256:/,
+  );
+  assert.equal(parsed, 1);
+  // Past the key bound but within safeYaml's node and token counts.
+  const keys6000 =
+    Array.from({ length: 6000 }, (_, i) => `k${i}: 1`).join("\n") + "\n";
+  for (const { name, text } of [
+    ...REFUSED,
+    { name: "keys-6000", text: keys6000 },
+  ]) {
+    const memo = overrides.overrideSourceHashes(engine);
+    for (const read of [
+      () => overrides.overrideSourceHash(engine, text, key),
+      () => memo("part-revision", text, key),
+    ]) {
+      const { value, error, ms } = await timed(read);
+      assert.equal(error, undefined, `${name}: threw ${error}`);
+      assert.ok(ms < BUDGET_MS, `${name}: ${Math.round(ms)} ms`);
+      assert.equal(value, null, name);
+    }
+    assert.equal(parsed, 1, `${name}: the engine parsed it`);
+  }
+});
+
+test("the YAML import plan refuses a text past its kind's bounds before inspecting it", async () => {
+  assert.equal(typeof importing.importBoundsRefusal, "function");
+  for (const { name, text } of REFUSED)
+    for (const kind of ["diagram", "component"])
+      assert.deepEqual(
+        importing.importBoundsRefusal(kind, text),
+        { reason: "content-unreadable", diagnostics: [limitDiagnostic(text)] },
+        `${kind} / ${name}`,
+      );
+  for (const { name, text } of ADMITTED)
+    assert.equal(importing.importBoundsRefusal("diagram", text), null, name);
+  // A Markdown document is not YAML source.
+  assert.equal(importing.importBoundsRefusal("doc", REFUSED[0].text), null);
+  // The plan rejects the item, as it rejects any other unusable file.
+  assert.deepEqual(
+    importing.planItem({
+      local: { ok: false, reason: "content-unreadable" },
+      inspection: null,
+      receipt: null,
+      canCreate: true,
+      owner: null,
+    }),
+    { action: "rejected", reason: "content-unreadable" },
+  );
+});
+
+test("an imported history version past a bound is skipped, never inspected", async () => {
+  const enc = (text) => new Uint8Array(Buffer.from(text, "utf8"));
+  const version = (n, text) => ({
+    provenance: { source: "git", commit: String(n).padStart(40, "c") },
+    bytes: enc(text),
+  });
+  for (const { name, text } of REFUSED) {
+    const inspected = [];
+    const sources = {
+      async inspect(captured, { yamlText }) {
+        inspected.push(yamlText);
+        return { yamlText };
+      },
+      get() {
+        return {
+          valid: true,
+          diagnostics: [],
+          documentIds: [],
+          inspection: { dialectVersion: "1" },
+        };
+      },
+    };
+    const current = PLAIN + "# now\n";
+    const chain = await importing.planChain(
+      sources,
+      { captured: true },
+      {
+        kind: "diagram",
+        sourcePath: "examples/a.yaml",
+        bytes: enc(current),
+        history: {
+          source: "git",
+          versions: [version(1, PLAIN), version(2, text)],
+        },
+      },
+      { yamlText: current },
+      true,
+      async () => assert.fail("a diagram is never derived"),
+    );
+    assert.deepEqual(
+      chain.entries.map((e) => [e.action, e.reason ?? null]),
+      [
+        ["import", null],
+        ["skip", "content-unreadable"],
+        ["import", null],
+      ],
+      name,
+    );
+    assert.deepEqual(inspected, [PLAIN], `${name}: inspected`);
+  }
+});
+
+/**
+ * The operator import's preview over the policy fixture: bob (a contributor of a team folder,
+ * re-keyed to a UUID) previews into it. Reads authenticate and load the fixture's facts, no
+ * receipt exists, and a transaction refuses. Every YAML text the kind inspection receives is
+ * recorded.
+ */
+function importWorld() {
+  const base = retenant(fixture());
+  const facts = structuredClone(base.facts);
+  const folderId = randomUUID();
+  facts.folders[folderId] = { ...facts.folders.team, id: folderId };
+  facts.grants[folderId] = structuredClone(facts.grants.team);
+  facts.personalAreas[folderId] = null;
+  const bob = { ...base.actors.bob, sessionId: randomUUID() };
+  const inspected = [];
+  const real = createContentCompatibility();
+  const contentCompatibility = new Proxy(real, {
+    get(target, key) {
+      if (key !== "inspectContent") return target[key];
+      return (args) => {
+        inspected.push(args.yamlText);
+        return target.inspectContent(args);
+      };
+    },
+  });
+  const tx = {
+    policyEpoch: 9,
+    write() {
+      throw new StoreError("read-only-transaction");
+    },
+    sessions: { getValid: async ({ id }) => ({ id, subjectId: bob.id }) },
+    readModels: {
+      withMetadataBudget: () => ({
+        metadataConsumption: () => ({ total: 0 }),
+        subjects: {
+          get: async ({ id }) => ({
+            id,
+            tenantId: TENANT,
+            objectId: bob.objectId,
+          }),
+        },
+      }),
+    },
+    imports: { findReceipts: async () => [] },
+  };
+  const services = importing.createImportServices({
+    store: {
+      read: (fn) => fn(tx),
+      transaction() {
+        throw new Error("unexpected transaction");
+      },
+    },
+    tenantId: TENANT,
+    clock: () => NOW,
+    factsLoader: {
+      async load() {
+        return { ...structuredClone(facts), readRemaining: {} };
+      },
+    },
+    contentCompatibility,
+  });
+  const enc = (text) => new Uint8Array(Buffer.from(text, "utf8"));
+  return {
+    inspected,
+    preview: (items) =>
+      services.preview({
+        actor: bob,
+        folderId,
+        items: items.map(({ path, text }) => ({ path, bytes: enc(text) })),
+        requestId: "req",
+      }),
+  };
+}
+
+test("the import preview rejects a YAML file past its kind's bounds and never inspects it", async () => {
+  const keys6000 =
+    Array.from({ length: 6000 }, (_, i) => `k${i}: 1`).join("\n") + "\n";
+  const cases = [
+    { name: "keys-6000", text: keys6000 },
+    // A file past the import's own item size is refused before decoding (`too-large`).
+    ...REFUSED.filter(
+      ({ text }) =>
+        Buffer.byteLength(text) <= importing.IMPORT_LIMITS.maxItemBytes,
+    ),
+  ];
+  for (const { name, text } of cases) {
+    const { preview, inspected } = importWorld();
+    const control = PLAIN;
+    const { value, error } = await timed(() =>
+      preview([
+        { path: "examples/hostile.yaml", text },
+        { path: "examples/control.yaml", text: control },
+      ]),
+    );
+    assert.equal(error, undefined, `${name}: threw ${error?.stack ?? error}`);
+    const [item, controlItem] = value.items;
+    const label = `${name}: ${JSON.stringify(item).slice(0, 300)}`;
+    assert.equal(item.action, "rejected", label);
+    assert.equal(item.reason, "content-unreadable", label);
+    assert.equal(item.diagnosticCount, 1, label);
+    assert.deepEqual(
+      item.diagnostics,
+      safe.yamlBoundsDiagnostics("diagram", text),
+      label,
+    );
+    // The control item was inspected (the hook sees inspection); the hostile one never.
+    assert.notEqual(controlItem.action, "rejected", name);
+    assert.deepEqual(inspected, [control], `${name}: inspected`);
   }
 });

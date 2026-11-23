@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T09:48:40Z"
+timestamp: "2026-11-23T10:06:03Z"
 status: "active"
 ---
 
@@ -132,7 +132,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
-* [DG-439-presenter-view-resize-the](DG-439-presenter-view-resize-the/item.md) — Presenter view: resize the stage and the side column again · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -428,6 +427,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-436-twelve-document-area-walk](completed/DG-436-twelve-document-area-walk/item.md) — Twelve document-area walk steps pass on main again · `done`
 * [DG-437-byte-check-on-update](completed/DG-437-byte-check-on-update/item.md) — Byte check on update approvals into Public · `done`
 * [DG-438-diagram-walk-contrast-fixes](completed/DG-438-diagram-walk-contrast-fixes/item.md) — Diagram walk contrast fixes: selected node outline and field edges · `done`
+* [DG-439-presenter-view-resize-the](completed/DG-439-presenter-view-resize-the/item.md) — Presenter view: resize the stage and the side column again · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

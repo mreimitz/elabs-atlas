@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-23T09:44:44Z"
+timestamp: "2026-11-23T10:06:03Z"
 status: "current"
 ---
 
@@ -614,6 +614,23 @@ Completed 2026-11-23. Roadmap item: [DG-433](/Roadmap/completed/DG-433-deck-rebu
 
 - `tests/fixtures/story/deck-rebuild.story.md`
 - `scripts/tests/story-deck-rebuild.test.mjs`
+
+### DG-439 — Presenter view: resize the stage and the side column again
+
+Completed 2026-11-23. Roadmap item: [DG-439](/Roadmap/completed/DG-439-presenter-view-resize-the/item.md).
+
+**Shipped:** Landed as 91944c5f (cherry-pick of 4accec01, same tree). The presenter resizes again with the v2 look: the hairline between the scene column and the notes column and the story map's top edge are grip-less resize handles (no splitter chrome), named, with orientation, a focus ring, arrow keys and Home/End; a double-click fits again. The starting split is fitted so the 16:9 stage fills its area (no empty page at 2157 px), refitted while the window changes until the presenter sizes an edge. Chosen sizes are remembered per browser (atlas.presenter.layout.v1, guarded read/save/forget); a double-click forgets them. A focused edge keeps the arrows, Home, End, Space and Enter; letters and a clicker's Page Down/Up still reach the story. Phone width has no edges. Proof on 4accec01 (tree = 91944c5f): pnpm gate exit 0 in 494s; walk --only storyWorkflowWalk,presentWalk green in 472s; unit tests presenter-layout, story-presenter-layout, story-route-modes with revert proof.
+
+**Planned vs delivered:** Reverses DG-412's no-splitter rule by owner request (2026-11-23); the edges are the target's existing hairline and map edge, not new controls, so the ten-controls count stands. The DG-412 route-modes test now asserts exactly the two named edges.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/story-player/present/presenter-layout.ts`
+- `src/story-player/present/presenter-panels.tsx`
+- `src/story-player/present/presenter-view.tsx`
+- `src/story-player/chrome/story-keys.ts`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

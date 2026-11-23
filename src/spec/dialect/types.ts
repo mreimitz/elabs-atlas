@@ -1368,6 +1368,8 @@ export interface ArchFlowSpec {
   labelMode?: LabelMode;
   /** DG-119 D: only when written. */
   labelPlacement?: LabelPlacement;
+  /** DG-316: only when written. */
+  shareLabel?: boolean;
   path: string;
   /** How it was written: `- a -> b`, `- a -> b: …`, or `- { from, to }`. DG-14 writes back in the same form. */
   form: "string" | "shorthand" | "object";

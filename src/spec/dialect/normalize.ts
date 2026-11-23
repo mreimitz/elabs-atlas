@@ -217,6 +217,12 @@ function flowMotionOf(
   };
 }
 
+/** DG-316: `{ shareLabel }` when written and valid, else nothing. */
+function shareLabelOf(rec: Rec, bad: Set<string>): { shareLabel?: boolean } {
+  const shareLabel = pick<boolean>(rec, "shareLabel", bad);
+  return shareLabel !== undefined ? { shareLabel } : {};
+}
+
 /** DG-119 D: `{ labelPlacement }` when written and valid, else nothing. */
 function labelPlacementOf(
   rec: Rec,
@@ -1002,6 +1008,7 @@ export function normalizeArch(
       layoutRole: pick(rec, "layoutRole", bad),
       ...labelModeOf(rec, bad), // DG-119 B
       ...labelPlacementOf(rec, bad), // DG-119 D
+      ...shareLabelOf(rec, bad), // DG-316
       ...emphasisOf(rec, bad), // DG-231
       protocol: pick(rec, "protocol", bad),
       ...(protocolRef !== undefined && { protocolRef }),

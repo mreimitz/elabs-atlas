@@ -1718,6 +1718,11 @@
         "secure": {
           "enum": ["tls", "vpn", "private-link", "sso", "none"]
         },
+        "shareLabel": {
+          "type": "boolean",
+          "description": "true (the default): flows with the same label that meet a common box on the same side share one 'label ×N' caption. false: this flow always keeps its own label.",
+          "default": true
+        },
         "step": {
           "type": "integer",
           "minimum": 1
@@ -1796,6 +1801,11 @@
         },
         "secure": {
           "enum": ["tls", "vpn", "private-link", "sso", "none"]
+        },
+        "shareLabel": {
+          "type": "boolean",
+          "description": "true (the default): flows with the same label that meet a common box on the same side share one 'label ×N' caption. false: this flow always keeps its own label.",
+          "default": true
         },
         "step": {
           "type": "integer",

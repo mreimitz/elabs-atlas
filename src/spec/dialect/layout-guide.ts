@@ -102,6 +102,7 @@ export const LAYOUT_KEYS: readonly LayoutKeyRef[] = [
   { kind: "architecture", element: "flow", key: "layoutRole" },
   { kind: "architecture", element: "flow", key: "labelMode" },
   { kind: "architecture", element: "flow", key: "labelPlacement" },
+  { kind: "architecture", element: "flow", key: "shareLabel" }, // DG-316
   { kind: "architecture", element: "node", key: "emphasis" }, // DG-231
   { kind: "architecture", element: "zone", key: "emphasis" }, // DG-231
   { kind: "architecture", element: "flow", key: "emphasis" }, // DG-231

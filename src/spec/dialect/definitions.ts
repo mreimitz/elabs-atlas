@@ -2323,6 +2323,7 @@ export interface FlowInput {
   layoutRole?: "primary" | "secondary";
   labelMode?: LabelMode;
   labelPlacement?: LabelPlacement;
+  shareLabel?: boolean; // DG-316
   from: string;
   to: string;
   direction?: FlowDirection;
@@ -2369,6 +2370,12 @@ export const FLOW_DEF = defineComponent<FlowInput>()({
     }),
     labelMode: FLOW_LABEL_MODE, // DG-119 B
     labelPlacement: FLOW_LABEL_PLACEMENT, // DG-119 D
+    // DG-316: opts one flow out of a shared "label ×N" caption.
+    shareLabel: field.boolean({
+      default: true,
+      description:
+        "true (the default): flows with the same label that meet a common box on the same side share one 'label ×N' caption. false: this flow always keeps its own label.",
+    }),
     animated: field.boolean({
       default: false,
       description:

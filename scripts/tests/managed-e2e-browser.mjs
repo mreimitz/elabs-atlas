@@ -231,6 +231,9 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  * 21b. Label placement (DG-119 E): a labelled flow's label sits beside its line by default,
  *    as words and clear of both nodes, in a smaller gap than `labelPlacement: center`. Adds
  *    two diagrams to the administrator's Personal folder.
+ * 21b4. Shared flow labels (DG-316): two flows with one label into one box share one caption;
+ *    with `shareLabel: false` on one, each keeps its own. Adds two diagrams to the
+ *    administrator's Personal folder.
  * 21c. Story acts (DG-122 C): the Order platform fixture's story groups Warehouse and
  *    Distribution center into one act; in both views they share one leading border after the
  *    edge and the cloud, and the cloud runs along the flow. Adds one diagram to the
@@ -17975,6 +17978,73 @@ async function labelPlacementWalk(origin, { admin, adminName }) {
       gap(beside) < gap(center),
     `words ${beside.words}, ${near.toFixed(1)} px from its line, gap ${gap(beside).toFixed(0)} px vs center ${gap(center).toFixed(0)} px`,
   );
+}
+
+/**
+ * Step 21b4 (DG-316): equal flow labels into one box on the same side share one "label ×N"
+ * caption; `shareLabel: false` on a flow keeps its own label. Two copies of one fan-in diagram,
+ * one as written and one with `shareLabel: false` on a flow, open in the technical lens: the
+ * first draws one caption shared by both flows, the second two captions, neither shared.
+ */
+async function shareLabelWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: shared flow labels`;
+  const root = await personalRootId(admin);
+  const yaml = (optOut) =>
+    [
+      'diagram: "1"',
+      `title: Shared labels ${optOut ? "opted out" : "as written"}`,
+      "direction: LR",
+      "nodes:",
+      "  - { id: a, icon: lucide/server, title: Orders }",
+      "  - { id: b, icon: lucide/server, title: Returns }",
+      "  - { id: hub, icon: lucide/server, title: Billing }",
+      "flows:",
+      "  - { from: a, to: hub, label: Sends invoices }",
+      `  - { from: b, to: hub, label: Sends invoices${optOut ? ", shareLabel: false" : ""} }`,
+      "",
+    ].join("\n");
+  for (const optOut of [false, true]) {
+    const name = optOut ? "opted out" : "as written";
+    const created = await apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId: root,
+      title: `Shared labels ${name}`,
+      kind: "diagram",
+      yaml: yaml(optOut),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    if (created.status !== 201)
+      check(
+        `${who}: the ${name} diagram is saved`,
+        false,
+        `${created.status} ${JSON.stringify(created.body)}`,
+      );
+    await admin.goto(`${origin}/#m/doc/${created.body.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    const clusters = admin.locator(
+      '[data-slot="edge-label-cluster"][data-edge-id]',
+    );
+    await verify(
+      `${who}: the ${name} diagram draws ${optOut ? "two captions" : "one caption"}`,
+      () => expect(clusters).toHaveCount(optOut ? 2 : 1, { timeout: 120000 }),
+    );
+    await admin.waitForTimeout(1000);
+    await shot(admin, `share-label-${optOut ? "off" : "on"}`);
+    const sizes = await clusters.evaluateAll((all) =>
+      all.map((el) => el.getAttribute("data-group-size")),
+    );
+    check(
+      optOut
+        ? `${who}: with shareLabel: false each flow keeps its own label`
+        : `${who}: two flows into one box share one caption for both`,
+      optOut
+        ? sizes.length === 2 && sizes.every((size) => size === null)
+        : sizes.length === 1 && sizes[0] === "2",
+      `group sizes ${JSON.stringify(sizes)}`,
+    );
+  }
 }
 
 /**
@@ -87092,6 +87162,8 @@ function walkSteps(origin) {
     admin(flowOnSaveWalk),
     // Step 21b (DG-119 E): a flow label sits beside its line by default.
     admin(labelPlacementWalk),
+    // Step 21b4 (DG-316): shareLabel: false keeps a flow's own label.
+    admin(shareLabelWalk),
     // Step 21b2 (DG-232): a crosscut zone is one bar across its parent's content.
     admin(crosscutWalk),
     // Step 21b3 (DG-233): root stages draw a band of chevrons over their columns.

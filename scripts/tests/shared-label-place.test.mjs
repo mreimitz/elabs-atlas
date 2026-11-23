@@ -22,7 +22,8 @@ const { estimateLabelCluster, sizeNodesEstimated } = await load(
   "layout/node-size-estimate.ts",
 );
 
-const doc = (flows) => `diagram: "1"
+// A flow is [from, to, label?, extra keys?]; `nodes` adds node lines.
+const doc = (flows, nodes = []) => `diagram: "1"
 title: Shared labels
 direction: LR
 zones:
@@ -34,10 +35,11 @@ nodes:
   - { id: logs, title: Transaction logs, parent: sources }
   - { id: unload, title: Source unload, parent: server }
   - { id: ods, title: ODS, parent: target }
+${nodes.map((line) => `  - ${line}`).join("\n")}
 flows:
   - { from: db, to: unload, label: initial data capture }
   - { from: unload, to: ods, label: initial load }
-${flows.map(([from, to, label = "ODBC"]) => `  - { from: ${from}, to: ${to}, kind: control, direction: both, label: ${label}, protocol: ODBC }`).join("\n")}
+${flows.map(([from, to, label = "ODBC", extra = ""]) => `  - { from: ${from}, to: ${to}, kind: control, direction: both, label: ${label}, protocol: ODBC${extra && `, ${extra}`} }`).join("\n")}
 `;
 
 async function laidOut(text) {
@@ -143,6 +145,75 @@ test("two flows that meet a box on the same side still share one caption", async
   assert.equal(captionsApart(result.edges).size, 0);
 });
 
+test("two flows that leave a box on the same side still share one caption (fan-out)", async () => {
+  const result = await laidOut(
+    doc(
+      [
+        ["unload", "ods"],
+        ["unload", "dw"],
+      ],
+      ["{ id: dw, title: Warehouse, parent: target }"],
+    ),
+  );
+  const odbc = result.edges.filter(same("ODBC"));
+  assert.equal(odbc.length, 2);
+  const group = groupFlowLabels(result.edges).get(odbc[0].id);
+  assert.ok(group, "the two flows share a caption");
+  assert.equal(group.endpoint, "source");
+  assert.equal(group.endpointId, "unload");
+  assert.deepEqual(group.memberIds.length, 2);
+  assert.equal(captionsApart(result.edges).size, 0);
+});
+
+test("shareLabel: false keeps a flow's own label where it would share", async () => {
+  const result = await laidOut(
+    doc([
+      ["db", "unload", "ODBC"],
+      ["logs", "unload", "ODBC", "shareLabel: false"],
+    ]),
+  );
+  const odbc = result.edges.filter(same("ODBC"));
+  assert.equal(odbc.length, 2);
+  assert.deepEqual(
+    odbc.map((e) => e.data.shareLabel),
+    [undefined, false],
+    "only the flow that writes it carries it",
+  );
+  // Neither the layout nor the canvas groups them: each line has its own label box.
+  assert.equal(groupFlowLabels(result.edges).size, 0);
+  for (const e of odbc) assert.ok(e.data.route?.label, `${e.id} has a label`);
+  // shareLabel: true is the default: the same flows share as before.
+  const shared = await laidOut(
+    doc([
+      ["db", "unload", "ODBC"],
+      ["logs", "unload", "ODBC", "shareLabel: true"],
+    ]),
+  );
+  assert.equal(groupFlowLabels(shared.edges).size, 2);
+  assert.equal(
+    shared.edges.filter(same("ODBC")).some((e) => "shareLabel" in e.data),
+    false,
+    "true is not carried into the drawing",
+  );
+});
+
+test("shareLabel must be a boolean", async () => {
+  const checked = await checkDiagramResolved(
+    doc([
+      ["db", "unload", "ODBC"],
+      ["logs", "unload", "ODBC", "shareLabel: never"],
+    ]),
+    async () => null,
+  );
+  // A known key of the wrong type, not an unknown key; `false` itself is valid.
+  assert.deepEqual(
+    checked.issues
+      .filter((issue) => /shareLabel/.test(issue.path ?? ""))
+      .map((issue) => [issue.code, issue.severity, issue.path]),
+    [["wrong-type", "error", "flows[3].shareLabel"]],
+  );
+});
+
 // Unit level: the place a route meets its box, and a stale route never deciding the layout.
 const flow = (id, source, target, points, route = {}) => ({
   id,
@@ -199,4 +270,25 @@ test("the layout's own map replaces a route's labelApart, so an older route neve
     }).size,
     2,
   );
+});
+
+test("a flow with shareLabel: false joins no group, in either order; the others still share", () => {
+  const points = [
+    { x: 0, y: 0 },
+    { x: 100, y: 0 },
+  ];
+  const a = flow("a", "s", "box", points);
+  const b = flow("b", "t", "box", points);
+  const c = flow("c", "u", "box", points);
+  c.data.shareLabel = false;
+  for (const edges of [
+    [a, b, c],
+    [c, b, a],
+  ]) {
+    const groups = groupFlowLabels(edges);
+    assert.deepEqual(groups.get("a")?.memberIds, ["a", "b"]);
+    assert.equal(groups.has("c"), false);
+  }
+  assert.equal(groupFlowLabels([a, c]).size, 0);
+  assert.equal(captionsApart([a, b, c]).size, 0);
 });

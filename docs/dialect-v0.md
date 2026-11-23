@@ -391,6 +391,7 @@ without being individual flow endpoints.
 | `step`           | integer         | 1 or more — numbers a walkthrough                                                                                                                                  | none                                   | `step: 3`                                          |
 | `labelMode`      | enum            | `inline`, `short`, `numbered` — how this label is drawn (§5.1)                                                                                                     | the diagram's `labelMode`              | `labelMode: numbered`                              |
 | `labelPlacement` | enum            | `center`, `beside`, `turn` — where this label sits (§5.2)                                                                                                          | the diagram's `labelPlacement`         | `labelPlacement: turn`                             |
+| `shareLabel`     | boolean         | `true`, `false` — `false`: never share this label with other flows (§5.2)                                                                                          | `true`                                 | `shareLabel: false`                                |
 | `class`          | list of strings | names under `styles:`                                                                                                                                              | none                                   | `class: [pii]`                                     |
 | `emphasis`       | enum            | `focal` — draw this flow in the accent (§5.3)                                                                                                                      | none                                   | `emphasis: focal`                                  |
 
@@ -450,6 +451,12 @@ numbered` with `labelPlacement: beside` draws the small circled number beside th
 on it), listed in the legend as usual; if it finds no free spot beside the line it keeps its
 number and sits on the line's midpoint. `short` with `beside` or `turn` places the two-line
 cut text. The text in the file is never changed. Not yet: `labelPlacement` in the visual lens.
+
+**Shared labels**: flows with the same label (and the same kind, style, protocol and other
+drawn details) that meet a common box on the same side share one caption, "label ×N", drawn
+once beside that box. Flows that meet the box on different sides, or from across it, keep
+their own labels. `shareLabel: false` (dialect v1, architecture diagrams only, on a flow) keeps
+that flow's own label even where it would share; the default is `true`.
 
 **Three written forms**, side by side with the object each expands to (the AST records which
 form was used, so a write-back keeps it):

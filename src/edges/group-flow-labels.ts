@@ -158,7 +158,8 @@ export interface GroupFlowLabelOptions {
  * DG-232: a flow on a lifted crosscut route (`route.crosscut`) joins no group: the drawing
  * flow carries the route's one label itself and the flows it draws show nothing.
  * DG-316: flows the layout found at different places of the common box (`options.apart`, or
- * `route.labelApart` once laid out) share only with flows at the same place.
+ * `route.labelApart` once laid out) share only with flows at the same place, and a flow that
+ * writes `shareLabel: false` joins no group.
  */
 export function groupFlowLabels(
   edges: readonly Edge[],
@@ -171,6 +172,7 @@ export function groupFlowLabels(
       edge.hidden ||
       edge.type !== FLOW_EDGE_TYPE_KEY ||
       (edge.data as DataFlowEdgeData | undefined)?.route?.crosscut ||
+      (edge.data as DataFlowEdgeData | undefined)?.shareLabel === false ||
       typeof label !== "string" ||
       !label.trim()
     ) {

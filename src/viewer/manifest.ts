@@ -79,7 +79,7 @@ const NODE_KEYS =
     " ",
   );
 const FLOW_KEYS =
-  "from to direction kind animated animation frequency label labelMode labelPlacement style secure protocol protocolRef schedule step class layoutRole emphasis".split(
+  "from to direction kind animated animation frequency label labelMode labelPlacement shareLabel style secure protocol protocolRef schedule step class layoutRole emphasis".split(
     " ",
   );
 // DG-92: a `diagram: "2"` file keeps its `kind`; a sequence file keeps its own vocabulary,

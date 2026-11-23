@@ -159,6 +159,8 @@ export type CompiledFlowData = {
   labelIndex?: number;
   /** DG-119 D: the effective placement (the flow's, else the root's); absent when neither is written. */
   labelPlacement?: "center" | "beside" | "turn";
+  /** DG-316: written `shareLabel: false`: this flow joins no shared caption. */
+  shareLabel?: false;
   inner?: true;
   label?: string;
   kind: FlowKind;
@@ -715,6 +717,7 @@ export function compileArch(
           : undefined,
       labelIndex: index,
       labelPlacement: flow.labelPlacement ?? src.labelPlacement,
+      shareLabel: flow.shareLabel === false ? false : undefined, // DG-316
       step: flow.step,
       // An explicit story owns the sequence. Untargeted flows must not fall back to
       // legacy `step:` numbers that happen to remain on those flows.

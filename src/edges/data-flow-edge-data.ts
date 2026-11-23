@@ -36,6 +36,8 @@ export interface DataFlowEdgeData extends Record<string, unknown> {
    * next to the route after the layout, or falls back to `numbered` (`route.labelPlaced`).
    */
   labelPlacement?: "center" | "beside" | "turn";
+  /** DG-316: written `shareLabel: false`: this flow keeps its own label (`groupFlowLabels`). */
+  shareLabel?: false;
   kind?: FlowKind;
   style?: FlowLineStyle;
   /** DG-243: an older alias of `animation` (true: continuous, false: none). */

@@ -60,6 +60,33 @@ function az() {
     .filter((a) => !a.startsWith("--"))
     .slice(0, 4)
     .join(" ");
+  // The render service app (`<app>-render`, render-release.sh): present when
+  // the state has `render`; images by `repository:tag` in `images`.
+  if (command.startsWith("containerapp list")) {
+    const wanted = /^\[\?name=='([^']+)'\]\.name$/.exec(option("--query"))?.[1];
+    if (!wanted || option("--output") !== "tsv") refuse("containerapp list");
+    save();
+    if (state.render && wanted === `${state.app}-render`)
+      process.stdout.write(`${wanted}\n`);
+    return;
+  }
+  if (command.startsWith("acr repository show")) {
+    const digest = (state.images ?? {})[option("--image")];
+    if (!digest) refuse(`unknown image ${option("--image")}`);
+    save();
+    process.stdout.write(`${digest}\n`);
+    return;
+  }
+  if (
+    command.startsWith("containerapp update") &&
+    option("--name") === `${state.app}-render`
+  ) {
+    if (!state.render || option("--container-name") !== "atlas-render")
+      refuse("render update");
+    if (state.render.failUpdate) refuse("render update failed");
+    state.render.image = option("--image");
+    return print({});
+  }
   if (
     option("--name") !== undefined &&
     args[0] === "containerapp" &&

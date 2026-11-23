@@ -92,7 +92,10 @@ If the built-in browser is unavailable, login is needed, or navigation/rendering
 the limitation **immediately**, provide the usable link, and mark live display and visual
 verification as pending. Continue authorized nonvisual work where possible, without claiming
 the user saw it build live. When no browser is available, call `diagram_render` or `story_render`
-(diagrams or stories group) and tell the person it is a measured sketch, not a live view.
+(diagrams or stories group) and tell the person it is a measured sketch, not a live view. When
+`story_render` answers `render-unavailable` with `retryable: false`, the deployment has no
+renderer: do not retry, rely on `story_validate` (its text budget check `L-004` needs no
+renderer) and tell the person the slides were not seen.
 Discovery and read-only reconciliation do not require opening every
 candidate; open the selected asset when creating or actually editing it.
 

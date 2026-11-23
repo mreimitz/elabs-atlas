@@ -10,7 +10,8 @@ import {
 } from "./transport.mjs";
 import { UUID, invalid, parseQuery } from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
-import { RenderJobError } from "../render-jobs.mjs";
+import { RenderJobError, renderSetupError } from "../render-jobs.mjs";
+import { RENDER_SETUP_MESSAGES } from "../render-reasons.mjs";
 import { STORY_ID } from "../story-envelope.mjs";
 import { exportRecordError } from "./export-records.mjs";
 import { bearerSecret, credentialKey } from "../mcp/transport.mjs";
@@ -58,8 +59,10 @@ import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
  * All three answer `Cache-Control: no-store`. Without the render service
  * (`dependencies.storyExports` absent or unconfigured, so no
  * `dependencies.storyRenderImages` either) all three are 503
- * `render-unavailable`; web readiness never waits for it. A retryable
- * render failure carries `Retry-After`.
+ * `render-unavailable` with the setup reason's message (DG-382: "This
+ * deployment has no render service") and no `Retry-After`, because retrying
+ * never cures it; web readiness never waits for it. A retryable render
+ * failure (a busy, unreachable or slow service) carries `Retry-After`.
  */
 const RETRY_AFTER_SECONDS = 5;
 const MAX_BODY_BYTES = 1024;
@@ -79,12 +82,13 @@ const serviceUnavailable = () =>
     "service-unavailable",
     "Managed services are unavailable.",
   );
-const renderUnavailable = () =>
-  new TransportError(
-    503,
-    "render-unavailable",
-    "The render service is unavailable.",
-  );
+/**
+ * DG-382: a render route whose render path was not composed: 503 `render-unavailable` with the
+ * deployment's setup reason (`dependencies.renderStatus`, render-status.mjs), not retryable, so
+ * no `Retry-After`.
+ */
+const renderUnavailable = (dependencies) =>
+  renderSetupError(dependencies?.renderStatus?.absentReason);
 
 /** Public text of each render job code; nothing from the service is echoed. */
 const RENDER_MESSAGES = Object.freeze({
@@ -136,16 +140,26 @@ const RENDER_MESSAGES = Object.freeze({
   ],
 });
 
-/** A render job error as the public error; a retryable one sets Retry-After. */
+/**
+ * A render job error as the public error; a retryable one sets Retry-After. DG-382: a
+ * `render-unavailable` refusal for a setup reason (render-reasons.mjs RENDER_SETUP_REASONS) is
+ * never retryable and answers that reason's message ("This deployment has no render service").
+ */
 export function storyExportError(error, res) {
   if (error instanceof RenderJobError) {
     const known = RENDER_MESSAGES[error.code];
-    const [status, code, message] = known ?? [
+    const [status, code, generic] = known ?? [
       error.status === 422 ? 422 : 500,
       "render-failed",
       "The story could not be rendered.",
     ];
-    if (error.retryable && res && !res.headersSent)
+    const setup =
+      error.code === "render-unavailable" &&
+      Object.hasOwn(RENDER_SETUP_MESSAGES, error.reason ?? "")
+        ? RENDER_SETUP_MESSAGES[error.reason]
+        : undefined;
+    const message = setup ?? generic;
+    if (error.retryable && !setup && res && !res.headersSent)
       res.setHeader("Retry-After", String(RETRY_AFTER_SECONDS));
     return new TransportError(status, code, message, { cause: error });
   }
@@ -201,7 +215,7 @@ async function createStoryPdf({
     )
       throw invalid();
     const exports = dependencies.storyExports;
-    if (!usable(exports)) throw renderUnavailable();
+    if (!usable(exports)) throw renderUnavailable(dependencies);
     const auditRequestId = randomUUID();
     const result = await exports.pdf({
       actor,
@@ -264,7 +278,7 @@ async function getStoryThumbnail({ req, res, params = {}, dependencies }) {
     if (!UUID.test(params.documentId ?? "")) throw invalid();
     const query = parseQuery(req.url, { scene, width, revision }, ["scene"]);
     const exports = dependencies.storyExports;
-    if (!usable(exports)) throw renderUnavailable();
+    if (!usable(exports)) throw renderUnavailable(dependencies);
     const page = await exports.thumbnail({
       actor,
       storyId: params.documentId.toLowerCase(),
@@ -415,7 +429,8 @@ async function serveStoryRenderImage(
     if (!UUID.test(params.documentId ?? "")) throw invalid();
     const query = parseQuery(req.url, { token: linkToken }, ["token"]);
     const images = dependencies.storyRenderImages;
-    if (typeof images?.serve !== "function") throw renderUnavailable();
+    if (typeof images?.serve !== "function")
+      throw renderUnavailable(dependencies);
     const page = await images.serve({
       actor,
       storyId: params.documentId.toLowerCase(),

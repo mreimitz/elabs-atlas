@@ -2304,6 +2304,10 @@ async function beaWalk(browser, origin) {
           (await (await fetch("/api/version")).json()).releaseVersion ?? null,
       );
       const version = dialog.locator('[data-slot="about-version"]');
+      // DG-382: the render service line is for administrators only.
+      await expect(
+        dialog.locator('[data-slot="about-render-service"]'),
+      ).toHaveCount(0);
       await expect(
         running
           ? version.getByText(running, { exact: true })
@@ -3540,6 +3544,18 @@ async function adminWalk(browser, origin, bea) {
     await expect(settings.locator('[role="alert"]')).toHaveCount(0);
     await expect(settings.locator(".text-destructive")).toHaveCount(0);
   });
+  // DG-382: an administrator sees whether the render service is set up; pnpm dev has none.
+  await settings.getByRole("tab", { name: "About Atlas", exact: true }).click();
+  await verify(
+    "Alex: About Atlas says the render service is not set up on this deployment",
+    async () => {
+      await expect(
+        settings.locator('[data-slot="about-render-service"]'),
+      ).toHaveText("Render service: not set up on this deployment", {
+        timeout: 30000,
+      });
+    },
+  );
   await expect(
     settings.locator('[data-slot="settings-admin-label"]'),
   ).toHaveText("Administration");

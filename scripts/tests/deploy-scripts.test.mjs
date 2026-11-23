@@ -525,6 +525,7 @@ test("deploy scripts are strict bash and never echo a secret-shaped value", () =
     "lint.sh",
     "push-images.sh",
     "registry-context.sh",
+    "render-release.sh",
     "rollout.sh",
     "start-admin-bootstrap.sh",
   ]);
@@ -533,6 +534,132 @@ test("deploy scripts are strict bash and never echo a secret-shaped value", () =
     if (name !== "lib.sh") assert.match(text, /^set -euo pipefail$/m, name);
     assert.doesNotMatch(text, /set -x|PASSWORD|SECRET|DATABASE_URL/, name);
   }
+});
+
+// --- Render service release (render-release.sh, DG-382) ---------------------
+
+const RENDER_DIGEST = `sha256:${"5".repeat(64)}`;
+const renderEnv = {
+  ATLAS_ACR_NAME: "crexample",
+  ATLAS_RUN_ID: "ca7",
+};
+const renderState = (extra = {}) => ({
+  render: { image: "cr.example/atlas-render@sha256:old" },
+  images: { "atlas-render:ca7": RENDER_DIGEST },
+  ...extra,
+});
+
+test(
+  "render-release.sh: moves the render app to the run's image by digest",
+  { skip: !hasTools },
+  () => {
+    const h = harness(renderState());
+    try {
+      const result = h.run("render-release.sh", ["cr.example"], renderEnv);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        h.state().render.image,
+        `cr.example/atlas-render@${RENDER_DIGEST}`,
+      );
+      assert.deepEqual(azCalls(h.state()), [
+        "containerapp list --resource-group rg-atlas --query [?name=='atlas-render'].name --output tsv",
+        "acr repository show --name crexample --image atlas-render:ca7 --query digest --output tsv",
+        `containerapp update --name atlas-render --resource-group rg-atlas --container-name atlas-render --image cr.example/atlas-render@${RENDER_DIGEST} --output none`,
+      ]);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "render-release.sh: a deployment without the render app is left alone",
+  { skip: !hasTools },
+  () => {
+    const h = harness(renderState({ render: undefined }));
+    try {
+      const result = h.run("render-release.sh", ["cr.example"], renderEnv);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /No render service atlas-render/);
+      assert.deepEqual(azCalls(h.state()), [
+        "containerapp list --resource-group rg-atlas --query [?name=='atlas-render'].name --output tsv",
+      ]);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "render-release.sh: no image of the run, a failed update or a bad server fails the release",
+  { skip: !hasTools },
+  () => {
+    // [case, state, arguments, what stopped it]
+    const cases = [
+      [
+        "no image",
+        renderState({ images: {} }),
+        ["cr.example"],
+        /unknown image atlas-render:ca7/,
+      ],
+      [
+        "not a digest",
+        renderState({ images: { "atlas-render:ca7": "latest" } }),
+        ["cr.example"],
+        /Run ca7 pushed no atlas-render image; production is unchanged\./,
+      ],
+      [
+        "update fails",
+        renderState({
+          render: {
+            image: "cr.example/atlas-render@sha256:old",
+            failUpdate: true,
+          },
+        }),
+        ["cr.example"],
+        /render update failed/,
+      ],
+      [
+        "no server",
+        renderState(),
+        [],
+        /Usage: render-release\.sh <registry login server>\./,
+      ],
+    ];
+    for (const [name, state, args, reason] of cases) {
+      const h = harness(state);
+      try {
+        const result = h.run("render-release.sh", args, renderEnv);
+        assert.notEqual(result.status, 0, name);
+        assert.match(result.stderr, reason, name);
+        assert.equal(
+          h.state().render.image,
+          "cr.example/atlas-render@sha256:old",
+          name,
+        );
+      } finally {
+        h.close();
+      }
+    }
+  },
+);
+
+test("azure-release.sh moves the render service before the app rolls over", () => {
+  const text = readFileSync(
+    join(root, "scripts/deploy/azure-release.sh"),
+    "utf8",
+  );
+  const render = text.indexOf('bash "${here}/render-release.sh" "${server}"');
+  const rollout = text.indexOf('bash "${here}/rollout.sh"');
+  assert.ok(render > 0, "calls render-release.sh with the login server");
+  assert.ok(
+    render < rollout,
+    "a failed render update stops the release before the app changes",
+  );
+  assert.ok(
+    render > text.indexOf('bash "${here}/job.sh" run "${app}-migrate"'),
+    "after the migrations, so production is not half-changed by a refused run",
+  );
 });
 
 // --- Administrator bootstrap (start-admin-bootstrap.sh) ---------------------

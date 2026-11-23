@@ -20,6 +20,7 @@ import {
 } from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import { PRINCIPAL_SEARCH } from "../principal-search.mjs";
+import { RENDER_UNAVAILABLE_REASONS } from "../render-reasons.mjs";
 
 /**
  * Administration over HTTP (owner decisions 2026-10-04; DG-72, DG-73): the
@@ -72,6 +73,8 @@ const OPTIONAL_METHODS = Object.freeze([
   // DG-198 bulk actions (owner decision 2026-10-24).
   "bulkSuspend",
   "bulkSignOut",
+  // DG-382: the render service status read's administration decision.
+  "authorizeRenderServiceRead",
 ]);
 
 const ADAPTER_METHODS = Object.freeze([
@@ -291,6 +294,7 @@ function adminRoute(
         ifMatch: precondition,
         requestId: auditRequestId,
         admin,
+        dependencies,
       });
       if (unsafe && logger)
         logSafely(logger, {
@@ -586,6 +590,65 @@ const setDesignDefault = adminRoute(
   }),
 );
 
+/**
+ * GET /api/v1/admin/render-service → RenderServiceStatus (DG-382): whether this deployment has
+ * a render service and whether it answers, for Settings → About Atlas. Administrators only
+ * (404 for anyone else, like every administration route); no query, no side effect beyond the
+ * service's own health request (render-status.mjs, bounded by its 2 s timeout), after the
+ * administration decision `admin.render-service.read`. The answer
+ * names a state and a render-reasons.mjs reason, never a URL, host, token or upstream text.
+ * Without a composed render status the deployment has none: `not-configured`.
+ */
+const NO_RENDER_SERVICE = Object.freeze({
+  configured: false,
+  state: "not-configured",
+  reachable: null,
+  reason: "not-configured",
+});
+const getRenderService = adminRoute(
+  { methods: ["authorizeRenderServiceRead"] },
+  async ({ actor, admin, dependencies }) => {
+    await admin.authorizeRenderServiceRead({ actor });
+    return { body: await renderServiceStatus(dependencies?.renderStatus) };
+  },
+);
+
+/** The RenderServiceStatus body: only the four documented fields. */
+async function renderServiceStatus(status) {
+  if (typeof status?.read !== "function") return { ...NO_RENDER_SERVICE };
+  let answer;
+  try {
+    answer = await status.read();
+  } catch {
+    // A status read that failed is a service that could not be reached; its text never leaves.
+    return {
+      configured: true,
+      state: "configured",
+      reachable: false,
+      reason: "unreachable",
+    };
+  }
+  // Only the four closed fields leave, whatever else the status carried.
+  const { configured, state, reachable, reason } = answer ?? {};
+  return {
+    configured: configured === true,
+    state: RENDER_STATES.includes(state) ? state : "not-configured",
+    reachable: typeof reachable === "boolean" ? reachable : null,
+    ...(STATUS_REASONS.includes(reason) ? { reason } : {}),
+  };
+}
+
+// The schema's RenderServiceStatus reasons: a status read is never `cancelled`.
+const STATUS_REASONS = RENDER_UNAVAILABLE_REASONS.filter(
+  (r) => r !== "cancelled",
+);
+const RENDER_STATES = Object.freeze([
+  "not-configured",
+  "config-invalid",
+  "keys-required",
+  "configured",
+]);
+
 /** Administration routes (mounted in routes/index.mjs). */
 export const adminRoutes = defineRoutes([
   {
@@ -682,6 +745,12 @@ export const adminRoutes = defineRoutes([
     method: "POST",
     path: "/api/v1/admin/starter-content",
     handler: addStarterContent,
+  },
+  {
+    name: "admin-render-service-get",
+    method: "GET",
+    path: "/api/v1/admin/render-service",
+    handler: getRenderService,
   },
   {
     name: "admin-design-defaults-set",

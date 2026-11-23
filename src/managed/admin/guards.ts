@@ -222,6 +222,50 @@ export const parseAdminUserPage: (value: unknown) => Page<AdminUser> = pageOf(
 );
 
 /** DG-109 step 2b: the tenant's starter content (`StarterContent`). */
+/** DG-382: whether this deployment's render service is set up and answers (administrators only). */
+export const RENDER_SERVICE_STATES = [
+  "not-configured",
+  "config-invalid",
+  "keys-required",
+  "configured",
+] as const;
+export const RENDER_SERVICE_REASONS = [
+  "not-configured",
+  "config-invalid",
+  "keys-required",
+  "unreachable",
+  "browser-unavailable",
+  "token-rejected",
+  "wrong-endpoint",
+] as const;
+export interface RenderServiceStatus {
+  configured: boolean;
+  state: (typeof RENDER_SERVICE_STATES)[number];
+  /** `null` unless configured. */
+  reachable: boolean | null;
+  reason?: (typeof RENDER_SERVICE_REASONS)[number];
+}
+export function parseRenderServiceStatus(
+  value: unknown,
+  where = "RenderServiceStatus",
+): RenderServiceStatus {
+  const v = shape(
+    value,
+    where,
+    ["configured", "state", "reachable"],
+    ["reason"],
+  );
+  const result: RenderServiceStatus = {
+    configured: boolean(v.configured, `${where}.configured`),
+    state: oneOf(v.state, `${where}.state`, RENDER_SERVICE_STATES),
+    reachable:
+      v.reachable === null ? null : boolean(v.reachable, `${where}.reachable`),
+  };
+  if (v.reason !== undefined)
+    result.reason = oneOf(v.reason, `${where}.reason`, RENDER_SERVICE_REASONS);
+  return result;
+}
+
 export const STARTER_CONTENT_STATES = [
   "absent",
   "running",

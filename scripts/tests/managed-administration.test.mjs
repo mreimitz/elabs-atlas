@@ -118,6 +118,7 @@ test("administration actions are a separate registry, never content or session a
     "admin.directory.search",
     "admin.feedback.manage",
     "admin.orphan.list",
+    "admin.render-service.read",
     "admin.role.manage",
     "admin.session.revoke",
     "admin.starter-content.manage",
@@ -370,6 +371,12 @@ test("DG-130: an active colleague not yet invited can be invited; only an invita
   allowed(decide(f, "admin.statistics.read"));
   denied(
     decide(f, "admin.statistics.read", {}, { subjectId: "bob" }),
+    "invalid-scope",
+  );
+  // DG-382: the render service status is untargeted too.
+  allowed(decide(f, "admin.render-service.read"));
+  denied(
+    decide(f, "admin.render-service.read", {}, { subjectId: "bob" }),
     "invalid-scope",
   );
   // DG-308: the feedback settings and submissions are untargeted too.

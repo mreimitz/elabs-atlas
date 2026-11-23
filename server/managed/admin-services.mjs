@@ -876,6 +876,17 @@ export function createAdminServices(config) {
       });
     },
     /**
+     * DG-382: `admin.render-service.read` (untargeted) for the render service status read,
+     * decided like every administration action; anyone else `not-found`.
+     */
+    async authorizeRenderServiceRead({ actor }) {
+      return store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        await decide(tx, actor, state, "admin.render-service.read");
+        return true;
+      });
+    },
+    /**
      * People of the tenant in subject-ID order, filtered by `status`
      * (`active`, `suspended` or `all`). Internal page
      * `{items:AdminUser[],nextPosition,exhausted,policyVersion}` with a

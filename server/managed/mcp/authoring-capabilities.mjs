@@ -4,7 +4,7 @@ import { HOSTED_KINDS } from "./kind-guide.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 import { inputObject } from "./schemas.mjs";
 
-export const MCP_CONTRACT_VERSION = "3.14.0";
+export const MCP_CONTRACT_VERSION = "3.15.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

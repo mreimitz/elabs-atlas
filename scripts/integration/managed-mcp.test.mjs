@@ -23,7 +23,7 @@ import { createContentQueryServices } from "../../server/managed/content-query-s
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { adminAdapter } from "../../server/managed/routes/admin.mjs";
-import { RenderJobError } from "../../server/managed/render-jobs.mjs";
+import { renderSetupError } from "../../server/managed/render-jobs.mjs";
 import {
   MCP_PATH,
   flowAdapter,
@@ -344,10 +344,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       manifest: (args) => composed.dependencies.storyManifests.manifest(args),
       measure: (args) => {
         if (typeof composed.dependencies.storyExports?.measure !== "function")
-          throw new RenderJobError("render-unavailable", 503, {
-            retryable: true,
-            reason: "not-configured",
-          });
+          throw renderSetupError("not-configured");
         return composed.dependencies.storyExports.measure(args);
       },
       renderImages: async (args) =>

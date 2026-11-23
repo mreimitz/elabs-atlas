@@ -16,10 +16,11 @@ The exact reference for every resource, setting, secret, database permission and
 
 ```text
 GitHub (this repository)                       Azure resource group
-  publish release vX.Y.Z  ──► Release workflow ──► Container Registry (atlas, atlas-ops images)
+  publish release vX.Y.Z  ──► Release workflow ──► Container Registry (atlas, atlas-ops, atlas-render images)
                                     │
                                     └──────────► Container Apps environment (private network)
                                                    ├─ atlas            the app, https://atlas.<domain>
+                                                   ├─ atlas-render     render service, no public address
                                                    ├─ atlas-migrate    database updates
                                                    ├─ atlas-db-roles*  database accounts and permissions
                                                    ├─ atlas-admin      first administrator (once)
@@ -206,12 +207,14 @@ kv atlas-database-url           "postgresql://atlas_runtime:${RUNTIME_PW}@${PG_F
 kv atlas-backup-database-url    "postgresql://atlas_backup:${BACKUP_PW}@${PG_FQDN}:5432/atlas"
 kv atlas-cursor-keys            "k1:$(key32)"
 kv atlas-api-key-pepper         "$(key32)"
+kv atlas-render-service-token   "$(gen)"
 unset MIGRATOR_PW RUNTIME_PW BACKUP_PW
 ```
 
 - If you changed `postgresAdminLogin` from `atlasadmin`, use your login in `atlas-db-admin-url`.
 - The passwords contain only URL-safe characters, so they go into the URLs unchanged.
 - **Never replace `atlas-api-key-pepper` later**: doing so invalidates every personal API key.
+- `atlas-render-service-token` is the password the app and the [render service](#the-render-service) share. Replacing it is described there.
 
 ## Step 6 — Create the backup repository and its deploy key
 
@@ -280,21 +283,22 @@ COMMIT=$(git rev-list -n 1 v1.0.0)
 
 Edit `~/atlas-azure/main.parameters.json` again:
 
-| Parameter                  | Value                                                                                                 |
-| -------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `deployWorkloads`          | `true`                                                                                                |
-| `appImage`, `opsImage`     | `$APP_IMAGE`, `$OPS_IMAGE`                                                                            |
-| `releaseVersion`           | `1.0.0`                                                                                               |
-| `releaseCommit`            | `$COMMIT`                                                                                             |
-| `publicOrigin`             | `$ORIGIN` (exactly, no trailing slash)                                                                |
-| `entraTenantId`            | `$TENANT_ID`                                                                                          |
-| `entraClientId`            | `$SIGNIN_APP_ID`                                                                                      |
-| `entraEligibilityGroupIds` | `$GROUP_ID` (comma-separated if several)                                                              |
-| `entraMembershipMode`      | `transitive`                                                                                          |
-| `entraReadinessObjectId`   | `$PROBE_ID`                                                                                           |
-| Session and Graph limits   | Keep the example values unless security asks otherwise (8 h session, 1 h idle).                       |
-| `principalSearchEnabled`   | `true` (default): find colleagues by name when sharing.                                               |
-| `mcpEnabled`               | `true` (default): AI assistants connect with personal API keys (see [AI assistants](#ai-assistants)). |
+| Parameter                  | Value                                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `deployWorkloads`          | `true`                                                                                                                                |
+| `appImage`, `opsImage`     | `$APP_IMAGE`, `$OPS_IMAGE`                                                                                                            |
+| `releaseVersion`           | `1.0.0`                                                                                                                               |
+| `releaseCommit`            | `$COMMIT`                                                                                                                             |
+| `publicOrigin`             | `$ORIGIN` (exactly, no trailing slash)                                                                                                |
+| `entraTenantId`            | `$TENANT_ID`                                                                                                                          |
+| `entraClientId`            | `$SIGNIN_APP_ID`                                                                                                                      |
+| `entraEligibilityGroupIds` | `$GROUP_ID` (comma-separated if several)                                                                                              |
+| `entraMembershipMode`      | `transitive`                                                                                                                          |
+| `entraReadinessObjectId`   | `$PROBE_ID`                                                                                                                           |
+| Session and Graph limits   | Keep the example values unless security asks otherwise (8 h session, 1 h idle).                                                       |
+| `principalSearchEnabled`   | `true` (default): find colleagues by name when sharing.                                                                               |
+| `mcpEnabled`               | `true` (default): AI assistants connect with personal API keys (see [AI assistants](#ai-assistants)).                                 |
+| `renderService`            | `false` for this first run: the first release built no render image. Turn it on later with [The render service](#the-render-service). |
 
 ```sh
 az deployment group create --resource-group "$RG" --name atlas \
@@ -392,6 +396,64 @@ Hosted MCP is on by default, so an AI assistant (Claude Code, VS Code, other MCP
 - A suspended or departed person's keys stop working with their account.
 - To switch it off for everyone, [change the setting](#changing-a-setting-outside-a-release) `ATLAS_MCP_ENABLED=false`, and set `mcpEnabled` to `false` in your parameter file so a later template run keeps it off. The endpoint then answers that it is disabled; keys stay listed. Turn it back on the same way with `true`.
 
+### The render service
+
+The render service draws pictures of Atlas pages: the slides an AI assistant sees when it renders a story (with the measured layout checks), the pictures in history and compare, and the story PDF. It is a separate container, `atlas-render`, with one headless Chromium browser. It runs in the same environment as the app, has **no public address** (internal ingress only), and only the app calls it. One copy always runs, so the browser is warm when someone asks for a picture. Without it, these features say the deployment has no render service; everything else works.
+
+Chromium runs without its own sandbox in this container. The security review accepted that only because the render service has its own identity (it can pull its image and read its token, nothing else), gets no database, sign-in or other app secret, has no public address, and is called over HTTPS only. Keep it that way: never give it another secret or setting.
+
+| Where          | Setting                        | Value                                                                                                                                    |
+| -------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `atlas`        | `ATLAS_RENDER_SERVICE_URL`     | `https://atlas-render.internal.<environment domain>`, set by the template (output `renderServiceUrl`): an origin, no path, never `http`. |
+| `atlas`        | `ATLAS_RENDER_SERVICE_TOKEN`   | Key Vault secret `atlas-render-service-token`.                                                                                           |
+| `atlas-render` | `ATLAS_RENDER_SERVICE_TOKEN`   | The same secret, read through the service's own identity `id-atlas-render`.                                                              |
+| `atlas-render` | `ATLAS_RENDER_ALLOWED_ORIGINS` | `publicOrigin`: the service opens pages of this address only.                                                                            |
+| `atlas-render` | `PORT`                         | `8090`.                                                                                                                                  |
+
+Template parameters: `renderService` (default `true`), `renderImage` (the `atlas-render` image by digest), `renderCpu` (`1.0`), `renderMemory` (`2Gi`), `renderMaxReplicas` (`1`).
+
+**Turning it on.** Do this only once the security review of the render service is recorded with no open finding.
+
+1. Create the token, if Step 5 did not: 64 random URL-safe characters (the app accepts 32 to 512 visible characters).
+
+   ```sh
+   gen() { openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'; }
+   az keyvault secret set --vault-name "$KV" --name atlas-render-service-token --value "$(gen)" --output none
+   ```
+
+2. Release once ([Releasing](#releasing)); every run of the registry task builds and pushes `atlas-render` next to `atlas` and `atlas-ops`. Take the image of that run by digest:
+
+   ```sh
+   RUN=<run id>          # az acr task list-runs -r "$ACR" -o table
+   LOGIN_SERVER=$(az acr show -n "$ACR" --query loginServer -o tsv)
+   RENDER_IMAGE="$LOGIN_SERVER/atlas-render@$(az acr repository show -n "$ACR" --image "atlas-render:$RUN" --query digest -o tsv)"
+   ```
+
+3. In `~/atlas-azure/main.parameters.json` set `renderService` to `true` and `renderImage` to `$RENDER_IMAGE`. Copy the live app image and release into it first (see the note under [Releasing](#releasing)), then run the template command of Step 9. It gives `id-atlas-render` read access to the token secret only, starts `atlas-render`, and starts a new app revision with the two settings. A first run may fail to read the secret while the new permission spreads; repeat it after five minutes _(unverified)_.
+
+The service opens Atlas pages at `publicOrigin` from inside the environment, so the environment's outbound route must reach that address (also a custom domain).
+
+**Keeping Chromium up to date.** Chromium security fixes arrive only with a new `atlas-render` image. Every release run builds one, and the release moves `atlas-render` to it by digest before the app rolls over (`scripts/deploy/render-release.sh`); a run that pushed no render image, or a failed update, stops the release before the app changes. A deployment without `atlas-render` is left alone. Keep `renderImage` in your parameter file in step with the live image before a template run (see the note under [Releasing](#releasing)).
+
+**Checking it.**
+
+- _Settings_ shows an administrator whether the render service is configured and reachable.
+- The platform's own check: `az containerapp revision list -n atlas-render -g "$RG" --query "[].{revision:name, health:properties.healthState, running:properties.runningState}" -o table` shows `Healthy` when the service's `GET /healthz` answers 200, which it does while its browser is up.
+- From inside the environment, the way the app reaches it _(unverified)_: `az containerapp exec -n atlas -g "$RG" --command "node -e \"fetch(process.env.ATLAS_RENDER_SERVICE_URL+'/healthz').then(async r=>console.log(r.status, await r.text()))\""` prints `200` and `"ready":true`. From your own computer the address does not resolve: that is correct.
+- The service's log (`log-atlas`) has a `listening` line at start and one line per picture job with its kind, status and duration; it never logs page content or the token.
+
+**Replacing the token** (yearly, or when someone may have seen it). Both containers read it only when they start, so pictures fail with a refused call between the two restarts below. Do it outside working hours _(unverified)_:
+
+```sh
+az keyvault secret set --vault-name "$KV" --name atlas-render-service-token --value "$(gen)" --output none
+az containerapp revision restart -n atlas-render -g "$RG" \
+  --revision "$(az containerapp show -n atlas-render -g "$RG" --query properties.latestRevisionName -o tsv)"
+```
+
+Then start a new app revision so it reads the new value: [Changing a setting outside a release](#changing-a-setting-outside-a-release), with `--revision-suffix render-$(date +%Y%m%d)`.
+
+**Turning it off.** Set `renderService` to `false` and run the template: the app loses the two settings and the token permissions are no longer created. The template never deletes, so remove the container and the old permissions by hand: `az containerapp delete -n atlas-render -g "$RG"`, and `az role assignment delete` for `id-atlas-render` and for `id-atlas-app` on the secret `atlas-render-service-token`.
+
 ### Inviting colleagues
 
 Administrators can let in a colleague who is not in the eligibility group: _Settings → Administration → Users → Invite colleague_, search by name, then _Invite_. Then tell them: choose _Copy invitation_ on the person's row and send the message yourself, or _Send invitation email_ to have Atlas email the fixed invitation text from your own mailbox. The first time, Microsoft asks you to allow Atlas to send email for you; afterwards choose _Send invitation email_ again. Email works only with the default `delegated` directory access. The colleague signs in with their organization account as usual.
@@ -424,7 +486,7 @@ Wait until the `curl` answers `"status":"ready"` before the last command. To und
 
 ### Releasing
 
-**On command, from the registry (the current path).** Commits to `main` never go live by themselves. A release of the recorded host is started on purpose with `/release`, which first discovers the registry and the task (`.claude/commands/release.md`, step 0) and always ships the head of GitHub `main`. Do not pass a registry or task name from the decommissioned host. For a new environment, after the task in the block below exists, the same ship is `az acr task run -r "$ACR" -n atlas-release`. It uses no GitHub Actions minutes: a task in the container registry (`infra/azure/release-task.yaml`) clones `main`, prepares the build context with `scripts/deploy/registry-context.sh` (the registry's builder mis-reads nested `.dockerignore` exceptions and would drop starter content), builds and pushes both images, and runs `scripts/deploy/azure-release.sh`. That script waits for older runs to finish, names the release `1.<UTC yymmdd>.<UTC hhmmss>`, refuses it unless it is newer than production, runs the migrations and the database grants, points the other jobs at the new operations image, and rolls the app over with `scripts/deploy/rollout.sh` (no traffic before the readiness checks pass, traffic back to the old revision if they fail after the switch). The task reruns no tests; `/release` runs `pnpm check` on `main` first. List runs with `az acr task list-runs -r "$ACR" -o table`; read a finished run with `az acr task logs -r "$ACR" --run-id <id>`.
+**On command, from the registry (the current path).** Commits to `main` never go live by themselves. A release of the recorded host is started on purpose with `/release`, which first discovers the registry and the task (`.claude/commands/release.md`, step 0) and always ships the head of GitHub `main`. Do not pass a registry or task name from the decommissioned host. For a new environment, after the task in the block below exists, the same ship is `az acr task run -r "$ACR" -n atlas-release`. It uses no GitHub Actions minutes: a task in the container registry (`infra/azure/release-task.yaml`) clones `main`, prepares the build context with `scripts/deploy/registry-context.sh` (the registry's builder mis-reads nested `.dockerignore` exceptions and would drop starter content), builds and pushes the three images (`atlas`, `atlas-ops` and `atlas-render`; a failed render build stops the release before anything changes), and runs `scripts/deploy/azure-release.sh`. That script waits for older runs to finish, names the release `1.<UTC yymmdd>.<UTC hhmmss>`, refuses it unless it is newer than production, runs the migrations and the database grants, points the other jobs at the new operations image, and rolls the app over with `scripts/deploy/rollout.sh` (no traffic before the readiness checks pass, traffic back to the old revision if they fail after the switch). Before the app, it moves `atlas-render`, when the deployment runs it, to the run's render image with `scripts/deploy/render-release.sh`. The task reruns no tests; `/release` runs `pnpm check` on `main` first. List runs with `az acr task list-runs -r "$ACR" -o table`; read a finished run with `az acr task logs -r "$ACR" --run-id <id>`.
 
 Set it up once. A fine-grained GitHub token for the repository only (Contents: read) is stored as the Key Vault secret `github-release-token`; it is read here without printing it, and the task keeps its own copy for cloning. When the token expires, releases fail at the clone: store a new one and run `az acr task update … --git-access-token` the same way. The task is created without a commit trigger. `az acr task update --commit-trigger-enabled false` fails in Azure CLI 2.x with `Object of type set is not JSON serializable`; switch the trigger off through the Azure API instead. The deployment's first host (the pack's `links.earlierOrigins`) is decommissioned (owner, 2026-11-07) and will not return. A task created for that host on 2026-10-11, including any webhook left behind, is not a release path. Do not target that host, its task, or its webhook.
 
@@ -440,7 +502,7 @@ az role assignment create --role Contributor --scope "$(az group show -n "$RG" -
 az acr task run -r "$ACR" -n atlas-release      # a release, from the head of main
 ```
 
-The task's identity is a Contributor on the resource group, and a release runs whatever `main` holds: keep write access to the repository limited to people you trust with production. A later manual template run (Steps 3 and 9) sets the images and `releaseVersion` from the parameter file: first copy the live image digests and release into it (`az containerapp show -n atlas -g "$RG"`), or the template run puts an older version back.
+The task's identity is a Contributor on the resource group, and a release runs whatever `main` holds: keep write access to the repository limited to people you trust with production. A later manual template run (Steps 3 and 9) sets the images and `releaseVersion` from the parameter file: first copy the live image digests and release into it (`az containerapp show -n atlas -g "$RG"`, and `-n atlas-render` for `renderImage`), or the template run puts an older version back.
 
 **From GitHub (when Actions is available).** The release workflow below does the same from a published GitHub release:
 
@@ -485,6 +547,8 @@ Restoring through the import makes every imported diagram a shared diagram owned
 | Entra client secret         | Before it expires (1 year)     | Repeat Step 4c, then start a new revision so it reads the secret ([changing a setting](#changing-a-setting-outside-a-release), with `--revision-suffix secret-$(date +%Y%m%d)`).                          |
 | Database passwords          | As your policy requires        | Replace the password secret and the matching URL secret together (Step 5), then `run_job atlas-db-roles-init` and start a new app revision ([changing a setting](#changing-a-setting-outside-a-release)). |
 | Backup deploy key           | Yearly, or when someone leaves | Create a new key (Step 6), add it, replace the secret, then delete the old deploy key on GitHub.                                                                                                          |
+| Render service token        | Yearly, or when exposed        | [Replacing the token](#the-render-service).                                                                                                                                                               |
+| Render service image        | Every release                  | The release moves `atlas-render` to its new image; check the run log line "Render service atlas-render on …" ([Keeping Chromium up to date](#the-render-service)).                                        |
 | Cursor keys                 | Yearly                         | Prepend a new key: `k2:<new>,k1:<old>`; drop the old one a day later.                                                                                                                                     |
 | API key pepper              | Never                          | Replacing it signs every personal API key out.                                                                                                                                                            |
 | Base image security updates | Monthly                        | Update the pinned Node image digest in the Dockerfile, publish a release.                                                                                                                                 |
@@ -516,16 +580,18 @@ The app and the jobs are not affected: they read the vault through its private e
 
 ## Troubleshooting
 
-| Symptom                                              | Likely cause and check                                                                                                                                                                                                                                                                                                                         |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/health/ready` is 503                               | App log line `managed-services-composed` shows which part is `unconfigured` or `invalid` (store, identity, cursors). Then: admin consent, probe user in the group, the three database jobs succeeded, secrets exist.                                                                                                                           |
-| Sign-in ends on "Your account can't use Atlas"       | The person is neither in the eligibility group nor invited, is a guest, or the account is disabled.                                                                                                                                                                                                                                            |
-| Sign-in ends on "Sign-in is temporarily unavailable" | Entra, Graph or the database could not be reached, or Entra refused the code exchange. The app log's `request-failed` line names Entra's `oauth` error and its numeric `entra` (AADSTS) codes: `invalid_client` with 700025 or 7000215 means the redirect URI is not under the **Web** platform or the client secret is wrong.                 |
-| Nobody can sign in, readiness is red                 | Delegated mode (default): the client ID, tenant or client secret is wrong. Application mode: `User.Read.All` is missing, is the delegated kind, or has no admin consent; or the probe user is not in the eligibility group. If people see "Need admin approval" at sign-in, an administrator must grant consent for the delegated permissions. |
-| Step 9 fails: a Key Vault secret could not be read   | The new read permissions were not applied yet: wait five minutes and repeat Step 9. If it keeps failing, check that the secret exists with exactly the name from Step 4c, 5 or 6.                                                                                                                                                              |
-| Release run fails in _Verify_                        | A check failed on the tagged commit; production is untouched. Fix and publish a new release.                                                                                                                                                                                                                                                   |
-| Release run fails in _Deploy_ before the switch      | The new revision never became ready or the migration failed; production stayed on the old version. Read the run log and the app log of the new revision.                                                                                                                                                                                       |
-| Backup job fails                                     | Its log line names the step: database access, `git-*` (deploy key missing, no write access, host key) or limits (more than 20,000 documents or 1 GB: raise them with `az containerapp job update -n atlas-backup -g "$RG" --set-env-vars ATLAS_BACKUP_MAX_DOCUMENTS=<n> ATLAS_BACKUP_MAX_BYTES=<bytes>`).                                      |
+| Symptom                                                                     | Likely cause and check                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/health/ready` is 503                                                      | App log line `managed-services-composed` shows which part is `unconfigured` or `invalid` (store, identity, cursors). Then: admin consent, probe user in the group, the three database jobs succeeded, secrets exist.                                                                                                                           |
+| Sign-in ends on "Your account can't use Atlas"                              | The person is neither in the eligibility group nor invited, is a guest, or the account is disabled.                                                                                                                                                                                                                                            |
+| Sign-in ends on "Sign-in is temporarily unavailable"                        | Entra, Graph or the database could not be reached, or Entra refused the code exchange. The app log's `request-failed` line names Entra's `oauth` error and its numeric `entra` (AADSTS) codes: `invalid_client` with 700025 or 7000215 means the redirect URI is not under the **Web** platform or the client secret is wrong.                 |
+| Nobody can sign in, readiness is red                                        | Delegated mode (default): the client ID, tenant or client secret is wrong. Application mode: `User.Read.All` is missing, is the delegated kind, or has no admin consent; or the probe user is not in the eligibility group. If people see "Need admin approval" at sign-in, an administrator must grant consent for the delegated permissions. |
+| Step 9 fails: a Key Vault secret could not be read                          | The new read permissions were not applied yet: wait five minutes and repeat Step 9. If it keeps failing, check that the secret exists with exactly the name from Step 4c, 5 or 6.                                                                                                                                                              |
+| Release run fails in _Verify_                                               | A check failed on the tagged commit; production is untouched. Fix and publish a new release.                                                                                                                                                                                                                                                   |
+| Release run fails in _Deploy_ before the switch                             | The new revision never became ready or the migration failed; production stayed on the old version. Read the run log and the app log of the new revision.                                                                                                                                                                                       |
+| Story pictures, compare pictures or the PDF say there is no render service  | `renderService` was `false` or the template has not run since it was turned on; check _Settings_ and `az containerapp show -n atlas -g "$RG" --query "properties.template.containers[0].env[?name=='ATLAS_RENDER_SERVICE_URL']"`.                                                                                                              |
+| Pictures fail and the render service is "not reachable" or refuses the call | Check `atlas-render`'s revision health ([The render service](#the-render-service)). A refused call after replacing the token means one container still has the old value: restart it.                                                                                                                                                          |
+| Backup job fails                                                            | Its log line names the step: database access, `git-*` (deploy key missing, no write access, host key) or limits (more than 20,000 documents or 1 GB: raise them with `az containerapp job update -n atlas-backup -g "$RG" --set-env-vars ATLAS_BACKUP_MAX_DOCUMENTS=<n> ATLAS_BACKUP_MAX_BYTES=<bytes>`).                                      |
 
 App and job logs are in the Log Analytics workspace `log-atlas` (_Container App → Monitoring → Log stream_ for live logs).
 

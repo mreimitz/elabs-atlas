@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { logSafely } from "./http.mjs";
-import { RENDER_UNAVAILABLE_REASONS } from "./render-reasons.mjs";
+import {
+  RENDER_SETUP_REASONS,
+  RENDER_UNAVAILABLE_REASONS,
+} from "./render-reasons.mjs";
 
 /**
  * DG-226 milestones 1 and 2: the render job contract and its runner, transport- and
@@ -72,6 +75,17 @@ export class RenderJobError extends Error {
     if (RENDER_UNAVAILABLE_REASONS.includes(reason)) this.reason = reason;
   }
 }
+
+/**
+ * DG-382: the refusal of a render feature on a deployment without a usable render service
+ * (`reason` one of RENDER_SETUP_REASONS, else `not-configured`). Retrying never cures it, so it
+ * is not retryable: the routes send no `Retry-After` and story_render answers `retryable: false`.
+ */
+export const renderSetupError = (reason = "not-configured") =>
+  new RenderJobError("render-unavailable", 503, {
+    retryable: false,
+    reason: RENDER_SETUP_REASONS.includes(reason) ? reason : "not-configured",
+  });
 
 const invalid = () => new RenderJobError("invalid-request", 400);
 const isPlain = (value) =>

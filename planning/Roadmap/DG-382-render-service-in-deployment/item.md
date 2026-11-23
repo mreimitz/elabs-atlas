@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Render service in the hosted deployment"
 description: "A deployment made from the repository runs the render service, so story_render, the pictures in history and compare, and the story PDF work on hosted; a deployment without it says so in a way a client and an administrator can act on."
 tags: ["roadmap", "DG-382"]
-timestamp: "2026-11-21T12:22:04Z"
-status: "planned"
+timestamp: "2026-11-23T21:00:00Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -20,12 +20,12 @@ On 2026-11-21 story_render on the hosted instance answered render-unavailable, a
 
 ## Milestones
 
-- [ ] The security review of the render grant that DG-226 asks for (owner decision 2026-11-06) is recorded with its findings; an open finding holds the deployment
-- [ ] The release task builds and pushes the render image; an infrastructure module beside app.bicep runs it as a container app with internal ingress only and one replica kept warm; the token is a Key Vault secret; ATLAS_RENDER_SERVICE_URL and the token reach the web app, ATLAS_RENDER_ALLOWED_ORIGINS the service; the deploy-infra test covers the module
-- [ ] docs/deploy-to-azure.md describes the service, its variables and how to check it
-- [ ] Without a configured service every render feature answers render-unavailable with retryable false and the message "This deployment has no render service"; a busy or unreachable service stays retryable; docs/managed-mcp.md, the platform contract and the tool contract say so; a test for each case
-- [ ] An administrator sees in Settings whether the render service is configured and reachable
-- [ ] The story guide says what a client does without a renderer: rely on story_validate (the text budget L-004 needs none) and tell the person the slides were not seen
+- [x] The security review of the render grant that DG-226 asks for (owner decision 2026-11-06) is recorded with its findings; an open finding holds the deployment
+- [x] The release task builds and pushes the render image; an infrastructure module beside app.bicep runs it as a container app with internal ingress only and one replica kept warm; the token is a Key Vault secret; ATLAS_RENDER_SERVICE_URL and the token reach the web app, ATLAS_RENDER_ALLOWED_ORIGINS the service; the deploy-infra test covers the module
+- [x] docs/deploy-to-azure.md describes the service, its variables and how to check it
+- [x] Without a configured service every render feature answers render-unavailable with retryable false and the message "This deployment has no render service"; a busy or unreachable service stays retryable; docs/managed-mcp.md, the platform contract and the tool contract say so; a test for each case
+- [x] An administrator sees in Settings whether the render service is configured and reachable
+- [x] The story guide says what a client does without a renderer: rely on story_validate (the text budget L-004 needs none) and tell the person the slides were not seen
 - [ ] On hosted: story_render of a five-slide story answers pictures and measured diagnostics within the call budget; history and compare show pictures
 
 ## Linked research

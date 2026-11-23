@@ -30,6 +30,28 @@ export const RENDER_UNAVAILABLE_REASONS = Object.freeze([
   "cancelled",
 ]);
 
+/**
+ * DG-382: the reasons that mean this deployment has no usable render service. Retrying never
+ * cures them, so every render feature answers them with `retryable: false` and no
+ * `Retry-After`; a busy or unreachable service stays retryable.
+ */
+export const RENDER_SETUP_REASONS = Object.freeze([
+  "not-configured",
+  "config-invalid",
+  "keys-required",
+]);
+
+/**
+ * DG-382: the public message of a `render-unavailable` answer for each RENDER_SETUP_REASONS
+ * reason. None names a value of the deployment (no URL, host, token or setting).
+ */
+export const RENDER_SETUP_MESSAGES = Object.freeze({
+  "not-configured": "This deployment has no render service",
+  "config-invalid": "This deployment's render service settings are not valid",
+  "keys-required":
+    "This deployment's render service is missing the keys it needs",
+});
+
 /** The reason a render service whose composition status is `status` cannot run a job. */
 export const reasonForRenderStatus = (status) =>
   status === "invalid"

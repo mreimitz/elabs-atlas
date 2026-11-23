@@ -1,5 +1,12 @@
 # Export and visual gate: server-side PDF and thumbnails, measured rules Update Log
 
+## 2026-11-23
+
+* **Follow-ups from the render security review** ([finding](../../../docs/findings/2026-11-23-render-grant-security-review.md), owner decision 2026-11-23 under DG-382). Three small fixes belong to this item's service code; none holds the deployment:
+  * F2: take a per-person limiter slot on the signed-in story PDF and thumbnail routes, as the personal-API-key path already does.
+  * F6: require https for `ATLAS_RENDER_SERVICE_URL` and `ATLAS_RENDER_ALLOWED_ORIGINS`, and correct the "private origin" comment in `render-service/start.mjs` to the web server's public https origin.
+  * F8: apply the client's token rule (32 to 512 visible ASCII characters) in the service too.
+
 ## 2026-11-20
 
 * **Owner decision** (story PDF of any route, the version being read): recorded in [item.md](item.md). Replaces the default-route-only line of the 2026-10-31 amendment. Built on `wp/story-pdf-routes`: the route picker in the top bar's Export menu, Download PDF beside a chosen route on the story page and its route map, the `route` and `revisionId` request fields, the client print plan for a named route, and walk checks in `storyExportWalk`. Approved publications that are not live and pinned revisions are not exported (stated in the dialog). MCP unchanged: the story PDF stays in the contract's `exports` exclusion (owner decision 2026-11-12).

@@ -7,8 +7,10 @@ import {
   IDENTITY_ENVIRONMENT,
   MCP_ENVIRONMENT,
   PRINCIPAL_SEARCH_ENVIRONMENT,
+  RENDER_SERVICE_ENVIRONMENT,
   STORE_ENVIRONMENT,
 } from "../../server/managed/config.mjs";
+import { renderServiceConfigFrom } from "../../server/managed/render-service-client.mjs";
 
 /**
  * Static checks of the deployment definitions against the runtime and the
@@ -21,6 +23,8 @@ const read = (path) =>
 const main = read("infra/azure/main.bicep");
 const jobs = read("infra/azure/modules/jobs.bicep");
 const app = read("infra/azure/modules/app.bicep");
+const render = read("infra/azure/modules/render.bicep");
+const releaseTask = read("infra/azure/release-task.yaml");
 const workflow = read(".github/workflows/release.yml");
 const rollout = read("scripts/deploy/rollout.sh");
 const contract = read("docs/managed-deployment.md");
@@ -138,6 +142,7 @@ const SECRET_ACCESS = {
       "atlas-cursor-keys",
       "atlas-database-url",
       "atlas-entra-client-secret",
+      "atlas-render-service-token",
     ],
   },
   "id-<p>-db-roles": {
@@ -164,6 +169,10 @@ const SECRET_ACCESS = {
       "atlas-backup-git-ssh-key",
       "atlas-backup-git-url",
     ],
+  },
+  "id-<p>-render": {
+    workloads: ["atlas-render"],
+    secrets: ["atlas-render-service-token"],
   },
 };
 
@@ -230,13 +239,206 @@ test("the app: multiple revisions, HTTPS ingress on 8080, liveness-only platform
   assert.match(main, /param appMaxReplicas int = 1/);
 });
 
+test("render service (DG-382): internal-only Container App with one warm replica, Key Vault token, wired to the app, built by the release task", () => {
+  const renderModule = declaration(main, "render").body;
+  // A container app in the app's environment, only with the workloads and
+  // the renderService switch (on by default).
+  assert.match(main, /param renderService bool = true/);
+  assert.match(
+    renderModule,
+    /^module render 'modules\/render\.bicep' = if \(deployWorkloads && renderService\) \{/,
+  );
+  assert.match(renderModule, /environmentId: environment\.outputs\.id\n/);
+  assert.match(renderModule, /identityId: renderIdentity\.id\n/);
+  assert.match(renderModule, /image: renderImage\n/);
+  assert.match(renderModule, /maxReplicas: renderMaxReplicas\n/);
+  assert.match(main, /param renderMaxReplicas int = 1/);
+  // Internal ingress only, HTTPS inside the environment, one replica warm.
+  assert.equal(declarations(render).length, 1);
+  assert.match(
+    declaration(render, "render").type,
+    /^Microsoft\.App\/containerApps$/,
+  );
+  assert.match(render, /external: false/);
+  assert.doesNotMatch(render, /external: true/);
+  assert.match(render, /allowInsecure: false/);
+  assert.match(render, /minReplicas: 1\n/);
+  assert.match(render, /activeRevisionsMode: 'Single'/);
+  // The port the image listens on, and every platform probe on /healthz.
+  const dockerfile = read("render-service/Dockerfile");
+  const imagePort = dockerfile.match(/^ENV .*\bPORT=(\d+)\b/m)[1];
+  assert.match(dockerfile, new RegExp(`^EXPOSE ${imagePort}$`, "m"));
+  assert.match(render, new RegExp(`^var port = ${imagePort}$`, "m"));
+  assert.match(render, /targetPort: port\n/);
+  for (const type of ["Liveness", "Readiness", "Startup"])
+    assert.match(
+      render,
+      new RegExp(
+        `type: '${type}'\\s+httpGet: \\{\\s+path: '/healthz'\\s+port: port\\s+scheme: 'HTTP'`,
+      ),
+      type,
+    );
+  assert.equal(count(render, /path: '/g), 3);
+  assert.match(read("render-service/service.mjs"), /path === "\/healthz"/);
+  // The service's variables are the ones it reads; the token only by
+  // reference to the Key Vault secret, through the render identity.
+  const start = read("render-service/start.mjs");
+  for (const name of [
+    "ATLAS_RENDER_SERVICE_TOKEN",
+    "ATLAS_RENDER_ALLOWED_ORIGINS",
+  ])
+    assert.ok(start.includes(`process.env.${name}`), name);
+  assert.deepEqual([...envNames(render)].sort(), [
+    "ATLAS_RENDER_ALLOWED_ORIGINS",
+    "ATLAS_RENDER_SERVICE_TOKEN",
+  ]);
+  assert.match(
+    render,
+    /\{ name: 'ATLAS_RENDER_SERVICE_TOKEN', secretRef: 'render-service-token' \}/,
+  );
+  assert.match(
+    render,
+    /\{ name: 'ATLAS_RENDER_ALLOWED_ORIGINS', value: allowedOrigins \}/,
+  );
+  assert.match(render, /secrets: secrets\n/);
+  assert.match(
+    renderModule,
+    /secrets: \[\n {6}kvSecret\('render-service-token', secretNames\.renderServiceToken, vault\.outputs\.uri, renderIdentity\.id\)\n {4}\]/,
+  );
+  // Jobs name the public origin (render-grant.mjs), so the service allows
+  // exactly that origin.
+  assert.match(renderModule, /allowedOrigins: publicOrigin\n/);
+  // The app: the service's internal HTTPS origin and the same secret, both
+  // only with the switch; the names are the ones the server reads.
+  assert.deepEqual(RENDER_SERVICE_ENVIRONMENT, {
+    url: "ATLAS_RENDER_SERVICE_URL",
+    token: "ATLAS_RENDER_SERVICE_TOKEN",
+  });
+  assert.match(
+    main,
+    /renderService\n {4}\? \[\n {8}\{ name: 'ATLAS_RENDER_SERVICE_URL', value: 'https:\/\/\$\{render!\.outputs\.fqdn\}' \}\n {8}\{ name: 'ATLAS_RENDER_SERVICE_TOKEN', secretRef: 'render-service-token' \}\n {6}\]\n {4}: \[\],/,
+  );
+  assert.match(
+    declaration(main, "app").body,
+    /renderService\n {8}\? \[kvSecret\('render-service-token', secretNames\.renderServiceToken, vault\.outputs\.uri, appIdentity\.id\)\]\n {8}: \[\]/,
+  );
+  assert.match(
+    render,
+    /^output fqdn string = render\.properties\.configuration\.ingress\.fqdn$/m,
+  );
+  // The URL the template builds is one the server accepts (an origin, no
+  // path), with a token of the kind docs/deploy-to-azure.md creates.
+  const token = "a".repeat(64);
+  assert.equal(
+    renderServiceConfigFrom({
+      url: "https://atlas-render.internal.example-1234.westeurope.azurecontainerapps.io",
+      token,
+    }).status,
+    "configured",
+  );
+  // Without the service nobody may read its token, so it need not exist.
+  assert.match(
+    main,
+    /secrets: filter\(access\.secrets, name => renderService \|\| name != secretNames\.renderServiceToken\)/,
+  );
+  assert.match(main, /access => !empty\(access\.secrets\)/);
+  // No literal secret anywhere in the templates or the example parameters.
+  assert.doesNotMatch(
+    Object.values(infra).join("\n"),
+    /ATLAS_RENDER_SERVICE_TOKEN', value:/,
+  );
+  assert.match(
+    example.parameters.renderImage.value,
+    /^crexample\.azurecr\.io\/atlas-render@sha256:0{64}$/,
+  );
+  assert.equal(example.parameters.renderService.value, true);
+  // Security review F1 (Chromium without its sandbox) holds at Medium only
+  // with (a) to (d).
+  // (a) Its own user-assigned identity, used by no other workload.
+  const identitySymbols = declarations(main)
+    .filter(
+      (d) => d.type === "Microsoft.ManagedIdentity/userAssignedIdentities",
+    )
+    .map((d) => d.symbol);
+  assert.ok(identitySymbols.includes("renderIdentity"));
+  assert.match(
+    declaration(main, "renderIdentity").body,
+    /name: 'id-\$\{namePrefix\}-render'/,
+  );
+  for (const d of declarations(main))
+    // Only the render app itself and the registry's pull list (b) use it.
+    if (!["render", "renderIdentity", "registry"].includes(d.symbol))
+      assert.doesNotMatch(d.body, /renderIdentity/, d.symbol);
+  for (const symbol of identitySymbols)
+    if (symbol !== "renderIdentity")
+      assert.doesNotMatch(renderModule, new RegExp(`\\b${symbol}\\b`), symbol);
+  assert.equal(count(renderModule, /renderIdentity\.id/g), 2);
+  // (b) Only AcrPull (the registry's pull list) and Secrets User on its own
+  // token secret, assigned on that secret (modules/secret-access.bicep).
+  assert.deepEqual(
+    [...main.matchAll(/renderIdentity\.properties\.principalId/g)].length,
+    2,
+  );
+  assert.match(
+    arrayBlock(main, "    pullPrincipalIds: ["),
+    /renderIdentity\.properties\.principalId/,
+  );
+  assert.match(
+    objectBlock(main, "var workloadPrincipalIds = {"),
+    /render: renderIdentity\.properties\.principalId/,
+  );
+  assert.match(
+    arrayBlock(main, "var secretAccess = ["),
+    /identity: 'render'\n {4}secrets: \[\n {6}secretNames\.renderServiceToken\n {4}\]/,
+  );
+  // (c) No other secret or setting: one Key Vault reference, and exactly the
+  // token, the allowed origins and the port in its environment.
+  assert.equal(count(renderModule, /kvSecret\(/g), 1);
+  assert.deepEqual(
+    [...render.matchAll(/\{ name: '([A-Z_]+)', /g)].map((m) => m[1]).sort(),
+    ["ATLAS_RENDER_ALLOWED_ORIGINS", "ATLAS_RENDER_SERVICE_TOKEN", "PORT"],
+  );
+  assert.match(render, /\{ name: 'PORT', value: string\(port\) \}/);
+  assert.doesNotMatch(
+    `${render}\n${renderModule}`,
+    /DATABASE|CURSOR|ENTRA|PEPPER|databaseUrl|cursorKeys|apiKeyPepper|entraClientSecret/,
+  );
+  // (d) The app reaches it on its internal HTTPS origin only.
+  assert.doesNotMatch(main, /http:\/\/\$\{render/);
+  assert.equal(count(main, /'https:\/\/\$\{render!\.outputs\.fqdn\}'/g), 2);
+  // The release task builds the third image from its own Dockerfile, with
+  // its own deny-by-default context, after the other two, and pushes it.
+  const step = (id) => {
+    const at = releaseTask.indexOf(`  - id: ${id}\n`);
+    assert.ok(at > 0, id);
+    return at;
+  };
+  assert.match(
+    releaseTask,
+    /- id: render-context\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ cp render-service\/Dockerfile\.dockerignore \.dockerignore\n/,
+  );
+  assert.match(
+    releaseTask,
+    /- id: build-render\n {4}build: -t \$Registry\/atlas-render:\{\{\.Run\.ID\}\} -f render-service\/Dockerfile \.\n {4}env: \["DOCKER_BUILDKIT=1"\]\n/,
+  );
+  assert.ok(step("build-ops") < step("render-context"));
+  assert.ok(step("render-context") < step("build-render"));
+  assert.ok(step("build-render") < step("push"));
+  assert.match(
+    releaseTask,
+    /- id: push\n {4}push:\n {6}- \$Registry\/atlas:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-ops:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-render:\{\{\.Run\.ID\}\}\n/,
+  );
+  // The local image script builds the same Dockerfile.
+  assert.match(read("scripts/local-image.mjs"), /"render-service\/Dockerfile"/);
+});
+
 test("Key Vault secrets: one list in the template, the same list in the contract", () => {
   const names = [
     ...objectBlock(main, "var secretNames = {").matchAll(/'(atlas-[a-z-]+)'/g),
   ]
     .map((m) => m[1])
     .sort();
-  assert.equal(names.length, 12);
+  assert.equal(names.length, 13);
   const section = contract.slice(
     contract.indexOf("## Key Vault secrets"),
     contract.indexOf("## Jobs"),
@@ -309,12 +511,12 @@ test("role assignments: no identity has a role on the whole vault, workloads rea
   assert.equal(count(main, /'modules\/secret-access\.bicep'/g), 1);
   assert.match(
     declaration(main, "secretReaders").body,
-    /^module secretReaders 'modules\/secret-access\.bicep' = \[\n {2}for access in secretAccess: if \(deployWorkloads\) \{\n {4}name: 'atlas-secret-access-\$\{access\.identity\}'\n {4}params: \{\n {6}vaultName: vault\.outputs\.name\n {6}principalId: workloadPrincipalIds\[access\.identity\]\n {6}secretNames: access\.secrets\n/,
+    /^module secretReaders 'modules\/secret-access\.bicep' = \[\n {2}for access in grantedSecretAccess: if \(deployWorkloads\) \{\n {4}name: 'atlas-secret-access-\$\{access\.identity\}'\n {4}params: \{\n {6}vaultName: vault\.outputs\.name\n {6}principalId: workloadPrincipalIds\[access\.identity\]\n {6}secretNames: access\.secrets\n/,
   );
-  for (const workload of ["app", "jobs"])
+  for (const workload of ["app", "jobs", "render"])
     assert.match(
       declaration(main, workload).body,
-      /if \(deployWorkloads\) \{\n {2}name: '[a-z-]+'\n {2}dependsOn: \[\n {4}secretReaders\n(?: {4}\/\/.*\n)* {4}privateEndpoints\n {2}\]\n/,
+      /if \(deployWorkloads(?: && renderService)?\) \{\n {2}name: '[a-z-]+'\n {2}dependsOn: \[\n {4}secretReaders\n(?: {4}\/\/.*\n)* {4}privateEndpoints\n {2}\]\n/,
       workload,
     );
 });
@@ -422,6 +624,29 @@ test("Key Vault access: each workload identity can read exactly the secrets its 
     /userAssignedIdentities: \{\n\s+'\$\{identityId\}': \{\}\n\s+\}/,
   );
   assert.match(app, /server: registryServer\n\s+identity: identityId\n/);
+
+  // The render service (modules/render.bicep), named <appName>-render.
+  const renderModule = declaration(main, "render").body;
+  const renderIdentity = renderModule.match(/identityId: (\w+)\.id\n/)[1];
+  const renderRefs = [
+    ...renderModule.matchAll(
+      /kvSecret\('[a-z-]+', secretNames\.(\w+), vault\.outputs\.uri, (\w+)\.id\)/g,
+    ),
+  ];
+  assert.equal(renderRefs.length, count(renderModule, /kvSecret\(/g));
+  for (const ref of renderRefs) assert.equal(ref[2], renderIdentity, ref[0]);
+  assert.match(renderModule, /appName: '\$\{appName\}-render'\n/);
+  use(
+    identities[renderIdentity],
+    ["atlas-render"],
+    renderRefs.map((m) => secret(m[1])),
+  );
+  assert.equal(count(render, /userAssignedIdentities/g), 1);
+  assert.match(
+    render,
+    /userAssignedIdentities: \{\n\s+'\$\{identityId\}': \{\}\n\s+\}/,
+  );
+  assert.match(render, /server: registryServer\n\s+identity: identityId\n/);
 
   const jobsModule = declaration(main, "jobs").body;
   const jobIdentity = Object.fromEntries(
@@ -753,6 +978,7 @@ test("existing network: database and vault get private endpoints, and public acc
     assert.ok(endpoints.includes(`zone: '${zone}'`), zone);
     assert.ok(endpoints.includes(`groupId: '${group}'`), group);
   }
-  // The app and the jobs start only once the endpoints exist.
-  assert.equal(count(main, /^ {4}privateEndpoints$/gm), 2);
+  // The app, the render service and the jobs start only once the endpoints
+  // exist.
+  assert.equal(count(main, /^ {4}privateEndpoints$/gm), 3);
 });

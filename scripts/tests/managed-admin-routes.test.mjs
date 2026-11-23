@@ -78,6 +78,11 @@ function services() {
         if (actor.id !== actors.admin.id) throw new StoreError("not-found");
         return true;
       }),
+      // DG-382: the render service status read (admin.render-service.read).
+      authorizeRenderServiceRead: record(
+        "authorizeRenderServiceRead",
+        () => true,
+      ),
       listUsers: record("listUsers", ({ position, limit }) => {
         const all = [
           "00000000-0000-4000-8000-000000000011",
@@ -257,8 +262,9 @@ const identity = {
 const pagination = createCursorPagination(
   createCursorCodec({ keys: [{ id: "t", key: Buffer.alloc(32, 3) }] }),
 );
-function dependencies(stub) {
+function dependencies(stub, extra = {}) {
   return {
+    ...extra,
     identity,
     admin: adminAdapter({
       adminServices: stub.admin,
@@ -344,6 +350,8 @@ const requests = [
   { path: `${user1}/invitation/email`, method: "POST", unsafe: true },
   { path: "/api/v1/admin/starter-content" },
   { path: "/api/v1/admin/starter-content", method: "POST", unsafe: true },
+  // DG-382: whether this deployment's render service is set up and answers.
+  { path: "/api/v1/admin/render-service" },
   {
     path: "/api/v1/admin/bulk/suspension",
     method: "POST",
@@ -788,4 +796,103 @@ test("the administration adapter refuses incomplete services", () => {
         }),
       /administration adapter/,
     );
+});
+
+test("DG-382 render service status: the administrator's read, never a URL, token or upstream text", async (t) => {
+  const stub = services();
+  const read =
+    (headers = headersFor("admin")) =>
+    (port) =>
+      call(port, "/api/v1/admin/render-service", { headers });
+  // No render status composed: the deployment has no render service.
+  const bare = await serve(t, dependencies(stub));
+  const none = await read()(bare);
+  assert.equal(none.status, 200);
+  assert.equal(none.headers["cache-control"], "no-store");
+  assert.deepEqual(none.json, {
+    configured: false,
+    state: "not-configured",
+    reachable: null,
+    reason: "not-configured",
+  });
+  const answers = [
+    { configured: true, state: "configured", reachable: true },
+    {
+      configured: true,
+      state: "configured",
+      reachable: false,
+      reason: "unreachable",
+      // Anything else the status module might carry never reaches the answer.
+      url: "https://render.internal.example:8443",
+      token: "secret-token-value",
+      message: "connect ECONNREFUSED 10.0.0.7:8443",
+    },
+    {
+      configured: false,
+      state: "config-invalid",
+      reachable: null,
+      reason: "config-invalid",
+    },
+  ];
+  for (const answer of answers) {
+    const signals = [];
+    const port = await serve(
+      t,
+      dependencies(stub, {
+        renderStatus: {
+          read: async ({ signal } = {}) => {
+            signals.push(signal);
+            return answer;
+          },
+        },
+      }),
+    );
+    const response = await read()(port);
+    assert.equal(response.status, 200);
+    const { configured, state, reachable, reason } = answer;
+    assert.deepEqual(response.json, {
+      configured,
+      state,
+      reachable,
+      ...(reason ? { reason } : {}),
+    });
+    assert.doesNotMatch(
+      response.body,
+      /render\.internal|secret-token|ECONNREFUSED|10\.0\.0\.7/,
+    );
+    assert.equal(signals.length, 1);
+  }
+  // A status read that throws is a service that could not be reached, never a 500 with its text.
+  const failing = await serve(
+    t,
+    dependencies(stub, {
+      renderStatus: {
+        read: async () => {
+          throw new Error("https://render.internal.example token=secret");
+        },
+      },
+    }),
+  );
+  const thrown = await read()(failing);
+  assert.equal(thrown.status, 200);
+  assert.deepEqual(thrown.json, {
+    configured: true,
+    state: "configured",
+    reachable: false,
+    reason: "unreachable",
+  });
+  // The read is decided as admin.render-service.read, once per request, after the gate.
+  const names = stub.calls.map(([name]) => name);
+  assert.equal(
+    names.filter((n) => n === "authorizeRenderServiceRead").length,
+    5,
+  );
+  // A query is refused after the gate.
+  expectError(
+    await call(bare, "/api/v1/admin/render-service?probe=1", {
+      headers: headersFor("admin"),
+    }),
+    400,
+    "invalid-request",
+  );
 });

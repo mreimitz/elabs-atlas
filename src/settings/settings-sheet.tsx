@@ -406,7 +406,11 @@ export function SettingsSheet({
           <ShortcutsSection />
         </SettingsPanel>
         <SettingsPanel value="about" onShown={reveal}>
-          <AboutTab release={preview?.release} focusRelease={focusRelease} />
+          <AboutTab
+            release={preview?.release}
+            focusRelease={focusRelease}
+            administrator={administrator}
+          />
         </SettingsPanel>
         {administrator ? (
           <>

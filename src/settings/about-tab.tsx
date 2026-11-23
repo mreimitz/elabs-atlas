@@ -26,6 +26,57 @@ import {
   formatReleaseDay,
   type TimelineRelease,
 } from "./release-timeline";
+import { managedClient } from "../managed/store";
+import type { RenderServiceStatus } from "../managed/admin/guards";
+
+/** DG-382: the administrator's one line about the render service (no URL or token). */
+export const RENDER_SERVICE_LABELS = {
+  reachable: "Render service: set up and reachable",
+  notSetUp: "Render service: not set up on this deployment",
+  incomplete: "Render service: set up but its settings are incomplete",
+  unreachable: "Render service: set up but not reachable",
+  unknown: "Render service: status unavailable",
+} as const;
+
+export function renderServiceLine(status: RenderServiceStatus | null): string {
+  if (!status) return RENDER_SERVICE_LABELS.unknown;
+  if (status.state === "not-configured") return RENDER_SERVICE_LABELS.notSetUp;
+  if (status.state !== "configured") return RENDER_SERVICE_LABELS.incomplete;
+  return status.reachable === true
+    ? RENDER_SERVICE_LABELS.reachable
+    : RENDER_SERVICE_LABELS.unreachable;
+}
+
+type RenderLineState =
+  | { status: "loading" }
+  | { status: "ready"; value: RenderServiceStatus | null };
+
+function RenderServiceLine({
+  client = managedClient,
+}: {
+  client?: typeof managedClient;
+}) {
+  const [state, setState] = useState<RenderLineState>({ status: "loading" });
+  useEffect(() => {
+    const controller = new AbortController();
+    client()
+      .getRenderServiceStatus(controller.signal)
+      .then(
+        (value) => setState({ status: "ready", value }),
+        () => {
+          if (!controller.signal.aborted)
+            setState({ status: "ready", value: null });
+        },
+      );
+    return () => controller.abort();
+  }, [client]);
+  if (state.status === "loading") return null;
+  return (
+    <Text tone="muted" role="status" data-slot="about-render-service">
+      {renderServiceLine(state.value)}
+    </Text>
+  );
+}
 
 export const ABOUT_LABELS = {
   version: "Version",
@@ -128,9 +179,11 @@ function ReleaseFacts({
 function VersionSection({
   state,
   note,
+  administrator = false,
 }: {
   state: VersionState;
   note: ReleaseNote | undefined;
+  administrator?: boolean;
 }) {
   return (
     <DialogSection
@@ -154,6 +207,7 @@ function VersionSection({
               : ABOUT_LABELS.unavailable}
           </Text>
         )}
+        {administrator ? <RenderServiceLine /> : null}
       </div>
     </DialogSection>
   );
@@ -206,7 +260,10 @@ export function AboutTab({
   release,
   notes = RELEASE_NOTES,
   focusRelease = null,
+  administrator = false,
 }: {
+  /** DG-382: administrators also see whether the render service is set up and reachable. */
+  administrator?: boolean;
   /** The running release; read from the server when absent (tests and the preview pass it). */
   release?: RunningRelease;
   notes?: readonly ReleaseNote[];
@@ -231,7 +288,11 @@ export function AboutTab({
   }, [focusedKey]);
   return (
     <div ref={root} className="flex flex-col gap-8">
-      <VersionSection state={state} note={notes[current]} />
+      <VersionSection
+        state={state}
+        note={notes[current]}
+        administrator={administrator}
+      />
       <DialogSection
         data-settings-section="release-notes"
         title={ABOUT_LABELS.notes}

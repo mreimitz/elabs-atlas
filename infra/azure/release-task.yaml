@@ -1,14 +1,21 @@
 # Azure Container Registry task that releases the head of GitHub main when it
 # is run: `az acr task run -n <task>` (the pack's azure.registryTask) (the /release command,
 # docs/deploy-to-azure.md, "Releasing"). It has no commit trigger. It builds
-# both images inside the registry, pushes them, then
+# the three images inside the registry (atlas, atlas-ops and the private
+# render service atlas-render, DG-382), pushes them, then
 # scripts/deploy/azure-release.sh migrates the database and rolls the
 # Container App over behind the readiness checks of scripts/deploy/rollout.sh.
+# Before the app rolls over, scripts/deploy/render-release.sh moves the
+# render service's Container App, when the deployment runs one, to the run's
+# atlas-render image by digest.
 # The task is created once with `az acr task create`; the subscription and
 # resource group come from its --set values. No GitHub Actions minutes are
 # used. The registry's builder mis-reads nested .dockerignore exceptions, so
-# scripts/deploy/registry-context.sh prepares the clone first; both builds
-# use BuildKit.
+# scripts/deploy/registry-context.sh prepares the clone first; every build
+# uses BuildKit. The render image's context is limited by its own
+# deny-by-default list (render-service/Dockerfile.dockerignore), copied over
+# the root .dockerignore after the other two builds, so the result does not
+# depend on whether the builder reads a Dockerfile's own ignore file.
 version: v1.1.0
 stepTimeout: 1800
 steps:
@@ -20,10 +27,16 @@ steps:
   - id: build-ops
     build: --target ops -t $Registry/atlas-ops:{{.Run.ID}} -f Dockerfile .
     env: ["DOCKER_BUILDKIT=1"]
+  - id: render-context
+    cmd: mcr.microsoft.com/azure-cli:2.91.0 cp render-service/Dockerfile.dockerignore .dockerignore
+  - id: build-render
+    build: -t $Registry/atlas-render:{{.Run.ID}} -f render-service/Dockerfile .
+    env: ["DOCKER_BUILDKIT=1"]
   - id: push
     push:
       - $Registry/atlas:{{.Run.ID}}
       - $Registry/atlas-ops:{{.Run.ID}}
+      - $Registry/atlas-render:{{.Run.ID}}
   - id: release
     cmd: mcr.microsoft.com/azure-cli:2.91.0 bash scripts/deploy/azure-release.sh
     timeout: 5400

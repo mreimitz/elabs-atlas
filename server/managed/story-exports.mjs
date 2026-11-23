@@ -14,6 +14,7 @@ import {
   planRenderPages,
   renderReadError,
   renderReadScope,
+  renderSetupError,
 } from "./render-jobs.mjs";
 
 /**
@@ -77,7 +78,8 @@ import {
  *   kind and width, so a repeated call is a hit and concurrent misses share one job; an MCP
  *   call answered `timed-out` leaves its job running, and the next call joins it or hits.
  *
- * Without render grants or the service client every call is 503 `render-unavailable`.
+ * Without render grants or the service client every call is 503 `render-unavailable`, reason
+ * `not-configured`, not retryable (DG-382).
  * Errors are `RenderJobError`; the routes (routes/story-exports.mjs) map them.
  */
 
@@ -136,11 +138,8 @@ export const MEASURE_VIEWS = Object.freeze([
 /** The view a revision thumbnail reads: the print page's `&draft` (render-grant.mjs pins it). */
 export const STORY_REVISION_VIEW = "revision-live";
 
-const unavailable = () =>
-  new RenderJobError("render-unavailable", 503, {
-    retryable: true,
-    reason: "not-configured",
-  });
+/** DG-382: no render path was composed; retrying never cures it. */
+const unavailable = () => renderSetupError("not-configured");
 const notFound = () => new RenderJobError("not-found", 404);
 /** The draft asked for is no longer the story's head (createStoryPdf `revisionId`). */
 const headMoved = () => new RenderJobError("revision-changed", 409);

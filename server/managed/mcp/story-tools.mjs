@@ -7,8 +7,9 @@ import {
   MAX_RENDER_PAGES,
   MIN_PNG_WIDTH,
   RenderJobError,
+  renderSetupError,
 } from "../render-jobs.mjs";
-import { renderReasonOf } from "../render-reasons.mjs";
+import { RENDER_SETUP_REASONS, renderReasonOf } from "../render-reasons.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
 import { presentationFront } from "../story-templates.mjs";
@@ -119,15 +120,16 @@ export const renderError = (error) =>
 /**
  * DG-419: story_render's advice for each reason of a `render-unavailable` refusal
  * (render-reasons.mjs). A reason a retry cannot cure says so, so a client stops retrying and
- * tells the person; none names a value of the deployment.
+ * tells the person; none names a value of the deployment. DG-382: the three setup reasons
+ * (answered `retryable: false`) also say what to do instead: story_validate, whose text budget
+ * check L-004 needs no renderer, and telling the person the slides were not seen.
  */
+const WITHOUT_RENDERER =
+  "Retrying does not help. Check the story with story_validate instead (its text budget check, L-004, needs no renderer), and tell the person the slides were not seen";
 export const RENDER_REASON_HINTS = Object.freeze({
-  "not-configured":
-    "This Atlas server has no render service set up, so no story can be rendered. Retrying does not help: tell the person an operator must set up the render service. story_validate still checks the text.",
-  "config-invalid":
-    "This Atlas server's render service settings are not valid, so no story can be rendered. Retrying does not help: tell the person an operator must fix the render service settings. story_validate still checks the text.",
-  "keys-required":
-    "This Atlas server's render service is set up without the keys its render grants need, so no story can be rendered. Retrying does not help: tell the person an operator must complete the setup. story_validate still checks the text.",
+  "not-configured": `This Atlas server has no render service set up, so no story can be rendered. ${WITHOUT_RENDERER} and that an operator must set up the render service.`,
+  "config-invalid": `This Atlas server's render service settings are not valid, so no story can be rendered. ${WITHOUT_RENDERER} and that an operator must fix the render service settings.`,
+  "keys-required": `This Atlas server's render service is set up without the keys its render grants need, so no story can be rendered. ${WITHOUT_RENDERER} and that an operator must complete the setup.`,
   unreachable:
     "The render service could not be reached. Wait a minute, then call story_render again; if it keeps failing, tell the person an operator should check the render service.",
   "browser-unavailable":
@@ -789,13 +791,18 @@ function storyTools({ tool, reads, writes, stories, flow, personalRootId }) {
       cost: 6,
       mapError: renderError,
       // DG-419: a render-unavailable refusal names its reason and advice.
-      errorExtra: (state) =>
-        state.renderReason
+      // DG-382: and whether a retry can help (false without a render service).
+      errorExtra: (state) => ({
+        ...(state.renderReason
           ? {
               reason: state.renderReason,
               hint: RENDER_REASON_HINTS[state.renderReason],
             }
-          : {},
+          : {}),
+        ...(typeof state.renderRetryable === "boolean"
+          ? { retryable: state.renderRetryable }
+          : {}),
+      }),
       properties: {
         documentId: uuid("Story document ID."),
         revisionId: uuid(
@@ -840,6 +847,15 @@ function storyTools({ tool, reads, writes, stories, flow, personalRootId }) {
               error.code === "render-cancelled")
           )
             state.renderReason = renderReasonOf(error);
+          if (
+            state &&
+            error instanceof RenderJobError &&
+            error.code === "render-unavailable"
+          )
+            // DG-382: a setup reason is never retryable, as on the routes.
+            state.renderRetryable =
+              error.retryable === true &&
+              !RENDER_SETUP_REASONS.includes(renderReasonOf(error));
           throw error;
         }
       },
@@ -872,10 +888,7 @@ function storyTools({ tool, reads, writes, stories, flow, personalRootId }) {
         `Only the head revision (${value.headRevisionId}) is drawn; read the story again to render it.`,
       ]);
     if (typeof stories.measure !== "function")
-      throw new RenderJobError("render-unavailable", 503, {
-        retryable: true,
-        reason: "not-configured",
-      });
+      throw renderSetupError("not-configured");
     const result = await stories.measure({
       actor,
       storyId: args.documentId,

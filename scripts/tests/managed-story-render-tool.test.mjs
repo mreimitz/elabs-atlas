@@ -12,7 +12,10 @@ import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { StoreError } from "../../server/managed/store-errors.mjs";
-import { RenderJobError } from "../../server/managed/render-jobs.mjs";
+import {
+  RenderJobError,
+  renderSetupError,
+} from "../../server/managed/render-jobs.mjs";
 import {
   createStoryExports,
   storyPrintPageUrl,
@@ -482,10 +485,11 @@ test("without a render service story_render answers 503 render-unavailable after
   } catch (error) {
     failure = toolFailure(error, tool.mapError);
   }
+  // DG-382: a deployment without a render service says so.
   assert.deepEqual(failure, {
     status: 503,
     code: "render-unavailable",
-    message: "The render service is unavailable.",
+    message: "This deployment has no render service",
   });
   assert.equal(calls.length, 2);
   // An adapter without measure (no render path composed) answers the same.
@@ -524,12 +528,14 @@ test("DG-419: a render-unavailable refusal names its reason and the advice for i
     assert.fail("answered");
   };
   // No render path composed (the hosted deployment without ATLAS_RENDER_SERVICE_URL).
+  // DG-382: not retryable, with the deployment's own message.
   assert.deepEqual(await refusal(toolWorld().tools), {
-    error: "The render service is unavailable.",
+    error: "This deployment has no render service",
     code: "render-unavailable",
     requestId: "r-1",
     reason: "not-configured",
     hint: RENDER_REASON_HINTS["not-configured"],
+    retryable: false,
   });
   // The export service without grants or a client answers the same reason.
   const unconfigured = createStoryExports({
@@ -580,4 +586,97 @@ test("DG-419: a render-unavailable refusal names its reason and the advice for i
   const argument = await refusal(toolWorld().tools, { step: "first" });
   assert.equal(argument.code, "invalid-request");
   assert.equal(argument.reason, undefined);
+});
+
+test("DG-382: a deployment without a render service is not retryable; a busy or unreachable one is", async () => {
+  const refusal = async (measure) => {
+    const tool = toolWorld(measure ? { measure } : {}).tools.get(
+      "story_render",
+    );
+    const state = {};
+    try {
+      await tool.run({
+        actor: keyPerson(),
+        args: { documentId: STORY },
+        requestId: randomUUID(),
+        state,
+      });
+    } catch (error) {
+      return JSON.parse(
+        toolError(error, {
+          mapError: tool.mapError,
+          requestId: "r-1",
+          extra: tool.errorExtra(state),
+        }).content[0].text,
+      );
+    }
+    assert.fail("answered");
+  };
+  // No render path composed, and the export service without grants or a client.
+  const unconfigured = createStoryExports({
+    manifests: { manifest: async () => fixture.manifest },
+  });
+  for (const measure of [undefined, unconfigured.measure]) {
+    const answer = await refusal(measure);
+    assert.equal(answer.code, "render-unavailable");
+    assert.equal(answer.error, "This deployment has no render service");
+    assert.equal(answer.reason, "not-configured");
+    assert.equal(answer.retryable, false);
+    assert.match(answer.hint, /Retrying does not help/);
+    assert.match(answer.hint, /story_validate/);
+    assert.match(answer.hint, /L-004/);
+    assert.match(answer.hint, /slides were not seen/);
+  }
+  // Settings that are not valid, or a service without its keys: also not retryable, with a
+  // message that names no value of the deployment.
+  for (const [reason, message] of [
+    [
+      "config-invalid",
+      "This deployment's render service settings are not valid",
+    ],
+    [
+      "keys-required",
+      "This deployment's render service is missing the keys it needs",
+    ],
+  ]) {
+    const answer = await refusal(async () => {
+      throw renderSetupError(reason);
+    });
+    assert.equal(answer.code, "render-unavailable", reason);
+    assert.equal(answer.error, message, reason);
+    assert.equal(answer.reason, reason);
+    assert.equal(answer.retryable, false, reason);
+    assert.match(answer.hint, /slides were not seen/, reason);
+    assert.doesNotMatch(answer.error, /https?:|ATLAS_/, reason);
+  }
+  // A setup reason is never retryable, whatever the error claims.
+  const claimed = await refusal(async () => {
+    throw new RenderJobError("render-unavailable", 503, {
+      retryable: true,
+      reason: "not-configured",
+    });
+  });
+  assert.equal(claimed.retryable, false);
+  // A busy or unreachable service stays retryable with the generic message.
+  for (const reason of ["unreachable", "browser-unavailable"]) {
+    const answer = await refusal(async () => {
+      throw new RenderJobError("render-unavailable", 503, {
+        retryable: true,
+        reason,
+      });
+    });
+    assert.equal(answer.code, "render-unavailable", reason);
+    assert.equal(answer.error, "The render service is unavailable.", reason);
+    assert.equal(answer.reason, reason);
+    assert.equal(answer.retryable, true, reason);
+  }
+  // A misdirected service (a wrong token or URL) is not retryable, as the client says.
+  const wrong = await refusal(async () => {
+    throw new RenderJobError("render-unavailable", 503, {
+      retryable: false,
+      reason: "token-rejected",
+    });
+  });
+  assert.equal(wrong.retryable, false);
+  assert.equal(wrong.error, "The render service is unavailable.");
 });

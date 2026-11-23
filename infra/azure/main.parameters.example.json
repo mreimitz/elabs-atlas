@@ -36,6 +36,13 @@
     "appMemory": { "value": "2Gi" },
     "appMaxReplicas": { "value": 1 },
     "databasePoolMax": { "value": 10 },
+    "renderService": { "value": true },
+    "renderImage": {
+      "value": "crexample.azurecr.io/atlas-render@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "renderCpu": { "value": "1.0" },
+    "renderMemory": { "value": "2Gi" },
+    "renderMaxReplicas": { "value": 1 },
     "backupSchedule": { "value": "0 2 * * *" },
     "backupGitBranch": { "value": "" },
     "publicOrigin": { "value": "https://atlas.example.com" },

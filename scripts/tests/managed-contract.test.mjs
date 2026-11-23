@@ -264,6 +264,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/session",
     "GET /api/v1/admin/directory",
     "GET /api/v1/admin/orphaned-folders",
+    "GET /api/v1/admin/render-service",
     "GET /api/v1/admin/starter-content",
     "GET /api/v1/admin/users",
     "GET /api/v1/admin/users/{subjectId}",
@@ -4502,4 +4503,62 @@ test("DG-325 design default: administrator-only, mounted, closed request and the
     schemas.Error.properties.code.description,
     /409 design-default-in-use/,
   );
+});
+
+test("DG-382 render service status: an administrator read, mounted, closed shape, no secrets, excluded from MCP", () => {
+  const op = operations.find((o) => o.operationId === "getRenderServiceStatus");
+  assert.ok(op, "getRenderServiceStatus is in the contract");
+  assert.equal(
+    `${op.method.toUpperCase()} ${op.path}`,
+    "GET /api/v1/admin/render-service",
+  );
+  assert.equal(op["x-status"], "implemented");
+  assert.equal(op["x-work-item"], "DG-382");
+  assert.equal(op["x-authorization-action"], "admin.render-service.read");
+  assert.equal(op["x-policy-gate"], "G-RESTRICTED-ADMIN");
+  assert.deepEqual(op.parameters, []);
+  assert.deepEqual(actions["admin.render-service.read"].roles, [
+    "platform-administrator",
+  ]);
+  const route = managedRoute("/api/v1/admin/render-service", "GET");
+  assert.equal(route?.name, "admin-render-service-get");
+  assert.ok(adminRoutes.some((r) => r.name === "admin-render-service-get"));
+  const model = schemas.RenderServiceStatus;
+  assert.equal(model.additionalProperties, false);
+  assert.deepEqual(Object.keys(model.properties).sort(), [
+    "configured",
+    "reachable",
+    "reason",
+    "state",
+  ]);
+  assert.deepEqual(model.required.sort(), ["configured", "reachable", "state"]);
+  assert.deepEqual(model.properties.state.enum, [
+    "not-configured",
+    "config-invalid",
+    "keys-required",
+    "configured",
+  ]);
+  assert.deepEqual(model.properties.reachable.type, ["boolean", "null"]);
+  const admin = contract["x-managed-mcp"].exclusions.excluded.find(
+    (f) => f.family === "admin",
+  );
+  assert.ok(admin.operations.includes("getRenderServiceStatus"));
+});
+
+test("DG-382 render features: the contract says a deployment without a render service is not retryable", () => {
+  for (const id of [
+    "createStoryPdf",
+    "getStoryThumbnail",
+    "getStoryRenderImage",
+  ]) {
+    const op = operations.find((o) => o.operationId === id);
+    assert.match(op.description, /not retryable and without Retry-After/, id);
+    assert.match(op.description, /This deployment has no render service/, id);
+  }
+  const tool = contract["x-managed-mcp"].tools.find(
+    (t) => t.name === "story_render",
+  );
+  assert.match(tool.authorization, /retryable false/);
+  assert.match(tool.authorization, /retryable true/);
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.15.0");
 });

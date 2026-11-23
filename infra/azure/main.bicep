@@ -11,10 +11,12 @@
 //   deployWorkloads = true   additionally each workload identity's read access
 //                            to exactly its own Key Vault secrets (one role
 //                            assignment per secret, never on the vault), then
-//                            the Container App `atlas` and the five jobs.
+//                            the Container App `atlas`, the five jobs and,
+//                            with renderService, the private render service
+//                            `atlas-render` (modules/render.bicep).
 //                            Every Key Vault secret below must exist first,
-//                            and both images must be in the registry (the
-//                            release workflow pushes them). Re-running it
+//                            and the images must be in the registry (the
+//                            release task pushes them). Re-running it
 //                            later replaces the app's template and traffic:
 //                            pass the currently deployed images and release.
 
@@ -161,6 +163,23 @@ param appMaxReplicas int = 1
 @description('ATLAS_DATABASE_POOL_MAX per replica.')
 param databasePoolMax int = 10
 
+@description('Run the private render service (render-service/, DG-382) as the Container App <appName>-render with internal ingress only, and point the app at it (ATLAS_RENDER_SERVICE_URL, ATLAS_RENDER_SERVICE_TOKEN). Needs the Key Vault secret atlas-render-service-token and renderImage. Set false to deploy without it: story pictures, measured diagnostics and the story PDF then answer render-unavailable.')
+param renderService bool = true
+
+@description('Render service image, for example crexample.azurecr.io/atlas-render@sha256:... Required with deployWorkloads and renderService.')
+param renderImage string = ''
+
+@description('vCPU per render service replica (decimal string).')
+param renderCpu string = '1.0'
+
+@description('Memory per render service replica (headless Chromium).')
+param renderMemory string = '2Gi'
+
+@minValue(1)
+@maxValue(10)
+@description('Maximum render service replicas. One replica is always kept warm.')
+param renderMaxReplicas int = 1
+
 @description('Cron expression (UTC) of the nightly backup job.')
 param backupSchedule string = '0 2 * * *'
 
@@ -247,6 +266,7 @@ var secretNames = {
   backupDatabaseUrl: 'atlas-backup-database-url'
   backupGitUrl: 'atlas-backup-git-url'
   backupGitSshKey: 'atlas-backup-git-ssh-key'
+  renderServiceToken: 'atlas-render-service-token'
 }
 
 var jobNames = {
@@ -311,6 +331,13 @@ resource backupIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-1
   tags: tags
 }
 
+// The render service reads only its token; it has no database access.
+resource renderIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' = {
+  name: 'id-${namePrefix}-render'
+  location: location
+  tags: tags
+}
+
 module network 'modules/network.bicep' = if (privateNetwork) {
   name: 'atlas-network'
   params: {
@@ -357,6 +384,7 @@ module registry 'modules/registry.bicep' = {
       migrateIdentity.properties.principalId
       adminIdentity.properties.principalId
       backupIdentity.properties.principalId
+      renderIdentity.properties.principalId
     ]
     pushPrincipalId: deploymentPrincipalId
   }
@@ -418,6 +446,7 @@ var workloadPrincipalIds = {
   migrate: migrateIdentity.properties.principalId
   admin: adminIdentity.properties.principalId
   backup: backupIdentity.properties.principalId
+  render: renderIdentity.properties.principalId
 }
 
 // Key Vault Secrets User per secret (modules/secret-access.bicep), never on the
@@ -435,6 +464,7 @@ var secretAccess = [
       secretNames.entraClientSecret
       secretNames.cursorKeys
       secretNames.apiKeyPepper
+      secretNames.renderServiceToken
     ]
   }
   {
@@ -467,10 +497,26 @@ var secretAccess = [
       secretNames.backupGitSshKey
     ]
   }
+  {
+    identity: 'render'
+    secrets: [
+      secretNames.renderServiceToken
+    ]
+  }
 ]
 
+// Without the render service (renderService = false) no identity reads its
+// token, so the secret need not exist, and the render identity reads nothing.
+var grantedSecretAccess = filter(
+  map(secretAccess, access => {
+    identity: access.identity
+    secrets: filter(access.secrets, name => renderService || name != secretNames.renderServiceToken)
+  }),
+  access => !empty(access.secrets)
+)
+
 module secretReaders 'modules/secret-access.bicep' = [
-  for access in secretAccess: if (deployWorkloads) {
+  for access in grantedSecretAccess: if (deployWorkloads) {
     name: 'atlas-secret-access-${access.identity}'
     params: {
       vaultName: vault.outputs.name
@@ -510,6 +556,13 @@ var appEnv = concat(
     { name: 'ATLAS_MCP_ENABLED', value: mcpEnabled ? 'true' : 'false' }
   ],
   identitySettings,
+  // The render service's internal HTTPS origin and the shared token.
+  renderService
+    ? [
+        { name: 'ATLAS_RENDER_SERVICE_URL', value: 'https://${render!.outputs.fqdn}' }
+        { name: 'ATLAS_RENDER_SERVICE_TOKEN', secretRef: 'render-service-token' }
+      ]
+    : [],
   empty(releaseVersion) ? [] : [{ name: 'ATLAS_RELEASE_VERSION', value: releaseVersion }],
   empty(releaseCommit) ? [] : [{ name: 'ATLAS_RELEASE_COMMIT', value: releaseCommit }]
 )
@@ -533,13 +586,47 @@ module app 'modules/app.bicep' = if (deployWorkloads) {
     cpu: appCpu
     memory: appMemory
     maxReplicas: appMaxReplicas
-    secrets: [
-      kvSecret('database-url', secretNames.databaseUrl, vault.outputs.uri, appIdentity.id)
-      kvSecret('entra-client-secret', secretNames.entraClientSecret, vault.outputs.uri, appIdentity.id)
-      kvSecret('cursor-keys', secretNames.cursorKeys, vault.outputs.uri, appIdentity.id)
-      kvSecret('api-key-pepper', secretNames.apiKeyPepper, vault.outputs.uri, appIdentity.id)
-    ]
+    secrets: concat(
+      [
+        kvSecret('database-url', secretNames.databaseUrl, vault.outputs.uri, appIdentity.id)
+        kvSecret('entra-client-secret', secretNames.entraClientSecret, vault.outputs.uri, appIdentity.id)
+        kvSecret('cursor-keys', secretNames.cursorKeys, vault.outputs.uri, appIdentity.id)
+        kvSecret('api-key-pepper', secretNames.apiKeyPepper, vault.outputs.uri, appIdentity.id)
+      ],
+      renderService
+        ? [kvSecret('render-service-token', secretNames.renderServiceToken, vault.outputs.uri, appIdentity.id)]
+        : []
+    )
     env: appEnv
+  }
+}
+
+// The private render service (DG-382): same environment, internal ingress
+// only, one warm replica. It loads only pages of the public origin, the
+// origin the web app names in every render job.
+module render 'modules/render.bicep' = if (deployWorkloads && renderService) {
+  name: 'atlas-render'
+  dependsOn: [
+    secretReaders
+    // Without public access the secrets are reached only through the
+    // endpoints.
+    privateEndpoints
+  ]
+  params: {
+    location: location
+    appName: '${appName}-render'
+    tags: tags
+    environmentId: environment.outputs.id
+    identityId: renderIdentity.id
+    registryServer: registry.outputs.loginServer
+    image: renderImage
+    cpu: renderCpu
+    memory: renderMemory
+    maxReplicas: renderMaxReplicas
+    secrets: [
+      kvSecret('render-service-token', secretNames.renderServiceToken, vault.outputs.uri, renderIdentity.id)
+    ]
+    allowedOrigins: publicOrigin
   }
 }
 
@@ -609,5 +696,6 @@ output jobIdentityClientIds object = {
   backup: backupIdentity.properties.clientId
 }
 output containerAppFqdn string = deployWorkloads ? app!.outputs.fqdn : ''
+output renderServiceUrl string = deployWorkloads && renderService ? 'https://${render!.outputs.fqdn}' : ''
 output jobNames object = jobNames
 output keyVaultSecretNames object = secretNames

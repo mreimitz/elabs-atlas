@@ -10,7 +10,10 @@
 #      newer than the release serving production;
 #   3. run the migrations and the database grants with the new operations
 #      image, then point the other jobs at it;
-#   4. roll the Container App over with rollout.sh, which moves traffic only
+#   4. move the private render service (<app>-render, DG-382), when the
+#      deployment has one, to the run's atlas-render image, so Chromium
+#      security fixes arrive with every release;
+#   5. roll the Container App over with rollout.sh, which moves traffic only
 #      after the readiness checks pass and moves it back if they fail after
 #      the switch.
 #
@@ -98,7 +101,10 @@ for job in db-roles-init backup admin; do
   bash "${here}/job.sh" update "${app}-${job}" "${ops_image}"
 done
 
-# 4. The app.
+# 4. The render service, when this deployment runs one.
+bash "${here}/render-release.sh" "${server}"
+
+# 5. The app.
 suffix="v${release_version//./-}-r$(tr '[:upper:]' '[:lower:]' <<<"${run}")"
 IMAGE="${app_image}" RELEASE_VERSION="${release_version}" RELEASE_COMMIT="${release_commit}" \
   REVISION_SUFFIX="${suffix}" bash "${here}/rollout.sh"

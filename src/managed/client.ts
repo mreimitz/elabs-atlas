@@ -149,6 +149,8 @@ import {
   parseRecovery,
   parseSignOutResult,
   parseStarterContent,
+  parseRenderServiceStatus,
+  type RenderServiceStatus,
   type StarterContent,
   type AdminDirectoryEntry,
   type AdminUser,
@@ -1532,6 +1534,11 @@ export interface ManagedClient {
   sendInvitationEmail(subjectId: string): Promise<InvitationEmailResult>;
   /** DG-109 step 2b, administrators only (404 for anyone else). */
   getStarterContent(signal?: AbortSignal): Promise<StarterContent>;
+  /**
+   * DG-382, administrators only (404 for anyone else): whether the render service is set up
+   * and reachable; never its URL or token.
+   */
+  getRenderServiceStatus(signal?: AbortSignal): Promise<RenderServiceStatus>;
   /**
    * One batch of adding (or resuming) the starter folders as the caller: `running` (202)
    * while starters are left, so the caller sends the next one; `complete` or `incomplete`
@@ -3321,6 +3328,8 @@ export function createManagedClient(
       ),
     getStarterContent: async (signal) =>
       get(`${V1}/admin/starter-content`, parseStarterContent, signal),
+    getRenderServiceStatus: async (signal) =>
+      get(`${V1}/admin/render-service`, parseRenderServiceStatus, signal),
     addStarterContent: async () =>
       json(
         await command("POST", `${V1}/admin/starter-content`),

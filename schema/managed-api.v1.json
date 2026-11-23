@@ -11842,6 +11842,71 @@
         "description": "DG-217: the platform's activity per day: views split by channel, unique viewers, active people (who viewed, commented, resolved or saved a revision), comments written, threads resolved and revisions saved. Administrators only: anyone else gets 404, decided before the query is examined. window is Nd (1 to 365, default 30d): the N UTC days ending today, oldest first, every day present (zeros where nothing happened). Completed days come from the daily rollup (a day the rollup has not reached yet is rolled up before the answer); today is counted live. totals add the days, except the distinct counts, which are distinct over the whole window. The owner's own views of their draft are never counted. format=csv answers text/csv; charset=utf-8 with the same days: a header row (date, then the metrics in snake_case) and one row per day. Reads only: no CSRF, If-Match or audit."
       }
     },
+    "/api/v1/admin/render-service": {
+      "get": {
+        "operationId": "getRenderServiceStatus",
+        "summary": "render service status",
+        "description": "DG-382. Administrators only (anyone else gets 404). Whether this deployment has a render service and whether it answers now. state: not-configured (no service set), config-invalid (its settings are not valid), keys-required (keys the render grants need are missing) or configured. reachable is null unless configured; then true when the service's health check answered ready, else false with the reason (unreachable, browser-unavailable, token-rejected, wrong-endpoint; not-configured when no render path was composed). The answer never carries a URL, host, token or upstream message. Reads only: the one health request, no audit, no write.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.render-service.read",
+        "x-work-item": "DG-382",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderServiceStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/api/v1/admin/starter-content": {
       "get": {
         "operationId": "getStarterContent",
@@ -13439,7 +13504,7 @@
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
         },
-        "description": "DG-226 milestone 3: the PDF of one route of the story (owner decision 2026-11-20: any route, in the version the caller is viewing): the route the body's route names (a story id), else the default route; of the story's current publication (publication-live, the view the print page reads) or, with revisionId, of the story's head draft (revision-live, the print page's &draft), which only the story's authors may read (anyone else, a publication reader included, is the same 404 as an unknown story) and which must still be revisionId, else 409 conflict (the draft changed: reload and export again; the job then runs under a render grant sealing that revision). A route the story does not list is 422 unknown-route, before anything is drawn. The page is drawn by the private render service from the hosted print page, which reads as the caller through a one-job render grant (never a service identity). A scene the caller may not read is its placeholder page; a readable scene without the show capability is a restricted placeholder; a malformed scene is a missing placeholder. Browser session only, with the exact Origin and the session's X-CSRF-Token; a personal API key, an unknown, unpublished or unreadable story are the same 404 not-found. The body is {acknowledgeUngoverned: true} with optional route and revisionId (CreateStoryPdfRequest); any other key or value, or any query, is 400. Before the file is sent the server writes an export record (export.create acknowledged as ungoverned: on the publication's revision through the publication, or for a draft on the revision directly) with the route's id, the story's revision and, for a publication, the publication, and one part per page, and one export.record audit row; no record, no file. A publication replaced, or a drawn part's access changed, while the PDF was drawn is 409 export-parts-changed (export again). A story whose readable parts and the caller's groups do not fit one grant is 413 render-scope-too-large, never a partial file. Without a configured render service the answer is 503 render-unavailable; the service busy is 429 capacity-exceeded and its outage or deadline 503, both with Retry-After; a page the service could not draw is 422 (render-failed, render-no-pages, render-too-large); a story without a default route asked for no route is 422 render-failed. Web readiness never depends on the render service. There is no interactive offline HTML export."
+        "description": "DG-226 milestone 3: the PDF of one route of the story (owner decision 2026-11-20: any route, in the version the caller is viewing): the route the body's route names (a story id), else the default route; of the story's current publication (publication-live, the view the print page reads) or, with revisionId, of the story's head draft (revision-live, the print page's &draft), which only the story's authors may read (anyone else, a publication reader included, is the same 404 as an unknown story) and which must still be revisionId, else 409 conflict (the draft changed: reload and export again; the job then runs under a render grant sealing that revision). A route the story does not list is 422 unknown-route, before anything is drawn. The page is drawn by the private render service from the hosted print page, which reads as the caller through a one-job render grant (never a service identity). A scene the caller may not read is its placeholder page; a readable scene without the show capability is a restricted placeholder; a malformed scene is a missing placeholder. Browser session only, with the exact Origin and the session's X-CSRF-Token; a personal API key, an unknown, unpublished or unreadable story are the same 404 not-found. The body is {acknowledgeUngoverned: true} with optional route and revisionId (CreateStoryPdfRequest); any other key or value, or any query, is 400. Before the file is sent the server writes an export record (export.create acknowledged as ungoverned: on the publication's revision through the publication, or for a draft on the revision directly) with the route's id, the story's revision and, for a publication, the publication, and one part per page, and one export.record audit row; no record, no file. A publication replaced, or a drawn part's access changed, while the PDF was drawn is 409 export-parts-changed (export again). A story whose readable parts and the caller's groups do not fit one grant is 413 render-scope-too-large, never a partial file. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382); the service busy is 429 capacity-exceeded and its outage or deadline 503, both with Retry-After; a page the service could not draw is 422 (render-failed, render-no-pages, render-too-large); a story without a default route asked for no route is 422 render-failed. Web readiness never depends on the render service. There is no interactive offline HTML export."
       }
     },
     "/api/v1/stories/{documentId}/thumbnail": {
@@ -13510,7 +13575,7 @@
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
         },
-        "description": "DG-226 milestone 5: one scene of the default route of the story's current publication (publication-live), or with revision of that story revision (owner decision 2026-11-07: the draft and older revisions, for the slide sorter, history and compare), as a PNG, drawn by the private render service as the caller, like createStoryPdf. A revision is drawn under a render grant that seals that revision, so it can never draw another, and its pages are kept apart from the publication's. Authorized as the story's own read: an unknown, unpublished or unreadable story is 404 not-found, and so is a scene key the caller's default route does not have; a scene the caller may not read is its placeholder image. Browser session only. Cache-Control no-store: browsers and proxies keep nothing. The server keeps a route's pages for 5 minutes under a key that holds the caller and everything the caller's own manifest granted, and reads the manifest before every lookup, so a caller who may no longer read the story gets 404, never a kept image. A route of more than 30 pages is 422 too-many-pages. Without a configured render service the answer is 503 render-unavailable. Reads only: no audit or ETag."
+        "description": "DG-226 milestone 5: one scene of the default route of the story's current publication (publication-live), or with revision of that story revision (owner decision 2026-11-07: the draft and older revisions, for the slide sorter, history and compare), as a PNG, drawn by the private render service as the caller, like createStoryPdf. A revision is drawn under a render grant that seals that revision, so it can never draw another, and its pages are kept apart from the publication's. Authorized as the story's own read: an unknown, unpublished or unreadable story is 404 not-found, and so is a scene key the caller's default route does not have; a scene the caller may not read is its placeholder image. Browser session only. Cache-Control no-store: browsers and proxies keep nothing. The server keeps a route's pages for 5 minutes under a key that holds the caller and everything the caller's own manifest granted, and reads the manifest before every lookup, so a caller who may no longer read the story gets 404, never a kept image. A route of more than 30 pages is 422 too-many-pages. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382); an unreachable or busy service is 503 render-unavailable or 429 capacity-exceeded, with Retry-After. Reads only: no audit or ETag."
       }
     },
     "/api/v1/stories/{documentId}/render-image": {
@@ -13582,7 +13647,7 @@
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
         },
-        "description": "DG-227 story_render images (owner decision 2026-11-07, short-lived link): one slide's picture from the render a story_render call drew, for the person who asked only. The token is sealed (the deployment's cursor keyring under its own HKDF info, bound to the tenant and the asking person) and binds the purpose story-render-image, the person, the story, the drawn revision, the slide, the step, the width and an expiry of at most 5 minutes, never later than the kept render. It is bound to the person, not the credential. Exactly one credential is accepted (owner decision 2026-11-07; the one /api operation that names personalApiKey): the session cookie, or one 'Authorization: Bearer <personal API key>' checked exactly as /mcp checks it and counted against the same per-key, per-person and process limits (429 with Retry-After). A cookie and a key together are 400 invalid-request; a missing, malformed, unknown, expired or revoked key is 401 with 'WWW-Authenticate: Bearer realm=\"atlas\"'; a key request carrying an Origin header is 403 csrf-invalid, and no CORS headers are sent, so no web page can use a key. Without hosted MCP no key is accepted (401). At request time the same reads as story_read (getDocument and getRevision of the sealed revision) and the story's revision-live manifest run again as the caller. A token that does not open for the caller (another person, tampered, another kind of seal or a public cursor), another purpose, an expired token, another story than the path's, a story the caller may no longer read, a head that moved on and a render no longer kept are all the same 404 not-found; the reason goes only to the server's structured log. Never renders: a dropped render stays 404 until story_render is called again. Cache-Control no-store (browsers, proxies and shared caches keep nothing); X-Content-Type-Options nosniff, a sandboxing Content-Security-Policy, Cross-Origin-Resource-Policy same-origin, Referrer-Policy no-referrer and an inline Content-Disposition. Without a configured render service 503 render-unavailable. Reads only: no audit or ETag."
+        "description": "DG-227 story_render images (owner decision 2026-11-07, short-lived link): one slide's picture from the render a story_render call drew, for the person who asked only. The token is sealed (the deployment's cursor keyring under its own HKDF info, bound to the tenant and the asking person) and binds the purpose story-render-image, the person, the story, the drawn revision, the slide, the step, the width and an expiry of at most 5 minutes, never later than the kept render. It is bound to the person, not the credential. Exactly one credential is accepted (owner decision 2026-11-07; the one /api operation that names personalApiKey): the session cookie, or one 'Authorization: Bearer <personal API key>' checked exactly as /mcp checks it and counted against the same per-key, per-person and process limits (429 with Retry-After). A cookie and a key together are 400 invalid-request; a missing, malformed, unknown, expired or revoked key is 401 with 'WWW-Authenticate: Bearer realm=\"atlas\"'; a key request carrying an Origin header is 403 csrf-invalid, and no CORS headers are sent, so no web page can use a key. Without hosted MCP no key is accepted (401). At request time the same reads as story_read (getDocument and getRevision of the sealed revision) and the story's revision-live manifest run again as the caller. A token that does not open for the caller (another person, tampered, another kind of seal or a public cursor), another purpose, an expired token, another story than the path's, a story the caller may no longer read, a head that moved on and a render no longer kept are all the same 404 not-found; the reason goes only to the server's structured log. Never renders: a dropped render stays 404 until story_render is called again. Cache-Control no-store (browsers, proxies and shared caches keep nothing); X-Content-Type-Options nosniff, a sandboxing Content-Security-Policy, Cross-Origin-Resource-Policy same-origin, Referrer-Policy no-referrer and an inline Content-Disposition. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382); an unreachable or busy service is retryable, with Retry-After. Reads only: no audit or ETag."
       }
     },
     "/api/v1/stories/{documentId}/manifest": {
@@ -29838,6 +29903,43 @@
           }
         ]
       },
+      "RenderServiceStatus": {
+        "type": "object",
+        "description": "DG-382: whether this deployment has a render service and whether it answers. No URL, host, token or upstream message.",
+        "required": ["configured", "state", "reachable"],
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "not-configured",
+              "config-invalid",
+              "keys-required",
+              "configured"
+            ]
+          },
+          "reachable": {
+            "type": ["boolean", "null"],
+            "description": "null unless configured; true when the health check answered ready."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "not-configured",
+              "config-invalid",
+              "keys-required",
+              "unreachable",
+              "browser-unavailable",
+              "token-rejected",
+              "wrong-endpoint"
+            ],
+            "description": "Why it is not usable; absent when configured and reachable."
+          }
+        },
+        "additionalProperties": false
+      },
       "StarterContent": {
         "type": "object",
         "properties": {
@@ -42573,6 +42675,11 @@
       "condition": "Administrator evidence; team folders only, metadata only, from stored evidence.",
       "workItem": "DG-73"
     },
+    "admin.render-service.read": {
+      "roles": ["platform-administrator"],
+      "condition": "Administrator evidence; whether the render service is configured and reachable, never its URL, host or token; reads only, not audited.",
+      "workItem": "DG-382"
+    },
     "admin.statistics.read": {
       "roles": ["platform-administrator"],
       "condition": "Administrator evidence; tenant-wide daily counts only, no names, titles or content; reads only, not audited.",
@@ -43652,7 +43759,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.14.0"
+      "version": "3.15.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44464,7 +44571,7 @@
           "history.read",
           "publication.read"
         ],
-        "authorization": "DG-227. First the same reads as story_read (getDocument and getRevision of the head as the caller; any other kind, and a story the caller may not read, is the same not-found story_read answers). Then getStoryManifest's revision-live view as the caller and one measure job of the private render service (DG-226) on the story's print page under a one-job render grant minted from that manifest, which lets the service's browser read only what that manifest granted, read-only, rechecking the caller's API key on every read. Answers the measured stage (L-201..L-203) of the default route's slide scenes, at most 30. Then one PNG job of the same route through the kept route renders thumbnails use (none when that render is kept), and per chosen slide an imageUrl: a link to getStoryRenderImage, valid at most 5 minutes and only for the same person, with their browser session or their personal API key (null when the render was too large to keep). The render service answers one kind per job, so measure and PNG are two jobs. An unsaved text, another revision than the head and a step other than last are invalid-request. Without a render service 503 render-unavailable. Writes nothing."
+        "authorization": "DG-227. First the same reads as story_read (getDocument and getRevision of the head as the caller; any other kind, and a story the caller may not read, is the same not-found story_read answers). Then getStoryManifest's revision-live view as the caller and one measure job of the private render service (DG-226) on the story's print page under a one-job render grant minted from that manifest, which lets the service's browser read only what that manifest granted, read-only, rechecking the caller's API key on every read. Answers the measured stage (L-201..L-203) of the default route's slide scenes, at most 30. Then one PNG job of the same route through the kept route renders thumbnails use (none when that render is kept), and per chosen slide an imageUrl: a link to getStoryRenderImage, valid at most 5 minutes and only for the same person, with their browser session or their personal API key (null when the render was too large to keep). The render service answers one kind per job, so measure and PNG are two jobs. An unsaved text, another revision than the head and a step other than last are invalid-request. Without a usable render service 503 render-unavailable with retryable false (none configured: \"This deployment has no render service\"; contract 3.15.0, DG-382): rely on story_validate and tell the person the slides were not seen. A busy or unreachable service is render-unavailable with retryable true. Writes nothing."
       },
       {
         "name": "asset_stats",
@@ -44944,7 +45051,7 @@
         },
         {
           "family": "admin",
-          "reason": "Administration beyond the existing admin tools (invitations, directory search, bulk suspension and sign-out, starter content, design defaults) stays in the browser; reopenable later.",
+          "reason": "Administration beyond the existing admin tools (invitations, directory search, bulk suspension and sign-out, starter content, design defaults, render service status) stays in the browser; reopenable later.",
           "decided": "2026-11-08",
           "decision": "Owner decision 2026-11-08 (RS-29 decision 4)",
           "operations": [
@@ -44956,7 +45063,8 @@
             "bulkSignOutUsers",
             "getStarterContent",
             "addStarterContent",
-            "setDesignDefault"
+            "setDesignDefault",
+            "getRenderServiceStatus"
           ]
         },
         {

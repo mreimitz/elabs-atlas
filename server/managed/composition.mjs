@@ -146,7 +146,8 @@ import {
 } from "./render-service-client.mjs";
 import { createStoryExports } from "./story-exports.mjs";
 import { createStoryRenderImages } from "./story-render-images.mjs";
-import { RenderJobError } from "./render-jobs.mjs";
+import { renderSetupError } from "./render-jobs.mjs";
+import { createRenderStatus } from "./render-status.mjs";
 
 /**
  * The G-RESTRICTED-ADMIN company administrator group seam (owner decisions
@@ -1796,10 +1797,10 @@ function composeWith({
                     )
                       // DG-419: the refusal names which precondition failed
                       // (render-reasons.mjs), set once composition ends.
-                      throw new RenderJobError("render-unavailable", 503, {
-                        retryable: true,
-                        reason: reasonForRenderStatus(renderStatus),
-                      });
+                      // DG-382: a missing service is not retryable.
+                      throw renderSetupError(
+                        reasonForRenderStatus(renderStatus),
+                      );
                     return dependencies.storyExports.measure(args);
                   },
                   // DG-227 story_render image links (owner decision 2026-11-07):
@@ -1905,6 +1906,14 @@ function composeWith({
         });
     }
   }
+  // DG-382: the render service's state, for the render routes' refusal and the
+  // administrators' read (GET /api/v1/admin/render-service); never a URL or token.
+  // Only beside the signed-in routes that read it (none without identity).
+  if (dependencies.identity)
+    dependencies.renderStatus = createRenderStatus({
+      status: renderStatus,
+      service: dependencies.renderService,
+    });
   const status = Object.freeze({
     store: storeResult.status,
     identity: identityStatus,

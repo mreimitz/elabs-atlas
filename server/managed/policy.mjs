@@ -88,6 +88,8 @@ export const ADMINISTRATION_ACTIONS = Object.freeze([
   "admin.announcements.manage",
   // DG-325: make a published design the tenant's default of its kind (untargeted).
   "admin.design-defaults.manage",
+  // DG-382: read whether the render service is set up and reachable (untargeted).
+  "admin.render-service.read",
 ]);
 const roles = ["reader", "contributor", "folder-owner"];
 /**

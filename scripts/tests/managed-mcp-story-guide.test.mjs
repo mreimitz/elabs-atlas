@@ -201,6 +201,28 @@ test("DG-411 (contract 3.13.0): the guide and the skill say insertScene takes an
   assert.match(skillText, /contract 3\.13\.0 adds `section` to `insertScene`/);
 });
 
+test("DG-382 (contract 3.15.0): the guide and the skills say what a client does without a renderer", () => {
+  const step = STORY_GUIDE.steps.find((text) => text.startsWith("7. "));
+  for (const [label, text] of [
+    ["guide", step],
+    ["skill", skillText],
+    [
+      "shared workflow",
+      readFileSync(
+        join(root, "mcp/skills/atlas/references/shared-workflow.md"),
+        "utf8",
+      ).replace(/\s+/g, " "),
+    ],
+  ]) {
+    assert.match(text, /render-unavailable`? with `?retryable:? false/, label);
+    assert.match(text, /story_validate/, label);
+    assert.match(text, /L-004`?,? needs no renderer/, label);
+    assert.match(text, /tell the person the slides were not seen/, label);
+  }
+  // A busy or unreachable renderer is still worth one more call.
+  assert.match(step, /retryable is true .*call story_render again/);
+});
+
 test("the guide says ungroupSection refuses a shared section and points to removeSection", () => {
   // Review R6: an MCP client learns the refusal before it is refused.
   assert.match(

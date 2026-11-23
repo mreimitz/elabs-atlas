@@ -780,6 +780,121 @@ test("route: without the render service both routes are 503 render-unavailable",
   assert.equal(ready.status, 200);
 });
 
+test("DG-382 route: without a render service every render route says so, not retryable, without Retry-After", async (t) => {
+  const alice = person();
+  const routes = [
+    [
+      "pdf",
+      `/api/v1/stories/${STORY}/pdf`,
+      {
+        method: "POST",
+        headers: unsafe("alice"),
+        body: JSON.stringify({ acknowledgeUngoverned: true }),
+      },
+    ],
+    [
+      "thumbnail",
+      `/api/v1/stories/${STORY}/thumbnail?scene=s-open`,
+      { headers: cookie("alice") },
+    ],
+    // The pictures of history and compare: a revision's thumbnail.
+    [
+      "revision thumbnail",
+      `/api/v1/stories/${STORY}/thumbnail?scene=s-open&revision=${randomUUID()}`,
+      { headers: cookie("alice") },
+    ],
+    // story_render's image links.
+    [
+      "render image",
+      `/api/v1/stories/${STORY}/render-image?token=t`,
+      { headers: cookie("alice") },
+    ],
+  ];
+  for (const [renderStatus, message] of [
+    [undefined, "This deployment has no render service"],
+    [
+      { absentReason: "not-configured" },
+      "This deployment has no render service",
+    ],
+    [
+      { absentReason: "config-invalid" },
+      "This deployment's render service settings are not valid",
+    ],
+    [
+      { absentReason: "keys-required" },
+      "This deployment's render service is missing the keys it needs",
+    ],
+  ]) {
+    const port = await startServer(t, {
+      ...routeDependencies({ alice }, null),
+      ...(renderStatus ? { renderStatus } : {}),
+    });
+    for (const [name, path, init] of routes) {
+      const answer = await call(port, path, init);
+      const what = `${name} ${renderStatus?.absentReason ?? "none"}`;
+      assert.equal(answer.status, 503, what);
+      assert.equal(answer.json.code, "render-unavailable", what);
+      assert.equal(answer.json.error, message, what);
+      assert.equal(answer.headers["retry-after"], undefined, what);
+    }
+  }
+  // An export service without grants or a client answers the same.
+  const bare = createStoryExports({ manifests: manifestService() });
+  const port = await startServer(t, routeDependencies({ alice }, bare));
+  for (const [name, path, init] of routes.slice(0, 2)) {
+    const answer = await call(port, path, init);
+    assert.equal(answer.status, 503, name);
+    assert.equal(answer.json.error, "This deployment has no render service");
+    assert.equal(answer.headers["retry-after"], undefined, name);
+  }
+});
+
+test("DG-382 route: a busy or unreachable render service stays retryable, with Retry-After", async (t) => {
+  const alice = person();
+  for (const reason of ["unreachable", "browser-unavailable"]) {
+    const s = setup({
+      answer: () => {
+        throw new RenderJobError("render-unavailable", 503, {
+          retryable: true,
+          reason,
+        });
+      },
+    });
+    const port = await startServer(t, routeDependencies({ alice }, s.exports));
+    const thumb = await call(
+      port,
+      `/api/v1/stories/${STORY}/thumbnail?scene=s-open`,
+      { headers: cookie("alice") },
+    );
+    assert.equal(thumb.status, 503, reason);
+    assert.equal(thumb.json.code, "render-unavailable", reason);
+    assert.equal(thumb.json.error, "The render service is unavailable.");
+    assert.equal(thumb.headers["retry-after"], "5", reason);
+    const pdf = await call(port, `/api/v1/stories/${STORY}/pdf`, {
+      method: "POST",
+      headers: unsafe("alice"),
+      body: JSON.stringify({ acknowledgeUngoverned: true }),
+    });
+    assert.equal(pdf.status, 503, reason);
+    assert.equal(pdf.headers["retry-after"], "5", reason);
+  }
+  // A slow service too.
+  const slow = setup({
+    answer: () => {
+      throw new RenderJobError("render-timeout", 503, { retryable: true });
+    },
+  });
+  const port = await startServer(t, routeDependencies({ alice }, slow.exports));
+  const late = await call(
+    port,
+    `/api/v1/stories/${STORY}/thumbnail?scene=s-open`,
+    { headers: cookie("alice") },
+  );
+  assert.equal(late.status, 503);
+  assert.equal(late.json.code, "render-timeout");
+  assert.equal(late.headers["retry-after"], "5");
+});
+
 test("route: thumbnails are no-store PNGs; a non-reader gets 404, never a kept image", async (t) => {
   const alice = person();
   const bob = person();

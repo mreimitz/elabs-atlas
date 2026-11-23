@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Neutral-pack test expectations"
 description: "The database suites and the hosted browser walk pass on a fresh clone under the neutral organization pack, reading every pack-specific expectation (seed versions, colours, catalog vendor entries, story decks, project tags) from the active pack instead of hard-coding the previous one."
 tags: ["roadmap", "DG-359"]
-timestamp: "2026-11-18T23:30:00Z"
+timestamp: "2026-11-23T15:00:24Z"
 status: "active"
 mcp: "n/a: test expectations plus display-only fixes (Create dialog, reference picker, Story panel tabs, a story opened at a diagram scene); adds or changes no hosted capability or route"
 ---
@@ -21,7 +21,7 @@ The open repository cannot prove itself before it goes public: on the first clea
 ## Milestones
 
 - [x] Starter-content and design-seed database suites read the shipped story design version and project tags from the active pack and pass under the neutral pack
-- [ ] Walk steps that check the illustration palette, the pack vendor's catalog entry, the project logo, story surfaces, story decks and design counts take their expectations from the active pack and pass
+- [x] Walk steps that check the illustration palette, the pack vendor's catalog entry, the project logo, story surfaces, story decks and design counts take their expectations from the active pack and pass
 - [x] A fresh baseline run separates the remaining database suite failures that already occur on the source repository from any caused by the neutral cut, and each is fixed or recorded with evidence
 
 ## Linked research

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-23T15:59:25Z"
+timestamp: "2026-11-23T16:31:41Z"
 status: "current"
 ---
 
@@ -519,6 +519,21 @@ Completed 2026-11-05. Roadmap item: [DG-240](/Roadmap/completed/DG-240-deploymen
 - `src/spec/`
 - `src/catalog/`
 - `server/managed/`
+
+### DG-241 — Cross-cutting bar follow-ups
+
+Completed 2026-11-23. Roadmap item: [DG-241](/Roadmap/completed/DG-241-crosscut-bar-follow-ups/item.md).
+
+**Shipped:** A lifted crosscut route follows a drag (content end on the content border, bar end on the bar, label with it; unchanged when nothing moved) and draws selected, with the story markers of the flows it absorbs, when one of them is selected (6047c019; pnpm gate exit 0 873s on patch-identical 80429b68; crosscutWalk 16/16 on 6047c019)
+
+**Planned vs delivered:** Milestone 3 (single node as a crosscut bar) dropped by owner decision 2026-11-23: a crosscut bar stays a zone only; The refit shows during a drag and while the first-drag prompt waits; manual layout draws no lifted routes, so a kept drag needs nothing more
+
+**Known gaps:** Bridges (hops) on a moved lifted route are dropped until the next layout; No browser check of the absorbed flows' story markers; unit tests only
+
+**Where the code lives:**
+
+- `src/edges/`
+- `src/layout/`
 
 ### DG-266 — Crosscut bar spans all content beside a support zone
 

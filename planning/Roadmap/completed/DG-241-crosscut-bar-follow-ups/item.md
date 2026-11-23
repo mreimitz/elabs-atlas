@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Cross-cutting bar follow-ups"
 description: "A crosscut bar refits after a node drag, story markers and selection reach flows absorbed into a bar, and a single node can be a crosscut bar."
 tags: ["roadmap", "DG-241"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
+timestamp: "2026-11-23T16:31:41Z"
+status: "done"
 mcp: "n/a: canvas drawing fix, no new capability"
 ---
 
@@ -22,7 +22,7 @@ DG-232 shipped crosscut bars for groups only (owner decision 2026-10-25); drag, 
 
 - [x] Refit after drag
 - [x] Story markers and selection for absorbed flows
-- [ ] Single node as a crosscut bar
+- [ ] Single node as a crosscut bar (dropped: owner decision 2026-11-23, a crosscut bar stays a zone only)
 
 ## Linked research
 

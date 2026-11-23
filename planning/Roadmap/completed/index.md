@@ -146,6 +146,7 @@
 * [Illustration reveal and step playback](DG-239-illustration-motion-playback/) - Browse illustration reveal and step playback.
 * [Catalog service + metadata: catalog/<vendor>.yaml (MCP-filled, hand-curated), parts, merge with icon index, read-only pages](DG-24-catalog-service/) - Browse catalog service + metadata: catalog/<vendor>.yaml (mcp-filled, hand-curated), parts, merge with icon index, read-only pages.
 * [Deployment catalog defaults and completion test](DG-240-deployment-catalog-defaults/) - Browse deployment catalog defaults and completion test.
+* [Cross-cutting bar follow-ups](DG-241-crosscut-bar-follow-ups/) - Browse cross-cutting bar follow-ups.
 * [Calm flow lines for architecture](DG-242-calm-flow-lines/) - Browse calm flow lines for architecture.
 * [Flow animation styles](DG-243-flow-animation-styles/) - Browse flow animation styles.
 * [Calm organization look for the other diagram kinds](DG-244-calm-other-kinds/) - Browse calm organization look for the other diagram kinds.

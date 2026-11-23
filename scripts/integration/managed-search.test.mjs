@@ -678,9 +678,13 @@ test("hosted full-text search on PostgreSQL never reveals what the caller cannot
         one.pageIds.every((ids) => ids.length <= 1),
         JSON.stringify(one.pageIds),
       );
-      // The review's case at the default budget: two ~1.2 MB descriptions
-      // of "a a a ..." and a 16-word query of "a". A page never matches
-      // both, and each page answers well inside the route timeout.
+      // The review's case at the default budget: two documents of ~1.2 MB
+      // of "a a a ..." each and a 16-word query of "a". A page never matches
+      // both, and each page answers well inside the route timeout. Each
+      // document's text is split over two scalars of ~600 KB (its
+      // description and a node's description): a write refuses any one
+      // scalar over 1 MiB (YAML_WRITE_LIMITS.lexeme, safe-yaml.mjs), so the
+      // review's single 1.2 MB scalar can no longer be stored.
       const large = await folder("Large", [[owner, "folder-owner"]]);
       const big = [];
       for (const n of [1, 2])
@@ -693,7 +697,8 @@ test("hosted full-text search on PostgreSQL never reveals what the caller cannot
               diagramYaml({
                 title: `Large ${n}`,
                 nodeId: `large${n}`,
-                description: `largeword ${"a ".repeat(600000).trim()}`,
+                description: `largeword ${"a ".repeat(300000).trim()}`,
+                extra: `  - id: large${n}more\n    description: ${"a ".repeat(300000).trim()}`,
               }),
             )
           ).id,

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T21:20:17Z"
+timestamp: "2026-11-23T23:32:35Z"
 status: "active"
 ---
 
@@ -438,6 +438,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-444-bound-the-browser-s](completed/DG-444-bound-the-browser-s/item.md) — Bound the browser's front-matter reader · `done`
 * [DG-445-release-add-leaves-no](completed/DG-445-release-add-leaves-no/item.md) — Release add leaves no releases document on a stale project save · `done`
 * [DG-446-story-version-links-open](completed/DG-446-story-version-links-open/item.md) — Story version links open that version · `done`
+* [DG-450-managed-search-db-suite](completed/DG-450-managed-search-db-suite/item.md) — managed-search DB suite stores a 1.2 MB scalar the write bound now refuses · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

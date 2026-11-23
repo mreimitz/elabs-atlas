@@ -303,6 +303,7 @@
 * [Bound the browser's front-matter reader](DG-444-bound-the-browser-s/) - Browse bound the browser's front-matter reader.
 * [Release add leaves no releases document on a stale project save](DG-445-release-add-leaves-no/) - Browse release add leaves no releases document on a stale project save.
 * [Story version links open that version](DG-446-story-version-links-open/) - Browse story version links open that version.
+* [managed-search DB suite stores a 1.2 MB scalar the write bound now refuses](DG-450-managed-search-db-suite/) - Browse managed-search db suite stores a 1.2 mb scalar the write bound now refuses.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

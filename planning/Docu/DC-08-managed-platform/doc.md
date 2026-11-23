@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T18:19:32Z"
+timestamp: "2026-11-23T23:32:15Z"
 status: "current"
 ---
 
@@ -2340,6 +2340,20 @@ Completed 2026-11-23. Roadmap item: [DG-446](/Roadmap/completed/DG-446-story-ver
 
 - `src/managed/document-view.tsx`
 - `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-450 — managed-search DB suite stores a 1.2 MB scalar the write bound now refuses
+
+Completed 2026-11-23. Roadmap item: [DG-450](/Roadmap/completed/DG-450-managed-search-db-suite/item.md).
+
+**Shipped:** The managed-search DB suite's large-text security-review case stores ~1.2 MB per document split over two ~600 KB scalars (description and a node's description), within the 1 MiB lexeme write bound; the bound is unchanged. node scripts/test-managed-db.mjs --suite managed-search: 10/10 on 92b3ecbb (2 pages, slowest 61 ms).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `scripts/integration/managed-search.test.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

@@ -1495,7 +1495,7 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
 
   await t.test(
     "a product and its documentation that name each other as drafts publish together, whichever the owner saves (GitHub #25)",
-    async () => {
+    async (st) => {
       // As production holds them: written as drafts and then moved into
       // Public (as before Public published itself), the product names its
       // guide and the guide shows the product's draft.
@@ -1689,6 +1689,148 @@ test("DG-315 on PostgreSQL: a publication publishes the parts it names, together
         `# Hoop guide\n\n::product{ref="${ws(loop2.product.id)}" show=name}\n\nSaved.\n`,
       );
       await together(loop2);
+
+      await st.test(
+        "DG-437: the database takes a reseal only with the bytes of the revision it publishes again",
+        async () => {
+          const bindTo = (target, key) => {
+            const value = target[key];
+            return typeof value === "function" ? value.bind(target) : value;
+          };
+          // Review services whose appends to `documentId`, once it is
+          // published (the reseal's: its first publication in the run
+          // appends nothing new to it), have their text passed through
+          // `change`; `calls` counts them.
+          const resealing = (documentId, change) => {
+            const calls = { count: 0 };
+            const services = createReviewServices({
+              ...settings,
+              loadEngine,
+              store: new Proxy(store, {
+                get(target, key) {
+                  if (key !== "transaction") return bindTo(target, key);
+                  return (fn, options) =>
+                    target.transaction(
+                      (tx) =>
+                        fn(
+                          new Proxy(tx, {
+                            get(tt, k) {
+                              if (k !== "documents") return bindTo(tt, k);
+                              return new Proxy(tt.documents, {
+                                get(d, m) {
+                                  if (m !== "append") return bindTo(d, m);
+                                  return async (input, ...rest) => {
+                                    if (
+                                      input.documentId !== documentId ||
+                                      !(await d.get(documentId))?.publicationId
+                                    )
+                                      return d.append(input, ...rest);
+                                    calls.count++;
+                                    const text = Buffer.from(
+                                      input.revision.sourceBytes,
+                                    ).toString("utf8");
+                                    return d.append(
+                                      {
+                                        ...input,
+                                        revision: {
+                                          ...input.revision,
+                                          sourceBytes: new Uint8Array(
+                                            Buffer.from(change(text), "utf8"),
+                                          ),
+                                        },
+                                      },
+                                      ...rest,
+                                    );
+                                  };
+                                },
+                              });
+                            },
+                          }),
+                        ),
+                      options,
+                    );
+                },
+              }),
+            });
+            return { services, calls };
+          };
+          const publishHead = (services, id) =>
+            services.publishPublicHead({
+              actor: erin.actor,
+              documentId: id,
+              requestId: randomUUID(),
+            });
+          const revisionsOf = async (id) =>
+            (
+              await db.query(
+                "SELECT id FROM revisions WHERE document_id=$1 ORDER BY id",
+                [id],
+              )
+            ).rows.map((r) => r.id);
+
+          const held = await loop("Tamper", "tamper-together");
+          const guideBefore = await row(held.guide.id),
+            productBefore = await row(held.product.id),
+            guideRevisions = await revisionsOf(held.guide.id),
+            productRevisions = await revisionsOf(held.product.id);
+          // One word of the guide's heading changed in the reseal's append,
+          // after the service's own check: the database refuses it, and
+          // the whole run (both publications) is rolled back.
+          const tampered = resealing(held.guide.id, (text) => {
+            assert.match(text, /Tamper guide/);
+            return text.replace("Tamper guide", "Tamper gwide");
+          });
+          await assert.rejects(
+            publishHead(tampered.services, held.product.id),
+            (error) => {
+              assert.equal(error.code, "invalid-input");
+              let cause = error.cause;
+              while (
+                cause &&
+                !(
+                  cause.code === "23514" &&
+                  /exact approved publication required in transaction/.test(
+                    cause.message ?? "",
+                  )
+                )
+              )
+                cause = cause.cause;
+              assert.ok(cause, "the database's approval check refused it");
+              return true;
+            },
+          );
+          assert.equal(tampered.calls.count, 1, "the reseal was tampered");
+          assert.deepEqual(await row(held.guide.id), guideBefore);
+          assert.deepEqual(await row(held.product.id), productBefore);
+          assert.deepEqual(await revisionsOf(held.guide.id), guideRevisions);
+          assert.deepEqual(
+            await revisionsOf(held.product.id),
+            productRevisions,
+          );
+
+          // The control: the same services, the reseal's bytes unchanged.
+          const honest = resealing(held.guide.id, (text) => text);
+          const published = await publishHead(honest.services, held.product.id);
+          assert.ok(published?.publicationId, "the product is published");
+          assert.equal(honest.calls.count, 1, "the guide was resealed");
+          await together(held);
+          const guideNow = await row(held.guide.id);
+          const resealed = (
+            await db.query(
+              "SELECT r.parent_revision_id,p.resealed_revision_id,convert_from(r.source_bytes,'UTF8') AS text,convert_from(parent.source_bytes,'UTF8') AS parent_text FROM revisions r JOIN revisions parent ON parent.id=r.parent_revision_id JOIN publications pub ON pub.revision_id=r.id JOIN proposals p ON p.id=pub.proposal_id WHERE r.id=$1",
+              [guideNow.published_revision_id],
+            )
+          ).rows[0];
+          // The proposal names the revision it published again: the
+          // resealed revision's parent, whose bytes it keeps.
+          assert.equal(
+            resealed.resealed_revision_id,
+            resealed.parent_revision_id,
+          );
+          assert.equal(resealed.text, resealed.parent_text);
+          assert.match(resealed.text, /# Tamper guide/);
+        },
+      );
     },
   );
 });

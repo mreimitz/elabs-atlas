@@ -178,14 +178,18 @@ export function headingIdsInserted(submitted, stored) {
  * DG-434 (migration 097): with `headingIds` (a Markdown document published
  * into Public), the text mapped back may also have heading ids inserted
  * (`headingIdsInserted`), and nothing else. With no `ids` there is nothing
- * to map back and no `engine` is needed.
+ * to map back and no `engine` is needed. DG-437 (migration 098): with
+ * `copiesNamed` (an update of an existing Public document), a text that
+ * already names a Public document `ids` maps to is taken: both texts are
+ * compared with every reference to a source or to its Public document
+ * written as the source, the normalisation migration 098 compares with.
  */
 export function assertRewriteOnly(
   engine,
   original,
   rewritten,
   ids,
-  { headingIds = false } = {},
+  { headingIds = false, copiesNamed = false } = {},
 ) {
   const text = (bytes) => Buffer.from(bytes).toString("utf8");
   const submitted = text(original);
@@ -204,7 +208,8 @@ export function assertRewriteOnly(
       back[copy] = source;
       same[source] = source;
     }
-    if (
+    if (copiesNamed) Object.assign(same, back);
+    else if (
       Object.keys(back).some(
         (copy) => engine.rewriteWsRefs(submitted, { [copy]: copy }).count,
       )
@@ -212,7 +217,7 @@ export function assertRewriteOnly(
       throw new StoreError("unavailable");
   }
   const mapped = back
-      ? engine.rewriteWsRefs(text(rewritten), back).text
+      ? engine.rewriteWsRefs(text(rewritten), copiesNamed ? same : back).text
       : text(rewritten),
     expected = same ? engine.rewriteWsRefs(submitted, same).text : submitted;
   if (

@@ -371,7 +371,12 @@ test("migration 037: folder publications on an upgraded PostgreSQL", async (t) =
       const after = await snapshot();
       assert.deepEqual(
         after.proposals,
-        before.proposals.map((p) => ({ ...p, approved_revision_id: null })),
+        // 098 (DG-437) adds proposals.resealed_revision_id, empty here.
+        before.proposals.map((p) => ({
+          ...p,
+          approved_revision_id: null,
+          resealed_revision_id: null,
+        })),
       );
       assert.deepEqual(after.publications, before.publications);
       // 073 (GitHub #16) adds documents.deleted_with_folder_id, empty here.

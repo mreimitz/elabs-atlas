@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Byte check on update approvals into Public"
 description: "Approvals that update an existing Public document (switched append, on top, reseal, merged append) refuse any stored bytes other than the approved text with heading ids inserted, checked in the service and in the database"
 tags: ["roadmap", "DG-437"]
-timestamp: "2026-11-23T04:29:49Z"
-status: "planned"
+timestamp: "2026-11-23T06:31:22Z"
+status: "active"
 mcp: "n/a: integrity check inside existing approval calls, no new capability"
 ---
 

@@ -1194,10 +1194,17 @@ export function platformRepositories(tx) {
         submittedKind,
         submissionSummary,
         audit,
+        resealedRevisionId = null,
       }) {
         // Exactly one target: a shared document, or a folder (DG-128).
         if ((targetDocumentId === null) === (targetFolderId === null))
           throw new StoreError("invalid-input");
+        // DG-437 (migration 098): a reseal names the revision it publishes
+        // again; only a document proposal does.
+        if (resealedRevisionId !== null) {
+          requireUuid(resealedRevisionId);
+          if (targetDocumentId === null) throw new StoreError("invalid-input");
+        }
         tx.write();
         const id = randomUUID();
         // Only the target that is set is named; the other stays NULL. A
@@ -1205,10 +1212,14 @@ export function platformRepositories(tx) {
         // 021 (the upgrade suites seed legacy proposals on such a schema).
         const targetColumn =
           targetFolderId === null ? "target_document_id" : "target_folder_id";
+        // The resealed revision is named only when set, so every other
+        // proposal is the statement of schemas before migration 098.
+        const resealColumn =
+          resealedRevisionId === null ? "" : ",resealed_revision_id";
         const value = row(
           (
             await tx.query(
-              `INSERT INTO proposals(id,${targetColumn},submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,comment) VALUES($1,$2,$3,$4,$5,$6,'submitted',$7) RETURNING *`,
+              `INSERT INTO proposals(id,${targetColumn},submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,comment${resealColumn}) VALUES($1,$2,$3,$4,$5,$6,'submitted',$7${resealedRevisionId === null ? "" : ",$8"}) RETURNING *`,
               [
                 id,
                 targetDocumentId ?? targetFolderId,
@@ -1217,6 +1228,7 @@ export function platformRepositories(tx) {
                 expectedPublicationId,
                 authorId,
                 "",
+                ...(resealedRevisionId === null ? [] : [resealedRevisionId]),
               ],
             )
           ).rows[0],

@@ -1107,7 +1107,10 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
       assertStoredWithIds(head, plain);
       // A part (an unpublished Personal document it includes) is published
       // along, so the text names the part's Public copy (`publicRevision`)
-      // and gets its ids after that.
+      // and gets its ids after that. DG-437: migration 098's acceptance on
+      // an update, both at once (the submitted head has no heading ids and
+      // names the part's source; the stored bytes, checked below, have the
+      // ids and name the copy).
       const part = (
         await createDoc(
           alice,
@@ -1127,6 +1130,354 @@ test("the Markdown document kind on PostgreSQL", async (t) => {
       );
       // The unchanged headings keep the ids the first update gave them.
       assert.deepEqual(headingIds(partHead), headingIds(head));
+    },
+  );
+
+  // DG-437 (migration 098): an update approved into a Public document
+  // stores the approved bytes, with only the plan's `ws/` ids rewritten and
+  // heading ids inserted. The service's own check (`checkedUpdate`) runs
+  // before the write, so the bytes are changed as the repository appends
+  // them to `documentId`, past it.
+  const bindTo = (target, key) => {
+    const value = target[key];
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  const appending = (documentId, change) =>
+    createReviewServices({
+      ...settings,
+      administratorEvidence,
+      store: new Proxy(store, {
+        get(target, key) {
+          if (key !== "transaction") return bindTo(target, key);
+          return (fn, options) =>
+            target.transaction(
+              (tx) =>
+                fn(
+                  new Proxy(tx, {
+                    get(t, k) {
+                      if (k !== "documents") return bindTo(t, k);
+                      return new Proxy(t.documents, {
+                        get(d, m) {
+                          if (m !== "append") return bindTo(d, m);
+                          return (input, ...rest) =>
+                            d.append(
+                              input.documentId !== documentId
+                                ? input
+                                : {
+                                    ...input,
+                                    revision: {
+                                      ...input.revision,
+                                      sourceBytes: new Uint8Array(
+                                        Buffer.from(
+                                          change(
+                                            Buffer.from(
+                                              input.revision.sourceBytes,
+                                            ).toString("utf8"),
+                                          ),
+                                          "utf8",
+                                        ),
+                                      ),
+                                    },
+                                  },
+                              ...rest,
+                            );
+                        },
+                      });
+                    },
+                  }),
+                ),
+              options,
+            );
+        },
+      }),
+    });
+  const refusedByUpdateCheck = (error) => {
+    assert.equal(error.code, "invalid-input");
+    let cause = error.cause;
+    while (
+      cause &&
+      !(
+        cause.code === "23514" &&
+        /exact approved publication required in transaction/.test(
+          cause.message ?? "",
+        )
+      )
+    )
+      cause = cause.cause;
+    assert.ok(cause, "the database's approval check refused it");
+    return true;
+  };
+  const updateChanges = [
+    (text) => text.replace("Who is on.", "Who is off."),
+    (text) => text.replace("# Rota {#", "# Rotas {#"),
+    (text) => `${text}\n`,
+  ];
+  const publicState = async (id) =>
+    (
+      await db.query(
+        "SELECT d.head_revision_id,d.publication_id,(SELECT count(*)::int FROM publications p WHERE p.document_id=d.id) AS publications FROM documents d WHERE d.id=$1",
+        [id],
+      )
+    ).rows[0];
+  const publishedAsOf = async (id) =>
+    (await db.query("SELECT published_as FROM documents WHERE id=$1", [id]))
+      .rows[0].published_as;
+  const latestPublicationOf = async (id) =>
+    (
+      await db.query(
+        "SELECT id FROM publications WHERE document_id=$1 ORDER BY number DESC LIMIT 1",
+        [id],
+      )
+    ).rows[0].id;
+  const submitUpdate = async (originalId, publicId) => {
+    const head = (await row(originalId)).head_revision_id,
+      expectedPublicationId = await latestPublicationOf(publicId);
+    const proposal = await review.submit({
+      actor: alice,
+      input: {
+        targetDocumentId: publicId,
+        submittedDocumentId: originalId,
+        submittedRevisionId: head,
+        expectedPublicationId,
+        summary: "Update the rota.",
+      },
+      requestId: randomUUID(),
+    });
+    return { id: proposal.id, head, expectedPublicationId };
+  };
+  const approveWith = async (approver, proposalId, input) =>
+    approver.approve({
+      actor: erin,
+      proposalId,
+      input: { ...input, comment: "Approved." },
+      ifMatch: (await approver.proposal({ actor: erin, proposalId })).etag,
+      idempotencyKey: randomUUID(),
+      requestId: randomUUID(),
+    });
+  const rota = (line) =>
+    `# Rota {#s-rota}\n\nWho is on.\n\n## Handover {#s-hand}\n\n${line}\n`;
+
+  await t.test(
+    "DG-437: the database takes an update approved from the Personal original only as the submitted bytes with heading ids inserted",
+    async () => {
+      // The switched append (`appendSwitched`): the Personal original's
+      // head, appended to its Public copy.
+      const original = (
+        await createDoc(
+          alice,
+          personal["personal-diagrams"],
+          "Rota",
+          rota("At eight."),
+        )
+      ).value;
+      const publicId = (await publishFolderProposal(original.id, "Share rota."))
+        .document_id;
+      assert.equal(await publishedAsOf(original.id), publicId);
+      // A save inherits its head's review base; the update names the latest
+      // publication explicitly.
+      await saveDoc(alice, original.id, rota("At nine."), {
+        reviewBasePublicationId: await latestPublicationOf(publicId),
+      });
+      const update = await submitUpdate(original.id, publicId);
+      const input = {
+        expectedPublicationId: update.expectedPublicationId,
+        submittedRevisionId: update.head,
+      };
+      const before = await publicState(publicId);
+      for (const change of updateChanges) {
+        // Refused by migration 098's check, not by anything before it.
+        await assert.rejects(
+          approveWith(appending(publicId, change), update.id, input),
+          refusedByUpdateCheck,
+        );
+        assert.deepEqual(await publicState(publicId), before);
+      }
+      // The control: through the same wrapper, untampered, the approval
+      // appends the submitted bytes (every heading has its id already).
+      await approveWith(
+        appending(publicId, (text) => text),
+        update.id,
+        input,
+      );
+      const after = await publicState(publicId);
+      assert.equal(after.publications, before.publications + 1);
+      assert.notEqual(after.head_revision_id, before.head_revision_id);
+      assert.equal(
+        (await revisionRow(after.head_revision_id)).text,
+        (await revisionRow(update.head)).text,
+      );
+    },
+  );
+
+  await t.test(
+    "DG-437: the database takes a part updated along on top of a newer publication only as its head's bytes",
+    async () => {
+      // The on-top append (`updatedAlong`): a document approved into Public
+      // includes a Personal part already published there, whose head is
+      // based on an older publication of the part's Public document than
+      // its current one, which the part itself delivered.
+      const part = (
+        await createDoc(
+          alice,
+          personal["personal-diagrams"],
+          "Rota part",
+          rota("At eight."),
+        )
+      ).value;
+      const partCopy = (await publishFolderProposal(part.id, "Share the part."))
+        .document_id;
+      const first = await latestPublicationOf(partCopy);
+      await saveDoc(alice, part.id, rota("At nine."), {
+        reviewBasePublicationId: first,
+      });
+      const update = await submitUpdate(part.id, partCopy);
+      await approveWith(review, update.id, {
+        expectedPublicationId: update.expectedPublicationId,
+        submittedRevisionId: update.head,
+      });
+      const second = await latestPublicationOf(partCopy);
+      assert.notEqual(second, first);
+      // The next save inherits the first publication as its review base.
+      await saveDoc(alice, part.id, rota("At half past nine."));
+      const partHead = (await row(part.id)).head_revision_id;
+      assert.equal(
+        (
+          await db.query(
+            "SELECT review_base_publication_id FROM revisions WHERE id=$1",
+            [partHead],
+          )
+        ).rows[0].review_base_publication_id,
+        first,
+        "the part's head is based on the older publication",
+      );
+      const including = (
+        await createDoc(
+          alice,
+          personal["personal-diagrams"],
+          "Rota overview",
+          `# Rota overview {#s-over}\n\n::include{ref=ws/${part.id} section=s-hand}\n`,
+        )
+      ).value;
+      const head = (await row(including.id)).head_revision_id;
+      const proposal = await review.submit({
+        actor: alice,
+        input: {
+          targetFolderId: pub["public-assets"],
+          submittedDocumentId: including.id,
+          submittedRevisionId: head,
+          expectedPublicationId: null,
+          summary: "Share the overview.",
+        },
+        requestId: randomUUID(),
+      });
+      const input = { expectedPublicationId: null, submittedRevisionId: head };
+      const before = await publicState(partCopy);
+      for (const change of updateChanges) {
+        await assert.rejects(
+          approveWith(appending(partCopy, change), proposal.id, input),
+          refusedByUpdateCheck,
+        );
+        assert.deepEqual(await publicState(partCopy), before);
+        assert.equal(await publishedAsOf(including.id), null);
+      }
+      // The control: untampered, the part's head is appended on top of the
+      // second publication and published, and the overview names the copy.
+      await approveWith(
+        appending(partCopy, (text) => text),
+        proposal.id,
+        input,
+      );
+      const after = await publicState(partCopy);
+      assert.equal(after.publications, before.publications + 1);
+      assert.equal(
+        (await revisionRow(after.head_revision_id)).text,
+        (await revisionRow(partHead)).text,
+      );
+      const overview = await publishedAsOf(including.id);
+      assert.ok(overview, "the overview was published");
+      assert.match(
+        (await revisionRow((await row(overview)).head_revision_id)).text,
+        new RegExp(`ws/${partCopy} section=s-hand`),
+      );
+    },
+  );
+
+  await t.test(
+    "DG-437: an update approved from the Personal original whose part rewrite changes another byte is refused before anything is written",
+    async () => {
+      // The service's own check (`checkedUpdate`) on the switched append:
+      // a content engine whose forward rewrite (source to Public copy, as
+      // `publicRevision` asks) also changes one other byte makes the
+      // approval an internal failure (`unavailable`) before the append, so
+      // the database is never asked.
+      const engine = await import("../../.managed/content-engine.mjs");
+      let faulted = 0;
+      const faulty = createReviewServices({
+        ...settings,
+        administratorEvidence,
+        loadEngine: async () => ({
+          ...engine,
+          rewriteWsRefs(text, map) {
+            const out = engine.rewriteWsRefs(text, map);
+            const forward = Object.entries(map).every(
+              ([from, to]) => from.toLowerCase() !== to.toLowerCase(),
+            );
+            if (!forward || !out.count || !/\n[^\n]*\./.test(out.text))
+              return out;
+            faulted++;
+            return { ...out, text: out.text.replace(/(\n[^\n]*)\./, "$1;") };
+          },
+        }),
+      });
+      const part = (
+        await createDoc(
+          alice,
+          personal["personal-diagrams"],
+          "Faulty rota part",
+          "# Contacts {#s-one}\n\nThe list.\n",
+        )
+      ).value;
+      const withPart = (line) =>
+        `${rota(line)}\n::include{ref=ws/${part.id} section=s-one}\n`;
+      // Published first without the part; the update includes it, so the
+      // part is published along and its reference rewritten (`publicRevision`).
+      const original = (
+        await createDoc(
+          alice,
+          personal["personal-diagrams"],
+          "Faulty rota",
+          rota("At eight."),
+        )
+      ).value;
+      const publicId = (
+        await publishFolderProposal(original.id, "Share the faulty rota.")
+      ).document_id;
+      await saveDoc(alice, original.id, withPart("At nine."), {
+        reviewBasePublicationId: await latestPublicationOf(publicId),
+      });
+      const update = await submitUpdate(original.id, publicId);
+      const input = {
+        expectedPublicationId: update.expectedPublicationId,
+        submittedRevisionId: update.head,
+      };
+      const before = await publicState(publicId);
+      await assert.rejects(approveWith(faulty, update.id, input), (error) => {
+        assert.equal(error.code, "unavailable");
+        return true;
+      });
+      assert.ok(faulted > 0, "the faulty rewrite ran");
+      assert.deepEqual(await publicState(publicId), before);
+      // The control: the composed engine publishes the update, the part
+      // named by its Public copy and nothing else changed.
+      await approveWith(review, update.id, input);
+      const after = await publicState(publicId);
+      assert.equal(after.publications, before.publications + 1);
+      const partCopy = await publishedAsOf(part.id);
+      assert.ok(partCopy, "the part was published along");
+      assert.equal(
+        (await revisionRow(after.head_revision_id)).text,
+        withPart("At nine.").replace(`ws/${part.id}`, `ws/${partCopy}`),
+      );
     },
   );
 

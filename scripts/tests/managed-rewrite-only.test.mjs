@@ -293,3 +293,199 @@ test("headingIdsInserted is the line rule of migration 097 plus a heading check"
     assert.equal(copies.headingIdsInserted(markdown, text), false, text);
   }
 });
+
+// DG-437 (migration 098): an approval that updates an existing Public
+// document (switched append, on top, reseal, merged append) writes
+// `checkedUpdate`'s bytes, which runs `assertRewriteOnly` with `headingIds`
+// on the approved revision before anything is appended: a byte changed
+// anywhere else between the approved revision and what would be stored
+// (`next`, as a faulty `publicRevision` could return it) is refused.
+const PUBLIC = "22222222-3333-4444-8555-666666666666";
+const reviews = await import("../../server/managed/review-services.mjs");
+const { storedHeadingIds } =
+  await import("../../server/managed/content-services.mjs");
+
+test("an update into Public stores the approved bytes with ws/ ids rewritten and heading ids inserted", () => {
+  const { checkedUpdate } = reviews;
+  assert.equal(typeof checkedUpdate, "function");
+  const r = { sourceBytes: bytes(markdown), diagnostics: [] },
+    plan = { ids, pins: new Map() },
+    next = publicRevision(engine, r, [], plan);
+  const published = checkedUpdate(engine, "doc", r, next, PUBLIC, ids);
+  const expected = storedHeadingIds(
+    "doc",
+    engine.rewriteWsRefs(markdown, { [PART]: COPY }).text,
+    undefined,
+    copies.copyHeadingIds(PUBLIC),
+  ).text;
+  assert.notEqual(expected, engine.rewriteWsRefs(markdown, ids).text);
+  assert.equal(Buffer.from(published.sourceBytes).toString("utf8"), expected);
+  assert.equal(published.headingIds, true);
+  // No plan (`next` null, as a merged append with nothing published along):
+  // the approved bytes with heading ids only.
+  const plain = checkedUpdate(null, "doc", r, null, PUBLIC, new Map());
+  assert.equal(
+    Buffer.from(plain.sourceBytes).toString("utf8"),
+    storedHeadingIds("doc", markdown, undefined, copies.copyHeadingIds(PUBLIC))
+      .text,
+  );
+  // A diagram: no heading ids, the rewrite only.
+  const yaml = `kind: diagram\nnodes:\n  - ref: ws/${PART}\n`,
+    diagram = { sourceBytes: bytes(yaml), diagnostics: [] };
+  assert.equal(
+    Buffer.from(
+      checkedUpdate(
+        engine,
+        "diagram",
+        diagram,
+        publicRevision(engine, diagram, [], plan),
+        PUBLIC,
+        ids,
+      ).sourceBytes,
+    ).toString("utf8"),
+    engine.rewriteWsRefs(yaml, ids).text,
+  );
+});
+
+test("an update into Public refuses a changed byte before anything is written", () => {
+  const { checkedUpdate } = reviews;
+  assert.equal(typeof checkedUpdate, "function");
+  const r = { sourceBytes: bytes(markdown), diagnostics: [] },
+    plan = { ids, pins: new Map() },
+    honest = Buffer.from(
+      publicRevision(engine, r, [], plan).sourceBytes,
+    ).toString("utf8"),
+    faulty = (text) => ({ sourceBytes: bytes(text) });
+  for (const text of [
+    `${honest} `,
+    honest.replace("Kept", "Kepp"),
+    honest.replace("# Notes", "# Nodes"),
+    honest.replace("title: Notes", "title: Nodes"),
+    // A reference the plan does not rewrite.
+    `${honest}ws/${OTHER}\n`,
+    // A heading id where no heading is.
+    honest.replace("as text.", "as text. {#s-ddd444}"),
+    // A heading's own id changed.
+    honest.replace("{#known}", "{#s-known}"),
+    `${honest}\n`,
+  ]) {
+    refused(() => checkedUpdate(engine, "doc", r, faulty(text), PUBLIC, ids));
+    // Without a rewrite: exact bytes, heading ids only.
+    refused(() =>
+      checkedUpdate(
+        null,
+        "doc",
+        r,
+        faulty(engine.rewriteWsRefs(text, { [COPY]: PART }).text),
+        PUBLIC,
+        new Map(),
+      ),
+    );
+  }
+  // The rewrite alone is not checked as the update's when the plan's ids
+  // are not given: its bytes differ from the approved ones.
+  refused(() =>
+    checkedUpdate(null, "doc", r, faulty(honest), PUBLIC, new Map()),
+  );
+  // A diagram gets no heading ids, so an inserted one is a changed byte.
+  const yaml = `kind: diagram\n# Notes\nnodes: []\n`,
+    diagram = { sourceBytes: bytes(yaml), diagnostics: [] };
+  refused(() =>
+    checkedUpdate(
+      null,
+      "diagram",
+      diagram,
+      faulty(yaml.replace("# Notes", "# Notes {#s-aaa111}")),
+      PUBLIC,
+      new Map(),
+    ),
+  );
+});
+
+test("an update into Public takes a text that already names the Public document a part maps to, as migration 098 does", () => {
+  const { checkedUpdate } = reviews;
+  assert.equal(typeof checkedUpdate, "function");
+  // The part and its Public document, both named (any case of the copy).
+  const both = `${markdown}\n::diagram{ref=ws/${COPY.toUpperCase()}}\n`,
+    r = { sourceBytes: bytes(both), diagnostics: [] },
+    plan = { ids, pins: new Map() },
+    next = publicRevision(engine, r, [], plan);
+  const published = checkedUpdate(engine, "doc", r, next, PUBLIC, ids);
+  assert.equal(
+    Buffer.from(published.sourceBytes).toString("utf8"),
+    storedHeadingIds(
+      "doc",
+      engine.rewriteWsRefs(both, { [PART]: COPY }).text,
+      undefined,
+      copies.copyHeadingIds(PUBLIC),
+    ).text,
+  );
+  // Under that normalisation a changed byte is still refused.
+  const faulty = (text) => ({ sourceBytes: bytes(text) });
+  const honest = Buffer.from(next.sourceBytes).toString("utf8");
+  refused(() =>
+    checkedUpdate(
+      engine,
+      "doc",
+      r,
+      faulty(honest.replace("Kept", "Kepp")),
+      PUBLIC,
+      ids,
+    ),
+  );
+  refused(() =>
+    checkedUpdate(
+      engine,
+      "doc",
+      r,
+      faulty(honest.replace(`ws/${COPY}}`, `ws/${OTHER}}`)),
+      PUBLIC,
+      ids,
+    ),
+  );
+  // An approval into a Public folder still refuses such a text (migration
+  // 072 compares it by its pins, not its bytes).
+  refused(() => assertRewriteOnly(engine, bytes(both), next.sourceBytes, ids));
+});
+
+test("migration 098 compares update approvals with migration 097's heading rule", async () => {
+  const read = (name) =>
+    readFile(
+      new URL(`../../server/managed/migrations/${name}`, import.meta.url),
+      "utf8",
+    );
+  const before = await read("097-heading-ids-on-approval.sql"),
+    sql = await read("098-byte-check-on-update.sql");
+  const patterns = (text) =>
+    [
+      ...text.matchAll(
+        /s\.line ~ (E'[^']+')|regexp_replace\(c\.line,(E'[^']+'),''\)/g,
+      ),
+    ].map((m) => m[1] ?? m[2]);
+  // Migration 097's two patterns, once for a created revision (unchanged)
+  // and once for an approved one, and no other.
+  const rule = patterns(before);
+  assert.equal(rule.length, 2);
+  assert.deepEqual(patterns(sql), [...rule, ...rule]);
+  // The created revision's check is migration 097's, character for
+  // character.
+  const check = (text) =>
+    text.slice(
+      text.indexOf(" IF TG_TABLE_NAME="),
+      text.indexOf(
+        "USING ERRCODE='23514'; END IF;",
+        text.indexOf(" IF TG_TABLE_NAME="),
+      ),
+    );
+  assert.ok(check(before).length > 1000);
+  assert.equal(check(sql), check(before));
+  // The reference pattern needs no backslash, so it means the same whatever
+  // standard_conforming_strings is.
+  const reference = sql.match(/v_pattern:='([^']+)'/)[1];
+  assert.equal(reference.includes("\\"), false);
+  assert.equal(
+    reference,
+    "(?<![A-Za-z0-9_./-])ws/(",
+    "the boundary of src/spec/dialect/ws-refs.ts WS_REF",
+  );
+});

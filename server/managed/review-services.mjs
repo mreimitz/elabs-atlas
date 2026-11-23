@@ -157,6 +157,34 @@ export function publishedWithHeadingIds(kind, r, next, publicDocumentId) {
       }
     : { sourceBytes: bytes, diagnostics: r.diagnostics, headingIds: false };
 }
+/**
+ * DG-437 (migration 098): `publishedWithHeadingIds` for an approval that
+ * updates the existing Public document `publicDocumentId` (an update from
+ * its Personal original or a private copy, on top of a newer publication,
+ * published again with its parts, or a stale proposal's merge), refused as
+ * an internal failure that writes nothing (`unavailable`) unless its bytes
+ * are the approved revision `r`'s with only the `ws/` references of `ids`
+ * (the plan `next` was made with, source document to the Public document
+ * standing for it) rewritten and, for a Markdown document, heading ids
+ * inserted (`assertRewriteOnly`), as an approval into a Public folder is
+ * checked. A text that already names one of those Public documents is
+ * compared as migration 098 compares it (`copiesNamed`: a source and its
+ * Public document written as the source on both sides), so the service
+ * refuses no bytes the database takes. `engine` is the content engine,
+ * needed when `ids` is not empty. Every caller runs it before
+ * `tx.documents.append`.
+ */
+export function checkedUpdate(engine, kind, r, next, publicDocumentId, ids) {
+  const published = publishedWithHeadingIds(kind, r, next, publicDocumentId);
+  assertRewriteOnly(
+    engine,
+    r.sourceBytes,
+    published.sourceBytes,
+    next && ids ? ids : new Map(),
+    { headingIds: published.headingIds, copiesNamed: true },
+  );
+  return published;
+}
 // DG-315 (owner decision 2026-11-05): the kinds a publication into Public
 // copies along from its author's Personal area, and the most documents one
 // publication publishes or copies along with it.
@@ -1987,14 +2015,18 @@ export function createReviewServices(config) {
       let merged = null;
       if (onTop) {
         const bases = tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
-          next = publicRevision(
-            drafts.ids.size ? await contentEngine() : null,
+          engine = drafts.ids.size ? await contentEngine() : null,
+          next = publicRevision(engine, r, bases, drafts),
+          // DG-434: its headings' ids, as the Public document names them;
+          // DG-437: the head's bytes with nothing else changed.
+          published = checkedUpdate(
+            engine,
+            target.kind,
             r,
-            bases,
-            drafts,
+            next,
+            target.id,
+            drafts.ids,
           ),
-          // DG-434: its headings' ids, as the Public document names them.
-          published = publishedWithHeadingIds(target.kind, r, next, target.id),
           t = await tx.documents.get(target.id),
           appended = await tx.documents.append({
             documentId: target.id,
@@ -2303,14 +2335,16 @@ export function createReviewServices(config) {
         run.waiting.set(head, list);
       }
       if (!planned(plan)) return;
-      const next = publicRevision(
-          plan.ids.size ? await contentEngine() : null,
+      const engine = plan.ids.size ? await contentEngine() : null,
+        next = publicRevision(
+          engine,
           r,
           tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
           plan,
         ),
-        // DG-434: its headings' ids, as the Public document names them.
-        published = publishedWithHeadingIds(d.kind, r, next, d.id),
+        // DG-434: its headings' ids, as the Public document names them;
+        // DG-437: the published head's bytes with nothing else changed.
+        published = checkedUpdate(engine, d.kind, r, next, d.id, plan.ids),
         details = { from: "publish-together", documentId: d.id },
         audit = {
           ...commandAudit(actor, "publication.approve", run.requestId),
@@ -2352,6 +2386,9 @@ export function createReviewServices(config) {
         submittedKind: d.kind,
         submissionSummary: "",
         audit,
+        // DG-437 (migration 098): the revision published again, which the
+        // database compares the new one's bytes with.
+        resealedRevisionId: r.id,
       });
       const f = await c.load(tx, actor, state, "publication.approve", {
         kind: "proposal",
@@ -2378,14 +2415,23 @@ export function createReviewServices(config) {
    */
   async function appendSwitched(tx, actor, state, f, p, target, plan, audit) {
     const r = f.revisions[p.submittedRevisionId],
+      engine = plan.ids.size ? await contentEngine() : null,
       next = publicRevision(
-        plan.ids.size ? await contentEngine() : null,
+        engine,
         r,
         tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
         plan,
       ),
-      // DG-434: its headings' ids, as the Public document names them.
-      published = publishedWithHeadingIds(target.kind, r, next, target.id);
+      // DG-434: its headings' ids, as the Public document names them;
+      // DG-437: the submitted bytes with nothing else changed.
+      published = checkedUpdate(
+        engine,
+        target.kind,
+        r,
+        next,
+        target.id,
+        plan.ids,
+      );
     const head = await tx.documents.append({
       documentId: target.id,
       expectedHeadRevisionId: target.headRevisionId,
@@ -3765,21 +3811,21 @@ export function createReviewServices(config) {
               folderId: target.folderId,
               authorId: p.authorId,
             }),
+            engine = along.ids.size ? await contentEngine() : null,
             next = planned(along)
-              ? publicRevision(
-                  along.ids.size ? await contentEngine() : null,
-                  r,
-                  bases,
-                  along,
-                )
+              ? publicRevision(engine, r, bases, along)
               : null,
             // DG-434: its headings' ids, as the Public document names them
-            // (a merge saved since DG-317 has them already).
-            published = publishedWithHeadingIds(
+            // (a merge saved since DG-317 has them already). DG-437: the
+            // merged save's bytes with nothing else changed; the merge
+            // itself is the approver's save just above, not the submission.
+            published = checkedUpdate(
+              engine,
               target.kind,
               r,
               next,
               target.id,
+              along.ids,
             );
           await productDefaultsPublished(tx, c, actor, state, {
             kind: target.kind,

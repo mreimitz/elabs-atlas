@@ -224,7 +224,9 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
   });
   const logged = [];
   // DG-408: the composed content services, for a save as stored before DG-317.
-  let content;
+  // DG-437: the composed review services' configuration, for an approval
+  // whose appended bytes are changed past the service's check.
+  let content, reviewConfig;
   const composed = composeManagedServices({
     services: { store: null, identity: configInput, cursorKeys },
     logger: (entry) => logged.push(entry),
@@ -239,7 +241,9 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       createContentServices: (config) =>
         (content = createContentServices({ ...config, ...compatibility })),
       createReviewServices: (config) =>
-        createReviewServices({ ...config, ...compatibility, loadEngine }),
+        createReviewServices(
+          (reviewConfig = { ...config, ...compatibility, loadEngine }),
+        ),
     },
   });
   t.after(() => composed.close());
@@ -751,6 +755,174 @@ test("Public suggestions merge on PostgreSQL: an approval keeps the owner's late
       const ids = [...stored.matchAll(/^## Notes \{#(s-[a-z0-9]{3,8})\}$/gm)];
       assert.equal(ids.length, 1, stored);
       assert.equal(stored.replace(` {#${ids[0][1]}}`, ""), expected);
+    },
+  );
+
+  await t.test(
+    "DG-437: the database takes a merged approval only as the approver's merged save",
+    async () => {
+      // A stale suggestion's approval saves the merge as the approver's
+      // revision, then appends those bytes once more as the suggester's
+      // revision and publishes that one (`merged`). Migration 098 holds
+      // the published bytes to the merged save alone, never to the
+      // submission it was merged from; the service's own check runs before
+      // the write, so the bytes are changed as the repository appends Bob's
+      // revision, past it.
+      const bindTo = (target, key) => {
+        const value = target[key];
+        return typeof value === "function" ? value.bind(target) : value;
+      };
+      const appendingAsBob = (documentId, change) =>
+        createReviewServices({
+          ...reviewConfig,
+          store: new Proxy(reviewConfig.store, {
+            get(target, key) {
+              if (key !== "transaction") return bindTo(target, key);
+              return (fn, options) =>
+                target.transaction(
+                  (tx) =>
+                    fn(
+                      new Proxy(tx, {
+                        get(tt, k) {
+                          if (k !== "documents") return bindTo(tt, k);
+                          return new Proxy(tt.documents, {
+                            get(d, m) {
+                              if (m !== "append") return bindTo(d, m);
+                              return (input, ...rest) =>
+                                d.append(
+                                  input.documentId !== documentId ||
+                                    input.revision.actorId !== bob.actor.id
+                                    ? input
+                                    : {
+                                        ...input,
+                                        revision: {
+                                          ...input.revision,
+                                          sourceBytes: new Uint8Array(
+                                            Buffer.from(
+                                              change(
+                                                Buffer.from(
+                                                  input.revision.sourceBytes,
+                                                ).toString("utf8"),
+                                              ),
+                                              "utf8",
+                                            ),
+                                          ),
+                                        },
+                                      },
+                                  ...rest,
+                                );
+                            },
+                          });
+                        },
+                      }),
+                    ),
+                  options,
+                );
+            },
+          }),
+        });
+      const approveAs = async (services, proposal) =>
+        services.approve({
+          actor: erin.actor,
+          proposalId: proposal.id,
+          input: {
+            expectedPublicationId: proposal.expectedPublicationId,
+            submittedRevisionId: proposal.submittedRevisionId,
+            comment: "Approved.",
+          },
+          ifMatch: (
+            await services.proposal({
+              actor: erin.actor,
+              proposalId: proposal.id,
+            })
+          ).etag,
+          idempotencyKey: randomUUID(),
+          requestId: randomUUID(),
+        });
+      const doc = await createHttp(
+        erin,
+        pub["public-assets"],
+        "Refund notes",
+        "doc",
+        DOC,
+      );
+      const first = (await row(doc.id)).publication_id;
+      const copy = await copyOf(bob, first);
+      await save(bob, copy, edit(DOC, "Fraud.", "Fraud and refunds."));
+      await ownerSave(
+        doc.id,
+        edit(DOC, "Intro paragraph.", "Intro paragraph, owner edit."),
+      );
+      const proposal = await suggest(bob, doc.id, copy, first);
+      const expected = edit(
+        edit(DOC, "Intro paragraph.", "Intro paragraph, owner edit."),
+        "Fraud.",
+        "Fraud and refunds.",
+      );
+      assert.equal((await mergeOf(erin, proposal.id)).status, "merged");
+      const before = { row: await row(doc.id), counts: await counts(doc.id) };
+      // The merged text with one more byte changed, with the owner's edit
+      // changed, with a line added, and with the owner's edit undone (the
+      // bytes of Bob's submission, which publishing would silently revert
+      // the owner's edit with): none is the merged save, so the database
+      // refuses each and nothing is written.
+      const changes = [
+        (text) => edit(text, "Card is charged.", "Card is charged twice."),
+        (text) =>
+          edit(text, "Intro paragraph, owner edit.", "Intro paragraph!"),
+        (text) => `${text}\n`,
+        (text) => {
+          const submitted = edit(
+            text,
+            "Intro paragraph, owner edit.",
+            "Intro paragraph.",
+          );
+          assert.equal(submitted, edit(DOC, "Fraud.", "Fraud and refunds."));
+          return submitted;
+        },
+      ];
+      for (const change of changes) {
+        await assert.rejects(
+          approveAs(appendingAsBob(doc.id, change), proposal),
+          (error) => {
+            assert.equal(error.code, "invalid-input");
+            let cause = error.cause;
+            while (
+              cause &&
+              !(
+                cause.code === "23514" &&
+                /exact approved publication required in transaction/.test(
+                  cause.message ?? "",
+                )
+              )
+            )
+              cause = cause.cause;
+            assert.ok(cause, "the database's approval check refused it");
+            return true;
+          },
+        );
+        assert.deepEqual(
+          { row: await row(doc.id), counts: await counts(doc.id) },
+          before,
+        );
+      }
+      // The control: through the same wrapper, untampered, the merge is
+      // published as Bob's revision on top of the approver's save.
+      await approveAs(
+        appendingAsBob(doc.id, (text) => text),
+        proposal,
+      );
+      const after = await assertHeadPublished(doc.id);
+      assert.notEqual(after.publication_id, before.row.publication_id);
+      assert.equal(await textOf(after.head_revision_id), expected);
+      assert.equal(
+        (
+          await db.query("SELECT actor_id FROM revisions WHERE id=$1", [
+            after.head_revision_id,
+          ])
+        ).rows[0].actor_id,
+        bob.actor.id,
+      );
     },
   );
 

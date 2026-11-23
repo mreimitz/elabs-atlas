@@ -317,7 +317,8 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
         // Every value is unchanged; the only additions are migration 021's
         // columns (DG-128), empty for a document proposal, its generated
         // publication key, which names the target and submitted revision,
-        // and migration 037's approved revision (DG-181), empty.
+        // migration 037's approved revision (DG-181) and migration 098's
+        // resealed revision (DG-437), empty.
         const legacy = beforeUpgrade.proposal;
         assert.deepEqual(
           (
@@ -333,6 +334,7 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
               created_document_id: null,
               created_revision_id: null,
               approved_revision_id: null,
+              resealed_revision_id: null,
               publication_document_id: legacy.target_document_id,
               publication_revision_document_id: legacy.submitted_document_id,
               publication_revision_id: legacy.submitted_revision_id,

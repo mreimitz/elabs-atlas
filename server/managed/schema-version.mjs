@@ -5,4 +5,4 @@
  * refuse any other version. Kept in its own import-free module so the backup
  * does not load the runtime store and its repositories.
  */
-export const SUPPORTED_SCHEMA_VERSION = 97;
+export const SUPPORTED_SCHEMA_VERSION = 98;

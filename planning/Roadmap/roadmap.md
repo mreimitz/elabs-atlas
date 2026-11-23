@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T17:06:10Z"
+timestamp: "2026-11-23T18:05:21Z"
 status: "active"
 ---
 
@@ -97,7 +97,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-383-mcp-story-in-core-readable-approvals](DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `planned`
 * [DG-384-import-recipe-for-ai-clients](DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `planned`
 * [DG-385-story-map-card-details-button](DG-385-story-map-card-details-button/item.md) — Story map: the card's panel button always answers · `active`
-* [DG-387-compare-scenes-full-size](DG-387-compare-scenes-full-size/item.md) — Compare versions: scenes at full size · `active`
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `planned`
 * [DG-389-release-versions-image-labels](DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `planned`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
@@ -123,6 +122,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `active`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
+* [DG-446-story-version-links-open](DG-446-story-version-links-open/item.md) — Story version links open that version · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -396,6 +396,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-380-audience-connection-probe](completed/DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `done`
 * [DG-386-story-status-stamp](completed/DG-386-story-status-stamp/item.md) — Story status stamp: Draft on exports of an unpublished version · `done`
+* [DG-387-compare-scenes-full-size](completed/DG-387-compare-scenes-full-size/item.md) — Compare versions: scenes at full size · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
 * [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
 * [DG-409-research-create-design-line](completed/DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `done`

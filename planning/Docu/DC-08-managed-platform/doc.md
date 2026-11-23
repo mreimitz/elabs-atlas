@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T15:54:55Z"
+timestamp: "2026-11-23T18:05:21Z"
 status: "current"
 ---
 
@@ -2095,6 +2095,23 @@ Completed 2026-11-22. Roadmap item: [DG-379](/Roadmap/completed/DG-379-reader-ch
 - `server/managed/document-section-changes.mjs`
 - `server/managed/view-services.mjs`
 - `src/managed/document-web/since-visit.tsx`
+
+### DG-387 — Compare versions: scenes at full size
+
+Completed 2026-11-23. Roadmap item: [DG-387](/Roadmap/completed/DG-387-compare-scenes-full-size/item.md).
+
+**Shipped:** Compare versions on a story: a click or Enter on a changed scene pair opens both versions at full size (the thumbnail service's 960px picture of each revision), side by side, or overlaid with a draggable, keyboard-operable divider behind a two-way switch (owner answer 2026-11-23). J and K step through the changed scenes inside the view and move the review's current row; Escape returns focus to the pair shown last. A restricted scene shows the server's placeholder at full size. A sketch card says it is one: pictures unavailable on this deployment (HTTP 503) or this scene's picture could not be made. Fixed on the way: a story's Compare versions never opened on the hosted server, because the story page dropped &compare= when it moved to the story address. Checks: three history-harness browser checks (fail with the product code reverted) and walk step storyCompareFullSizeWalk on a story with one changed, one added and one removed scene. Commit 6df5ca7e.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** A story's version link (&history=) is still dropped the same way; filed as DG-446.
+
+**Where the code lives:**
+
+- `src/history/story-scene-lightbox.tsx`
+- `src/history/story-scene-media.tsx`
+- `src/history/story-scene-tiles.tsx`
+- `src/managed/document-view.tsx`
 
 ### DG-408 — Heading ids on the remaining write paths
 

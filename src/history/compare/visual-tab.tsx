@@ -4,7 +4,8 @@
  * pages. The list of marked changes is the text form of the outlines and what J and K step
  * through. DG-226: a story shows its scenes side by side per scene key instead (each revision's
  * own pictures from the thumbnail service), its added, changed and removed scenes marked the
- * same way and stepped through with J and K (`history/story-scene-tiles.tsx`).
+ * same way and stepped through with J and K (`history/story-scene-tiles.tsx`). DG-387: a click or
+ * Enter on a changed scene opens its two versions at full size (`history/story-scene-lightbox.tsx`).
  */
 import { Badge, Text } from "@elabs-ai/components-ui";
 import { RevisionPreview } from "../../managed/revision-preview";
@@ -31,6 +32,7 @@ export function VisualTab({
   after,
   marks,
   current,
+  onCurrent,
 }: {
   documentId: string;
   kind: DocumentKind;
@@ -39,6 +41,8 @@ export function VisualTab({
   marks: readonly CompareMark[];
   /** The marked element J and K stopped on (an index into the legend). */
   current: number;
+  /** A story's full-size view stepped to another changed scene (DG-387). */
+  onCurrent?: (index: number) => void;
 }) {
   if (kind === "story")
     return (
@@ -49,6 +53,7 @@ export function VisualTab({
           after={after}
           names={{ left: VISUAL_LABELS.left, right: VISUAL_LABELS.right }}
           current={current}
+          onCurrent={onCurrent}
         />
       </div>
     );

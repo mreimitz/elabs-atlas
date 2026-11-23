@@ -21,6 +21,7 @@ import "@elabs-ai/components-tokens/styles.css";
 import "../../../src/index.css";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
 import { TimelineRoot, TooltipProvider } from "@elabs-ai/components-ui";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import mixedText from "../../fixtures/stories/minimal-mixed.md?raw";
 import diagramText from "../../../scripts/tests/fixtures/managed-e2e-template.yaml?raw";
@@ -235,6 +236,7 @@ function History() {
 }
 
 function Compare() {
+  const [at, setAt] = useState(current);
   return (
     <div className="mx-auto w-full max-w-5xl p-4">
       <VisualTab
@@ -243,7 +245,8 @@ function Compare() {
         before={revisions.get(BEFORE_REV)!}
         after={revisions.get(AFTER_REV)!}
         marks={[]}
-        current={current}
+        current={at}
+        onCurrent={setAt}
       />
     </div>
   );

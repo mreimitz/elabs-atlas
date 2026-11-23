@@ -11,6 +11,10 @@
 // - Fallback: a 503 (no render service) shows each scene's sketch card; a restricted scene's
 //   placeholder PNG is shown as the picture it is.
 // - Loading: a render still running shows the skeleton.
+// - DG-387: a click or Enter on a changed pair opens both versions at full size (960 wide), side
+//   by side or overlaid with a draggable divider; J and K step through the changed scenes inside
+//   it, Escape returns to the pair; a restricted scene is the placeholder at full size too; every
+//   sketch card says it is one (503: pictures unavailable on this deployment).
 // - Round 2 (design review): titles clamp to two lines; a long story shows six scenes and "Show
 //   all N scenes"; a run of unchanged compare rows folds into one row (J/K step only the changed
 //   ones); the current row's tiles get the thicker outline and no ring; the 503 sketch is the
@@ -85,7 +89,8 @@ async function pictureFor(page, label, hue) {
 
 /**
  * Answers the thumbnail route. `mode`: "picture" (a PNG per scene), "503" (no render service),
- * "hang" (never answers), or a function `(scene, revision) => "picture" | "placeholder" | 503`.
+ * "hang" (never answers), or a function `(scene, revision) => "picture" | "placeholder" | status`
+ * (an HTTP failure: 503 is no render service, any other a failed render).
  */
 async function stubThumbnails(page, mode) {
   const asked = [];
@@ -108,9 +113,9 @@ async function stubThumbnails(page, mode) {
     // A render takes a moment, so the queue's cap is visible.
     await new Promise((resolve) => setTimeout(resolve, 60));
     running -= 1;
-    if (answer === 503)
+    if (typeof answer === "number")
       return route.fulfill({
-        status: 503,
+        status: answer,
         contentType: "application/json",
         body: '{"error":"render-unavailable"}',
       });
@@ -893,6 +898,324 @@ await check(
     );
     assert.deepEqual(restricted.errors, []);
     await restricted.context.close();
+  },
+);
+
+const lightbox = (page) => page.locator('[data-slot="scene-lightbox"]');
+/** The full-size view's state: its scene, layout, position line and each side. */
+const lightboxState = (page) =>
+  lightbox(page).evaluate((box) => ({
+    scene: box.dataset.scene,
+    layout: box.dataset.layout,
+    position: box.querySelector('[data-slot="scene-lightbox-position"]')
+      ?.textContent,
+    sides: [...box.querySelectorAll('[data-slot="scene-lightbox-side"]')].map(
+      (side) => {
+        const picture = side.querySelector(
+          '[data-slot="scene-lightbox-picture"]',
+        );
+        return picture
+          ? [picture.dataset.scene, picture.dataset.thumbnail]
+          : side.querySelector('[data-slot="scene-lightbox-absent"]')
+            ? "absent"
+            : null;
+      },
+    ),
+  }));
+const lightboxSettled = (page) =>
+  page.waitForFunction(
+    () =>
+      !document.querySelector(
+        '[data-slot="scene-lightbox"] [data-thumbnail="loading"]',
+      ),
+  );
+
+await check(
+  "DG-387: a click or Enter on a changed scene opens both versions at full size; J and K step inside; Escape returns to the pair",
+  async () => {
+    const { page, errors, context, route } = await open({ view: "compare" });
+    await page.waitForSelector('[data-slot="story-compare-scenes"]');
+    await scrollThrough(page);
+    await settled(page);
+    const tileWidth = await page
+      .locator('[data-slot="story-scene-pair"][data-scene="s-end"] img')
+      .first()
+      .evaluate((img) => img.getBoundingClientRect().width);
+
+    await page
+      .locator('[data-slot="story-scene-pair"][data-scene="s-end"]')
+      .click();
+    await lightbox(page).waitFor();
+    await lightboxSettled(page);
+    assert.deepEqual(await lightboxState(page), {
+      scene: "s-end",
+      layout: "side",
+      position:
+        "Changed scene 3 of 3. J and K step through the changed scenes.",
+      sides: [
+        ["s-end", "picture"],
+        ["s-end", "picture"],
+      ],
+    });
+    assert.match(
+      (await lightbox(page).locator("h2").textContent()) ?? "",
+      /^Changed: /,
+    );
+    // Each version is the thumbnail service's largest picture of exactly its revision.
+    const full = route.asked.filter(
+      (a) => a.scene === "s-end" && a.width === "960",
+    );
+    assert.deepEqual(full.map((a) => a.revision).sort(), [
+      BEFORE_REV,
+      AFTER_REV,
+    ]);
+    // Full size: each picture is larger than its tile and fills its half of the view, its
+    // whole width or its whole height (the frame keeps 16:9).
+    const frames = await lightbox(page)
+      .locator('[data-slot="scene-lightbox-picture"]')
+      .evaluateAll((nodes) =>
+        nodes.map((n) => {
+          const own = n.getBoundingClientRect();
+          const box = n.parentElement.getBoundingClientRect();
+          return {
+            width: own.width,
+            fills:
+              Math.abs(own.width - box.width) < 2 ||
+              Math.abs(own.height - box.height) < 2,
+          };
+        }),
+      );
+    assert.equal(frames.length, 2);
+    assert.ok(
+      frames.every((f) => f.fills && f.width > tileWidth * 1.25),
+      `frames ${JSON.stringify(frames)}, tile ${tileWidth}px`,
+    );
+    await shot(page, "lightbox-side-light-1440");
+
+    // The switch lays the right version over the left one, split by a divider.
+    await lightbox(page).getByRole("radio", { name: "Overlay" }).click();
+    assert.equal((await lightboxState(page)).layout, "overlay");
+    const divider = lightbox(page).getByRole("slider", {
+      name: "Divider between the two versions",
+    });
+    assert.equal(await divider.getAttribute("aria-valuenow"), "50");
+    await divider.focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await divider.getAttribute("aria-valuenow"), "52");
+    const frame = await lightbox(page)
+      .locator('[data-slot="scene-lightbox-overlay"]')
+      .boundingBox();
+    await page.mouse.move(frame.x + frame.width * 0.5, frame.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(frame.x + frame.width * 0.25, frame.y + 20, {
+      steps: 4,
+    });
+    await page.mouse.up();
+    const at = Number(await divider.getAttribute("aria-valuenow"));
+    assert.ok(Math.abs(at - 25) <= 1, `divider at ${at}`);
+    const clip = await lightbox(page)
+      .locator('[data-slot="scene-lightbox-overlay-right"]')
+      .evaluate((n) => n.style.clipPath);
+    assert.match(clip, /^inset\(0(px)? 0(px)? 0(px)? 2[45]/);
+    assert.equal(
+      await lightbox(page)
+        .locator('[data-slot="scene-lightbox-overlay"] img')
+        .count(),
+      2,
+    );
+    await shot(page, "lightbox-overlay-light-1440");
+
+    // K steps back to the removed scene: one version only, so side by side, the switch's
+    // Overlay off, the missing side saying so.
+    await page.keyboard.press("k");
+    await lightboxSettled(page);
+    assert.deepEqual(await lightboxState(page), {
+      scene: "sc-demo",
+      layout: "side",
+      position:
+        "Changed scene 2 of 3. J and K step through the changed scenes.",
+      sides: [["sc-demo", "picture"], "absent"],
+    });
+    assert.equal(
+      await lightbox(page).getByRole("radio", { name: "Overlay" }).isDisabled(),
+      true,
+    );
+    await page.keyboard.press("k");
+    assert.equal((await lightboxState(page)).scene, "sc-detail");
+    assert.deepEqual((await lightboxState(page)).sides[0], "absent");
+    // The first changed scene is the end: K stays.
+    await page.keyboard.press("k");
+    assert.equal((await lightboxState(page)).scene, "sc-detail");
+    await page.keyboard.press("j");
+    assert.equal((await lightboxState(page)).scene, "sc-demo");
+    await shot(page, "lightbox-removed-light-1440");
+
+    // Escape returns to the pair the view showed last, which is now the review's current row.
+    await page.keyboard.press("Escape");
+    await lightbox(page).waitFor({ state: "detached" });
+    const focused = await page.evaluate(() => [
+      document.activeElement?.dataset.slot,
+      document.activeElement?.dataset.scene,
+      document.activeElement?.dataset.current,
+    ]);
+    assert.deepEqual(focused, ["story-scene-pair", "sc-demo", "true"]);
+    // Enter on that pair opens it again.
+    await page.keyboard.press("Enter");
+    await lightbox(page).waitFor();
+    assert.equal((await lightboxState(page)).scene, "sc-demo");
+    await page.keyboard.press("Escape");
+    await lightbox(page).waitFor({ state: "detached" });
+    // An unchanged pair opens nothing.
+    await page
+      .locator('[data-slot="story-scene-pair"][data-scene="sc-arch"]')
+      .click();
+    await page.waitForTimeout(200);
+    assert.equal(await lightbox(page).count(), 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // Phone width: the two versions stack, each still whole.
+    const phone = await open({ view: "compare", width: 390, height: 844 });
+    await phone.page.waitForSelector('[data-slot="story-compare-scenes"]');
+    await phone.page
+      .locator('[data-slot="story-scene-pair"][data-scene="s-end"]')
+      .click();
+    await lightbox(phone.page).waitFor();
+    await lightboxSettled(phone.page);
+    const boxes = await lightbox(phone.page)
+      .locator('[data-slot="scene-lightbox-picture"]')
+      .evaluateAll((nodes) =>
+        nodes.map((n) => {
+          const r = n.getBoundingClientRect();
+          return [Math.round(r.top), Math.round(r.bottom), r.width > 200];
+        }),
+      );
+    assert.equal(boxes.length, 2);
+    assert.ok(boxes[0][1] <= boxes[1][0], JSON.stringify(boxes));
+    assert.ok(
+      boxes.every(([, , wide]) => wide),
+      JSON.stringify(boxes),
+    );
+    await shot(phone.page, "lightbox-side-light-390");
+    assert.deepEqual(phone.errors, []);
+    await phone.context.close();
+  },
+);
+
+await check(
+  "DG-387: a scene the reader may not read shows the server's placeholder at full size too",
+  async () => {
+    const { page, errors, context, route } = await open({
+      view: "compare",
+      thumbnails: (scene) => (scene === "s-end" ? "placeholder" : "picture"),
+    });
+    await page.waitForSelector('[data-slot="story-compare-scenes"]');
+    await page
+      .locator('[data-slot="story-scene-pair"][data-scene="s-end"]')
+      .click();
+    await lightbox(page).waitFor();
+    await lightboxSettled(page);
+    assert.deepEqual((await lightboxState(page)).sides, [
+      ["s-end", "picture"],
+      ["s-end", "picture"],
+    ]);
+    assert.equal(
+      route.asked.filter((a) => a.scene === "s-end" && a.width === "960")
+        .length,
+      2,
+    );
+    assert.equal(
+      await lightbox(page)
+        .locator('[data-slot="story-scene-sketch-note"]')
+        .count(),
+      0,
+    );
+    assert.deepEqual(errors, []);
+    await context.close();
+  },
+);
+
+await check(
+  "DG-387: without pictures every sketch card says so, in the tiles and at full size",
+  async () => {
+    const { page, errors, context } = await open({
+      view: "compare",
+      thumbnails: 503,
+    });
+    await page.waitForSelector('[data-slot="story-compare-scenes"]');
+    await openFolds(page);
+    await scrollThrough(page);
+    await settled(page);
+    const notes = await page
+      .locator('[data-slot="story-scene-tile"]')
+      .evaluateAll((nodes) =>
+        nodes.map(
+          (n) =>
+            n.querySelector('[data-slot="story-scene-sketch-note"]')
+              ?.textContent ?? null,
+        ),
+      );
+    assert.equal(notes.length, 8);
+    assert.ok(
+      notes.every(
+        (note) =>
+          note === "Sketch: pictures are unavailable on this deployment",
+      ),
+      JSON.stringify(notes),
+    );
+    await page
+      .locator('[data-slot="story-scene-pair"][data-scene="s-end"]')
+      .click();
+    await lightbox(page).waitFor();
+    await lightboxSettled(page);
+    assert.deepEqual((await lightboxState(page)).sides, [
+      ["s-end", "sketch"],
+      ["s-end", "sketch"],
+    ]);
+    assert.deepEqual(
+      await lightbox(page)
+        .locator('[data-slot="story-scene-sketch-note"]')
+        .allTextContents(),
+      [
+        "Sketch: pictures are unavailable on this deployment",
+        "Sketch: pictures are unavailable on this deployment",
+      ],
+    );
+    await shot(page, "lightbox-sketch-light-1440");
+    assert.deepEqual(
+      errors.filter((e) => !e.includes("503")),
+      [],
+    );
+    await context.close();
+
+    // Any other failure is this one scene's, and says that instead.
+    const one = await open({
+      view: "compare",
+      thumbnails: (scene) => (scene === "s-end" ? 500 : "picture"),
+    });
+    await one.page.waitForSelector('[data-slot="story-compare-scenes"]');
+    await scrollThrough(one.page);
+    await settled(one.page);
+    assert.deepEqual(
+      await one.page
+        .locator(
+          '[data-slot="story-scene-pair"][data-scene="s-end"] [data-slot="story-scene-sketch-note"]',
+        )
+        .allTextContents(),
+      [
+        "Sketch: the picture of this scene could not be made",
+        "Sketch: the picture of this scene could not be made",
+      ],
+    );
+    assert.equal(
+      await one.page
+        .locator(
+          '[data-slot="story-scene-pair"][data-scene="sc-demo"] [data-slot="story-scene-sketch-note"]',
+        )
+        .count(),
+      0,
+    );
+    await one.context.close();
   },
 );
 

@@ -17,7 +17,13 @@
  * when the tile goes.
  */
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import {
   AspectRatio,
   Badge,
@@ -32,9 +38,6 @@ import { isAbort, managedErrorMessage } from "../managed/client";
 import type { ManagedRevision } from "../managed/guards";
 import { formatWhen } from "../managed/session";
 import { managedClient } from "../managed/store";
-import type { CardPreview } from "../story-studio/card-preview";
-import { CardSchematic } from "../story-studio/card-schematic";
-import { CARD, CARD_ROWS } from "../story-studio/studio-model";
 import { COMPARE_BADGE, COMPARE_MARK_CLASS } from "./compare/compare-marks";
 import {
   pairScenes,
@@ -43,6 +46,8 @@ import {
   type SceneChange,
   type ScenePair,
 } from "./story-scenes";
+import { StorySceneLightbox } from "./story-scene-lightbox";
+import { SceneMedia, SketchNote, sceneShown } from "./story-scene-media";
 import { useSceneThumbnail } from "./use-scene-thumbnail";
 
 export const STORY_SCENE_LABELS = {
@@ -66,6 +71,7 @@ export const STORY_SCENE_LABELS = {
     removed: "Removed",
   } satisfies Record<SceneChange, string>,
   rowLabel: (change: string, title: string) => `${change}: ${title}`,
+  openFull: "Open both versions at full size (Enter)",
 } as const;
 
 const L = STORY_SCENE_LABELS;
@@ -75,51 +81,6 @@ const HISTORY_WIDTH = 320;
 const COMPARE_WIDTH = 480;
 /** An expanded history entry shows this many scenes before "Show all", so its changes stay near. */
 export const HISTORY_SCENES_SHOWN = 6;
-
-/**
- * The sketch card's band, drawn at the map's own size (292×134, where its boxes and labels fit)
- * and scaled whole into the tile, centred, as the map's section miniatures scale it.
- */
-function ScaledSketch({ preview }: { preview: CardPreview }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<{ width: number; height: number } | null>(
-    null,
-  );
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    const measure = () =>
-      setSize({ width: element.clientWidth, height: element.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  const scale = size
-    ? Math.min(size.width / CARD.width, size.height / CARD_ROWS.preview)
-    : 0;
-  return (
-    <div
-      ref={box}
-      data-slot="story-scene-sketch"
-      className="relative size-full overflow-hidden"
-    >
-      {size && scale > 0 ? (
-        <div
-          data-slot="story-scene-sketch-band"
-          className="absolute top-0 left-0 origin-top-left"
-          style={{
-            width: CARD.width,
-            height: CARD_ROWS.preview,
-            transform: `translate(${(size.width - CARD.width * scale) / 2}px, ${(size.height - CARD_ROWS.preview * scale) / 2}px) scale(${scale})`,
-          }}
-        >
-          <CardSchematic preview={preview} />
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 /** One scene: its picture (or skeleton, or sketch card) over its number and title. */
 function SceneTile({
@@ -145,12 +106,7 @@ function SceneTile({
     scene.key,
     width,
   );
-  const shown =
-    state.status === "ready"
-      ? "picture"
-      : state.status === "failed"
-        ? "sketch"
-        : "loading";
+  const shown = sceneShown(state);
   return (
     <Card
       data-slot="story-scene-tile"
@@ -171,21 +127,7 @@ function SceneTile({
         )}
       >
         <AspectRatio ratio={16 / 9}>
-          {shown === "picture" && state.status === "ready" ? (
-            <img
-              src={state.url}
-              alt=""
-              data-slot="story-scene-picture"
-              className="size-full object-contain"
-            />
-          ) : shown === "sketch" ? (
-            <ScaledSketch preview={scene.face.preview} />
-          ) : (
-            <Skeleton
-              data-slot="story-scene-skeleton"
-              className="absolute inset-2 rounded-sm"
-            />
-          )}
+          <SceneMedia state={state} preview={scene.face.preview} />
         </AspectRatio>
       </CardMedia>
       <div className="flex min-w-0 flex-col px-2.5 py-1.5">
@@ -200,6 +142,7 @@ function SceneTile({
         <Text variant="meta" tone="muted" className="truncate">
           {scene.face.typeName}
         </Text>
+        <SketchNote state={state} />
       </div>
     </Card>
   );
@@ -378,6 +321,7 @@ export function StoryCompareScenes({
   after,
   names,
   current,
+  onCurrent,
 }: {
   documentId: string;
   before: ManagedRevision;
@@ -386,6 +330,8 @@ export function StoryCompareScenes({
   names: { left: string; right: string };
   /** The changed row J and K stopped on (an index among the changed rows). */
   current: number;
+  /** The full-size view stepped to another changed row (DG-387); the review follows it. */
+  onCurrent?: (index: number) => void;
 }) {
   const pairs = useMemo(
     () => pairScenes(routeScenes(before.yaml), routeScenes(after.yaml)),
@@ -393,6 +339,34 @@ export function StoryCompareScenes({
   );
   const rows = useMemo(() => compareRows(pairs), [pairs]);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const changedPairs = useMemo(
+    () => pairs.filter((pair) => pair.change !== null),
+    [pairs],
+  );
+  // DG-387: the changed pair shown at full size, an index into `changedPairs`.
+  const [full, setFull] = useState<number | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const show = (index: number) => {
+    setFull(index);
+    onCurrent?.(index);
+  };
+  // The pair focus goes back to. The dialog holds focus until it has closed, so the return
+  // happens in its close-focus step, not when Escape or the close button asks to close.
+  const returnTo = useRef<string | null>(null);
+  const close = () => {
+    returnTo.current = full === null ? null : (changedPairs[full]?.key ?? null);
+    setFull(null);
+  };
+  const closed = () => {
+    const key = returnTo.current;
+    returnTo.current = null;
+    if (key === null) return;
+    const row = section.current?.querySelector<HTMLElement>(
+      `[data-slot="story-scene-pair"][data-scene="${CSS.escape(key)}"]`,
+    );
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
   let changed = -1;
   const heading = (name: string, revision: ManagedRevision) => (
     <h4 className="font-medium">
@@ -416,11 +390,26 @@ export function StoryCompareScenes({
           ? {
               "data-change-item": "",
               "data-current": isCurrent,
-              tabIndex: -1,
+              tabIndex: 0,
               "aria-label": L.rowLabel(L.change[pair.change], title),
+              "aria-haspopup": "dialog" as const,
+              title: L.openFull,
+              onClick: () => show(index),
+              onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
+                if (
+                  event.key !== "Enter" ||
+                  event.target !== event.currentTarget
+                )
+                  return;
+                event.preventDefault();
+                show(index);
+              },
             }
           : {})}
-        className="focus-ring flex min-w-0 flex-col gap-1.5 rounded-md"
+        className={cn(
+          "focus-ring flex min-w-0 flex-col gap-1.5 rounded-md",
+          pair.change && "cursor-zoom-in",
+        )}
       >
         {pair.change ? (
           <Badge
@@ -462,6 +451,7 @@ export function StoryCompareScenes({
   };
   return (
     <section
+      ref={section}
       data-slot="story-compare-scenes"
       aria-label={L.scenes}
       className={cn("flex min-w-0 flex-col gap-3", COMPARE_MARK_CLASS)}
@@ -511,6 +501,18 @@ export function StoryCompareScenes({
               ],
         )}
       </ol>
+      <StorySceneLightbox
+        documentId={documentId}
+        before={before}
+        after={after}
+        names={names}
+        pairs={changedPairs}
+        index={full}
+        changeNames={L.change}
+        onIndex={show}
+        onClose={close}
+        onClosed={closed}
+      />
     </section>
   );
 }

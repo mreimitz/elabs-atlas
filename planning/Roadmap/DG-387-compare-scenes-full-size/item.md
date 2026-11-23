@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Compare versions: scenes at full size"
 description: "In Compare versions a person opens a changed scene's two versions at full size, side by side or one over the other, and steps through the changes there."
 tags: ["roadmap", "DG-387"]
-timestamp: "2026-11-21T14:03:18Z"
-status: "planned"
+timestamp: "2026-11-23T17:53:47Z"
+status: "active"
 depends_on: ["DG-382"]
 mcp: "n/a: a view of the browser's compare, no hosted capability"
 ---

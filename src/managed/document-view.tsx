@@ -1108,6 +1108,9 @@ export function ManagedDocumentPage({
     // new route (this page without its story route) before the page's copy catches up. Wait for
     // it instead of sending the person to the storyline from a story route that has just ended.
     if (route.kind !== "doc" || route.path !== path) return;
+    // DG-387: Compare versions (`&compare=`) is drawn over the document route; moving to the
+    // story route would drop it. Closing the review leaves the plain route, which moves on.
+    if (route.compare) return;
     // An explicit authoring link may be awaiting the Public edit decision. Do not unmount
     // its dialog; Done after real editing does return to reading.
     if (route.kind === "doc" && route.editStory && !storyEditStarted.current)

@@ -60,6 +60,8 @@ export interface CompareReviewState {
   current: number;
   /** Step to the next (1) or previous (-1) change of the open tab. */
   step: (delta: 1 | -1) => void;
+  /** Pick a change of the open tab by its index, without moving focus (DG-387). */
+  select: (index: number) => void;
   /** The changes of the open tab, in reading order. */
   items: () => HTMLElement[];
   body: React.RefObject<HTMLDivElement | null>;
@@ -156,6 +158,7 @@ export function useCompareReview({
     setFilter,
     current,
     step,
+    select: setCurrent,
     items,
     body,
   };
@@ -242,6 +245,7 @@ export function CompareReviewBody({
                 after={ready.after}
                 marks={ready.compare.visual.marks}
                 current={current}
+                onCurrent={state.select}
               />
             </TabsContent>
             <TabsContent value="structured">

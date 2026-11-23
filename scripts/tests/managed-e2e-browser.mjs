@@ -78156,6 +78156,181 @@ async function continueToNextScene(page, view) {
  * two-page harness (scripts/tests/story-present-browser.mjs).
  */
 /**
+ * DG-387: in Compare versions a story's changed scene opens at full size. A story saved twice
+ * (one scene reworded, one added to the main route, one taken off it) is compared; a click on the
+ * changed pair opens both versions side by side, the switch lays them one over the other with a
+ * divider, J and K step through the three changed scenes inside the view without stepping the
+ * review beneath, and Escape returns to the pair. This walk has no render service, so every
+ * sketch card says pictures are unavailable on this deployment.
+ */
+async function storyCompareFullSizeWalk(origin, { admin }) {
+  const fixture = readFileSync(
+    join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+    "utf8",
+  );
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId: await personalRootId(admin),
+    title: `Story compare full size ${Date.now()}`,
+    yaml: fixture,
+  });
+  const id = created.body?.id;
+  const first = created.body?.headRevisionId;
+  const read = id
+    ? await api(admin, "GET", `/api/v1/documents/${id}`)
+    : { status: 0, body: null, etag: null };
+  const next = fixture
+    .replace(
+      "stops: [s-open, s-overview, s-value, s-demo, s-evidence, s-next]",
+      "stops: [s-open, s-overview, s-arch, s-value, s-evidence, s-next]",
+    )
+    .replace(
+      "Agree the scope, connect one source, start the pilot.",
+      "Agree the scope and the date, connect one source, start the pilot.",
+    );
+  const saved = id
+    ? await api(
+        admin,
+        "POST",
+        `/api/v1/documents/${id}/revisions`,
+        {
+          expectedRevisionId: read.body?.headRevisionId,
+          yaml: next,
+          schemaVersion: "1",
+          summary: "Full-size compare proof",
+        },
+        { "If-Match": read.etag },
+      )
+    : { status: 0, body: null };
+  check(
+    "Setup: a story with two versions (one scene changed, one added, one removed) (DG-387)",
+    created.status === 201 && saved.status === 201,
+    `create ${created.status} ${JSON.stringify(created.body?.error ?? "")}, save ${saved.status} ${JSON.stringify(saved.body?.code ?? "")}`,
+  );
+  if (created.status !== 201 || saved.status !== 201) return;
+
+  await preferTheme(admin, LIGHT);
+  await admin.goto(
+    `${origin}/#m/doc/${id}&compare=${first}..${saved.body.id}`,
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
+  const review = admin.locator('[data-slot="compare-review"]');
+  const scenes = review.locator('[data-slot="story-compare-scenes"]');
+  await expect(scenes).toBeVisible({ timeout: 60000 });
+  const rows = await scenes
+    .locator('[data-slot="story-scene-pair"][data-change-item]')
+    .evaluateAll((nodes) =>
+      nodes.map((n) => [n.dataset.scene, n.dataset.change]),
+    );
+  check(
+    "Compare: the story's changed, added and removed scenes are the changed rows (DG-387)",
+    JSON.stringify(rows) ===
+      JSON.stringify([
+        ["s-arch", "added"],
+        ["s-demo", "removed"],
+        ["s-next", "changed"],
+      ]),
+    JSON.stringify(rows),
+  );
+  const pair = scenes.locator(
+    '[data-slot="story-scene-pair"][data-scene="s-next"]',
+  );
+  await pair.scrollIntoViewIfNeeded();
+  const notes = pair.locator('[data-slot="story-scene-sketch-note"]');
+  await expect(notes).toHaveCount(2, { timeout: 60000 });
+  const noteTexts = await notes.allTextContents();
+  check(
+    "Without pictures each sketch card in the pair says pictures are unavailable on this deployment (DG-387)",
+    noteTexts.every(
+      (text) => text === "Sketch: pictures are unavailable on this deployment",
+    ),
+    JSON.stringify(noteTexts),
+  );
+
+  await pair.click();
+  const box = admin.locator('[data-slot="scene-lightbox"]');
+  await expect(box).toBeVisible({ timeout: 15000 });
+  const sides = box.locator('[data-slot="scene-lightbox-side"]');
+  await expect(
+    box.locator(
+      '[data-slot="scene-lightbox-picture"][data-thumbnail="sketch"]',
+    ),
+  ).toHaveCount(2, { timeout: 60000 });
+  // Each frame fills its half of the view (its whole width or its whole height; it keeps 16:9).
+  const frames = await box
+    .locator('[data-slot="scene-lightbox-picture"]')
+    .evaluateAll((nodes) =>
+      nodes.map((n) => {
+        const own = n.getBoundingClientRect();
+        const room = n.parentElement.getBoundingClientRect();
+        return {
+          width: Math.round(own.width),
+          fills:
+            Math.abs(own.width - room.width) < 2 ||
+            Math.abs(own.height - room.height) < 2,
+        };
+      }),
+    );
+  const tileWidth = await pair
+    .locator('[data-slot="story-scene-tile"]')
+    .first()
+    .evaluate((n) => n.getBoundingClientRect().width);
+  await shot(admin, "story-compare-full-size-light");
+  check(
+    "Full size: a click on the changed pair opens both versions side by side, each filling its half and wider than its tile (DG-387)",
+    (await box.getAttribute("data-scene")) === "s-next" &&
+      (await box.getAttribute("data-layout")) === "side" &&
+      (await sides.count()) === 2 &&
+      frames.length === 2 &&
+      frames.every((f) => f.fills && f.width > tileWidth * 1.25),
+    `${await box.getAttribute("data-scene")} ${await box.getAttribute("data-layout")} ${JSON.stringify(frames)} tile ${tileWidth}`,
+  );
+
+  await box.getByRole("radio", { name: "Overlay" }).click();
+  const divider = box.getByRole("slider", {
+    name: "Divider between the two versions",
+  });
+  await expect(divider).toBeVisible();
+  await divider.focus();
+  await admin.keyboard.press("End");
+  const end = await divider.getAttribute("aria-valuenow");
+  await shot(admin, "story-compare-full-size-overlay-light");
+  check(
+    "Full size: the switch lays one version over the other with a divider that moves (DG-387)",
+    (await box.getAttribute("data-layout")) === "overlay" && end === "100",
+    `${await box.getAttribute("data-layout")} ${end}`,
+  );
+
+  // J and K step inside the view; the review beneath follows, but steps no extra row.
+  await admin.keyboard.press("k");
+  await expect(box).toHaveAttribute("data-scene", "s-demo");
+  const removedLayout = await box.getAttribute("data-layout");
+  await admin.keyboard.press("k");
+  await expect(box).toHaveAttribute("data-scene", "s-arch");
+  await admin.keyboard.press("j");
+  await expect(box).toHaveAttribute("data-scene", "s-demo");
+  check(
+    "Full size: K and J step through the changed scenes; a removed scene shows side by side (DG-387)",
+    removedLayout === "side",
+    removedLayout,
+  );
+  await admin.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  const focused = await admin.evaluate(() => [
+    document.activeElement?.dataset.scene ?? null,
+    document.activeElement?.dataset.current ?? null,
+  ]);
+  check(
+    "Full size: Escape returns to the pair last shown, and the compare review stays open (DG-387)",
+    focused[0] === "s-demo" &&
+      focused[1] === "true" &&
+      (await review.isVisible()),
+    JSON.stringify(focused),
+  );
+}
+
+/**
  * DG-386: a story's stamp word (front matter `stamp: Confidential`) is drawn in the design's stamp
  * place on the presented slide and on every page of the print page the PDF is made from; a story
  * without the key leaves that place empty (owner decision 2026-11-23: no stamp by default).
@@ -87978,6 +88153,8 @@ function walkSteps(origin) {
     admin(presentWalk, starter),
     // DG-386: a story's stamp word on the presented slide and every printed page; none unset.
     admin(storyStampWalk, starter),
+    // DG-387: a changed scene's two versions at full size in Compare versions.
+    admin(storyCompareFullSizeWalk, starter),
     admin(presentPointerWalk, starter),
     // Owner report 2026-11-15: the audience follows a diagram scene's camera, card and pointer.
     admin(presentDiagramWalk, starter),

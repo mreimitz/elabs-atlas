@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Diagram walk contrast fixes: selected node outline and field edges"
 description: "The selected node's outline reads at 3:1 against the light canvas, and text fields' edges read at 3:1 in the light theme, so craftProofWalk and toolbarsWalk pass on main."
 tags: ["roadmap", "DG-438"]
-timestamp: "2026-11-23T07:50:11Z"
-status: "planned"
+timestamp: "2026-11-23T09:01:55Z"
+status: "done"
 mcp: "n/a: visual contrast fix, no hosted capability"
 ---
 
@@ -20,8 +20,8 @@ Both walk steps fail reproducibly on main (supervisor proof 2026-11-23, a717fb40
 
 ## Milestones
 
-- [ ] selected node outline meets 3:1 in light; craftProofWalk passes with --only
-- [ ] light field edges meet 3:1; toolbarsWalk passes with --only
+- [x] selected node outline meets 3:1 in light; craftProofWalk passes with --only
+- [x] light field edges meet 3:1; toolbarsWalk passes with --only
 
 ## Linked research
 

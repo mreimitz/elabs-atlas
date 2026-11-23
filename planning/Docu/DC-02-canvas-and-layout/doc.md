@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-22T22:15:21Z"
+timestamp: "2026-11-23T09:01:55Z"
 status: "current"
 ---
 
@@ -661,6 +661,22 @@ Completed 2026-11-22. Roadmap item: [DG-427](/Roadmap/completed/DG-427-marketect
 **Where the code lives:**
 
 - `src/layout/families/`
+
+### DG-438 — Diagram walk contrast fixes: selected node outline and field edges
+
+Completed 2026-11-23. Roadmap item: [DG-438](/Roadmap/completed/DG-438-diagram-walk-contrast-fixes/item.md).
+
+**Shipped:** The canvas selection and path outlines draw in the on-surface brand rung (--primary-text), 6.88:1 light and 12.61:1 dark; the neutral pack's field edge (--input) reads at 3:1 or more on every surface in both themes (landed 852dd61b; supervisor walk --only craftProofWalk,toolbarsWalk green on 852dd61b, 325 s)
+
+**Planned vs delivered:** The owner's every-field choice was asked for the light theme; toolbarsWalk measures dark too, so the same 3:1 rule moved dark --input from 0.38 to 0.56 lightness in this item (agreed with the supervisor, no follow-up); canvas-craft.test.mjs pinned the old var(--primary) outline; its regex now names var(--primary-text), the flush-outline intent unchanged
+
+**Known gaps:** The owner may later narrow the darker field edge to the link form only; reversible in the pack's light.css and dark.css
+
+**Where the code lives:**
+
+- `src/index.css`
+- `pack/neutral/theme/`
+- `scripts/tests/selection-field-contrast.test.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

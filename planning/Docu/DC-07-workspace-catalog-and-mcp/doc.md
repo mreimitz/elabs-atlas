@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-11-15T05:00:00Z"
+timestamp: "2026-11-23T01:30:35Z"
 status: "current"
 ---
 
@@ -388,6 +388,21 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-35](..
 **Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
 
 **Evidence:** DG-35-mcp-server.md (in the source repository), DG-35-proof.png (in the source repository)
+
+### DG-420 — Admin MCP access to story designs and themes
+
+Completed 2026-11-23. Roadmap item: [DG-420](/Roadmap/completed/DG-420-admin-mcp-designs-themes/item.md).
+
+**Shipped:** Administrators' MCP clients read and write story designs and themes (story_template_read, story_template_write, theme_read, theme_write) as drafts through the Design area's validation, revision and audit path; other people get the not-found refusal (ef931c0b; supervisor proof on main a717fb40: pnpm gate --full PASS, --db all PASS).
+
+**Planned vs delivered:** Writes land as drafts for review, as the Design area does; the item text said read and write without naming the draft step.
+
+**Known gaps:** None beyond the Design area's own review flow: publishing a design draft stays with a person.
+
+**Where the code lives:**
+
+- `server/managed/mcp/design-tools.mjs`
+- `server/managed/mcp/tools.mjs`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

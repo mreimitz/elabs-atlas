@@ -103,7 +103,6 @@
 * [Flow component: compact navigator, any route on the canvas, the Flow tab](DG-413-flow-component-navigator-routes/) - Browse flow component: compact navigator, any route on the canvas, the flow tab.
 * [Document blocks hardening](DG-414-document-blocks-hardening/) - Browse document blocks hardening.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
-* [Admin MCP access to story designs and themes](DG-420-admin-mcp-designs-themes/) - Browse admin mcp access to story designs and themes.
 * [Phone header for document pages (RS-32 v2)](DG-422-phone-header-v2/) - Browse phone header for document pages (rs-32 v2).
 * [Heading ids on publication copies](DG-425-heading-ids-on-publication/) - Browse heading ids on publication copies.
 * [Story slide frame: region weight, ink and alignment, mirrored section, box budget](DG-429-story-slide-frame-region/) - Browse story slide frame: region weight, ink and alignment, mirrored section, box budget.

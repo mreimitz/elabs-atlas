@@ -264,6 +264,7 @@
 * [Marketecture two-way arrows, layer label cells and legend](DG-417-marketecture-arrows-label-cells-legend/) - Browse marketecture two-way arrows, layer label cells and legend.
 * [Story design tokens, outlines, arrows, icons and contrast conditions](DG-418-story-design-tokens-outlines-arrows-icons/) - Browse story design tokens, outlines, arrows, icons and contrast conditions.
 * [Story ink-on-fill and render-unavailable fixes](DG-419-story-ink-and-render-fixes/) - Browse story ink-on-fill and render-unavailable fixes.
+* [Admin MCP access to story designs and themes](DG-420-admin-mcp-designs-themes/) - Browse admin mcp access to story designs and themes.
 * [Story slide rendering fixes: tables, product cards, kicker, grid type scale](DG-421-story-slide-rendering-fixes/) - Browse story slide rendering fixes: tables, product cards, kicker, grid type scale.
 * [Hosted browser checks for the deck fidelity features](DG-423-hosted-browser-checks-for/) - Browse hosted browser checks for the deck fidelity features.
 * [Visual lens on a diagram kind without one draws the technical lens in documents](DG-424-visual-lens-on-a/) - Browse visual lens on a diagram kind without one draws the technical lens in documents.

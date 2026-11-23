@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-22T23:55:29Z"
+timestamp: "2026-11-23T01:30:35Z"
 status: "current"
 ---
 
@@ -2110,6 +2110,21 @@ Completed 2026-11-22. Roadmap item: [DG-419](/Roadmap/completed/DG-419-story-ink
 
 - `server/managed/`
 - `docs/managed-runbooks.md`
+
+### DG-420 — Admin MCP access to story designs and themes
+
+Completed 2026-11-23. Roadmap item: [DG-420](/Roadmap/completed/DG-420-admin-mcp-designs-themes/item.md).
+
+**Shipped:** Administrators' MCP clients read and write story designs and themes (story_template_read, story_template_write, theme_read, theme_write) as drafts through the Design area's validation, revision and audit path; other people get the not-found refusal (ef931c0b; supervisor proof on main a717fb40: pnpm gate --full PASS, --db all PASS).
+
+**Planned vs delivered:** Writes land as drafts for review, as the Design area does; the item text said read and write without naming the draft step.
+
+**Known gaps:** None beyond the Design area's own review flow: publishing a design draft stays with a person.
+
+**Where the code lives:**
+
+- `server/managed/mcp/design-tools.mjs`
+- `server/managed/mcp/tools.mjs`
 
 ### DG-428 — DB suites build the managed engine bundle when it is missing or stale
 

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "V2 backlog — after the organization internal platform"
 description: "Items the owner postponed to V2 on 2026-10-02 and why."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-22T23:30:00Z"
+timestamp: "2026-11-23T01:30:35Z"
 status: "planned"
 ---
 
@@ -61,7 +61,7 @@ The owner explicitly postponed these seven items on 2026-10-02, and on 2026-10-0
 | [DG-417](../completed/DG-417-marketecture-arrows-label-cells-legend/item.md) | Marketecture two-way arrows, layer label cells (`titlePlacement: cell`) and legend (order 3 of 6, after DG-415) |
 | [DG-418](../completed/DG-418-story-design-tokens-outlines-arrows-icons/item.md) | Story design custom tokens, outline classes, arrow utilities, icons in free HTML, size-qualified contrast (order 4 of 6, parallel track) |
 | [DG-419](../completed/DG-419-story-ink-and-render-fixes/item.md) | Story fixes: written ink beats a fill's implied ink; `story_render` render-unavailable on hosted (order 5 of 6, parallel track) |
-| [DG-420](../DG-420-admin-mcp-designs-themes/item.md) | Admin MCP read and write of story designs and themes (owner decision 2026-11-22; order 6 of 6, parallel track) |
+| [DG-420](../completed/DG-420-admin-mcp-designs-themes/item.md) | Admin MCP read and write of story designs and themes (owner decision 2026-11-22; order 6 of 6, parallel track) |
 | [DG-429](../DG-429-story-slide-frame-region/item.md) | Story slide frame: region weight, ink and alignment reaching the title and subtitle, mirrored section layout, box budget (RS-37, allocated 2026-11-22, order 1 of 5) |
 | [DG-430](../DG-430-story-panels-layout-utilities/item.md) | Story panel fill, border and header label; u-fill, u-stretch, u-middle, u-span, u-regular, u-light; arrow labels; generated legend (order 2 of 5) |
 | [DG-431](../DG-431-story-primitive-looks-and/item.md) | Story primitive looks (inline-icon card, title marker, kicker callout and band, chevron steps) and design table styling (order 3 of 5) |

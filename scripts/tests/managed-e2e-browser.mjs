@@ -78331,6 +78331,111 @@ async function storyCompareFullSizeWalk(origin, { admin }) {
 }
 
 /**
+ * DG-446: a story's copied version link (`#m/doc/<id>&history=<revision>`, the address an entry's
+ * Copy link puts on the clipboard, `history/history-link.tsx`) opens that version in Versions. A
+ * story opened on its document route moves on to its story page, which once dropped the link
+ * before Versions opened. The link opens Details on Versions with the older version expanded and
+ * focused; the address drops the version; Escape closes Details and leaves the story page.
+ */
+async function storyVersionLinkWalk(origin, { admin }) {
+  const fixture = readFileSync(
+    join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+    "utf8",
+  );
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId: await personalRootId(admin),
+    title: `Story version link ${Date.now()}`,
+    yaml: fixture,
+  });
+  const id = created.body?.id;
+  const first = created.body?.headRevisionId;
+  const read = id
+    ? await api(admin, "GET", `/api/v1/documents/${id}`)
+    : { status: 0, body: null, etag: null };
+  const saved = id
+    ? await api(
+        admin,
+        "POST",
+        `/api/v1/documents/${id}/revisions`,
+        {
+          expectedRevisionId: read.body?.headRevisionId,
+          yaml: fixture.replace(
+            "Agree the scope, connect one source, start the pilot.",
+            "Agree the scope and the date, connect one source, start the pilot.",
+          ),
+          schemaVersion: "1",
+          summary: "Version link proof",
+        },
+        { "If-Match": read.etag },
+      )
+    : { status: 0, body: null };
+  check(
+    "Setup: a story with two versions (DG-446)",
+    created.status === 201 && saved.status === 201,
+    `create ${created.status} ${JSON.stringify(created.body?.error ?? "")}, save ${saved.status} ${JSON.stringify(saved.body?.code ?? "")}`,
+  );
+  if (created.status !== 201 || saved.status !== 201) return;
+
+  await preferTheme(admin, LIGHT);
+  const panel = admin.locator('[data-slot="details-panel"]');
+  const entry = panel.locator(
+    `[data-slot="managed-revision"][data-revision-id="${first}"]`,
+  );
+  // Pasted in a fresh tab the whole page loads on the link; followed inside Atlas only the
+  // address changes. The story page moves on to its story address in both.
+  for (const [how, fresh] of [
+    ["pasted in a fresh tab", true],
+    ["followed in an open tab", false],
+  ]) {
+    if (fresh) await admin.goto("about:blank");
+    await admin.goto(`${origin}/#m/doc/${id}&history=${first}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await verify(
+      `Story: a copied version link ${how} opens Versions on that version, expanded and focused (DG-446)`,
+      async () => {
+        await expect(panel).toHaveAttribute("data-state", "open", {
+          timeout: 60000,
+        });
+        await expect(
+          panel.locator('[data-details-tab="versions"]'),
+        ).toHaveAttribute("aria-selected", "true");
+        await expect(
+          entry.locator('[data-slot="history-entry-body"]'),
+        ).toBeVisible({ timeout: 30000 });
+        await expect(
+          entry.locator('[data-slot="history-entry-toggle"]'),
+        ).toBeFocused({ timeout: 15000 });
+      },
+    );
+    if (fresh) await shot(admin, "story-version-link-light");
+    await verify(
+      `Story: ${how}, the address drops the version and shows the story page (DG-446)`,
+      async () => {
+        await expect
+          .poll(() => new URL(admin.url()).hash, { timeout: 30000 })
+          .toBe(`#story/${id}&view=revision-live`);
+      },
+    );
+    await admin.keyboard.press("Escape");
+    await verify(
+      `Story: ${how}, closing Details leaves the story page as before (DG-446)`,
+      async () => {
+        await expect(panel).toHaveAttribute("data-state", "closed", {
+          timeout: 15000,
+        });
+        await expect(
+          admin.locator('[data-slot="explore-opening"]'),
+        ).toBeVisible({ timeout: 30000 });
+        expect(new URL(admin.url()).hash).toBe(
+          `#story/${id}&view=revision-live`,
+        );
+      },
+    );
+  }
+}
+
+/**
  * DG-386: a story's stamp word (front matter `stamp: Confidential`) is drawn in the design's stamp
  * place on the presented slide and on every page of the print page the PDF is made from; a story
  * without the key leaves that place empty (owner decision 2026-11-23: no stamp by default).
@@ -88155,6 +88260,8 @@ function walkSteps(origin) {
     admin(storyStampWalk, starter),
     // DG-387: a changed scene's two versions at full size in Compare versions.
     admin(storyCompareFullSizeWalk, starter),
+    // DG-446: a story's copied version link opens Versions on that version.
+    admin(storyVersionLinkWalk, starter),
     admin(presentPointerWalk, starter),
     // Owner report 2026-11-15: the audience follows a diagram scene's camera, card and pointer.
     admin(presentDiagramWalk, starter),

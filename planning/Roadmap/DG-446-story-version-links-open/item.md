@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Story version links open that version"
 description: "A version link (&history=<revision>) to a story opens the story's Versions on that version, as it does for a diagram or a document, instead of being dropped when the story page moves to its story address."
 tags: ["roadmap", "DG-446"]
-timestamp: "2026-11-23T18:05:14Z"
-status: "planned"
+timestamp: "2026-11-23T18:08:32Z"
+status: "active"
 mcp: "n/a: an address fix in the browser, no hosted capability"
 ---
 

@@ -1111,6 +1111,10 @@ export function ManagedDocumentPage({
     // DG-387: Compare versions (`&compare=`) is drawn over the document route; moving to the
     // story route would drop it. Closing the review leaves the plain route, which moves on.
     if (route.compare) return;
+    // DG-446: a version link (`&history=`) followed on an open story page reaches this effect
+    // before `HistoryLinkHost`'s own copy of the route has it; moving on now would drop it. The
+    // host opens Versions and leaves the plain route, which moves on.
+    if (route.history) return;
     // An explicit authoring link may be awaiting the Public edit decision. Do not unmount
     // its dialog; Done after real editing does return to reading.
     if (route.kind === "doc" && route.editStory && !storyEditStarted.current)

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-11-22T20:03:31Z"
+timestamp: "2026-11-23T06:22:55Z"
 status: "current"
 ---
 
@@ -977,6 +977,22 @@ Completed 2026-11-22. Roadmap item: [DG-410](/Roadmap/completed/DG-410-document-
 
 - `src/documentation/documentation-markdown.tsx`
 - `scripts/tests/web-heading-elements.test.mjs`
+
+### DG-436 — Twelve document-area walk steps pass on main again
+
+Completed 2026-11-23. Roadmap item: [DG-436](/Roadmap/completed/DG-436-twelve-document-area-walk/item.md).
+
+**Shipped:** Landed as cf76de18: the twelve document-area walk steps that failed on a717fb40 pass again, each traced to an outdated expectation (stored heading ids, new menu entries, shipped labels) or a product regression fixed with fail-without-fix proof: the Web diagram figure shows Updated again, and the explorer list's Name header and owner name truncate instead of widening a narrow list. customerStoryWalk clears the sidebar cookie so the wide track is measured as designed. Supervisor proof on main cf76de18: the whole walk passed all twelve steps.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** With the sidebar open at 1440 px a row of four figures shows two by two (track 824 px, below the 896 px four-column breakpoint); default taken (acceptable), recorded in the owner's open decisions.
+
+**Where the code lives:**
+
+- `scripts/tests/managed-e2e-browser.mjs`
+- `src/managed/figures/diagram-figure.tsx`
+- `src/explorer/explorer-browser.tsx`
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

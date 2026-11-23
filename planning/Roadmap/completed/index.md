@@ -274,6 +274,8 @@
 * [Marketecture: a two-way arrow between neighbours keeps a minimum length](DG-427-marketecture-a-two-way/) - Browse marketecture: a two-way arrow between neighbours keeps a minimum length.
 * [DB suites build the managed engine bundle when it is missing or stale](DG-428-engine-bundle-before-tests/) - Browse db suites build the managed engine bundle when it is missing or stale.
 * [Publish: self-contained interactive HTML (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed](DG-43-publish-interactive-html/) - Browse publish: self-contained interactive html (viewer bundle — both lenses, story, particles, catalog descriptions, icons inlined; read-only) + folder → static site + embed.
+* [Seven DB suites follow stored heading ids](DG-435-seven-db-suites-follow/) - Browse seven db suites follow stored heading ids.
+* [Twelve document-area walk steps pass on main again](DG-436-twelve-document-area-walk/) - Browse twelve document-area walk steps pass on main again.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

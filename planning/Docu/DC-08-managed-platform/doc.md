@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T01:30:35Z"
+timestamp: "2026-11-23T06:22:53Z"
 status: "current"
 ---
 
@@ -2154,6 +2154,20 @@ Completed 2026-11-22. Roadmap item: [DG-428](/Roadmap/completed/DG-428-engine-bu
 **Where the code lives:**
 
 - `scripts/`
+
+### DG-435 — Seven DB suites follow stored heading ids
+
+Completed 2026-11-23. Roadmap item: [DG-435](/Roadmap/completed/DG-435-seven-db-suites-follow/item.md).
+
+**Shipped:** Landed as 3dbac6ed: the seven DB suites that compared stored Markdown with the submitted bytes (comments, flatten, write, lifecycle, starter content, resolution, story follow-up) expect the heading ids DG-317 stores where it intends them, and a renamed legacy starter whose first revision is the shipped text with generated heading ids is found again (code fix in the starter seed, fail-without-fix proven). Supervisor proof on main cf76de18: pnpm gate --db all green (2312 s).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/starter-seed.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

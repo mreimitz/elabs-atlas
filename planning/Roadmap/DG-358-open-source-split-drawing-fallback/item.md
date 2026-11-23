@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Open-source split: neutral backup colours in drawing files"
 description: "A drawing file saved under the neutral pack carries the neutral theme's colours as its standalone backup colours, so it looks neutral when opened outside Atlas; the organization pack's files keep their green."
 tags: ["roadmap", "DG-358"]
-timestamp: "2026-11-14T12:23:41Z"
+timestamp: "2026-11-23T16:20:00Z"
 status: "planned"
 mcp: "n/a: changes drawing file colours only; no new hosted capability"
 ---

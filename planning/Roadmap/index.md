@@ -60,7 +60,6 @@
 * [Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance](DG-34-closure/) - Browse closure: atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance.
 * [Slides follow the corporate story design's contract](DG-340-slides-follow-design-contract/) - Browse slides follow the corporate story design's contract.
 * [MCP first-class client experience](DG-343-mcp-first-class-client/) - Browse mcp first-class client experience.
-* [Open-source split: drop the organization-named receipt columns](DG-355-drop-old-receipt-columns/) - Browse open-source split: drop the organization-named receipt columns.
 * [Open-source split: neutral backup colours in drawing files](DG-358-open-source-split-drawing-fallback/) - Browse open-source split: neutral backup colours in drawing files.
 * [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
 * [One player for reading and presenting](DG-364-one-player/) - Browse one player for reading and presenting.

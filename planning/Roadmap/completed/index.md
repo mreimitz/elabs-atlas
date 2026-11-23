@@ -235,6 +235,7 @@
 * [Open-source split 5: forbidden-word guard in the gate](DG-352-forbidden-word-guard/) - Browse open-source split 5: forbidden-word guard in the gate.
 * [Open-source split 6 rehearsal: neutral snapshot export](DG-353-cut-rehearsal/) - Browse open-source split 6 rehearsal: neutral snapshot export.
 * [Open-source split 2e: file-format vocabulary through the pack](DG-354-pack-dialect-vocabulary/) - Browse open-source split 2e: file-format vocabulary through the pack.
+* [Open-source split: drop the organization-named receipt columns](DG-355-drop-old-receipt-columns/) - Browse open-source split: drop the organization-named receipt columns.
 * [Open-source split: callout icons and source pins without an organization](DG-356-open-source-split-callout/) - Browse open-source split: callout icons and source pins without an organization.
 * [Open-source split: neutral story design, document template and starters](DG-357-open-source-split-neutral-content/) - Browse open-source split: neutral story design, document template and starters.
 * [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.

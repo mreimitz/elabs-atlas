@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T15:24:43Z"
+timestamp: "2026-11-23T15:54:55Z"
 status: "current"
 ---
 
@@ -1946,6 +1946,22 @@ Completed 2026-11-12. Roadmap item: [DG-344](/Roadmap/completed/DG-344-hosted-ap
 
 - `server/managed/facts.mjs`
 - `server/managed/folder-services.mjs`
+
+### DG-355 — Open-source split: drop the organization-named receipt columns
+
+Completed 2026-11-23. Roadmap item: [DG-355](/Roadmap/completed/DG-355-drop-old-receipt-columns/item.md).
+
+**Shipped:** Migration 099 drops the mirror trigger, its function and the three organization-named catalog receipt columns; the server requires schema 99; the word guard pins 099 by hash; managed-storage and data-handling docs describe the drop and the forward-fix update path.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Production confirmation that every serving revision is at schema 93 or later is an owner/live step (recorded in the owner's open decisions). The 13 DB suites reached through the schema version bump but not run in this item go into the supervisor's --db all tonight.
+
+**Where the code lives:**
+
+- `server/managed/migrations/099-drop-earlier-catalog-receipts.sql`
+- `server/managed/schema-version.mjs`
+- `scripts/integration/managed-neutral-receipts-migration.test.mjs`
 
 ### DG-362 — Line-level review diffs
 

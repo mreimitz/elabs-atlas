@@ -5,8 +5,9 @@
  * - "Next press" (`nextPress`): the frame is where the next press of Next lands, at its build,
  *   for every place of a walk (builds, scenes, a detour's end, the last press).
  * - The view: a top bar with five icons, the pad under the scene, "Next press" with the scene's
- *   detours, the notes (one muted line when empty); no splitter, no previous-scene preview, no
- *   card. Ten controls besides the map, the stage and the detours, and no follow-up (owner ruling
+ *   detours, the notes (one muted line when empty); no previous-scene preview, no card. DG-439
+ *   (owner report 2026-11-23): the hairline and the map's top edge resize, with no splitter
+ *   chrome; a focused edge keeps its keys. Ten controls besides the map, the stage and the detours, and no follow-up (owner ruling
  *   2026-11-22); B and S, the keys that run the waiting screen and find, are on their tooltips.
  *   The pad's presenter names are on its buttons from the first render.
  * - The keys: the arrows move the story also while a native scene has the focus (its letters stay
@@ -22,6 +23,9 @@ import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 
 installDom();
+// The presenter's resize edges (react-resizable-panels) listen with an AbortSignal; jsdom takes
+// only its own.
+globalThis.AbortController = window.AbortController;
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const server = await ssrTestServer(root);
 after(() => server.close());
@@ -236,7 +240,7 @@ async function view(props = {}, manifest = story) {
   };
 }
 
-test("the presenter's chrome is the target's: five top-bar icons, the pad, Next press, notes; no splitter, no previous preview", async () => {
+test("the presenter's chrome is the target's: five top-bar icons, the pad, Next press, notes; two chromeless resize edges, no previous preview", async () => {
   const v = await view();
   try {
     const header = v.$('[data-slot="presenter-view"] header');
@@ -279,8 +283,38 @@ test("the presenter's chrome is the target's: five top-bar icons, the pad, Next 
       v.$('[data-pad="next"]').getAttribute("data-present-control"),
       "continue",
     );
-    assert.equal(v.$$("[data-present-resize]").length, 0, "no splitter");
-    assert.equal(v.$$('[role="separator"]').length, 0, "no resize control");
+    // DG-439: the hairline and the map's top edge are the presenter's two resize edges, named,
+    // in the keyboard order, without a grip or any other splitter chrome.
+    const edges = v.$$("[data-present-resize]");
+    assert.deepEqual(
+      edges.map((el) => [
+        el.dataset.presentResize,
+        el.getAttribute("role"),
+        el.getAttribute("aria-label"),
+        el.getAttribute("aria-orientation"),
+        el.tabIndex,
+        el.children.length,
+      ]),
+      [
+        [
+          "rows",
+          "separator",
+          "Resize the scene and the story map",
+          "horizontal",
+          0,
+          0,
+        ],
+        [
+          "columns",
+          "separator",
+          "Resize the scene and the notes column",
+          "vertical",
+          0,
+          0,
+        ],
+      ],
+    );
+    assert.equal(v.$$('[role="separator"]').length, 2, "two resize edges");
     assert.equal(
       v.$$(
         '[data-slot="present-preview-previous"], [data-slot="present-previews"]',
@@ -289,9 +323,19 @@ test("the presenter's chrome is the target's: five top-bar icons, the pad, Next 
       "no previous-scene preview",
     );
     assert.equal(v.$$('[data-slot="present-upcoming"]').length, 0);
-    // The scene column and the right column, one hairline between.
+    // The scene column and the right column, one hairline between: the edge itself is the line
+    // (the column draws no border of its own), and the map's edge draws none at rest.
     const side = v.$('[data-slot="present-side"]');
-    assert.ok(side.className.includes("sm:border-l"), "one hairline");
+    assert.doesNotMatch(side.className, /border-l/, "the edge is the hairline");
+    const [rowsEdge, columnsEdge] = edges;
+    assert.match(columnsEdge.className, /(^|\s)w-px(\s|$)/);
+    assert.match(columnsEdge.className, /(^|\s)bg-border(\s|$)/);
+    assert.match(rowsEdge.className, /(^|\s)bg-transparent(\s|$)/);
+    assert.ok(
+      columnsEdge.compareDocumentPosition(side) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      "the hairline sits between the scene and the right column",
+    );
     assert.equal(
       side.querySelectorAll(".rounded-lg.border").length,
       0,
@@ -300,8 +344,13 @@ test("the presenter's chrome is the target's: five top-bar icons, the pad, Next 
     // The flow under the scene and pad (target-24): no panel, card or padding around it, and
     // high enough for a stop's two detours under a link's arc, every title whole; the scene
     // column reserves that height with the pad's row.
+    // DG-439: its row starts at that height (`fitPresenterLayout`) and its edge resizes it.
     const flowPanel = v.$('[data-slot="present-map-panel"]');
-    assert.equal(flowPanel.style.height, `${PRESENTER_FLOW_HEIGHT}px`);
+    assert.match(flowPanel.className, /(^|\s)h-full(\s|$)/);
+    assert.equal(
+      flowPanel.closest("[data-present-panel]").dataset.presentPanel,
+      "map",
+    );
     assert.doesNotMatch(
       flowPanel.className,
       /(^|\s)(bg-|border|rounded|shadow|p[tbyx]?-)/,
@@ -318,16 +367,16 @@ test("the presenter's chrome is the target's: five top-bar icons, the pad, Next 
       twoDetoursUnderALink <= PRESENTER_FLOW_HEIGHT,
       `the flow holds two detours' titles (${twoDetoursUnderALink} <= ${PRESENTER_FLOW_HEIGHT})`,
     );
-    const column = v.$('[data-slot="present-scene-column"]');
-    assert.equal(
-      column.style.getPropertyValue("--present-flow"),
-      `${PRESENTER_FLOW_HEIGHT}px`,
+    // The scene is as wide as its row allows: its row, not the column, is the size container.
+    assert.match(
+      v.$('[data-slot="present-scene-area"]').className,
+      /sm:\[container-type:size\]/,
     );
     assert.ok(
       v
         .$('[data-slot="present-scene-head"]')
-        .className.includes("var(--present-flow)"),
-      "the scene leaves the flow's height free",
+        .className.includes("calc((100cqh_-_52px)*16/9)"),
+      "the scene leaves its row's pad line free",
     );
     // Next press: the next scene at its first build, its caption the pad's Next tooltip.
     assert.equal(
@@ -658,5 +707,78 @@ test("the presenter's flow is the navigator, its frames flush with the scene's l
     await act(async () => rootNode.unmount());
     container.remove();
     session.dispose();
+  }
+});
+
+test("a focused resize edge keeps its keys: Space, Enter and the arrows resize, never step; Page Down and letters still reach the story (DG-439)", async () => {
+  const v = await view();
+  try {
+    const start = v.at();
+    for (const edge of v.$$("[data-present-resize]")) {
+      edge.focus();
+      assert.equal(document.activeElement, edge);
+      for (const key of [
+        " ",
+        "Enter",
+        "ArrowRight",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowUp",
+        "Home",
+        "End",
+      ]) {
+        await v.key(edge, key);
+        assert.deepEqual(
+          v.at(),
+          start,
+          `${JSON.stringify(key)} on the ${edge.dataset.presentResize} edge does not step`,
+        );
+      }
+    }
+    const edge = v.$('[data-present-resize="columns"]');
+    await v.key(edge, "b");
+    assert.equal(v.session.snapshot().blank, true, "B still blanks");
+    await v.key(edge, "b");
+    assert.equal(v.session.snapshot().blank, false);
+    await v.key(edge, "PageDown");
+    assert.notDeepEqual(v.at(), start, "a clicker's Page Down still steps");
+  } finally {
+    await v.close();
+  }
+});
+
+test("the presenter opens at the sizes this viewer chose; a broken or out-of-limit memory falls back (DG-439)", async () => {
+  const key = "atlas.presenter.layout.v1";
+  // Node has no localStorage of its own: the view reads the page's.
+  globalThis.localStorage = window.localStorage;
+  const sizes = async () => {
+    const v = await view();
+    try {
+      // The library's node build writes no aria values; a panel's share is its flex-grow.
+      const share = (panel) =>
+        Number(v.$(`[data-present-panel="${panel}"]`).style.flexGrow);
+      return { columns: share("scene"), rows: share("current") };
+    } finally {
+      await v.close();
+    }
+  };
+  try {
+    const fallback = await sizes();
+    localStorage.setItem(
+      key,
+      JSON.stringify({ columns: [55, 45], rows: [62, 38] }),
+    );
+    assert.deepEqual(await sizes(), { columns: 55, rows: 62 });
+    assert.notDeepEqual(fallback, { columns: 55, rows: 62 });
+    localStorage.setItem(key, "{not json");
+    assert.deepEqual(await sizes(), fallback);
+    localStorage.setItem(
+      key,
+      JSON.stringify({ columns: [5, 95], rows: [62, 38] }),
+    );
+    assert.deepEqual(await sizes(), fallback, "outside the limits");
+  } finally {
+    localStorage.removeItem(key);
+    delete globalThis.localStorage;
   }
 });

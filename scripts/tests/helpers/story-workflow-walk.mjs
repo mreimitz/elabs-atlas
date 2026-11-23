@@ -6,7 +6,9 @@ import { randomUUID } from "node:crypto";
 import {
   checkPresenterResizing,
   checkPresenterResizeRetention,
+  checkPresenterStageFills,
   expectPresenterSplitSizes,
+  resetPresenterLayout,
 } from "./presenter-resize-checks.mjs";
 import { loadOrganizationPack } from "../../../server/organization-pack.mjs";
 
@@ -426,6 +428,8 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
         theme: "audience-linked",
         audience,
       });
+      // Forget the sizes chosen here, so the later presentations start fitted (DG-439).
+      await resetPresenterLayout(admin);
       await closePresentation();
       await expect(
         admin.locator('[data-slot="explore-scene"]'),
@@ -614,7 +618,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       await expect(
         admin.locator('[data-story-action="storyline"]'),
       ).toHaveCount(0);
-      const defaultSizes =
+      const chosenSizes =
         size === "desktop"
           ? await checkPresenterResizing(admin, { check, shot, theme })
           : null;
@@ -670,14 +674,16 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
       await admin.setViewportSize(viewport);
       await closeToPage();
       await expect(opening).toBeVisible({ timeout: 30000 });
-      if (defaultSizes) {
+      if (chosenSizes) {
         await startPresentation();
         await expect(presenter).toBeVisible({ timeout: 60000 });
-        await expectPresenterSplitSizes(admin, defaultSizes);
+        await expectPresenterSplitSizes(admin, chosenSizes);
         check(
-          `A fresh presentation resets all three panel sizes (${theme})`,
+          `A fresh presentation keeps the sizes this viewer chose (${theme}, DG-439)`,
           true,
         );
+        await resetPresenterLayout(admin);
+        await checkPresenterStageFills(admin, { check, shot, theme });
         await closeToPage();
         await expect(opening).toBeVisible();
       }

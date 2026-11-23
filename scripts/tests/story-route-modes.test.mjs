@@ -1443,11 +1443,12 @@ test("an audience link without one valid presentation identity cannot join a sto
   }
 });
 
-// DG-412 (RS-32 v2 target-24 to target-26): the presenter has no splitters (its three resize
-// handles were removed with the panels). What the splitter test also guarded, that keys typed
-// in a part of the presenter that owns them do not move the story, now holds for the story map,
-// the one part left that keeps the arrows.
-test("the presenter has no splitters, and keys typed in its story map stay out of story navigation but its arrows", async () => {
+// DG-412 (RS-32 v2 target-24 to target-26) removed the presenter's three splitters with the
+// panels; DG-439 (owner report 2026-11-23) brought back two resize edges without splitter
+// chrome: the hairline and the map's top edge. What the splitter test also guarded, that keys
+// typed in a part of the presenter that owns them do not move the story, holds for the story
+// map, which keeps every key but the arrows.
+test("the presenter has its two resize edges, and keys typed in its story map stay out of story navigation but its arrows", async () => {
   answer = () => ({ status: 200, body: READABLE });
   const presenter = await render(`#story/${ID}/s-a&present`, { present: true });
   try {
@@ -1458,15 +1459,16 @@ test("the presenter has no splitters, and keys typed in its story map stay out o
         ),
       "presenter ready",
     );
-    assert.equal(
-      presenter.host.querySelectorAll("[data-present-resize]").length,
-      0,
-      "no splitter in the presenter",
-    );
-    assert.equal(
-      presenter.host.querySelectorAll('[role="separator"]').length,
-      0,
-      "no resize control in the presenter",
+    assert.deepEqual(
+      [...presenter.host.querySelectorAll('[role="separator"]')].map((el) => [
+        el.dataset.presentResize,
+        el.getAttribute("aria-label"),
+      ]),
+      [
+        ["rows", "Resize the scene and the story map"],
+        ["columns", "Resize the scene and the notes column"],
+      ],
+      "the presenter's two resize edges, and no other separator",
     );
     await until(
       () => presenter.host.querySelector('[data-slot="present-story-map"]'),

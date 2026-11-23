@@ -251,12 +251,13 @@ ending affect only their own audience. Reloading the presenter or audience keeps
 use **Open audience window** from the presenter to reopen its audience. Audience windows run
 in the same browser; use a projector or screen share to show them to others.
 
-On desktop, drag the three panel dividers to resize the columns, the current scene and map,
-or the scene previews and notes. You can also Tab to a divider and use its arrow keys.
-While a divider has focus, presentation shortcuts do not move the story. Double-click a
-divider to restore its starting proportions. Sizes stay during the current presentation
-and reset for a new one; they never change the audience view. Phone layouts keep their
-compact arrangement without these dividers.
+On desktop, two edges resize the presenter (DG-439): the hairline between the scene and the
+notes column, and the top edge of the story map under the scene. Drag an edge, or Tab to it
+and use its arrow keys (`Home` and `End` go to its limits). While an edge has focus, it keeps the
+arrow keys, `Space` and `Enter`; letters and a clicker's `Page Down` and `Page Up` still work. The sizes start where the scene fills
+its area; double-click an edge to fit it again. This browser remembers the sizes you choose
+for your next presentation; they never change the audience view. Phone layouts keep their
+compact arrangement without these edges.
 
 Present (DG-291) uses the keys above in the presenter view, except `M` and `Home`, and adds
 these. They come from `PRESENT_KEYS` in `src/story-player/present/present-keys.ts` and follow

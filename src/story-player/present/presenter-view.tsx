@@ -1,10 +1,13 @@
 /**
  * The presenter view (DG-291, DG-364; chrome DG-412, RS-32 v2 target-24 to target-26): what only
- * the presenter sees. No panels, no splitters, no cards: a top bar (the story and its route, the
- * elapsed time, five icons: audience window, waiting screen, find a scene, reader view, end), the
- * scene on the left (two thirds) with its position, build and the pad under it and the story map
- * below (the flow's place until DG-413), and one column on the right, behind one hairline: "Next
- * press" (the frame the next press shows), the scene's detours, and its notes. The audience
+ * the presenter sees. No boxed panels, no splitter chrome, no cards: a top bar (the story and its
+ * route, the elapsed time, five icons: audience window, waiting screen, find a scene, reader
+ * view, end), the scene on the left with its position, build and the pad under it and the story
+ * map below (the flow's place until DG-413), and one column on the right, behind one hairline:
+ * "Next press" (the frame the next press shows), the scene's detours, and its notes. The hairline
+ * and the map's top edge are the two resize edges (DG-439, `presenter-panels.tsx`): drag them or
+ * use the arrow keys on them; the sizes start where the stage fills its area and are remembered
+ * per viewer. The audience
  * window's state is shown on its icon only (a dot while it is closed). Ten controls besides the
  * map and the detours: the five icons and the pad's five (owner ruling 2026-11-22). There is no
  * follow-up here; the reader's More menu starts one.
@@ -22,7 +25,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type ReactNode,
 } from "react";
 import {
@@ -32,6 +34,8 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  ResizablePanel,
+  ResizablePanelGroup,
   TooltipProvider,
 } from "@elabs-ai/components-ui";
 import {
@@ -66,12 +70,17 @@ import { PRESENT_KEYS, type PresentKeyOp } from "./present-keys";
 import type { PresenterSession } from "./presenter-session";
 import { shownScene } from "../stage/player-stage";
 import { formatClock, paceLabel } from "./timer";
+import { PRESENTER_LIMITS } from "./presenter-layout";
+import {
+  compactStyle,
+  PresenterEdge,
+  usePresenterLayout,
+} from "./presenter-panels";
 
 /**
  * DG-413: the flow's height under the scene and pad (target-24 to target-26). It holds a stop
- * with two detours under the arc of a link, every title whole (`navigatorHeight`); the scene
- * column reserves it with the pad's row, so the scene never runs under the flow (the scene is
- * at most about 14px shorter than with the old boxed panel; target-25 matches).
+ * with two detours under the arc of a link, every title whole (`navigatorHeight`). Since DG-439
+ * it is the map row's starting height, before the presenter drags its edge (`presenter-layout`).
  */
 export const PRESENTER_FLOW_HEIGHT = 290;
 
@@ -258,6 +267,11 @@ export function PresenterView({
   });
 
   const phone = useSyncExternalStore(subscribePhone, isPhone, () => false);
+  const layout = usePresenterLayout({
+    phone,
+    mapHeight: PRESENTER_FLOW_HEIGHT,
+  });
+  const compact = compactStyle(phone);
 
   // The stop number (not the title) keeps the status short; the title is the description.
   const audienceScene = snap.audience.sceneId;
@@ -447,248 +461,326 @@ export function PresenterView({
           </div>
         ) : null}
         <main
+          ref={layout.main}
           className={cn(
-            "flex min-h-0 flex-1 flex-col overflow-auto sm:grid sm:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)] sm:overflow-hidden",
+            "flex min-h-0 flex-1 flex-col overflow-auto sm:overflow-hidden",
             closes && "max-sm:pb-28",
           )}
         >
-          <section
-            aria-label={title}
-            data-slot="present-scene-column"
-            className="flex min-h-0 min-w-0 flex-col px-4 pt-4 sm:px-6 sm:pt-5 sm:[container-type:size]"
-            style={
-              {
-                "--present-flow": `${PRESENTER_FLOW_HEIGHT}px`,
-              } as CSSProperties
-            }
+          <ResizablePanelGroup
+            ref={layout.columns}
+            direction="horizontal"
+            data-present-split="columns"
+            className="min-h-0 min-w-0 flex-1"
+            style={compact}
+            onLayout={layout.remember}
           >
-            <div
-              data-slot="present-scene-head"
-              className="flex min-w-0 flex-col sm:w-[min(100cqw,calc((100cqh_-_52px_-_var(--present-flow))*16/9))] max-sm:grid max-sm:grid-cols-[10rem_minmax(0,1fr)] max-sm:items-start max-sm:gap-3"
+            <ResizablePanel
+              id="present-scene-column"
+              order={1}
+              data-present-panel="scene"
+              defaultSize={layout.initial.columns[0]}
+              minSize={PRESENTER_LIMITS.scene.min}
+              maxSize={PRESENTER_LIMITS.scene.max}
+              className="min-h-0 min-w-0"
+              style={compact}
             >
-              <div
-                data-slot="present-stage-frame"
-                className="relative min-w-0 sm:aspect-video sm:w-full max-sm:h-[90px] max-sm:w-40"
-              >
-                <div
-                  ref={stageBox}
-                  data-slot="present-stage"
-                  inert={phone || snap.blank || undefined}
-                  aria-hidden={phone || undefined}
-                  className="overflow-hidden rounded-md border border-border bg-background sm:absolute sm:inset-0 max-sm:pointer-events-none max-sm:absolute max-sm:top-0 max-sm:left-0 max-sm:aspect-video max-sm:h-[360px] max-sm:w-[640px] max-sm:origin-top-left max-sm:scale-25 max-sm:rounded-none max-sm:border-0"
-                />
-                {snap.blank ? (
-                  <div
-                    data-slot="present-waiting-overlay"
-                    role="status"
-                    className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-md bg-background/85 p-3 text-center sm:p-8"
-                  >
-                    <div className="max-w-md">
-                      <MonitorOff
-                        aria-hidden="true"
-                        className="mx-auto mb-2 size-6 text-muted-foreground max-sm:hidden"
-                      />
-                      <p className="text-caption font-semibold text-foreground sm:text-title">
-                        {snap.audience.open
-                          ? L.audienceBlank
-                          : L.waitingWithoutAudience}
-                      </p>
-                      <p className="mt-2 text-body text-muted-foreground max-sm:hidden">
-                        {L.waitingHint}
-                      </p>
-                    </div>
-                  </div>
-                ) : null}
-                {stopNumber !== null ? (
-                  <span
-                    data-slot="present-stop-number"
-                    className="absolute top-1.5 left-1.5 z-10 grid h-5 min-w-5 place-items-center rounded-sm bg-foreground px-1 text-caption font-semibold text-background tabular-nums sm:hidden"
-                  >
-                    {stopNumber}
-                  </span>
-                ) : null}
-              </div>
-              <div className="flex min-w-0 items-center gap-3 sm:h-13 max-sm:flex-col max-sm:items-start max-sm:gap-2">
-                <p
-                  data-slot="present-position"
-                  className="min-w-0 flex-1 text-caption text-muted-foreground sm:truncate max-sm:line-clamp-3 max-sm:break-words"
-                >
-                  <b className="font-semibold text-foreground">{where}</b>
-                  {build ? <span> · {build}</span> : null}
-                  <span> · </span>
-                  <span data-slot="present-scene-title" title={title}>
-                    {title}
-                  </span>
-                </p>
-                {snap.ended ? null : (
-                  <div
-                    ref={padBox}
-                    data-slot="present-pad"
-                    inert={snap.displaced || undefined}
-                  >
-                    <StoryPad
-                      model={pad}
-                      onAction={onPad}
-                      controlData={PAD_CONTROL}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-            <div
-              data-slot="present-map-panel"
-              // No panel, no box: the flow's frames sit on the page under the scene (target-24).
-              className="mt-auto min-h-0 max-sm:hidden"
-              style={{ height: PRESENTER_FLOW_HEIGHT }}
-            >
-              {map}
-            </div>
-            <p
-              data-slot="present-device"
-              className="text-caption text-muted-foreground sm:hidden"
-            >
-              {L.thisDeviceOnly}
-            </p>
-          </section>
-          <aside
-            data-slot="present-side"
-            className="flex min-h-0 min-w-0 flex-col bg-card sm:border-l sm:border-border max-sm:mt-4 max-sm:border-t max-sm:border-border"
-          >
-            {snap.ended ? (
-              <div
-                data-slot="present-ended"
-                aria-hidden={closes ? true : undefined}
-                className={cn("px-6 py-5", closes && "max-sm:hidden")}
-              >
-                <p
-                  data-slot="present-next"
-                  className="truncate text-body font-semibold"
-                >
-                  {L.endedTitle}
-                </p>
-                <p
-                  data-slot="present-ended-title"
-                  className="text-body break-words text-muted-foreground"
-                >
-                  {storyTitle}
-                </p>
-              </div>
-            ) : (
               <section
-                aria-labelledby="present-next-press-heading"
-                data-slot="present-next-press"
-                className="flex shrink-0 flex-col gap-2.5 px-6 py-5"
+                ref={layout.sceneColumn}
+                aria-label={title}
+                data-slot="present-scene-column"
+                className="flex min-h-0 min-w-0 flex-col sm:h-full max-sm:px-4 max-sm:pt-4"
               >
-                <h2
-                  id="present-next-press-heading"
-                  className="text-meta font-medium text-muted-foreground"
+                <ResizablePanelGroup
+                  ref={layout.rows}
+                  direction="vertical"
+                  data-present-split="rows"
+                  className="min-h-0 min-w-0"
+                  style={compact}
+                  onLayout={layout.remember}
                 >
-                  {NEXT_PRESS_TEXT.label}
-                </h2>
-                {coming.kind === "frame" ? (
-                  <div className="max-sm:hidden">
-                    <NextPressFrame
-                      scene={comingScene}
-                      beat={coming.beat}
-                      adapterFor={previewAdapterFor}
-                      picture={scenePicture}
-                      livePicture={livePicture}
-                    />
-                  </div>
-                ) : null}
-                <p
-                  data-slot="present-next"
-                  className="truncate text-body font-semibold"
-                  title={plainSlideText(coming.caption)}
-                >
-                  {plainSlideText(coming.caption)}
-                </p>
-                {detours.length ? (
-                  <div
-                    data-slot="present-explore"
-                    className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-meta max-sm:hidden"
+                  <ResizablePanel
+                    id="present-scene"
+                    order={1}
+                    data-present-panel="current"
+                    defaultSize={layout.initial.rows[0]}
+                    minSize={100 - PRESENTER_LIMITS.map.max}
+                    maxSize={100 - PRESENTER_LIMITS.map.min}
+                    className="min-h-0 min-w-0"
+                    style={compact}
                   >
-                    <span className="me-1 text-muted-foreground">
-                      {L.explore}
-                    </span>
-                    {detours.map((detour) => {
-                      const minutes = session.detourMinutes?.[detour.edgeId];
-                      const name = plainSlideText(
-                        detour.unavailable ? "Unavailable" : detourName(detour),
-                      );
-                      return (
-                        <Button
-                          key={detour.edgeId}
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          data-present-control="explore"
-                          data-edge={detour.edgeId}
-                          title={`${name} · ${minutes ? `${L.minutes(minutes)} · ` : ""}${L.returnsHere}`}
-                          disabled={frozen || snap.busy}
-                          onClick={() => void session.explore(detour.edgeId)}
-                          className="h-[22px] gap-1 px-1.5 text-meta font-medium text-foreground hover:bg-secondary"
+                    <div
+                      data-slot="present-scene-area"
+                      className="min-w-0 sm:h-full sm:px-6 sm:pt-5 sm:[container-type:size]"
+                    >
+                      <div
+                        data-slot="present-scene-head"
+                        className="flex min-w-0 flex-col sm:w-[min(100cqw,calc((100cqh_-_52px)*16/9))] max-sm:grid max-sm:grid-cols-[10rem_minmax(0,1fr)] max-sm:items-start max-sm:gap-3"
+                      >
+                        <div
+                          data-slot="present-stage-frame"
+                          className="relative min-w-0 sm:aspect-video sm:w-full max-sm:h-[90px] max-sm:w-40"
                         >
-                          <ArrowDown
-                            aria-hidden="true"
-                            className="size-[13px] text-muted-foreground"
+                          <div
+                            ref={stageBox}
+                            data-slot="present-stage"
+                            inert={phone || snap.blank || undefined}
+                            aria-hidden={phone || undefined}
+                            className="overflow-hidden rounded-md border border-border bg-background sm:absolute sm:inset-0 max-sm:pointer-events-none max-sm:absolute max-sm:top-0 max-sm:left-0 max-sm:aspect-video max-sm:h-[360px] max-sm:w-[640px] max-sm:origin-top-left max-sm:scale-25 max-sm:rounded-none max-sm:border-0"
                           />
-                          {name}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </section>
-            )}
-            <section
-              aria-labelledby="present-notes-heading"
-              className="flex min-h-40 flex-1 flex-col gap-2 border-t border-border px-6 pt-4 pb-6 max-sm:min-h-64"
-            >
-              <h2
-                id="present-notes-heading"
-                className="text-meta font-medium text-muted-foreground"
-              >
-                {L.notes}
-              </h2>
-              {unfinished ? (
-                <div
-                  data-slot="present-unfinished"
-                  role="note"
-                  className="flex shrink-0 gap-2 text-body"
+                          {snap.blank ? (
+                            <div
+                              data-slot="present-waiting-overlay"
+                              role="status"
+                              className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-md bg-background/85 p-3 text-center sm:p-8"
+                            >
+                              <div className="max-w-md">
+                                <MonitorOff
+                                  aria-hidden="true"
+                                  className="mx-auto mb-2 size-6 text-muted-foreground max-sm:hidden"
+                                />
+                                <p className="text-caption font-semibold text-foreground sm:text-title">
+                                  {snap.audience.open
+                                    ? L.audienceBlank
+                                    : L.waitingWithoutAudience}
+                                </p>
+                                <p className="mt-2 text-body text-muted-foreground max-sm:hidden">
+                                  {L.waitingHint}
+                                </p>
+                              </div>
+                            </div>
+                          ) : null}
+                          {stopNumber !== null ? (
+                            <span
+                              data-slot="present-stop-number"
+                              className="absolute top-1.5 left-1.5 z-10 grid h-5 min-w-5 place-items-center rounded-sm bg-foreground px-1 text-caption font-semibold text-background tabular-nums sm:hidden"
+                            >
+                              {stopNumber}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="flex min-w-0 items-center gap-3 sm:h-13 max-sm:flex-col max-sm:items-start max-sm:gap-2">
+                          <p
+                            data-slot="present-position"
+                            className="min-w-0 flex-1 text-caption text-muted-foreground sm:truncate max-sm:line-clamp-3 max-sm:break-words"
+                          >
+                            <b className="font-semibold text-foreground">
+                              {where}
+                            </b>
+                            {build ? <span> · {build}</span> : null}
+                            <span> · </span>
+                            <span data-slot="present-scene-title" title={title}>
+                              {title}
+                            </span>
+                          </p>
+                          {snap.ended ? null : (
+                            <div
+                              ref={padBox}
+                              data-slot="present-pad"
+                              inert={snap.displaced || undefined}
+                            >
+                              <StoryPad
+                                model={pad}
+                                onAction={onPad}
+                                controlData={PAD_CONTROL}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </ResizablePanel>
+                  <PresenterEdge name="rows" edgeProps={layout.edgeProps} />
+                  <ResizablePanel
+                    id="present-map"
+                    order={2}
+                    data-present-panel="map"
+                    defaultSize={layout.initial.rows[1]}
+                    minSize={PRESENTER_LIMITS.map.min}
+                    maxSize={PRESENTER_LIMITS.map.max}
+                    className="min-h-0 min-w-0 sm:px-6"
+                    style={compact}
+                  >
+                    <div
+                      data-slot="present-map-panel"
+                      // No panel, no box: the flow's frames sit on the page under the scene (target-24).
+                      className="h-full min-h-0 max-sm:hidden"
+                    >
+                      {map}
+                    </div>
+                  </ResizablePanel>
+                </ResizablePanelGroup>
+                <p
+                  data-slot="present-device"
+                  className="text-caption text-muted-foreground sm:hidden"
                 >
-                  <TriangleAlert
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 text-warning-text"
-                  />
-                  <div>
-                    <p className="font-semibold">{L.unfinishedTitle}</p>
-                    <p>{unfinished}</p>
-                    <p className="text-muted-foreground">{L.unfinishedWhy}</p>
-                  </div>
-                </div>
-              ) : null}
-              <div
-                ref={notesRef}
-                tabIndex={-1}
-                data-slot="present-notes"
-                aria-keyshortcuts="N"
-                className="min-h-0 max-w-[46ch] flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  {L.thisDeviceOnly}
+                </p>
+              </section>
+            </ResizablePanel>
+            <PresenterEdge name="columns" edgeProps={layout.edgeProps} />
+            <ResizablePanel
+              id="present-side"
+              order={2}
+              data-present-panel="side"
+              defaultSize={layout.initial.columns[1]}
+              minSize={100 - PRESENTER_LIMITS.scene.max}
+              maxSize={100 - PRESENTER_LIMITS.scene.min}
+              className="min-h-0 min-w-0"
+              style={compact}
+            >
+              <aside
+                data-slot="present-side"
+                className="flex min-h-0 min-w-0 flex-col bg-card sm:h-full max-sm:mt-4 max-sm:border-t max-sm:border-border"
               >
-                {notes.trim() ? (
-                  <div className="text-[18px] leading-7">
-                    {renderNotes ? (
-                      renderNotes(notes)
-                    ) : (
-                      <p className="break-words whitespace-pre-wrap">{notes}</p>
-                    )}
+                {snap.ended ? (
+                  <div
+                    data-slot="present-ended"
+                    aria-hidden={closes ? true : undefined}
+                    className={cn("px-6 py-5", closes && "max-sm:hidden")}
+                  >
+                    <p
+                      data-slot="present-next"
+                      className="truncate text-body font-semibold"
+                    >
+                      {L.endedTitle}
+                    </p>
+                    <p
+                      data-slot="present-ended-title"
+                      className="text-body break-words text-muted-foreground"
+                    >
+                      {storyTitle}
+                    </p>
                   </div>
                 ) : (
-                  <p className="text-body text-muted-foreground">{L.noNotes}</p>
+                  <section
+                    aria-labelledby="present-next-press-heading"
+                    data-slot="present-next-press"
+                    className="flex shrink-0 flex-col gap-2.5 px-6 py-5"
+                  >
+                    <h2
+                      id="present-next-press-heading"
+                      className="text-meta font-medium text-muted-foreground"
+                    >
+                      {NEXT_PRESS_TEXT.label}
+                    </h2>
+                    {coming.kind === "frame" ? (
+                      <div className="max-sm:hidden">
+                        <NextPressFrame
+                          scene={comingScene}
+                          beat={coming.beat}
+                          adapterFor={previewAdapterFor}
+                          picture={scenePicture}
+                          livePicture={livePicture}
+                        />
+                      </div>
+                    ) : null}
+                    <p
+                      data-slot="present-next"
+                      className="truncate text-body font-semibold"
+                      title={plainSlideText(coming.caption)}
+                    >
+                      {plainSlideText(coming.caption)}
+                    </p>
+                    {detours.length ? (
+                      <div
+                        data-slot="present-explore"
+                        className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-meta max-sm:hidden"
+                      >
+                        <span className="me-1 text-muted-foreground">
+                          {L.explore}
+                        </span>
+                        {detours.map((detour) => {
+                          const minutes =
+                            session.detourMinutes?.[detour.edgeId];
+                          const name = plainSlideText(
+                            detour.unavailable
+                              ? "Unavailable"
+                              : detourName(detour),
+                          );
+                          return (
+                            <Button
+                              key={detour.edgeId}
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              data-present-control="explore"
+                              data-edge={detour.edgeId}
+                              title={`${name} · ${minutes ? `${L.minutes(minutes)} · ` : ""}${L.returnsHere}`}
+                              disabled={frozen || snap.busy}
+                              onClick={() =>
+                                void session.explore(detour.edgeId)
+                              }
+                              className="h-[22px] gap-1 px-1.5 text-meta font-medium text-foreground hover:bg-secondary"
+                            >
+                              <ArrowDown
+                                aria-hidden="true"
+                                className="size-[13px] text-muted-foreground"
+                              />
+                              {name}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                  </section>
                 )}
-              </div>
-            </section>
-          </aside>
+                <section
+                  aria-labelledby="present-notes-heading"
+                  className="flex min-h-40 flex-1 flex-col gap-2 border-t border-border px-6 pt-4 pb-6 max-sm:min-h-64"
+                >
+                  <h2
+                    id="present-notes-heading"
+                    className="text-meta font-medium text-muted-foreground"
+                  >
+                    {L.notes}
+                  </h2>
+                  {unfinished ? (
+                    <div
+                      data-slot="present-unfinished"
+                      role="note"
+                      className="flex shrink-0 gap-2 text-body"
+                    >
+                      <TriangleAlert
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-warning-text"
+                      />
+                      <div>
+                        <p className="font-semibold">{L.unfinishedTitle}</p>
+                        <p>{unfinished}</p>
+                        <p className="text-muted-foreground">
+                          {L.unfinishedWhy}
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+                  <div
+                    ref={notesRef}
+                    tabIndex={-1}
+                    data-slot="present-notes"
+                    aria-keyshortcuts="N"
+                    className="min-h-0 max-w-[46ch] flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {notes.trim() ? (
+                      <div className="text-[18px] leading-7">
+                        {renderNotes ? (
+                          renderNotes(notes)
+                        ) : (
+                          <p className="break-words whitespace-pre-wrap">
+                            {notes}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-body text-muted-foreground">
+                        {L.noNotes}
+                      </p>
+                    )}
+                  </div>
+                </section>
+              </aside>
+            </ResizablePanel>
+          </ResizablePanelGroup>
         </main>
         <SceneSearch
           open={searchOpen}

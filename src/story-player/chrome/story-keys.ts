@@ -111,6 +111,24 @@ export function focusOwnerOf(
 const OWN_KEYS =
   '[role="menu"], [role="menubar"], [role="listbox"], [role="dialog"], [role="tablist"], [role="radiogroup"], [role="slider"]';
 
+/**
+ * A focused resize edge (`role="separator"`, the presenter's two edges, DG-439) keeps the keys
+ * that resize it, and Space and Enter, which would otherwise step the story from under the
+ * presenter's hand. Its letters and a clicker's Page Down and Page Up still reach the story.
+ */
+const EDGE_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  " ",
+  "Enter",
+]);
+const edgeKeepsKey = (target: Element | null, key: string) =>
+  EDGE_KEYS.has(key) && target?.closest('[role="separator"]') != null;
+
 export interface StoryKeyEvent {
   readonly key: string;
   readonly altKey: boolean;
@@ -138,6 +156,7 @@ export function storyHasKeys(
   if (event.altKey || event.ctrlKey || event.metaKey) return false;
   const target = event.target instanceof Element ? event.target : null;
   if (!context.mapOpen && target?.closest(OWN_KEYS)) return false;
+  if (edgeKeepsKey(target, event.key)) return false;
   const owner = focusOwnerOf(target, context);
   return (
     owner === "chrome" ||
@@ -159,6 +178,7 @@ export function storyKeyOperation(
   if (event.repeat || event.defaultPrevented) return null;
   const target = event.target instanceof Element ? event.target : null;
   if (!context.mapOpen && target?.closest(OWN_KEYS)) return null;
+  if (edgeKeepsKey(target, event.key)) return null;
   const owner = focusOwnerOf(target, context);
   if (
     owner === "chrome" &&

@@ -77937,11 +77937,27 @@ async function presentWalk(origin, { admin }) {
               mapBelow: map.top >= stage.bottom - 1,
               nextBesideStage:
                 side.left >= stage.right - 1 && next.left >= side.left,
-              oneHairline:
-                getComputedStyle(sideNode).borderLeftWidth === "1px" &&
-                document.querySelectorAll(
-                  '[data-present-resize], [data-slot="present-preview-previous"], [data-slot="present-previews"]',
-                ).length === 0,
+              // DG-439: the one hairline is the resize edge itself (1 px, no grip), and the
+              // map's edge draws no line; still no previous-scene preview.
+              oneHairline: (() => {
+                const edge = document.querySelector(
+                  '[data-present-resize="columns"]',
+                );
+                const line = edge?.getBoundingClientRect();
+                return (
+                  !!line &&
+                  Math.round(line.width) === 1 &&
+                  edge.children.length === 0 &&
+                  line.left >= stage.right - 1 &&
+                  line.right <= side.left + 1 &&
+                  getComputedStyle(sideNode).borderLeftWidth === "0px" &&
+                  document.querySelectorAll("[data-present-resize]").length ===
+                    2 &&
+                  document.querySelectorAll(
+                    '[data-slot="present-preview-previous"], [data-slot="present-previews"]',
+                  ).length === 0
+                );
+              })(),
               notesBelowNextPress:
                 notes.top >= next.bottom - 1 && notes.left >= side.left,
               notesHeight: notes.height,

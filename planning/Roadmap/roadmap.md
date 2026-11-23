@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T00:58:44Z"
+timestamp: "2026-11-24T00:59:17Z"
 status: "active"
 ---
 
@@ -122,7 +122,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `active`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
-* [DG-447-smoke-managed-rejects-every](DG-447-smoke-managed-rejects-every/item.md) — smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree) · `planned`
+* [DG-447-smoke-managed-rejects-every](DG-447-smoke-managed-rejects-every/item.md) — smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree) · `active`
 * [DG-448-demo-scene-leave-demo](DG-448-demo-scene-leave-demo/item.md) — Demo scene: Leave demo as a bare control · `active`
 * [DG-449-presenter-next-press-preview](DG-449-presenter-next-press-preview/item.md) — Presenter Next press preview draws demo scenes · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`

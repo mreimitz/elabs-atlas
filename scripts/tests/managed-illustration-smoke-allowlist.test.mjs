@@ -2,12 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import {
   runtimeImportGraph,
+  runtimeServerModules,
+  sharedSpecRuntimeFiles,
   stageIllustrationRuntime,
+  stageSharedSpecRuntime,
 } from "../build-managed.mjs";
 import { assertIllustrationRuntimeTree } from "../managed-illustration-runtime-allowlist.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -58,6 +61,86 @@ test("image source allowlist accepts only the exact native illustration closure"
     fs.rmSync(out, { recursive: true, force: true });
   }
 });
+// DG-447: the image's src/ holds the shared spec modules the build stages for the managed server
+// as well; the smoke's check read only the illustration graph and refused src/spec.
+test("image source check accepts the staged shared spec modules and nothing else", async () => {
+  const out = fs.mkdtempSync(join(tmpdir(), "atlas-shared-spec-smoke-"));
+  try {
+    const illustration = await stageIllustrationRuntime({
+      from: root,
+      outDir: out,
+    });
+    // As the build stages them: the runtime server modules, then the shared modules they import.
+    const modules = await runtimeServerModules(root);
+    for (const module of modules) {
+      fs.mkdirSync(dirname(join(out, module)), { recursive: true });
+      fs.copyFileSync(join(root, module), join(out, module));
+    }
+    const staged = await stageSharedSpecRuntime({
+      from: root,
+      outDir: out,
+      modules,
+    });
+    fs.rmSync(join(out, "server"), { recursive: true });
+    // The smoke's expected set, read from the repository: exactly what the build staged.
+    const shared = [
+      ...(await sharedSpecRuntimeFiles({ from: root, modules })).keys(),
+    ];
+    assert.deepEqual(shared, staged);
+    assert.ok(shared.some((file) => file.startsWith("src/spec/")));
+    assert.ok(shared.some((file) => file.startsWith("src/themes/")));
+    const check = () =>
+      assertIllustrationRuntimeTree(fs, assert, out, illustration, shared);
+    check();
+    // The serialized helper the Docker smoke runs.
+    runInNewContext(
+      `(${assertIllustrationRuntimeTree.toString()})(fs, assert, root, illustration, shared)`,
+      { fs, assert, root: out, illustration, shared },
+    );
+    // Without the shared set the tree is refused, as the smoke refused it.
+    assert.throws(
+      () => assertIllustrationRuntimeTree(fs, assert, out, illustration),
+      /src\/spec: unexpected source directory/,
+    );
+    // Anything else under src/ is still refused.
+    for (const extra of [
+      "src/spec/private.mjs",
+      "src/themes/unstaged.mjs",
+      "src/private.mjs",
+    ]) {
+      fs.writeFileSync(join(out, extra), "");
+      assert.throws(check, /outside native runtime closure/);
+      fs.unlinkSync(join(out, extra));
+    }
+    for (const directory of ["src/server", "src/spec/nested", "src/state"]) {
+      fs.mkdirSync(join(out, directory));
+      assert.throws(check, /unexpected source directory/);
+      fs.rmdirSync(join(out, directory));
+    }
+    // A staged shared module that is missing fails, and the shared set names only spec,
+    // theme or toolkit modules.
+    const missing = join(out, shared[0]),
+      bytes = fs.readFileSync(missing);
+    fs.unlinkSync(missing);
+    assert.throws(check);
+    fs.writeFileSync(missing, bytes);
+    check();
+    for (const odd of [
+      "src/state/store.mjs",
+      "server/managed/app.mjs",
+      "src/illustration/authoring/extra/deep.mjs",
+      "src/spec/../state/store.mjs",
+    ])
+      assert.throws(() =>
+        assertIllustrationRuntimeTree(fs, assert, out, illustration, [
+          ...shared,
+          odd,
+        ]),
+      );
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
 test("image smoke embeds exact source check and retains other root exclusions", () => {
   const source = fs.readFileSync(
     join(root, "scripts/smoke-managed-image.mjs"),
@@ -71,7 +154,7 @@ test("image smoke embeds exact source check and retains other root exclusions", 
   assert.ok(source.includes("${assertIllustrationRuntimeTree.toString()}"));
   assert.ok(
     source.includes(
-      "assertIllustrationRuntimeTree(fs, assert, '/app', JSON.parse(process.env.SMOKE_ILLUSTRATION_FILES))",
+      "assertIllustrationRuntimeTree(fs, assert, '/app', JSON.parse(process.env.SMOKE_ILLUSTRATION_FILES), JSON.parse(process.env.SMOKE_SHARED_SPEC_FILES))",
     ),
   );
   for (const name of [
@@ -79,6 +162,13 @@ test("image smoke embeds exact source check and retains other root exclusions", 
     "SMOKE_BACKUP_ONLY_MODULES",
     "SMOKE_STARTER_CONTENT",
     "SMOKE_RUNTIME_DEPENDENCIES",
+    "SMOKE_SHARED_SPEC_FILES",
   ])
     assert.ok(source.includes(name));
+  // DG-447: the expected starter content names the generated designs as the build stages them
+  // (DG-323), as the starter-project test does.
+  assert.ok(
+    source.includes("...(await starterDesignContent(repoRoot)).keys(),"),
+    "the image smoke expects the generated designs in starter-content/",
+  );
 });

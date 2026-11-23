@@ -4,7 +4,7 @@ title: "smoke:managed rejects every staged shared spec module (assertIllustratio
 description: "The managed image smoke test passes on main again: its illustration runtime check accepts the shared spec modules the image stages on purpose, and still rejects any other source directory under /app/src."
 tags: ["roadmap", "DG-447"]
 timestamp: "2026-11-23T20:31:47Z"
-status: "planned"
+status: "active"
 mcp: "n/a: image smoke test fix, no hosted capability"
 ---
 
@@ -20,7 +20,7 @@ pnpm smoke:managed fails on main with 'src/spec: unexpected source directory', s
 
 ## Milestones
 
-- [ ] The smoke check takes the staged shared spec set (SHARED_SPEC_RUNTIME, as staged) as expected files alongside the illustration graph; any other directory under /app/src is still rejected. Check: a unit test of the allowlist check that fails without the fix and still refuses an unexpected directory; pnpm build:managed, pnpm image:managed and pnpm smoke:managed pass on main.
+- [x] The smoke check takes the staged shared spec set (SHARED_SPEC_RUNTIME, as staged) as expected files alongside the illustration graph; any other directory under /app/src is still rejected. Check: a unit test of the allowlist check that fails without the fix and still refuses an unexpected directory; pnpm build:managed, pnpm image:managed and pnpm smoke:managed pass on main.
 
 ## Linked research
 

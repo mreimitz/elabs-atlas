@@ -11,7 +11,10 @@ import {
   DEVELOPMENT_ONLY_MODULES,
   RUNTIME_DEPENDENCIES,
   runtimeImportGraph,
+  runtimeServerModules,
+  sharedSpecRuntimeFiles,
   starterContentFiles,
+  starterDesignContent,
   starterProjectFiles,
   starterProductFiles,
 } from "./build-managed.mjs";
@@ -160,7 +163,7 @@ assert.notEqual(process.getuid(), 0);
 assert.deepEqual(JSON.parse(fs.readFileSync('/app/dist/.atlas-managed-build.json', 'utf8')), { version: 1, mode: 'managed' });
 assert.deepEqual(fs.readdirSync('/app').sort(), ['.managed', 'dist', 'node_modules', 'schema', 'server', 'src', 'starter-content']);
 ${assertIllustrationRuntimeTree.toString()}
-assertIllustrationRuntimeTree(fs, assert, '/app', JSON.parse(process.env.SMOKE_ILLUSTRATION_FILES));
+assertIllustrationRuntimeTree(fs, assert, '/app', JSON.parse(process.env.SMOKE_ILLUSTRATION_FILES), JSON.parse(process.env.SMOKE_SHARED_SPEC_FILES));
 // DG-109: exactly the repository's starter YAML (and, DG-140, the Markdown templates, and,
 // DG-263, the Atlas project's files, and, DG-259, the starter products), nothing else
 // under starter-content/.
@@ -525,6 +528,15 @@ try {
           ])
         ).files,
       ),
+      // DG-447: the shared spec modules the build stages on purpose for the managed server.
+      SMOKE_SHARED_SPEC_FILES: JSON.stringify([
+        ...(
+          await sharedSpecRuntimeFiles({
+            from: repoRoot,
+            modules: await runtimeServerModules(repoRoot),
+          })
+        ).keys(),
+      ]),
       SMOKE_DEVELOPMENT_ONLY_MODULES: JSON.stringify(DEVELOPMENT_ONLY_MODULES),
       SMOKE_BACKUP_ONLY_MODULES: JSON.stringify(BACKUP_ONLY_MODULES),
       SMOKE_STARTER_CONTENT: JSON.stringify(
@@ -534,6 +546,8 @@ try {
           ),
           ...(await starterProjectFiles(repoRoot)),
           ...(await starterProductFiles()),
+          // DG-447: the shipped designs the build generates into starter-content/ (DG-323).
+          ...(await starterDesignContent(repoRoot)).keys(),
         ].sort(),
       ),
     }),

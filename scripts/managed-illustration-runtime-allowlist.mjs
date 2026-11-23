@@ -1,16 +1,34 @@
 /** Exact src tree check shared by the image smoke and filesystem-only tests.
  * Self-contained so the smoke can serialize it into the unprivileged container.
- * expectedFiles comes from the repository's reviewed native import closure.
+ * illustrationFiles comes from the repository's reviewed native import closure;
+ * sharedFiles (DG-447) is the shared spec set the build stages for the managed
+ * server (sharedSpecRuntimeFiles): src/spec/ and src/themes/ modules, in folders
+ * too, and the toolkit's palette data. The tree holds exactly their union: any other
+ * file or directory under src/ is refused.
  */
-export function assertIllustrationRuntimeTree(fs, assert, root, expectedFiles) {
-  assert.ok(Array.isArray(expectedFiles) && expectedFiles.length > 0);
-  assert.equal(new Set(expectedFiles).size, expectedFiles.length);
-  for (const file of expectedFiles)
+export function assertIllustrationRuntimeTree(
+  fs,
+  assert,
+  root,
+  illustrationFiles,
+  sharedFiles = [],
+) {
+  assert.ok(Array.isArray(illustrationFiles) && illustrationFiles.length > 0);
+  assert.equal(new Set(illustrationFiles).size, illustrationFiles.length);
+  for (const file of illustrationFiles)
     assert.match(
       file,
       /^src\/illustration\/(?:authoring|kit)\/[a-z0-9-]+\.mjs$/,
     );
-  assert.ok(expectedFiles.includes("src/illustration/authoring/index.mjs"));
+  assert.ok(illustrationFiles.includes("src/illustration/authoring/index.mjs"));
+  assert.ok(Array.isArray(sharedFiles));
+  assert.equal(new Set(sharedFiles).size, sharedFiles.length);
+  for (const file of sharedFiles)
+    assert.match(
+      file,
+      /^src\/(?:(?:spec|themes)(?:\/[a-z0-9-]+)*|illustration\/kit)\/[a-z0-9-]+\.mjs$/,
+    );
+  const expectedFiles = [...new Set([...illustrationFiles, ...sharedFiles])];
   const expectedDirectories = new Set(["src"]);
   for (const file of expectedFiles) {
     const segments = file.split("/");

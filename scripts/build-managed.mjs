@@ -960,20 +960,25 @@ async function stageModule(source, output, file) {
 }
 
 /**
- * Stages the SHARED_SPEC_RUNTIME files the staged `modules` import, with the files they import
- * in turn. A shared module may import only other SHARED_SPEC_RUNTIME files, by relative path
- * (DG-321 D2: theme resolution imports the version grammar and the base theme data), and
- * (DG-335) a RUNTIME_DEPENDENCIES package, which the image carries anyway (the Artwork splice
- * imports yaml). Any other import, a node built-in or any other package among them, is refused.
+ * The SHARED_SPEC_RUNTIME files the `modules` import, with the files they import in turn, each
+ * with the text a runtime tree holds for it (stagedModuleText), by file, sorted. `read` gives a
+ * module's text (the staging reads its own copy; the image smoke reads the repository's, which
+ * the staging copies unchanged). A shared module may import only other SHARED_SPEC_RUNTIME
+ * files, by relative path (DG-321 D2: theme resolution imports the version grammar and the base
+ * theme data), and (DG-335) a RUNTIME_DEPENDENCIES package, which the image carries anyway (the
+ * Artwork splice imports yaml). Any other import, a node built-in or any other package among
+ * them, is refused.
  */
-export async function stageSharedSpecRuntime({ from = root, outDir, modules }) {
+export async function sharedSpecRuntimeFiles({
+  from = root,
+  modules,
+  read = (module) => readFile(join(resolve(from), module), "utf8"),
+}) {
   const source = resolve(from);
-  const output = resolve(outDir);
   const wanted = new Set();
+  const texts = new Map();
   for (const module of modules)
-    for (const specifier of importSpecifiers(
-      await readFile(join(output, module), "utf8"),
-    )) {
+    for (const specifier of importSpecifiers(await read(module))) {
       if (!specifier.startsWith(".")) continue;
       const file = relativePath(
         source,
@@ -999,10 +1004,55 @@ export async function stageSharedSpecRuntime({ from = root, outDir, modules }) {
         throw new Error(`Shared spec module ${file} imports a module.`);
       wanted.add(target);
     }
+    texts.set(file, text);
+  }
+  return new Map([...texts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/**
+ * Stages the shared spec modules the staged `modules` import (sharedSpecRuntimeFiles, read from
+ * the staged copies) and returns their paths, sorted.
+ */
+export async function stageSharedSpecRuntime({ from = root, outDir, modules }) {
+  const output = resolve(outDir);
+  const files = await sharedSpecRuntimeFiles({
+    from,
+    modules,
+    read: (module) => readFile(join(output, module), "utf8"),
+  });
+  for (const [file, text] of files) {
     await mkdir(dirname(join(output, file)), { recursive: true });
     await writeFile(join(output, file), text);
   }
-  return [...wanted].sort();
+  return [...files.keys()];
+}
+
+/** Whether the runtime image stages the repository file `file` from server/managed/. */
+function isRuntimeServerFile(file) {
+  return (
+    (/^server\/managed\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.mjs$/.test(file) &&
+      !EXCLUDED_MODULES.has(file)) ||
+    /^server\/managed\/migrations\/\d{3}-[a-z0-9-]+\.sql$/.test(file)
+  );
+}
+
+/**
+ * DG-447: the server/managed modules the runtime image stages from the `from` tree, sorted. The
+ * image smoke reads the shared spec modules they import (sharedSpecRuntimeFiles) as files the
+ * image's src/ tree holds on purpose.
+ */
+export async function runtimeServerModules(from = root) {
+  const source = resolve(from);
+  const modules = [];
+  for (const entry of await readdir(join(source, "server/managed"), {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (!entry.isFile()) continue;
+    const file = relativePath(source, join(entry.parentPath, entry.name));
+    if (file.endsWith(".mjs") && isRuntimeServerFile(file)) modules.push(file);
+  }
+  return modules.sort();
 }
 
 /** DG-306: stage only the reviewed pure toolkit's reachable module closure. */
@@ -1104,11 +1154,7 @@ export async function stageManagedRuntime({ outDir, from = root } = {}) {
   })) {
     if (!entry.isFile()) continue;
     const file = relativePath(source, join(entry.parentPath, entry.name));
-    const allowed =
-      (/^server\/managed\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.mjs$/.test(file) &&
-        !EXCLUDED_MODULES.has(file)) ||
-      /^server\/managed\/migrations\/\d{3}-[a-z0-9-]+\.sql$/.test(file);
-    if (!allowed) continue;
+    if (!isRuntimeServerFile(file)) continue;
     if (file.endsWith(".mjs")) await refuseBackupImports(source, file);
     await mkdir(dirname(join(output, file)), { recursive: true });
     await cp(join(source, file), join(output, file));

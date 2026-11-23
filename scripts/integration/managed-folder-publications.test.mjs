@@ -2582,7 +2582,7 @@ test("folder publications on PostgreSQL", async (t) => {
   );
 
   await t.test(
-    "DG-408: a folder publication copies an id-less heading as the snapshot's exact bytes",
+    "DG-425: a folder publication's copy stores every id-less heading with an id, its snapshot's exact bytes",
     async () => {
       const folder = await newFolder(
         alice,
@@ -2617,13 +2617,12 @@ test("folder publications on PostgreSQL", async (t) => {
         );
         assert.equal(await headText(id), text);
       };
-      const ids = (text) =>
-        [...text.matchAll(/^#+ [^\n]* \{#(s-[a-z0-9]{3,8})\}$/gm)].map(
-          (m) => m[1],
-        );
+      const ID = / \{#(s-[a-z0-9]{3,8})\}$/gm;
+      const ids = (text) => [...text.matchAll(ID)].map((m) => m[1]);
+      const withoutIds = (text) => text.replace(ID, "");
       // Migration 084 checks at commit that each copy's publication holds the
-      // snapshot's exact bytes (content_hash = the item's), so the copy adds
-      // no id the snapshot lacks: an id-less heading publishes and stays so.
+      // snapshot's exact bytes (content_hash = the item's): the snapshot has
+      // the ids, so the copy does, and the reviewer's snapshot shows them.
       const first = "# Old\n\nOne.\n\n## Later\n\nTwo.\n";
       const old = await create(alice, folder.id, "Old", "doc", "x\n");
       await idless(old.id, first);
@@ -2637,24 +2636,45 @@ test("folder publications on PostgreSQL", async (t) => {
       );
       const freshText = await headText(fresh.id);
       assert.equal(ids(freshText).length, 1);
-      const done = await approve(
-        dana,
-        await request_(alice, folder.id, teamSpace.id),
-      );
+      const requested = await request_(alice, folder.id, teamSpace.id);
+      const snapshotOf = async (id) =>
+        (
+          await publications.itemSnapshot({
+            actor: dana.actor,
+            folderPublicationId: requested.value.id,
+            documentId: id,
+          })
+        ).text;
+      const shown = await snapshotOf(old.id);
+      assert.equal(ids(shown).length, 2);
+      assert.equal(withoutIds(shown), first);
+      // The snapshot is a function of the copy and its headings: shown again,
+      // it is the same text.
+      assert.equal(await snapshotOf(old.id), shown);
+      const done = await approve(dana, requested);
       assert.equal(done.value.status, "approved");
       const copyOf = (id) =>
         done.value.items.find((i) => i.sourceDocumentId === id)
           .publicDocumentId;
-      assert.equal(await headText(copyOf(old.id)), first);
-      assert.equal(await publishedText(copyOf(old.id)), first);
+      assert.equal(await headText(copyOf(old.id)), shown);
+      assert.equal(await publishedText(copyOf(old.id)), shown);
+      // The Personal draft stays exactly as Alice wrote it.
+      assert.equal(await headText(old.id), first);
       assert.equal(await headText(copyOf(fresh.id)), freshText);
       // A republication of a changed id-less source (direct: Alice owns the
-      // copies) does the same.
+      // copies) gives the new heading an id and keeps the ids of the headings
+      // that kept their level and text, so comments on them stay.
+      const [oldId, laterId] = ids(shown);
       const second = "# Old\n\nOne more.\n\n## Later\n\nTwo.\n\n## New\n";
       await idless(old.id, second);
       const again = await request_(alice, folder.id);
       assert.equal(again.value.status, "approved");
-      assert.equal(await headText(copyOf(old.id)), second);
+      const republished = await headText(copyOf(old.id));
+      assert.equal(withoutIds(republished), second);
+      const [oldAgain, laterAgain, added] = ids(republished);
+      assert.deepEqual([oldAgain, laterAgain], [oldId, laterId]);
+      assert.ok(added && ![oldId, laterId].includes(added));
+      assert.equal(await publishedText(copyOf(old.id)), republished);
     },
   );
 });

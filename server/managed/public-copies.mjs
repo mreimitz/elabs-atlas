@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 
 /**
@@ -276,4 +277,41 @@ export function keptBasisRevisions(original, next) {
     ...base,
     basisRevisionId: original[i].basisRevisionId ?? null,
   }));
+}
+
+const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz";
+const digestOf = (text, length) => {
+  const bytes = createHash("sha256").update(text).digest();
+  let out = "";
+  for (let i = 0; i < length; i++) out += BASE36[bytes[i] % 36];
+  return out;
+};
+
+/**
+ * DG-425: the heading ids a folder publication gives the id-less headings of
+ * its copy `publicDocumentId` (`addMissingHeadingIds`' `reuseId` and
+ * `randomId`; a fresh pair per text). Migration 084 requires each copy to
+ * hold its snapshot's exact bytes, and a snapshot is hashed twice (outside
+ * and under the policy lock), shown to reviewers and written at approval, so
+ * the ids are a function of the copy and the heading, never random: the n-th
+ * heading of a level and text gets `s-` and 6 base36 characters of
+ * sha256(copy, level, text, n). A heading that keeps its level and text keeps
+ * its id when the folder is published again, so a reader's comment on its
+ * section stays on it. An id the document already has is never reused; the
+ * replacement is drawn from the same hash with a counter.
+ */
+export function copyHeadingIds(publicDocumentId) {
+  const seen = new Map();
+  let draws = 0;
+  return {
+    reuseId(heading) {
+      const key = `${heading.level}\n${heading.text}`,
+        n = seen.get(key) ?? 0;
+      seen.set(key, n + 1);
+      return `s-${digestOf(`${publicDocumentId}\nheading\n${key}\n${n}`, 6)}`;
+    },
+    randomId(length) {
+      return digestOf(`${publicDocumentId}\nfresh\n${draws++}`, length);
+    },
+  };
 }

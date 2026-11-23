@@ -228,18 +228,25 @@ function lostHeadingIdsInOrder(sent, head) {
  * lists each inserted run as `[offset in sent, length]`, in order, for mapping diagnostics
  * between the two texts (`diagnosticsInSent`, `diagnosticsInStored`). A writer that throws, or a
  * result that is not `sent` with one ` {#…}` run inserted at each id-less heading, leaves the
- * text as sent: a write never fails because of it. Linear in the text.
+ * text as sent: a write never fails because of it. Linear in the text. `randomId` and `reuseId`
+ * are `addHeadingIds`' (DG-425: a folder publication's copies name each id by its heading,
+ * `copyHeadingIds`); the head's lost ids come before `reuseId`'s.
  */
-export function addMissingHeadingIds(sent, head, { randomId } = {}) {
+export function addMissingHeadingIds(sent, head, { randomId, reuseId } = {}) {
   const unchanged = { text: sent, insertions: [] };
   try {
     const at = headingsOf(sent)
       .filter((h) => !h.idRange)
       .map((h) => h.textRange[1]);
     if (!at.length) return unchanged;
+    const fromHead =
+      head === undefined ? undefined : lostHeadingIdsInOrder(sent, head);
     const { text } = addHeadingIds(sent, {
       reuseId:
-        head === undefined ? undefined : lostHeadingIdsInOrder(sent, head),
+        fromHead && reuseId
+          ? (heading, index) =>
+              fromHead(heading, index) ?? reuseId(heading, index)
+          : (fromHead ?? reuseId),
       reserved: head === undefined ? [] : headingIdsOf(head),
       ...(randomId ? { randomId } : {}),
     });

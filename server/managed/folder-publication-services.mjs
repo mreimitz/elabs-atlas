@@ -23,7 +23,9 @@ import { assetKind } from "./asset-kinds.mjs";
 import { isProfileKind, profilePlacementAllowed } from "./profile-checks.mjs";
 import { freeProjectSlug } from "./profile-placement.mjs";
 import { fileIntoMedia, sourceMediaNames } from "./asset-services.mjs";
-import { publicRevision, pinFields } from "./public-copies.mjs";
+import { copyHeadingIds, publicRevision, pinFields } from "./public-copies.mjs";
+import { storedHeadingIds } from "./content-services.mjs";
+import { diagnosticsInStored } from "./document-heading-ids.mjs";
 import { hashBytes } from "./repositories/common.mjs";
 import { validateFolderPublicationBinding } from "./repositories/platform.mjs";
 import { createReviewPreparation } from "./review-preparation.mjs";
@@ -118,6 +120,29 @@ function batchSettings(value = {}) {
         `folderPublicationBatch.${key} must be a positive integer.`,
       );
   return Object.freeze({ ...BATCH_DEFAULTS, ...value });
+}
+
+/**
+ * DG-425: the bytes a folder publication's copy `publicDocumentId` stores for
+ * its Public revision `bytes` (`publicRevision`'s): a Markdown document's
+ * id-less headings get the ids `copyHeadingIds` names, as a save stores them
+ * since DG-317; every other kind, and every other character, as they are.
+ * The snapshot's hash, its shown text and the copy all come from here, so
+ * they agree (migration 084). `insertions` moves diagnostics with the ids.
+ */
+function copyBytes(kind, bytes, publicDocumentId) {
+  const ided = storedHeadingIds(
+    kind,
+    Buffer.from(bytes).toString("utf8"),
+    undefined,
+    copyHeadingIds(publicDocumentId),
+  );
+  return ided.insertions.length
+    ? {
+        bytes: new Uint8Array(Buffer.from(ided.text, "utf8")),
+        insertions: ided.insertions,
+      }
+    : { bytes, insertions: [] };
 }
 
 export function createFolderPublicationServices(config) {
@@ -1181,10 +1206,14 @@ export function createFolderPublicationServices(config) {
       throw new StoreError("conflict");
     return {
       r,
-      bytes: publicRevision(await contentEngine(), r, [], {
-        ids: idMap,
-        pins: new Map(),
-      }).sourceBytes,
+      bytes: copyBytes(
+        item.kind,
+        publicRevision(await contentEngine(), r, [], {
+          ids: idMap,
+          pins: new Map(),
+        }).sourceBytes,
+        item.publicDocumentId,
+      ).bytes,
     };
   }
   /**
@@ -1226,10 +1255,14 @@ export function createFolderPublicationServices(config) {
       out.set(
         item.sourceDocumentId,
         hashBytes(
-          publicRevision(engine, revision, [], {
-            ids: idMap,
-            pins: new Map(),
-          }).sourceBytes,
+          copyBytes(
+            item.kind,
+            publicRevision(engine, revision, [], {
+              ids: idMap,
+              pins: new Map(),
+            }).sourceBytes,
+            item.publicDocumentId,
+          ).bytes,
         ),
       );
     }
@@ -1603,17 +1636,22 @@ export function createFolderPublicationServices(config) {
         tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
         { ids: idMap, pins },
       );
-      if (hashBytes(next.sourceBytes) !== item.contentHash)
+      const stored = copyBytes(
+        item.kind,
+        next.sourceBytes,
+        item.publicDocumentId,
+      );
+      if (hashBytes(stored.bytes) !== item.contentHash)
         throw new StoreError("conflict");
       const copy = current.get(item.sourceDocumentId);
       const revision = {
-        sourceBytes: next.sourceBytes,
+        sourceBytes: stored.bytes,
         actorId: pub.requesterId,
         schemaVersion: r.schemaVersion,
         rendererVersion: r.rendererVersion,
         summary: "",
         valid: r.valid,
-        diagnostics: r.diagnostics,
+        diagnostics: diagnosticsInStored(r.diagnostics, stored.insertions),
         reviewBasePublicationId: copy ? copy.publicationId : null,
         dependencies: next.dependencies,
         overrideBases: next.overrideBases,

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-22T23:55:29Z"
+timestamp: "2026-11-23T00:49:35Z"
 status: "active"
 ---
 
@@ -135,12 +135,13 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-420-admin-mcp-designs-themes](DG-420-admin-mcp-designs-themes/item.md) — Admin MCP access to story designs and themes · `active`
 * [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
-* [DG-425-heading-ids-on-publication](DG-425-heading-ids-on-publication/item.md) — Heading ids on publication copies · `planned`
+* [DG-425-heading-ids-on-publication](DG-425-heading-ids-on-publication/item.md) — Heading ids on publication copies · `active`
 * [DG-429-story-slide-frame-region](DG-429-story-slide-frame-region/item.md) — Story slide frame: region weight, ink and alignment, mirrored section, box budget · `planned`
 * [DG-430-story-panels-layout-utilities](DG-430-story-panels-layout-utilities/item.md) — Story panels, layout utilities, labelled arrows and a generated legend · `planned`
 * [DG-431-story-primitive-looks-and](DG-431-story-primitive-looks-and/item.md) — Story primitive looks and design table styling · `planned`
 * [DG-432-open-story-page-follows](DG-432-open-story-page-follows/item.md) — Open story page follows a new head revision · `planned`
 * [DG-433-deck-rebuild-fixtures-and](DG-433-deck-rebuild-fixtures-and/item.md) — Deck rebuild fixtures and side-by-side check · `planned`
+* [DG-434-heading-ids-on-single](DG-434-heading-ids-on-single/item.md) — Heading ids on single-document approvals into Public · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

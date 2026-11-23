@@ -170,15 +170,17 @@ export function designDraftText(text, diagnostics = []) {
  * headings get their ids (`addMissingHeadingIds`, the editor's id rules; `head` is the text the
  * write replaces), every other character as sent; any other kind, and a text the ids would take
  * past its kind's size limit, stays exactly as sent. `insertions` maps diagnostics between the
- * two (`diagnosticsInSent`, `diagnosticsInStored`).
+ * two (`diagnosticsInSent`, `diagnosticsInStored`). `options` are `addMissingHeadingIds`'
+ * (DG-425: a folder publication's deterministic ids).
  */
-export function storedHeadingIds(kind, text, head) {
+export function storedHeadingIds(kind, text, head, options) {
   const unchanged = { text, insertions: [] };
   if (assetKind(kind)?.format !== "markdown" || typeof text !== "string")
     return unchanged;
   const added = addMissingHeadingIds(
     text,
     typeof head === "string" ? head : undefined,
+    options,
   );
   const limit = assetKind(kind).maxBytes ?? MAX_REVISION_SOURCE_BYTES;
   return added.text.length > limit ||

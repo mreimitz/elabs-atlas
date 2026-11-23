@@ -14,7 +14,13 @@ export function prepareMarkdownForSave(typed: string, head?: string): string;
 export function addMissingHeadingIds(
   sent: string,
   head?: string,
-  options?: { randomId?: (length: number) => string },
+  options?: {
+    randomId?: (length: number) => string;
+    reuseId?: (
+      heading: { level: number; text: string },
+      index: number,
+    ) => string | undefined;
+  },
 ): { text: string; insertions: [offset: number, length: number][] };
 export function diagnosticsInSent<T>(
   diagnostics: T[],

@@ -16,6 +16,7 @@ import { addHeadingIds } from "../../server/managed/document-references.mjs";
 import { storedHeadingIds } from "../../server/managed/content-services.mjs";
 import { storedAsShipped } from "../../server/managed/starter-seed.mjs";
 import { assertStoredWithIds } from "./helpers/stored-heading-ids.mjs";
+import { copyHeadingIds } from "../../server/managed/public-copies.mjs";
 
 /** A deterministic randomId: "aa0", "aa1", … of the asked length. */
 function counter() {
@@ -185,4 +186,56 @@ test("a seeded starter document stored with its ids is still the shipped text; a
     ),
     false,
   );
+});
+
+test("DG-425: a folder publication's copy ids are a function of the copy and the heading", () => {
+  const COPY = "5f0c6c3e-8d1f-4b8e-9a35-2f6f5d0a7c11";
+  const OTHER = "9a1d2b3c-4e5f-4a6b-8c7d-0e1f2a3b4c5d";
+  const stored = (text, copy = COPY) =>
+    storedHeadingIds("doc", text, undefined, copyHeadingIds(copy));
+  const ids = (text) =>
+    [...text.matchAll(/ \{#(s-[a-z0-9]+)\}$/gm)].map((m) => m[1]);
+  const first = stored("# Old\n\nOne.\n\n## Later\n\n## Later\n");
+  // Every id-less heading gets one, every other character as sent.
+  assert.equal(
+    first.text.replace(/ \{#s-[a-z0-9]+\}$/gm, ""),
+    "# Old\n\nOne.\n\n## Later\n\n## Later\n",
+  );
+  assert.equal(first.insertions.length, 3);
+  const [old, later1, later2] = ids(first.text);
+  assert.equal(new Set([old, later1, later2]).size, 3);
+  // Planned again (the snapshot is hashed outside and under the lock, shown, then copied): the same text.
+  assert.equal(
+    stored("# Old\n\nOne.\n\n## Later\n\n## Later\n").text,
+    first.text,
+  );
+  // Changed text keeps the ids of the headings that kept their level and text, in order.
+  const next = ids(
+    stored("# Old\n\nOne more.\n\n## Later\n\n## New\n\n## Later\n").text,
+  );
+  assert.deepEqual([next[0], next[1], next[3]], [old, later1, later2]);
+  assert.ok(![old, later1, later2].includes(next[2]));
+  // Another copy gets other ids.
+  assert.notDeepEqual(ids(stored("# Old\n", OTHER).text), [old]);
+  // An id the document already has is never given twice.
+  const taken = stored(`# Old\n\n## Kept {#${old}}\n`);
+  const [given, kept] = ids(taken.text);
+  assert.equal(kept, old);
+  assert.notEqual(given, old);
+  assert.equal(stored(`# Old\n\n## Kept {#${old}}\n`).text, taken.text);
+  // A YAML document stays as sent.
+  assert.deepEqual(
+    storedHeadingIds("diagram", "# x\n", undefined, copyHeadingIds(COPY))
+      .insertions,
+    [],
+  );
+});
+
+test("DG-425: the head's lost ids come before a caller's reuseId", () => {
+  const head = "# A {#s-aaa}\n\n# B {#s-bbb}\n";
+  const { text } = addMissingHeadingIds("# A\n\n# B\n\n# C\n", head, {
+    reuseId: () => "s-zzz",
+    randomId: counter(),
+  });
+  assert.equal(text, "# A {#s-aaa}\n\n# B {#s-bbb}\n\n# C {#s-zzz}\n");
 });

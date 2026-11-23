@@ -696,7 +696,10 @@ test("the story modules run in a browser bundle: no Node APIs, only yaml and sib
     ].map((m) => m[1]);
     for (const specifier of imports)
       assert.ok(
-        specifier === "yaml" || /^\.\/story-[a-z]+\.mjs$/.test(specifier),
+        specifier === "yaml" ||
+          /^\.\/story-[a-z]+\.mjs$/.test(specifier) ||
+          // DG-441: the YAML write bounds the front matter is held to before it is parsed.
+          specifier === "./safe-yaml.mjs",
         `${name} imports ${specifier}`,
       );
     assert.doesNotMatch(

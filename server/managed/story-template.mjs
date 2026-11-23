@@ -27,6 +27,7 @@
  * `template-literal` (a colour literal in a part: parts use role tokens only).
  */
 import { parseDocument } from "yaml";
+import { yamlWriteProblem } from "./safe-yaml.mjs";
 import {
   validateWaitingScreen,
   waitingScreenDocument,
@@ -653,7 +654,10 @@ export function validateTemplate(value) {
   return out.slice(0, MAX_DIAGNOSTICS);
 }
 
-/** Parses and validates a manifest's YAML text. */
+/**
+ * Parses and validates a manifest's YAML text. Text past a YAML write bound (safe-yaml.mjs
+ * `yamlWriteProblem`, DG-441) is not parsed: one `template-yaml` error naming the bound.
+ */
 export function parseTemplate(text) {
   const yamlProblem = (message, path = "") => ({
     manifest: null,
@@ -664,6 +668,10 @@ export function parseTemplate(text) {
     return yamlProblem(
       `The manifest is longer than ${MAX_TEMPLATE_LENGTH} characters.`,
     );
+  // DG-441: the YAML write bounds every `story-template` save holds (safe-yaml.mjs) hold before
+  // the parser runs, so a manifest stored before them is unreadable YAML, never parsed.
+  const bound = yamlWriteProblem(text);
+  if (bound !== null) return yamlProblem(bound.message);
   let value;
   try {
     const document = parseDocument(text, {

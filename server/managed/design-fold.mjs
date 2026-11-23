@@ -10,6 +10,11 @@ import { logSafely } from "./http.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import { changeStack } from "./repositories/design-changes.mjs";
 import { createReviewServices } from "./review-services.mjs";
+import {
+  yamlLimitError,
+  yamlProblemDiagnostics,
+  yamlWriteProblem,
+} from "./safe-yaml.mjs";
 import { commandAudit, createServiceContext } from "./service-context.mjs";
 import { StoreError } from "./store-errors.mjs";
 
@@ -33,6 +38,19 @@ export const DESIGN_FOLD_SUMMARY = "Design changes folded into the theme.";
 const FAMILY = /^[a-z][a-z0-9-]*$/;
 const MEDIA_FORMAT = { "image/svg+xml": "svg", "image/png": "png" };
 const MAX_THEME_ARTWORK = 64;
+
+/**
+ * DG-441: a published theme or document design text `text` parsed (`parseDocument`), held to
+ * the YAML write bounds its kind's save holds (safe-yaml.mjs `YAML_WRITE_LIMITS`) first: a text
+ * stored before DG-64 past one is never parsed, and is refused as `invalid-content` with the
+ * bound's diagnostics (`yamlLimitError`), as the save of that text would be.
+ */
+function boundedDocument(text) {
+  if (typeof text !== "string") throw new StoreError("invalid-content");
+  const found = yamlWriteProblem(text);
+  if (found !== null) throw yamlLimitError(yamlProblemDiagnostics(found));
+  return parseDocument(text);
+}
 
 const grouped = (rows) => {
   const out = new Map();
@@ -111,10 +129,11 @@ const nextMinor = (version) => {
  * `artwork`, its version one minor up (adding, retiring or replacing a piece is at most a minor
  * step: design-versions.mjs), comments and the rest of the text kept; null when the theme
  * already carries every override (nothing to write). Throws `invalid-content` when the text is
- * not a theme manifest or the artwork would pass the theme contract's 64 pieces.
+ * not a theme manifest, is past a YAML write bound (DG-441, `yamlLimitError`, never parsed), or
+ * the artwork would pass the theme contract's 64 pieces.
  */
 export function foldedThemeText(published, overrides) {
-  const doc = parseDocument(published);
+  const doc = boundedDocument(published);
   if (doc.errors.length || typeof doc.get("theme") !== "string")
     throw new StoreError("invalid-content");
   const current = doc.toJS()?.artwork ?? {};
@@ -512,10 +531,11 @@ const versionStep = (version, major) => {
  * the name of the art zone it replaces on the same pages (in order); a new one is
  * `<on>-art`, `<on>-art-2`, ... The version steps one minor up, or one major when an art zone's
  * name is gone (a removed zone is a major change: design-versions.mjs). Throws
- * `invalid-content` when the text is not a document design or the zones would pass 32.
+ * `invalid-content` when the text is not a document design, is past a YAML write bound (DG-441,
+ * `yamlLimitError`, never parsed), or the zones would pass 32.
  */
 export function foldedDocumentDesignText(published, zones) {
-  const doc = parseDocument(published);
+  const doc = boundedDocument(published);
   if (doc.errors.length || typeof doc.get("design") !== "string")
     throw new StoreError("invalid-content");
   const manifest = doc.toJS() ?? {};
@@ -576,7 +596,12 @@ export function foldedDocumentDesignText(published, zones) {
   return doc.toString();
 }
 
+/**
+ * A stored document design text's manifest, `{}` when it is unreadable or (DG-441) past a YAML
+ * write bound, which is never parsed: such a text names no design and has no art zones.
+ */
 const manifestOf = (text) => {
+  if (yamlWriteProblem(text) !== null) return {};
   try {
     return plainRecord(parse(text));
   } catch {

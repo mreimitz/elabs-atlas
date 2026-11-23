@@ -7,7 +7,8 @@
  * passes the source text (for the front matter and its line numbers) and the slide list, either
  * the parser's slides (`parsePresentation(text).slides`) or the compiler's slide index
  * (`compilePresentation(…).slides`, which also gives each slide its beats). Pure apart
- * from the `yaml` package (which the client bundle already carries): no Node APIs, no I/O.
+ * from the `yaml` package (which the client bundle already carries) and the YAML bounds of
+ * safe-yaml.mjs: no Node APIs, no I/O.
  *
  * Exports
  * - `STORY_ID` the pattern of every envelope id; `STORY_ID_PREFIXES` the prefix the save pass
@@ -45,13 +46,16 @@
  * `hidden=true` is retired (L-413): the slide is off every route, whatever the routes list.
  */
 import {
+  Document,
   LineCounter,
+  YAMLParseError,
   isMap,
   isScalar,
   isSeq,
   parseDocument,
   visit,
 } from "yaml";
+import { yamlWriteProblem } from "./safe-yaml.mjs";
 import { checkStoryGraph, storyDiagnostic } from "./story-diagnostics.mjs";
 
 export const STORY_ID = /^[a-z][a-z0-9-]{0,63}$/;
@@ -144,7 +148,9 @@ const POSITION_KEYS = ["x", "y"];
  * The front matter as the slide parser finds it (a first line `---`, a byte order mark
  * aside, up to the next line `---`), parsed with positions: `{ document, lineOf, source,
  * start }`, `start` the offset of its first line in `text` and `lineOf(offset)` the file line
- * of an offset into `source`. Null without front matter.
+ * of an offset into `source`. Null without front matter. A front matter past a YAML write
+ * bound (safe-yaml.mjs `yamlWriteProblem`, DG-441) is not parsed: `document` is empty (no
+ * contents) with one `RESOURCE_EXHAUSTION` error whose message names the bound.
  */
 export function storyFrontMatter(text) {
   if (typeof text !== "string")
@@ -170,9 +176,29 @@ export function storyFrontMatter(text) {
   if (close === -1) return null;
   const source = text.slice(start, close);
   const lineCounter = new LineCounter();
-  const document = parseDocument(source, { uniqueKeys: true, lineCounter });
   // The front matter starts on the file's second line.
   const lineOf = (offset) => lineCounter.linePos(offset).line + 1;
+  // DG-441: the YAML write bounds hold before the parser runs (a story stored before them may
+  // be past one). Such a front matter is never parsed: its document is empty and carries one
+  // error, the bound's sentence, so every reader takes its path for a front matter that does not
+  // parse.
+  const bound = yamlWriteProblem(source);
+  if (bound !== null) {
+    lineCounter.addNewLine(0);
+    for (
+      let lf = source.indexOf("\n");
+      lf !== -1;
+      lf = source.indexOf("\n", lf + 1)
+    )
+      lineCounter.addNewLine(lf + 1);
+    const document = new Document();
+    const at = bound.range ?? [0, 0];
+    document.errors.push(
+      new YAMLParseError(at, "RESOURCE_EXHAUSTION", bound.message),
+    );
+    return { document, lineOf, source, start };
+  }
+  const document = parseDocument(source, { uniqueKeys: true, lineCounter });
   return { document, lineOf, source, start };
 }
 

@@ -342,7 +342,10 @@ section, connection or route), and `repair` is kept. A save or create stores a `
 
 A malformed envelope (not a map, an unknown key, a missing or ill-typed value, an alias) is an
 `L-001` error in the `structure` stage and, when the envelope as a whole cannot be read, the
-compilation has no story structure. One fixture per code lives in
+compilation has no story structure. Front matter past a YAML resource bound (the bounds every YAML save
+is held to; DG-441) is the same `L-001` error and is never parsed, so a story whose front matter
+was stored before those bounds reads as one with no envelope, and a save of such front matter is
+refused. One fixture per code lives in
 `tests/fixtures/stories/lint/` with its expected diagnostics. For example, a demo without a
 fallback:
 

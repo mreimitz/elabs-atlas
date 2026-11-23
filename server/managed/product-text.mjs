@@ -7,12 +7,27 @@
  * the same functions in the browser). Each keeps every other byte of the
  * author's text it can (comments, key order, the keys it does not touch).
  * Pure: no I/O, nothing but the YAML reader.
+ *
+ * DG-441: every function that reads a product's text holds it to the YAML write bounds first
+ * (safe-yaml.mjs `yamlWriteProblem`, `YAML_WRITE_LIMITS`, the bounds a product's save holds), so
+ * a text stored before DG-64 that is past one is never parsed: it reads as a text that cannot be
+ * edited in place (null), as an unreadable one does.
  */
 import { parseDocument, isMap, isScalar, isSeq } from "yaml";
 import { PRODUCT_ICON_CATALOG } from "./profile-kinds.mjs";
+import { yamlWriteProblem } from "./safe-yaml.mjs";
 
 const written = (doc) =>
   doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+
+/**
+ * DG-441: product text `text` parsed, or null when it is not a string or is past a YAML write
+ * bound (never parsed then).
+ */
+const parsed = (text) =>
+  yamlWriteProblem(text) === null
+    ? parseDocument(text, { uniqueKeys: true })
+    : null;
 
 /**
  * The first revision of a new product file: `name`, `slug` and `summary`
@@ -35,8 +50,8 @@ export function newProductText({ name, slug, summary }) {
  * edit in place keeps its text (its next save's checks report the child).
  */
 export function productChildrenText(text, { drop = null, add = null }) {
-  const doc = parseDocument(text, { uniqueKeys: true });
-  if (doc.errors.length || !isMap(doc.contents)) return null;
+  const doc = parsed(text);
+  if (!doc || doc.errors.length || !isMap(doc.contents)) return null;
   const node = doc.get("children", true);
   if (node !== undefined && node !== null && !isSeq(node)) return null;
   const list = node ? node.items.map((item) => item?.value ?? item) : [];
@@ -71,8 +86,8 @@ export function productChildrenText(text, { drop = null, add = null }) {
  * readable mapping.
  */
 export function productFromCatalogText(text, { catalog, icon, help }) {
-  const doc = parseDocument(text, { uniqueKeys: true });
-  if (doc.errors.length || !isMap(doc.contents)) return null;
+  const doc = parsed(text);
+  if (!doc || doc.errors.length || !isMap(doc.contents)) return null;
   doc.set("catalog", catalog);
   if (icon !== null) doc.setIn(["defaults", "icon"], `ws/${icon}`);
   if (typeof help === "string" && help.length)
@@ -101,11 +116,10 @@ export const PRODUCT_DEFAULT_KINDS = Object.freeze([
   "presentation",
 ]);
 
-/** The text as an editable mapping (an empty text is an empty one), or null. */
+/** The text as an editable mapping (an empty text is an empty one), or null (past a YAML bound too). */
 function editable(text) {
-  if (typeof text !== "string") return null;
-  const doc = parseDocument(text, { uniqueKeys: true });
-  if (doc.errors.length) return null;
+  const doc = parsed(text);
+  if (!doc || doc.errors.length) return null;
   if (doc.contents === null) {
     doc.contents = doc.createNode({});
     return doc;

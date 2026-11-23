@@ -135,7 +135,7 @@ export type AudienceRead =
 /**
  * The audience as the server reads it for the record; see the module comment (step 1). The
  * front matter is read with `readFrontMatter`, the browser's copy of the server's fence rules and
- * bounded YAML read (`safe-yaml.mjs` uses Node's Buffer, so it is mirrored, not imported).
+ * bounded YAML read (`document-front-matter.ts`).
  */
 export function documentExportAudience(text: string): AudienceRead {
   const front = readFrontMatter(text);

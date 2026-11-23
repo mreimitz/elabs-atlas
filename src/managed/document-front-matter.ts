@@ -41,8 +41,8 @@ import {
 } from "yaml";
 
 /**
- * The read budget of the server's `safeYaml` (server/managed/safe-yaml.mjs, which uses Node's
- * Buffer and so is mirrored here): the largest source size, 50,000 lexemes, flow depth 48 and
+ * The read budget of the server's `safeYaml` (server/managed/safe-yaml.mjs, mirrored here): the
+ * largest source size, 50,000 lexemes, flow depth 48 and
  * space runs of at most 96. Beyond it the front matter counts as unreadable. The size is the
  * server's `MAX_ASSET_SOURCE_BYTES`, copied rather than imported as the client asset-kind registry
  * does (`asset-kinds.ts`); a test keeps the two equal.

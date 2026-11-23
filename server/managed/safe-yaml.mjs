@@ -357,9 +357,10 @@ export function yamlWriteProblem(
 }
 /**
  * DG-64: the registry formats whose whole source is YAML. A Markdown document and a story are
- * Markdown, so they are not held to YAML's bounds: a document's front matter and blocks are
- * read with `safeYaml`; a story's front matter and `story:` envelope with the story readers
- * (story-source.mjs, story-envelope.mjs), which this guard does not reach yet.
+ * Markdown, so a write does not hold them to YAML's bounds: a document's front matter and blocks
+ * are read with `safeYaml`; a story's front matter (its `story:` envelope included) is held to
+ * `YAML_WRITE_LIMITS` by the story readers (story-source.mjs, story-envelope.mjs) before they
+ * parse it, and is unreadable past one (DG-441).
  * scripts/tests/managed-hostile-yaml.test.mjs keeps every registered format classified.
  */
 export const YAML_SOURCE_FORMATS = Object.freeze([

@@ -84,6 +84,7 @@ import {
   reconcileMerge,
 } from "./proposal-merge.mjs";
 import { compareExactTexts } from "./snapshot-assembly.mjs";
+import { requireYamlBounds } from "./safe-yaml.mjs";
 import {
   RESOLVER_KIND,
   checkDesignApproval,
@@ -3656,6 +3657,17 @@ export function createReviewServices(config) {
           throw new StoreError("conflict");
         const target =
           p.targetDocumentId === null ? null : f.documents[p.targetDocumentId];
+        // DG-441: a submitted revision of a YAML kind past its kind's YAML
+        // resource bounds (one stored before DG-64) is refused, 422
+        // `invalid-content` with the `content-unreadable` diagnostic and
+        // `yamlLimit` (safe-yaml.mjs `requireYamlBounds`), before any check
+        // below reads its text and before anything is written; the
+        // transaction then commits nothing. A stale proposal's too: its merge
+        // never parses such a text (proposal-merge.mjs).
+        requireYamlBounds(
+          (target ?? f.documents[p.submittedDocumentId]).kind,
+          f.revisions[p.submittedRevisionId].yaml,
+        );
         let folderPlan = null;
         if (target === null) {
           // A stale folder target (DG-128): the folder no longer fits the

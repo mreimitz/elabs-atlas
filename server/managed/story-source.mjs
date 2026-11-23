@@ -3,9 +3,10 @@
  * matter, slides, slide headers, slots, directives, boxes, notes and stable ids. It knows no
  * template: which layouts, regions and primitives exist is the compiler's business
  * (story-compile.mjs), so the same parse serves the save-time id pass and the editor.
- * Pure apart from the `yaml` package (which the client bundle already carries): no Node APIs,
- * no I/O, so the hosted editor runs it in the browser exactly as the server does, like
- * document-references.mjs. Offsets are JavaScript string indices; lines are 1-based.
+ * Pure apart from the `yaml` package (which the client bundle already carries) and the YAML
+ * bounds of safe-yaml.mjs: no Node APIs, no I/O, so the hosted editor runs it in the browser
+ * exactly as the server does, like document-references.mjs. Offsets are JavaScript string
+ * indices; lines are 1-based.
  *
  * Exports
  * - `PRESENTATION_ID` the pattern of every `{#id}`; `ID_PREFIXES` the prefix a generated id of
@@ -34,6 +35,7 @@
  * fenced code hold no directives and no headings.
  */
 import { parseDocument } from "yaml";
+import { yamlWriteProblem } from "./safe-yaml.mjs";
 
 export const PRESENTATION_ID = /^[a-z][a-z0-9-]{0,63}$/;
 export const ID_PREFIXES = Object.freeze({
@@ -218,6 +220,14 @@ function parseFrontMatter(lines, text) {
   );
   if (close === -1) return { frontMatter: null, bodyLine: 0 };
   const source = text.slice(lines[1]?.start ?? 0, lines[close].start);
+  // DG-441: the YAML write bounds hold before the parser runs (a story stored before them may
+  // be past one); such a front matter is unreadable, its one error the bound's sentence.
+  const bound = yamlWriteProblem(source);
+  if (bound !== null)
+    return {
+      frontMatter: { data: null, errors: [bound.message], line: 1 },
+      bodyLine: close + 1,
+    };
   const document = parseDocument(source, { uniqueKeys: true });
   const errors = document.errors.map((error) => error.message);
   const data = errors.length ? null : document.toJS();
@@ -236,7 +246,9 @@ function parseFrontMatter(lines, text) {
 }
 
 /**
- * Parses a story. `frontMatter` is `{ data, errors, line }` or null. Each slide is
+ * Parses a story. `frontMatter` is `{ data, errors, line }` or null; a front matter past a YAML
+ * write bound (safe-yaml.mjs `yamlWriteProblem`, DG-441) is never parsed: `data` null, its one
+ * error the bound's sentence. Each slide is
  * `{ index, line, header, attributes, title, subtitle, regions, notes, unclosed }`:
  * - `header` the separator line (`{ line, braceRange, nameEnd }`) or null for a slide before
  *   the first separator; `attributes` its parsed `{…}`.

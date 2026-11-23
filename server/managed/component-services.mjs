@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 import { parseDocument } from "yaml";
 import { catalogEntryNames } from "../catalog-hierarchy.mjs";
 import { StoreError } from "./store-errors.mjs";
+import { requireYamlBounds, yamlWriteProblem } from "./safe-yaml.mjs";
 import { CursorError } from "./cursors.mjs";
 import { closedInput, requireUuid } from "./facts.mjs";
 import { createServiceContext, validateRequest } from "./service-context.mjs";
@@ -76,9 +77,12 @@ const normalized = (s) =>
 /**
  * `component.catalog`, `component.icon` and `title` of a YAML text, as local mode reads them;
  * for component_list the root `kind` and the description (`component.description`, else the
- * root `description`, as the resolver reads it; an empty one counts as none).
+ * root `description`, as the resolver reads it; an empty one counts as none). DG-441: a text
+ * past the YAML write bounds (`yamlWriteProblem`, a revision stored before DG-64) is not
+ * parsed and reads `{ valid: false }`, as unreadable YAML does.
  */
-function componentFields(yaml) {
+export function componentFields(yaml) {
+  if (yamlWriteProblem(yaml) !== null) return { valid: false };
   const doc = parseDocument(yaml, { uniqueKeys: true });
   if (doc.errors.length) return { valid: false };
   const catalog = doc.getIn(["component", "catalog"]),
@@ -109,6 +113,38 @@ const shortened = (text) => {
   const space = cut.lastIndexOf(" ");
   return `${(space > SUMMARY_DESCRIPTION_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 };
+
+/**
+ * DG-441: component `yaml` (its stored head) linked to catalog entry `entry` (`name`, `icon`):
+ * `component.catalog` set, `component.icon` too when it has none. A text past the YAML write
+ * bounds is refused unparsed (`requireYamlBounds`: `invalid-content`, 422, with its
+ * diagnostics), as the save of the result would refuse it; unreadable YAML is `invalid-input`.
+ */
+export function linkedComponentYaml(yaml, entry) {
+  requireYamlBounds("component", yaml);
+  const doc = parseDocument(yaml);
+  if (doc.errors.length) throw new StoreError("invalid-input");
+  doc.setIn(["component", "catalog"], `catalog/${entry.name}`);
+  if (!doc.getIn(["component", "icon"]))
+    doc.setIn(["component", "icon"], entry.icon);
+  return doc.toString({ lineWidth: 0 });
+}
+
+/**
+ * DG-441: the occurrences `index` (the content engine's `componentOccurrences` with its catalog
+ * check) finds in a candidate document's stored `yaml`. A text past the YAML write bounds is
+ * not indexed: it throws an `OccurrenceError` naming the bound, which a review reports as that
+ * document's problem, as it reports text the engine cannot index.
+ */
+export function storedOccurrences(yaml, index) {
+  const problem = yamlWriteProblem(yaml);
+  if (problem !== null)
+    throw Object.assign(new Error(problem.message), {
+      name: "OccurrenceError",
+      yamlLimit: true,
+    });
+  return index(yaml);
+}
 
 /** The `ws/` reference a replacement writes: the component's one stable hosted name. */
 export const componentReference = (documentId) => `ws/${documentId}`;
@@ -468,18 +504,14 @@ export function createComponentServices(config) {
       return f.revisions[d.headRevisionId];
     });
     const entry = entryOf(await entries(actor), input.catalogRef);
-    const doc = parseDocument(head.yaml);
-    if (doc.errors.length) throw new StoreError("invalid-input");
-    doc.setIn(["component", "catalog"], `catalog/${entry.name}`);
-    if (!doc.getIn(["component", "icon"]))
-      doc.setIn(["component", "icon"], entry.icon);
+    const yaml = linkedComponentYaml(head.yaml, entry);
     const handle = await commands.prepareSave(
       {
         actor,
         documentId,
         input: {
           expectedRevisionId: input.expectedRevisionId,
-          yaml: doc.toString({ lineWidth: 0 }),
+          yaml,
           schemaVersion: head.schemaVersion,
           summary: `Linked to catalog/${entry.name}`,
         },
@@ -544,14 +576,17 @@ export function createComponentServices(config) {
       ]),
       reference: componentReference(documentId),
       occurrences: (yaml) =>
-        e.componentOccurrences(
-          yaml,
-          new Set([
-            `catalog/${entry.name}`,
-            `catalog/${entry.legacyName ?? entry.name}`,
-          ]),
-          componentReference(documentId),
-          (text) => e.checkText(text, e.ICON_NAMES, { catalog: lookup }),
+        storedOccurrences(yaml, (text) =>
+          e.componentOccurrences(
+            text,
+            new Set([
+              `catalog/${entry.name}`,
+              `catalog/${entry.legacyName ?? entry.name}`,
+            ]),
+            componentReference(documentId),
+            (checked) =>
+              e.checkText(checked, e.ICON_NAMES, { catalog: lookup }),
+          ),
         ),
     };
   }

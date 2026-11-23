@@ -5,9 +5,35 @@
  * `setProjectStage` / `project_stage_set` (DG-261), which keep every other
  * byte of the author's text it can (comments, key order, the keys it does
  * not touch). Pure: no I/O.
+ *
+ * DG-441: every function that reads a project's text holds it to the YAML write bounds first
+ * (safe-yaml.mjs `yamlWriteProblem`, `YAML_WRITE_LIMITS`, the bounds a project's save holds), so
+ * a text stored before DG-64 that is past one is never parsed: it is refused as
+ * `invalid-content` (HTTP 422) with the bound's diagnostics (`yamlLimitError`), the refusal its
+ * save would give.
  */
 import { parseDocument, isMap } from "yaml";
+import {
+  yamlLimitError,
+  yamlProblemDiagnostics,
+  yamlWriteProblem,
+} from "./safe-yaml.mjs";
 import { StoreError } from "./store-errors.mjs";
+
+/**
+ * DG-441: project text `text` as a YAML mapping. Throws `yamlLimitError` (before any parse)
+ * when it is past a YAML write bound, and `invalid-input` when it is not a string or not a
+ * readable mapping.
+ */
+function mapping(text) {
+  if (typeof text !== "string") throw new StoreError("invalid-input");
+  const found = yamlWriteProblem(text);
+  if (found !== null) throw yamlLimitError(yamlProblemDiagnostics(found));
+  const doc = parseDocument(text, { uniqueKeys: true });
+  if (doc.errors.length || !isMap(doc.contents))
+    throw new StoreError("invalid-input");
+  return doc;
+}
 
 /** The keys `setProject` may write (contract §1 less `contributors`, `stage`). */
 export const PROJECT_SET_KEYS = Object.freeze([
@@ -51,7 +77,8 @@ export function newProjectText({ name, slug, type, summary, ownerId }) {
 /**
  * `text` with `patch` applied at the top level: a key whose value is null is
  * removed, any other present key is set to its value, an absent key is kept
- * as written. The text must be a YAML mapping (else `invalid-input`); a key
+ * as written. The text must be a YAML mapping (else `invalid-input`) within
+ * the YAML write bounds (else `invalid-content`, DG-441); a key
  * outside PROJECT_SET_KEYS is `invalid-input`, `contributors` is
  * `profile-key-readonly` and `stage` `invalid-input` (its own route,
  * DG-261). The caller validates the values (the save inspects the result).
@@ -63,9 +90,7 @@ export function patchProjectText(text, patch) {
     throw new StoreError("profile-key-readonly");
   for (const key of Object.keys(patch))
     if (!PROJECT_SET_KEYS.includes(key)) throw new StoreError("invalid-input");
-  const doc = parseDocument(text, { uniqueKeys: true });
-  if (doc.errors.length || !isMap(doc.contents))
-    throw new StoreError("invalid-input");
+  const doc = mapping(text);
   for (const key of PROJECT_SET_KEYS) {
     if (!Object.hasOwn(patch, key)) continue;
     const value = patch[key];
@@ -89,25 +114,18 @@ export const PROJECT_STAGES = Object.freeze([
  * set; `reason` (archived only) written as `archivedReason`, an absent one
  * keeping the reason already written; any other stage removes
  * `archivedReason`, which the key table allows only while archived. Every
- * other byte it can stays as written. The caller validates `reason`.
+ * other byte it can stays as written. The caller validates `reason`. A text
+ * past a YAML write bound is `invalid-content` (DG-441), never parsed.
  */
 export function stageProjectText(text, { stage, reason }) {
   if (!PROJECT_STAGES.includes(stage)) throw new StoreError("invalid-input");
-  const doc = parseDocument(text, { uniqueKeys: true });
-  if (doc.errors.length || !isMap(doc.contents))
-    throw new StoreError("invalid-input");
+  const doc = mapping(text);
   doc.set("stage", stage);
   if (stage !== "archived") doc.delete("archivedReason");
   else if (reason !== undefined) doc.set("archivedReason", reason);
   return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
 }
 
-function mapping(text) {
-  const doc = parseDocument(text, { uniqueKeys: true });
-  if (doc.errors.length || !isMap(doc.contents))
-    throw new StoreError("invalid-input");
-  return doc;
-}
 const written = (doc) =>
   doc.toString({ lineWidth: 0, flowCollectionPadding: false });
 

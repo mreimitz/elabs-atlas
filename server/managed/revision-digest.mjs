@@ -1,5 +1,5 @@
 import { registerRevisionHook } from "./revision-hooks.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import { historySchema } from "./repositories/common.mjs";
 
 /**
@@ -220,10 +220,26 @@ export function changeLabel(entry) {
 }
 
 /**
+ * DG-441: a stored source within the YAML write bounds (safe-yaml.mjs `yamlWriteProblem`,
+ * `YAML_WRITE_LIMITS`, the bounds every diagram and component save holds), else "": a
+ * revision stored before DG-64 may be past one, and neither the content engine nor
+ * `safeYaml` parses it then. It reads as unreadable text always has: no elements, no
+ * settings.
+ */
+function bounded(text) {
+  return typeof text === "string" && text && yamlWriteProblem(text) === null
+    ? text
+    : "";
+}
+
+/**
  * The structured changes of a diagram or component source, elements in the
- * order of the newer text (removed ones after), then settings.
+ * order of the newer text (removed ones after), then settings. A text past
+ * the YAML write bounds has neither (DG-441, `bounded`).
  */
 export function diagramChanges(engine, before, after) {
+  before = bounded(before);
+  after = bounded(after);
   const was = elementsOf(engine, before);
   const now = elementsOf(engine, after);
   const changes = [];
@@ -252,8 +268,8 @@ export function diagramChanges(engine, before, after) {
         change: "removed",
         fields: [],
       });
-  const settingsBefore = settingsOf(parse(before ?? ""));
-  const settingsAfter = settingsOf(parse(after ?? ""));
+  const settingsBefore = settingsOf(parse(before));
+  const settingsAfter = settingsOf(parse(after));
   for (const field of fieldChanges(settingsBefore, settingsAfter))
     push({
       kind: "setting",

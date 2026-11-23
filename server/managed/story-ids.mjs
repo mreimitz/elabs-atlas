@@ -5,7 +5,7 @@
  * matter (a YAML round trip rewrote 4 lines of the study's branching fixture). The slide ids
  * (`{#s-…}`) are the slide pass's (`addPresentationIds` in the slide source module); an editor save
  * runs both (`saveCodec("story")`), a whole-text MCP save neither. Pure apart from the `yaml`
- * package: no Node APIs, no I/O.
+ * package and the YAML bounds of safe-yaml.mjs: no Node APIs, no I/O.
  *
  * Exports
  * - `addStoryIds(text, { randomId, reserved })` `{ text, added }`, `added` `[{ kind, id, line }]`
@@ -25,9 +25,10 @@
  * - Left without an id: a slide scene's envelope entry (`type: slide`, which names its slide),
  *   an element written as an alias or carrying an anchor, and an element whose new line would
  *   change the value before it (a keep-chomping block scalar `|+`, `>+`).
- * - The edit is all or nothing: a source whose front matter does not parse, whose envelope uses
- *   an alias, or whose edited front matter does not read back as exactly the old one plus the
- *   new ids comes back unchanged with nothing added. Running the pass again adds nothing.
+ * - The edit is all or nothing: a source whose front matter does not parse or is past a YAML
+ *   write bound (safe-yaml.mjs, DG-441), whose envelope uses an alias, or whose edited front
+ *   matter is past such a bound or does not read back as exactly the old one plus the new ids
+ *   comes back unchanged with nothing added. Running the pass again adds nothing.
  *
  * Ids are the kind's prefix (`STORY_ID_PREFIXES`) and 3 base36 characters, growing to at most 8
  * when a candidate is taken; never an id already in the text (envelope ids and `{#…}` ids) or
@@ -36,6 +37,7 @@
  */
 import { isMap, isScalar, isSeq, parseDocument, visit, Scalar } from "yaml";
 import { STORY_ID_PREFIXES, storyFrontMatter } from "./story-envelope.mjs";
+import { yamlWriteProblem } from "./safe-yaml.mjs";
 
 /** A word a new envelope id or slide scene entry's id could equal. */
 const ID_SHAPED_WORD = new RegExp(
@@ -286,6 +288,10 @@ export function addStoryIds(
   parts.push(source.slice(from));
   const edited = parts.join("");
   // All or nothing: the edited front matter must read as the old one plus exactly the new ids.
+  // DG-441: and hold the YAML write bounds the reader holds it to (storyFrontMatter), so the pass
+  // never writes a front matter that no reader will parse (a new `id` key can tip a mapping's
+  // key comparisons, or the size, past its bound).
+  if (yamlWriteProblem(edited) !== null) return unchanged;
   const reread = parseDocument(edited, { uniqueKeys: true });
   if (reread.errors.length) return unchanged;
   const before = front.document.toJS();

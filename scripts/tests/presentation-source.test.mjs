@@ -261,7 +261,9 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
         specifier === "yaml" ||
           /^\.\/story-[a-z]+\.mjs$/.test(specifier) ||
           // DG-366: the one pairing function the compiler (L-010) shares with the player's stage.
-          specifier === PAIRING,
+          specifier === PAIRING ||
+          // DG-441: the YAML write bounds the front matter is held to before it is parsed.
+          specifier === "./safe-yaml.mjs",
         `${name} imports ${specifier}`,
       );
     assert.doesNotMatch(
@@ -283,4 +285,35 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
     /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,
     "story-pairing.mjs",
   );
+  // DG-441: the YAML bounds module imports only yaml and two modules that import nothing, and
+  // none of the three reaches a Node API (safe-yaml.mjs counts bytes with TextEncoder).
+  const managed = (name) =>
+    readFile(
+      fileURLToPath(new URL(`../../server/managed/${name}`, import.meta.url)),
+      "utf8",
+    );
+  const importsOf = (source) =>
+    [...source.matchAll(/^\s*import\s[^;]*?from\s+"([^"]+)"/gm)].map(
+      (m) => m[1],
+    );
+  assert.deepEqual(importsOf(await managed("safe-yaml.mjs")).sort(), [
+    "./asset-kinds.mjs",
+    "./store-errors.mjs",
+    "yaml",
+  ]);
+  for (const name of ["safe-yaml.mjs", "asset-kinds.mjs", "store-errors.mjs"]) {
+    const source = await managed(name);
+    if (name !== "safe-yaml.mjs")
+      assert.deepEqual(importsOf(source), [], `${name} imports`);
+    // Comments may name Node APIs (safe-yaml.mjs explains why it does not use Buffer); the code
+    // may not.
+    const code = source
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    assert.doesNotMatch(
+      code,
+      /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,
+      name,
+    );
+  }
 });

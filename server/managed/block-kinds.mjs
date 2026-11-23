@@ -33,11 +33,12 @@
  * warnings }` (`markdown` the inline form, null for the other kinds; `warnings` the grammar's
  * warnings on it) or `{ ok: false, problems }`, each problem `{ path, message }` (`path` the
  * dotted key, "" for the whole definition; at most MAX_PROBLEMS). An unknown kind, a definition
- * over its kind's byte limit, YAML that is not a plain mapping and every schema violation are
- * problems; nothing throws for user input. Messages are fixed text and never quote a value.
+ * over its kind's byte limit, YAML past a YAML write bound (DG-441), YAML that is not a plain
+ * mapping and every schema violation are problems; nothing throws for user input. Messages are
+ * fixed text and never quote a value.
  */
 import { parseDocument, stringify } from "yaml";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import {
   BLOCK_CHART_TYPES,
   HERO_VARIANTS,
@@ -463,6 +464,15 @@ export function validateBlockDefinition(kind, yamlText) {
   const max = BLOCK_LIMITS.definitionBytes[kind];
   if (UTF8.encode(yamlText).length > max) {
     add("", `A ${kind} block's definition is at most ${max} bytes.`);
+    return { ok: false, problems };
+  }
+  // DG-441: a definition is held to the YAML write bounds (safe-yaml.mjs `yamlWriteProblem`,
+  // `YAML_WRITE_LIMITS`) before `safeYaml` parses it, a stored one included (its pins, its
+  // view): past one (its key comparisons, a %YAML 1.1 directive) it is the problem naming
+  // that bound, fixed text, never parsed.
+  const bound = yamlWriteProblem(yamlText);
+  if (bound !== null) {
+    add("", bound.message);
     return { ok: false, problems };
   }
   let read;

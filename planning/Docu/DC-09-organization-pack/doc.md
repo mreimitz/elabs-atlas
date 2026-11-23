@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Organization pack and open-source split"
 description: "How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal."
 tags: ["documentation", "DC-09"]
-timestamp: "2026-11-14T13:47:04Z"
+timestamp: "2026-11-23T15:05:43Z"
 status: "current"
 ---
 
@@ -214,3 +214,17 @@ Completed 2026-11-14. Roadmap item: [DG-357](/Roadmap/completed/DG-357-open-sour
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-359 — Neutral-pack test expectations
+
+Completed 2026-11-23. Roadmap item: [DG-359](/Roadmap/completed/DG-359-neutral-pack-test-expectations/item.md).
+
+**Shipped:** Walk steps that check the illustration palette, the pack vendor's catalog entry, the project logo, story surfaces, story decks and design counts take their expectations from the active pack; the 16 named steps ran green under the neutral pack (pnpm gate --walk --only, 515 checks, 0 failed, 562s; pnpm gate exit 0 285s on 68a28f8e)
+
+**Planned vs delivered:** The last milestone needed no code: the 2026-11-15 and 2026-11-18 fixes already held, so 68a28f8e only records the proof
+
+**Known gaps:** The run used a worktree with installed packages, not a fresh clone; toolbarsWalk and craftProofWalk still fail light-theme contrast (owner-accepted 2026-11-15, outside this item); the whole walk runs in tonight's supervisor proof
+
+**Where the code lives:**
+
+- `scripts/tests/`

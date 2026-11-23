@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T14:51:46Z"
+timestamp: "2026-11-23T15:05:43Z"
 status: "active"
 ---
 
@@ -93,7 +93,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-343-mcp-first-class-client](DG-343-mcp-first-class-client/item.md) — MCP first-class client experience · `planned`
 * [DG-355-drop-old-receipt-columns](DG-355-drop-old-receipt-columns/item.md) — Open-source split: drop the organization-named receipt columns · `planned`
 * [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `planned`
-* [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
 * [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
@@ -376,6 +375,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-354-pack-dialect-vocabulary](completed/DG-354-pack-dialect-vocabulary/item.md) — Open-source split 2e: file-format vocabulary through the pack · `done`
 * [DG-356-open-source-split-callout](completed/DG-356-open-source-split-callout/item.md) — Open-source split: callout icons and source pins without an organization · `done`
 * [DG-357-open-source-split-neutral-content](completed/DG-357-open-source-split-neutral-content/item.md) — Open-source split: neutral story design, document template and starters · `done`
+* [DG-359-neutral-pack-test-expectations](completed/DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `done`
 * [DG-36-visual-layer](completed/DG-36-visual-layer/item.md) — Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field · `done`
 * [DG-360-story-opening-redesign](completed/DG-360-story-opening-redesign/item.md) — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover · `done`
 * [DG-362-line-level-review-diffs](completed/DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `done`

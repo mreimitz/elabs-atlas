@@ -236,6 +236,7 @@
 * [Open-source split 2e: file-format vocabulary through the pack](DG-354-pack-dialect-vocabulary/) - Browse open-source split 2e: file-format vocabulary through the pack.
 * [Open-source split: callout icons and source pins without an organization](DG-356-open-source-split-callout/) - Browse open-source split: callout icons and source pins without an organization.
 * [Open-source split: neutral story design, document template and starters](DG-357-open-source-split-neutral-content/) - Browse open-source split: neutral story design, document template and starters.
+* [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.
 * [Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field](DG-36-visual-layer/) - Browse visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field.
 * [Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover](DG-360-story-opening-redesign/) - Browse story opening redesign: story page with routes and scenes tabs, route story map, editable cover.
 * [Line-level review diffs](DG-362-line-level-review-diffs/) - Browse line-level review diffs.

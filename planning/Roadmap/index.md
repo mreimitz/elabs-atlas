@@ -63,7 +63,6 @@
 * [MCP first-class client experience](DG-343-mcp-first-class-client/) - Browse mcp first-class client experience.
 * [Open-source split: drop the organization-named receipt columns](DG-355-drop-old-receipt-columns/) - Browse open-source split: drop the organization-named receipt columns.
 * [Open-source split: neutral backup colours in drawing files](DG-358-open-source-split-drawing-fallback/) - Browse open-source split: neutral backup colours in drawing files.
-* [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.
 * [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
 * [One player for reading and presenting](DG-364-one-player/) - Browse one player for reading and presenting.
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.

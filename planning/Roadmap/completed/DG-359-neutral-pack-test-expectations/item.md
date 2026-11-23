@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Neutral-pack test expectations"
 description: "The database suites and the hosted browser walk pass on a fresh clone under the neutral organization pack, reading every pack-specific expectation (seed versions, colours, catalog vendor entries, story decks, project tags) from the active pack instead of hard-coding the previous one."
 tags: ["roadmap", "DG-359"]
-timestamp: "2026-11-23T15:00:24Z"
-status: "active"
+timestamp: "2026-11-23T15:05:43Z"
+status: "done"
 mcp: "n/a: test expectations plus display-only fixes (Create dialog, reference picker, Story panel tabs, a story opened at a diagram scene); adds or changes no hosted capability or route"
 ---
 

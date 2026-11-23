@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Builds: build mode, beat scrubber, exit effects and timing"
 description: "An author sets what appears, in which order and how, by clicking: a Build mode with numbered badges, a list to reorder and group steps, an effect and a behaviour per step, speed, delay and easing from the design, and a scrubber that shows the slide at any beat. Diagram scenes get the same list for their steps."
 tags: ["roadmap", "DG-368"]
-timestamp: "2026-11-23T13:45:36Z"
-status: "active"
+timestamp: "2026-11-23T13:49:38Z"
+status: "done"
 depends_on: ["DG-366"]
 mcp: "in-item"
 ---
@@ -33,8 +33,8 @@ The grammar for builds exists (reveal, only, animate, fragments) and has no inte
 
 ## Contract, fixtures and scope
 
-- Binding: [motion contract](../../Research/RS-32-stories-rework/outputs/2026-11-21-contract-motion.md) section 6; [operations contract](../../Research/RS-32-stories-rework/outputs/2026-11-21-contract-operations.md) (setBuild, setBuildOrder, and the gap it names:
-  setSceneBeats gets its own fixtures in this item); [rework plan](../../Research/RS-32-stories-rework/outputs/2026-11-21-stories-rework-plan.md) section 3.5.
+- Binding: [motion contract](../../../Research/RS-32-stories-rework/outputs/2026-11-21-contract-motion.md) section 6; [operations contract](../../../Research/RS-32-stories-rework/outputs/2026-11-21-contract-operations.md) (setBuild, setBuildOrder, and the gap it names:
+  setSceneBeats gets its own fixtures in this item); [rework plan](../../../Research/RS-32-stories-rework/outputs/2026-11-21-stories-rework-plan.md) section 3.5.
 - Fixtures: `tests/fixtures/stories-rework/motion/build-attributes*`, `tests/fixtures/stories-rework/motion/build-beats.cases.json`,
   `tests/fixtures/stories-rework/operations/build-set.*`, `build-order.*` and their refusals.
-- Depends on [DG-366](../completed/DG-366-element-identity/item.md): a build on a primitive needs its id.
+- Depends on [DG-366](../DG-366-element-identity/item.md): a build on a primitive needs its id.

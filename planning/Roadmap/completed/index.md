@@ -243,6 +243,7 @@
 * [Slide editor shell: filmstrip, insert, placeholders, one undo](DG-365-slide-editor-shell/) - Browse slide editor shell: filmstrip, insert, placeholders, one undo.
 * [Element identity: ids on primitives, pairing and duplicate operations](DG-366-element-identity/) - Browse element identity: ids on primitives, pairing and duplicate operations.
 * [Motion in the player: one stage, transitions for every scene kind](DG-367-motion-one-stage/) - Browse motion in the player: one stage, transitions for every scene kind.
+* [Builds: build mode, beat scrubber, exit effects and timing](DG-368-builds-ui/) - Browse builds: build mode, beat scrubber, exit effects and timing.
 * [Auto-animate: morph paired elements between scenes](DG-369-auto-animate-morph/) - Browse auto-animate: morph paired elements between scenes.
 * [Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture](DG-37-style-system/) - Browse style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture.
 * [Links from slide elements and text to scenes and addresses](DG-370-slide-links/) - Browse links from slide elements and text to scenes and addresses.

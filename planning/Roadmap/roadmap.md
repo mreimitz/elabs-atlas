@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T12:51:47Z"
+timestamp: "2026-11-23T13:49:38Z"
 status: "active"
 ---
 
@@ -96,7 +96,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-359-neutral-pack-test-expectations](DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
 * [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `active`
-* [DG-368-builds-ui](DG-368-builds-ui/item.md) — Builds: build mode, beat scrubber, exit effects and timing · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
 * [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `planned`
@@ -384,6 +383,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-365-slide-editor-shell](completed/DG-365-slide-editor-shell/item.md) — Slide editor shell: filmstrip, insert, placeholders, one undo · `done`
 * [DG-366-element-identity](completed/DG-366-element-identity/item.md) — Element identity: ids on primitives, pairing and duplicate operations · `done`
 * [DG-367-motion-one-stage](completed/DG-367-motion-one-stage/item.md) — Motion in the player: one stage, transitions for every scene kind · `done`
+* [DG-368-builds-ui](completed/DG-368-builds-ui/item.md) — Builds: build mode, beat scrubber, exit effects and timing · `done`
 * [DG-369-auto-animate-morph](completed/DG-369-auto-animate-morph/item.md) — Auto-animate: morph paired elements between scenes · `done`
 * [DG-37-style-system](completed/DG-37-style-system/item.md) — Style system: profile schema + loader + cascade, four box anatomies, lens renderers, profile linter, atlas-clean / atlas-visual / org-marketecture · `done`
 * [DG-370-slide-links](completed/DG-370-slide-links/item.md) — Links from slide elements and text to scenes and addresses · `done`

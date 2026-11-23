@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-23T12:40:51Z"
+timestamp: "2026-11-23T13:49:38Z"
 status: "current"
 ---
 
@@ -397,6 +397,21 @@ Completed 2026-11-22. Roadmap item: [DG-367](/Roadmap/completed/DG-367-motion-on
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-368 — Builds: build mode, beat scrubber, exit effects and timing
+
+Completed 2026-11-23. Roadmap item: [DG-368](/Roadmap/completed/DG-368-builds-ui/item.md).
+
+**Shipped:** Build mode on a story slide: click to add or remove an element's build, numbered badges, drag to reorder, previous, effect and behaviour per step, clear builds, plus the beat scrubber; walk step buildModeWalk proves drag-to-reorder (d705b77b; buildModeWalk exit 0, 12/12; pnpm gate exit 0 152s)
+
+**Planned vs delivered:** The last milestone needed no product change: build mode drag already worked, so d705b77b only adds the drag proof to the walk step
+
+**Known gaps:** The whole walk and the DB suites run in tonight's supervisor proof on merged main
+
+**Where the code lives:**
+
+- `src/story-editor/`
+- `scripts/tests/helpers/build-mode-walk.mjs`
 
 ### DG-369 — Auto-animate: morph paired elements between scenes
 

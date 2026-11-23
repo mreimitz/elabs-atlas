@@ -20712,12 +20712,23 @@ async function documentWalk(origin, { admin, adminName }) {
       await expect(admin).toHaveURL(new RegExp(`#m/doc/${docId}`), {
         timeout: 30000,
       });
-      // The page's own heading, in the top bar's Location: the Visual editor shows the
-      // document's first line as a level-1 heading of the same name once it has drawn.
+      // The top bar's Location names the document once it has drawn. Contract change (DG-375,
+      // RS-33 contract 3 §1: "In the Web presentation the document's title is the one `h1`"):
+      // the Web view beside the Visual editor draws the masthead, whose title is the page's
+      // `h1`, so the bar names the document in a plain crumb and draws no `h1`. It was the
+      // bar's screen-reader `h1` (DG-284).
+      const location = admin.getByRole("navigation", { name: "Location" });
+      await expect(location.locator("[data-crumb-name]")).toHaveText(
+        DOCUMENT_TITLE,
+        { timeout: 60000 },
+      );
+      await expect(location.locator("h1")).toHaveCount(0, { timeout: 30000 });
       await expect(
-        admin
-          .getByRole("navigation", { name: "Location" })
-          .getByRole("heading", { level: 1, name: DOCUMENT_TITLE }),
+        admin.locator('[data-slot="markdown-preview"]').getByRole("heading", {
+          level: 1,
+          name: DOCUMENT_TITLE,
+          exact: true,
+        }),
       ).toBeVisible({ timeout: 60000 });
       await expect(
         admin.locator('[data-slot="markdown-document-workspace"]'),
@@ -21384,12 +21395,9 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
     preview.locator('[data-slot="document-guidance"]', {
       hasText: `State ${customer}'s goal`,
     });
-  // DG-137: a save gives every heading without an id one (` {#s-…}`); exact saved text is
-  // compared without those ids, the only difference they make.
-  const withoutIds = (text) =>
-    (text ?? "").replace(/^(#{1,6} .*?) \{#s-[a-z0-9]+\}$/gm, "$1");
-  const savedWithoutIds = async () =>
-    withoutIds((await headOf(admin, docId)).yaml);
+  // DG-317: the seeded template is stored with an id on every heading (` {#s-…}`) and Create
+  // copies them, so a save adds none: the saved text is compared exactly, ids included.
+  const savedText = async () => (await headOf(admin, docId)).yaml;
   const typedText = `${expectedText}${TEMPLATE_TYPED_WORD}`;
   await typeAtEnd(admin, TEMPLATE_TYPED_WORD);
   await verify(
@@ -21411,7 +21419,7 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
         timeout: 30000,
       });
       await expect
-        .poll(savedWithoutIds, {
+        .poll(savedText, {
           timeout: 60000,
         })
         .toBe(typedText.replaceAll("{{customer}}", TEMPLATE_CUSTOMER));
@@ -21445,7 +21453,7 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
     `${who}: the saved text after that undo has {{customer}} back in all ${customerUses} places and keeps the typed word`,
     async () => {
       await expect
-        .poll(savedWithoutIds, {
+        .poll(savedText, {
           timeout: 60000,
         })
         .toBe(typedText);
@@ -21462,7 +21470,7 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
     async () => {
       await expect(typedWord()).toHaveCount(0, { timeout: 30000 });
       await expect
-        .poll(savedWithoutIds, {
+        .poll(savedText, {
           timeout: 60000,
         })
         .toBe(expectedText);
@@ -21503,16 +21511,17 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
   const filled = await headOf(admin, docId);
   check(
     `${who}: the saved text has "${TEMPLATE_CUSTOMER}" in all ${customerUses} places and nothing else changed`,
-    withoutIds(filled.yaml) === filledText &&
+    filled.yaml === filledText &&
       filled.yaml.split(TEMPLATE_CUSTOMER).length - 1 === customerUses,
     JSON.stringify(filled.yaml?.slice(0, 200)),
   );
   await shot(admin, "document-template-field-filled");
 
   // e. Guidance shows in every empty section; text in a section removes only its note.
-  const sections = [...templateText.matchAll(/^# (.+)$/gm)].map(
-    (match) => match[1],
-  );
+  // A section's name is its heading's text, without the stored ` {#id}` (DG-317).
+  const sections = [
+    ...templateText.matchAll(/^# (.+?)(?: \{#[a-z][a-z0-9-]*\})?$/gm),
+  ].map((match) => match[1]);
   const lastSection = sections.at(-1);
   // Per heading of the rendered preview, how many guidance notes follow it before the next one.
   const guidanceBySection = () =>
@@ -21581,7 +21590,7 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
   check(
     `${who}: the source keeps the "${lastSection}" guidance block (Atlas never removes the author's text)`,
     (typed.yaml?.match(/^:::guidance$/gm) ?? []).length === sections.length &&
-      withoutIds(typed.yaml).startsWith(filledText.trimEnd()),
+      typed.yaml?.startsWith(filledText.trimEnd()),
     JSON.stringify(typed.yaml?.slice(-200)),
   );
   // The screenshot shows the last section, whose note the typing removes.
@@ -27748,8 +27757,11 @@ async function imageAssetWalk(
       imageHead.yaml?.includes(firstCaption),
     `${imageHead.document?.kind} ${JSON.stringify(imageHead.yaml)}`,
   );
-  /** The resolver's entry for the Image asset on the document's head revision (live view). */
-  const resolved = async () => {
+  /**
+   * The resolver's entry for the Image asset `targetId` (the Personal image, until the approval
+   * moves the reference to its Public copy) on the document's head revision (live view).
+   */
+  const resolved = async (targetId = imageId) => {
     const head = (await api(admin, "GET", `/api/v1/documents/${docId}`)).body;
     const refs = await api(
       admin,
@@ -27757,7 +27769,7 @@ async function imageAssetWalk(
       `/api/v1/documents/${docId}/revisions/${head?.headRevisionId}/references?view=live`,
     );
     return (refs.body?.images ?? []).find(
-      (entry) => entry.reference === `ws/${imageId}`,
+      (entry) => entry.reference === `ws/${targetId}`,
     );
   };
   /**
@@ -27794,11 +27806,13 @@ async function imageAssetWalk(
     entry.status === "published"
       ? `/api/v1/publications/${entry.target.publicationId}/assets/${entry.image.assetId}/content`
       : `/api/v1/assets/${entry.image.assetId}/content`;
-  const expectDrawn = async (caption) => {
+  const expectDrawn = async (caption, targetId = imageId) => {
     await expect
-      .poll(async () => (await resolved())?.image?.caption, { timeout: 60000 })
+      .poll(async () => (await resolved(targetId))?.image?.caption, {
+        timeout: 60000,
+      })
       .toBe(caption);
-    const entry = await resolved();
+    const entry = await resolved(targetId);
     await admin
       .locator(
         '[data-slot="markdown-preview"] [data-slot="workspace-image"] img',
@@ -28025,22 +28039,50 @@ async function imageAssetWalk(
     String(publicationId),
   );
 
-  // 6. Used in lists the document; the document's preview shows the new caption.
-  await openDocument(imageId, imageTitle);
-  await fileMenu(admin, "Used in");
+  // 6. DG-156: approving the proposal (it has no target document) moved the author's reference
+  // to the approved Public copy, in a new revision of the document that changes the ws/ id and
+  // nothing else. So the copy's Used in lists the document, the Personal image's Used in no
+  // longer does, and the document's preview draws the published copy with the new caption.
+  const switched = await headOf(admin, docId);
+  check(
+    `${who}: the approval moved the document's image to the Public copy: its head is the rewritten text with ws/<Public id> in place of ws/<Personal id>`,
+    Boolean(publicId) &&
+      switched.yaml === rewritten.replace(`ws/${imageId}`, `ws/${publicId}`) &&
+      switched.yaml !== rewritten,
+    `${switched.statuses} ${JSON.stringify(switched.yaml?.slice(-120))}`,
+  );
   // DG-190: the Details panel's Used in tab (it replaced the "Used in" sheet).
   const sheet = admin
     .locator('[data-slot="details-panel"]')
     .getByRole("tabpanel", { name: "Used in", exact: true });
-  await verify(`${who}: the image's Used in lists the document`, async () => {
-    await expect(sheet).toBeVisible({ timeout: 30000 });
-    await expect(
-      sheet
-        .getByRole("list", { name: "Used in", exact: true })
-        .getByRole("link", { name: documentTitle, exact: true }),
-    ).toHaveAttribute("href", `#m/doc/${docId}`, { timeout: 30000 });
-  });
+  await openDocument(publicId, imageTitle);
+  await fileMenu(admin, "Used in");
+  await verify(
+    `${who}: the Public copy's Used in lists the document`,
+    async () => {
+      await expect(sheet).toBeVisible({ timeout: 30000 });
+      await expect(
+        sheet
+          .getByRole("list", { name: "Used in", exact: true })
+          .getByRole("link", { name: documentTitle, exact: true }),
+      ).toHaveAttribute("href", `#m/doc/${docId}`, { timeout: 30000 });
+    },
+  );
   await shot(admin, "image-asset-used-in");
+  await admin.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0, { timeout: 10000 });
+  await openDocument(imageId, imageTitle);
+  await fileMenu(admin, "Used in");
+  await verify(
+    `${who}: the Personal image's Used in no longer lists the document`,
+    async () => {
+      await expect(sheet).toBeVisible({ timeout: 30000 });
+      await expect(sheet.getByText(USED_IN_EMPTY, { exact: true })).toBeVisible(
+        { timeout: 30000 },
+      );
+      await expect(sheet.getByRole("list", { name: "Used in" })).toHaveCount(0);
+    },
+  );
   await admin.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0, { timeout: 10000 });
   await openDocument(docId, documentTitle);
@@ -28048,16 +28090,17 @@ async function imageAssetWalk(
   await verify(
     `${who}: the document's preview shows the edited caption below the picture`,
     async () => {
-      second = await expectDrawn(newCaption);
+      second = await expectDrawn(newCaption, publicId);
     },
   );
   check(
-    `${who}: the document's ws/ image still resolves to the Personal image (status "draft", its own revision) and the preview keeps the Draft note`,
-    second?.entry?.status === "draft" &&
-      second.entry.target?.documentId === imageId &&
+    `${who}: the document's ws/ image resolves to the Public copy's publication (status "published"), so the preview has no Draft note`,
+    second?.entry?.status === "published" &&
+      second.entry.target?.documentId === publicId &&
+      second.entry.target?.publicationId === publicationId &&
       second.entry.image?.caption === newCaption &&
-      second.now.text.includes("Draft"),
-    `${second?.entry?.status} ${second?.now?.text}`,
+      !second.now.text.includes("Draft"),
+    `${second?.entry?.status} ${second?.entry?.target?.documentId} ${second?.now?.text}`,
   );
   await shot(admin, "image-asset-preview-after-approval");
 
@@ -30057,7 +30100,15 @@ async function productPageWalk(
       element.scrollIntoView({ block: "start", behavior: "auto" }),
     );
   // DG-311 (supervisor review 2026-11-02): the product's name takes a document title's type,
-  // compared in each look once the document's page is open (3b).
+  // compared in each look once the document's page is open (3b). Contract change (DG-372, RS-33
+  // contract 1 §1 and §7: the product and project pages keep today's behaviour): the document's
+  // title took the reader's 44/48 (32/36 below a 640 px container) and the product's name kept
+  // DG-311's 40/44 (32/36), both 600 with -0.02em tracking (`web-type-scale.test.mjs`, "The
+  // product page's name keeps DG-311's size").
+  const PRODUCT_TITLE_TYPE = {
+    wide: "40px 44px 600 -0.8px",
+    phone: "32px 36px 600 -0.64px",
+  };
   const titleType = (locator) =>
     locator.evaluate((element) => {
       const style = getComputedStyle(element);
@@ -30342,7 +30393,9 @@ async function productPageWalk(
         },
       );
       await verify(
-        `${who}: the product's name has the type of a document's title (${where})`,
+        suffix === "phone"
+          ? `${who}: the product's name keeps DG-311's title type, 32/36, the type of a document's title at phone width (${where})`
+          : `${who}: the product's name keeps DG-311's title type, 40/44, beside the document title's 44/48 (${where})`,
         async () => {
           const title = docPage
             .locator(
@@ -30350,7 +30403,14 @@ async function productPageWalk(
             )
             .first();
           await expect(title).toBeVisible({ timeout: 30000 });
-          expect(productTitleType[suffix]).toBe(await titleType(title));
+          const documentType = await titleType(title);
+          if (suffix === "phone") {
+            expect(productTitleType[suffix]).toBe(PRODUCT_TITLE_TYPE.phone);
+            expect(productTitleType[suffix]).toBe(documentType);
+          } else {
+            expect(productTitleType[suffix]).toBe(PRODUCT_TITLE_TYPE.wide);
+            expect(documentType).toBe("44px 48px 600 -0.88px");
+          }
         },
       );
       await shot(admin, `product-compare-document-${suffix}`);
@@ -30424,6 +30484,21 @@ async function productPageWalk(
       Array.isArray(storedTabs) && !storedTabs.includes(overview.body?.id),
       `stored tabs ${JSON.stringify(storedTabs)}`,
     );
+    // The counts below hold for one load of the page's code. A second load, or the dev server
+    // swapping a module in (Vite's hot update), starts the page's memories empty and reads each
+    // asset again; that is no read of the page, so it is named here rather than counted as one.
+    const productLoads = [];
+    const onProductLoad = (frame) => {
+      if (frame === admin.mainFrame()) productLoads.push(frame.url());
+    };
+    const devUpdates = [];
+    const onDevUpdate = (message) => {
+      const text = message.text();
+      if (/^\[vite\]/.test(text) && !/^\[vite\] connect(ing|ed)/.test(text))
+        devUpdates.push(text);
+    };
+    admin.on("framenavigated", onProductLoad);
+    admin.on("console", onDevUpdate);
     const productReads = recordFinishedRequests(admin);
     await admin.reload({ waitUntil: "domcontentloaded" });
     await verify(
@@ -30444,6 +30519,13 @@ async function productPageWalk(
     );
     await admin.waitForTimeout(1000);
     const productRequests = productReads.stop();
+    admin.off("framenavigated", onProductLoad);
+    admin.off("console", onDevUpdate);
+    record(
+      `Setup: ${adminName}'s measured reload is one load of the page's code: one main-frame navigation, no dev-server update`,
+      productLoads.length === 1 && devUpdates.length === 0,
+      `navigations ${JSON.stringify(productLoads)}; dev server ${JSON.stringify(devUpdates)}`,
+    );
     // The sidebar's row of the product folder, when shown, draws the same icon. Its folder
     // profile names no version, so that row asks the icon's document once (the older read); the
     // page itself asks none, and the row shares the page's one read of the picture.
@@ -32846,7 +32928,7 @@ async function projectsPeopleWalk(
       `title: ${name} releases`,
       "---",
       "",
-      "## v1.0.0 — 2026-10-20",
+      "## v1.0.0 — 2026-10-20 {#v1-0-0}",
       "",
       "The first release.",
       "",
@@ -33201,7 +33283,8 @@ async function projectsPeopleWalk(
   const text = typeof head.body?.yaml === "string" ? head.body.yaml : "";
   check(
     `${who}: the head starts its timeline with v1.0.1, today's date and an empty bullet, above v1.0.0`,
-    /^## v1\.0\.1 — \d{4}-\d{2}-\d{2}\n\n- \n\n## v1\.0\.0 — 2026-10-20$/m.test(
+    // The save stores the new heading with a generated id (DG-317); the authored v1.0.0 keeps its own.
+    /^## v1\.0\.1 — \d{4}-\d{2}-\d{2} \{#s-[a-z0-9]{3,8}\}\n\n- \n\n## v1\.0\.0 — 2026-10-20 \{#v1-0-0\}$/m.test(
       text,
     ),
     text.slice(0, 200),
@@ -38086,14 +38169,12 @@ async function blockPanelWalk(origin, { admin, adminName }) {
           .toContain(':::band{tone="teal"}');
       },
     );
-    // The first save also gives the headings their ids (DG-137), which come back into the
-    // editor as a new text: apart from them, the save is the Source edit's text.
+    // DG-317: the create already stored every heading's id, so the editor opens on them and
+    // the save keeps them: the save is the stored text's Source edit, exactly (DG-436).
     const teal = await saved();
-    const withoutIds = teal.replace(/ \{#[^}\n]+\}$/gm, "");
     check(
-      `${who} (${theme}): the colour saves as the Source edit would, apart from the headings' new ids`,
-      withoutIds ===
-        original.replace(':::band{tone="dark"}', ':::band{tone="teal"}'),
+      `${who} (${theme}): the colour saves as the Source edit would, the headings' stored ids kept`,
+      teal === original.replace(':::band{tone="dark"}', ':::band{tone="teal"}'),
       `${teal.length} characters`,
     );
     const dialogs = await admin.locator('[role="dialog"]:visible').count();
@@ -46856,12 +46937,31 @@ async function customerStoryWalk(origin, { admin, adminName }) {
     `/api/v1/documents/${templateId}/published`,
   );
   const templateText = published.body?.snapshot?.root?.yaml ?? "";
+  // DG-317: the starter seed stores every id-less heading with a generated id (` {#s-…}`), so
+  // the published text is the starter file line for line, each id-less heading with its stored
+  // id appended and every other line as written (DG-436).
+  const starterFile = LAYERED_STARTERS.find(
+    ({ key }) => key === "templates/customer-story.md",
+  )?.file;
+  const starterLines = starterFile
+    ? readFileSync(starterFile, "utf8").split("\n")
+    : [];
+  const storedLines = templateText.split("\n");
+  const asStored = (line, stored) =>
+    /^#{1,6} /.test(line) && !/\{#[^}\n]*\}\s*$/.test(line)
+      ? stored.startsWith(`${line} {#`) &&
+        /^s-[a-z0-9]{3,8}$/.test(stored.slice(line.length + 3, -1)) &&
+        stored.endsWith("}")
+      : stored === line;
   check(
     `${who}: the offered template is the published customer-story document of Public / Templates`,
     published.status === 200 &&
       templateText.startsWith("---\nkind: customer-story\n") &&
+      starterLines.length > 0 &&
+      storedLines.length === starterLines.length &&
+      starterLines.every((line, i) => asStored(line, storedLines[i])) &&
       CUSTOMER_STORY_SECTIONS.every((section) =>
-        templateText.includes(`\n# ${section}\n`),
+        starterLines.includes(`# ${section}`),
       ),
     `${published.status} ${JSON.stringify(templateText.slice(0, 60))}`,
   );
@@ -46902,16 +47002,26 @@ async function customerStoryWalk(origin, { admin, adminName }) {
 
   // b. The customer, the industry and the author, filled through the API.
   const created = await headOf(admin, docId);
+  // DG-317: the copy's headings carry stored ids (` {#s-…}`); each block goes beside its
+  // heading line as stored, the id kept (DG-436).
+  const headingLine = (name) =>
+    new RegExp(`\\n# ${name}(?: \\{#s-[a-z0-9]{3,8}\\})?\\n`);
   const filled = (created.yaml ?? "")
     .replaceAll("{{customer}}", CUSTOMER_STORY_CUSTOMER)
     .replaceAll("{{industry}}", "Retail")
     .replaceAll("{{author}}", adminName)
-    .replace("\n# Challenge\n", `\n${CUSTOMER_STORY_METRICS}\n\n# Challenge\n`)
     .replace(
-      "\n# What this means\n",
-      `\n${CUSTOMER_STORY_PARAGRAPHS.join("\n\n")}\n\n# What this means\n`,
+      headingLine("Challenge"),
+      (line) => `\n${CUSTOMER_STORY_METRICS}\n${line}`,
     )
-    .replace("\n# Questions\n", `\n# Questions\n\n${CUSTOMER_STORY_FAQ}\n`);
+    .replace(
+      headingLine("What this means"),
+      (line) => `\n${CUSTOMER_STORY_PARAGRAPHS.join("\n\n")}\n${line}`,
+    )
+    .replace(
+      headingLine("Questions"),
+      (line) => `${line}\n${CUSTOMER_STORY_FAQ}\n`,
+    );
   const read = await apiAgain(admin, "GET", `/api/v1/documents/${docId}`);
   const saved = await apiAgain(
     admin,
@@ -46931,6 +47041,7 @@ async function customerStoryWalk(origin, { admin, adminName }) {
     saved.status === 201 &&
       created.yaml?.includes(`title: "${title}"`) &&
       !filled.includes("{{customer}}") &&
+      filled.includes(CUSTOMER_STORY_METRICS) &&
       filled.includes(CUSTOMER_STORY_PARAGRAPHS[0]) &&
       filled.includes(CUSTOMER_STORY_QUESTION),
     `${saved.status} ${saved.body?.code ?? ""}`,
@@ -46946,6 +47057,11 @@ async function customerStoryWalk(origin, { admin, adminName }) {
   const openIn = async (theme, size) => {
     await preferTheme(admin, theme);
     await admin.setViewportSize(size);
+    // The shell's own default, the sidebar as its icon rail: an earlier step that opened the
+    // sidebar leaves its cookie, and at 1440 px the open sidebar narrows the wide track to
+    // 824 px, below the four-column breakpoint of the row of four figures (`@4xl`, 896 px), so
+    // the row draws two by two (DG-436 walk, 1440px: grid 280..1440 beside 48..1440 alone).
+    await admin.context().clearCookies({ name: "sidebar_state" });
     await admin.goto(`${origin}/#m/doc/${docId}`, {
       waitUntil: "domcontentloaded",
     });
@@ -48905,10 +49021,17 @@ async function documentGalleriesWalk(origin, { admin, adminName }) {
       await appliedTheme(admin),
     );
 
-    // Owner rule 2026-10-28: every Web block shares one column, the paragraphs' edges. Each
-    // gallery and its caption stand on them; a grid tile's picture starts on its label's left
-    // edge and the row's pictures reach both column edges; a feature tile's picture fills its
-    // media area to the card's top and the label sits inside the card's padding.
+    // A gallery takes the wide track (role table, `gallery: "wide"`). DG-372 (RS-33 contract 1
+    // §2) replaced the one shared column (owner rule 2026-10-28) with the reader frame: the wide
+    // track starts on the paragraphs' start line (one left edge) and ends on the frame's wide end,
+    // past the 608 px text track. Each gallery stands on the wide track and its caption starts on
+    // the paragraphs' start line. Each gallery item is drawn in the one figure frame every Web
+    // figure takes (DG-374 fix round 3; RS-33 concept 5.5, "one component for every picture …
+    // gallery item"; coordinator decision for DG-436, option b): a grid tile's frame starts on its
+    // label's left edge and the row's frames reach both of the wide track's edges; a feature
+    // tile's frame fills its media area to the card's top, its label inside the card's padding;
+    // each picture is centred inside its frame's padding (measured from the frame's computed
+    // border and padding, not a literal).
     const layout = await web.evaluate((root) => {
       const edges = (element) => {
         const box = element?.getBoundingClientRect();
@@ -48944,6 +49067,27 @@ async function documentGalleriesWalk(origin, { admin, adminName }) {
           top: Math.round(Math.max(top, box.top)),
         };
       };
+      // The figure frame's edges and the box inside its border and padding (computed style).
+      const framed = (element) => {
+        if (!element) return null;
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        const inset = (side) =>
+          parseFloat(style[`border${side}Width`]) +
+          parseFloat(style[`padding${side}`]);
+        return {
+          ...edges(element),
+          padding: {
+            left: parseFloat(style.paddingLeft),
+            right: parseFloat(style.paddingRight),
+          },
+          content: {
+            left: Math.round(box.left + inset("Left")),
+            right: Math.round(box.right - inset("Right")),
+            top: Math.round(box.top + inset("Top")),
+          },
+        };
+      };
       const paragraph = Array.from(root.querySelectorAll("p")).find(
         (p) => p.textContent?.trim() === "Three galleries follow.",
       );
@@ -48961,28 +49105,49 @@ async function documentGalleriesWalk(origin, { admin, adminName }) {
               tile: edges(tile),
               media: edges(tile.querySelector(".atlas-gallery__media")),
               picture: painted(tile.querySelector("img")),
+              frame: framed(
+                tile.querySelector('[data-slot="web-figure-frame"]'),
+              ),
               label: edges(tile.querySelector(".atlas-gallery__label")),
             }),
           ),
         };
       }
-      return { paragraph: edges(paragraph), galleries };
+      return {
+        paragraph: edges(paragraph),
+        grid: edges(root.querySelector('[data-slot="documentation-prose"]')),
+        galleries,
+      };
     });
     const near = (a, b) => typeof a === "number" && Math.abs(a - b) <= 1;
     const column = layout.paragraph;
+    // The wide track's edges, from the reading grid's width (`readerFrame`, the walk's copy of
+    // `resolveFrame`); it starts on the paragraphs' start line.
+    const frame = layout.grid
+      ? readerFrame(layout.grid.right - layout.grid.left)
+      : null;
+    const wide = frame
+      ? {
+          left: layout.grid.left + frame.wideStart,
+          right: layout.grid.left + frame.wideEnd,
+        }
+      : null;
     check(
-      `${round}: each gallery and its caption stand on the paragraphs' column edges`,
+      `${round}: each gallery stands on the wide track, from the paragraphs' start line to the wide track's end, its caption on that start line`,
       column !== null &&
+        wide !== null &&
+        near(wide.left, column.left) &&
         ["grid", "feature", "strip"].every((style) => {
           const one = layout.galleries[style];
           return (
             near(one?.root?.left, column.left) &&
-            near(one?.root?.right, column.right) &&
+            near(one?.root?.right, wide.right) &&
             near(one?.caption?.left, column.left)
           );
         }),
       JSON.stringify({
         column,
+        wide,
         galleries: Object.fromEntries(
           Object.entries(layout.galleries).map(([style, one]) => [
             style,
@@ -48991,28 +49156,48 @@ async function documentGalleriesWalk(origin, { admin, adminName }) {
         ),
       }),
     );
+    // A picture centred inside its frame's padding: within the box inside the padding, its
+    // middle on that box's middle.
+    const centredInFrame = (one) =>
+      one.frame !== null &&
+      one.frame.padding.left > 0 &&
+      near(one.frame.padding.left, one.frame.padding.right) &&
+      one.picture.left >= one.frame.content.left - 1 &&
+      one.picture.right <= one.frame.content.right + 1 &&
+      one.picture.top >= one.frame.content.top - 1 &&
+      near(
+        (one.picture.left + one.picture.right) / 2,
+        (one.frame.content.left + one.frame.content.right) / 2,
+      );
     const gridTiles = layout.galleries.grid?.tiles ?? [];
     check(
-      `${round}: each grid picture starts on its label's left edge, and the row's pictures reach both column edges`,
+      `${round}: each grid picture is centred in its figure frame, each frame starts on its label's left edge, and the row's frames reach both of the wide track's edges`,
       gridTiles.length === 3 &&
-        gridTiles.every((one) => near(one.picture.left, one.label?.left)) &&
-        near(gridTiles[0].picture.left, column?.left) &&
-        near(gridTiles[2].picture.right, column?.right),
+        gridTiles.every(
+          (one) => centredInFrame(one) && near(one.frame.left, one.label?.left),
+        ) &&
+        near(gridTiles[0].frame.left, wide?.left) &&
+        near(gridTiles[2].frame.right, wide?.right),
       JSON.stringify(
-        gridTiles.map(({ picture, label }) => ({ picture, label })),
+        gridTiles.map(({ picture, frame, label }) => ({
+          picture,
+          frame,
+          label,
+        })),
       ),
     );
     const featureTiles = layout.galleries.feature?.tiles ?? [];
     check(
-      `${round}: each feature picture fills its card's media area from the card's top, its label inside the card's padding`,
+      `${round}: each feature picture's figure frame fills its card's media area from the card's top, the picture centred in the frame, its label inside the card's padding`,
       featureTiles.length === 4 &&
         featureTiles.every(
           (one) =>
-            near(one.picture.top, one.media.top) &&
-            // The card's 1px border is the only thing above the picture.
+            centredInFrame(one) &&
+            near(one.frame.top, one.media.top) &&
+            // The card's 1px border is the only thing above the frame.
             one.media.top - one.tile.top <= 1 &&
-            near(one.picture.left, one.media.left) &&
-            near(one.picture.right, one.media.right) &&
+            near(one.frame.left, one.media.left) &&
+            near(one.frame.right, one.media.right) &&
             one.label !== null &&
             one.label.left - one.tile.left >= 8,
         ),
@@ -66545,7 +66730,8 @@ async function contextMenuWalk(browser, origin, { name }) {
  *    comment, the word under the pointer selected, and the browser's own menu prevented
  *    (DG-272 decision 1);
  * b. a right-click inside a selection made first opens the menu named for the selection with
- *    Cut, Copy, Paste and Add comment above Mark this section…; Copy puts the words on the clipboard through
+ *    Cut, Copy, Paste, Add comment and Suggest a change above Mark this section… (DG-209: the
+ *    chosen words are plain text in a section with a stored id, DG-317); Copy puts the words on the clipboard through
  *    the editor's own copy (its `copy` event carries them); Paste puts the clipboard's text in
  *    place of another selection;
  * c. Shift+F10 in a heading opens the heading's menu with Copy link to here; Escape closes it
@@ -66868,20 +67054,23 @@ async function documentContextMenuWalk(origin, { admin, adminName }) {
     const selectionMenu = await lastMenu();
     // DG-272 decision 1: a selection in the editor takes a comment too (owner report 2026-10-27:
     // the title here has no id, and its save gives it one), so Add comment sits below Paste.
+    // DG-209: the chosen words are plain text, and since DG-317 the server stores the title's id,
+    // so the selection's section is found in the source and Suggest a change follows (DG-436).
     check(
-      `${who} (${theme}): the menu offers Cut, Copy, Paste and Add comment above Mark this section…, and the browser's menu does not appear`,
+      `${who} (${theme}): the menu offers Cut, Copy, Paste, Add comment and Suggest a change above Mark this section…, and the browser's menu does not appear`,
       JSON.stringify(await entries()) ===
         JSON.stringify([
           "cut-selection",
           "copy-selection",
           "paste-selection",
           "add-document-comment",
+          "suggest-document-change",
           "mark-section",
         ]) && selectionMenu.prevented === true,
       `${JSON.stringify(await entries())} ${JSON.stringify(selectionMenu)}`,
     );
     check(
-      `${who} (${theme}): the entries read Cut, Copy, Paste, Add comment and Mark this section…`,
+      `${who} (${theme}): the entries read Cut, Copy, Paste, Add comment, Suggest a change and Mark this section…`,
       (
         await menu.locator('[data-menu-entry="cut-selection"]').innerText()
       ).includes("Cut") &&
@@ -66896,6 +67085,11 @@ async function documentContextMenuWalk(origin, { admin, adminName }) {
             .locator('[data-menu-entry="add-document-comment"]')
             .innerText()
         ).includes("Add comment") &&
+        (
+          await menu
+            .locator('[data-menu-entry="suggest-document-change"]')
+            .innerText()
+        ).includes("Suggest a change") &&
         (
           await menu.locator('[data-menu-entry="mark-section"]').innerText()
         ).includes("Mark this section…"),
@@ -72765,8 +72959,10 @@ async function atlasLinksWalk(origin, { admin, adminName }) {
     product: `Product ${suffix}`,
     bare: `Bare refusing ${suffix}`,
   };
+  // DG-317: a server write gives every id-less heading a stored id, so the host names its own
+  // (DG-436); the stored text then equals what was written, links included.
   const hostText = [
-    `# E2E link host ${suffix}`,
+    `# E2E link host ${suffix} {#s-host}`,
     "",
     `Read [${names.full}](${full}) or [${names.hash}](${hash}).`,
     "",

@@ -248,7 +248,9 @@ test("the list's columns are Name, Kind, Owner, Created, Last edited and Status,
   );
   assert.deepEqual(
     [
-      ...headOf(html).matchAll(/data-explorer-sort="[a-z]+"[^>]*>([^<]+)</g),
+      ...headOf(html).matchAll(
+        /data-explorer-sort="[a-z]+"[^>]*>(?:<span[^>]*>)?([^<]+)</g,
+      ),
     ].map(([, label]) => label),
     ["Name", "Kind", "Owner", "Created", "Last edited", "Status"],
   );
@@ -329,6 +331,46 @@ test("the list always fits: a long name truncates, the other columns keep one li
     row,
     /aria-label="More actions for [^"]+" data-slot="item-actions"/,
   );
+});
+
+test("no header label or owner name sets a width a narrow list lacks (DG-436)", () => {
+  // DG-436: at 1024 px with the sidebar at half the window, the four-column list was 1 px wider
+  // than its 420 px container and scrolled sideways. The Name rows could give way (`max-w-0`),
+  // but its header's label and arrow could not, and an owner's name kept its whole width.
+  const { team, mine, theirs } = teamFolder();
+  const long = "Bartholomew Featherstonehaugh-Montgomery of the Platform Team";
+  const named = { ...theirs, owner: { id: OTHER, displayName: long } };
+  const shared = ui.managedNavStore.get().shared;
+  ui.managedNavStore.set({
+    shared: { ...shared, folders: [team, mine, named] },
+  });
+  ui.explorerStore.set({ open: true, folderId: team.id });
+  const html = browserOf(renderShell());
+  // The Name header gives way with its column, as the Name cells do ...
+  const name = headers(html).find((head) => head.key === "name");
+  assert.ok(
+    ["w-full", "max-w-0"].every((c) => name.className.split(" ").includes(c)),
+    name.className,
+  );
+  // ... its button kept inside the cell, the label cut with an ellipsis, the arrow kept.
+  const button = headOf(html).match(
+    /<button type="button" data-explorer-sort="name" class="([^"]*)"[^>]*>([\s\S]*?)<\/button>/,
+  );
+  assert.ok(button, "the Name header's button renders");
+  assert.ok(button[1].split(" ").includes("max-w-full"), button[1]);
+  assert.match(button[2], /^<span class="truncate">Name<\/span><svg/);
+  // An owner's name is at most 10rem, cut with an ellipsis and named whole in its title (the
+  // design system's avatar beside it never shrinks).
+  const owner = [
+    ...rowOf(html, named.id).matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g),
+  ][2][1];
+  assert.match(
+    owner,
+    new RegExp(
+      `<span class="max-w-40 truncate" title="${long}">${long}</span>`,
+    ),
+  );
+  assert.match(owner, /data-slot="person-avatar"/);
 });
 
 test("a row shows its owner as You or by name, its times as date and time, and an em dash read as Unknown", () => {

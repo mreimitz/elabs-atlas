@@ -37,6 +37,8 @@ export {
 // DG-143 step 10: the "Updated" marker reads the same reader marks the figures import.
 export { StatusMarks } from "../../../src/managed/figures/story-figure";
 export { resetSharedReaderVisits } from "../../../src/managed/reader-marks-view";
+// DG-436: a diagram figure in a Web block draws the Web figure frame (DG-374).
+export { WebBlockContext } from "../../../src/managed/document-web/web-block-context";
 // DG-160 follow-up: the picker's caption hint is pinned to what an empty caption draws.
 export {
   FigureDisplayContext,

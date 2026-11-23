@@ -811,6 +811,78 @@ test("marker: a changed part's figure, placeholder and status marks carry Update
   }
 });
 
+test("DG-436: a changed part's Web figure carries Updated once, in its marks between caption and provenance; an unchanged one marks nothing", async () => {
+  await installed();
+  const text = `::diagram{ref=${refA}}`;
+  const [entry] = M.documentEmbeds(
+    text,
+    refs([embed("published", { target: target() })]),
+  );
+  const change = {
+    documentId: A,
+    kind: "diagram",
+    title: "Order flow",
+    from: {
+      status: "published",
+      revisionId: uuid(105),
+      publicationId: uuid(106),
+      publicationNumber: 1,
+    },
+    to: {
+      status: "published",
+      revisionId: C,
+      publicationId: D,
+      publicationNumber: 2,
+    },
+    compare: false,
+  };
+  const updated = (html) => html.split("Updated").length - 1;
+  // The figure as the Web presentation draws it: in a Web block (DG-374's frame).
+  const web = async (answer) => {
+    const visits = M.resetSharedReaderVisits(() => ({
+      visitDocument: async () => answer,
+    }));
+    visits.show({ documentId: uuid(1), revisionId: uuid(2) });
+    await settle();
+    return renderToStaticMarkup(
+      h(
+        M.WebBlockContext.Provider,
+        { value: { block: "diagram#0", role: "diagram" } },
+        h(M.DiagramFigure, { entry }),
+      ),
+    );
+  };
+  try {
+    const changed = await web({ first: false, changes: [change] });
+    assert.match(changed, /data-slot="web-figure-frame"/, "the Web frame");
+    assert.match(changed, /<img/, "the drawn figure");
+    const caption = changed.indexOf('data-slot="web-figure-caption"');
+    const marks = changed.indexOf('data-slot="document-figure-marks"');
+    const provenance = changed.indexOf('data-slot="web-figure-provenance"');
+    assert.ok(
+      caption >= 0 && caption < marks && marks < provenance,
+      "the marks stand between the caption and the provenance line",
+    );
+    assert.equal(updated(changed.slice(marks, provenance)), 1);
+    assert.equal(updated(changed), 1);
+    assert.ok(
+      changed.lastIndexOf("</figure>") > marks,
+      "the marker is inside the figure",
+    );
+    for (const [why, answer] of [
+      ["a first visit", { first: true, changes: [] }],
+      ["nothing changed", { first: false, changes: [] }],
+    ]) {
+      const shown = await web(answer);
+      assert.match(shown, /<img/, why);
+      assert.equal(updated(shown), 0, why);
+    }
+  } finally {
+    M.resetSharedReaderVisits();
+    M.replaceFigureRenderer(null);
+  }
+});
+
 test("DG-177: a reference shows its own title, description and footer, and only what it writes", async () => {
   await installed();
   const plain = draw(`::diagram{ref=${refA}}`, [

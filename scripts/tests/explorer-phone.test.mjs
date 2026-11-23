@@ -243,9 +243,12 @@ test("on a phone the list row shows the owner beside their picture, as the deskt
     const open = html.lastIndexOf("<tr", item);
     return html.slice(open, html.indexOf("</tr>", open));
   };
-  /** The shared avatar (`PersonAvatar`, its fallback inside) and the text written after it. */
+  /**
+   * The shared avatar (`PersonAvatar`, its fallback inside) and the text written after it (in
+   * the desktop column, inside the span that cuts a long name, DG-436).
+   */
   const AVATAR =
-    /(<span data-slot="person-avatar"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?<\/span>)([^<]*)/;
+    /(<span data-slot="person-avatar"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?<\/span>)(?:<span class="max-w-40 truncate"[^>]*>)?([^<]*)/;
   // The desktop list's Owner column: the avatar in its `size-5`, then the owner's name.
   ui.explorerStore.set({ open: true, folderId: team.id, layout: "list" });
   const desktop = AVATAR.exec(rowOf(explorerOf(renderShell())));

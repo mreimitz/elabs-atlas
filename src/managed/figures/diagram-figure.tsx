@@ -411,6 +411,16 @@ function WebDiagramFigure({
           <WebFigureCaption id={captionId} label={number.label}>
             {line}
           </WebFigureCaption>
+          {/* DG-143: a part changed since the reader's last visit carries "Updated", under the
+              caption as a Web story step's does (the Web figure is never on paper). */}
+          {entry.part?.documentId ? (
+            <div
+              data-slot="document-figure-marks"
+              className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 empty:hidden"
+            >
+              <UpdatedMarker documentId={entry.part.documentId} />
+            </div>
+          ) : null}
           <WebFigureProvenance
             entry={entry}
             href={href}

@@ -645,12 +645,14 @@ function ExplorerBrowserView({
   } else {
     body = (
       // Below 48rem of width the Kind and Created columns give way; the name never does. The
-      // table always fits: the Name column takes what the others leave and truncates (NAME_CELL).
+      // table always fits: the Name column takes what the others leave and truncates (NAME_CELL),
+      // its header with it, so neither the header's label nor an owner's name sets a width the
+      // container lacks (DG-436: at 1024 px the list scrolled 1 px sideways).
       <div className="@container">
         <Table role="grid" aria-label={label} aria-readonly="true">
           <TableHeader>
             <TableRow>
-              <SortHead sortKey="name" className="w-full" />
+              <SortHead sortKey="name" className={NAME_CELL} />
               {phone ? null : catalogRow ? (
                 // DG-200: the catalog lists what it has — entries and vendor — in place of the
                 // Owner, Created and Updated columns it has nothing to put in.
@@ -891,11 +893,21 @@ function BackgroundMenu({
 const NARROW_HIDDEN = "@max-3xl:hidden";
 
 /**
- * The Name cell: the column takes the width the others leave (`w-full`, their content kept on
- * one line), and `max-w-0` lets it be narrower than the name, which truncates with an ellipsis
- * (its `title` the whole name) while the lock after it stays in view. No horizontal scroll.
+ * The Name cell, its header's and each row's: the column takes the width the others leave
+ * (`w-full`, their content kept on one line), and `max-w-0` lets it be narrower than the name,
+ * which truncates with an ellipsis (its `title` the whole name) while the lock after it stays in
+ * view. No horizontal scroll. The header takes it too (DG-436): without it the header's label and
+ * sort arrow set the column's least width, and with the others' one-line content the table could
+ * be wider than a narrow container.
  */
 const NAME_CELL = "w-full max-w-0";
+
+/**
+ * The Owner cell's name: one line, at most 10rem, the rest cut with an ellipsis (its `title`
+ * the whole name). A person's name is theirs to choose; uncut, a long one set the column wider
+ * than a narrow list has room for (DG-436).
+ */
+const OWNER_NAME = "max-w-40 truncate";
 
 /**
  * A list column's header: a button that sorts by its column (ascending, then descending), the
@@ -919,10 +931,12 @@ function SortHead({
       <button
         type="button"
         data-explorer-sort={sortKey}
-        className="inline-flex items-center gap-1 whitespace-nowrap rounded-sm font-medium hover:text-foreground focus-ring"
+        // `max-w-full` and the truncating label: in the Name header (NAME_CELL) the label gives
+        // way with the column instead of spilling over the next header; the arrow stays.
+        className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-sm font-medium hover:text-foreground focus-ring"
         onClick={() => explorerActions.sortBy(sortKey)}
       >
-        {label ?? SORT_KEY_LABELS[sortKey]}
+        <span className="truncate">{label ?? SORT_KEY_LABELS[sortKey]}</span>
         {sorted ? (
           <Arrow aria-hidden="true" className="size-3.5 shrink-0" />
         ) : null}
@@ -1056,7 +1070,9 @@ function ItemRow({
                   name={facts.owner}
                   className="size-5"
                 />
-                {facts.owner}
+                <span className={OWNER_NAME} title={facts.owner}>
+                  {facts.owner}
+                </span>
               </span>
             )}
           </TableCell>

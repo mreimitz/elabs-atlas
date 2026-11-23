@@ -30,6 +30,11 @@ const { flowSourceDot, FlowSourceDot } = await load(
   "edges/flow-source-dot.tsx",
 );
 const { createElement } = await import("react");
+const { ReactFlowProvider } = await import("@xyflow/react");
+const { DataFlowEdge } = await load("edges/data-flow-edge.tsx");
+const { refitCrosscutRoute, liftedFlows, liftedMarkerRows } = await load(
+  "edges/crosscut-refit.ts",
+);
 const { renderToStaticMarkup } = await import("react-dom/server");
 
 /** Whether `box` ({x, y, width, height}) crosses any segment of the polyline `points`. */
@@ -915,4 +920,207 @@ test("advisory: the patched YAML validates, as the unpatched did", async () => {
   const after = yaml("        layoutRole: crosscut\n        crosscut: after");
   assert.deepEqual(errors(before), []);
   assert.deepEqual(errors(after), []);
+});
+
+// ── DG-241: the lifted route refits after a drag ─────────────────────────────────────────
+
+/** The laid-out boxes as the canvas holds them ({x, y, width, height}), with `moved` shifted. */
+const liveBoxes = (nodes, moved = {}) => {
+  const box = boxes(nodes);
+  return (id) => {
+    const b = box(id);
+    const [dx, dy] = moved[id] ?? [0, 0];
+    return { x: b.x + dx, y: b.y + dy, width: b.w, height: b.h };
+  };
+};
+
+for (const direction of ["LR", "TB"]) {
+  test(`refit ${direction} (DG-241): the lifted route follows the bar and the members when they move`, async () => {
+    const lr = direction === "LR";
+    const result = await lay(scene(CROSSCUT("after")), direction);
+    const rep = new Map(result.edges.map((e) => [e.id, e])).get("ingest->idp")
+      .data.route;
+    assert.deepEqual(rep.crosscutFit?.bar, "identity");
+    // Nothing moved: the laid-out route itself, so the drawing is exactly as before.
+    assert.equal(refitCrosscutRoute(rep, liveBoxes(result.nodes)), rep);
+    const [a, b] = rep.points;
+    const along = (p) => (lr ? p.x : p.y);
+    const across = (p) => (lr ? p.y : p.x);
+    // The bar dragged 40 px further out across the flow: the bar end follows it, the content
+    // end stays on the content's border, the route keeps its place along the flow, and the
+    // label moves across with the middle of the two ends.
+    const out = lr ? [0, 40] : [40, 0];
+    const barMoved = refitCrosscutRoute(
+      rep,
+      liveBoxes(result.nodes, { identity: out }),
+    );
+    const [a1, b1] = barMoved.points;
+    assert.equal(across(a1), across(a));
+    assert.equal(across(b1), across(b) + 40);
+    assert.equal(along(a1), along(a));
+    assert.equal(along(b1), along(a));
+    const label = (r) => (lr ? r.label.y : r.label.x);
+    assert.equal(label(barMoved), label(rep) + 20);
+    // The whole parent dragged (every box 25 px along and 30 across): the route and its label
+    // move with it, exactly.
+    const all = lr ? [25, 30] : [30, 25];
+    const everything = Object.fromEntries(
+      ["identity", "ingest", "process", "serve"].map((id) => [id, all]),
+    );
+    const shifted = refitCrosscutRoute(
+      rep,
+      liveBoxes(result.nodes, everything),
+    );
+    assert.deepEqual(
+      shifted.points,
+      rep.points.map((p) => ({ x: p.x + all[0], y: p.y + all[1] })),
+    );
+    assert.equal(shifted.label.x, rep.label.x + all[0]);
+    assert.equal(shifted.label.y, rep.label.y + all[1]);
+    assert.equal(shifted.labelInk.x, rep.labelInk.x + all[0]);
+    // The content's far member dragged out across the flow: the content end moves to the
+    // content's new border, the route stays between that border and the bar's.
+    const box = boxes(result.nodes);
+    const c = content(box);
+    const far = ["ingest", "process", "serve"].find((id) =>
+      lr
+        ? box(id).y + box(id).h === c.bottom
+        : box(id).x + box(id).w === c.right,
+    );
+    const grown = refitCrosscutRoute(
+      rep,
+      liveBoxes(result.nodes, { [far]: lr ? [0, 10] : [10, 0] }),
+    );
+    assert.equal(across(grown.points[0]), across(a) + 10);
+    assert.equal(across(grown.points[1]), across(b));
+    // Never outside the stretch the content and the bar share, however far the members go.
+    const away = Object.fromEntries(
+      ["ingest", "process", "serve"].map((id) => [
+        id,
+        lr ? [5000, 0] : [0, 5000],
+      ]),
+    );
+    const kept = refitCrosscutRoute(rep, liveBoxes(result.nodes, away));
+    const bar = box("identity");
+    const barEnd = lr ? bar.x + bar.w : bar.y + bar.h;
+    assert.ok(
+      along(kept.points[0]) <= barEnd - 12,
+      JSON.stringify(kept.points),
+    );
+  });
+}
+
+test("refit (DG-241): a route that is no crosscut route, or a box off the canvas, is drawn as it is", async () => {
+  const result = await lay(scene(CROSSCUT("after")), "LR");
+  const rep = new Map(result.edges.map((e) => [e.id, e])).get("ingest->idp")
+    .data.route;
+  const plain = {
+    points: [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+    ],
+  };
+  assert.equal(
+    refitCrosscutRoute(plain, () => undefined),
+    plain,
+  );
+  const live = liveBoxes(result.nodes, { identity: [0, 40] });
+  assert.equal(
+    refitCrosscutRoute(rep, (id) => (id === "identity" ? undefined : live(id))),
+    rep,
+  );
+});
+
+// ── DG-241: selection and story markers of the flows a lifted route draws ────────────────
+
+test("lifted flows (DG-241): the route's other flows, in its order, with their selection, data and end titles", async () => {
+  const result = await lay(scene(CROSSCUT("after")), "LR");
+  const byId = new Map(
+    result.edges.map((e) => [
+      e.id,
+      e.id === "serve->idp" ? { ...e, selected: true } : e,
+    ]),
+  );
+  const rep = byId.get("ingest->idp");
+  const titles = {
+    ingest: "Ingest",
+    process: "Process",
+    serve: "Serve",
+    idp: "IdP",
+  };
+  const flows = liftedFlows(
+    rep.id,
+    rep.data.route.crosscut.flows,
+    (id) => byId.get(id),
+    (id) => titles[id] ?? id,
+  );
+  assert.deepEqual(
+    flows.map((f) => [f.id, f.selected, f.source, f.target]),
+    [
+      ["process->idp", false, "Process", "IdP"],
+      ["serve->idp", true, "Serve", "IdP"],
+    ],
+  );
+  assert.equal(flows[1].data, byId.get("serve->idp").data);
+  // A flow that is no lifted route draws no others.
+  assert.deepEqual(
+    liftedFlows("x", undefined, () => undefined, String),
+    [],
+  );
+  // Marker rows: the drawing flow's own markers first, then each lifted flow's in turn.
+  const own = {
+    walkthrough: [
+      { number: 1, title: "a" },
+      { number: 4, title: "b" },
+    ],
+  };
+  const lifted = [
+    { data: { step: 2 } },
+    { data: {} },
+    { data: { walkthrough: [{ number: 3, title: "c" }] } },
+  ];
+  assert.deepEqual(
+    [0, 1, 2].map((i) => liftedMarkerRows(own, lifted, i)),
+    [2, 3, 3],
+  );
+});
+
+test("lifted route (DG-241): it is drawn selected when a flow it draws is selected", async () => {
+  const result = await lay(scene(CROSSCUT("after")), "LR");
+  const rep = result.edges.find((e) => e.id === "ingest->idp");
+  const draw = (selectedId) => {
+    const [first, last] = rep.data.route.points;
+    return renderToStaticMarkup(
+      createElement(
+        ReactFlowProvider,
+        {
+          initialNodes: result.nodes,
+          initialEdges: result.edges.map((e) =>
+            e.id === selectedId ? { ...e, selected: true } : e,
+          ),
+        },
+        createElement(
+          "svg",
+          null,
+          createElement(DataFlowEdge, {
+            id: rep.id,
+            source: rep.source,
+            target: rep.target,
+            sourceX: first.x,
+            sourceY: first.y,
+            targetX: last.x,
+            targetY: last.y,
+            sourcePosition: "bottom",
+            targetPosition: "top",
+            data: rep.data,
+            selected: false,
+          }),
+        ),
+      ),
+    );
+  };
+  const ring = /stroke="var\(--ring\)"|stroke:var\(--ring\)/;
+  assert.equal(ring.test(draw(undefined)), false, "nothing selected");
+  assert.equal(ring.test(draw("serve->idp")), true, "a lifted flow selected");
+  assert.equal(ring.test(draw("logs->x")), false, "another flow selected");
 });

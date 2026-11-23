@@ -19675,6 +19675,109 @@ async function crosscutWalk(origin, { admin, adminName }) {
       band.others.every((inBand) => !inBand),
     JSON.stringify(band),
   );
+  // DG-241: the lifted route follows a moved bar. Held mid-drag, the bar's end of the one Sign
+  // in line lands on the bar where it now stands, its content end stays under the content, and
+  // it still runs across the stretch the content and the bar share; Put it back restores the bar.
+  await admin
+    .locator('[data-slot="lens-control"]')
+    .getByRole("radio", { name: "Technical view (L)", exact: true })
+    .click();
+  const editing = admin.getByRole("button", { name: "Done", exact: true });
+  if (!(await editing.isVisible()))
+    await admin.locator('[data-slot="managed-document-edit"]').first().click();
+  await verify(`${who}: the diagram is open to edit`, () =>
+    expect(editing).toBeVisible({ timeout: 30000 }),
+  );
+  await admin.waitForTimeout(1000);
+  const route = () =>
+    admin.evaluate(() => {
+      const pane = document.querySelector('[data-lens-pane="technical"]');
+      const rect = (el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, right: r.right, bottom: r.bottom };
+      };
+      const node = (id) =>
+        pane.querySelector(`.react-flow__node[data-id="${id}"]`);
+      const path = pane.querySelector(
+        '.react-flow__edge[data-id="serve->idp"] path[data-slot="data-flow-edge"]',
+      );
+      const onScreen = (length) => {
+        const p = path.getPointAtLength(length);
+        const m = path.getScreenCTM();
+        return {
+          x: m.a * p.x + m.c * p.y + m.e,
+          y: m.b * p.x + m.d * p.y + m.f,
+        };
+      };
+      const bar = rect(node("identity"));
+      const chip = rect(
+        node("identity").querySelector('[data-slot="arch-zone-label"]'),
+      );
+      const content = ["ingest", "process", "serve"].map((id) =>
+        rect(node(id)),
+      );
+      return {
+        bar,
+        // The bar's own title chip, to grab it by (its padding passes a press to the parent).
+        grab: { x: (chip.x + chip.right) / 2, y: (chip.y + chip.bottom) / 2 },
+        contentBottom: Math.max(...content.map((b) => b.bottom)),
+        contentX: Math.min(...content.map((b) => b.x)),
+        contentRight: Math.max(...content.map((b) => b.right)),
+        ends: path ? [onScreen(0), onScreen(path.getTotalLength())] : [],
+      };
+    });
+  const laid = await route();
+  await admin.mouse.move(laid.grab.x, laid.grab.y);
+  await admin.mouse.down();
+  await admin.mouse.move(laid.grab.x, laid.grab.y + 40, { steps: 5 });
+  await admin.mouse.move(laid.grab.x, laid.grab.y + 80, { steps: 5 });
+  await admin.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+  const held = await route();
+  await shot(admin, "crosscut-bar-dragged");
+  await admin.mouse.up();
+  const [from, to] = held.ends;
+  const shared = [
+    Math.max(held.contentX, held.bar.x),
+    Math.min(held.contentRight, held.bar.right),
+  ];
+  check(
+    `${who}: dragged down, the bar's end of the Sign in line lands on the moved bar and its content end stays under the content`,
+    held.bar.y - laid.bar.y > 40 &&
+      Math.abs(held.contentBottom - laid.contentBottom) <= 1 &&
+      from !== undefined &&
+      Math.abs(to.y - held.bar.y) <= 3 &&
+      Math.abs(from.y - laid.ends[0].y) <= 3 &&
+      Math.abs(from.x - to.x) <= 1 &&
+      from.x >= shared[0] &&
+      from.x <= shared[1],
+    `bar top ${laid.bar.y.toFixed(0)} -> ${held.bar.y.toFixed(0)}, content bottom ${laid.contentBottom.toFixed(0)} -> ${held.contentBottom.toFixed(0)}, line ${JSON.stringify(held.ends.map((p) => [Math.round(p.x), Math.round(p.y)]))} (laid out ${JSON.stringify(laid.ends.map((p) => [Math.round(p.x), Math.round(p.y)]))}), shared ${shared.map(Math.round).join("..")}`,
+  );
+  const prompt = admin.getByRole("alertdialog", {
+    name: "Switch to manual layout?",
+  });
+  await verify(`${who}: dropping the bar asks to switch to manual layout`, () =>
+    expect(prompt).toBeVisible({ timeout: 10000 }),
+  );
+  await prompt
+    .getByRole("button", { name: "Put it back", exact: true })
+    .click();
+  await verify(`${who}: Put it back returns the bar and its line`, async () => {
+    await expect(prompt).toBeHidden({ timeout: 10000 });
+    await expect
+      .poll(async () => {
+        const back = await route();
+        return (
+          Math.abs(back.bar.y - laid.bar.y) <= 1 &&
+          Math.abs(back.ends[1].y - laid.ends[1].y) <= 1
+        );
+      })
+      .toBe(true);
+  });
 }
 
 /**

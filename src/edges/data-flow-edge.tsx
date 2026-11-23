@@ -1,5 +1,17 @@
 import { edgeMarkerSpot } from "../story/marker-placement";
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  liftedFlows,
+  liftedMarkerRows,
+  refitCrosscutRoute,
+  sameLiftedFlows,
+  type RefitBox,
+} from "./crosscut-refit";
 import {
   FLOW_EDGE_DEFAULTS,
   FlowEdgePath,
@@ -196,6 +208,19 @@ export function DataFlowEdge(props: EdgeProps<DataFlowEdgeType>) {
   );
   // DG-232: a lifted crosscut route is lit when any flow it draws is.
   const drawsFor = data.route?.crosscut?.flows;
+  // DG-241: the flows this lifted route draws besides its own; they draw nothing themselves,
+  // so the route shows them selected and carries their story markers.
+  const lifted = useStore(
+    (state) =>
+      liftedFlows(
+        id,
+        drawsFor,
+        (flowId) => state.edgeLookup.get(flowId),
+        (nodeId) => String(state.nodeLookup.get(nodeId)?.data.title ?? nodeId),
+      ),
+    sameLiftedFlows,
+  );
+  const selectedHere = selected || lifted.some((flow) => flow.selected);
   const lit =
     highlighted !== null &&
     (isHighlighted(id, highlighted) ||
@@ -207,6 +232,38 @@ export function DataFlowEdge(props: EdgeProps<DataFlowEdgeType>) {
       ? group.memberIds.some((member) => isHighlighted(member, highlighted))
       : lit);
   const dimmed = highlighted !== null && !lit;
+  // DG-241: the boxes a lifted crosscut route joins, as they stand now (one string, so the
+  // edge renders again only when one of them moves).
+  const fit = data.route?.crosscutFit;
+  const fitBoxes = useStore((state) =>
+    fit
+      ? [fit.bar, ...fit.content, ...fit.members]
+          .map((nodeId) => {
+            const node = state.nodeLookup.get(nodeId);
+            const width = node?.measured.width;
+            const height = node?.measured.height;
+            if (!node || node.hidden || !width || !height) return "";
+            const { x, y } = node.internals.positionAbsolute;
+            return `${nodeId}\u0000${x}\u0000${y}\u0000${width}\u0000${height}`;
+          })
+          .join("\u0001")
+      : "",
+  );
+  const drawnRoute = useMemo(() => {
+    if (!data.route?.crosscut?.flows) return undefined;
+    const live = new Map<string, RefitBox>();
+    for (const entry of fitBoxes ? fitBoxes.split("\u0001") : []) {
+      const [nodeId, x, y, width, height] = entry.split("\u0000");
+      if (nodeId && width)
+        live.set(nodeId, {
+          x: Number(x),
+          y: Number(y),
+          width: Number(width),
+          height: Number(height),
+        });
+    }
+    return refitCrosscutRoute(data.route, (nodeId) => live.get(nodeId));
+  }, [data.route, fitBoxes]);
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
   // The separate zones a lifted route stops at (`route.via`); `""` matches no node.
@@ -226,9 +283,10 @@ export function DataFlowEdge(props: EdgeProps<DataFlowEdgeType>) {
   // keeps a zone end on the zone's border). A drag, a resize or a collapse before its
   // re-layout moves an end away: then the smooth step between the handles, as before.
   // DG-232: a crosscut route runs between the content's border and the bar's, not between
-  // the handles: its points are drawn as laid out.
-  const routed = data.route?.crosscut?.flows
-    ? data.route.points.map((point) => ({ ...point }))
+  // the handles: its points are drawn as laid out. DG-241: refitted to the boxes as they stand
+  // when one moved before the next layout (a drag).
+  const routed = drawnRoute
+    ? drawnRoute.points.map((point) => ({ ...point }))
     : data.route
       ? fitRoute(
           data.route.points,
@@ -251,10 +309,11 @@ export function DataFlowEdge(props: EdgeProps<DataFlowEdgeType>) {
   let labelY: number;
   if (routed) {
     // DG-235: a bridge where this route hops over another (`route.hops`).
-    path = data.route?.hops?.length
-      ? hoppedOrthogonalPath(routed, CORNER_RADIUS, data.route.hops)
+    const hops = (drawnRoute ?? data.route)?.hops;
+    path = hops?.length
+      ? hoppedOrthogonalPath(routed, CORNER_RADIUS, hops)
       : roundedOrthogonalPath(routed, CORNER_RADIUS);
-    const box = data.route?.label;
+    const box = (drawnRoute ?? data.route)?.label;
     const anchor = box
       ? { x: box.x + box.width / 2, y: box.y + box.height / 2 }
       : polylineMidpoint(routed);
@@ -310,7 +369,7 @@ export function DataFlowEdge(props: EdgeProps<DataFlowEdgeType>) {
   // A routed flow's marker stands beside the label's segment, across the line from the label
   // (`edgeMarkerSpot`), never on the line.
   const markerSpot = routed
-    ? edgeMarkerSpot(routed, data.route?.label)
+    ? edgeMarkerSpot(routed, (drawnRoute ?? data.route)?.label)
     : { x: labelX, y: labelY };
 
   // Publish the caption's real anchor so overlapping captions can fold into one chip.
@@ -379,7 +438,7 @@ export function DataFlowEdge(props: EdgeProps<DataFlowEdgeType>) {
       <FlowEdgePath
         id={id}
         path={path}
-        selected={selected}
+        selected={selectedHere}
         stroke={stroke}
         // DG-20: the kind's width rung; a lit step draws one selection increment wider.
         strokeWidth={
@@ -424,7 +483,7 @@ export function DataFlowEdge(props: EdgeProps<DataFlowEdgeType>) {
             y={labelY}
             data={data}
             kind={kind}
-            selected={shared?.selected ?? selected}
+            selected={shared?.selected ?? selectedHere}
             dimmed={highlighted !== null && !labelLit}
             lit={labelLit}
           />
@@ -446,6 +505,19 @@ export function DataFlowEdge(props: EdgeProps<DataFlowEdgeType>) {
             dimmed={highlighted !== null && !labelLit}
             lit={labelLit}
           />
+          {/* DG-241: the markers of the flows this lifted route draws, below its own. */}
+          {lifted.map((flow, index) => (
+            <EdgeStoryMarkers
+              key={flow.id}
+              x={markerSpot.x}
+              y={markerSpot.y + liftedMarkerRows(data, lifted, index) * 30}
+              data={flow.data}
+              source={flow.source}
+              target={flow.target}
+              dimmed={highlighted !== null && !labelLit}
+              lit={labelLit}
+            />
+          ))}
         </>
       )}
     </>

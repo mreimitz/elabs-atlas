@@ -541,6 +541,17 @@ export function crosscutRoutes(
             labelInk: { x: ink.x, y: ink.y, width: ink.w, height: ink.h },
           }),
         crosscut: { flows: [...lift.flows] },
+        // DG-241: what the route joins, for the canvas refit after a drag.
+        crosscutFit: {
+          bar: barId,
+          content: [...bar.content],
+          members: [...lift.members],
+          direction: lr ? "LR" : "TB",
+          contentEnd: lift.contentEnd,
+          contentSide,
+          barSide,
+          served: middle,
+        },
       });
       for (const id of lift.flows.slice(1))
         routes.set(id, { points: [], crosscut: { drawnBy: lift.flows[0]! } });

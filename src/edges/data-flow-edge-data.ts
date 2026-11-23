@@ -1,3 +1,4 @@
+import type { CrosscutFit } from "./crosscut-refit";
 import type { Edge } from "../compat/flow";
 import type { EdgeStoryStep } from "../story/edge-steps";
 
@@ -123,6 +124,11 @@ export interface DataFlowEdgeRoute {
    * listed; `drawnBy`: another flow draws this one, which draws nothing itself.
    */
   crosscut?: { flows?: string[]; drawnBy?: string };
+  /**
+   * DG-241: on a crosscut route's drawing flow, what the route was laid out against, so the
+   * canvas refits it when a box moves before the next layout (`crosscut-refit.ts`).
+   */
+  crosscutFit?: CrosscutFit;
   /**
    * DG-316: this flow's equal caption would have been shared with a flow that meets the
    * common box at another place (`captionsApart`): the place it meets the box. It shares

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-11-11T08:48:44Z"
+timestamp: "2026-11-23T11:17:52Z"
 status: "current"
 ---
 
@@ -496,6 +496,21 @@ Completed 2026-11-11. Roadmap item: [DG-322](/Roadmap/completed/DG-322-design-ar
 **Where the code lives:**
 
 - `src/design/`
+
+### DG-422 — Phone header for document pages (RS-32 v2)
+
+Completed 2026-11-23. Roadmap item: [DG-422](/Roadmap/completed/DG-422-phone-header-v2/item.md).
+
+**Shipped:** On a phone a document page shows one bar: Menu (opens the sidebar sheet), the document's name in bold with no crumb, the bare Edit pencil and More (Export inside); the sheet lists the open tabs (Home excluded, the shown one current, each closable) and holds feedback, notifications and theme; choosing a tab or opening a document puts focus on the workspace; wider windows are unchanged (73ff30a1, 35495a72, 8e31544d; pnpm gate green on each; walks explorerWalk, workspaceCompositionWalk, storyPageReaderWalk green; non-builder reviewer PASS on all three milestones, milestone 1 on the re-shot after 8e31544d)
+
+**Planned vs delivered:** The phone has no tab strip at all: the workspace is no tab's panel there, so opening a document focuses the workspace instead of a tab; The lightbulb inside the open sheet draws no floating copy of itself (it looked plated); modalCovers in src/feedback/modal-watch.ts
+
+**Known gaps:** Left as is on a phone: the bar's hairline stripes, the missing hairline under it, its 56 px height (target 48), a diagram's flow-animation pause icon and a document's view switch beside the pencil; the reader keeps its back arrow and presenter button, so its title truncates sooner; The sheet's top-right control collapses the sidebar rather than closing the sheet; no target draws the sheet
+
+**Where the code lives:**
+
+- `src/shell/`
+- `src/feedback/`
 
 ### DG-68 — Shell polish
 

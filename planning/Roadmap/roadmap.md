@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T10:46:07Z"
+timestamp: "2026-11-23T11:17:53Z"
 status: "active"
 ---
 
@@ -131,7 +131,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `planned`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
-* [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
 * [DG-440-security-follow-ups-left](DG-440-security-follow-ups-left/item.md) — Security follow-ups left by the DG-64 hardening · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
@@ -411,6 +410,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-419-story-ink-and-render-fixes](completed/DG-419-story-ink-and-render-fixes/item.md) — Story ink-on-fill and render-unavailable fixes · `done`
 * [DG-420-admin-mcp-designs-themes](completed/DG-420-admin-mcp-designs-themes/item.md) — Admin MCP access to story designs and themes · `done`
 * [DG-421-story-slide-rendering-fixes](completed/DG-421-story-slide-rendering-fixes/item.md) — Story slide rendering fixes: tables, product cards, kicker, grid type scale · `done`
+* [DG-422-phone-header-v2](completed/DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `done`
 * [DG-423-hosted-browser-checks-for](completed/DG-423-hosted-browser-checks-for/item.md) — Hosted browser checks for the deck fidelity features · `done`
 * [DG-424-visual-lens-on-a](completed/DG-424-visual-lens-on-a/item.md) — Visual lens on a diagram kind without one draws the technical lens in documents · `done`
 * [DG-425-heading-ids-on-publication](completed/DG-425-heading-ids-on-publication/item.md) — Heading ids on publication copies · `done`

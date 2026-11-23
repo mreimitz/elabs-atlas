@@ -1,5 +1,9 @@
 # DC-04 log
 
+## 2026-11-23
+
+* **Increment**: Recorded DG-422 delivery in [doc.md](doc.md).
+
 ## 2026-11-11
 
 * **Increment**: Recorded DG-322 delivery in [doc.md](doc.md).

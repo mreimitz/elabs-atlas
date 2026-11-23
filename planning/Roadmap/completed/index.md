@@ -268,6 +268,7 @@
 * [Story ink-on-fill and render-unavailable fixes](DG-419-story-ink-and-render-fixes/) - Browse story ink-on-fill and render-unavailable fixes.
 * [Admin MCP access to story designs and themes](DG-420-admin-mcp-designs-themes/) - Browse admin mcp access to story designs and themes.
 * [Story slide rendering fixes: tables, product cards, kicker, grid type scale](DG-421-story-slide-rendering-fixes/) - Browse story slide rendering fixes: tables, product cards, kicker, grid type scale.
+* [Phone header for document pages (RS-32 v2)](DG-422-phone-header-v2/) - Browse phone header for document pages (rs-32 v2).
 * [Hosted browser checks for the deck fidelity features](DG-423-hosted-browser-checks-for/) - Browse hosted browser checks for the deck fidelity features.
 * [Visual lens on a diagram kind without one draws the technical lens in documents](DG-424-visual-lens-on-a/) - Browse visual lens on a diagram kind without one draws the technical lens in documents.
 * [Heading ids on publication copies](DG-425-heading-ids-on-publication/) - Browse heading ids on publication copies.

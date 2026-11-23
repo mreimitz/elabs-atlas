@@ -1,5 +1,4 @@
 import { paginate, writeError } from "../routes/domain.mjs";
-import { projectError } from "../routes/projects.mjs";
 import {
   PRODUCT_BODY_BYTES,
   PRODUCT_EDIT_BODY_BYTES,
@@ -58,12 +57,15 @@ export function productTools({ tool, envelope, products, addresses }) {
   };
   /**
    * A DG-257 edit: `method` of the product services with `input(args)`,
-   * under If-Match, stored as an MCP revision; refusals map as the routes'.
+   * under If-Match, stored as an MCP revision; refusals map as the routes'
+   * (`productEditError`, which every `PUT /api/v1/products/{documentId}/…`
+   * route uses), so a product past a YAML write bound is the 422 naming the
+   * bound (DG-445), not a bare `validation-failed`.
    */
   const edit = ({ method, input, ...definition }) =>
     tool({
       kind: "write",
-      mapError: projectError,
+      mapError: productEditError,
       maxBodyBytes: envelope(PRODUCT_EDIT_BODY_BYTES),
       ...definition,
       run: async ({ actor, args, requestId }) => {

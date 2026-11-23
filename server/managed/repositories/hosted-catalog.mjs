@@ -114,7 +114,8 @@ export function hostedCatalogRepositories(tx) {
    * DG-443: a startup correction whose stored input (a tenant's text, possibly stored before
    * DG-64) is past a catalog source's YAML write bounds is skipped: nothing is parsed or changed
    * and no receipt is set, so it runs again once the text is repaired, and the rest of the seed
-   * transaction still lands. `skippedUpgrades()` lists the skips of this transaction.
+   * transaction still lands. `skippedUpgrades()` lists the skips of this transaction, each with
+   * `reason: "stored"`.
    */
   const skipped = [];
   function pastBound(upgrade, rows) {
@@ -124,12 +125,43 @@ export function hostedCatalogRepositories(tx) {
         yamlWriteProblem(r.source_text, YAML_CATALOG_WRITE_LIMITS) !== null,
     );
     for (const r of found)
-      skipped.push({ upgrade, role: r.role, vendor: r.vendor ?? "" });
+      skipped.push({
+        upgrade,
+        role: r.role,
+        vendor: r.vendor ?? "",
+        reason: "stored",
+      });
+    return found.length > 0;
+  }
+  /**
+   * DG-445: the same for what a correction would write. A stored text in bounds can merge into
+   * one past them (a byte, key or alias bound); a correction with any such output (`changes`:
+   * `[{ role, vendor, body }]`) is skipped the same way before anything is written or the
+   * version bumped, recorded with `reason: "output"`. Checked before `text`, whose size refusal
+   * would fail the whole seed transaction. A body that is not a string is left to `text`.
+   */
+  function outputPastBound(upgrade, changes) {
+    const found = changes.filter(
+      ({ body }) =>
+        typeof body === "string" &&
+        yamlWriteProblem(body, YAML_CATALOG_WRITE_LIMITS) !== null,
+    );
+    for (const c of found)
+      skipped.push({
+        upgrade,
+        role: c.role,
+        vendor: c.vendor ?? "",
+        reason: "output",
+      });
     return found.length > 0;
   }
   return {
     hostedCatalog: {
-      /** The startup corrections this transaction skipped: `[{ upgrade, role, vendor }]`. */
+      /**
+       * The startup corrections this transaction skipped: `[{ upgrade, role, vendor, reason }]`,
+       * `reason` "stored" (the stored file is past a bound) or "output" (the corrected file
+       * would be).
+       */
       skippedUpgrades() {
         return skipped.map((entry) => ({ ...entry }));
       },
@@ -317,8 +349,15 @@ export function hostedCatalogRepositories(tx) {
           return version.toString();
         let next = version.toString();
         if (current) {
-          const body = text(replaceGenericIcons(current.source_text, icons));
+          const body = replaceGenericIcons(current.source_text, icons);
           if (body !== current.source_text) {
+            if (
+              outputPastBound("official-icons", [
+                { role: "parts", vendor: curatedVendor, body },
+              ])
+            )
+              return version.toString();
+            text(body);
             const revision = sourceRevision(body);
             await tx.query(
               "UPDATE hosted_catalog_sources SET source_text=$2,revision=$3,updated_at=clock_timestamp(),updated_by=NULL WHERE tenant_id=$1 AND role='parts' AND vendor=$4",
@@ -383,10 +422,13 @@ export function hostedCatalogRepositories(tx) {
           return version.toString();
         const changes = [];
         for (const { role, vendor, merge, current } of inputs) {
-          const body = text(merge(current?.source_text ?? null, collection));
+          const body = merge(current?.source_text ?? null, collection);
           if (body !== current?.source_text)
             changes.push({ role, vendor, current, body });
         }
+        if (outputPastBound("official-collection", changes))
+          return version.toString();
+        for (const { body } of changes) text(body);
         const next = changes.length
           ? await bump(tenantId, version)
           : version.toString();
@@ -450,12 +492,15 @@ export function hostedCatalogRepositories(tx) {
         );
         const changes = [];
         for (const [role, vendor, current, body] of [
-          ["parts", collection.rules.vendor, parts, text(merged.parts)],
-          ["hierarchy", "", hierarchy, text(merged.hierarchy)],
+          ["parts", collection.rules.vendor, parts, merged.parts],
+          ["hierarchy", "", hierarchy, merged.hierarchy],
         ]) {
           if (body !== current?.source_text)
             changes.push({ role, vendor, current, body });
         }
+        if (outputPastBound("curated-generic", changes))
+          return version.toString();
+        for (const { body } of changes) text(body);
         const next = changes.length
           ? await bump(tenantId, version)
           : version.toString();
@@ -520,11 +565,12 @@ export function hostedCatalogRepositories(tx) {
             role: "vendor",
             vendor: PRIMITIVES,
             current: null,
-            body: text(folder.vendor),
+            body: folder.vendor,
           });
         if (hierarchy) {
-          const body = text(
-            mergeIllustrationPrimitivesHierarchy(hierarchy.source_text, folder),
+          const body = mergeIllustrationPrimitivesHierarchy(
+            hierarchy.source_text,
+            folder,
           );
           if (body !== hierarchy.source_text)
             changes.push({
@@ -534,6 +580,9 @@ export function hostedCatalogRepositories(tx) {
               body,
             });
         }
+        if (outputPastBound("illustration-primitives", changes))
+          return version.toString();
+        for (const { body } of changes) text(body);
         const next = changes.length
           ? await bump(tenantId, version)
           : version.toString();
@@ -612,6 +661,11 @@ export function hostedCatalogRepositories(tx) {
             : null;
         let next = version.toString();
         if (body !== null && body !== current.source_text) {
+          // Unreachable today: withCatalogEntry answers null (receipt, no write) past a bound.
+          if (
+            outputPastBound("release-entry", [{ role: "vendor", vendor, body }])
+          )
+            return version.toString();
           next = await bump(tenantId, version);
           const revision = sourceRevision(text(body));
           await tx.query(

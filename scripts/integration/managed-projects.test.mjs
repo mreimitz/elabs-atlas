@@ -2350,6 +2350,116 @@ test("projects on PostgreSQL", async (t) => {
   );
 
   await t.test(
+    "DG-445: a first release creates its releases document and links it in one transaction; a stale link leaves none",
+    async () => {
+      const made = await createProject(alice, {
+        parentFolderId: alicePersonal["personal-documents"],
+        name: "Relay",
+        slug: "relay",
+        type: "software",
+        summary: "Release notes",
+      });
+      assert.equal(made.status, 201, made.body);
+      const relay = made.json.document;
+      const releasesDocuments = async () =>
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM documents WHERE folder_id=$1 AND title='Relay releases'",
+            [relay.folderId],
+          )
+        ).rows[0].n;
+      // Another save of the project file lands after the release read it and before the link:
+      // the link's If-Match is stale. Before DG-445 the create committed first; now the race
+      // runs before the one transaction of the create and the link opens.
+      let raced = false;
+      const race = async () => {
+        if (raced) return;
+        raced = true;
+        await save(alice, relay.id, `${await headText(relay.id)}# Moved on\n`);
+      };
+      const racing = createProjectServices({
+        ...settings,
+        content: {
+          ...content,
+          async create(args) {
+            await race();
+            return content.create(args);
+          },
+          preparedCommands: {
+            ...content.preparedCommands,
+            async prepareCreate(...args) {
+              await race();
+              return content.preparedCommands.prepareCreate(...args);
+            },
+          },
+        },
+        folders,
+        loadEngine,
+        reviewServices: review,
+      });
+      const before = await counts();
+      await assert.rejects(
+        racing.addProjectRelease({
+          actor: alice.actor,
+          documentId: relay.id,
+          input: { version: "1.0.0" },
+          requestId: randomUUID(),
+        }),
+        (error) => error.code === "precondition-failed",
+      );
+      assert.equal(raced, true);
+      // No releases document, not even in the Trash: only the racing save's revision is new.
+      const after = await counts();
+      assert.equal(after.documents, before.documents);
+      assert.equal(after.revisions, before.revisions + 1);
+      assert.equal(await releasesDocuments(), 0);
+      assert.equal((await profileNow(relay.id)).releases, undefined);
+
+      // The release asked again: the releases document, its link and the release.
+      const added = await projects.addProjectRelease({
+        actor: alice.actor,
+        documentId: relay.id,
+        input: { version: "1.0.0", changes: [{ type: "new", text: "First" }] },
+        requestId: randomUUID(),
+      });
+      assert.equal(added.created, true);
+      assert.equal(added.version, "1.0.0");
+      const releases = await row(added.documentId);
+      assert.equal(releases.kind, "doc");
+      assert.equal(releases.folder_id, relay.folderId);
+      assert.equal(releases.title, "Relay releases");
+      assert.equal(releases.deleted_at, null);
+      assert.equal(releases.head_revision_id, added.revisionId);
+      assert.equal((await profileNow(relay.id)).releases, ws(added.documentId));
+      const text = await headText(added.documentId);
+      assert.match(text, /kind: release-notes/);
+      assert.ok(text.includes("1.0.0") && text.includes("First"), text);
+      const kinds = async (id) =>
+        (
+          await db.query(
+            "SELECT revision_kind FROM revisions WHERE document_id=$1",
+            [id],
+          )
+        ).rows.map((r) => r.revision_kind);
+      assert.deepEqual(await kinds(added.documentId), ["mcp", "mcp"]);
+      assert.equal(
+        (
+          await db.query(
+            "SELECT r.revision_kind FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1",
+            [relay.id],
+          )
+        ).rows[0].revision_kind,
+        "mcp",
+      );
+      const grown = await counts();
+      assert.equal(grown.documents, after.documents + 1);
+      // The releases document's first revision, the project file's link, the release.
+      assert.equal(grown.revisions, after.revisions + 3);
+      assert.equal(await releasesDocuments(), 1);
+    },
+  );
+
+  await t.test(
     "a Public project whose owner is suspended is in the administrators' orphaned list, separation of duties kept",
     async () => {
       // A second administrator, so one suspends and the other recovers.

@@ -785,6 +785,14 @@ export function createContentServices(config) {
     p.input.folderId = folderId;
     return execute(tx, { actor, prepared: handle });
   }
+  /**
+   * Prepares a save of `documentId` (executed by `execute`). Its reads (the head, If-Match, the
+   * capture of every reference, the checks) run in a read transaction of their own; with
+   * `options.tx` (DG-445), a write transaction the trusted caller holds open, they run there
+   * instead, so they see what that transaction already wrote: addProjectRelease links the
+   * releases document it created in that transaction, and a refused link rolls the create back.
+   * `prepareSave` only reads, in either case. No route or MCP tool passes `tx`.
+   */
   async function prepareSave(
     { actor, documentId, input: request, ifMatch, requestId },
     options = {},
@@ -800,7 +808,10 @@ export function createContentServices(config) {
     // ids given back first; the kind and the head are known once the read below has them.
     const sent = input.yaml;
     let insertions = [];
-    const initial = await c.store.read(async (tx) => {
+    const reads = options.tx
+      ? (step) => step(options.tx)
+      : (step) => c.store.read(step);
+    const initial = await reads(async (tx) => {
       const state = await c.authenticate(tx, actor),
         h = await head(tx, actor, state, documentId);
       ({ text: input.yaml, insertions } =

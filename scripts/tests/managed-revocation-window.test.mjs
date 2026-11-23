@@ -1070,8 +1070,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // and re-checks the manager), the approval of an already listed
     // contributor, apply, decline/withdraw and follow (each gates directly
     // with c.authenticate(tx)). DG-319: the project's tag change on its
-    // folder (gates directly with c.authenticate(tx)).
-    "project-services.mjs": 7,
+    // folder (gates directly with c.authenticate(tx)). DG-445: the first
+    // release's create and link in one transaction (gated by the content
+    // service's execute of the prepared create, before the link is prepared).
+    "project-services.mjs": 8,
     // Create/save/copy plus document rename (gates directly with c.authenticate(tx)).
     // DG-110 step 1b: one gated save site (saveOne) for link and replace.
     "component-services.mjs": 1,

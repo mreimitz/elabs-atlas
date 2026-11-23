@@ -10,7 +10,8 @@
  *   catalog entry): a head past a bound is `invalid-content` (HTTP 422) with the bound's
  *   diagnostics, not the edit's bare `invalid-input` (400); the product route names the bound;
  * - project-services.mjs `addProjectRelease`: a project text past a bound is refused before the
- *   releases document is created, so none is left behind.
+ *   releases document is created, so none is left behind. DG-445: the create and the project
+ *   file's link are one transaction, so a link refused for a stale If-Match leaves none either.
  *
  * Each over-bound shape is one the parser on that path reads without complaint (a `%YAML 1.1`
  * directive, flow collections nested one past the bound, a `!!binary` tag). A text at the bound
@@ -144,8 +145,16 @@ class Stop extends Error {}
  * authored by Bob (a contributor of its folder): the services, the document id and what the
  * content services were asked to create and save (`create` returns a releases document; `save`
  * records and stops).
+ *
+ * DG-445: the store is transactional as PostgreSQL is: `documents` holds the ids of the
+ * documents a committed transaction created; a transaction that throws keeps none of its own.
+ * The content services write as the real ones do: `create` and `save` each in a transaction of
+ * their own, a prepared command in the caller's (`preparedCommands.execute(tx, …)`).
+ * `staleLink` makes the project file's save refuse its If-Match (412) as the real save does
+ * when the file changed since it was read: at its preparation ("prepare") or, under its lock,
+ * at its execution ("execute"); `prepared` records each prepared command's options.
  */
-function harness(kind, yaml) {
+function harness(kind, yaml, { staleLink = null } = {}) {
   const f = fixture();
   const documentId = randomUUID();
   const revisionId = randomUUID();
@@ -174,15 +183,28 @@ function harness(kind, yaml) {
     schemaVersion: "1",
   };
   const calls = { create: [], save: [] };
-  const tx = {
-    query: async () => ({ rows: [] }),
+  const prepared = { create: [], save: [] };
+  const documents = [];
+  const query = async () => ({ rows: [] });
+  const store = {
+    read: (step) => step({ query }),
+    async transaction(step) {
+      const created = [];
+      const value = await step({ query, created });
+      documents.push(...created);
+      return value;
+    },
   };
   const context = {
     // A tenant id in the etag's shape; the policy fixture's facts name theirs "T".
     settings: { tenantId: "00000000-0000-4000-8000-000000000001" },
-    store: { read: (step) => step(tx), transaction: (step) => step(tx) },
+    store,
     authenticate: async () => ({ now: NOW }),
     load: async () => f.facts,
+  };
+  // The project file's save: 412 when `staleLink` names this step, else the harness stops.
+  const linkSave = (step) => {
+    if (staleLink === step) throw new StoreError("precondition-failed");
   };
   const noop = async () => {};
   const services = createProjectServices({
@@ -190,19 +212,49 @@ function harness(kind, yaml) {
     content: {
       prepareProjectFile: noop,
       placeProjectFile: noop,
-      preparedCommands: { prepareSave: noop },
-      create: async (args) => {
-        calls.create.push(args);
-        return { value: { id: randomUUID() } };
+      preparedCommands: {
+        async prepareCreate(args, options) {
+          calls.create.push(args);
+          prepared.create.push(options);
+          return { type: "create", id: options.documentId };
+        },
+        async prepareSave(args, options) {
+          calls.save.push(args);
+          prepared.save.push(options);
+          linkSave("prepare");
+          return { type: "save" };
+        },
+        async execute(tx, { prepared: handle }) {
+          if (handle.type === "create") {
+            tx.created.push(handle.id);
+            return { value: { id: handle.id } };
+          }
+          linkSave("execute");
+          throw new Stop();
+        },
+        requiresPolicyMutation: () => false,
       },
-      save: async (args) => {
-        calls.save.push(args);
-        throw new Stop();
-      },
+      create: (args) =>
+        store.transaction(async (tx) => {
+          calls.create.push(args);
+          const id = randomUUID();
+          tx.created.push(id);
+          return { value: { id } };
+        }),
+      save: (args) =>
+        store.transaction(async () => {
+          calls.save.push(args);
+          // The save's own transaction prepares and executes it: either refusal is its answer.
+          if (args.documentId === documentId) {
+            linkSave("prepare");
+            linkSave("execute");
+          }
+          throw new Stop();
+        }),
     },
     folders: { createProjectFolder: noop },
   });
-  return { services, documentId, actor: bob, calls };
+  return { services, documentId, actor: bob, calls, prepared, documents };
 }
 
 const editAttributes = ({ services, documentId, actor }) =>
@@ -345,4 +397,37 @@ test("DG-443: a release whose link would push a project text in bounds past the 
   });
   assert.equal(h.calls.create.length, 0, "no orphan document");
   assert.equal(h.calls.save.length, 0, "nothing saved");
+});
+
+// ---------------------------------------------------------------------------
+// DG-445: the releases document and its link are one transaction
+// ---------------------------------------------------------------------------
+
+test("DG-445: a stale If-Match on the link save leaves no releases document: the create rolls back with it", async () => {
+  for (const step of ["prepare", "execute"]) {
+    const h = harness("project", PROJECT, { staleLink: step });
+    // The caller gets the error the project file's save gives today: 412 precondition-failed.
+    await assert.rejects(
+      addRelease(h),
+      (error) =>
+        error instanceof StoreError && error.code === "precondition-failed",
+      step,
+    );
+    assert.deepEqual(h.documents, [], `${step}: no releases document is left`);
+    assert.equal(h.calls.create.length, 1, `${step}: the create was asked`);
+    assert.equal(h.calls.save.length, 1, `${step}: and the link`);
+    // The link names the document the create makes, and is read and written in the
+    // transaction that created it (which saw the create), both as MCP revisions.
+    const [created] = h.prepared.create,
+      [link] = h.prepared.save;
+    assert.match(created.documentId, /^[0-9a-f-]{36}$/, step);
+    assert.match(
+      h.calls.save[0].input.yaml,
+      new RegExp(`\\nreleases: ws/${created.documentId}\\n`),
+      step,
+    );
+    assert.deepEqual(link.tx.created, [created.documentId], step);
+    assert.equal(created.revisionKind, "mcp", step);
+    assert.equal(link.revisionKind, "mcp", step);
+  }
 });

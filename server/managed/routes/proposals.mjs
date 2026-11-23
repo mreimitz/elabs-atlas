@@ -17,6 +17,7 @@ import {
   protectedRead,
   protectedWrite,
   queryValue,
+  approvalError,
   writeError,
 } from "./domain.mjs";
 
@@ -517,31 +518,6 @@ function protectedApprove(run) {
       throw mapped;
     }
   };
-}
-
-/**
- * DG-443: an approval refused because a stored revision is past a YAML bound (`yamlLimitError`)
- * answers its 422 with the bound's diagnostic as the problem, as MCP names it, not the bare
- * "Content failed validation.". Every other error maps as `writeError` does.
- */
-function approvalError(error) {
-  if (
-    error?.name === "StoreError" &&
-    error.code === "invalid-content" &&
-    error.yamlLimit === true &&
-    Array.isArray(error.diagnostics) &&
-    !error.storyProblems
-  )
-    return writeError({
-      name: "StoreError",
-      code: "invalid-content",
-      storyProblems: error.diagnostics.map((diagnostic) => ({
-        message: String(diagnostic.message),
-        sceneId: null,
-        line: null,
-      })),
-    });
-  return writeError(error);
 }
 
 /** POST /api/v1/proposals/{proposalId}/approve (approveProposal). */

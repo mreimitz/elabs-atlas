@@ -2175,10 +2175,12 @@ export function createProjectServices(config) {
    * bullet). The caller must author the project's head. A project without a
    * releases document gets one first (`<name> releases`, front matter
    * `kind: release-notes`, in the project folder) and its file names it:
-   * two more writes, each its own transaction, before the release is
-   * saved. The release is a draft revision saved against the releases
-   * document's current publication (its review base), so it can be
-   * proposed as it is; publishing it is a proposal.
+   * both in one transaction (DG-445), before the release is saved, so a
+   * link the project file refuses (a stale If-Match, 412, when the file
+   * changed since it was read) leaves no releases document behind; the
+   * caller adds the release again. The release is a draft revision saved
+   * against the releases document's current publication (its review base),
+   * so it can be proposed as it is; publishing it is a proposal.
    * Answers `{ documentId, created, version, date, revisionId, etag }`.
    */
   async function addProjectRelease({ actor, documentId, input, requestId }) {
@@ -2206,35 +2208,67 @@ export function createProjectServices(config) {
       );
       const name = str(head.profile.name) ?? head.d.title;
       const title = `${name} releases`.slice(0, 512);
-      const made = await content.create({
-        actor,
-        input: {
-          folderId: head.d.folderId,
-          title,
-          kind: "doc",
-          yaml: `---\nkind: release-notes\ntitle: ${JSON.stringify(title)}\n---\n`,
-          schemaVersion: "1",
-          dependencySelections: [],
+      // DG-445: the create and the link are one transaction, so a link the project file refuses
+      // (a stale If-Match when it changed since the read above: 412; any other refusal) rolls
+      // the create back and leaves no releases document. The document's id is chosen first, so
+      // the link names it; the link's save is prepared inside the transaction, after the create,
+      // because its capture pins the releases document's first revision.
+      const made = await content.preparedCommands.prepareCreate(
+        {
+          actor,
+          input: {
+            folderId: head.d.folderId,
+            title,
+            kind: "doc",
+            yaml: `---\nkind: release-notes\ntitle: ${JSON.stringify(title)}\n---\n`,
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+          requestId,
         },
-        requestId,
-        revisionKind: "mcp",
-      });
-      releasesId = made.value.id;
-      await content.save({
-        actor,
-        documentId,
-        input: {
-          expectedRevisionId: head.d.headRevisionId,
-          yaml: patchProjectText(head.r.yaml, {
-            releases: `ws/${releasesId}`,
-          }),
-          schemaVersion: head.r.schemaVersion,
-          summary: "",
+        { documentId: randomUUID(), revisionKind: "mcp", headingIds: true },
+      );
+      // Unlike content.create and content.save, these two writes skip settled()'s namespace
+      // retry: namespaceChanged marks only catalog-registration refusals (source-selection.mjs
+      // namespaceChanged) and neither the releases document nor the project file has a catalog
+      // source.
+      releasesId = await c.store.transaction(
+        async (tx) => {
+          const document = (
+            await content.preparedCommands.execute(tx, {
+              actor,
+              prepared: made,
+            })
+          ).value;
+          // The link's preparation (its capture and sources.inspect of the project text) runs
+          // in this open write transaction, holding the new row and the policy lock briefly;
+          // cheap for a short project file.
+          const link = await content.preparedCommands.prepareSave(
+            {
+              actor,
+              documentId,
+              input: {
+                expectedRevisionId: head.d.headRevisionId,
+                yaml: patchProjectText(head.r.yaml, {
+                  releases: `ws/${document.id}`,
+                }),
+                schemaVersion: head.r.schemaVersion,
+                summary: "",
+              },
+              ifMatch: head.etag,
+              requestId,
+            },
+            { revisionKind: "mcp", headingIds: true, tx },
+          );
+          // The link changes only `releases`, never the owner, so it makes no policy change (the
+          // store would refuse one here: the transaction holds the policy row shared).
+          await content.preparedCommands.execute(tx, { actor, prepared: link });
+          return document.id;
         },
-        ifMatch: head.etag,
-        requestId,
-        revisionKind: "mcp",
-      });
+        {
+          policyMutation: content.preparedCommands.requiresPolicyMutation(made),
+        },
+      );
     }
     const doc = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor);

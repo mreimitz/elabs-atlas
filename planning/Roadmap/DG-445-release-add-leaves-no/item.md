@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Release add leaves no releases document on a stale project save"
 description: "Adding the first release to a project never leaves an unlinked releases document behind, including when the project file changes between the read and the link save."
 tags: ["roadmap", "DG-445"]
-timestamp: "2026-11-23T13:40:21Z"
-status: "planned"
+timestamp: "2026-11-23T23:45:00Z"
+status: "active"
 mcp: "n/a: fixes an existing MCP path (project_release_add), no new hosted capability"
 ---
 
@@ -20,9 +20,9 @@ DG-443 closed the bound cases, but addProjectRelease still creates the releases 
 
 ## Milestones
 
-- [ ] A stale If-Match on the link save leaves no releases document (one transaction, or the created document removed), with a test that fails without the fix
-- [ ] approvalError lives once in routes/domain.mjs and both routes use it
-- [ ] MCP test for the product edit 422 and a merge-output bound check in the catalog seed
+- [x] A stale If-Match on the link save leaves no releases document (one transaction, or the created document removed), with a test that fails without the fix
+- [x] approvalError lives once in routes/domain.mjs and both routes use it
+- [x] MCP test for the product edit 422 and a merge-output bound check in the catalog seed
 
 ## Linked research
 

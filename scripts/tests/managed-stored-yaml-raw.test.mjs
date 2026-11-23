@@ -40,6 +40,14 @@ import {
   officialCollection,
 } from "../../server/managed/official-catalog-collection.mjs";
 import { mergeIllustrationPrimitivesHierarchy } from "../../server/managed/illustration-primitives-catalog.mjs";
+import {
+  officialGenericIcons,
+  replaceGenericIcons,
+} from "../../server/managed/official-catalog-icons.mjs";
+import {
+  YAML_CATALOG_WRITE_LIMITS,
+  yamlWriteProblem,
+} from "../../server/managed/safe-yaml.mjs";
 
 /** A `%YAML 1.1` directive: the yaml library reads it; every write refuses it (`schema`). */
 const V11 = "%YAML 1.1\n---\n";
@@ -690,8 +698,63 @@ test("DG-443: a seed correction whose stored file is past a catalog bound is ski
   assert.deepEqual(entry.landed(), ["icons", "curated", "primitives"]);
   assert.equal(entry.text("vendor:acme"), acme);
   assert.deepEqual(entry.skipped(), [
-    { upgrade: "release-entry", role: "vendor", vendor: "acme" },
+    {
+      upgrade: "release-entry",
+      role: "vendor",
+      vendor: "acme",
+      reason: "stored",
+    },
   ]);
+});
+
+test("DG-445: a seed correction whose corrected file would be past a catalog bound is skipped, never written; the others still land", async () => {
+  // Stored Generic parts exactly at the byte bound (so in bounds) whose curated part has no
+  // icon: the icon correction inserts one, which takes the file past the byte bound.
+  const limit = YAML_CATALOG_WRITE_LIMITS.bytes;
+  const body = "old:\n  name: Old\nqds-box:\n  name: Box\n";
+  const line = `# ${"x".repeat(997)}\n`;
+  const lines = line.repeat(Math.floor((limit - body.length) / line.length));
+  const fill = limit - Buffer.byteLength(lines + body);
+  const atLimit = `${"#".repeat(fill - 1)}\n${lines}${body}`;
+  assert.equal(Buffer.byteLength(atLimit), limit);
+  assert.equal(yamlWriteProblem(atLimit, YAML_CATALOG_WRITE_LIMITS), null);
+  const corrected = replaceGenericIcons(
+    atLimit,
+    officialGenericIcons(seedRelease("curated")),
+  );
+  assert.match(corrected, /qds-box:\n {2}icon: qds\/box\n {2}name: Box\n$/);
+  assert.equal(
+    yamlWriteProblem(corrected, YAML_CATALOG_WRITE_LIMITS)?.bound,
+    "bytes",
+  );
+
+  const over = await seed("curated", { "parts:generic": atLimit });
+  // Nothing written to the parts file, no receipt for the skipped corrections, and each is
+  // reported as an output past a bound; the folder and the entry upgrade land.
+  assert.equal(over.text("parts:generic"), atLimit);
+  assert.deepEqual(over.landed(), ["primitives", "entry"]);
+  assert.deepEqual(over.skipped(), [
+    {
+      upgrade: "official-icons",
+      role: "parts",
+      vendor: "generic",
+      reason: "output",
+    },
+    {
+      upgrade: "curated-generic",
+      role: "parts",
+      vendor: "generic",
+      reason: "output",
+    },
+  ]);
+  assert.match(over.text("vendor:acme"), /widget:/);
+
+  // Control: the same file one comment line shorter is corrected as before.
+  const shorter = atLimit.replace(line, "");
+  const under = await seed("curated", { "parts:generic": shorter });
+  assert.deepEqual(under.skipped(), []);
+  assert.deepEqual(under.landed(), ["icons", "curated", "primitives", "entry"]);
+  assert.match(under.text("parts:generic"), /icon: qds\/box/);
 });
 
 test("DG-443: the official collection merge refuses stored parts or hierarchy past a catalog bound", () => {

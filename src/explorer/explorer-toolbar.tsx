@@ -38,8 +38,13 @@ import {
   ToggleGroup,
   ToggleGroupItem,
   TooltipProvider,
+  cn,
 } from "@elabs-ai/components-ui";
 import { AREA_LABELS, sharedFolderLabel } from "../managed/areas";
+import { actionsForFolder, useFolderActions } from "../managed/folder-actions";
+import { DROP_HIGHLIGHT, useFolderDrop } from "../managed/folder-drop";
+import { isProfileFolder } from "../managed/profile/profile-folder";
+import { explorerFocusReturn } from "./item-context-menu";
 import type { ManagedFolder, SharedArrangementFolder } from "../managed/guards";
 import { SHARED_TREE_LABELS } from "../managed/shared-tree";
 import { useManagedNav } from "../managed/store";
@@ -62,10 +67,16 @@ import {
 import { useMediaDocument } from "./media-actions";
 import { blocksCrumbs } from "./explorer-blocks";
 import { useDocumentMedia } from "../managed/media-store";
-import { EXPLORER_LABELS, SORT_KEY_LABELS } from "./explorer-labels";
+import {
+  EXPLORER_LABELS,
+  GROUP_LABELS,
+  SORT_KEY_LABELS,
+} from "./explorer-labels";
 import type { NewItem } from "./explorer-new-items";
 import {
+  EXPLORER_GROUPS,
   EXPLORER_SORT_KEYS,
+  isExplorerGroup,
   isExplorerSortDirection,
   isExplorerSortKey,
 } from "./explorer-sort";
@@ -158,10 +169,12 @@ export function PhoneBarButtons({
 
 /**
  * The Sort menu: which key (the list's columns) and which direction, for every layout. The list's
- * headers set the same state, so the menu always shows what the headers show.
+ * headers set the same state, so the menu always shows what the headers show. DG-154: below them
+ * the grouping (none, kind, owner, status), kept per account like the sort.
  */
 export function SortMenu() {
   const sort = useExplorer((s) => s.sort);
+  const group = useExplorer((s) => s.group);
   return (
     <DropdownMenu>
       <WithTooltip label={EXPLORER_LABELS.sort}>
@@ -208,6 +221,26 @@ export function SortMenu() {
           <DropdownMenuRadioItem value="descending">
             {EXPLORER_LABELS.descending}
           </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        {/* DG-154: the grouping lives with the sort, so the toolbar gains no control. */}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>{EXPLORER_LABELS.groupBy}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          aria-label={EXPLORER_LABELS.groupBy}
+          value={group}
+          onValueChange={(value) => {
+            if (isExplorerGroup(value)) explorerActions.setGroup(value);
+          }}
+        >
+          {EXPLORER_GROUPS.map((value) => (
+            <DropdownMenuRadioItem
+              key={value}
+              value={value}
+              data-explorer-group-choice={value}
+            >
+              {GROUP_LABELS[value]}
+            </DropdownMenuRadioItem>
+          ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -324,6 +357,49 @@ function sharedCrumbs(
       folderId: entry.id,
     })),
   ];
+}
+
+/**
+ * A breadcrumb segment above the current folder. A library folder's segment takes a dragged row
+ * or selection as its folder row does (DG-154): the same highlight and the same move.
+ */
+function CrumbButton({
+  crumb,
+  name,
+  folder,
+  known,
+  onClick,
+}: {
+  crumb: string;
+  name: string;
+  /** The library folder it names; `null` (Shared, Media, Blocks) takes no drop. */
+  folder: ManagedFolder | null;
+  known: readonly ManagedFolder[];
+  onClick: () => void;
+}) {
+  const sets = useFolderActions(explorerFocusReturn);
+  const target = folder && !isProfileFolder(folder) ? folder : null;
+  const { dropping, dropProps } = useFolderDrop(
+    target,
+    target ? actionsForFolder(target, known, sets) : {},
+  );
+  return (
+    <BreadcrumbLink asChild>
+      <button
+        type="button"
+        data-explorer-crumb={crumb}
+        className={cn(
+          "truncate rounded-sm focus-ring",
+          dropping && DROP_HIGHLIGHT,
+        )}
+        title={name}
+        onClick={onClick}
+        {...(target ? dropProps : {})}
+      >
+        {name}
+      </button>
+    </BreadcrumbLink>
+  );
 }
 
 export function ExplorerToolbar({
@@ -457,17 +533,13 @@ export function ExplorerToolbar({
                   {name}
                 </BreadcrumbPage>
               ) : (
-                <BreadcrumbLink asChild>
-                  <button
-                    type="button"
-                    data-explorer-crumb={key}
-                    className="truncate rounded-sm focus-ring"
-                    title={name}
-                    onClick={choose}
-                  >
-                    {name}
-                  </button>
-                </BreadcrumbLink>
+                <CrumbButton
+                  crumb={key}
+                  name={name}
+                  folder={crumb.kind === "library" ? crumb.folder : null}
+                  known={known}
+                  onClick={choose}
+                />
               )}
             </BreadcrumbItem>,
           ];

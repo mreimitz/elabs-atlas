@@ -87,3 +87,23 @@ export function ariaSort(
 ): ExplorerSortDirection | "none" {
   return sort.key === key ? sort.direction : "none";
 }
+
+/**
+ * DG-154 — the explorer's grouping (concept RS-11 §7, criterion 13): none, or headed sections by
+ * kind, owner or status (Draft, Proposed, Published), in the grid, the list and each column. It
+ * sits beside the sort in the toolbar's Sort menu and is kept per account, as the sort is.
+ */
+export type ExplorerGroup = "none" | "kind" | "owner" | "status";
+
+/** The menu's order of the groupings. */
+export const EXPLORER_GROUPS: readonly ExplorerGroup[] = [
+  "none",
+  "kind",
+  "owner",
+  "status",
+];
+
+export const DEFAULT_EXPLORER_GROUP: ExplorerGroup = "none";
+
+export const isExplorerGroup = (value: unknown): value is ExplorerGroup =>
+  EXPLORER_GROUPS.includes(value as ExplorerGroup);

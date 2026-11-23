@@ -84,6 +84,7 @@ import {
 } from "../managed/self-approval";
 import { ownsFolder, useManagedSession } from "../managed/session";
 import type { FolderListing } from "../managed/store";
+import type { MoveTarget } from "../managed/move-destinations";
 import { useKnownFolders } from "../managed/store";
 import {
   arrangementEntries,
@@ -296,6 +297,17 @@ export function ExplorerMenuHandlers({
   );
 }
 
+/**
+ * DG-154: the multi-selection a drag starting on item `id` carries — its Move targets when `id`
+ * is selected and every selected item may move, else `null` (the item moves alone). Asked at
+ * drag start, so it is current; a drop onto a folder then opens the batch Move dialog. The
+ * browser and the columns provide it.
+ */
+type SelectionDrag = (id: string) => readonly MoveTarget[] | null;
+const SelectionDragContext = createContext<SelectionDrag>(() => null);
+
+export const SelectionDragProvider = SelectionDragContext.Provider;
+
 /** An entry of any explorer item's menu or card: a library, catalog or Media entry. */
 export type ExplorerEntry = MenuEntry | MediaEntry;
 
@@ -491,6 +503,7 @@ export function useItemDrag(item: ExplorerItem) {
   const handlers = useContext(MenuHandlersContext);
   const watches = useDocumentWatchStates();
   const audience = useFolderAudience();
+  const selectionDrag = useContext(SelectionDragContext);
   const { entries, actions } = itemMenu(
     item,
     "explorer",
@@ -545,7 +558,7 @@ export function useItemDrag(item: ExplorerItem) {
         onDragStart(event: DragEvent<HTMLElement>) {
           event.dataTransfer.setData(MANAGED_DRAG_TYPE, encodeDrag(drag));
           event.dataTransfer.effectAllowed = "move";
-          setDragging(drag);
+          setDragging(drag, selectionDrag(item.id));
         },
         onDragEnd() {
           setDragging(null);

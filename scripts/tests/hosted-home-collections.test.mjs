@@ -741,3 +741,50 @@ test("a hosted component's drawer shows its state but no local usage index", () 
   assert.doesNotMatch(html, /Used in/);
   assert.match(html, />Open diagram</);
 });
+
+// ── DG-154 milestone 2: created and last-edited times ─────────────────────────────────────
+
+test("Home's table shows a hosted document's Created and Last edited time; an older listing shows a dash", () => {
+  const created = "2026-03-02T09:15:00.000Z";
+  const edited = "2026-04-11T16:40:00.000Z";
+  const lakehouse = hostedDocs[project.id][0];
+  const before = { ...lakehouse };
+  Object.assign(lakehouse, { createdAt: created, updatedAt: edited });
+  try {
+    assert.equal(managedValidator("Document")(lakehouse), true);
+    prepareHosted();
+    browse("diagrams", "table");
+    const html = render(
+      h(ui.HomeView, { route: { kind: "home" } }),
+      managedSession(),
+    );
+    const head = html.slice(html.indexOf("<thead"), html.indexOf("</thead>"));
+    assert.deepEqual(
+      [...head.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]),
+      ["Name", "Type", "Location / vendor", "Created", "Last edited"],
+    );
+    const when = (iso) =>
+      new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(iso));
+    const rowOf = (title) =>
+      html
+        .split('data-slot="browser-result"')
+        .find((row) => row.includes(`>${title}<`));
+    const cells = (row) =>
+      [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(([, inner]) =>
+        inner.replace(/<[^>]+>/g, "").trim(),
+      );
+    // The date with its time of day: an edit made today says when.
+    assert.deepEqual(cells(rowOf("Lakehouse")).slice(-2), [
+      when(created),
+      when(edited),
+    ]);
+    // A listing without the times (an older server) shows a dash for each.
+    assert.deepEqual(cells(rowOf("Checkout flow")).slice(-2), ["—", "—"]);
+  } finally {
+    for (const key of Object.keys(lakehouse)) delete lakehouse[key];
+    Object.assign(lakehouse, before);
+  }
+});

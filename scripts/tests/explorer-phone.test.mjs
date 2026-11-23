@@ -234,6 +234,25 @@ test("on a phone the list leaves out the Kind and Owner columns and says them un
   assert.match(explorer, />Diagram( · [^<]*)?</);
 });
 
+test("on a phone every row with a menu has its own “…” button, the fallback to a long press (DG-154)", () => {
+  const { team, sub, library } = readerFolder();
+  window.innerWidth = PHONE;
+  ui.explorerStore.set({ open: true, folderId: team.id });
+  const explorer = explorerOf(renderShell());
+  const body = explorer.slice(explorer.indexOf("<tbody"));
+  for (const name of [sub.name, library.title])
+    assert.match(
+      body,
+      new RegExp(`aria-label="More actions for ${name}"`),
+      `${name} has its menu button`,
+    );
+  // The long press opens the same menu: each row is its context menu's trigger.
+  assert.ok(
+    [...body.matchAll(/<tr[^>]*data-explorer-item=/g)].length >= 2,
+    "the rows are the items",
+  );
+});
+
 test("on a phone the list row shows the owner beside their picture, as the desktop Owner column does", () => {
   const { team, library } = readerFolder();
   /** The table row of the library document, from its opening tag to its end. */

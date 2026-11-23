@@ -51,6 +51,18 @@ export const dateLabel = (value: number | null | undefined) =>
       }).format(value)
     : "—";
 
+/**
+ * DG-154: a date with its time of day (`ms` since the epoch), for the table's Created and Last
+ * edited columns: an edit made today shows when. An em dash when not known.
+ */
+export const whenLabel = (value: number | null | undefined) =>
+  value
+    ? new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(value)
+    : "—";
+
 // ── Titles ───────────────────────────────────────────────────────────────────────────────
 
 /**

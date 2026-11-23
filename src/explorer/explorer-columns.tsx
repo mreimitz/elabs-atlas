@@ -19,10 +19,12 @@
  * heard as focus moves. The whole view is one tab stop: a roving tabindex across all columns.
  */
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { ChevronRight, Lock } from "lucide-react";
@@ -47,17 +49,21 @@ import {
 } from "./explorer-items";
 import { columnKeyAction, opensColumn } from "./explorer-keys";
 import { EXPLORER_LABELS } from "./explorer-labels";
-import { explorerActions, useExplorer } from "./explorer-store";
+import { explorerActions, selectedIds, useExplorer } from "./explorer-store";
+import { batchOffer, itemsOf, selectionClick } from "./explorer-batch";
 import { crumbName } from "./explorer-toolbar";
 import { profilePageOf } from "../managed/profile/profile-folder";
 import {
   ItemContextMenu,
   useItemDrag,
+  SelectionDragProvider,
   useItemMenuResolver,
 } from "./item-context-menu";
 import { documentIdOf, ViewCount } from "../stats/view-count";
 
 const COLUMN_ATTR = "data-explorer-column";
+/** DG-154: the id prefix of a column section's heading. */
+const COLUMN_GROUP_ID = "explorer-column-group-";
 
 /** A row on the path: a muted fill and an inset bar (not colour alone). */
 const ROW_PATH =
@@ -83,6 +89,8 @@ export function ExplorerColumns({
   onOpenCatalog,
 }: ExplorerColumnsProps) {
   const selection = useExplorer((s) => s.selection);
+  // DG-154: a multi-selection is made in the current folder's column only.
+  const multi = useExplorer(selectedIds);
   const personalRootId = useManagedNav((s) =>
     s.personal.area?.status === "ready" ? s.personal.area.root.id : null,
   );
@@ -125,6 +133,32 @@ export function ExplorerColumns({
     areaRef.current?.querySelector<HTMLElement>(
       `[${COLUMN_ATTR}="${index}"] [${ITEM_ATTR}="${CSS.escape(id)}"]`,
     ) ?? null;
+
+  /** Whether column `index` lists the current folder (where a multi-selection is made). */
+  const current = (index: number) => {
+    const column = columns[index];
+    return (
+      column !== undefined &&
+      column.folder.id === folder.id &&
+      column.catalogPath === null &&
+      catalogTrail.length === 0
+    );
+  };
+
+  /**
+   * DG-154: a Mod-click or Shift-click in the current folder's column changes the
+   * multi-selection, a folder there included (it is not entered); anywhere else it is a click.
+   */
+  const click = (index: number, item: ExplorerItem, event: MouseEvent) => {
+    const how = selectionClick(event);
+    if (how === "single" || !current(index)) return choose(index, item);
+    if (how === "toggle") explorerActions.toggleSelect(item.id);
+    else
+      explorerActions.rangeSelect(
+        item.id,
+        (drawn.current[index] ?? []).map((entry) => entry.id),
+      );
+  };
 
   /** What a click on a row does: a folder or catalog folder becomes current, a document is selected. */
   const choose = (index: number, item: ExplorerItem) => {
@@ -199,38 +233,50 @@ export function ExplorerColumns({
     }
   };
 
+  // DG-154: a drag that starts on a selected item carries the whole selection, when all may move.
+  const selectionDrag = (id: string) => {
+    if (!multi?.includes(id)) return null;
+    const shown = drawn.current[columns.findIndex((_, i) => current(i))] ?? [];
+    return batchOffer(itemsOf(shown, multi), (item, entry) =>
+      menuOf(item).entries.some((e) => e.id === entry),
+    ).move;
+  };
   return (
-    <div
-      ref={areaRef}
-      role="group"
-      aria-label={EXPLORER_LABELS.columnsPath(names)}
-      data-slot="explorer-columns"
-      className="flex min-h-0 flex-1 overflow-x-auto"
-      onKeyDown={keyDown}
-    >
-      {columns.map((column, index) => (
-        <Column
-          key={`${column.folder.id}:${column.catalogPath ?? ""}`}
-          column={column}
-          index={index}
-          label={EXPLORER_LABELS.column(
-            names[index] ?? column.folder.name,
-            index + 1,
-            columns.length,
-          )}
-          known={known}
-          focusId={focusId}
-          holdsTabStop={index === tabColumn}
-          takeFocus={into === index}
-          onTookFocus={() => setInto(null)}
-          onDraw={(items) => {
-            drawn.current[index] = items;
-          }}
-          onChoose={(item) => choose(index, item)}
-          onActivate={(item) => activate(index, item)}
-        />
-      ))}
-    </div>
+    <SelectionDragProvider value={selectionDrag}>
+      <div
+        ref={areaRef}
+        role="group"
+        aria-label={EXPLORER_LABELS.columnsPath(names)}
+        data-slot="explorer-columns"
+        className="flex min-h-0 flex-1 overflow-x-auto"
+        onKeyDown={keyDown}
+      >
+        {columns.map((column, index) => (
+          <Column
+            key={`${column.folder.id}:${column.catalogPath ?? ""}`}
+            column={column}
+            index={index}
+            label={EXPLORER_LABELS.column(
+              names[index] ?? column.folder.name,
+              index + 1,
+              columns.length,
+            )}
+            known={known}
+            focusId={focusId}
+            holdsTabStop={index === tabColumn}
+            takeFocus={into === index}
+            onTookFocus={() => setInto(null)}
+            onDraw={(items) => {
+              drawn.current[index] = items;
+            }}
+            multi={current(index) ? multi : null}
+            onChoose={(item) => choose(index, item)}
+            onClick={(item, event) => click(index, item, event)}
+            onActivate={(item) => activate(index, item)}
+          />
+        ))}
+      </div>
+    </SelectionDragProvider>
   );
 }
 
@@ -244,7 +290,9 @@ function Column({
   takeFocus,
   onTookFocus,
   onDraw,
+  multi,
   onChoose,
+  onClick,
   onActivate,
 }: {
   column: ExplorerColumn;
@@ -256,7 +304,10 @@ function Column({
   takeFocus: boolean;
   onTookFocus: () => void;
   onDraw: (items: ExplorerItem[]) => void;
+  /** DG-154: the multi-selection, in the current folder's column. */
+  multi: readonly string[] | null;
   onChoose: (item: ExplorerItem) => void;
+  onClick: (item: ExplorerItem, event: MouseEvent) => void;
   onActivate: (item: ExplorerItem) => void;
 }) {
   const { folder, catalogPath } = column;
@@ -270,7 +321,9 @@ function Column({
     if (!catalogPath && !docs) void managedNavActions.loadDocuments(folder.id);
   }, [folder.id, catalogPath, docs]);
 
-  useEffect(() => onDraw(items));
+  // In the order drawn: by section when grouped (DG-154), so the keys follow the rows.
+  const sections = listing.groups ?? [{ key: null, label: null, items }];
+  useEffect(() => onDraw(sections.flatMap((section) => section.items)));
 
   useEffect(() => {
     if (!takeFocus || (items.length === 0 && loading)) return;
@@ -299,18 +352,50 @@ function Column({
   let body: ReactNode;
   if (items.length > 0)
     body = (
-      <div role="listbox" aria-label={label} className="flex flex-col gap-px">
-        {items.map((item) => (
-          <ColumnRow
-            key={item.id}
-            item={item}
-            selected={item.id === column.selected}
-            strong={holdsTabStop && item.id === focusId}
-            tabbable={item.id === tabbable}
-            onChoose={() => onChoose(item)}
-            onActivate={() => onActivate(item)}
-          />
-        ))}
+      <div
+        role="listbox"
+        aria-label={label}
+        aria-multiselectable={multi ? true : undefined}
+        className="flex flex-col gap-px"
+      >
+        {sections.map((section, sectionIndex) => {
+          const rows = section.items.map((item) => (
+            <ColumnRow
+              key={item.id}
+              item={item}
+              selected={
+                multi ? multi.includes(item.id) : item.id === column.selected
+              }
+              strong={holdsTabStop && item.id === focusId}
+              tabbable={item.id === tabbable}
+              onChoose={() => onChoose(item)}
+              onClick={(event) => onClick(item, event)}
+              onActivate={() => onActivate(item)}
+            />
+          ));
+          if (section.label === null) return <Fragment key="">{rows}</Fragment>;
+          // DG-154: a section of the person's grouping, named for screen readers by its heading.
+          // An owner's name may hold spaces, so the id counts sections instead.
+          const headingId = `${COLUMN_GROUP_ID}${index}-${sectionIndex}`;
+          return (
+            <div
+              key={section.key}
+              role="group"
+              aria-labelledby={headingId}
+              data-explorer-group={`by:${section.key}`}
+              className="flex flex-col gap-px"
+            >
+              <div
+                id={headingId}
+                role="presentation"
+                className="px-2 pt-2 pb-1 text-meta font-medium text-muted-foreground"
+              >
+                {section.label}
+              </div>
+              {rows}
+            </div>
+          );
+        })}
       </div>
     );
   else if (loading)
@@ -359,16 +444,26 @@ function Column({
           actions={retry}
         />
       ) : null}
-      {listing.more && !failed ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="self-center"
-          disabled={loading}
-          onClick={() => void managedNavActions.loadDocuments(folder.id, true)}
+      {listing.capped && !failed ? (
+        // DG-154: as the browser's, past the folder's cap of fully loaded pages.
+        <div
+          data-slot="explorer-capped"
+          className="flex flex-col items-center gap-2 px-2"
         >
-          {loading ? EXPLORER_LABELS.loading : EXPLORER_LABELS.moreDocuments}
-        </Button>
+          <p className="text-meta text-muted-foreground">
+            {EXPLORER_LABELS.capped(listing.loadedDocuments ?? 0)}
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={loading}
+            onClick={() =>
+              void managedNavActions.loadDocuments(folder.id, true)
+            }
+          >
+            {loading ? EXPLORER_LABELS.loading : EXPLORER_LABELS.moreDocuments}
+          </Button>
+        </div>
       ) : null}
     </div>
   );
@@ -380,6 +475,7 @@ function ColumnRow({
   strong,
   tabbable,
   onChoose,
+  onClick,
   onActivate,
 }: {
   item: ExplorerItem;
@@ -387,6 +483,7 @@ function ColumnRow({
   strong: boolean;
   tabbable: boolean;
   onChoose: () => void;
+  onClick: (event: MouseEvent) => void;
   onActivate: () => void;
 }) {
   const facts = useItemFacts(item);
@@ -409,7 +506,7 @@ function ColumnRow({
           strong && ROW_STRONG,
           dropping && DROP_HIGHLIGHT,
         )}
-        onClick={onChoose}
+        onClick={onClick}
         onDoubleClick={onActivate}
         // A right-click chooses the row first, as a click does; its menu then selects it.
         onContextMenu={onChoose}

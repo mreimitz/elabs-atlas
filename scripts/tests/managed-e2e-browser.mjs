@@ -11455,6 +11455,13 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
   await admin.keyboard.press("Escape");
   await expect(accessDialog).toHaveCount(0, { timeout: 10000 });
 
+  // DG-154: grouping, Home's times, multi-select and batch actions, in Light.
+  await explorerBatchChecks(admin, origin, adminName, {
+    label: "light",
+    root,
+    stamp,
+  });
+
   // Criterion 1: the sash, at 1440.
   await freshHome(admin, origin, adminName);
   await expandSidebar(admin);
@@ -11556,6 +11563,11 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
   ).toBeVisible({ timeout: 10000 });
   await shot(admin, "t7-1440-dark-explorer");
   await closeExplorer(admin);
+  await explorerBatchChecks(admin, origin, adminName, {
+    label: "dark",
+    root,
+    stamp,
+  });
 
   // --- Phone, both themes ---------------------------------------------------------------------
   for (const theme of [LIGHT, DARK]) {
@@ -11648,6 +11660,372 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
       `${removed.status} ${removed.body?.code ?? ""}, then ${gone.status}`,
     );
   }
+}
+
+/**
+ * DG-154, criteria 13 to 15 at 1440, in the theme `label` names (the walk calls it in Light,
+ * then in Dark). Its own fixture in the Personal root: a folder holding three diagrams and a
+ * subfolder, deleted at the end (a folder's Delete takes what it holds to the Trash).
+ * - Criterion 13: Group by Kind in the Sort menu draws the folder's sections in the grid, the
+ *   list and the columns; None takes them away again.
+ * - Criterion 14: Home's table shows a document's Created and Last edited time as the server
+ *   gave them, after a save and again after a rename.
+ * - Criterion 15: a click then Mod-click selects two items, the detail panel names the count
+ *   and offers Move to… and Move to Trash…, Mod+A selects every item (a folder among them: no
+ *   batch Trash). Batch Move moves both through one Check move; the selection dragged onto a
+ *   breadcrumb segment opens the same dialog with that folder chosen; batch Trash (the panel's
+ *   button in Light, the Delete key in Dark) asks once and moves both to the Trash.
+ */
+async function explorerBatchChecks(page, origin, name, { label, root, stamp }) {
+  const who = `${name.split(" ")[0]} (explorer, ${label})`;
+  await page.setViewportSize(VIEWPORT);
+  const made = async (path, body, what) => {
+    const answer = await apiAgain(page, "POST", path, body);
+    check(
+      `Setup: ${who} creates ${what} (201)`,
+      answer.status === 201,
+      `${answer.status} ${answer.body?.code ?? ""}`,
+    );
+    return answer.body.id;
+  };
+  const folder = (parentId, folderName) =>
+    made(
+      "/api/v1/folders",
+      { parentId, name: folderName, accessMode: "inherited", grants: [] },
+      `the folder "${folderName}"`,
+    );
+  const diagram = (folderId, title) =>
+    made(
+      "/api/v1/documents",
+      {
+        folderId,
+        title,
+        kind: "diagram",
+        yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - { id: a, title: A }\n`,
+        schemaVersion: "1",
+        dependencySelections: [],
+      },
+      `the diagram "${title}"`,
+    );
+  const BATCH = `Batch ${label} ${stamp}`;
+  const TARGET = `Batch target ${label} ${stamp}`;
+  const batch = await folder(root, BATCH);
+  const target = await folder(batch, TARGET);
+  const [one, two, three] = [
+    `Batch one ${label} ${stamp}`,
+    `Batch two ${label} ${stamp}`,
+    `Batch three ${label} ${stamp}`,
+  ];
+  const docOne = await diagram(batch, one);
+  const docTwo = await diagram(batch, two);
+  const docThree = await diagram(batch, three);
+
+  // --- Criterion 14: Home's Created and Last edited ---------------------------------------
+  const homeRow = async (id) => {
+    await page.evaluate(() =>
+      localStorage.setItem("atlas.home.browser-layout.v1", "table"),
+    );
+    await page.goto(`${origin}/#home&collection=diagrams&sort=modified`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const row = page.locator(
+      `[data-slot="browser-table"] tr[data-resource-id$=":${id}"]`,
+    );
+    await row.waitFor({ timeout: 60000 }).catch(() => {});
+    return page.evaluate((selector) => {
+      const tr = document.querySelector(selector);
+      if (!tr) return null;
+      const heads = [...tr.closest("table").querySelectorAll("thead th")].map(
+        (th) => th.textContent.trim(),
+      );
+      return Object.fromEntries(
+        [...tr.querySelectorAll("td")].map((td, index) => [
+          heads[index],
+          td.textContent.trim(),
+        ]),
+      );
+    }, `[data-slot="browser-table"] tr[data-resource-id$=":${id}"]`);
+  };
+  const shown = (iso) =>
+    page.evaluate(
+      (value) =>
+        new Intl.DateTimeFormat(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        }).format(Date.parse(value)),
+      iso,
+    );
+  const saved = (await api(page, "GET", `/api/v1/documents/${docThree}`)).body;
+  const savedRow = await homeRow(docThree);
+  const savedTimes = {
+    created: await shown(saved?.createdAt),
+    edited: await shown(saved?.updatedAt),
+  };
+  check(
+    `${who}: Home's table shows a saved diagram's Created and Last edited time, as the server gave them`,
+    savedRow !== null &&
+      savedRow.Created === savedTimes.created &&
+      savedRow["Last edited"] === savedTimes.edited,
+    JSON.stringify({ savedRow, savedTimes }),
+  );
+  const head = await api(page, "GET", `/api/v1/documents/${docThree}`);
+  const renamedTitle = `${three} renamed`;
+  const renamed = await api(
+    page,
+    "PATCH",
+    `/api/v1/documents/${docThree}`,
+    { title: renamedTitle },
+    { "If-Match": head.etag },
+  );
+  const after = (await api(page, "GET", `/api/v1/documents/${docThree}`)).body;
+  const renamedRow = await homeRow(docThree);
+  const renamedEdited = await shown(after?.updatedAt);
+  check(
+    `${who}: after a rename, Home's row has the new name and the rename's Last edited time`,
+    renamed.status === 200 &&
+      Date.parse(after?.updatedAt) > Date.parse(saved?.updatedAt) &&
+      renamedRow !== null &&
+      renamedRow.Name.includes(renamedTitle) &&
+      renamedRow.Created === savedTimes.created &&
+      renamedRow["Last edited"] === renamedEdited,
+    JSON.stringify({ status: renamed.status, renamedRow, renamedEdited }),
+  );
+  await shot(page, `dg154-1440-${label}-home-times`);
+  await page.evaluate(() =>
+    localStorage.setItem("atlas.home.browser-layout.v1", "grid"),
+  );
+
+  // --- The explorer on the fixture -----------------------------------------------------------
+  await freshHome(page, origin, name);
+  await page.keyboard.press("ControlOrMeta+Shift+E");
+  await expect(page.locator(EXPLORER)).toBeVisible({ timeout: 30000 });
+  await page
+    .locator(`${EXPLORER_TREE} [data-managed-folder="${batch}"]`)
+    .click();
+  await showsFolder(page, BATCH);
+  await chooseLayout(page, "Grid view");
+  await expect(explorerItem(page, docOne)).toBeVisible({ timeout: 30000 });
+
+  // --- Criterion 13: Group by ----------------------------------------------------------------
+  const sortMenu = page.locator(
+    '[data-slot="explorer-toolbar"] [data-explorer-sort-menu]',
+  );
+  const groupBy = async (value) => {
+    await expect(page.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
+    await sortMenu.click();
+    await page.locator(`[data-explorer-group-choice="${value}"]`).click();
+    await expect(page.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
+  };
+  const sections = () =>
+    page.evaluate(
+      (browser) =>
+        [
+          ...document.querySelectorAll(
+            `${browser} [data-explorer-group^="by:"]`,
+          ),
+        ].map((group) => group.getAttribute("data-explorer-group")),
+      EXPLORER_BROWSER,
+    );
+  await groupBy("kind");
+  for (const layout of ["Grid view", "List view", "Columns"]) {
+    await chooseLayout(page, layout);
+    await verify(
+      `${who}: Group by Kind draws a section for the folders and one for the diagrams (${layout})`,
+      () =>
+        expect
+          .poll(async () => (await sections()).length, { timeout: 30000 })
+          .toBeGreaterThanOrEqual(2),
+      JSON.stringify(await sections()),
+    );
+  }
+  await shot(page, `dg154-1440-${label}-grouped`);
+  await chooseLayout(page, "Grid view");
+  await groupBy("none");
+  await verify(`${who}: Group by None takes the sections away`, () =>
+    expect
+      .poll(async () => (await sections()).length, { timeout: 30000 })
+      .toBe(0),
+  );
+
+  // --- Criterion 15: multi-select and the batch card -----------------------------------------
+  const selected = async () =>
+    (await explorerItems(page))
+      .filter((item) => item.selected)
+      .map((item) => item.id)
+      .sort()
+      .join(",");
+  const card = page.locator('[data-slot="explorer-batch"]');
+  const batchButton = (action) =>
+    card.locator(`[data-batch-action="${action}"]`);
+  await explorerItem(page, docOne).click();
+  await explorerItem(page, docTwo).click({ modifiers: ["ControlOrMeta"] });
+  await verify(
+    `${who}: a click then a Mod-click selects both; the panel names the count and offers Move to… and Move to Trash…`,
+    async () => {
+      await expect
+        .poll(selected, { timeout: 10000 })
+        .toBe([docOne, docTwo].sort().join(","));
+      await expect(
+        page.locator(`${EXPLORER_BROWSER} [aria-multiselectable="true"]`),
+      ).toHaveCount(1);
+      await expect(card).toContainText("2 items selected", { timeout: 10000 });
+      await expect(batchButton("move")).toBeVisible();
+      await expect(batchButton("trash")).toBeVisible();
+    },
+  );
+  await shot(page, `dg154-1440-${label}-selection`);
+  await page.keyboard.press("ControlOrMeta+a");
+  await verify(
+    `${who}: Mod+A selects every item; with a folder among them the panel offers Move to… only`,
+    async () => {
+      await expect
+        .poll(selected, { timeout: 10000 })
+        .toBe([docOne, docTwo, docThree, target].sort().join(","));
+      await expect(card).toContainText("4 items selected", { timeout: 10000 });
+      await expect(batchButton("move")).toBeVisible();
+      await expect(batchButton("trash")).toHaveCount(0);
+    },
+  );
+  const folderOf = async (id) =>
+    (await api(page, "GET", `/api/v1/documents/${id}`)).body?.folderId;
+  const moveDialog = page.getByRole("dialog", { name: "Move 2 items" });
+  const moveFooter = moveDialog.locator('[data-slot="dialog-footer"]');
+  const finishMove = async () => {
+    await moveFooter
+      .getByRole("button", { name: "Check move", exact: true })
+      .click();
+    await expect(
+      moveDialog.locator('[data-slot="managed-move-preview"]'),
+    ).toBeVisible({ timeout: 30000 });
+    await moveFooter.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(moveDialog).toHaveCount(0, { timeout: 30000 });
+  };
+  await explorerItem(page, docOne).click();
+  await explorerItem(page, docTwo).click({ modifiers: ["ControlOrMeta"] });
+  await expect(card).toContainText("2 items selected", { timeout: 10000 });
+  await batchButton("move").click();
+  await expect(moveDialog).toBeVisible({ timeout: 30000 });
+  await moveDialog
+    .getByRole("radio", {
+      name: new RegExp(TARGET.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    })
+    .check();
+  await finishMove();
+  await verify(
+    `${who}: batch Move moves both selected diagrams into the chosen folder, with one Check move`,
+    async () => {
+      await expect
+        .poll(
+          async () =>
+            [await folderOf(docOne), await folderOf(docTwo)].join(","),
+          {
+            timeout: 30000,
+          },
+        )
+        .toBe([target, target].join(","));
+      await expect(explorerItem(page, docOne)).toHaveCount(0, {
+        timeout: 30000,
+      });
+    },
+  );
+
+  // Milestone 4 and criterion 15's drag: the selection dropped onto a breadcrumb segment.
+  await explorerItem(page, target).focus();
+  await page.keyboard.press("Enter");
+  await showsFolder(page, TARGET);
+  await explorerItem(page, docOne).click();
+  await explorerItem(page, docTwo).click({ modifiers: ["ControlOrMeta"] });
+  await expect(card).toContainText("2 items selected", { timeout: 10000 });
+  await explorerItem(page, docOne).dragTo(
+    page.locator(`[data-explorer-crumb="${batch}"]`),
+  );
+  await verify(
+    `${who}: the selection dropped onto its parent's breadcrumb opens Move 2 items with that folder chosen`,
+    async () => {
+      await expect(moveDialog).toBeVisible({ timeout: 30000 });
+      await expect(
+        moveDialog.getByRole("radio", { checked: true }),
+      ).toHaveAccessibleName(
+        new RegExp(BATCH.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+      );
+    },
+  );
+  await finishMove();
+  await verify(
+    `${who}: the dropped selection moves back to the breadcrumb's folder`,
+    () =>
+      expect
+        .poll(
+          async () =>
+            [await folderOf(docOne), await folderOf(docTwo)].join(","),
+          {
+            timeout: 30000,
+          },
+        )
+        .toBe([batch, batch].join(",")),
+  );
+
+  // Batch Trash: asks once, listing both.
+  await page.locator(`[data-explorer-crumb="${batch}"]`).click();
+  await showsFolder(page, BATCH);
+  await explorerItem(page, docOne).click();
+  await explorerItem(page, docTwo).click({ modifiers: ["ControlOrMeta"] });
+  await expect(card).toContainText("2 items selected", { timeout: 10000 });
+  if (label === "dark") await page.keyboard.press("Delete");
+  else await batchButton("trash").click();
+  const trashDialog = page.locator('[data-slot="managed-batch-trash"]');
+  await verify(
+    `${who}: batch Trash (${label === "dark" ? "the Delete key" : "the panel's button"}) asks once, listing both`,
+    async () => {
+      await expect(trashDialog).toBeVisible({ timeout: 30000 });
+      await expect(trashDialog).toContainText("Move 2 items to Trash?");
+      await expect(
+        trashDialog.locator('[data-slot="managed-batch-trash-items"] li'),
+      ).toHaveText([one, two]);
+    },
+  );
+  await shot(page, `dg154-1440-${label}-batch-trash`);
+  await trashDialog
+    .getByRole("button", { name: "Move to Trash", exact: true })
+    .click();
+  await verify(
+    `${who}: confirmed, both diagrams leave the folder for the Trash`,
+    async () => {
+      await expect(trashDialog).toHaveCount(0, { timeout: 30000 });
+      await expect(explorerItem(page, docOne)).toHaveCount(0, {
+        timeout: 30000,
+      });
+      await expect(explorerItem(page, docTwo)).toHaveCount(0, {
+        timeout: 30000,
+      });
+      await expect
+        .poll(
+          async () =>
+            [
+              (await api(page, "GET", `/api/v1/documents/${docOne}`)).status,
+              (await api(page, "GET", `/api/v1/documents/${docTwo}`)).status,
+            ].join(","),
+          { timeout: 30000 },
+        )
+        .toBe("404,404");
+    },
+  );
+  await closeExplorer(page);
+
+  const current = await api(page, "GET", `/api/v1/folders/${batch}`);
+  const removed = await api(
+    page,
+    "DELETE",
+    `/api/v1/folders/${batch}`,
+    undefined,
+    { "If-Match": current.etag },
+  );
+  record(
+    `Cleanup: ${who} deletes the folder "${BATCH}" (204)`,
+    removed.status === 204,
+    `${removed.status} ${removed.body?.code ?? ""}`,
+  );
 }
 
 /**
@@ -11982,6 +12360,41 @@ async function explorerPhoneChecks(
   );
   await page.locator(`[data-explorer-crumb="${top}"]`).click();
   await showsFolder(page, folderName);
+  // DG-154, criterion 16: a long press opens a row's menu; each row's "…" button is the fallback.
+  const phoneRow = explorerItem(page, docOne);
+  const box = await phoneRow.boundingBox();
+  const touchAt = {
+    pointerType: "touch",
+    isPrimary: true,
+    pointerId: 7,
+    bubbles: true,
+    clientX: Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2),
+    clientY: Math.round((box?.y ?? 0) + (box?.height ?? 0) / 2),
+  };
+  await phoneRow.dispatchEvent("pointerdown", touchAt);
+  await page.waitForTimeout(1000);
+  const pressedMenu = await openedMenuItems(page).catch(() => []);
+  await phoneRow.dispatchEvent("pointerup", touchAt);
+  check(
+    `${who}: a long press on a row opens its menu`,
+    pressedMenu.includes("Rename…") && pressedMenu.includes("Move to…"),
+    pressedMenu.join("|"),
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
+  const rowMenuButton = phoneRow.getByRole("button", {
+    name: "More actions for Doc one",
+    exact: true,
+  });
+  await rowMenuButton.click();
+  const buttonMenu = await openedMenuItems(page);
+  check(
+    `${who}: the row's own "…" button opens the same menu`,
+    buttonMenu.join("|") === pressedMenu.join("|"),
+    buttonMenu.join("|"),
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
   await explorerItem(page, docOne).click();
   const detailsButton = page.locator("[data-explorer-details-button]");
   await detailsButton.click();

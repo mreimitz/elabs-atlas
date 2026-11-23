@@ -42,6 +42,7 @@ import {
   TitleText,
   dateLabel,
   titleClassName,
+  whenLabel,
 } from "./landing-parts";
 
 export { dateLabel };
@@ -50,6 +51,8 @@ const LABELS = {
   name: "Name",
   type: "Type",
   locationVendor: "Location / vendor",
+  created: "Created",
+  lastEdited: "Last edited",
   curated: "Curated",
   reusablePart: "Reusable part",
 } as const;
@@ -232,12 +235,18 @@ export function BrowserResultsView({
               <TableHead className="hidden md:table-cell">
                 {LABELS.locationVendor}
               </TableHead>
+              {catalogOnly ? null : (
+                // DG-154: when each document was made; the widest tables only.
+                <TableHead className="hidden xl:table-cell">
+                  {LABELS.created}
+                </TableHead>
+              )}
               <TableHead className="hidden lg:table-cell">
                 {recent
                   ? "Last opened"
                   : catalogOnly
                     ? "Capability"
-                    : "Modified"}
+                    : LABELS.lastEdited}
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -285,17 +294,24 @@ export function BrowserResultsView({
                       {location(item)}
                     </Text>
                   </TableCell>
+                  {catalogOnly ? null : (
+                    <TableCell className="hidden xl:table-cell">
+                      <Text variant="meta" tone="muted">
+                        {whenLabel(
+                          item.source === "workspace" ? item.created : null,
+                        )}
+                      </Text>
+                    </TableCell>
+                  )}
                   <TableCell className="hidden lg:table-cell">
                     <Text variant="meta" tone="muted">
                       {!recent && catalogOnly && item.source === "catalog"
                         ? item.capability || item.catalog.kind || "—"
-                        : dateLabel(
-                            recent
-                              ? result.openedAt
-                              : item.source === "workspace"
-                                ? item.mtime
-                                : null,
-                          )}
+                        : recent
+                          ? dateLabel(result.openedAt)
+                          : whenLabel(
+                              item.source === "workspace" ? item.mtime : null,
+                            )}
                     </Text>
                   </TableCell>
                 </TableRow>

@@ -67,7 +67,10 @@ export interface WorkspaceBrowseItem extends BrowseBase {
   kind: "diagram" | "component" | "template";
   path: string;
   folder: string;
+  /** When last edited, ms since the epoch; 0 when not known. */
   mtime: number;
+  /** DG-154: when created, ms since the epoch; absent when not known (a local file). */
+  created?: number;
   /**
    * DG-136: set to `doc` for a hosted Markdown document, DG-145 to `image` for an Image asset,
    * DG-256 to `product` for a product's file; each lists with the diagrams, never drawn as one.
@@ -215,9 +218,17 @@ export interface HostedBrowseInput {
  * local mode builds from its workspace tree, so the same grid, table, sort and preview drawer
  * show them. `source: "workspace"` means a document (not a catalog entry); its `path` is the
  * reserved managed path `openDoc` and `#m/doc/<id>` take, never shown as text. `folder` is where
- * hosted Home's cards already say a document lives (`folderLabel`). Listings carry no edit time,
- * description or thumbnail, so those stay empty, as for a local file without them.
+ * hosted Home's cards already say a document lives (`folderLabel`). Listings carry no
+ * description or thumbnail, so those stay empty, as for a local file without them. DG-154: a
+ * listing's `createdAt` and `updatedAt` (DG-153, migration 031) are its created and last-edited
+ * times; an older server's listing without them shows none.
  */
+/** A contract `date-time` as ms since the epoch; 0 when absent or not a time. */
+function listingTime(value: string | undefined): number {
+  const time = value ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(time) ? 0 : time;
+}
+
 export function hostedBrowseItems({
   documents,
   folders,
@@ -238,7 +249,10 @@ export function hostedBrowseItems({
       description: "",
       path,
       folder: folderLabel(doc.folderId, personalRootId, folders) ?? "",
-      mtime: 0,
+      mtime: listingTime(doc.updatedAt),
+      ...(listingTime(doc.createdAt)
+        ? { created: listingTime(doc.createdAt) }
+        : {}),
       file: {
         path,
         title: doc.title,

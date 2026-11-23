@@ -11,6 +11,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  type MouseEvent,
   type Ref,
   type RefCallback,
 } from "react";
@@ -42,6 +43,7 @@ import {
   type FolderCount,
   type ItemFacts,
 } from "./explorer-items";
+import { useProposedRevisions } from "./explorer-proposed";
 import { EXPLORER_LABELS } from "./explorer-labels";
 import { explorerActions } from "./explorer-store";
 import { ItemActionsMenu } from "./item-actions-menu";
@@ -64,7 +66,8 @@ export const ITEM_ATTR = "data-explorer-item";
 export type ItemProps = {
   "aria-selected": boolean;
   tabIndex: number;
-  onClick: () => void;
+  /** DG-154: the click's modifiers say how the selection changes (Mod-click, Shift-click). */
+  onClick: (event: MouseEvent<HTMLElement>) => void;
   onDoubleClick: () => void;
   onFocus: () => void;
   /**
@@ -77,7 +80,9 @@ export type ItemProps = {
 /** What a row or card says about its item: its name, kind, owner, status and times. */
 export function useItemFacts(item: ExplorerItem): ItemFacts {
   const session = useManagedSession();
-  return itemFacts(item, session?.subject.id ?? null);
+  // DG-154: a draft waiting in Reviews reads Proposed (`explorer-proposed.ts`).
+  const proposed = useProposedRevisions(item.kind === "document");
+  return itemFacts(item, session?.subject.id ?? null, proposed);
 }
 
 /** A contract `date-time` as the explorer shows it (date and time), `null` when unknown. */

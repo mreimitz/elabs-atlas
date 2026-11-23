@@ -96,3 +96,49 @@ export {
   gridProjectCardsStore,
   projectCardsKey,
 } from "../../../src/explorer/explorer-project-cards";
+// DG-154: grouping, Proposed, the full load's cap.
+export { groupExplorerItems } from "../../../src/explorer/explorer-items";
+export {
+  DEFAULT_EXPLORER_GROUP,
+  EXPLORER_GROUPS,
+} from "../../../src/explorer/explorer-sort";
+export { EXPLORER_GROUP_STORAGE_NAME } from "../../../src/explorer/explorer-store";
+export { loadProposedRevisions } from "../../../src/explorer/explorer-proposed";
+export { FULL_LISTING_CAP } from "../../../src/explorer/explorer-catalog";
+export {
+  DOCUMENT_PAGE_LIMIT,
+  INDEX_PAGE_CAP,
+} from "../../../src/managed/store";
+// DG-154: the multi-selection and its batch actions.
+export { isSelected, selectedIds } from "../../../src/explorer/explorer-store";
+export {
+  batchMoveTarget,
+  batchOffer,
+  isSelectAllKey,
+  itemsOf,
+  selectionClick,
+} from "../../../src/explorer/explorer-batch";
+export {
+  BATCH_LABELS,
+  batchDestinationGroups,
+  commitBatchMove,
+  nameList,
+  previewBatchMove,
+  sharedCurrentFolder,
+  summarizeBatchPreview,
+  trashBatch,
+} from "../../../src/managed/batch-actions";
+export {
+  currentDrag,
+  currentDragGroup,
+  groupDropAllowed,
+  setDragging,
+} from "../../../src/managed/drop-move";
+export { folderDropAccepts } from "../../../src/managed/folder-drop";
+export { useItemMenuResolver } from "../../../src/explorer/item-context-menu";
+export {
+  forgetScrolls,
+  rememberedScroll,
+  rememberScroll,
+  SCROLL_MEMORY_SIZE,
+} from "../../../src/explorer/explorer-scroll";

@@ -555,7 +555,7 @@ test("the open explorer is the design system's full-size Dialog; its tree draws 
   assert.ok(details > split);
 });
 
-test("a reader's folder lists its library item without authoring actions, with load more (Review Focus 4)", () => {
+test("a reader's folder lists its library item without authoring actions; more pages load by themselves (Review Focus 4, DG-154)", () => {
   const { team, sub, library } = readerFolder();
   ui.explorerStore.set({ open: true, folderId: team.id, layout: "list" });
   const html = renderShell();
@@ -572,7 +572,9 @@ test("a reader's folder lists its library item without authoring actions, with l
   assert.match(browser, />Published</);
   assert.doesNotMatch(browser, /aria-label="Actions for Payments landscape"/);
   assert.doesNotMatch(browser, /draggable="true"/);
-  assert.match(browser, /Load more diagrams/);
+  // DG-154 (RS-11 §7): a folder with more pages loads them by itself, so no button shows below
+  // the 1000-document cap; past it the cap notice offers the next page (explorer-group test).
+  assert.doesNotMatch(browser, /Load more diagrams/);
 
   ui.explorerStore.set({ layout: "grid" });
   const grid = renderShell();

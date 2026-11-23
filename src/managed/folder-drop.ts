@@ -8,8 +8,10 @@ import { useState, type DragEvent } from "react";
 import {
   MANAGED_DRAG_TYPE,
   currentDrag,
+  currentDragGroup,
   decodeDrag,
   dropAllowed,
+  groupDropAllowed,
   type DragItem,
 } from "./drop-move";
 import type { FolderActions } from "./folder-actions";
@@ -30,10 +32,13 @@ export function folderDropAccepts(
   folder: ManagedFolder | null,
   item: DragItem | null,
   known: readonly ManagedFolder[],
+  /** DG-154: the multi-selection dragged with `item`: every one of them must be allowed. */
+  group: readonly DragItem[] | null = null,
 ): boolean {
-  return (
-    folder !== null && item !== null && dropAllowed(item, folder.id, known)
-  );
+  if (folder === null || item === null) return false;
+  return group
+    ? groupDropAllowed(group, folder.id, known)
+    : dropAllowed(item, folder.id, known);
 }
 
 /**
@@ -66,8 +71,13 @@ export function useFolderDrop(
 ) {
   const known = useKnownFolders();
   const [dropping, setDropping] = useState(false);
-  const accepts = (item: DragItem | null) =>
-    Boolean(actions.drop) && folderDropAccepts(folder, item, known);
+  const accepts = (item: DragItem | null) => {
+    const group = currentDragGroup();
+    return (
+      Boolean(group ? actions.dropMany : actions.drop) &&
+      folderDropAccepts(folder, item, known, group)
+    );
+  };
   const dropProps = {
     onDragOver(event: DragEvent<HTMLElement>) {
       if (!event.dataTransfer.types.includes(MANAGED_DRAG_TYPE)) return;
@@ -87,8 +97,10 @@ export function useFolderDrop(
       );
       if (!item) return;
       event.preventDefault();
-      if (!accepts(item)) return;
-      if (folder) actions.drop?.(item, folder, event.currentTarget);
+      if (!accepts(item) || !folder) return;
+      const group = currentDragGroup();
+      if (group) actions.dropMany?.(group, folder);
+      else actions.drop?.(item, folder, event.currentTarget);
     },
   };
   return { dropping, dropProps };

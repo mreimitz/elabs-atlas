@@ -15,7 +15,7 @@
  * with a search and a vendor filter on top (`CatalogIcons`); a search lists the vendor's entries
  * from all its folders, best match first (`rankIconMatches`).
  */
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   catalogRoots,
   type CatalogHierarchy,
@@ -31,15 +31,24 @@ import { browserNavigationState } from "../home/browser-navigation";
 import { DEFAULT_BROWSER_STATE, browserParams } from "../home/browser-state";
 import type { ManagedFolder } from "../managed/guards";
 import { useManagedSession } from "../managed/session";
-import { hasMoreDocuments, useManagedNav } from "../managed/store";
+import {
+  DOCUMENT_PAGE_LIMIT,
+  hasMoreDocuments,
+  INDEX_PAGE_CAP,
+  managedNavActions,
+  useManagedNav,
+} from "../managed/store";
 import type { FolderDocuments } from "../managed/store";
 import { toHash } from "../routes/use-hash";
 import {
   explorerItems,
+  groupExplorerItems,
   sortExplorerItems,
   type CatalogFolderItem,
   type ExplorerItem,
+  type ExplorerItemGroup,
 } from "./explorer-items";
+import { useProposedRevisions } from "./explorer-proposed";
 import { useExplorer } from "./explorer-store";
 
 /** What the explorer reads of the catalog. */
@@ -328,6 +337,11 @@ function useExplorerCatalog(shown: boolean): ExplorerCatalog {
 export interface BrowserListing {
   /** In the person's sort (`explorer-sort.ts`), the same in every layout and column. */
   items: ExplorerItem[];
+  /**
+   * DG-154: the headed sections of `items` when the person groups them (`items` is then their
+   * concatenation); absent or `null` without a grouping.
+   */
+  groups?: ExplorerItemGroup[] | null;
   /** The catalog folder shown inside the Public Catalog folder, if one is. */
   catalogFolder: CatalogFolderItem | null;
   /** The catalog folders from the Public Catalog folder down to the one shown (`catalogTrail`). */
@@ -340,6 +354,13 @@ export interface BrowserListing {
   retry: boolean;
   /** More documents can be loaded. */
   more: boolean;
+  /**
+   * DG-154: the folder's full load stopped at its cap (`FULL_LISTING_CAP` documents) with more
+   * on the server: sorting and grouping cover only what is shown, and the browser says so.
+   */
+  capped?: boolean;
+  /** DG-154: how many of the folder's documents are loaded, for the cap notice. */
+  loadedDocuments?: number;
   /**
    * DG-200: the catalog list's Entries and Vendor cells for a row; present when the listing
    * shows the catalog (vendors, catalog folders or entries), where the list swaps its Owner,
@@ -366,6 +387,12 @@ export interface CatalogIcons {
  * one the explorer shows (`catalogPath` in the store). The column view lists that folder's own
  * column with none.
  */
+/**
+ * DG-154 (RS-11 §7): sorting and grouping run over the folder's whole listing, so a shown
+ * folder keeps loading its pages, in the background, up to the index cap: 20 pages of 50.
+ */
+export const FULL_LISTING_CAP = INDEX_PAGE_CAP * DOCUMENT_PAGE_LIMIT;
+
 export function useBrowserListing(
   folder: ManagedFolder | null,
   known: readonly ManagedFolder[],
@@ -383,18 +410,42 @@ export function useBrowserListing(
       : catalogPath;
   const catalog = useExplorerCatalog(catalogShown);
   const sort = useExplorer((s) => s.sort);
+  const group = useExplorer((s) => s.group);
   const selfId = useManagedSession()?.subject.id ?? null;
-  const items = useMemo(
-    () =>
-      folder
-        ? sortExplorerItems(
-            browserItems(folder, known, docs, catalog, path),
-            sort,
-            selfId,
-          )
-        : [],
-    [folder, known, docs, catalog, path, sort, selfId],
-  );
+  // DG-154: Proposed is known once the person's waiting proposals are read (once per session).
+  const proposed = useProposedRevisions(folder !== null);
+  const { items, groups } = useMemo(() => {
+    if (!folder) return { items: [], groups: null };
+    const sorted = sortExplorerItems(
+      browserItems(folder, known, docs, catalog, path),
+      sort,
+      selfId,
+      proposed,
+    );
+    const sections = groupExplorerItems(sorted, group, selfId, proposed);
+    // Every layout and the keys read one order: the sections' when grouped.
+    return {
+      items: sections ? sections.flatMap((section) => section.items) : sorted,
+      groups: sections,
+    };
+  }, [folder, known, docs, catalog, path, sort, group, selfId, proposed]);
+  // The next page, once the last one is in, while the folder has more and is under its cap. A
+  // failed page stops here; the browser offers its retry.
+  const loaded = docs?.items.length ?? 0;
+  const more = hasMoreDocuments(docs);
+  const continues =
+    folder !== null &&
+    !path &&
+    docs?.status === "ready" &&
+    more &&
+    loaded < FULL_LISTING_CAP;
+  const folderId = folder?.id ?? null;
+  useEffect(() => {
+    if (continues && folderId)
+      void managedNavActions.loadDocuments(folderId, true, {
+        background: true,
+      });
+  }, [continues, folderId, loaded]);
   const trail = useMemo(() => catalogTrail(catalog, path), [catalog, path]);
   const catalogRow = useMemo(
     () =>
@@ -429,6 +480,7 @@ export function useBrowserListing(
       catalogRow,
       catalogIcons,
       items,
+      groups,
       catalogFolder: trail.at(-1) ?? null,
       catalogTrail: trail,
       loading: !catalog.loaded,
@@ -441,6 +493,7 @@ export function useBrowserListing(
   return {
     catalogRow,
     items,
+    groups,
     catalogFolder: null,
     catalogTrail: trail,
     loading:
@@ -448,6 +501,8 @@ export function useBrowserListing(
     error: docs?.error ?? null,
     failed: docs?.status === "error",
     retry: true,
-    more: hasMoreDocuments(docs),
+    more,
+    capped: more && loaded >= FULL_LISTING_CAP,
+    loadedDocuments: loaded,
   };
 }

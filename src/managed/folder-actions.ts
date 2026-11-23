@@ -34,6 +34,7 @@ import {
   inPersonalFolder,
 } from "./library-collections";
 import { MOVE_LABELS, moveErrorMessage } from "./move-dialog";
+import type { MoveTarget } from "./move-destinations";
 import { projectCreateHere } from "./project/project-create";
 import {
   productCreateHere,
@@ -105,6 +106,11 @@ export interface FolderActions {
    * preview decides between a refusal, the Move dialog and an immediate move.
    */
   drop?: (item: DragItem, target: ManagedFolder, at?: HTMLElement) => void;
+  /**
+   * DG-154: a dragged multi-selection was dropped on this folder: the batch Move dialog opens
+   * with this folder chosen, and checks every item before anything moves.
+   */
+  dropMany?: (targets: readonly MoveTarget[], target: ManagedFolder) => void;
   share?: (folder: ManagedFolder) => void;
   /** Who has access, read-only: wherever Share… is not offered. */
   access?: (folder: ManagedFolder) => void;
@@ -401,6 +407,14 @@ export function folderActionSets(
       : undefined,
     drop: offered(session, "resource.move")
       ? (item, target, at) => void dropOnto(item, target, open, at)
+      : undefined,
+    dropMany: offered(session, "resource.move")
+      ? (targets, target) =>
+          open({
+            kind: "move-batch",
+            targets: [...targets],
+            destination: target.id,
+          })
       : undefined,
     deleteDocument: offered(session, "document.delete")
       ? (document) => open(documentRequests.delete(document))

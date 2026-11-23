@@ -13,6 +13,7 @@
 import type { MoveKind } from "./client";
 import { descendantIds } from "./areas";
 import type { ManagedFolder, MovePreview } from "./guards";
+import type { MoveTarget } from "./move-destinations";
 import { isCanonicalUuid } from "./uuid";
 
 /** `dataTransfer` type of a dragged managed row. */
@@ -99,15 +100,37 @@ export function decideDrop(
 }
 
 /**
+ * Whether every item of a dragged multi-selection (DG-154) may be dropped on `targetId`
+ * (`dropAllowed` for each: a selected folder never takes the selection, nor its subtree).
+ */
+export function groupDropAllowed(
+  group: readonly DragItem[],
+  targetId: string,
+  folders: readonly ManagedFolder[],
+): boolean {
+  return group.every((item) => dropAllowed(item, targetId, folders));
+}
+
+/**
  * The row being dragged. Browsers hide `dataTransfer` data until the drop, so folders decide
  * whether to highlight from this; the drop itself reads the data.
  */
 let dragging: DragItem | null = null;
+/** DG-154: the multi-selection the dragged row belongs to, which moves with it. */
+let draggingGroup: readonly MoveTarget[] | null = null;
 
-export function setDragging(item: DragItem | null): void {
+export function setDragging(
+  item: DragItem | null,
+  group: readonly MoveTarget[] | null = null,
+): void {
   dragging = item;
+  draggingGroup = item && group && group.length > 1 ? group : null;
 }
 
 export function currentDrag(): DragItem | null {
   return dragging;
+}
+
+export function currentDragGroup(): readonly MoveTarget[] | null {
+  return draggingGroup;
 }

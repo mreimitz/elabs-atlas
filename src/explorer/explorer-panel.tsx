@@ -26,10 +26,12 @@ import {
 } from "react";
 import {
   Folder,
+  FolderInput,
   ImageIcon,
   Images,
   LayoutTemplate,
   Library,
+  Trash2,
 } from "lucide-react";
 import {
   Badge,
@@ -104,7 +106,12 @@ import {
   type ExplorerItem,
 } from "./explorer-items";
 import { EXPLORER_LABELS } from "./explorer-labels";
-import { explorerActions, useExplorer } from "./explorer-store";
+import { explorerActions, selectedIds, useExplorer } from "./explorer-store";
+import { batchOffer, itemsOf } from "./explorer-batch";
+import { openAction } from "../managed/action-host";
+import { NAV_LABELS } from "../managed/nav-labels";
+import { TRASH_COPY } from "../shell/copy";
+import { useItemMenuResolver } from "./item-context-menu";
 import { ItemActionsMenu } from "./item-actions-menu";
 import { useItemEntries } from "./item-context-menu";
 import {
@@ -139,13 +146,17 @@ export function ExplorerPanel({ folder }: { folder: ManagedFolder | null }) {
   const media = useExplorer((s) => s.media);
   const shared = useExplorer((s) => s.shared);
   const blocks = useExplorer((s) => s.blocks);
+  const multi = useExplorer(selectedIds);
   return (
     <div
       data-slot="details-panel"
       data-host="explorer"
       className="flex flex-col gap-2"
     >
-      {blocks ? (
+      {multi && (blocks || media) ? (
+        // Blocks and media offer no batch action: the card says how many are selected.
+        <BatchCard ids={multi} items={[]} />
+      ) : blocks ? (
         <BlocksDetails blocks={blocks} />
       ) : media ? (
         <MediaDetails media={media} />
@@ -163,6 +174,8 @@ function SharedDetails({ shared }: { shared: SharedLocation }) {
   const selection = useExplorer((s) => s.selection);
   const known = useKnownFolders();
   const { items } = useSharedBrowserListing(shared);
+  const multi = useExplorer(selectedIds);
+  if (multi) return <BatchCard ids={multi} items={items} />;
   const item = items.find((entry) => entry.id === selection);
   if (item?.kind === "folder")
     return <FolderCard key={item.id} item={item} known={known} />;
@@ -177,6 +190,8 @@ function LibraryDetails({ folder }: { folder: ManagedFolder | null }) {
   const selection = useExplorer((s) => s.selection);
   const known = useKnownFolders();
   const { items, catalogFolder } = useBrowserListing(folder, known);
+  const multi = useExplorer(selectedIds);
+  if (multi) return <BatchCard ids={multi} items={items} />;
   const selected = detailItem(folder, items, selection);
   const item: ExplorerItem | null =
     catalogFolder && selected?.kind === "folder" && selected.id === folder?.id
@@ -199,6 +214,66 @@ function LibraryDetails({ folder }: { folder: ManagedFolder | null }) {
   if (item.kind === "catalog-entry")
     return <CatalogEntryCard key={item.id} item={item} />;
   return <CatalogCard item={item} />;
+}
+
+/**
+ * DG-154: a multi-selection's card — how many items, and the batch actions every one of them
+ * offers (Move…, Move to Trash…), as gray plates. Each opens one dialog for the whole batch.
+ */
+function BatchCard({
+  ids,
+  items,
+}: {
+  ids: readonly string[];
+  items: readonly ExplorerItem[];
+}) {
+  const menuOf = useItemMenuResolver();
+  const offer = batchOffer(itemsOf(items, ids), (item, entry) =>
+    menuOf(item).entries.some((e) => e.id === entry),
+  );
+  return (
+    <div data-slot="explorer-batch" className="flex flex-col gap-3">
+      <Heading icon={null} name={EXPLORER_LABELS.selectedCount(ids.length)} />
+      {offer.move || offer.trash ? (
+        <div
+          role="group"
+          aria-label={EXPLORER_LABELS.actions}
+          className="flex flex-wrap items-center gap-2"
+        >
+          {offer.move ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              data-batch-action="move"
+              onClick={() =>
+                openAction({ kind: "move-batch", targets: offer.move! })
+              }
+            >
+              <FolderInput aria-hidden="true" />
+              {NAV_LABELS.move}
+            </Button>
+          ) : null}
+          {offer.trash ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              data-batch-action="trash"
+              onClick={() =>
+                openAction({ kind: "trash-batch", targets: offer.trash! })
+              }
+            >
+              <Trash2 aria-hidden="true" />
+              {TRASH_COPY.menu}
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <Text variant="meta" tone="muted">
+          {EXPLORER_LABELS.noBatchAction}
+        </Text>
+      )}
+    </div>
+  );
 }
 
 /** The card's facts: a term and its value per line; a line without a value is left out. */

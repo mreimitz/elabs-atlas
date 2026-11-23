@@ -1,7 +1,7 @@
 /** DG-153 — the explorer's words, in one place (`conventions/i18n-strings`). */
 import { NAV_LABELS } from "../managed/nav-labels";
 import type { FolderCount } from "./explorer-items";
-import type { ExplorerSortKey } from "./explorer-sort";
+import type { ExplorerGroup, ExplorerSortKey } from "./explorer-sort";
 
 export const EXPLORER_LABELS = {
   open: "Explorer",
@@ -51,6 +51,8 @@ export const EXPLORER_LABELS = {
   readOnly: "You can view this folder but not add to it.",
   noFolder: "Choose a folder in the tree.",
   draft: "Draft",
+  /** DG-154: a draft whose shown version waits in Reviews. */
+  proposed: "Proposed",
   published: "Published",
   folder: "Folder",
   name: "Name",
@@ -68,7 +70,20 @@ export const EXPLORER_LABELS = {
   sortOrder: "Order",
   ascending: "Ascending",
   descending: "Descending",
+  /** DG-154: the Sort menu's grouping, and the section of items without the value. */
+  groupBy: "Group by",
+  groupNone: {
+    kind: "Other",
+    owner: "Unknown owner",
+    status: "No status",
+  },
+  /** DG-154: a folder listed past the full load's cap (20 pages): the cap notice. */
+  capped: (count: number) =>
+    `Showing the first ${count} documents. Sorting and grouping cover these.`,
   detailEmpty: "Select a folder or document to see its details.",
+  /** DG-154: the detail card of a multi-selection. */
+  selectedCount: (count: number) => `${count} items selected`,
+  noBatchAction: "These items have no action in common.",
   // The detail card (Task 4).
   actions: "Actions",
   /** An item's "…" menu button (owner 2026-10-22: one menu instead of a row of buttons). */
@@ -118,6 +133,14 @@ export const EXPLORER_LABELS = {
   restricted: NAV_LABELS.restricted,
   privateDraft: NAV_LABELS.privateDraft,
 } as const;
+
+/** DG-154: each grouping's name in the Sort menu. */
+export const GROUP_LABELS: Readonly<Record<ExplorerGroup, string>> = {
+  none: "None",
+  kind: EXPLORER_LABELS.kind,
+  owner: EXPLORER_LABELS.owner,
+  status: EXPLORER_LABELS.status,
+};
 
 /** Each sort key's name: the list's column header and the Sort menu's item. */
 export const SORT_KEY_LABELS: Readonly<Record<ExplorerSortKey, string>> = {

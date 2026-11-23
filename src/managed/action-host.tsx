@@ -47,6 +47,8 @@ import {
 } from "./folder-commands";
 import type { ManagedDocument, ManagedFolder, ManagedRevision } from "./guards";
 import { MoveDialog, type MoveTarget } from "./move-dialog";
+import { BatchMoveDialog, BatchTrashDialog } from "./batch-dialogs";
+import type { BatchTrashTarget } from "./batch-actions";
 import { NameDialog } from "./name-dialog";
 import { NAV_LABELS } from "./nav-labels";
 import { NewFolderDialog } from "./new-folder-dialog";
@@ -102,6 +104,13 @@ export type ActionRequest = (
   | { kind: "delete-folder"; target: DeleteFolderTarget }
   | { kind: "delete-document"; target: DeleteTarget }
   | { kind: "move"; target: MoveTarget }
+  /**
+   * DG-154: a multi-selection's Move (one preview per item, one confirmation); `destination`:
+   * the folder the selection was dropped on, chosen already.
+   */
+  | { kind: "move-batch"; targets: MoveTarget[]; destination?: string }
+  /** DG-154: a multi-selection's Move to Trash, one confirmation listing the items. */
+  | { kind: "trash-batch"; targets: BatchTrashTarget[] }
   | { kind: "access"; target: AccessTarget }
   /** DG-181: publish a folder of the caller's own Personal tree to Public as a copy. */
   | { kind: "publish-folder"; folder: ManagedFolder }
@@ -471,6 +480,30 @@ export function actionDialog(
             void managedNavActions.refreshAll();
             // A folder move rewrites the `children` of the products it moves between (DG-257).
             requestDocumentRefresh();
+          }}
+        />
+      );
+    case "move-batch":
+      return (
+        <BatchMoveDialog
+          targets={open ? request.targets : null}
+          {...(request.destination ? { destination: request.destination } : {})}
+          onOpenChange={close}
+          onMoved={() => {
+            succeeded.add(request);
+            void managedNavActions.refreshAll();
+            requestDocumentRefresh();
+          }}
+        />
+      );
+    case "trash-batch":
+      return (
+        <BatchTrashDialog
+          targets={open ? request.targets : null}
+          onOpenChange={close}
+          onTrashed={(ids) => {
+            succeeded.add(request);
+            for (const id of ids) afterDocumentDeleted(id);
           }}
         />
       );

@@ -26,6 +26,7 @@
  * The roving tab stop is the selected item, else the one focused last, else the first (m5).
  */
 import {
+  Fragment,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -94,6 +95,7 @@ import { ariaSort, type ExplorerSortKey } from "./explorer-sort";
 import {
   explorerActions,
   explorerPlace,
+  selectedIds,
   isExplorerLayout,
   useExplorer,
   type ExplorerLayout,
@@ -111,6 +113,14 @@ import {
   type BrowserListing,
 } from "./explorer-catalog";
 import { itemTags, type ExplorerItem } from "./explorer-items";
+import {
+  batchOffer,
+  isSelectAllKey,
+  itemsOf,
+  selectionClick,
+} from "./explorer-batch";
+import { rememberedScroll, rememberScroll } from "./explorer-scroll";
+import { openAction } from "../managed/action-host";
 import { hasTag, TAG_LABELS, TagList } from "../managed/item-tags";
 import {
   browserKeyAction,
@@ -128,6 +138,7 @@ import {
   readItemWatch,
   useItemDrag,
   useItemEntries,
+  SelectionDragProvider,
   useItemMenuResolver,
 } from "./item-context-menu";
 
@@ -229,6 +240,8 @@ function ExplorerBrowserView({
   const stored = useExplorer((s) => s.layout);
   const layout = phone ? "list" : stored;
   const selection = useExplorer((s) => s.selection);
+  // DG-154: the multi-selection, when there is one (Mod-click, Shift-click, Mod+A).
+  const multi = useExplorer(selectedIds);
   const media = useExplorer((s) => s.media);
   const shared = useExplorer((s) => s.shared);
   // DG-300: Media and Shared with me are views of their own, listed beside the library's folders.
@@ -272,6 +285,28 @@ function ExplorerBrowserView({
         : listed,
     [listed, activeTag],
   );
+  // DG-154: the person's grouping, as the listing drew it; a search or a tag keeps only what it
+  // matched. The icon grid of a vendor is never grouped.
+  const sections = useMemo(() => {
+    const groups = listing.groups;
+    if (!groups || searched || icons) return null;
+    const kept = new Set(items.map((item) => item.id));
+    return groups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => kept.has(item.id)),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [listing.groups, searched, icons, items]);
+  // DG-154: the items in the order drawn (by section when grouped): the keys move through them
+  // in that order, and Shift-click and Mod+A select in it.
+  const drawn = useMemo(
+    () => (sections ? sections.flatMap((section) => section.items) : items),
+    [sections, items],
+  );
+  const drawnOrder = useMemo(() => drawn.map((item) => item.id), [drawn]);
+  const isChosen = (id: string) =>
+    multi ? multi.includes(id) : selection === id;
   const mediaDocument = useMediaDocument(
     media?.documentId ?? blocks?.documentId ?? null,
   );
@@ -298,6 +333,23 @@ function ExplorerBrowserView({
       : (document.activeElement
           ?.closest(`${BROWSER} [${ITEM_ATTR}]`)
           ?.getAttribute(ITEM_ATTR) ?? null);
+  // DG-154: each place opens scrolled where it was left. Restored once its rows are drawn (a
+  // listing still loading has no height to scroll); until then a scroll event is not recorded,
+  // so the empty listing's 0 never overwrites the remembered position.
+  const scrolledFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const area = containerRef.current;
+    if (!area || scrolledFor.current === place) return;
+    if (items.length === 0 && loading) return;
+    area.scrollTop = rememberedScroll(place);
+    scrolledFor.current = place;
+  });
+  const recordScroll = () => {
+    const area = containerRef.current;
+    if (area && scrolledFor.current === place)
+      rememberScroll(place, area.scrollTop);
+  };
+
   useLayoutEffect(() => {
     if (!focusedItem) return;
     const active = document.activeElement;
@@ -371,7 +423,7 @@ function ExplorerBrowserView({
    * start a row of their own, so counting columns would land beside the card above or below.
    */
   const verticalMove = (index: number, key: string): number | null => {
-    const boxes = items.map((item) => {
+    const boxes = drawn.map((item) => {
       const box = element(item.id)?.getBoundingClientRect();
       return box
         ? { top: box.top, left: box.left, width: box.width }
@@ -381,7 +433,7 @@ function ExplorerBrowserView({
   };
 
   const moveTo = (index: number) => {
-    const item = items[Math.max(0, Math.min(items.length - 1, index))];
+    const item = drawn[Math.max(0, Math.min(drawn.length - 1, index))];
     if (!item) return;
     explorerActions.select(item.id);
     element(item.id)?.focus();
@@ -404,7 +456,7 @@ function ExplorerBrowserView({
       return;
     const target = event.target as HTMLElement;
     const id = target.closest(`[${ITEM_ATTR}]`)?.getAttribute(ITEM_ATTR);
-    const index = id ? items.findIndex((item) => item.id === id) : -1;
+    const index = id ? drawn.findIndex((item) => item.id === id) : -1;
     if (
       layout === "grid" &&
       index >= 0 &&
@@ -416,8 +468,24 @@ function ExplorerBrowserView({
       if (to !== null) moveTo(to);
       return;
     }
+    // DG-154: Mod+A selects every item shown; Delete on a multi-selection asks once for all.
+    if (isSelectAllKey(event) && items.length > 0) {
+      event.preventDefault();
+      explorerActions.selectAll(drawnOrder);
+      return;
+    }
+    if (multi && event.key === "Delete") {
+      const trash = batchOffer(itemsOf(items, multi), (item, entry) =>
+        menuOf(item).entries.some((e) => e.id === entry),
+      ).trash;
+      if (trash) {
+        event.preventDefault();
+        openAction({ kind: "trash-batch", targets: trash });
+      }
+      return;
+    }
     const action = browserKeyAction(event, {
-      items,
+      items: drawn,
       index,
       fromControl: index < 0 && target.closest("button, a") !== null,
       layout: layout === "grid" ? "grid" : "list",
@@ -474,9 +542,15 @@ function ExplorerBrowserView({
   const itemProps = (item: ExplorerItem) => ({
     [ITEM_ATTR]: item.id,
     "data-explorer-kind": item.kind,
-    "aria-selected": selection === item.id,
+    "aria-selected": isChosen(item.id),
     tabIndex: item.id === tabbable ? 0 : -1,
-    onClick: () => explorerActions.select(item.id),
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      const how = selectionClick(event);
+      if (how === "toggle") explorerActions.toggleSelect(item.id);
+      else if (how === "range")
+        explorerActions.rangeSelect(item.id, drawnOrder);
+      else explorerActions.select(item.id);
+    },
     onDoubleClick: () => open(item),
     onFocus: () => setLastFocused(item.id),
   });
@@ -597,9 +671,17 @@ function ExplorerBrowserView({
         role="grid"
         aria-label={label}
         aria-readonly="true"
+        aria-multiselectable={multi ? true : undefined}
         className="min-w-50"
       >
-        {gridGroups(items).map((group) => (
+        {(sections
+          ? sections.map((section) => ({
+              key: `by:${section.key}`,
+              label: section.label as string | null,
+              items: section.items,
+            }))
+          : gridGroups(items)
+        ).map((group) => (
           <div
             key={group.key}
             role="row"
@@ -626,7 +708,7 @@ function ExplorerBrowserView({
                   <IconTile
                     role="gridcell"
                     entry={item.entry}
-                    selected={selection === item.id}
+                    selected={isChosen(item.id)}
                     {...itemProps(item)}
                   />
                 ) : (
@@ -643,13 +725,21 @@ function ExplorerBrowserView({
       </div>
     );
   } else {
+    // Name, the middle columns (none on a phone; the catalog's three, else four), Status, actions.
+    const columnCount =
+      1 + (phone ? 0 : catalogRow ? 3 : 4) + (catalogRow ? 0 : 1) + 1;
     body = (
       // Below 48rem of width the Kind and Created columns give way; the name never does. The
       // table always fits: the Name column takes what the others leave and truncates (NAME_CELL),
       // its header with it, so neither the header's label nor an owner's name sets a width the
       // container lacks (DG-436: at 1024 px the list scrolled 1 px sideways).
       <div className="@container">
-        <Table role="grid" aria-label={label} aria-readonly="true">
+        <Table
+          role="grid"
+          aria-label={label}
+          aria-readonly="true"
+          aria-multiselectable={multi ? true : undefined}
+        >
           <TableHeader>
             <TableRow>
               <SortHead sortKey="name" className={NAME_CELL} />
@@ -685,137 +775,177 @@ function ExplorerBrowserView({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.map((item) => (
-              <ItemContextMenu key={item.id} item={item}>
-                <ItemRow
-                  item={item}
-                  phone={phone}
-                  catalogRow={catalogRow}
-                  {...itemProps(item)}
-                />
-              </ItemContextMenu>
-            ))}
+            {(sections ?? [{ key: null, label: null, items }]).map(
+              (section) => (
+                <Fragment key={section.key ?? ""}>
+                  {section.label === null ? null : (
+                    // DG-154: a section's heading, a row of its own across the columns.
+                    <TableRow
+                      data-explorer-group={`by:${section.key}`}
+                      className="hover:bg-transparent"
+                    >
+                      <TableCell
+                        role="rowheader"
+                        colSpan={columnCount}
+                        className="pt-4 text-meta font-medium text-muted-foreground"
+                      >
+                        {section.label}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  {section.items.map((item) => (
+                    <ItemContextMenu key={item.id} item={item}>
+                      <ItemRow
+                        item={item}
+                        phone={phone}
+                        catalogRow={catalogRow}
+                        {...itemProps(item)}
+                      />
+                    </ItemContextMenu>
+                  ))}
+                </Fragment>
+              ),
+            )}
           </TableBody>
         </Table>
       </div>
     );
   }
 
+  // DG-154: a drag that starts on a selected item carries the whole selection, when all may move.
+  const selectionDrag = (id: string) =>
+    multi?.includes(id)
+      ? batchOffer(itemsOf(items, multi), (item, entry) =>
+          menuOf(item).entries.some((e) => e.id === entry),
+        ).move
+      : null;
   return (
-    <ContextMenu>
-      {/* A phone's background menu holds New only: with nothing to add it has no menu. */}
-      <ContextMenuTrigger
-        asChild
-        disabled={phone && newItems.length === 0}
-        {...backgroundMenuHandlers}
-      >
-        <div
-          ref={containerRef}
-          data-slot="explorer-browser"
-          tabIndex={-1}
-          // With no items there is no grid to name the folder: the browser names it itself.
-          role={items.length === 0 && !columnsShown ? "group" : undefined}
-          aria-label={items.length === 0 && !columnsShown ? label : undefined}
-          className={cn(
-            "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto focus-ring-inset",
-            // The column view runs edge to edge (owner 2026-10-18): no frame, no padding.
-            columnsShown ? "p-0" : "p-4",
-          )}
-          onClick={clearOnBackground}
-          onKeyDown={keyDown}
+    <SelectionDragProvider value={selectionDrag}>
+      <ContextMenu>
+        {/* A phone's background menu holds New only: with nothing to add it has no menu. */}
+        <ContextMenuTrigger
+          asChild
+          disabled={phone && newItems.length === 0}
+          {...backgroundMenuHandlers}
         >
-          <p role="status" aria-live="polite" className="sr-only">
-            {announcement}
-          </p>
-          {newItems.length === 0 &&
-          (items.length > 0 || columnsShown) &&
-          !catalogFolder ? (
-            <Text
-              variant="meta"
-              tone="muted"
-              className={columnsShown ? "px-4 pt-3" : undefined}
-            >
-              {EXPLORER_LABELS.readOnly}
-            </Text>
-          ) : null}
-          {icons && catalogFolder ? (
-            <div className="flex gap-2" data-slot="catalog-icon-tools">
-              <div className="relative min-w-0 flex-1">
-                <Search
-                  className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden
-                />
-                <Input
-                  type="search"
-                  aria-label={EXPLORER_LABELS.iconSearch}
-                  placeholder={EXPLORER_LABELS.iconSearch}
-                  value={iconQuery}
-                  onChange={(event) =>
-                    setIconSearch({
-                      path: catalogFolder.id,
-                      query: event.target.value,
-                    })
-                  }
-                  className="ps-8"
-                  data-slot="catalog-icon-search"
+          <div
+            ref={containerRef}
+            data-slot="explorer-browser"
+            tabIndex={-1}
+            // With no items there is no grid to name the folder: the browser names it itself.
+            role={items.length === 0 && !columnsShown ? "group" : undefined}
+            aria-label={items.length === 0 && !columnsShown ? label : undefined}
+            className={cn(
+              "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto focus-ring-inset",
+              // The column view runs edge to edge (owner 2026-10-18): no frame, no padding.
+              columnsShown ? "p-0" : "p-4",
+            )}
+            onClick={clearOnBackground}
+            onKeyDown={keyDown}
+            onScroll={recordScroll}
+          >
+            <p role="status" aria-live="polite" className="sr-only">
+              {announcement}
+            </p>
+            {newItems.length === 0 &&
+            (items.length > 0 || columnsShown) &&
+            !catalogFolder ? (
+              <Text
+                variant="meta"
+                tone="muted"
+                className={columnsShown ? "px-4 pt-3" : undefined}
+              >
+                {EXPLORER_LABELS.readOnly}
+              </Text>
+            ) : null}
+            {icons && catalogFolder ? (
+              <div className="flex gap-2" data-slot="catalog-icon-tools">
+                <div className="relative min-w-0 flex-1">
+                  <Search
+                    className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden
+                  />
+                  <Input
+                    type="search"
+                    aria-label={EXPLORER_LABELS.iconSearch}
+                    placeholder={EXPLORER_LABELS.iconSearch}
+                    value={iconQuery}
+                    onChange={(event) =>
+                      setIconSearch({
+                        path: catalogFolder.id,
+                        query: event.target.value,
+                      })
+                    }
+                    className="ps-8"
+                    data-slot="catalog-icon-search"
+                  />
+                </div>
+                <IconVendorSelect
+                  value={icons.vendor}
+                  onChange={(vendor) => {
+                    explorerActions.enterCatalog(vendor);
+                    focusBrowser();
+                  }}
+                  vendors={icons.vendors}
+                  labels={icons.labels}
+                  all={false}
                 />
               </div>
-              <IconVendorSelect
-                value={icons.vendor}
-                onChange={(vendor) => {
-                  explorerActions.enterCatalog(vendor);
-                  focusBrowser();
-                }}
-                vendors={icons.vendors}
-                labels={icons.labels}
-                all={false}
+            ) : null}
+            {body}
+            {!columnsShown && items.length > 0 && failed && listing.retry ? (
+              <StatePanel
+                kind="error"
+                size="sm"
+                title={listing.error ?? undefined}
+                actions={
+                  <Button variant="outline" size="sm" onClick={retryListing}>
+                    {EXPLORER_LABELS.retry}
+                  </Button>
+                }
               />
-            </div>
-          ) : null}
-          {body}
-          {!columnsShown && items.length > 0 && failed && listing.retry ? (
-            <StatePanel
-              kind="error"
-              size="sm"
-              title={listing.error ?? undefined}
-              actions={
-                <Button variant="outline" size="sm" onClick={retryListing}>
-                  {EXPLORER_LABELS.retry}
+            ) : null}
+            {!columnsShown &&
+            items.length > 0 &&
+            loading &&
+            !hasDocuments &&
+            !catalogFolder &&
+            !apart ? (
+              <BrowserSkeleton layout={layout} rows={2} />
+            ) : null}
+            {!columnsShown && listing.capped && !failed ? (
+              // DG-154: the folder loads itself page by page; past its cap the person asks for
+              // more, told that sorting and grouping cover what is shown.
+              <div
+                data-slot="explorer-capped"
+                className="flex flex-col items-center gap-2"
+              >
+                <p className="text-meta text-muted-foreground">
+                  {EXPLORER_LABELS.capped(listing.loadedDocuments ?? 0)}
+                </p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={loading}
+                  onClick={() =>
+                    void managedNavActions.loadDocuments(folder.id, true)
+                  }
+                >
+                  {loading
+                    ? EXPLORER_LABELS.loading
+                    : EXPLORER_LABELS.moreDocuments}
                 </Button>
-              }
-            />
-          ) : null}
-          {!columnsShown &&
-          items.length > 0 &&
-          loading &&
-          !hasDocuments &&
-          !catalogFolder &&
-          !apart ? (
-            <BrowserSkeleton layout={layout} rows={2} />
-          ) : null}
-          {!columnsShown && listing.more && !failed ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="self-center"
-              disabled={loading}
-              onClick={() =>
-                void managedNavActions.loadDocuments(folder.id, true)
-              }
-            >
-              {loading
-                ? EXPLORER_LABELS.loading
-                : EXPLORER_LABELS.moreDocuments}
-            </Button>
-          ) : null}
-        </div>
-      </ContextMenuTrigger>
-      <BackgroundMenu
-        newItems={newItems}
-        layout={phone ? null : layout}
-        container={() => containerRef.current}
-      />
-    </ContextMenu>
+              </div>
+            ) : null}
+          </div>
+        </ContextMenuTrigger>
+        <BackgroundMenu
+          newItems={newItems}
+          layout={phone ? null : layout}
+          container={() => containerRef.current}
+        />
+      </ContextMenu>
+    </SelectionDragProvider>
   );
 }
 

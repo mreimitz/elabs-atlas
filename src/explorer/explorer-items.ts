@@ -38,7 +38,11 @@ import { EXPLORER_LABELS } from "./explorer-labels";
 import { MEDIA_LABELS } from "./explorer-media";
 import { BLOCKS_EXPLORER_LABELS, blockKindLabel } from "./explorer-blocks";
 import type { BlockSummary } from "../managed/document-blocks";
-import type { ExplorerSort, ExplorerSortKey } from "./explorer-sort";
+import type {
+  ExplorerGroup,
+  ExplorerSort,
+  ExplorerSortKey,
+} from "./explorer-sort";
 
 /**
  * A catalog folder shown in the Public Catalog folder (until DG-129 makes them library folders):
@@ -294,10 +298,17 @@ export interface ItemFacts {
   privateDraft: boolean;
 }
 
-/** An item's facts for the person `selfId` (`null`: no session). */
+/** No proposals known (`explorer-proposed.ts`): every draft is a Draft. */
+const NONE_PROPOSED: ReadonlySet<string> = new Set();
+
+/**
+ * An item's facts for the person `selfId` (`null`: no session). `proposed`: the head revisions
+ * waiting in Reviews (DG-154, `explorer-proposed.ts`); a draft whose head is one is Proposed.
+ */
 export function itemFacts(
   item: ExplorerItem,
   selfId: string | null,
+  proposed: ReadonlySet<string> = NONE_PROPOSED,
 ): ItemFacts {
   if (item.kind === "folder") {
     const { folder } = item;
@@ -340,16 +351,17 @@ export function itemFacts(
       selfId !== null && ownerId === selfId
         ? EXPLORER_LABELS.you
         : (listing.owner?.displayName ?? null);
-    const status = draft ? documentStatus(draft) : "published";
+    const status = draft
+      ? proposed.has(draft.headRevisionId)
+        ? "proposed"
+        : documentStatus(draft)
+      : "published";
     return {
       name: listing.title,
       kind: kindLabel(listing.kind),
       owner,
       ownerId: ownerId ?? null,
-      status:
-        status === "published"
-          ? EXPLORER_LABELS.published
-          : EXPLORER_LABELS.draft,
+      status: EXPLORER_LABELS[status],
       createdAt: listing.createdAt ?? null,
       updatedAt: listing.updatedAt ?? null,
       restricted: false,
@@ -464,11 +476,12 @@ export function sortExplorerItems(
   items: readonly ExplorerItem[],
   sort: ExplorerSort,
   selfId: string | null,
+  proposed: ReadonlySet<string> = NONE_PROPOSED,
 ): ExplorerItem[] {
   const sign = sort.direction === "descending" ? -1 : 1;
   const keyed: Keyed[] = items.map((item, index) => ({
     item,
-    facts: itemFacts(item, selfId),
+    facts: itemFacts(item, selfId, proposed),
     rank:
       item.kind === "shared-folder"
         ? item.folder === null
@@ -499,6 +512,76 @@ export function sortExplorerItems(
     return sign * compareValues(va, vb) || tie(a, b);
   });
   return keyed.map((entry) => entry.item);
+}
+
+// ── The grouping (DG-154, `explorer-sort.ts` names the choices) ──────────────────────────
+
+/** One headed section of the browser: its heading and its items, in the sort's order. */
+export interface ExplorerItemGroup {
+  /** Stable within a grouping: the value the items share (`""`: none). */
+  key: string;
+  label: string;
+  items: ExplorerItem[];
+}
+
+/** Status sections in the order a document moves through them; items with none come last. */
+const STATUS_ORDER: readonly string[] = [
+  EXPLORER_LABELS.draft,
+  EXPLORER_LABELS.proposed,
+  EXPLORER_LABELS.published,
+];
+
+/**
+ * `items` (already in the sort's order) as headed sections by `group`, or `null` for no
+ * grouping. Within a section the sort's order holds, folders first. Sections: by status Draft,
+ * Proposed, Published; by kind Folder first, then by name; by owner "You" first, then by name. Items without the
+ * value (a folder's status, an unknown owner) form the last section. Empty sections are left out.
+ */
+export function groupExplorerItems(
+  items: readonly ExplorerItem[],
+  group: ExplorerGroup,
+  selfId: string | null,
+  proposed: ReadonlySet<string> = NONE_PROPOSED,
+): ExplorerItemGroup[] | null {
+  // `none`, or a state set without one (a test, an older store): one run of items.
+  if (group !== "kind" && group !== "owner" && group !== "status") return null;
+  const sections = new Map<string, ExplorerItem[]>();
+  for (const item of items) {
+    const facts = itemFacts(item, selfId, proposed);
+    const value =
+      group === "kind"
+        ? facts.kind
+        : group === "owner"
+          ? facts.owner
+          : facts.status;
+    const key = value ?? "";
+    const section = sections.get(key);
+    if (section) section.push(item);
+    else sections.set(key, [item]);
+  }
+  const rank = (key: string): number => {
+    if (key === "") return 2;
+    if (group === "owner" && key === EXPLORER_LABELS.you) return 0;
+    // Folders lead, as they do in every sort.
+    if (group === "kind" && key === EXPLORER_LABELS.folder) return 0;
+    return 1;
+  };
+  const statusRank = (key: string): number => {
+    const at = STATUS_ORDER.indexOf(key);
+    return at < 0 ? STATUS_ORDER.length : at;
+  };
+  return [...sections.keys()]
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (group === "status" ? statusRank(a) - statusRank(b) : 0) ||
+        byName(a, b),
+    )
+    .map((key) => ({
+      key,
+      label: key === "" ? EXPLORER_LABELS.groupNone[group] : key,
+      items: sections.get(key) ?? [],
+    }));
 }
 
 /** Step 1's status: Published when the document carries a publication, otherwise Draft. */

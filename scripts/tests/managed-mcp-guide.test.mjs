@@ -54,6 +54,8 @@ const ADAPTERS = {
   locks: stub,
   // DG-335: the inbox facade.
   inbox: stub,
+  // DG-335: the history facade.
+  historyTimeline: stub,
   projects: stub,
   products: stub,
   sharedArrangement: stub,
@@ -113,7 +115,7 @@ const strings = (value) =>
       ? Object.values(value).flatMap(strings)
       : [];
 
-test("guide is a core facade with the nine topics, offered and in the contract", () => {
+test("guide is a core facade with the ten topics, offered and in the contract", () => {
   assert.deepEqual(facadeProblems(guide), []);
   assert.equal(guide.group, "core");
   assert.deepEqual(guide.inputSchema.properties.verb.enum, [...GUIDE_TOPICS]);
@@ -126,15 +128,18 @@ test("guide is a core facade with the nine topics, offered and in the contract",
     "render",
     "publish-or-propose",
     "references",
+    // DG-335: the history topic, with the history facade.
+    "history",
     "errors",
   ]);
-  // DG-335 added the lock, thread and inbox facades.
+  // DG-335 added the lock, thread, inbox and history facades.
   assert.deepEqual(managedContract["x-managed-mcp"].facades.offered, [
     "find",
     "guide",
     "lock",
     "thread",
     "inbox",
+    "history",
   ]);
   assert.equal(byName.has("spec_guide"), false);
   for (const kind of ["architecture", "illustration", "doc", "story"])

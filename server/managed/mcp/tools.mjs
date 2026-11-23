@@ -60,6 +60,7 @@ import { assetStatsTools, changedSinceVisitTools } from "./stats-tools.mjs";
 import { tagTools } from "./tag-tools.mjs";
 import { commentTools } from "./comment-tools.mjs";
 import { collaborationTools } from "./collaboration-tools.mjs";
+import { historyTools } from "./history-tools.mjs";
 import { projectTools } from "./project-tools.mjs";
 import { productTools } from "./product-tools.mjs";
 import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
@@ -554,7 +555,9 @@ const STEP_IDS_ON_SAVE =
  * tags_suggest. `blocks` (routes/blocks.mjs blockAdapter, DG-165) adds the
  * document_block_* tools (block-tools.mjs). `locks` (locksAdapter) and
  * `inbox` (routes/inbox.mjs mcpInboxAdapter) add the DG-335 lock and inbox
- * facades (collaboration-tools.mjs).
+ * facades (collaboration-tools.mjs). `historyTimeline` (routes/history.mjs
+ * historyTimelineAdapter, DG-212) adds the DG-335 history facade
+ * (history-tools.mjs).
  */
 export function createManagedTools({
   reads,
@@ -582,6 +585,7 @@ export function createManagedTools({
   comments,
   locks,
   inbox,
+  historyTimeline,
   projects,
   products,
   sharedArrangement,
@@ -3440,6 +3444,9 @@ export function createManagedTools({
       inbox,
     }),
   );
+  // DG-335: the history facade (timeline list, compare, summary edits), over
+  // the same adapter as the DG-212 history timeline routes.
+  tools.push(...historyTools({ envelope: withEnvelope, historyTimeline }));
   // DG-260: the project tools, over the same adapter as /api/v1/projects.
   if (projects)
     tools.push(

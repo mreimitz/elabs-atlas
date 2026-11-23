@@ -182,10 +182,11 @@ function withTimeline(slot, handler) {
 /**
  * The history search text (`q`): at most 200 characters (the schema's
  * maxLength and the service's bound), no control characters. Refused here,
- * before the cursor binds it.
+ * before the cursor binds it. The MCP history facade (DG-335) applies the same
+ * rule.
  */
 const MAX_HISTORY_QUERY = 200;
-function historyQuery(value) {
+export function historyQuery(value) {
   if (
     value.length > MAX_HISTORY_QUERY ||
     [...value].some((ch) => ch.codePointAt(0) < 32)
@@ -239,9 +240,10 @@ const listHistory = withTimeline(
  * A contributor who is neither the revision's author, the document's owner
  * nor a folder owner is 403 `forbidden` (the service decides after the
  * authoring check, so the document is already known to them); everything
- * else as `writeError`.
+ * else as `writeError`. Exported for the DG-335 MCP history facade, which
+ * maps its summary edits with this same mapper.
  */
-function summaryEditError(error) {
+export function summaryEditError(error) {
   if (error?.name === "StoreError" && error.code === "forbidden")
     return new TransportError(
       403,

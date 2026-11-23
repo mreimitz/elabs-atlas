@@ -1777,6 +1777,8 @@ function composeWith({
           locks: dependencies.locks,
           // DG-335: the inbox facade over the MCP inbox adapter.
           mcpInbox: dependencies.mcpInbox,
+          // DG-335: the history facade over the history timeline routes' adapter.
+          historyTimeline: dependencies.historyTimeline,
           // DG-260: the project tools over the same project adapter as the routes.
           projects: dependencies.projects,
           // DG-256: the product tools over the same product adapter as the routes.

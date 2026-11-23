@@ -23,6 +23,10 @@ Hosted Atlas groups its tools; `tools/list` shows the groups saved on the API ke
 
 Public is what every signed-in person reads, and a save there is live at once. On hosted Atlas a write to a Public document without `editLive` is saved in the person's own Personal copy (the result's `savedTo`; `document_copy` makes one up front) and a create in a Public folder lands in Personal; Public stays unchanged until `proposal_submit` (the result's `next`) is approved. Pass `editLive: true` only when the person owns, co-owns or administers that Public folder and has confirmed the live change.
 
+## Document history
+
+Every save stays in history. For "what changed" questions use the `history` tool (`documents` group; `guide` with verb `history` explains it): `list` (newest first; `filter` published, comments or mine; `q` searches summaries; follow `nextCursor` until null before saying "all"), `compare` (`fromRevisionId` the earlier, `toRevisionId` the later; report `structuredTruncated` or `hunksTruncated`) and `edit-summary` (only when asked; only the revision's author, the document's owner or a folder owner, see `canEditSummary`). A document whose history is `not-found` may not exist or may not be readable by the user: do not infer which. Read an old revision with `diagram_read` and `revisionId`; restore only when asked, with `history_restore`. History export stays in the browser.
+
 ## Which skill, and when
 
 | Task                                                                                                    | Load                                                                         | Boundary                                                                                                       |

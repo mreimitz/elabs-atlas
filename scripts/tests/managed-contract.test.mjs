@@ -2787,6 +2787,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     locks: stub,
     // DG-335: the inbox facade.
     inbox: stub,
+    // DG-335: the history facade.
+    historyTimeline: stub,
     // DG-260: the project tools need the project adapter.
     projects: stub,
     // DG-256/DG-258: the product tools need the product adapter, as the
@@ -2934,13 +2936,14 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     order:
       "One family at a time, as each facade ships (find, guide, story, ...); the tool groups cover the families not yet folded.",
   });
-  // DG-335 added the lock, thread and inbox facades.
+  // DG-335 added the lock, thread, inbox and history facades.
   assert.deepEqual(mcp.facades.offered, [
     "find",
     "guide",
     "lock",
     "thread",
     "inbox",
+    "history",
   ]);
   assert.equal(SERVER_INFO.version.split(".")[0], "3");
   const offeredNames = offeredTools.map((tool) => tool.name);
@@ -3044,8 +3047,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
   // Owner decision 2026-11-08: these families reach MCP in DG-335 (exports
   // left the list by owner decision 2026-11-12 and are excluded above).
   // DG-335 moved locks, suggestions (with thread read and mute) and the
-  // inbox from planned to its lock, thread and inbox facades.
-  for (const family of ["history", "compare", "media", "people"])
+  // inbox from planned to its lock, thread and inbox facades, and history
+  // and compare to its history facade.
+  for (const family of ["media", "people"])
     assert.equal(
       exclusions.planned.find((entry) => entry.family === family)?.workItem,
       "DG-335",
@@ -3078,6 +3082,16 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       "inbox",
       "inbox",
       ["listInbox", "getInboxUnread", "markInboxEntryRead", "markAllInboxRead"],
+    ],
+    [
+      "history",
+      "history",
+      ["listHistory", "compareHistory", "editRevisionSummary"],
+    ],
+    [
+      "history",
+      "compare",
+      ["listHistory", "compareHistory", "editRevisionSummary"],
     ],
   ]) {
     assert.ok(
@@ -4604,6 +4618,6 @@ test("DG-382 render features: the contract says a deployment without a render se
   );
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.18.0");
+  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0.
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.19.0");
 });

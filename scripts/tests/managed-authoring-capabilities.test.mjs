@@ -40,6 +40,7 @@ const full = () =>
         "comments",
         "locks",
         "inbox",
+        "historyTimeline",
         "projects",
         "products",
         "sharedArrangement",

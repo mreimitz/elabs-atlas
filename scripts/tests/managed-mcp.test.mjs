@@ -336,6 +336,28 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       markRead: method("inbox.markRead", null),
       markAllRead: method("inbox.markAllRead", null),
     },
+    // DG-335: the history timeline adapter (routes/history.mjs
+    // historyTimelineAdapter) the history facade calls.
+    historyTimeline: {
+      ...paged,
+      listHistory: method("listHistory", {
+        items: [],
+        nextPosition: null,
+        exhausted: true,
+        policyVersion: "1",
+      }),
+      editSummary: method("editSummary", {
+        id: ID(3),
+        documentId: ID(1),
+        summary: "",
+        summaryEdited: true,
+      }),
+      compareHistory: method("compareHistory", {
+        fromRevisionId: ID(3),
+        toRevisionId: ID(4),
+        summary: {},
+      }),
+    },
     // DG-260: the project services the project tools call.
     projects: {
       ...paged,
@@ -1194,6 +1216,7 @@ const VALID = {
   lock: { verb: "get", documentId: ID(1) },
   thread: { verb: "mark-read", threadId: ID(40) },
   inbox: { verb: "unread" },
+  history: { verb: "list", documentId: ID(1) },
   project_list: {},
   project_get: { documentId: ID(2) },
   project_create: {
@@ -1606,7 +1629,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.18.0",
+    version: "3.19.0", // DG-335 history to 3.19.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1699,7 +1722,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.18.0",
+    version: "3.19.0", // DG-335 history to 3.19.0
   },
 };
 
@@ -2106,10 +2129,11 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "product_set_default" &&
       // DG-334: tools_enable saves the key's tool groups (a preference).
       entry.name !== "tools_enable" &&
-      // DG-335: the lock, thread and inbox facades have write verbs.
+      // DG-335: the lock, thread, inbox and history facades have write verbs.
       entry.name !== "lock" &&
       entry.name !== "thread" &&
       entry.name !== "inbox" &&
+      entry.name !== "history" &&
       !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue|put)$/.test(
         entry.name,
       );

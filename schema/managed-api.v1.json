@@ -43765,7 +43765,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.18.0"
+      "version": "3.19.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44702,6 +44702,13 @@
         "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes."
       },
       {
+        "name": "history",
+        "group": "documents",
+        "operations": ["listHistory", "compareHistory", "editRevisionSummary"],
+        "actions": ["mcp.connect", "history.read", "history.restore"],
+        "authorization": "DG-335 facade over the DG-212 history timeline: list (listHistory), compare (compareHistory), edit-summary (editRevisionSummary). Each verb calls the same history service as its route, through the same history timeline adapter, as the key's person; the history services decide on every call. list and compare need the authoring rule on the document and history.read on every revision they show; a person who may not author the document, an unknown document and a revision of another document are the same not-found as on the route. edit-summary needs history.restore and the authoring rule, then the revision's author, the document's owner or a folder owner: another contributor is forbidden, anyone who may not author the document not-found; the revision stays immutable, each edit is a new summary edit row audited as revision.summary.edit. list pages with the route's sealed cursors (purpose history.list, bound to the document, filter, q and the key). Reads map failures through domainError, the summary edit through the route's summaryEditError. History export stays excluded (owner decision 2026-11-12, contract 3.1.0)."
+      },
+      {
         "name": "project_list",
         "group": "projects",
         "operations": ["listProjects"],
@@ -45005,7 +45012,7 @@
       "workItem": "DG-334",
       "convention": "docs/managed-mcp.md#facade-convention",
       "first": ["find", "guide", "story"],
-      "offered": ["find", "guide", "lock", "thread", "inbox"]
+      "offered": ["find", "guide", "lock", "thread", "inbox", "history"]
     },
     "deprecation": {
       "workItem": "DG-334",
@@ -45145,16 +45152,6 @@
         }
       ],
       "planned": [
-        {
-          "family": "history",
-          "workItem": "DG-335",
-          "operations": ["listHistory", "editRevisionSummary"]
-        },
-        {
-          "family": "compare",
-          "workItem": "DG-335",
-          "operations": ["compareHistory"]
-        },
         {
           "family": "media",
           "workItem": "DG-335",

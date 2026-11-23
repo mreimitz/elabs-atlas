@@ -446,6 +446,8 @@ test("DG-334, DG-333: the server instructions stay within the 8,000-character bu
     locks: stub,
     // DG-335: the inbox facade.
     inbox: stub,
+    // DG-335: the history facade.
+    historyTimeline: stub,
     projects: stub,
     products: stub,
     sharedArrangement: stub,

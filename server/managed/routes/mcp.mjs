@@ -204,6 +204,13 @@ const LOCK_METHODS = Object.freeze([
   "answer",
   "takeover",
 ]);
+// DG-335: the history facade, over the DG-212 history timeline routes'
+// adapter (historyTimelineAdapter).
+const HISTORY_TIMELINE_METHODS = Object.freeze([
+  "listHistory",
+  "editSummary",
+  "compareHistory",
+]);
 // DG-181: the folder publication adapter (optional; its tools need all).
 const FOLDER_PUBLICATION_METHODS = Object.freeze([
   "previewFolderPublication",
@@ -473,7 +480,10 @@ const pastWriteBound = (text) =>
  *   (mcpInboxAdapter, DG-143) is optional and adds the inbox facade
  *   (DG-335), the person's own inbox through their personal API key. Named
  *   apart from the routes' `inbox` (inboxAdapter, browser session only), so
- *   spreading the route dependencies never hands the facade that adapter. `projects` (projectAdapter, DG-260) is optional and
+ *   spreading the route dependencies never hands the facade that adapter.
+ *   `historyTimeline` (historyTimelineAdapter, DG-212) is optional and adds
+ *   the history facade (DG-335): the timeline list, compare and summary
+ *   edits, through the same adapter as the history timeline routes. `projects` (projectAdapter, DG-260) is optional and
  *   adds project_list, project_get, project_create and project_set,
  *   project_stage_set (DG-261), and project_apply,
  *   project_application_decide, project_follow and project_release_add
@@ -533,6 +543,7 @@ export function mcpAdapter({
   comments,
   locks,
   mcpInbox,
+  historyTimeline,
   projects,
   products,
   sharedArrangement,
@@ -586,6 +597,9 @@ export function mcpAdapter({
     (locks !== undefined && !hasMethods(locks, LOCK_METHODS)) ||
     (mcpInbox !== undefined &&
       (!hasMethods(mcpInbox, MCP_INBOX_METHODS) || !paged(mcpInbox))) ||
+    (historyTimeline !== undefined &&
+      (!hasMethods(historyTimeline, HISTORY_TIMELINE_METHODS) ||
+        !paged(historyTimeline))) ||
     (projects !== undefined &&
       (!hasMethods(projects, PROJECT_METHODS) || !paged(projects))) ||
     (products !== undefined &&
@@ -653,6 +667,7 @@ export function mcpAdapter({
       comments,
       locks,
       inbox: mcpInbox,
+      historyTimeline,
       projects,
       products,
       sharedArrangement,

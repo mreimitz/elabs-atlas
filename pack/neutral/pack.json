@@ -63,7 +63,8 @@
       "server/managed/migrations/023-catalog-tile-metadata.sql": "65dfc5128fdcd66b0e6ef1ae3fc49c1ac063c098b7d0b51f58e9e0a636a587d2",
       "server/managed/migrations/061-starter-product-deliveries.sql": "e2c1ff51e94708b72ec360f5143b5dbe198324a646da9e1153dbebd7829fb9f9",
       "server/managed/migrations/081-design-records.sql": "d755d5faea4fd31ccfbcd0e175520a47f53c439ebd36a607588e7fdd3897d4ee",
-      "server/managed/migrations/093-neutral-catalog-receipts.sql": "33b0a2e258f69407e7a126f637306748d72c646fade38b663327f4301756dab4"
+      "server/managed/migrations/093-neutral-catalog-receipts.sql": "33b0a2e258f69407e7a126f637306748d72c646fade38b663327f4301756dab4",
+      "server/managed/migrations/099-drop-earlier-catalog-receipts.sql": "e9ab25542f16bc49b32f030fe019948cc9344e2c67ee8402d181a0a5b9c999c7"
     }
   }
 }

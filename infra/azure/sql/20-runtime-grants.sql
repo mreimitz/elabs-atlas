@@ -211,6 +211,8 @@ GRANT UPDATE (seen_at) ON public.asset_presence TO atlas_runtime;
 -- carry the catalog. Schema 93 (DG-354): three neutral receipt columns beside
 -- the earlier ones, kept equal by the trigger mirror_catalog_receipts (no
 -- EXECUTE needed); the table-level grant covers them, no grant change.
+-- Schema 99 (DG-355): the earlier columns, the trigger and its function are
+-- dropped; no grant change.
 GRANT SELECT, INSERT, UPDATE ON public.hosted_catalog_versions TO atlas_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.hosted_catalog_sources TO atlas_runtime;
 GRANT SELECT, INSERT ON public.hosted_catalog_images TO atlas_runtime;

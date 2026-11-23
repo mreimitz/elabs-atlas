@@ -327,14 +327,17 @@ test("text files are read for digested words, binary files are not", (t) => {
   );
 });
 
-test("the neutral pack keeps a former name out by digest and exempts only the six old migrations", () => {
+test("the neutral pack keeps a former name out by digest and exempts only the seven old migrations", () => {
   const guard = JSON.parse(
     readFileSync(path.join(repoRoot, "pack/neutral/pack.json"), "utf8"),
   ).guard;
   assert.equal(guard.words, undefined, "the neutral pack writes no name down");
   assert.ok(guard.wordDigests.length > 0);
   const pinned = Object.keys(guard.pinned);
-  assert.equal(pinned.length, 6);
   for (const file of pinned)
     assert.match(file, /^server\/managed\/migrations\/\d{3}-[a-z-]+\.sql$/);
+  assert.deepEqual(
+    pinned.map((file) => path.basename(file).slice(0, 3)).sort(),
+    ["014", "015", "023", "061", "081", "093", "099"],
+  );
 });

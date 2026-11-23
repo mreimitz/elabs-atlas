@@ -19,13 +19,18 @@ import {
  * DG-354 (open-source split, hosted vocabulary): the neutral catalog receipts
  * migration on PostgreSQL. A database stopped just before it holds catalog
  * version rows with the three receipts under their earlier column names, set
- * and unset. After the full migration: exactly that migration and the ones
- * after it apply, the earlier migrations keep their checksums, every receipt
- * reads the same under its neutral name, and the earlier name stays readable
- * and writable, because a release migrates while the previous revision still
- * serves and may take the traffic back: whichever name a statement writes,
- * the other follows. The theme name check refuses `base` only (the pack's
- * reserved names are the server's), and a rerun applies nothing.
+ * and unset. Migrated through that migration only: exactly it applies, the
+ * earlier migrations keep their checksums, every receipt reads the same under
+ * its neutral name, and the earlier name stays readable and writable:
+ * whichever name a statement writes, the other follows. The theme name check
+ * refuses `base` only (the pack's reserved names are the server's), and a
+ * rerun of that directory applies nothing.
+ *
+ * DG-355: then migrated to the current schema, the migration that drops the
+ * earlier receipts applies with the ones before it. The earlier columns, the
+ * mirror trigger and its function are gone, every receipt keeps its neutral
+ * value, a write under the neutral name changes only that column, and a
+ * rerun applies nothing.
  */
 const connectionString = process.env.ATLAS_DB_TEST_URL;
 const container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -38,6 +43,9 @@ if (
 
 const FILE = MIGRATION_FILES.find((name) =>
   name.endsWith("-neutral-catalog-receipts.sql"),
+);
+const DROP_FILE = MIGRATION_FILES.find((name) =>
+  name.endsWith("-drop-earlier-catalog-receipts.sql"),
 );
 /** [earlier name, neutral name] of each receipt; the earlier names are the migrations' own. */
 const PAIRS = [
@@ -54,6 +62,7 @@ const iso = (value) => (value === null ? null : value.toISOString());
 
 test("neutral catalog receipts on an upgraded PostgreSQL", async (t) => {
   assert.ok(FILE, "the neutral catalog receipts migration exists");
+  assert.ok(DROP_FILE, "the migration that drops the earlier receipts exists");
   const admin = new pg.Client({ connectionString });
   await admin.connect();
   const name = `atlas_neutral_receipts_${randomUUID().replaceAll("-", "")}`;
@@ -125,10 +134,20 @@ test("neutral catalog receipts on an upgraded PostgreSQL", async (t) => {
   for (const reserved of RESERVED)
     assert.match(themeBefore[0], new RegExp(`'${reserved}'`));
 
-  assert.deepEqual(
-    await migrateManaged({ connectionString: url.href, ssl: false }),
-    migratedFrom(position),
+  // Then through the neutral catalog receipts migration only.
+  const THROUGH = [...BEFORE, FILE];
+  await writeFile(
+    join(prefixDirectory, FILE),
+    await readFile(new URL(FILE, migrationsDirectory)),
   );
+  const throughFile = () =>
+    migrateManaged({
+      connectionString: url.href,
+      ssl: false,
+      directory: prefixDirectory,
+    });
+  assert.deepEqual(await throughFile(), prefixMigration(THROUGH, position));
+  const tenants = [stamped, partly, unset];
 
   const receipts = async (tenant) => {
     const row = (
@@ -242,6 +261,7 @@ test("neutral catalog receipts on an upgraded PostgreSQL", async (t) => {
     const all = at.map(iso);
     assert.deepEqual(await receipts(byOld), { old: all, neutral: all });
     assert.deepEqual(await receipts(byNeutral), { old: all, neutral: all });
+    tenants.push(byOld, byNeutral);
   });
 
   await t.test(
@@ -270,6 +290,125 @@ test("neutral catalog receipts on an upgraded PostgreSQL", async (t) => {
       );
     },
   );
+
+  await t.test("a rerun of that directory applies nothing", async () => {
+    assert.deepEqual(
+      await throughFile(),
+      prefixMigration(THROUGH, THROUGH.length),
+    );
+  });
+
+  // DG-355: the earlier receipts leave once no revision that reads them can serve.
+  const neutralReceipts = async () =>
+    Object.fromEntries(
+      (
+        await db.query(
+          `SELECT tenant_id,${NEUTRAL.join(",")} FROM public.hosted_catalog_versions WHERE tenant_id = ANY($1::uuid[])`,
+          [tenants],
+        )
+      ).rows.map((row) => [
+        row.tenant_id,
+        NEUTRAL.map((column) => iso(row[column])),
+      ]),
+    );
+  const kept = await neutralReceipts();
+  assert.equal(Object.keys(kept).length, 5);
+  const throughChecks = (
+    await db.query(
+      "SELECT version,name,checksum FROM schema_migrations ORDER BY version",
+    )
+  ).rows;
+  assert.equal(throughChecks.length, position + 1);
+  const dropPosition = MIGRATION_FILES.indexOf(DROP_FILE);
+  assert.ok(dropPosition > position);
+
+  assert.deepEqual(
+    await migrateManaged({ connectionString: url.href, ssl: false }),
+    migratedFrom(position + 1),
+  );
+
+  await t.test(
+    "the drop is recorded with its checksum and the earlier ones are unchanged",
+    async () => {
+      const sql = await readFile(new URL(DROP_FILE, migrationsDirectory));
+      const rows = (
+        await db.query(
+          "SELECT version,name,checksum FROM schema_migrations ORDER BY version",
+        )
+      ).rows;
+      assert.deepEqual(rows.slice(0, position + 1), throughChecks);
+      assert.deepEqual(rows.slice(dropPosition, dropPosition + 1), [
+        {
+          version: dropPosition + 1,
+          name: DROP_FILE,
+          checksum: createHash("sha256").update(sql.toString()).digest("hex"),
+        },
+      ]);
+    },
+  );
+
+  await t.test(
+    "the earlier receipts, the mirror trigger and its function are gone",
+    async () => {
+      const columns = (
+        await db.query(
+          `SELECT column_name FROM information_schema.columns
+           WHERE table_schema='public' AND table_name='hosted_catalog_versions'`,
+        )
+      ).rows.map((row) => row.column_name);
+      for (const column of OLD) assert.ok(!columns.includes(column), column);
+      for (const column of NEUTRAL) assert.ok(columns.includes(column), column);
+      assert.deepEqual(
+        (
+          await db.query(
+            `SELECT tgname FROM pg_trigger
+             WHERE tgrelid='public.hosted_catalog_versions'::regclass
+               AND tgname='mirror_catalog_receipts'`,
+          )
+        ).rows,
+        [],
+      );
+      assert.equal(
+        (
+          await db.query(
+            "SELECT to_regprocedure('public.mirror_catalog_receipts()') AS fn",
+          )
+        ).rows[0].fn,
+        null,
+      );
+      for (const column of OLD)
+        await assert.rejects(
+          db.query(
+            `UPDATE public.hosted_catalog_versions SET ${column}=NULL WHERE tenant_id=$1`,
+            [stamped],
+          ),
+          { code: "42703" },
+        );
+    },
+  );
+
+  await t.test("every receipt keeps its neutral value", async () => {
+    assert.deepEqual(await neutralReceipts(), kept);
+  });
+
+  await t.test("a write under the neutral name works as before", async () => {
+    const later = new Date("2026-06-07T08:09:10.000Z");
+    await db.query(
+      `UPDATE public.hosted_catalog_versions SET ${NEUTRAL[0]}=$2,${NEUTRAL[2]}=NULL WHERE tenant_id=$1`,
+      [stamped, later],
+    );
+    const fresh = randomUUID();
+    await db.query(
+      `INSERT INTO public.hosted_catalog_versions (tenant_id,version,${NEUTRAL[1]}) VALUES ($1,1,$2)`,
+      [fresh, later],
+    );
+    tenants.push(fresh);
+    assert.deepEqual(await neutralReceipts(), {
+      ...kept,
+      [stamped]: [iso(later), kept[stamped][1], null],
+      [fresh]: [null, iso(later), null],
+    });
+  });
 
   await t.test("a rerun applies nothing", async () => {
     assert.deepEqual(

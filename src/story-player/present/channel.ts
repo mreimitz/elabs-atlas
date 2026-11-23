@@ -31,17 +31,23 @@
  * - `{ type: "ping", storyId, sessionId, presenter }`: every 500 ms while presenting.
  *
  * Audience to presenter
- * - `{ type: "hello", storyId, sessionId, audience }`: the window opened, reloaded or lost the presenter;
- *   the presenter answers with the current frame. Repeated every 300 ms until a frame arrives.
+ * - `{ type: "hello", storyId, sessionId, audience }`: the window opened, reloaded or has not heard the
+ *   presenter for 1.5 s; the presenter answers with the current frame (a repeat the audience counts
+ *   as heard but does not apply again). Repeated every 300 ms until an answer arrives.
  * - `{ type: "ready", storyId, sessionId, audience, sceneId, beat }`: a frame was applied.
  * - `{ type: "media", storyId, sessionId, audience, sceneId, position, paused }`: the video's play state.
  * - `{ type: "key", storyId, sessionId, audience, op }`: a key pressed in the audience window, forwarded
  *   as a request; only the presenter steps.
  * - `{ type: "pong", storyId, sessionId, audience, presenter }` and `{ type: "bye", storyId, sessionId, audience }`
- *   (sent on `pagehide`): the presenter's "Audience window open" or "No audience window".
+ *   (sent on `pagehide`): the presenter's "Audience window open" or "No audience window". The
+ *   audience sends `pong` in answer to every ping and, while connected, every 300 ms on its own
+ *   (DG-380 heartbeat), so a presenter whose timer the browser slowed still hears it.
  *
- * Timing (study 4): the audience shows "Reconnecting…" after 1.5 s without a presenter; the
- * presenter says "No audience window" after 1.5 s without an answer, or at once on `bye`.
+ * Timing (study 4, DG-380): a browser slows the timers of a hidden presenter tab (once a second,
+ * later once a minute), but still delivers its messages. So the audience, after 1.5 s without a
+ * presenter message, asks with `hello` and shows "Reconnecting…" only when nothing answers for
+ * 3 s (`LOST_MS`); a presenter that is gone is shown within 3.5 s. The presenter says "No
+ * audience window" after 1.5 s without an answer, or at once on `bye`.
  * Nothing is written to the server or to storage here (S16).
  */
 
@@ -60,6 +66,8 @@ export const PRESENT_CHANNEL_PREFIX = "atlas.story.present:";
 export const PING_MS = 500;
 export const HELLO_MS = 300;
 export const SILENCE_MS = 1500;
+/** The audience shows "Reconnecting…" after this long without any presenter message (DG-380). */
+export const LOST_MS = 3000;
 export const POINTER_LEASE_MS = 900;
 
 /** A story id, scene key, revision or publication id: printable, no spaces, bounded. */
@@ -738,6 +746,19 @@ export function createPresenterLink(
 
 export type Connection = "waiting" | "connected" | "reconnecting";
 
+/** The same frame of the same scene shows the same area and card. */
+function sameView(a: ViewMessage, b: ViewMessage): boolean {
+  if (a.frameSeq !== b.frameSeq || a.sceneId !== b.sceneId || a.card !== b.card)
+    return false;
+  if (a.frame === null || b.frame === null) return a.frame === b.frame;
+  return (
+    a.frame.x === b.frame.x &&
+    a.frame.y === b.frame.y &&
+    a.frame.width === b.frame.width &&
+    a.frame.height === b.frame.height
+  );
+}
+
 export interface AudienceLink {
   readonly id: string;
   connection(): Connection;
@@ -766,6 +787,8 @@ export function createAudienceLink(
   let lastSeq = -1;
   let lastPointerSeq = -1;
   let lastViewSeq = -1;
+  /** The view last handed on, so the repeat that follows a probe's answer is not applied again. */
+  let lastView: ViewMessage | null = null;
   let pointerAt = Number.NEGATIVE_INFINITY;
   let pointerActive = false;
   let frame: StateMessage | null = null;
@@ -799,6 +822,7 @@ export function createAudienceLink(
       lastSeq = -1;
       lastPointerSeq = -1;
       lastViewSeq = -1;
+      lastView = null;
       frame = null;
       clearPointer();
     }
@@ -827,10 +851,19 @@ export function createAudienceLink(
           audience: id,
           presenter: m.presenter,
         });
-        if (state === "reconnecting") hello();
+        if (state === "reconnecting") {
+          // The presenter is back: the frame held is still its current one.
+          if (frame) setConnection("connected");
+          else hello();
+        }
         return;
       case "state":
-        if (m.presenter === presenter && m.seq <= lastSeq) return;
+        if (m.presenter === presenter && m.seq <= lastSeq) {
+          // A repeat (the answer to a probe): the presenter is there; nothing to apply again.
+          heard(m.presenter);
+          if (frame && m.seq === lastSeq) setConnection("connected");
+          return;
+        }
         heard(m.presenter);
         lastSeq = m.seq;
         frame = m;
@@ -866,6 +899,8 @@ export function createAudienceLink(
         )
           return;
         lastViewSeq = m.viewSeq;
+        if (lastView && sameView(lastView, m)) return;
+        lastView = m;
         views.forEach((h) => h(m));
         return;
       case "end":
@@ -883,9 +918,12 @@ export function createAudienceLink(
   const timer = e.setInterval(() => {
     if (pointerActive && e.now() - pointerAt >= POINTER_LEASE_MS)
       clearPointer();
-    const silent = e.now() - lastHeard > SILENCE_MS;
-    if (state === "connected" && silent) setConnection("reconnecting");
-    if (state !== "connected") hello();
+    const quiet = e.now() - lastHeard;
+    if (state === "connected" && quiet > LOST_MS) setConnection("reconnecting");
+    // Silence first asks: a hidden presenter's timer is slow, its message handler is not.
+    if (state !== "connected" || quiet > SILENCE_MS) hello();
+    if (state === "connected" && presenter)
+      send({ type: "pong", storyId, sessionId, audience: id, presenter });
   }, HELLO_MS);
   hello();
 

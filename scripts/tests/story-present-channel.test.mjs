@@ -22,6 +22,8 @@ const {
   captureFromNative,
   presentChannelName,
   SILENCE_MS,
+  LOST_MS,
+  HELLO_MS,
 } = (
   await runnerImport(`${root}src/story-player/present/channel.ts`, {
     root,
@@ -34,11 +36,13 @@ const {
 function world() {
   let now = 1000;
   const timers = new Set();
+  /** Windows whose timers do not fire: a hidden tab the browser throttles (DG-380). */
+  const stalled = new Set();
   let n = 0;
   const env = (name) => ({
     now: () => now,
     setInterval: (run, ms) => {
-      const t = { run, ms };
+      const t = { run, ms, name };
       timers.add(t);
       return t;
     },
@@ -61,8 +65,11 @@ function world() {
       ),
     advance(ms) {
       now += ms;
-      for (const t of [...timers]) t.run();
+      for (const t of [...timers]) if (!stalled.has(t.name)) t.run();
     },
+    stall: (name) => stalled.add(name),
+    resume: (name) => stalled.delete(name),
+    now: () => now,
     tick: () => new Promise((r) => setTimeout(r, 15)),
   };
 }
@@ -307,7 +314,7 @@ test("one presentation reconnects: its newer owner replaces the older controller
   second.close();
 });
 
-test("silence: Reconnecting after 1.5 s without a presenter, No audience window after 1.5 s without an answer", async () => {
+test("silence: Reconnecting after 3 s without a presenter, No audience window after 1.5 s without an answer", async () => {
   const w = world();
   const presenter = createPresenterLink("story-1", SESSION, w.env("p"));
   const audience = createAudienceLink("story-1", SESSION, w.env("a"));
@@ -318,7 +325,7 @@ test("silence: Reconnecting after 1.5 s without a presenter, No audience window 
   assert.equal(presenter.audience().open, true);
   // The presenter tab goes away without a word (a crash): the audience keeps the scene, says Reconnecting.
   presenter.close();
-  w.advance(SILENCE_MS + 1);
+  w.advance(LOST_MS + 1);
   assert.equal(audience.connection(), "reconnecting");
   // A new presenter tab (a reload) re-attaches it to the frame it publishes.
   const reloaded = createPresenterLink("story-1", SESSION, w.env("p"));
@@ -333,6 +340,134 @@ test("silence: Reconnecting after 1.5 s without a presenter, No audience window 
   await w.tick();
   assert.equal(reloaded.audience().open, false);
   reloaded.close();
+});
+
+test("DG-380: a hidden presenter (its timer stopped for 90 s, its messages still answered) keeps the audience connected and open", async () => {
+  const w = world();
+  const p = createPresenterLink("hidden-story", SESSION, w.env("p"));
+  const a = createAudienceLink("hidden-story", SESSION, w.env("a"));
+  const raw = w.raw("hidden-story");
+  const area = { x: 0, y: 0, width: 800, height: 450 };
+  const states = [];
+  const views = [];
+  const connections = [];
+  /** When the presenter last heard the audience: any audience message counts (its `lastHeard`). */
+  const heardAt = [];
+  raw.onmessage = (event) => {
+    if (event.data?.audience === a.id) heardAt.push(w.now());
+  };
+  a.onState((m) => states.push(m.seq));
+  a.onView((m) => views.push(m.viewSeq));
+  a.onConnection((c) => connections.push(c));
+  try {
+    await w.tick();
+    p.publish(frame("s-diagram"));
+    await w.tick();
+    p.view({ frame: area, card: null });
+    await w.tick();
+    assert.equal(a.connection(), "connected");
+    assert.equal(p.audience().open, true);
+    // The control window goes behind the fullscreen audience window: no more pings.
+    w.stall("p");
+    heardAt.length = 0;
+    connections.length = 0;
+    const start = w.now();
+    while (w.now() - start < 90_000) {
+      w.advance(HELLO_MS);
+      await w.tick();
+      assert.equal(
+        a.connection(),
+        "connected",
+        `still connected ${w.now() - start} ms after the presenter's timer stopped`,
+      );
+    }
+    assert.deepEqual(connections, [], "the label never appeared");
+    assert.deepEqual(states, [1], "the repeated frame is not applied again");
+    assert.equal(views.length, 1, "the repeated view is not applied again");
+    // The presenter's own rule: "No audience window" after 1.5 s without a message.
+    const gaps = heardAt.slice(1).map((at, i) => at - heardAt[i]);
+    assert.ok(heardAt.length > 0, "the audience kept talking");
+    assert.ok(
+      Math.max(...gaps) <= SILENCE_MS,
+      `the audience is heard at least every ${SILENCE_MS} ms (longest gap ${Math.max(...gaps)} ms)`,
+    );
+    // The control window comes back: its first timer turn still sees the audience.
+    w.resume("p");
+    w.advance(HELLO_MS);
+    assert.equal(p.audience().open, true, "no 'No audience window' on return");
+  } finally {
+    raw.close();
+    a.close();
+    p.close();
+  }
+});
+
+test("DG-380: a presenter that is gone shows Reconnecting within 3.5 s; its first answer clears it without applying the frame again", async () => {
+  const w = world();
+  const p = createPresenterLink("gone-story", SESSION, w.env("p"));
+  const a = createAudienceLink("gone-story", SESSION, w.env("a"));
+  const raw = w.raw("gone-story");
+  const states = [];
+  a.onState((m) => states.push(m));
+  try {
+    await w.tick();
+    p.publish(frame("s-open"));
+    await w.tick();
+    assert.equal(a.connection(), "connected");
+    const held = states.at(-1);
+    // The presenter stops answering altogether (a frozen or closed tab).
+    p.close();
+    const start = w.now();
+    let shownAfter = null;
+    while (w.now() - start < 5_000 && shownAfter === null) {
+      w.advance(HELLO_MS);
+      await w.tick();
+      const quiet = w.now() - start;
+      if (a.connection() === "reconnecting") shownAfter = quiet;
+      else if (quiet <= LOST_MS)
+        assert.equal(
+          a.connection(),
+          "connected",
+          `probing at ${quiet} ms, no label yet`,
+        );
+    }
+    assert.ok(shownAfter !== null, "the label appears");
+    assert.ok(
+      shownAfter <= 3_500,
+      `the label appears within 3.5 s (${shownAfter} ms)`,
+    );
+    assert.ok(shownAfter > LOST_MS, "not on the first silence: it asks first");
+    // The tab answers again with the frame it holds: connected, and nothing applied twice.
+    raw.postMessage(held);
+    await w.tick();
+    assert.equal(
+      a.connection(),
+      "connected",
+      "a repeated frame counts as heard",
+    );
+    assert.equal(states.length, 1, "the repeat is not applied again");
+    // Silent again, then only a ping: with a frame held, that is enough.
+    for (let quiet = 0; quiet <= LOST_MS; quiet += HELLO_MS)
+      w.advance(HELLO_MS);
+    w.advance(HELLO_MS);
+    assert.equal(a.connection(), "reconnecting");
+    raw.postMessage({
+      type: "ping",
+      storyId: "gone-story",
+      sessionId: SESSION,
+      presenter: held.presenter,
+    });
+    await w.tick();
+    assert.equal(
+      a.connection(),
+      "connected",
+      "a ping restores it when a frame is held",
+    );
+    assert.equal(states.length, 1);
+  } finally {
+    raw.close();
+    a.close();
+  }
 });
 
 test("pointer packets are bounded, frame-specific, ordered, leased and never replayed", async () => {

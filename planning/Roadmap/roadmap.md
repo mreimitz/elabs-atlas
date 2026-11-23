@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T18:18:32Z"
+timestamp: "2026-11-23T18:19:32Z"
 status: "active"
 ---
 
@@ -122,7 +122,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `active`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
-* [DG-446-story-version-links-open](DG-446-story-version-links-open/item.md) — Story version links open that version · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -435,6 +434,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-443-bound-the-stored-yaml](completed/DG-443-bound-the-stored-yaml/item.md) — Bound the stored-YAML readers DG-441 left · `done`
 * [DG-444-bound-the-browser-s](completed/DG-444-bound-the-browser-s/item.md) — Bound the browser's front-matter reader · `done`
 * [DG-445-release-add-leaves-no](completed/DG-445-release-add-leaves-no/item.md) — Release add leaves no releases document on a stale project save · `done`
+* [DG-446-story-version-links-open](completed/DG-446-story-version-links-open/item.md) — Story version links open that version · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

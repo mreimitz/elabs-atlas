@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T18:05:21Z"
+timestamp: "2026-11-23T18:19:32Z"
 status: "current"
 ---
 
@@ -2325,6 +2325,21 @@ Completed 2026-11-23. Roadmap item: [DG-445](/Roadmap/completed/DG-445-release-a
 - `server/managed/routes/domain.mjs`
 - `server/managed/mcp/product-tools.mjs`
 - `server/managed/repositories/hosted-catalog.mjs`
+
+### DG-446 — Story version links open that version
+
+Completed 2026-11-23. Roadmap item: [DG-446](/Roadmap/completed/DG-446-story-version-links-open/item.md).
+
+**Shipped:** A story's version link (#m/doc/<id>&history=<revision>) opens Details on Versions with that version expanded and focused, whether pasted in a fresh tab or followed from the open story page; the address then moves on to the story page, and Escape leaves it as before. The story redirect in document-view waits while &history= is set, as it does for &compare= (DG-387). Walk step storyVersionLinkWalk covers both ways (the open-tab check fails without the fix). Landed 98cdd90f.
+
+**Planned vs delivered:** The item assumed every story version link was dropped; a link pasted in a fresh tab already worked, only one followed from an open story page lost the version.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/managed/document-view.tsx`
+- `scripts/tests/managed-e2e-browser.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T18:19:32Z"
+timestamp: "2026-11-23T20:31:48Z"
 status: "active"
 ---
 
@@ -122,6 +122,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `active`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
+* [DG-447-smoke-managed-rejects-every](DG-447-smoke-managed-rejects-every/item.md) — smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree) · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

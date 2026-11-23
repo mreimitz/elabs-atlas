@@ -32,6 +32,10 @@ export const TOOL_ERROR_CODES = Object.freeze([
   "forbidden",
   "precondition-failed",
   "conflict",
+  // DG-335: another person's draft lock (lock and every save) and a
+  // suggestion whose text the draft no longer holds (thread accept).
+  "locked",
+  "suggestion-stale",
   "validation-failed",
   "invalid-cursor",
   "capacity-exceeded",
@@ -127,7 +131,10 @@ export function facade({
         if: { properties: { verb: { const: verb } }, required: ["verb"] },
         // Another verb's argument is refused (a `false` property schema);
         // the verb's own required arguments are required.
+        // `type` keeps a shared branch, factored into $defs by
+        // withDefinitions, valid under strict types (DG-335).
         then: {
+          type: "object",
           properties: Object.fromEntries([
             ...(verbs[verb].required ?? []).map((key) => [key, true]),
             ...foreign.map((key) => [key, false]),

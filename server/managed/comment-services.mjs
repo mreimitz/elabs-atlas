@@ -685,8 +685,11 @@ export function createCommentServices(config) {
      * Returns `{ ...thread view, revisionId }`.
      */
     async acceptSuggestion(input) {
-      exactInput(input, ["actor", "threadId", "requestId"]);
+      exactInput(input, ["actor", "threadId", "requestId"], ["via"]);
       const { actor, requestId } = input;
+      // DG-335: the MCP thread facade passes via "mcp"; the accepted text is
+      // then stored as an MCP revision (DG-212), like every MCP save.
+      const revisionKind = viaOf(input.via) === "mcp" ? "mcp" : undefined;
       const audit = commandAudit(
         actor,
         COMMENT_AUDIT_ACTIONS.acceptSuggestion,
@@ -738,7 +741,7 @@ export function createCommentServices(config) {
           requestId,
         },
         // DG-408: an accepted suggestion stores every heading with its id, as a save does.
-        { headingIds: true },
+        { headingIds: true, ...(revisionKind ? { revisionKind } : {}) },
       );
       return notifying(
         async (tx, notify) => {

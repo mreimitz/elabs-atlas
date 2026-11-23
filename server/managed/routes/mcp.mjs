@@ -5,6 +5,7 @@ import { UUID } from "./domain.mjs";
 import { SHARED_ARRANGEMENT_ADAPTER_METHODS } from "./shared-arrangement.mjs";
 import { TAG_ADAPTER_METHODS } from "./tags.mjs";
 import { BLOCK_SERVICE_METHODS } from "./blocks.mjs";
+import { MCP_INBOX_METHODS } from "./inbox.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { YAML_WRITE_LIMITS, yamlWriteProblem } from "../safe-yaml.mjs";
 import { createManagedTools } from "../mcp/tools.mjs";
@@ -188,6 +189,20 @@ const COMMENT_METHODS = Object.freeze([
   "getThread",
   "reply",
   "updateThread",
+  // DG-335: the thread facade (suggestions, read state, mute).
+  "acceptSuggestion",
+  "rejectSuggestion",
+  "markRead",
+  "setMute",
+]);
+// DG-335: the lock facade, over the lock routes' adapter (locksAdapter).
+const LOCK_METHODS = Object.freeze([
+  "get",
+  "acquire",
+  "release",
+  "requestTakeover",
+  "answer",
+  "takeover",
 ]);
 // DG-181: the folder publication adapter (optional; its tools need all).
 const FOLDER_PUBLICATION_METHODS = Object.freeze([
@@ -453,7 +468,12 @@ const pastWriteBound = (text) =>
  *   `publicationReferences`) is optional too and adds the Markdown document
  *   tools (document_read, find).
  *   `comments` (commentsAdapter, DG-211) is optional and adds the seven
- *   comment_* tools. `projects` (projectAdapter, DG-260) is optional and
+ *   comment_* tools and the thread facade (DG-335). `locks` (locksAdapter,
+ *   DG-204) is optional and adds the lock facade (DG-335). `mcpInbox`
+ *   (mcpInboxAdapter, DG-143) is optional and adds the inbox facade
+ *   (DG-335), the person's own inbox through their personal API key. Named
+ *   apart from the routes' `inbox` (inboxAdapter, browser session only), so
+ *   spreading the route dependencies never hands the facade that adapter. `projects` (projectAdapter, DG-260) is optional and
  *   adds project_list, project_get, project_create and project_set,
  *   project_stage_set (DG-261), and project_apply,
  *   project_application_decide, project_follow and project_release_add
@@ -511,6 +531,8 @@ export function mcpAdapter({
   references,
   views,
   comments,
+  locks,
+  mcpInbox,
   projects,
   products,
   sharedArrangement,
@@ -561,6 +583,9 @@ export function mcpAdapter({
         typeof views.forDocument !== "function" ||
         typeof views.changedSinceVisit !== "function")) ||
     (comments !== undefined && !hasMethods(comments, COMMENT_METHODS)) ||
+    (locks !== undefined && !hasMethods(locks, LOCK_METHODS)) ||
+    (mcpInbox !== undefined &&
+      (!hasMethods(mcpInbox, MCP_INBOX_METHODS) || !paged(mcpInbox))) ||
     (projects !== undefined &&
       (!hasMethods(projects, PROJECT_METHODS) || !paged(projects))) ||
     (products !== undefined &&
@@ -626,6 +651,8 @@ export function mcpAdapter({
       references,
       views,
       comments,
+      locks,
+      inbox: mcpInbox,
       projects,
       products,
       sharedArrangement,

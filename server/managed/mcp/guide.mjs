@@ -477,7 +477,6 @@ const RETRY = [
 
 const ERROR_CODES = [
   ...TOOL_ERROR_CODES,
-  "locked",
   "precondition-required",
   "directory-sign-in-required",
 ];

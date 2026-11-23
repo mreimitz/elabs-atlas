@@ -38,6 +38,8 @@ const full = () =>
         "references",
         "views",
         "comments",
+        "locks",
+        "inbox",
         "projects",
         "products",
         "sharedArrangement",

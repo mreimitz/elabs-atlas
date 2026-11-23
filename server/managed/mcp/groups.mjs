@@ -51,7 +51,7 @@ export const GROUP_PURPOSES = Object.freeze({
     "Project files: list, read, create, edit, stages, applications, follows and releases.",
   products: "Product files: list, read, create, uses and every product edit.",
   comments:
-    "Comment threads on documents: list, read, create, reply, resolve, reopen and reattach.",
+    "Comment threads on documents: list, read, create, reply, resolve, reopen and reattach; accept or reject suggestions, mark read and mute (thread); a document's draft lock and takeover (lock); your own inbox: list, unread count, mark read (inbox).",
   admin:
     "Administration (administrators only): users, administrators, orphaned folders, and reading and changing themes and story templates.",
   stories:
@@ -202,6 +202,9 @@ const MEMBERS = {
     "comment_resolve",
     "comment_reopen",
     "comment_reattach",
+    "lock",
+    "thread",
+    "inbox",
   ],
   admin: [
     "admin_users_list",

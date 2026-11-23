@@ -206,7 +206,9 @@ export const ERROR_HINTS = Object.freeze({
   conflict:
     "It conflicts with the current state (a concurrent change, a stale expected revision, a stale proposal base, an unacknowledged wider audience or a refused rule). Read again before retrying.",
   locked:
-    "Another person is editing this document in Atlas (named in the error). Do not retry the write now; ask the person to hand it over or wait until their lock expires (2 minutes after their editor closes), then read again.",
+    "Another person is editing this document in Atlas (named in the error). Do not retry the write now; ask the person to hand it over or wait until their lock expires (2 minutes after their editor closes), then read again. lock with verb get names the holder; request-takeover asks them.",
+  "suggestion-stale":
+    "The draft no longer holds the text this suggestion changes. Read the document and the thread again; reject the suggestion or tell the person.",
   "validation-failed":
     "The YAML is not valid for this document. Fix the YAML (see diagnostics when present) and retry.",
   "request-too-large":

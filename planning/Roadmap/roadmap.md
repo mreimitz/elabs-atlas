@@ -81,7 +81,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-329-design-picker-defaults](DG-329-design-picker-defaults/item.md) — Design and theme picker, defaults, Properties › Design · `active`
 * [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `planned`
 * [DG-333-mcp-served-guidance](DG-333-mcp-served-guidance/item.md) — MCP served guidance and skill · `active`
-* [DG-335-mcp-collaboration-history-media](DG-335-mcp-collaboration-history-media/item.md) — MCP coverage for collaboration, history, media and the Design area · `planned`
+* [DG-335-mcp-collaboration-history-media](DG-335-mcp-collaboration-history-media/item.md) — MCP coverage for collaboration, history, media and the Design area · `active`
 * [DG-337-hosted-reads-access-once-per-request](DG-337-hosted-reads-access-once-per-request/item.md) — Hosted reads decide access once per request and read in sets · `active`
 * [DG-338-hosted-freshness-and-page-loading](DG-338-hosted-freshness-and-page-loading/item.md) — Hosted freshness and page loading: conditional reads, one change stream, pages in one hop · `active`
 * [DG-339-hosted-events-and-safety-nets](DG-339-hosted-events-and-safety-nets/item.md) — Hosted events for the rest and read safety nets retired · `active`

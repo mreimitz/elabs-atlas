@@ -59,6 +59,7 @@ import { documentTools } from "./document-tools.mjs";
 import { assetStatsTools, changedSinceVisitTools } from "./stats-tools.mjs";
 import { tagTools } from "./tag-tools.mjs";
 import { commentTools } from "./comment-tools.mjs";
+import { collaborationTools } from "./collaboration-tools.mjs";
 import { projectTools } from "./project-tools.mjs";
 import { productTools } from "./product-tools.mjs";
 import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
@@ -551,7 +552,9 @@ const STEP_IDS_ON_SAVE =
  * save into the person's Personal copy (public-edit.mjs); without it such a
  * write is refused. `tags` (tagsAdapter, DG-319) adds tags_get, tags_set and
  * tags_suggest. `blocks` (routes/blocks.mjs blockAdapter, DG-165) adds the
- * document_block_* tools (block-tools.mjs).
+ * document_block_* tools (block-tools.mjs). `locks` (locksAdapter) and
+ * `inbox` (routes/inbox.mjs mcpInboxAdapter) add the DG-335 lock and inbox
+ * facades (collaboration-tools.mjs).
  */
 export function createManagedTools({
   reads,
@@ -577,6 +580,8 @@ export function createManagedTools({
   references,
   views,
   comments,
+  locks,
+  inbox,
   projects,
   products,
   sharedArrangement,
@@ -3424,6 +3429,17 @@ export function createManagedTools({
   // DG-211: comment threads, over the DG-203 comment services.
   if (comments)
     tools.push(...commentTools({ tool, envelope: withEnvelope, comments }));
+  // DG-335: the lock facade (the draft lock routes), the thread facade
+  // (suggestion accept and reject, thread read and mute) and the inbox facade
+  // (the MCP inbox adapter), over the same adapters as their routes.
+  tools.push(
+    ...collaborationTools({
+      envelope: withEnvelope,
+      locks,
+      comments,
+      inbox,
+    }),
+  );
   // DG-260: the project tools, over the same adapter as /api/v1/projects.
   if (projects)
     tools.push(

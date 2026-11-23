@@ -50,6 +50,10 @@ const ADAPTERS = {
   references: stub,
   views: stub,
   comments: stub,
+  // DG-335: the lock facade.
+  locks: stub,
+  // DG-335: the inbox facade.
+  inbox: stub,
   projects: stub,
   products: stub,
   sharedArrangement: stub,
@@ -124,9 +128,13 @@ test("guide is a core facade with the nine topics, offered and in the contract",
     "references",
     "errors",
   ]);
+  // DG-335 added the lock, thread and inbox facades.
   assert.deepEqual(managedContract["x-managed-mcp"].facades.offered, [
     "find",
     "guide",
+    "lock",
+    "thread",
+    "inbox",
   ]);
   assert.equal(byName.has("spec_guide"), false);
   for (const kind of ["architecture", "illustration", "doc", "story"])

@@ -300,6 +300,41 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       createThread: method("createThread", { thread: {}, entries: [] }),
       reply: method("reply", { id: ID(41) }),
       updateThread: method("updateThread", { thread: {}, entries: [] }),
+      // DG-335: the thread facade's methods.
+      acceptSuggestion: method("acceptSuggestion", {
+        thread: {},
+        entries: [],
+        revisionId: ID(42),
+      }),
+      rejectSuggestion: method("rejectSuggestion", { thread: {}, entries: [] }),
+      markRead: method("markRead", { lastReadAt: null, muted: false }),
+      setMute: method("setMute", { lastReadAt: null, muted: true }),
+    },
+    // DG-335: the lock routes' adapter methods the lock facade calls.
+    locks: {
+      get: method("get", { documentId: ID(1), holder: null, mine: false }),
+      acquire: method("acquire", {
+        documentId: ID(1),
+        holder: null,
+        mine: true,
+      }),
+      release: method("release", null),
+      requestTakeover: method("requestTakeover", { documentId: ID(1) }),
+      answer: method("answer", { documentId: ID(1) }),
+      takeover: method("takeover", { documentId: ID(1), mine: true }),
+    },
+    // DG-335: the MCP inbox adapter (routes/inbox.mjs mcpInboxAdapter).
+    mcpInbox: {
+      ...paged,
+      list: method("inbox.list", {
+        items: [],
+        nextPosition: null,
+        exhausted: true,
+        policyVersion: "1",
+      }),
+      unread: method("inbox.unread", { unread: 0, more: false }),
+      markRead: method("inbox.markRead", null),
+      markAllRead: method("inbox.markAllRead", null),
     },
     // DG-260: the project services the project tools call.
     projects: {
@@ -1155,6 +1190,10 @@ const VALID = {
     threadId: ID(40),
     anchor: { kind: "element", elementId: "root" },
   },
+  // DG-335: the collaboration facades.
+  lock: { verb: "get", documentId: ID(1) },
+  thread: { verb: "mark-read", threadId: ID(40) },
+  inbox: { verb: "unread" },
   project_list: {},
   project_get: { documentId: ID(2) },
   project_create: {
@@ -1567,7 +1606,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.16.0",
+    version: "3.17.0",
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1660,7 +1699,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "3.16.0",
+    version: "3.17.0",
   },
 };
 
@@ -2067,6 +2106,10 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "product_set_default" &&
       // DG-334: tools_enable saves the key's tool groups (a preference).
       entry.name !== "tools_enable" &&
+      // DG-335: the lock, thread and inbox facades have write verbs.
+      entry.name !== "lock" &&
+      entry.name !== "thread" &&
+      entry.name !== "inbox" &&
       !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue|put)$/.test(
         entry.name,
       );

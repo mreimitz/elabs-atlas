@@ -43765,7 +43765,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "3.16.0"
+      "version": "3.17.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44664,6 +44664,44 @@
         "authorization": "DG-211. Same service as updateCommentThread with a new anchor. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call."
       },
       {
+        "name": "lock",
+        "group": "comments",
+        "operations": [
+          "getDocumentLock",
+          "acquireDocumentLock",
+          "releaseDocumentLock",
+          "requestDocumentLockTakeover",
+          "answerDocumentLockTakeover",
+          "takeOverDocumentLock"
+        ],
+        "actions": ["mcp.connect", "document.read", "document.write"],
+        "authorization": "DG-335 facade, one verb per lock route: get (getDocumentLock), acquire (acquireDocumentLock), release (releaseDocumentLock), request-takeover (requestDocumentLockTakeover), answer (answerDocumentLockTakeover), take-over (takeOverDocumentLock). Each verb calls the same lock service as its route, as the key's person: reading the lock follows the comment read rule (draft access or the current publication; otherwise not-found; only an editor sees the holder, the request and the viewers); every other verb needs write access as a save does (document.write, plus catalog.write for a shared catalog asset): a reader is forbidden, a non-reader not-found. Another person's live lock is locked. Failures map through lockError, as on the routes; release answers {documentId, released: true} where the route answers 204."
+      },
+      {
+        "name": "thread",
+        "group": "comments",
+        "operations": [
+          "acceptCommentSuggestion",
+          "rejectCommentSuggestion",
+          "markCommentThreadRead",
+          "muteCommentThread"
+        ],
+        "actions": ["mcp.connect", "document.read"],
+        "authorization": "DG-335 facade: accept (acceptCommentSuggestion), reject (rejectCommentSuggestion), mark-read (markCommentThreadRead), mute (muteCommentThread). Each verb calls the same comment service as its route, as the key's person; the comment policy decides on every call. A thread the person cannot read is not-found; accepting needs draft access (forbidden otherwise) and saves through the same save checks (the accepted text is a revision of kind mcp; another person's draft lock is locked); rejecting needs the resolve right (forbidden otherwise); a thread no longer open is conflict, a stale suggestion suggestion-stale. Read state and mute are the person's own. Failures map through commentError, as on the routes."
+      },
+      {
+        "name": "inbox",
+        "group": "comments",
+        "operations": [
+          "listInbox",
+          "getInboxUnread",
+          "markInboxEntryRead",
+          "markAllInboxRead"
+        ],
+        "actions": ["mcp.connect", "session.read"],
+        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes."
+      },
+      {
         "name": "project_list",
         "group": "projects",
         "operations": ["listProjects"],
@@ -44967,7 +45005,7 @@
       "workItem": "DG-334",
       "convention": "docs/managed-mcp.md#facade-convention",
       "first": ["find", "guide", "story"],
-      "offered": ["find", "guide"]
+      "offered": ["find", "guide", "lock", "thread", "inbox"]
     },
     "deprecation": {
       "workItem": "DG-334",
@@ -45107,38 +45145,6 @@
         }
       ],
       "planned": [
-        {
-          "family": "locks",
-          "workItem": "DG-335",
-          "operations": [
-            "getDocumentLock",
-            "acquireDocumentLock",
-            "releaseDocumentLock",
-            "requestDocumentLockTakeover",
-            "answerDocumentLockTakeover",
-            "takeOverDocumentLock"
-          ]
-        },
-        {
-          "family": "inbox",
-          "workItem": "DG-335",
-          "operations": [
-            "listInbox",
-            "getInboxUnread",
-            "markInboxEntryRead",
-            "markAllInboxRead"
-          ]
-        },
-        {
-          "family": "suggestions",
-          "workItem": "DG-335",
-          "operations": [
-            "acceptCommentSuggestion",
-            "rejectCommentSuggestion",
-            "markCommentThreadRead",
-            "muteCommentThread"
-          ]
-        },
         {
           "family": "history",
           "workItem": "DG-335",

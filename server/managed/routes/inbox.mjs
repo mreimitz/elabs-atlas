@@ -28,7 +28,9 @@ import {
  *   an unknown id are the same 404 `not-found`
  * - `POST /api/v1/me/inbox/read-all` → 204
  *
- * Browser session only, as every /api/v1/me route: the session cookie (401),
+ * Browser session only, as every /api/v1/me route (the person's own inbox
+ * reaches hosted MCP through `mcpInboxAdapter` below, DG-335, never through
+ * these routes): the session cookie (401),
  * the inbox adapter (503), for the POST routes exact Origin plus the
  * session-bound `X-CSRF-Token` (403 `csrf-invalid`), identity recheck
  * (401/503), canonical UUID path parameter and the query (400),
@@ -91,6 +93,45 @@ export function inboxAdapter({ inbox, pagination, tenantId } = {}) {
     settings: ({ actor }) => inbox.settings({ actor }),
     setSettings: ({ actor, offEvents }) =>
       inbox.setSettings({ actor, offEvents }),
+  });
+}
+
+/** The inbox service methods the hosted MCP `inbox` facade reaches. */
+export const MCP_INBOX_METHODS = Object.freeze([
+  "list",
+  "unread",
+  "markRead",
+  "markAllRead",
+]);
+
+/**
+ * DG-335: the hosted MCP inbox adapter, over the same inbox services as
+ * `inboxAdapter`, for the `inbox` facade only (composition passes it to
+ * mcpAdapter, never to a route). It is the one caller that sets `apiKey:
+ * true`, which admits a personal API key acting as its own person: every
+ * method still reads and marks only the caller's own entries (`recipient_id`
+ * is the actor), and another person's entry is the route's `not-found`. The
+ * HTTP adapter above never forwards `apiKey`, so the /api/v1/me routes stay
+ * browser-session only. Same arguments as `inboxAdapter`.
+ */
+export function mcpInboxAdapter({ inbox, pagination, tenantId } = {}) {
+  if (
+    MCP_INBOX_METHODS.some((name) => typeof inbox?.[name] !== "function") ||
+    typeof pagination?.begin !== "function" ||
+    typeof pagination?.page !== "function" ||
+    typeof tenantId !== "string" ||
+    !tenantId
+  )
+    throw new Error("The MCP inbox requires the inbox services.");
+  return Object.freeze({
+    tenantId,
+    pagination,
+    list: ({ actor, position, limit }) =>
+      inbox.list({ actor, position, limit, apiKey: true }),
+    unread: ({ actor }) => inbox.unread({ actor, apiKey: true }),
+    markRead: ({ actor, entryId }) =>
+      inbox.markRead({ actor, entryId, apiKey: true }),
+    markAllRead: ({ actor }) => inbox.markAllRead({ actor, apiKey: true }),
   });
 }
 

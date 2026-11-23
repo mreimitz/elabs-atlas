@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
-import { createServiceContext, requireDecision } from "./service-context.mjs";
+import {
+  API_KEY_CREDENTIAL,
+  createServiceContext,
+  requireDecision,
+} from "./service-context.mjs";
 import {
   draftAccess,
   effectiveDocumentAccess,
@@ -914,6 +918,20 @@ function displayTitle(p) {
 function requireSessionActor(actor) {
   if (actor?.credential !== undefined) throw new StoreError("not-found");
 }
+/**
+ * The inbox itself (list, unread, markRead, markAllRead): a browser session,
+ * or (DG-335) with `apiKey: true` a personal API key acting as its own
+ * person. Only the hosted MCP inbox adapter (routes/inbox.mjs
+ * mcpInboxAdapter) passes `apiKey`; the HTTP adapter never forwards it, so the
+ * /api/v1/me/inbox routes stay browser-session only. Anything else is the
+ * same `not-found` as before.
+ */
+function requireInboxActor(actor, apiKey) {
+  if (apiKey !== false && apiKey !== true)
+    throw new StoreError("invalid-input");
+  if (apiKey && actor?.credential === API_KEY_CREDENTIAL) return;
+  requireSessionActor(actor);
+}
 
 export function createInbox(config) {
   const c = config.context ?? createServiceContext(config),
@@ -1384,8 +1402,8 @@ export function createInbox(config) {
      * GET /api/v1/me/inbox: one internal page
      * `{items, nextPosition, exhausted, policyVersion}`.
      */
-    list({ actor, position = null, limit = 50 }) {
-      requireSessionActor(actor);
+    list({ actor, position = null, limit = 50, apiKey = false }) {
+      requireInboxActor(actor, apiKey);
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
         throw new StoreError("invalid-input");
       const start = decodePosition(position);
@@ -1461,8 +1479,8 @@ export function createInbox(config) {
      * window exists, or the bound or the read budget stopped the scan before
      * the last unread entry.
      */
-    unread({ actor }) {
-      requireSessionActor(actor);
+    unread({ actor, apiKey = false }) {
+      requireInboxActor(actor, apiKey);
       return c.store
         .read(async (tx) => {
           const state = await c.authenticate(tx, actor);
@@ -1517,8 +1535,8 @@ export function createInbox(config) {
      * entries read (an already read entry stays as it is). Another person's
      * entry and an unknown id are the same `not-found`.
      */
-    markRead({ actor, entryId }) {
-      requireSessionActor(actor);
+    markRead({ actor, entryId, apiKey = false }) {
+      requireInboxActor(actor, apiKey);
       requireUuid(entryId);
       return c.store.transaction(async (tx) => {
         await c.authenticate(tx, actor);
@@ -1542,8 +1560,8 @@ export function createInbox(config) {
     },
 
     /** POST /api/v1/me/inbox/read-all: every entry of the caller created up to now. */
-    markAllRead({ actor }) {
-      requireSessionActor(actor);
+    markAllRead({ actor, apiKey = false }) {
+      requireInboxActor(actor, apiKey);
       return c.store.transaction(async (tx) => {
         await c.authenticate(tx, actor);
         const { rowCount } = await tx.query(

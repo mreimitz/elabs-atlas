@@ -48,7 +48,7 @@ import {
   shippedIconReader,
 } from "./product-from-catalog.mjs";
 import { createProjectServices } from "./project-services.mjs";
-import { inboxAdapter } from "./routes/inbox.mjs";
+import { inboxAdapter, mcpInboxAdapter } from "./routes/inbox.mjs";
 import { createEventServices } from "./event-services.mjs";
 import { createEventStreamHub } from "./event-stream.mjs";
 import { createInbox, createNotifier } from "./notification-services.mjs";
@@ -1401,8 +1401,17 @@ function composeWith({
       }
       // DG-143 owner inbox: the signed-in person's entries, each checked
       // again at read time, paged with the read adapter's cursor pagination.
+      const inboxServices = (seams.createInbox ?? createInbox)(catalogConfig);
       dependencies.inbox = inboxAdapter({
-        inbox: (seams.createInbox ?? createInbox)(catalogConfig),
+        inbox: inboxServices,
+        pagination: cursors.pagination,
+        tenantId,
+      });
+      // DG-335: the same services for the hosted MCP inbox facade alone; this
+      // adapter admits the personal API key as its own person (the routes
+      // above never do). No route reads it; mcpAdapter takes it as `mcpInbox`.
+      dependencies.mcpInbox = mcpInboxAdapter({
+        inbox: inboxServices,
         pagination: cursors.pagination,
         tenantId,
       });
@@ -1764,6 +1773,10 @@ function composeWith({
           views: viewServices,
           // DG-211: the comment tools over the same comment adapter as the routes.
           comments: dependencies.comments,
+          // DG-335: the lock facade over the lock routes' adapter.
+          locks: dependencies.locks,
+          // DG-335: the inbox facade over the MCP inbox adapter.
+          mcpInbox: dependencies.mcpInbox,
           // DG-260: the project tools over the same project adapter as the routes.
           projects: dependencies.projects,
           // DG-256: the product tools over the same product adapter as the routes.

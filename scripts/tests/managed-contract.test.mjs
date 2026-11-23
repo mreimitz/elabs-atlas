@@ -2783,6 +2783,10 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     views: stub,
     // DG-211: the comment tools need the comment adapter.
     comments: stub,
+    // DG-335: the lock facade.
+    locks: stub,
+    // DG-335: the inbox facade.
+    inbox: stub,
     // DG-260: the project tools need the project adapter.
     projects: stub,
     // DG-256/DG-258: the product tools need the product adapter, as the
@@ -2930,7 +2934,14 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     order:
       "One family at a time, as each facade ships (find, guide, story, ...); the tool groups cover the families not yet folded.",
   });
-  assert.deepEqual(mcp.facades.offered, ["find", "guide"]);
+  // DG-335 added the lock, thread and inbox facades.
+  assert.deepEqual(mcp.facades.offered, [
+    "find",
+    "guide",
+    "lock",
+    "thread",
+    "inbox",
+  ]);
   assert.equal(SERVER_INFO.version.split(".")[0], "3");
   const offeredNames = offeredTools.map((tool) => tool.name);
   for (const removed of ["reference_search", "catalog_search", "spec_guide"]) {
@@ -3032,20 +3043,53 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
   }
   // Owner decision 2026-11-08: these families reach MCP in DG-335 (exports
   // left the list by owner decision 2026-11-12 and are excluded above).
-  for (const family of [
-    "locks",
-    "inbox",
-    "suggestions",
-    "history",
-    "compare",
-    "media",
-    "people",
-  ])
+  // DG-335 moved locks, suggestions (with thread read and mute) and the
+  // inbox from planned to its lock, thread and inbox facades.
+  for (const family of ["history", "compare", "media", "people"])
     assert.equal(
       exclusions.planned.find((entry) => entry.family === family)?.workItem,
       "DG-335",
       family,
     );
+  for (const [name, family, operations] of [
+    [
+      "lock",
+      "locks",
+      [
+        "getDocumentLock",
+        "acquireDocumentLock",
+        "releaseDocumentLock",
+        "requestDocumentLockTakeover",
+        "answerDocumentLockTakeover",
+        "takeOverDocumentLock",
+      ],
+    ],
+    [
+      "thread",
+      "suggestions",
+      [
+        "acceptCommentSuggestion",
+        "rejectCommentSuggestion",
+        "markCommentThreadRead",
+        "muteCommentThread",
+      ],
+    ],
+    [
+      "inbox",
+      "inbox",
+      ["listInbox", "getInboxUnread", "markInboxEntryRead", "markAllInboxRead"],
+    ],
+  ]) {
+    assert.ok(
+      !exclusions.planned.some((entry) => entry.family === family),
+      family,
+    );
+    assert.deepEqual(
+      tools.find((tool) => tool.name === name)?.operations,
+      operations,
+      name,
+    );
+  }
 
   // Unclassified: waits for the owner, and may only shrink.
   const { note: unclassifiedNote, operations: unclassified } =
@@ -4560,5 +4604,6 @@ test("DG-382 render features: the contract says a deployment without a render se
   );
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.16.0");
+  // DG-335 moved the contract on to 3.17.0.
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.17.0");
 });

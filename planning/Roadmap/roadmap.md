@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T01:46:27Z"
+timestamp: "2026-11-23T02:07:43Z"
 status: "active"
 ---
 
@@ -129,7 +129,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-406-rewrite-history-former-name](DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `planned`
 * [DG-409-research-create-design-line](DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
-* [DG-412-story-player-v2-pad-navigation](DG-412-story-player-v2-pad-navigation/item.md) — Story player v2: one bar, the pad and two-direction navigation · `planned`
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `planned`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
@@ -411,6 +410,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
 * [DG-410-document-figures-walk-the](completed/DG-410-document-figures-walk-the/item.md) — Document figures walk: the figure step stays attached · `done`
 * [DG-411-story-page-v2-routes-scenes](completed/DG-411-story-page-v2-routes-scenes/item.md) — Story page v2: routes as rows, a Scenes tab and the control rules · `done`
+* [DG-412-story-player-v2-pad-navigation](completed/DG-412-story-player-v2-pad-navigation/item.md) — Story player v2: one bar, the pad and two-direction navigation · `done`
 * [DG-415-diagram-theme-fills-outlines](completed/DG-415-diagram-theme-fills-outlines/item.md) — Diagram theme fills and outlines · `done`
 * [DG-416-dark-canvas-presentation-density](completed/DG-416-dark-canvas-presentation-density/item.md) — Dark diagram canvas and presentation density · `done`
 * [DG-417-marketecture-arrows-label-cells-legend](completed/DG-417-marketecture-arrows-label-cells-legend/item.md) — Marketecture two-way arrows, layer label cells and legend · `done`

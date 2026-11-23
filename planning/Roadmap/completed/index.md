@@ -259,6 +259,7 @@
 * [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.
 * [Document figures walk: the figure step stays attached](DG-410-document-figures-walk-the/) - Browse document figures walk: the figure step stays attached.
 * [Story page v2: routes as rows, a Scenes tab and the control rules](DG-411-story-page-v2-routes-scenes/) - Browse story page v2: routes as rows, a scenes tab and the control rules.
+* [Story player v2: one bar, the pad and two-direction navigation](DG-412-story-player-v2-pad-navigation/) - Browse story player v2: one bar, the pad and two-direction navigation.
 * [Diagram theme fills and outlines](DG-415-diagram-theme-fills-outlines/) - Browse diagram theme fills and outlines.
 * [Dark diagram canvas and presentation density](DG-416-dark-canvas-presentation-density/) - Browse dark diagram canvas and presentation density.
 * [Marketecture two-way arrows, layer label cells and legend](DG-417-marketecture-arrows-label-cells-legend/) - Browse marketecture two-way arrows, layer label cells and legend.

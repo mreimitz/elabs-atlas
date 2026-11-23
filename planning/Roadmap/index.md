@@ -99,7 +99,6 @@
 * [Rewrite git history to remove the former organization's name before going public](DG-406-rewrite-history-former-name/) - Browse rewrite git history to remove the former organization's name before going public.
 * [Research bundle walk: Create writes no design line](DG-409-research-create-design-line/) - Browse research bundle walk: create writes no design line.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.
-* [Story player v2: one bar, the pad and two-direction navigation](DG-412-story-player-v2-pad-navigation/) - Browse story player v2: one bar, the pad and two-direction navigation.
 * [Flow component: compact navigator, any route on the canvas, the Flow tab](DG-413-flow-component-navigator-routes/) - Browse flow component: compact navigator, any route on the canvas, the flow tab.
 * [Document blocks hardening](DG-414-document-blocks-hardening/) - Browse document blocks hardening.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.

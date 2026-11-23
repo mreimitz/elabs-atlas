@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story page v2: routes as rows, a Scenes tab and the control rules"
 description: "The story page looks like the v2 target in reading and in edit: every route is one row that scrolls sideways and never wraps, detours are a counted toggle, a Scenes tab shows every scene once grouped by section, and every control is one of three kinds with one accent per screen."
 tags: ["roadmap", "DG-411"]
-timestamp: "2026-11-22T21:07:53Z"
+timestamp: "2026-11-23T02:07:43Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -39,4 +39,4 @@ Owner review of 2026-11-22: the DG-363 page met every countable criterion and wa
 - Acceptance is visual and runs once, at the end: screenshot the built page in the states of the targets with the acceptance story, put each beside its target, and have a reviewer who did not build it sign off. No per-detail gate runs.
 - Takes over the look of [DG-363](../DG-363-story-page-storyline-strip/item.md): its operations, fixtures and validation stay; its page layout, route dropdown, comparison route, inspector card and transition tiles go.
 - Reuse: brand-ui components and theme tokens only; no company names or colours in code.
-- Not in this item: the player ([DG-412](../../DG-412-story-player-v2-pad-navigation/item.md)); the flow canvas and the Flow tab ([DG-413](../../DG-413-flow-component-navigator-routes/item.md)); section boundaries on a route line, selecting several scenes, edit on a phone (not designed).
+- Not in this item: the player ([DG-412](../DG-412-story-player-v2-pad-navigation/item.md)); the flow canvas and the Flow tab ([DG-413](../../DG-413-flow-component-navigator-routes/item.md)); section boundaries on a route line, selecting several scenes, edit on a phone (not designed).

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-22T21:07:53Z"
+timestamp: "2026-11-23T02:07:43Z"
 status: "current"
 ---
 
@@ -455,6 +455,20 @@ Completed 2026-11-22. Roadmap item: [DG-411](/Roadmap/completed/DG-411-story-pag
 **Planned vs delivered:** Delivered as planned.
 
 **Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-412 — Story player v2: one bar, the pad and two-direction navigation
+
+Completed 2026-11-23. Roadmap item: [DG-412](/Roadmap/completed/DG-412-story-player-v2-pad-navigation/item.md).
+
+**Shipped:** Story player v2 (landed as fbeb4a5f): the reader is one bar and one line, with draft and saved state shown once in the document bar; the pad, arrow keys and J navigate in two directions in reader and presenter, also when a diagram has the focus, and right inside a detour returns to its scene; detours are named under the scene and dotted on the route line; the presenter is a top bar with five icons, scene, pad, next-press preview, detours and notes; a route ends in one line with its takeaway and the way back to the story. Code review round 3 and visual round 3 PASS beside targets 20 to 28 (planning/runs/2026-11-22-4.md).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Non-blocking carry-overs from review: J takes the first link only; the tooltip swallows the first Escape; end-slide focus outline, bar title weight, reader-view icon, plate inset ring and the Next-press letterbox differ slightly from the targets; the presenter's step fallback gives no reason; no wiring test for the control handle assigned in render.
 
 **Where the code lives:**
 

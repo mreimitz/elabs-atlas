@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-11-23T06:22:55Z"
+timestamp: "2026-11-23T07:15:50Z"
 status: "current"
 ---
 
@@ -962,6 +962,20 @@ Completed 2026-11-22. Roadmap item: [DG-407](/Roadmap/completed/DG-407-document-
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-409 — Research bundle walk: Create writes no design line
+
+Completed 2026-11-23. Roadmap item: [DG-409](/Roadmap/completed/DG-409-research-create-design-line/item.md).
+
+**Shipped:** researchBundleWalk declares the starter-content setup the other document-design steps declare, so run alone its tenant has a published document design and the DG-329 check (Create names the design between kind and type) holds; Create itself was correct (no published document design: no design line). Landed 54b8c40f; the step alone failed without the fix (39 s) and passed with it (68 s)
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `scripts/tests/managed-e2e-browser.mjs`
 
 ### DG-410 — Document figures walk: the figure step stays attached
 

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T07:11:56Z"
+timestamp: "2026-11-23T07:15:50Z"
 status: "active"
 ---
 
@@ -127,7 +127,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
 * [DG-406-rewrite-history-former-name](DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `planned`
-* [DG-409-research-create-design-line](DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `active`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `planned`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
@@ -406,6 +405,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
 * [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
+* [DG-409-research-create-design-line](completed/DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `done`
 * [DG-410-document-figures-walk-the](completed/DG-410-document-figures-walk-the/item.md) — Document figures walk: the figure step stays attached · `done`
 * [DG-411-story-page-v2-routes-scenes](completed/DG-411-story-page-v2-routes-scenes/item.md) — Story page v2: routes as rows, a Scenes tab and the control rules · `done`
 * [DG-412-story-player-v2-pad-navigation](completed/DG-412-story-player-v2-pad-navigation/item.md) — Story player v2: one bar, the pad and two-direction navigation · `done`

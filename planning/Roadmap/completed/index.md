@@ -257,6 +257,7 @@
 * [Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens](DG-38-lens-switch/) - Browse lens switch: technical | visual control, profile chip (view-only swap, apply to…), lane layout (elk partitions + control-plane band), the smooth animated lens transition (s10), box hover/⌥-click, export/present honour the lens.
 * [Document reader: keyboard focus follows section links](DG-407-document-reader-keyboard-focus/) - Browse document reader: keyboard focus follows section links.
 * [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.
+* [Research bundle walk: Create writes no design line](DG-409-research-create-design-line/) - Browse research bundle walk: create writes no design line.
 * [Document figures walk: the figure step stays attached](DG-410-document-figures-walk-the/) - Browse document figures walk: the figure step stays attached.
 * [Story page v2: routes as rows, a Scenes tab and the control rules](DG-411-story-page-v2-routes-scenes/) - Browse story page v2: routes as rows, a scenes tab and the control rules.
 * [Story player v2: one bar, the pad and two-direction navigation](DG-412-story-player-v2-pad-navigation/) - Browse story player v2: one bar, the pad and two-direction navigation.

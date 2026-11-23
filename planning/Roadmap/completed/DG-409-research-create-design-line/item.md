@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Research bundle walk: Create writes no design line"
 description: "Find why a research document made through Create is stored without the design line DG-329 expects between kind and type, fix the product or the walk's expectation with evidence, and make researchBundleWalk pass in full."
 tags: ["roadmap", "DG-409"]
-timestamp: "2026-11-23T07:11:48Z"
-status: "active"
+timestamp: "2026-11-23T07:15:50Z"
+status: "done"
 mcp: "n/a: fixes an existing Create path or a walk check, no new capability"
 ---
 
@@ -20,8 +20,8 @@ The hosted walk step researchBundleWalk fails one check, 'the saved outline is a
 
 ## Milestones
 
-- [ ] Cause found and recorded: product fault (Create omits the design for a research start) or walk expectation out of date, with the evidence.
-- [ ] The fix lands with a test that fails without it; researchBundleWalk passes every check.
+- [x] Cause found and recorded: product fault (Create omits the design for a research start) or walk expectation out of date, with the evidence.
+- [x] The fix lands with a test that fails without it; researchBundleWalk passes every check.
 
 ## Linked research
 

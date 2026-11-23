@@ -43,6 +43,7 @@ import {
   kindsPlaceable,
 } from "./catalog-documents.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
+import { requireYamlBounds } from "./safe-yaml.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { applyProfileSave, planProfileSave } from "./profile-save.mjs";
 import { isProfileKind, profileRule } from "./profile-checks.mjs";
@@ -105,6 +106,7 @@ function requireSourceSize(request) {
       Buffer.byteLength(request.yaml, "utf8") > limit)
   )
     throw new StoreError("content-too-large");
+  requireYamlBounds(request?.kind, request?.yaml);
 }
 /**
  * Locks the documents a prepared source read (its pins' facts), in id order, before the

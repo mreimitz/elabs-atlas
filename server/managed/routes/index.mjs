@@ -151,7 +151,7 @@ const coreRoutes = defineRoutes([
  * events; 503 `events-disabled` until the composition provides `dependencies.events` (the
  * server setting `ATLAS_EVENT_STREAM_ENABLED`).
  */
-const match = compileRoutes([
+export const managedRouteFragments = Object.freeze([
   coreRoutes,
   folderRoutes,
   documentRoutes,
@@ -200,6 +200,7 @@ const match = compileRoutes([
   themeArtworkRoutes,
   eventRoutes,
 ]);
+const match = compileRoutes(managedRouteFragments);
 
 export function managedRoute(path, method) {
   return match(path, method);

@@ -10,6 +10,10 @@ import {
 import { initializeResponse } from "../../server/managed/http.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import {
+  MAX_JSON_DEPTH,
+  exceedsJsonDepth,
+} from "../../server/managed/routes/body.mjs";
 import { ManagedReadError } from "../../server/managed/read-services.mjs";
 import { LayoutReportError } from "../../server/managed/content-query-services.mjs";
 import { designCatalogOf } from "../../server/managed/design-catalog.mjs";
@@ -51,6 +55,7 @@ import {
 } from "../../server/managed/mcp/schemas.mjs";
 import { StarterRefusal } from "../../server/managed/authoring-services.mjs";
 import { CatalogRefusal } from "../../server/managed/source-selection.mjs";
+import { requireYamlBounds } from "../../server/managed/safe-yaml.mjs";
 import {
   DOCUMENT_HINT,
   IMAGE_ASSET,
@@ -4359,6 +4364,80 @@ test("transport limits: media type, size, JSON, batches and envelopes", async (t
   }
 });
 
+// DG-64: the API's nesting limit holds on /mcp too. A ping whose params
+// carry `nest` levels of `open`/`close` inside `_meta` (envelope 1, params 2,
+// _meta 3, so the body nests `nest + 3` deep).
+const nestedPing = (nest, open, close) =>
+  `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"_meta":{"x":${open.repeat(nest)}${close.repeat(nest)}}}}`;
+
+/** Runs `run` while recording each JSON.parse of exactly `text`. */
+async function parsesOf(text, run) {
+  const parse = JSON.parse;
+  let calls = 0;
+  JSON.parse = function (value, ...rest) {
+    if (value === text) calls++;
+    return parse.call(this, value, ...rest);
+  };
+  try {
+    const result = await run();
+    return { result, calls };
+  } finally {
+    JSON.parse = parse;
+  }
+}
+
+test("transport limits: a body nested deeper than the API limit is a parse error before JSON.parse", async (t) => {
+  const { mcp } = build();
+  const port = await serve(t, { mcp });
+  const post = (body) =>
+    call(port, {
+      headers: { ...headers(), "Content-Length": Buffer.byteLength(body) },
+      body,
+    });
+  const atLimit = nestedPing(MAX_JSON_DEPTH - 3, "[", "]");
+  assert.ok(!exceedsJsonDepth(atLimit));
+  assert.ok(exceedsJsonDepth(atLimit, MAX_JSON_DEPTH - 1));
+  const accepted = await post(atLimit);
+  assert.equal(accepted.status, 200, accepted.body);
+  assert.deepEqual(accepted.json, { jsonrpc: "2.0", id: 1, result: {} });
+  for (const deep of [
+    // A deep array as the whole body (would otherwise parse into a batch).
+    "[".repeat(MAX_JSON_DEPTH + 1) + "]".repeat(MAX_JSON_DEPTH + 1),
+    // One array level past the limit inside a well-formed ping.
+    nestedPing(MAX_JSON_DEPTH - 2, "[", "]"),
+    // Deep objects inside a well-formed ping, far past the limit.
+    nestedPing(100_000, '{"a":', "}"),
+  ]) {
+    assert.ok(exceedsJsonDepth(deep));
+    const { result: response, calls } = await parsesOf(deep, () => post(deep));
+    assertRefusal(response, 400, "invalid-request");
+    assert.equal(response.json.error.code, -32700);
+    assert.equal(response.json.error.message, "Parse error.");
+    assert.equal(calls, 0, "the deep body never reaches JSON.parse");
+  }
+});
+
+test("the body reader refuses a body nested deeper than the API limit before parsing", async () => {
+  const stream = (text) => Readable.from([Buffer.from(text)]);
+  const limit = 1024 * 1024;
+  const exact = "[".repeat(MAX_JSON_DEPTH) + "]".repeat(MAX_JSON_DEPTH);
+  assert.deepEqual(await readRpcBody(stream(exact), limit), {
+    status: "ok",
+    value: JSON.parse(exact),
+    bytes: exact.length,
+  });
+  for (const deep of [
+    "[".repeat(MAX_JSON_DEPTH + 1) + "]".repeat(MAX_JSON_DEPTH + 1),
+    '{"a":'.repeat(MAX_JSON_DEPTH + 1) + "1" + "}".repeat(MAX_JSON_DEPTH + 1),
+  ]) {
+    const { result, calls } = await parsesOf(deep, () =>
+      readRpcBody(stream(deep), limit),
+    );
+    assert.deepEqual(result, { status: "invalid", bytes: deep.length });
+    assert.equal(calls, 0);
+  }
+});
+
 test("GET, DELETE and other methods are 405; no adapter is 503", async (t) => {
   const { mcp } = build();
   const port = await serve(t, { mcp });
@@ -5303,6 +5382,54 @@ test("a save refused over a catalog reference names it, not the input schema", a
     assert.match(value.hint, /catalog reference cannot be saved/);
     assert.doesNotMatch(value.hint, /input schema/);
     assert.equal(value.diagnosticsNote, undefined);
+  }
+});
+
+// DG-64: a save refused past a YAML resource bound carries the bound's diagnostic and a hint
+// about the limit, never the catalog hint, and needs no second validation.
+test("a save refused past a YAML resource bound names the bound, not a catalog reference", async (t) => {
+  const yaml =
+    'diagram: "1"\nnodes:\n' + "[".repeat(49) + "]".repeat(49) + "\n";
+  let refusal;
+  try {
+    requireYamlBounds("diagram", yaml);
+  } catch (error) {
+    refusal = error;
+  }
+  assert.equal(refusal?.code, "invalid-content");
+  const refuse = () => {
+    throw refusal;
+  };
+  const built = build({
+    overrides: {
+      createDocument: refuse,
+      saveRevision: refuse,
+      validate: () => assert.fail("a carried refusal needs no second check"),
+    },
+  });
+  const port = await serve(t, { mcp: built.mcp });
+  const at = yaml.indexOf("[") + 48;
+  for (const [name, args] of [
+    ["diagram_create", { ...VALID.diagram_create, yaml }],
+    ["diagram_write", { ...VALID.diagram_write, yaml }],
+  ]) {
+    const { value } = await tool(port, name, args);
+    assert.equal(value.code, "validation-failed", name);
+    assert.equal(value.diagnosticCount, 1);
+    assert.deepEqual(value.diagnostics, [
+      {
+        severity: "error",
+        stage: "dialect",
+        code: "content-unreadable",
+        message:
+          "This YAML is past a server limit: flow collections ([ ] and { }) are nested deeper than 48 levels.",
+        range: [at, at + 1],
+        line: 3,
+        column: 49,
+      },
+    ]);
+    assert.match(value.hint, /past a server limit/);
+    assert.doesNotMatch(value.hint, /catalog/);
   }
 });
 

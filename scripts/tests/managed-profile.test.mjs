@@ -416,4 +416,13 @@ test("the avatar is served inert, cached by revision, to any signed-in session",
       .status,
     400,
   );
+  // DG-64: a non-canonical id names no one; 404 before the service.
+  const before = profiles.calls.length;
+  for (const id of ["abc", PERSON.toUpperCase()])
+    assert.equal(
+      (await call(port, `/api/avatars/${id}`, { headers: cookie })).status,
+      404,
+      id,
+    );
+  assert.equal(profiles.calls.length, before, "no service read");
 });

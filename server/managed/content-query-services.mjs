@@ -10,6 +10,7 @@ import { closedInput, requireUuid } from "./facts.mjs";
 import { StoreError } from "./store-errors.mjs";
 import contract from "./managed-contract.mjs";
 import { hashMetadata } from "./content-compatibility.mjs";
+import { yamlBoundsDiagnostics } from "./safe-yaml.mjs";
 
 /**
  * DG-117: the largest diagram (compiled nodes, zones included, plus flows) a layout report
@@ -109,6 +110,23 @@ export function createContentQueryServices(config) {
    * captures them) instead of caller selections; `input.yaml` is that revision's text.
    */
   async function prepare(actor, input, kind, { inherit = false } = {}) {
+    // DG-64: the write's YAML bounds hold before any reader parses the text. Past one, the
+    // answer is the refusal a save would make, as a catalog refusal's is below (a refused MCP
+    // save validates the same text here for its diagnostics), to a person whose session and
+    // scope still hold: the text itself is never read past its bounds.
+    const bounds = yamlBoundsDiagnostics(kind, input.yaml);
+    if (bounds !== null) {
+      await c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        await scope(tx, actor, state, input.scope);
+      });
+      return {
+        valid: false,
+        diagnostics: bounds,
+        inspection: null,
+        refused: true,
+      };
+    }
     const captured = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor);
       const scoped = await scope(tx, actor, state, input.scope);

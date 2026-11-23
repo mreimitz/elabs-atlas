@@ -9,7 +9,7 @@ import {
   publicError,
   singleHeader,
 } from "./transport.mjs";
-import { invalid, parseQuery } from "./domain.mjs";
+import { UUID, invalid, parseQuery } from "./domain.mjs";
 import { catalogError } from "./catalog.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
 
@@ -163,6 +163,10 @@ const deleteAvatar = profileHandler(
 const getAvatar = profileHandler(
   { query: { v: (value) => value } },
   async ({ req, res, actor, profiles, params }) => {
+    // DG-64: a non-canonical id names no one; refuse it before the service
+    // (which answers it null, so the answer stays 404).
+    if (!UUID.test(params?.subjectId ?? ""))
+      throw new TransportError(404, "not-found", "Resource was not found.");
     const found = await profiles.readAvatar({
       actor,
       subjectId: params?.subjectId,

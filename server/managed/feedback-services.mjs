@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
+import { exceedsJsonDepth } from "./routes/body.mjs";
 import { createServiceContext, validateRequest } from "./service-context.mjs";
 import { directorySignInRequired } from "./identity-errors.mjs";
 import {
@@ -250,6 +251,8 @@ const canonical = (value) =>
 /** The submission (`FeedbackSubmission`) with the checks a schema cannot make. */
 export function parseSubmission(text) {
   if (typeof text !== "string") throw new StoreError("invalid-input");
+  // The API's nesting limit (DG-64), on the text before JSON.parse.
+  if (exceedsJsonDepth(text)) throw new StoreError("invalid-input");
   let input;
   try {
     input = JSON.parse(text);

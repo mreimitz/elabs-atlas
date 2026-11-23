@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { logSafely } from "./http.mjs";
 import { STORY_ID } from "./story-envelope.mjs";
+import { StoreError } from "./store-errors.mjs";
 import {
   DEFAULT_PNG_WIDTH,
   DEFAULT_RENDER_DEADLINE_MS,
@@ -31,9 +32,14 @@ import {
  *   page's `&draft`), read as the head read reads it (the story's authors only, anyone else
  *   `not-found`). The head must still be `revisionId`, else 409 `conflict` (the draft moved:
  *   reload and export again); the job runs under a revision grant sealing it. A route the
- *   manifest does not list is 422 `unknown-route`, before any job. One page per planned page,
- *   after the export record (`records.recordStoryPdf`, naming the route's id and, for a draft,
- *   the revision) is written. No record, no file. A personal API key is `not-found` (browser
+ *   manifest does not list is 422 `unknown-route`, before any job. DG-64: once drawn, the
+ *   manifest is read again as the person (a draft's pinned to the revision drawn, so an autosave
+ *   while drawing changes nothing): a story they can no longer read is `not-found`, and a plan
+ *   that no longer draws the same parts (root, publication, and per page its scene, kind,
+ *   status and ids: a drawn part's access changed or the publication was replaced) is 409
+ *   `export-parts-changed`, with no record and no file. One page per planned page, after the
+ *   export record (`records.recordStoryPdf`, naming the route's id and, for a draft, the
+ *   revision) is written. No record, no file. A personal API key is `not-found` (browser
  *   sessions only).
  * - `thumbnail({ actor, storyId, scene, width })` → `{ png, kind, width, height }`: one
  *   scene's page; a scene the requester may not read is its placeholder page. An unknown scene
@@ -140,6 +146,24 @@ const headMoved = () => new RenderJobError("revision-changed", 409);
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const mismatch = () => new RenderJobError("render-failed", 500);
+
+/**
+ * What a story PDF's record names of its plan: the manifest's root and publication, and per
+ * page its scene, kind, status and the ids it drew. Two plans with the same value drew the same.
+ */
+const drawnParts = (manifest, plan) =>
+  JSON.stringify([
+    manifest?.revisionId ?? null,
+    manifest?.publicationId ?? null,
+    plan.map((page) => [
+      page.key,
+      page.page,
+      page.status ?? null,
+      page.entry?.documentId ?? null,
+      page.entry?.revisionId ?? null,
+      page.entry?.publicationId ?? null,
+    ]),
+  ]);
 
 /** The service's page kind for a planned page. */
 const SERVICE_KIND = Object.freeze({
@@ -471,6 +495,18 @@ export function createStoryExports({
         });
         // The print page draws exactly one page per planned page.
         if (result.pageCount !== plan.length) throw mismatch();
+        // DG-64: access may have changed while drawing (a folder grant removed, a part
+        // withdrawn). Read the plan again as the person: a story they can no longer read is
+        // the same 404, and a plan that no longer draws the same parts sends no file. A draft
+        // is read again pinned to the revision drawn (the one the grant sealed), so a head that
+        // moved while drawing (an autosave) does not fail the export.
+        const now = await readPlan(actor, storyId, {
+          view,
+          route,
+          ...(revisionId === undefined ? {} : { revisionId }),
+        });
+        if (drawnParts(now.manifest, now.plan) !== drawnParts(manifest, plan))
+          throw new StoreError("export-parts-changed");
         const record = await records.recordStoryPdf({
           actor,
           storyId: manifest.story,

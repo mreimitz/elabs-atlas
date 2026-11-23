@@ -1,0 +1,743 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { request } from "node:http";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  createManagedServer,
+  shutdownManagedServer,
+} from "../../server/managed/app.mjs";
+import { loadManagedConfig } from "../../server/managed/config.mjs";
+import { identityAdapter } from "../../server/managed/composition.mjs";
+import { managedRouteFragments } from "../../server/managed/routes/index.mjs";
+import { mcpAdapter } from "../../server/managed/routes/mcp.mjs";
+import { identityHarness } from "./helpers/identity-harness.mjs";
+
+/**
+ * DG-64 step 3: every route the managed server mounts refuses the same way.
+ *
+ * The route list is the server's own (`managedRouteFragments`, the table
+ * `routes/index.mjs` compiles), so a route added later is checked without
+ * editing this file. Each route and method is called over real HTTP on a
+ * managed server whose identity is the real Entra identity over the isolated
+ * signed-token harness and in-memory storage (identity-harness.mjs), and
+ * whose every other dependency is a probe: any call to one of its methods is
+ * recorded and fails. So a refusal proven here happened before any service
+ * was consulted, and "nothing written" means no service was reached at all.
+ *
+ *   a. no session cookie and no bearer key: 401 `authentication-required`,
+ *      except the public routes in PUBLIC, each with its reason;
+ *   b. unsafe methods with a valid session but a missing or wrong Origin, or
+ *      a missing or wrong X-CSRF-Token: 403 `csrf-invalid`, no service
+ *      reached;
+ *   c. every id parameter (a `{...Id}` segment) with a non-canonical value:
+ *      400 or 404 and no service reached; `..` and an encoded slash never
+ *      reach a route at all (the foundation's 400 and 401);
+ *   d. every GET and HEAD with an unknown query key: 400, no service
+ *      reached, except the routes in NO_QUERY, each with its reason.
+ *
+ * (c) and (d) send each route a request that is valid apart from the one
+ * thing under test: canonical ids and, for a route that needs a query or a
+ * body to get past its own input checks, the minimal one in VALID_INPUT. A
+ * control per route proves that request reaches a service: with a valid
+ * session, Origin and CSRF token it is neither 401, nor 403 `csrf-invalid`,
+ * nor a 400 (or, on a route with ids, a 404) answered before any service.
+ * So a 400 in (c) or (d) is the refusal under test, not an input check that
+ * would refuse the valid request too; a new route that needs input fails
+ * the control by name until its VALID_INPUT entry is added.
+ *
+ * `/mcp` is outside the table and checked on its own. What this file cannot
+ * show: cross-person authorization (one person reading or changing another's
+ * resource) is decided by the services and the database policy, which are
+ * probes here; that is the job of the database suites (scripts/integration/).
+ */
+
+const ORIGIN = "https://atlas.example.test";
+const WRONG_ORIGIN = "https://evil.example.test";
+const SESSION_COOKIE = "__Host-atlas_session";
+const CSRF_COOKIE = "__Host-atlas_csrf";
+const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+const ROUTES = managedRouteFragments.flat();
+const key = (route) => `${route.method} ${route.name}`;
+const label = (route) => `${route.method} ${route.path} (${route.name})`;
+
+/**
+ * (a) Routes reached without a session, keyed `METHOD name`, with the status
+ * they answer instead of 401 and why that is right. Everything else under
+ * `/api` is 401 without a cookie. (The public surface outside the route
+ * table, health, version, static files, is checked in its own test below.)
+ */
+const PUBLIC = Object.freeze({
+  "GET auth-login": {
+    status: 302,
+    reason:
+      "Starts sign-in: redirects to the tenant authorize endpoint with a login binding cookie (docs/managed-server.md, served routes).",
+  },
+  "POST auth-logout": {
+    status: 403,
+    code: "csrf-invalid",
+    reason:
+      "Checks the exact Origin before the session, so a request without one is 403 and never clears cookies (docs/managed-server.md, served routes; docs/managed-identity.md, logout).",
+  },
+});
+
+/**
+ * Non-id path parameters, keyed `METHOD name`, with why they are not ids.
+ * Every other parameter must be named `...Id` and is held to (c).
+ */
+const NON_ID_PARAMS = Object.freeze({
+  "GET catalog-design-art-read": {
+    params: ["slug", "file"],
+    reason:
+      "A design's slug and an artwork file name (routes/catalog.mjs), not resource ids; the foundation still refuses `..` and encoded slashes.",
+  },
+});
+
+/**
+ * (d) GET routes that take no query and ignore the query string, keyed
+ * `METHOD name`, each with why. A new GET route is held to (d).
+ */
+const NO_QUERY = Object.freeze({
+  "GET session": {
+    reason:
+      "Session v2 takes no query and reads no input from it (routes/session.mjs); it answers only the caller's own session.",
+  },
+  "HEAD session": {
+    reason:
+      "The HEAD form of Session v2, the same handler: it takes no query and reads no input from it (routes/session.mjs).",
+  },
+  "GET auth-csrf": {
+    reason:
+      "Returns the session's own CSRF token; it takes no query and reads no input from it (routes/auth.mjs getCsrf).",
+  },
+  "GET auth-callback": {
+    reason:
+      "The provider's redirect target: Entra adds parameters (for example `session_state`) beyond `code` and `state`, so unknown keys cannot be refused (docs/managed-identity.md, callback).",
+  },
+});
+
+/**
+ * The minimal valid input of a route whose own input checks refuse a
+ * request without it, keyed `METHOD name`: `query` (without `?`), a JSON
+ * `body` and/or `headers`. Every case sends it, so the refusal in (c) and
+ * (d) is the one under test; the control proves it is enough.
+ */
+const SOME_ID = "0b6c1a52-3f0e-4c8a-9d2b-7e5f4a3c2b1d";
+const ONE_TIME = { "idempotency-key": "5d1e7c3a-8b2f-4e6d-a9c0-1f2e3d4c5b6a" };
+const VALID_INPUT = Object.freeze({
+  "GET documents-list": { query: "view=mine" },
+  "GET component-matches": { query: "view=mine" },
+  "GET proposals-list": { query: "view=mine" },
+  "GET folder-principals-search": { query: "query=ada" },
+  "GET documents-search": { query: "query=ada" },
+  "GET admin-directory-search": { query: "query=ada" },
+  "GET documents-compare": {
+    query: `baseRevisionId=${SOME_ID}&targetRevisionId=${SOME_ID}`,
+  },
+  "GET documents-history-compare": { query: `from=${SOME_ID}&to=${SOME_ID}` },
+  "GET folder-publications-list": { query: "role=requester" },
+  "GET stats-views": { query: `documentIds=${SOME_ID}` },
+  "GET story-contract": { query: "template=story" },
+  "GET stories-thumbnail": { query: "scene=intro" },
+  "GET stories-render-image": { query: "token=conformance" },
+  "GET link-info": { query: "url=https%3A%2F%2Fexample.com%2F" },
+  "GET theme-artwork-read": { query: `image=sha256:${"a".repeat(64)}` },
+  "PUT profile-write": { body: { displayName: "Ada" } },
+  "PUT avatar-write": { body: { data: "AAAA" } },
+  "PUT document-watch-set": { body: { state: "watching" } },
+  "PUT me-notification-settings-set": { body: { offEvents: [] } },
+  "POST image-assets-promote": { headers: ONE_TIME },
+  "POST template-review-stories": { body: { documentIds: [SOME_ID] } },
+  "POST stories-pdf": { body: { acknowledgeUngoverned: true } },
+  "POST document-lock-answer": {
+    body: { requestedBy: SOME_ID, handOver: true },
+  },
+  // A multipart form (a string body is sent as it is).
+  "POST feedback-submit": {
+    headers: {
+      ...ONE_TIME,
+      "content-type": "multipart/form-data; boundary=conformance",
+    },
+    body: [
+      "--conformance",
+      'Content-Disposition: form-data; name="feedback"',
+      "",
+      "{}",
+      "--conformance",
+      'Content-Disposition: form-data; name="screenshot"; filename="s.png"',
+      "Content-Type: image/png",
+      "",
+      "png",
+      "--conformance--",
+      "",
+    ].join("\r\n"),
+  },
+  "POST admin-announcements-send": { headers: ONE_TIME },
+});
+
+/**
+ * The control (a valid request gets past authentication) is skipped only
+ * here, each with why; (a) to (d) still apply.
+ */
+const NO_CONTROL = Object.freeze({
+  "GET auth-callback": {
+    reason:
+      "Authenticates by its login binding, not by a session, so a session alone is 401 by design.",
+  },
+  "POST auth-logout": {
+    reason:
+      "A valid logout revokes the session every other case uses; managed-auth-routes.test.mjs proves it.",
+  },
+});
+
+/**
+ * Service calls a route may make before it validates its input, keyed by
+ * the probe path, each with why. The probe answers them as described; every
+ * other service call fails the case.
+ */
+const PRE_CHECKS = Object.freeze({
+  "dependencies.admin.gate": {
+    reason:
+      "Administration routes decide the administrator gate before any parameter, query, header or body, so a non-administrator gets 404 for every request (routes/admin.mjs order). Answered here as for an administrator so the input checks after it run.",
+    answer: async () => undefined,
+  },
+});
+
+/** Every service call any probe received, oldest first. */
+const calls = [];
+
+class ProbeError extends Error {
+  constructor(path) {
+    super(`conformance probe reached ${path}`);
+    this.name = "ConformanceProbe";
+  }
+}
+
+/**
+ * A dependency that answers every property with another probe and fails
+ * every call, recording its path (a pre-check is recorded and answered).
+ * `then` and symbols stay undefined so an awaited probe is not taken for a
+ * promise; `overrides` gives fixed values (MCP needs a string tenant).
+ */
+function probe(path, overrides = {}) {
+  return new Proxy(function () {}, {
+    get(_, name) {
+      if (Object.hasOwn(overrides, name)) return overrides[name];
+      if (typeof name === "symbol" || name === "then" || name === "toJSON")
+        return undefined;
+      return probe(`${path}.${name}`);
+    },
+    has: () => true,
+    apply(_, __, args) {
+      calls.push({ path, args });
+      if (Object.hasOwn(PRE_CHECKS, path)) return PRE_CHECKS[path].answer();
+      throw new ProbeError(path);
+    },
+  });
+}
+
+/** Service calls since `from`, other than the declared pre-checks. */
+const reached = (from = 0) =>
+  calls
+    .slice(from)
+    .map((entry) => entry.path)
+    .filter((path) => !Object.hasOwn(PRE_CHECKS, path));
+
+async function fixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), "atlas-route-conformance-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, "dist/assets"), { recursive: true });
+  await writeFile(
+    join(dir, "dist/index.html"),
+    '<!doctype html><script type="module" src="/assets/app.js"></script>',
+  );
+  await writeFile(
+    join(dir, "dist/.atlas-managed-build.json"),
+    '{"version":1,"mode":"managed"}',
+  );
+  await writeFile(join(dir, "dist/assets/app.js"), "console.log('Atlas');");
+  return join(dir, "dist");
+}
+
+async function running(t, dependencies) {
+  const server = await createManagedServer({
+    config: { ...loadManagedConfig({}), distDir: await fixture(t), port: 0 },
+    dependencies,
+    logger: () => {},
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => shutdownManagedServer(server, { graceMs: 100 }));
+  return server.address().port;
+}
+
+function call(port, path, { method = "GET", headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { host: "127.0.0.1", port, path, method, headers, agent: false },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString();
+          let code;
+          try {
+            code = JSON.parse(text).code ?? JSON.parse(text).error?.data?.code;
+          } catch {
+            code = undefined;
+          }
+          resolve({ status: res.statusCode, headers: res.headers, code });
+        });
+        res.on("error", reject);
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+/**
+ * A managed server over probes with one signed-in person. The identity is
+ * the real one; `count` tallies its calls. `mcp` is absent unless given.
+ */
+async function world(t, { mcp } = {}) {
+  const harness = identityHarness();
+  const login = await harness.login();
+  const identityCalls = [];
+  const real = identityAdapter(harness.identity, harness.config);
+  const identity = Object.freeze(
+    Object.fromEntries(
+      Object.entries(real).map(([name, value]) => [
+        name,
+        typeof value === "function"
+          ? (...args) => {
+              identityCalls.push(name);
+              return value(...args);
+            }
+          : value,
+      ]),
+    ),
+  );
+  const dependencies = new Proxy(
+    { identity, ...(mcp ? { mcp: mcp() } : {}) },
+    {
+      get(target, name) {
+        if (Object.hasOwn(target, name)) return target[name];
+        if (typeof name === "symbol" || name === "then" || name === "toJSON")
+          return undefined;
+        // Absent, not probed: a render grant or MCP would change the route.
+        if (name === "mcp" || name === "renderGrants") return undefined;
+        return probe(`dependencies.${name}`);
+      },
+    },
+  );
+  const port = await running(t, dependencies);
+  return {
+    port,
+    session: login.cookies[0].value,
+    csrf: login.cookies[1].value,
+    identityCalls,
+  };
+}
+
+const signedIn = ({ session, csrf }) => ({
+  cookie: `${SESSION_COOKIE}=${session}; ${CSRF_COOKIE}=${csrf}`,
+});
+const verified = (env) => ({
+  ...signedIn(env),
+  origin: ORIGIN,
+  "x-csrf-token": env.csrf,
+});
+
+const PARAM = /\{([A-Za-z0-9]+)\}/g;
+const paramNames = (route) =>
+  [...route.path.matchAll(PARAM)].map((match) => match[1]);
+
+/** A concrete target, every parameter a fresh canonical UUID unless given. */
+const target = (route, values = {}) =>
+  route.path.replace(PARAM, (_, name) =>
+    Object.hasOwn(values, name) ? values[name] : randomUUID(),
+  );
+
+/** The route's declared valid query appended to a target (`extra` after it). */
+const withQuery = (route, path, extra) => {
+  const query = [VALID_INPUT[key(route)]?.query, extra].filter(Boolean);
+  return query.length ? `${path}?${query.join("&")}` : path;
+};
+
+/**
+ * The request a route case sends: where the route takes a body, its
+ * VALID_INPUT body (or `{}`), JSON with an explicit length.
+ */
+function send(route, headers = {}) {
+  const input = VALID_INPUT[key(route)] ?? {};
+  if (!route.maxBodyBytes)
+    return { method: route.method, headers: { ...input.headers, ...headers } };
+  const body =
+    typeof input.body === "string"
+      ? input.body
+      : JSON.stringify(input.body ?? {});
+  return {
+    method: route.method,
+    // An explicit length: Node sends a DELETE body without framing otherwise.
+    headers: {
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(body)),
+      ...input.headers,
+      ...headers,
+    },
+    body,
+  };
+}
+
+const describe = (response, from) => {
+  const services = reached(from);
+  return `${response.status}${response.code ? ` ${response.code}` : ""}${
+    services.length ? `, reached ${services.join(", ")}` : ""
+  }`;
+};
+
+/** Fails once, listing every route that broke the rule. */
+function report(failures, rule) {
+  assert.deepEqual(
+    failures,
+    [],
+    `${failures.length} route case(s) break ${rule}:\n  ${failures.join("\n  ")}`,
+  );
+}
+
+test("the route table is enumerated and every exception names a mounted route", () => {
+  // The server mounts far more than the six sign-in routes; an empty or
+  // truncated list would make every check below vacuous.
+  assert.ok(ROUTES.length >= 200, `only ${ROUTES.length} routes enumerated`);
+  const mounted = new Set(ROUTES.map(key));
+  assert.equal(mounted.size, ROUTES.length, "route keys are unique");
+  for (const [name, list] of Object.entries({
+    PUBLIC,
+    NON_ID_PARAMS,
+    NO_QUERY,
+    NO_CONTROL,
+    VALID_INPUT,
+  }))
+    for (const [entry, value] of Object.entries(list)) {
+      assert.ok(mounted.has(entry), `${name} names no mounted route: ${entry}`);
+      // VALID_INPUT entries are inputs, not exceptions: they need no reason.
+      if (name !== "VALID_INPUT")
+        assert.ok(
+          value.reason?.length > 20,
+          `${name} ${entry} gives no reason`,
+        );
+    }
+  for (const route of ROUTES) {
+    const declared = NON_ID_PARAMS[key(route)]?.params ?? [];
+    for (const name of paramNames(route))
+      assert.ok(
+        name.endsWith("Id") || declared.includes(name),
+        `${label(route)}: parameter {${name}} is neither an id ({...Id}) nor listed in NON_ID_PARAMS with a reason`,
+      );
+    for (const name of declared)
+      assert.ok(
+        paramNames(route).includes(name),
+        `NON_ID_PARAMS ${key(route)} lists {${name}}, which the route does not have`,
+      );
+  }
+  for (const entry of Object.keys(NO_QUERY))
+    assert.match(entry, /^(GET|HEAD) /, `NO_QUERY ${entry} is not a read`);
+  for (const [entry, input] of Object.entries(VALID_INPUT)) {
+    assert.ok(
+      ["query", "body", "headers"].some((part) => input[part] !== undefined),
+      `VALID_INPUT ${entry} gives no query, body or headers`,
+    );
+    const route = ROUTES.find((candidate) => key(candidate) === entry);
+    if (input.body !== undefined)
+      assert.ok(
+        route?.maxBodyBytes,
+        `VALID_INPUT ${entry}: route takes no body`,
+      );
+  }
+});
+
+test("(a) every mounted route refuses a request without a session cookie or bearer key", async (t) => {
+  const env = await world(t);
+  const failures = [];
+  for (const route of ROUTES) {
+    const from = calls.length;
+    // The full valid input, query included: no part of it may act as a credential.
+    const response = await call(
+      env.port,
+      withQuery(route, target(route)),
+      send(route),
+    );
+    const expected = PUBLIC[key(route)] ?? {
+      status: 401,
+      code: "authentication-required",
+    };
+    if (
+      response.status !== expected.status ||
+      // A HEAD answer has no body to carry the code.
+      (expected.code &&
+        route.method !== "HEAD" &&
+        response.code !== expected.code) ||
+      // Pre-checks count too: nothing at all runs without a credential.
+      calls.length !== from
+    )
+      failures.push(
+        `${label(route)}: ${describe(response, from)}${
+          calls.length !== from && !reached(from).length
+            ? `, reached ${calls
+                .slice(from)
+                .map((entry) => entry.path)
+                .join(", ")}`
+            : ""
+        }, expected ${expected.status}${
+          expected.code ? ` ${expected.code}` : ""
+        }${PUBLIC[key(route)] ? " (PUBLIC)" : ""}`,
+      );
+  }
+  report(failures, "(a) no credentials: 401");
+});
+
+test("(b) every unsafe route refuses a missing or wrong Origin or CSRF token and writes nothing", async (t) => {
+  const env = await world(t);
+  const variants = [
+    ["no Origin", { "x-csrf-token": env.csrf }],
+    ["wrong Origin", { origin: WRONG_ORIGIN, "x-csrf-token": env.csrf }],
+    ["no CSRF token", { origin: ORIGIN }],
+    ["wrong CSRF token", { origin: ORIGIN, "x-csrf-token": "W".repeat(43) }],
+    [
+      "the CSRF cookie's name as the token",
+      { origin: ORIGIN, "x-csrf-token": CSRF_COOKIE },
+    ],
+  ];
+  const failures = [];
+  let unsafe = 0;
+  for (const route of ROUTES.filter((route) => UNSAFE.has(route.method))) {
+    unsafe++;
+    for (const [what, headers] of variants) {
+      const from = calls.length;
+      const response = await call(
+        env.port,
+        target(route),
+        send(route, { ...signedIn(env), ...headers }),
+      );
+      // Pre-checks count too: nothing at all runs before the CSRF check.
+      if (
+        response.status !== 403 ||
+        response.code !== "csrf-invalid" ||
+        calls.length !== from
+      )
+        failures.push(
+          `${label(route)} with ${what}: ${describe(response, from)}${
+            calls.length !== from && !reached(from).length
+              ? `, reached ${calls
+                  .slice(from)
+                  .map((entry) => entry.path)
+                  .join(", ")}`
+              : ""
+          }, expected 403 csrf-invalid and no service call`,
+        );
+    }
+  }
+  assert.ok(unsafe >= 100, `only ${unsafe} unsafe routes enumerated`);
+  report(failures, "(b) Origin and CSRF: 403");
+});
+
+test("(c) every id parameter refuses a non-canonical value before any service", async (t) => {
+  const env = await world(t);
+  const failures = [];
+  let checked = 0;
+  for (const route of ROUTES) {
+    const headers = UNSAFE.has(route.method) ? verified(env) : signedIn(env);
+    const ids = paramNames(route).filter((name) => name.endsWith("Id"));
+    for (const name of paramNames(route)) {
+      const cases = [
+        // `..` is refused by requestPath (400) before any route matches.
+        ["`..`", "..", [400]],
+        // A percent-encoded slash is never a route: the raw target must
+        // equal the decoded path, else the foundation 401 (docs/
+        // managed-server.md, route matching).
+        ["an encoded slash", `${randomUUID()}%2F${randomUUID()}`, [401]],
+        ...(ids.includes(name)
+          ? [
+              ["an uppercase UUID", randomUUID().toUpperCase(), [400, 404]],
+              ["a short string", "abc", [400, 404]],
+              [
+                "a UUID without hyphens",
+                randomUUID().replaceAll("-", ""),
+                [400, 404],
+              ],
+            ]
+          : []),
+      ];
+      for (const [what, value, allowed] of cases) {
+        checked++;
+        const from = calls.length;
+        const response = await call(
+          env.port,
+          withQuery(route, target(route, { [name]: value })),
+          send(route, headers),
+        );
+        if (!allowed.includes(response.status) || reached(from).length)
+          failures.push(
+            `${label(route)} with {${name}} ${what}: ${describe(response, from)}, expected ${allowed.join(" or ")} and no service call`,
+          );
+      }
+    }
+  }
+  assert.ok(checked >= 500, `only ${checked} parameter cases ran`);
+  report(failures, "(c) canonical ids");
+});
+
+test("(d) every GET and HEAD route refuses an unknown query key before any service", async (t) => {
+  const env = await world(t);
+  const failures = [];
+  const reads = ROUTES.filter((route) =>
+    ["GET", "HEAD"].includes(route.method),
+  );
+  for (const route of reads) {
+    if (NO_QUERY[key(route)]) continue;
+    const from = calls.length;
+    const response = await call(
+      env.port,
+      withQuery(route, target(route), "conformanceProbe=1"),
+      send(route, signedIn(env)),
+    );
+    if (response.status !== 400 || reached(from).length)
+      failures.push(
+        `${label(route)}: ${describe(response, from)}, expected 400 and no service call (or a NO_QUERY entry with its reason)`,
+      );
+  }
+  report(failures, "(d) strict query");
+});
+
+test("control: the valid request (c) and (d) vary gets past authentication and the route's own input checks on every route", async (t) => {
+  const env = await world(t);
+  const failures = [];
+  for (const route of ROUTES) {
+    if (NO_CONTROL[key(route)]) continue;
+    const headers = UNSAFE.has(route.method) ? verified(env) : signedIn(env);
+    const from = calls.length;
+    const response = await call(
+      env.port,
+      withQuery(route, target(route)),
+      send(route, headers),
+    );
+    // Answered before any service, a 400 would make (c) and (d) vacuous,
+    // and on a route with ids so would a 404.
+    const early =
+      !reached(from).length &&
+      (response.status === 400 ||
+        (response.status === 404 &&
+          paramNames(route).some((name) => name.endsWith("Id"))));
+    if (response.status === 401 || response.code === "csrf-invalid" || early)
+      failures.push(
+        `${label(route)}: ${describe(response, from)}${
+          early ? " before any service (add its VALID_INPUT entry)" : ""
+        }`,
+      );
+  }
+  report(failures, "the control (the refusals above would be vacuous)");
+});
+
+test("the public surface outside the route table is only health, version, static files, two named 404s and the foundation 401", async (t) => {
+  const env = await world(t);
+  const cases = [
+    // Liveness and the release version are public by design.
+    ["/health/live", 200],
+    ["/api/version", 200],
+    // Readiness is public but 503 until real identity, policy and store
+    // probes report ready (probes here are not).
+    ["/health/ready", 503],
+    // The app shell and its static assets carry no user data.
+    ["/", 200],
+    ["/assets/app.js", 200],
+    // Uploaded catalog images are database content: a session is required.
+    ["/icons/custom/logo.svg", 401],
+    // Unmounted /api paths and methods keep the foundation 401 (no 405, no
+    // 404), so a probe reveals nothing.
+    ["/api/v1/not-a-route", 401],
+    ["/api/v1/folders", 401, "DELETE"],
+    ["/API/v1/folders", 401],
+    // The local operations namespace belongs to the Docker Desktop wrapper:
+    // an explicit 404 on this deployment, so Settings can explain it.
+    ["/api/v1/local-operations", 404, "GET", "not-found"],
+    ["/api/v1/local-operations/backups", 404, "GET", "not-found"],
+    ["/api/v1/local-operations/backups", 404, "POST", "not-found"],
+    // Below /mcp only the endpoint itself exists.
+    ["/mcp/x", 404, "POST", "not-found"],
+    ["/mcp/tools/list", 404, "GET", "not-found"],
+  ];
+  for (const [path, status, method = "GET", code] of cases) {
+    const from = calls.length;
+    const response = await call(env.port, path, { method });
+    assert.equal(response.status, status, `${method} ${path}`);
+    if (code) assert.equal(response.code, code, `${method} ${path} code`);
+    // Readiness asks the dependencies' own health probes, nothing else.
+    const services = reached(from).filter(
+      (service) => path !== "/health/ready" || !service.endsWith(".health"),
+    );
+    assert.deepEqual(services, [], `${method} ${path} reached no service`);
+  }
+  // Readiness probes the identity's health; nothing authenticates.
+  assert.deepEqual(
+    env.identityCalls.filter((name) => name !== "health"),
+    [],
+    "no identity call without a cookie",
+  );
+});
+
+test("/mcp answers 503 while MCP is disabled, before any credential is looked at", async (t) => {
+  const env = await world(t);
+  const from = calls.length;
+  for (const headers of [{}, signedIn(env), { authorization: "Bearer x" }]) {
+    const response = await call(env.port, "/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: "{}",
+    });
+    assert.equal(response.status, 503);
+    assert.equal(response.code, "mcp-disabled");
+  }
+  assert.deepEqual(reached(from), []);
+  assert.deepEqual(env.identityCalls, [], "the session cookie is never read");
+});
+
+test("/mcp answers 401 without a bearer key when enabled and never authenticates the session cookie", async (t) => {
+  const bearer = [];
+  const adapter = () => {
+    const paged = { tenantId: "11111111-1111-4111-8111-111111111111" };
+    return mcpAdapter({
+      reads: probe("mcp.reads", paged),
+      writes: probe("mcp.writes"),
+      history: probe("mcp.history"),
+      deletions: probe("mcp.deletions", paged),
+      personal: probe("mcp.personal", paged),
+      proposals: probe("mcp.proposals", paged),
+      moves: probe("mcp.moves"),
+      authenticateBearer: async (secret) => {
+        bearer.push(secret);
+        throw Object.assign(new Error("refused"), {
+          name: "IdentityError",
+          code: "authentication-required",
+        });
+      },
+    });
+  };
+  const env = await world(t, { mcp: adapter });
+  const from = calls.length;
+  for (const headers of [{}, signedIn(env)]) {
+    const response = await call(env.port, "/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+    });
+    assert.equal(response.status, 401);
+    assert.match(response.headers["www-authenticate"] ?? "", /^Bearer /);
+    assert.equal(response.headers["set-cookie"], undefined);
+  }
+  assert.deepEqual(bearer, [], "no bearer key, no key lookup");
+  assert.deepEqual(reached(from), []);
+  assert.deepEqual(env.identityCalls, [], "the session cookie is never read");
+});

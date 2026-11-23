@@ -667,7 +667,8 @@ export function createManagedTools({
 
   /**
    * The diagnostics a refused save carries itself: a catalog reference the save could not
-   * resolve or store names the reference, the catalog source and the reason. These are
+   * resolve or store names the reference, the catalog source and the reason; YAML past a
+   * resource bound (DG-64, `yamlLimit`) names the bound. These are
    * exactly why that save failed, so they win over a fresh validation. `yaml` is the text
    * the service checked, for line and column. Undefined when the error carries none.
    */
@@ -683,7 +684,11 @@ export function createManagedTools({
       diagnosticCount: summary.diagnosticCount,
       diagnostics: summary.diagnostics,
       meanings: summary.meanings,
-      hint: "A catalog reference cannot be saved as selected. Each diagnostic names the reference, the catalog source and what to change; fix that and retry.",
+      // DG-64: a refusal past a YAML resource bound (safe-yaml.mjs requireYamlBounds).
+      hint:
+        error.yamlLimit === true
+          ? "The YAML is past a server limit (nesting, aliases, keys or token size); the diagnostic names the limit. Simplify the text and retry."
+          : "A catalog reference cannot be saved as selected. Each diagnostic names the reference, the catalog source and what to change; fix that and retry.",
     };
   }
 

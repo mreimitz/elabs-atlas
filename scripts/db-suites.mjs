@@ -149,6 +149,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-template-versions-migration.test.mjs",
   "scripts/integration/managed-tags.test.mjs",
   "scripts/integration/managed-neutral-receipts-migration.test.mjs",
+  "scripts/integration/managed-job-permission-change.test.mjs",
+  "scripts/integration/managed-audit-rollback.test.mjs",
 ];
 
 /**

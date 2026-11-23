@@ -534,38 +534,291 @@ export function pngProblem(bytes) {
  * DG-97: why an uploaded SVG is refused, or null. Atlas draws icons only as images (`<img>`, a
  * CSS mask, a data URL in published HTML), where SVG scripts never run and nothing external
  * loads; these checks are a second line that keeps plainly active or external content out of
- * the library. They are pattern checks, not a parser: the image contexts stay the guarantee.
+ * the library. They are not a full XML parser and the image contexts stay the guarantee, but
+ * (DG-64) they read the file in document order the way a browser would: comments are skipped,
+ * CDATA sections are taken literally, every other `<` must open a tag that tokenizes (one that
+ * does not is refused), element and attribute names lose any namespace prefix and are
+ * lower-cased, attribute values and text have their character references decoded, and before a
+ * scheme is matched every whitespace, control and invisible formatting character is removed.
+ * Refused: scripts and other documents; event handlers and animations (`animate`, `set`, ...)
+ * whose `attributeName` is a link or an event handler; `javascript:`-like schemes in attribute
+ * values and style text; links (`href`, `xlink:href`) and CSS `url()` other than a fragment or
+ * a PNG, JPEG, GIF or WebP data URL; `xml:base`; `@import`, `image-set()` and CSS escapes in
+ * style text and SVG (unprefixed) attribute values; any DOCTYPE but the W3C SVG one, entity
+ * declarations, named references other than XML's five, processing instructions other than
+ * the leading XML declaration. Ordinary icon markup (`<style>`, gradients, `defs`, metadata,
+ * editor attributes, other animations) stays allowed. Every pass is linear in the text: each
+ * piece (an attribute value, a text run, a CDATA section, a `url()` value) is read once.
  */
 export function svgProblem(text) {
   if (text.includes("\uFFFD")) return "The SVG is not UTF-8 text.";
-  // Design tools often write a plain DOCTYPE line; only an internal subset (entities) is refused.
+  if (/<!ENTITY/i.test(text)) return "The SVG may not declare entities.";
+  // Design tools often write the W3C DOCTYPE line; an internal subset or any other DOCTYPE (an
+  // external DTD) is refused.
+  for (const match of text.matchAll(/<!DOCTYPE/gi)) {
+    const end = text.indexOf(">", match.index);
+    const doctype = text.slice(match.index, end < 0 ? text.length : end + 1);
+    if (doctype.includes("[")) return "The SVG may not declare entities.";
+    if (!SVG_DOCTYPE.test(doctype))
+      return "The SVG may only use the standard SVG DOCTYPE.";
+  }
   const prologue =
-    /^\uFEFF?\s*(<\?xml[^>]*\?>\s*)?((<!--[\s\S]*?-->|<!DOCTYPE[^>[]*>)\s*)*<svg[\s>]/i;
-  if (/<!ENTITY|<!DOCTYPE[^>]*\[/i.test(text))
-    return "The SVG may not declare entities.";
+    /^\uFEFF?\s*(<\?xml[^>]*\?>\s*)?((<!--(?:(?!-->)[\s\S])*-->|<!DOCTYPE[^>[]*>)\s*)*<svg[\s>]/i;
+  // A comment ends at its first `-->`, so each leading comment matches one way only and a
+  // file that never reaches `<svg` fails in linear time.
   if (!prologue.test(text)) return "The file is not an SVG image.";
   const rules = [
-    [/<script[\s/>]/i, "may not contain scripts"],
+    [/<([\w.-]+:)?(script|handler|listener)[\s/>]/i, "may not contain scripts"],
     [
-      /<(foreignObject|iframe|embed|object)[\s/>]/i,
+      /<([\w.-]+:)?(foreignObject|iframe|embed|object)[\s/>]/i,
       "may not embed other documents",
     ],
-    [/[\s/"']on[a-z]+\s*=/i, "may not carry event handlers"],
-    [/\\[0-9a-f]/i, "may not use escaped characters"],
-    [/javascript:/i, "may not contain javascript: links"],
-    [/@import/i, "may not load external styles"],
+    [/[\s/"':]on[a-z]+\s*=/i, "may not carry event handlers"],
   ];
-  const broken = rules.find(([pattern]) => pattern.test(text));
-  if (broken) return `The SVG ${broken[1]}.`;
-  // Every link and CSS url() stays inside the file: a fragment or an embedded image.
-  const local = (value) => /^\s*(#|data:image\/)/i.test(value);
-  const values = (pattern) =>
-    [...text.matchAll(pattern)].map((m) => m[2] ?? m[3] ?? m[4] ?? "");
-  if (!values(/href\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/gi).every(local))
-    return "The SVG may only link to its own elements or embedded images.";
-  if (!values(/url\(\s*("([^"]*)"|'([^']*)'|([^)]*))\)/gi).every(local))
+  const raw = rules.find(([pattern]) => pattern.test(text));
+  if (raw) return `The SVG ${raw[1]}.`;
+  return documentProblem(text);
+}
+
+/** The W3C SVG DOCTYPE, with or without its public identifier, in either quote. */
+const SVG_DOCTYPE =
+  /^<!DOCTYPE\s+svg(\s+PUBLIC\s+(["'])-\/\/W3C\/\/DTD SVG [0-9. A-Za-z]*\/\/EN\2\s+(["'])http:\/\/www\.w3\.org\/[\w./-]*\.dtd\3)?\s*>$/i;
+
+const XML_REFERENCES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+/**
+ * `text` with its numeric character references (decimal or hex, with or without `;`, any
+ * leading zeros) and XML's five named ones decoded, the way a browser reads them; null when it
+ * uses another named reference (XML refuses it, an HTML parser would decode it).
+ */
+function decodeReferences(text) {
+  let unknown = false;
+  const decoded = text.replace(
+    /&(?:#[xX]([0-9a-fA-F]+)|#([0-9]+)|([A-Za-z][A-Za-z0-9]*));?/g,
+    (whole, hex, decimal, name) => {
+      if (name === undefined) {
+        const code = hex === undefined ? Number(decimal) : parseInt(hex, 16);
+        return code > 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : "\uFFFD";
+      }
+      if (whole.endsWith(";") && Object.hasOwn(XML_REFERENCES, name))
+        return XML_REFERENCES[name];
+      unknown = true;
+      return whole;
+    },
+  );
+  return unknown ? null : decoded;
+}
+
+/**
+ * Code point ranges a browser ignores or treats as space inside a URL scheme: C0 and C1
+ * controls, every Unicode space, and the invisible formatting characters (soft hyphen,
+ * joiners, direction marks, variation selectors, tag characters and fillers).
+ */
+const INVISIBLE = [
+  [0x00, 0x20],
+  [0x7f, 0xa0],
+  [0xad, 0xad],
+  [0x34f, 0x34f],
+  [0x61c, 0x61c],
+  [0x115f, 0x1160],
+  [0x1680, 0x1680],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
+  [0x2000, 0x200f],
+  [0x2028, 0x202f],
+  [0x205f, 0x206f],
+  [0x3000, 0x3000],
+  [0x3164, 0x3164],
+  [0xfe00, 0xfe0f],
+  [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
+  [0xfff0, 0xfffd],
+  [0xe0000, 0xe0fff],
+];
+
+// One precompiled class of every INVISIBLE range, built from the numbers above.
+const INVISIBLE_CHARACTERS = new RegExp(
+  `[${INVISIBLE.map(([low, high]) => `\\u{${low.toString(16)}}-\\u{${high.toString(16)}}`).join("")}]`,
+  "gu",
+);
+
+/** A value lower-cased with whitespace, control and invisible formatting characters removed. */
+const compact = (value) =>
+  value.replace(INVISIBLE_CHARACTERS, "").toLowerCase();
+
+// Only the start of a link decides whether it stays in the file; a longer run of leading
+// blanks than this is refused rather than read in full.
+const REFERENCE_PREFIX = 256;
+
+/** A link or url() that stays inside the file: a fragment or an embedded raster image. */
+const localReference = (value) => {
+  const flat = compact(value.slice(0, REFERENCE_PREFIX)).replace(/^["']/, "");
+  return (
+    flat.startsWith("#") || /^data:image\/(png|jpeg|gif|webp)[;,]/.test(flat)
+  );
+};
+
+/**
+ * The values of every CSS `url(` in `css`. Each value ends at the nearest of the next `)` and
+ * the next `url(`, so values never overlap and reading them all is linear.
+ */
+function cssUrls(css) {
+  const starts = [...css.matchAll(/url\(/gi)].map((m) => m.index);
+  let close = -1;
+  return starts.map((start, i) => {
+    const from = start + 4;
+    if (close < from) {
+      close = css.indexOf(")", from);
+      if (close < 0) close = css.length;
+    }
+    return css.slice(from, Math.min(close, starts[i + 1] ?? css.length));
+  });
+}
+
+/**
+ * Why a piece of style text (`<style>` content, a `style` or presentation value) is refused;
+ * `flat` is `compact(css)`, computed once by the caller.
+ */
+function cssProblem(css, flat) {
+  if (css.includes("\\")) return "The SVG may not use escaped characters.";
+  if (flat.includes("@import")) return "The SVG may not load external styles.";
+  if (flat.includes("image-set("))
     return "The SVG may not load external images.";
+  for (const value of cssUrls(css))
+    if (!localReference(value)) return "The SVG may not load external images.";
   return null;
+}
+
+/** Why a value that a scheme could hide in is refused; `flat` is the compacted value. */
+const schemeProblem = (flat) =>
+  /(javascript|vbscript|livescript):/.test(flat)
+    ? "The SVG may not contain javascript: links."
+    : null;
+
+const ANIMATIONS = new Set([
+  "animate",
+  "animatecolor",
+  "animatemotion",
+  "animatetransform",
+  "set",
+]);
+// A start or end tag: no `<` inside it (XML allows none in attribute values), so each read stops
+// at the next `<` and the whole pass stays linear. Any name is read, ASCII or not; the lookahead
+// stops the name from giving characters back to the body, which made a long name with no `>`
+// quadratic.
+const START_TAG =
+  /<([^\s/>"'=<!?]+)(?![^\s/>"'=<!?])((?:[^<>"']|"[^"<]*"|'[^'<]*')*)>/y;
+const END_TAG = /<\/([^\s/>"'=<!?]+)(?![^\s/>"'=<!?])\s*>/y;
+const ATTRIBUTE = /\s+([^\s=/>"'<]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+const localName = (name) => name.slice(name.lastIndexOf(":") + 1).toLowerCase();
+const NOT_WELL_FORMED = "The SVG is not well-formed.";
+const ONLY_LOCAL_LINKS =
+  "The SVG may only link to its own elements or embedded images.";
+
+/** Why one start tag's attributes are refused, or null. */
+function attributesProblem(element, body) {
+  ATTRIBUTE.lastIndex = 0;
+  let end = 0;
+  for (let attribute; (attribute = ATTRIBUTE.exec(body));) {
+    end = ATTRIBUTE.lastIndex;
+    const name = attribute[1].toLowerCase();
+    const value = decodeReferences(attribute[2] ?? attribute[3]);
+    if (value === null) return "The SVG may only use XML character references.";
+    const local = localName(name);
+    if (local.startsWith("on")) return "The SVG may not carry event handlers.";
+    if (name === "xml:base") return ONLY_LOCAL_LINKS;
+    if (local === "href" && !localReference(value)) return ONLY_LOCAL_LINKS;
+    if (ANIMATIONS.has(element) && local === "attributename") {
+      const target = localName(compact(value.slice(0, REFERENCE_PREFIX)));
+      if (target === "href" || target.startsWith("on"))
+        return "The SVG may not animate links or event handlers.";
+    }
+    // Browsers read style only from `style` and the presentation attributes in no namespace;
+    // a prefixed attribute (`s:style`, `s:fill`, `set s:to`) is never applied as style, so it
+    // gets only the scheme check.
+    const flat = compact(value);
+    const problem =
+      schemeProblem(flat) ??
+      (name.includes(":") ? null : cssProblem(value, flat));
+    if (problem) return problem;
+  }
+  return /^\s*\/?$/.test(body.slice(end)) ? null : NOT_WELL_FORMED;
+}
+
+/**
+ * Why the document is refused, or null: one pass in document order. Comments are skipped,
+ * CDATA is literal text, the leading XML declaration and the W3C DOCTYPE (checked before) are
+ * passed over, and every other `<` must be a start or end tag that tokenizes. The text and
+ * CDATA inside a `style` element, joined as the browser joins them, are style text; other
+ * text is inert and only its references are checked.
+ */
+function documentProblem(text) {
+  const declaration = /^\uFEFF?\s*<\?xml[\s?]/.exec(text);
+  const declarationAt = declaration ? declaration[0].indexOf("<?") : -1;
+  let style = null; // the pieces of the open style element's text, or null outside one
+  let rootSeen = false;
+  let at = 0;
+  const styleProblem = () => {
+    const css = style.join("");
+    style = null;
+    const flat = compact(css);
+    return schemeProblem(flat) ?? cssProblem(css, flat);
+  };
+  for (;;) {
+    const open = text.indexOf("<", at);
+    const decoded = decodeReferences(
+      text.slice(at, open < 0 ? text.length : open),
+    );
+    if (decoded === null)
+      return "The SVG may only use XML character references.";
+    style?.push(decoded);
+    if (open < 0) return style ? styleProblem() : null;
+    if (text.startsWith("<!--", open)) {
+      const close = text.indexOf("-->", open + 4);
+      if (close < 0) return NOT_WELL_FORMED;
+      at = close + 3;
+    } else if (text.startsWith("<![CDATA[", open)) {
+      const close = text.indexOf("]]>", open + 9);
+      if (close < 0) return NOT_WELL_FORMED;
+      style?.push(text.slice(open + 9, close));
+      at = close + 3;
+    } else if (text.startsWith("<?", open)) {
+      if (open !== declarationAt)
+        return "The SVG may not hold processing instructions.";
+      const close = text.indexOf("?>", open + 2);
+      if (close < 0) return NOT_WELL_FORMED;
+      at = close + 2;
+    } else if (/^<!DOCTYPE/i.test(text.slice(open, open + 9))) {
+      const close = text.indexOf(">", open);
+      if (rootSeen || close < 0) return NOT_WELL_FORMED;
+      at = close + 1;
+    } else if (text.startsWith("</", open)) {
+      END_TAG.lastIndex = open;
+      const tag = END_TAG.exec(text);
+      if (!tag) return NOT_WELL_FORMED;
+      if (style && localName(tag[1]) === "style") {
+        const problem = styleProblem();
+        if (problem) return problem;
+      }
+      at = END_TAG.lastIndex;
+    } else {
+      START_TAG.lastIndex = open;
+      const tag = START_TAG.exec(text);
+      if (!tag) return NOT_WELL_FORMED;
+      rootSeen = true;
+      const element = localName(tag[1]);
+      if (/^(script|handler|listener)$/.test(element))
+        return "The SVG may not contain scripts.";
+      if (/^(foreignobject|iframe|embed|object)$/.test(element))
+        return "The SVG may not embed other documents.";
+      const problem = attributesProblem(element, tag[2]);
+      if (problem) return problem;
+      if (element === "style" && !style && !/\/\s*$/.test(tag[2])) style = [];
+      at = START_TAG.lastIndex;
+    }
+  }
 }
 
 /** SHA-256 of a source text (absent counts as empty): the revision a writer must quote. */

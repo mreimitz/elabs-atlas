@@ -15,6 +15,9 @@ const headers = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
   "Cross-Origin-Resource-Policy": "same-origin",
   "Cache-Control": "no-store",
+  // DG-64: browsers keep to HTTPS for a year. No includeSubDomains or preload:
+  // those bind other hosts of the organisation's domain (an owner call).
+  "Strict-Transport-Security": "max-age=31536000",
 };
 
 export function initializeResponse(req, res) {

@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import { fixNoticeEmail } from "../../server/managed/atlas-email.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
+import { MAX_JSON_DEPTH } from "../../server/managed/routes/body.mjs";
 import {
   createFeedbackTokenSeal,
   createTokenSeal,
@@ -446,6 +447,38 @@ test("submission parsing refuses what the schema cannot see", () => {
     ),
   ])
     assert.throws(() => parseSubmission(bad), { code: "invalid-input" }, bad);
+});
+
+test("submission parsing refuses a field nested deeper than the API limit before JSON.parse", () => {
+  const nest = (levels) =>
+    JSON.stringify(submission()).replace(
+      /}$/,
+      `,"deep":${"[".repeat(levels)}${"]".repeat(levels)}}`,
+    );
+  const parse = JSON.parse;
+  const parsed = [];
+  JSON.parse = function (value, ...rest) {
+    parsed.push(value);
+    return parse.call(this, value, ...rest);
+  };
+  try {
+    // The submission object is level 1, so `deep` reaches MAX_JSON_DEPTH + 1
+    // and, far past it, the 500,000 levels a 1 MiB field can carry.
+    for (const deep of [nest(MAX_JSON_DEPTH), nest(500_000)]) {
+      assert.throws(() => parseSubmission(deep), { code: "invalid-input" });
+      assert.ok(
+        !parsed.includes(deep),
+        "the deep field never reaches JSON.parse",
+      );
+    }
+    // At the limit the text is parsed (and refused by the schema: `deep` is
+    // not a submission field), so the depth check alone refused the above.
+    const atLimit = nest(MAX_JSON_DEPTH - 1);
+    assert.throws(() => parseSubmission(atLimit), { code: "invalid-input" });
+    assert.ok(parsed.includes(atLimit));
+  } finally {
+    JSON.parse = parse;
+  }
 });
 
 test("the feedback seal is domain-separated from the held directory token seal", () => {

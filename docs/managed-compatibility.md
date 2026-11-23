@@ -95,7 +95,7 @@ Compiler errors preserve their original codes, ranges and severities. Additional
 issues use `stage: "dependency"` and a normalized `reference`; their ranges refer to that
 snapshot's source, not the root text. Legacy root content receives `deprecated-dialect`.
 A parser exception such as a recursive YAML alias becomes `content-unreadable`, with retained
-text and publication disabled. Malformed transport metadata throws `TypeError`.
+text and publication disabled. (A hosted write refuses such text first, 422 `invalid-content`, when it is past a YAML resource bound: `docs/managed-storage.md`.) Malformed transport metadata throws `TypeError`.
 
 `canPublish` is a **content gate only**. It does not authorize a save, approval, publication,
 download, or access to a dependency. The service must independently enforce current policy,

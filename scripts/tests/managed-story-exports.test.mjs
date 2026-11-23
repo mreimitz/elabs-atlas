@@ -150,6 +150,22 @@ function setup(options = {}) {
   };
 }
 
+/**
+ * DG-64: the number of service jobs run at each manifest read, so a test pins that the recheck
+ * read comes after the drawing (`reads` and `jobs` are a test's own arrays).
+ */
+function jobsAtEachRead(reads, jobs) {
+  const at = [];
+  const push = reads.push.bind(reads);
+  Object.defineProperty(reads, "push", {
+    value: (...entries) => {
+      at.push(jobs.length);
+      return push(...entries);
+    },
+  });
+  return at;
+}
+
 const failsWith = (code, status) => (error) => {
   assert.ok(error instanceof RenderJobError, String(error));
   assert.equal(error.code, code);
@@ -174,14 +190,18 @@ test("without grants or the service every call is 503 render-unavailable", async
 test("pdf: reads as the person, draws the print page under its own grant, records, then answers", async () => {
   const t = setup();
   const actor = person();
+  const readAfter = jobsAtEachRead(t.manifests.reads, t.service.jobs);
   const result = await t.exports.pdf({
     actor,
     storyId: STORY,
     requestId: "r1",
   });
+  // DG-64: read before drawing, and again as the person once drawn (the access recheck).
   assert.deepEqual(t.manifests.reads, [
     { actor: actor.id, documentId: STORY, view: STORY_PRINT_VIEW },
+    { actor: actor.id, documentId: STORY, view: STORY_PRINT_VIEW },
   ]);
+  assert.deepEqual(readAfter, [0, 1], "the recheck read follows the job");
   assert.equal(STORY_PRINT_VIEW, "publication-live");
   assert.equal(t.grants.minted.length, 1);
   assert.equal(t.grants.minted[0].actor, actor.id);
@@ -1502,6 +1522,7 @@ test("pdf: a named route is drawn and recorded by its id; no route records the d
     }),
   });
   const actor = person();
+  const readAfter = jobsAtEachRead(t.manifests.reads, t.service.jobs);
   const named = await t.exports.pdf({
     actor,
     storyId: STORY,
@@ -1514,7 +1535,9 @@ test("pdf: a named route is drawn and recorded by its id; no route records the d
   assert.equal(job.pageUrl, `/#story/${STORY}&route=short&print-pdf&render`);
   assert.deepEqual(t.manifests.reads, [
     { actor: actor.id, documentId: STORY, view: STORY_PRINT_VIEW },
+    { actor: actor.id, documentId: STORY, view: STORY_PRINT_VIEW },
   ]);
+  assert.deepEqual(readAfter, [0, 1], "the recheck read follows the job");
   const [record] = t.records.calls;
   assert.equal(record.route, "short");
   assert.equal(Object.hasOwn(record, "revisionId"), false, "a publication");
@@ -1649,6 +1672,7 @@ test("pdf: the head draft of a named route, read as its author and drawn under a
   const t = draftSetup();
   const alice = person();
   t.authors.add(alice.id);
+  const readAfter = jobsAtEachRead(t.reads, t.jobs);
   const result = await t.exports.pdf({
     actor: alice,
     storyId: STORY,
@@ -1657,10 +1681,13 @@ test("pdf: the head draft of a named route, read as its author and drawn under a
     requestId: "r1",
   });
   assert.equal(result.pageCount, 2);
-  // The head read (revision-live, unpinned), whose root must be the revision asked for.
+  // The head read (revision-live, unpinned), whose root must be the revision asked for; DG-64:
+  // read again as her once drawn (the access recheck), pinned to the revision drawn.
   assert.deepEqual(t.reads, [
     { actor: alice.id, view: "revision-live", revisionId: undefined },
+    { actor: alice.id, view: "revision-live", revisionId: HEAD_REV },
   ]);
+  assert.deepEqual(readAfter, [0, 1], "the recheck read follows the job");
   assert.equal(t.minted.length, 1);
   assert.equal(t.minted[0].revisionId, HEAD_REV, "the grant seals the draft");
   assert.equal(
@@ -1681,6 +1708,94 @@ test("pdf: the head draft of a named route, read as its author and drawn under a
   assert.equal(t.jobs[1].pageUrl, storyPrintPageUrl(STORY, { draft: true }));
   assert.equal(t.recorded[1].route, "main");
   assert.equal(t.recorded[1].revisionId, HEAD_REV);
+});
+
+test("pdf: DG-64 a draft whose head moves while drawing (an autosave) is still exported, as drawn", async () => {
+  const t = draftSetup();
+  const alice = person();
+  t.authors.add(alice.id);
+  const AUTOSAVED = randomUUID();
+  // The service is drawing when another tab saves: the head moves on.
+  const push = t.jobs.push.bind(t.jobs);
+  Object.defineProperty(t.jobs, "push", {
+    value: (...jobs) => {
+      t.moveHead(AUTOSAVED);
+      return push(...jobs);
+    },
+  });
+  const result = await t.exports.pdf({
+    actor: alice,
+    storyId: STORY,
+    revisionId: HEAD_REV,
+    requestId: "r1",
+  });
+  assert.ok(result.pdf.equals(PDF));
+  // The recheck reads the revision drawn, not the new head.
+  assert.deepEqual(t.reads, [
+    { actor: alice.id, view: "revision-live", revisionId: undefined },
+    { actor: alice.id, view: "revision-live", revisionId: HEAD_REV },
+  ]);
+  assert.equal(t.recorded.length, 1);
+  assert.equal(t.recorded[0].revisionId, HEAD_REV);
+  assert.equal(t.recorded[0].manifest.revisionId, HEAD_REV);
+});
+
+test("pdf: DG-64 a draft's author who loses access while drawing gets 404, no record", async () => {
+  const t = draftSetup();
+  const alice = person();
+  t.authors.add(alice.id);
+  // The service is drawing when Alice loses the story's folder.
+  const push = t.jobs.push.bind(t.jobs);
+  Object.defineProperty(t.jobs, "push", {
+    value: (...jobs) => {
+      t.authors.delete(alice.id);
+      return push(...jobs);
+    },
+  });
+  await assert.rejects(
+    t.exports.pdf({
+      actor: alice,
+      storyId: STORY,
+      revisionId: HEAD_REV,
+      requestId: "r1",
+    }),
+    failsWith("not-found", 404),
+  );
+  assert.equal(t.jobs.length, 1, "it was drawn");
+  assert.deepEqual(t.recorded, [], "no record");
+});
+
+test("pdf: DG-64 a drawn page that is a placeholder once drawn is 409 export-parts-changed, no record", async () => {
+  const t = setup();
+  const actor = person();
+  const drawn = planRenderPages(fixture.manifest, { scenes: null }).find(
+    (page) => page.page !== "placeholder",
+  );
+  assert.ok(drawn, "the fixture draws a readable scene");
+  // Once drawn, the person may no longer read that scene: the reread plans its placeholder.
+  const read = t.manifests.manifest;
+  t.manifests.manifest = async (input) => {
+    const manifest = await read(input);
+    if (t.service.jobs.length === 0) return manifest;
+    const scene = manifest.scenes.find((entry) => entry.id === drawn.key);
+    scene.status = "restricted";
+    return manifest;
+  };
+  const error = await t.exports
+    .pdf({ actor, storyId: STORY, requestId: "r1" })
+    .then(
+      () => assert.fail("no PDF is answered"),
+      (caught) => caught,
+    );
+  assert.ok(
+    error instanceof RenderJobError || error instanceof StoreError,
+    String(error),
+  );
+  assert.equal(error.code, "export-parts-changed");
+  assert.equal(t.service.jobs.length, 1, "it was drawn");
+  assert.deepEqual(t.records.calls, [], "no record");
+  const log = t.logs.find((entry) => entry.event === "story-export");
+  assert.equal(log.outcome, "export-parts-changed");
 });
 
 test("pdf: a draft that is no longer the head is 409; a publication reader asking for it is 404", async () => {

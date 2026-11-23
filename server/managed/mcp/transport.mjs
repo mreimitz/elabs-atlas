@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { json } from "../http.mjs";
+import { exceedsJsonDepth } from "../routes/body.mjs";
 
 /**
  * HTTP helpers of the hosted MCP endpoint (DG-82): bearer parsing, Origin
@@ -183,11 +184,13 @@ export function refuse(
  * Reads one request body of at most `limit` bytes. The count is enforced
  * while streaming, so a chunked body without Content-Length is bounded too;
  * past the limit the reader stops buffering and discards the rest. The text
- * must be valid UTF-8 without a byte-order mark and parse as JSON.
+ * must be valid UTF-8 without a byte-order mark, nest no deeper than
+ * `MAX_JSON_DEPTH` (checked on the text before `JSON.parse`, as the API's
+ * body reader does, DG-64) and parse as JSON.
  *
  * Resolves `{status: "ok", value, bytes}`, `{status: "too-large", bytes}`
- * or `{status: "invalid", bytes}` (unreadable, aborted, not UTF-8 or not
- * JSON). `bytes` is what was read: the body's size, which bounds each
+ * or `{status: "invalid", bytes}` (unreadable, aborted, not UTF-8, nested
+ * too deep or not JSON). `bytes` is what was read: the body's size, which bounds each
  * tool's arguments and part of the request's rate cost (for too-large, the
  * count that crossed the limit).
  */
@@ -220,11 +223,13 @@ export function readRpcBody(req, limit) {
     const onEnd = () => {
       let value;
       try {
-        value = JSON.parse(
-          new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-            Buffer.concat(chunks, size),
-          ),
-        );
+        const text = new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(Buffer.concat(chunks, size));
+        if (exceedsJsonDepth(text))
+          return finish({ status: "invalid", bytes: size });
+        value = JSON.parse(text);
       } catch {
         return finish({ status: "invalid", bytes: size });
       }

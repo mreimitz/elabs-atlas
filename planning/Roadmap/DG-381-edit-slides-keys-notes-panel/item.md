@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Edit Slides: scene keys, notes that keep their size, a resizable story panel"
 description: "In Edit, Slides a person changes scene from the keyboard as in a slide editor, the speaker notes field fills its panel and keeps its size from scene to scene, and the story panel can be made wider and stays that wide."
 tags: ["roadmap", "DG-381"]
-timestamp: "2026-11-22T10:21:14Z"
-status: "planned"
+timestamp: "2026-11-23T10:22:48Z"
+status: "active"
 mcp: "n/a: editor ergonomics in the browser, no hosted capability"
 ---
 
@@ -20,11 +20,11 @@ Three notes of the review of 2026-11-20: the notes field has to be enlarged agai
 
 ## Milestones
 
-- [ ] PageDown and PageUp change scene always, Home and End go to the first and last slide; the arrow keys change scene when nothing is selected and the focus is not in a text field, and keep nudging a selected box; typing in a slot never changes scene
+- [x] PageDown and PageUp change scene always, Home and End go to the first and last slide; the arrow keys change scene when nothing is selected and the focus is not in a text field, and keep nudging a selected box; typing in a slot never changes scene
 - [ ] Wheel over the stage (decision D6 of RS-34, awaiting the owner): if accepted, one scene per gesture, only with nothing selected, Ctrl or Cmd plus wheel stays zoom; if declined, this milestone is struck
-- [ ] On the Notes tab the field fills the panel's height; changing scene keeps the field's size
-- [ ] The story panel has a sash on its left edge with the sidebar sash's pointer and keyboard behaviour, from today's width to half the window; the width is kept per person in the browser across scenes and reloads
-- [ ] Browser test: a five-slide story walked forward and back by PageDown, PageUp and arrows; with a box selected an arrow moves the box and PageDown changes scene; the panel's width survives a scene change and a reload
+- [x] On the Notes tab the field fills the panel's height; changing scene keeps the field's size
+- [x] The story panel has a sash on its left edge with the sidebar sash's pointer and keyboard behaviour, from today's width to half the window; the width is kept per person in the browser across scenes and reloads
+- [x] Browser test: a five-slide story walked forward and back by PageDown, PageUp and arrows; with a box selected an arrow moves the box and PageDown changes scene; the panel's width survives a scene change and a reload
 
 ## Linked research
 

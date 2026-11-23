@@ -10,6 +10,11 @@
  * It is an app layer (`useLayer`): Escape closes it when nothing is open above it, and focus
  * returns to the slides' panel toggle. The tab chosen and whether it is open are the story's
  * (`store.ts`), so they survive a view switch.
+ *
+ * DG-381: docked, the panel has a resize edge on its left (`story-panel-edge.tsx`, the sidebar
+ * sash's behaviour), from today's width to half the window; the width is this person's, kept in
+ * the browser across scenes and reloads. The Notes field fills the panel's height, so its size is
+ * the panel's and does not change from scene to scene.
  */
 import {
   Alert,
@@ -42,6 +47,7 @@ import { SlideTabSections } from "./slide-tab-sections";
 import { storyEditorActions, useStoryState } from "./store";
 import type { EditorDiagnostic, PanelTab, SlideEditingProps } from "./types";
 import { ValidationTab } from "./validation-tab";
+import { StoryPanelEdge, useStoryPanelWidth } from "./story-panel-edge";
 
 export const STORY_PANEL_LABELS = {
   title: "Slide",
@@ -97,6 +103,8 @@ export function StoryPanel({
   };
   useLayer(open, "story-panel", close);
   const body = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLElement>(null);
+  const panelWidth = useStoryPanelWidth();
   // Opened from the toggle: focus goes to the active tab (not on the first draw, which would
   // take it from the source editor).
   const wasOpen = useRef(open);
@@ -114,6 +122,7 @@ export function StoryPanel({
   const list = diagnostics as EditorDiagnostic[];
   const panel = (
     <aside
+      ref={frame}
       data-slot="story-panel"
       data-state={open ? "open" : "closed"}
       aria-label={STORY_PANEL_LABELS.title}
@@ -121,9 +130,18 @@ export function StoryPanel({
       className={
         overlay
           ? `absolute inset-0 flex h-full min-h-0 ${open ? "z-50" : "pointer-events-none z-10"}`
-          : "flex h-full min-h-0 shrink-0"
+          : // While the edge is dragged, the panel follows the pointer without its easing.
+            "relative flex h-full min-h-0 shrink-0 [&[data-resizing]_*]:transition-none"
       }
     >
+      {!overlay && open ? (
+        <StoryPanelEdge
+          frame={frame}
+          width={panelWidth.width}
+          max={panelWidth.max}
+          onKeep={panelWidth.keep}
+        />
+      ) : null}
       <InspectorPanel
         open={open}
         onOpenChange={(next) => {
@@ -132,17 +150,21 @@ export function StoryPanel({
         onClose={close}
         title={<PanelTitle title={title} />}
         selectionKey={editing.slideId}
-        width={overlay ? PANEL_OVERLAY_WIDTH : undefined}
+        width={overlay ? PANEL_OVERLAY_WIDTH : `${panelWidth.width}px`}
         className={overlay ? PANEL_OVERLAY_CLASS : undefined}
       >
         {open ? (
-          <div ref={body} data-slot="story-panel-body">
+          <div
+            ref={body}
+            data-slot="story-panel-body"
+            className="flex h-full min-h-0 flex-col"
+          >
             <Tabs
               value={hideNotes && panelTab === "notes" ? "slide" : panelTab}
               onValueChange={(next) =>
                 storyEditorActions.setPanelTab(path, next as PanelTab)
               }
-              className="flex flex-col gap-3 p-3"
+              className="flex min-h-0 flex-1 flex-col gap-3 p-3"
             >
               <TabsList aria-label={STORY_PANEL_LABELS.tabList}>
                 {TABS.filter((tab) => !hideNotes || tab !== "notes").map(
@@ -192,7 +214,10 @@ export function StoryPanel({
                   onRevealLine={onRevealLine}
                 />
               </TabsContent>
-              <TabsContent value="notes">
+              <TabsContent
+                value="notes"
+                className="flex min-h-0 flex-1 flex-col"
+              >
                 <NotesField
                   key={editing.slideId}
                   source={editing.source}
@@ -274,13 +299,15 @@ function NotesField({
           ? stored.value
           : "";
   return (
-    <div data-slot="story-notes" className="flex flex-col gap-2">
+    <div data-slot="story-notes" className="flex min-h-0 flex-1 flex-col gap-2">
       <Label htmlFor={`${id}-notes`}>{STORY_PANEL_LABELS.notes}</Label>
       <Textarea
         id={`${id}-notes`}
         data-slot="story-notes-field"
         data-pending={pending !== null || undefined}
         rows={10}
+        // The field is the panel's height (less its label), never one dragged per scene.
+        className="min-h-40 flex-1 resize-none"
         value={value}
         readOnly={!editable || !stored.ok}
         onChange={(event) => {

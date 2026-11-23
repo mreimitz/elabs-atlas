@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T10:18:32Z"
+timestamp: "2026-11-23T10:46:07Z"
 status: "active"
 ---
 
@@ -99,7 +99,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-368-builds-ui](DG-368-builds-ui/item.md) — Builds: build mode, beat scrubber, exit effects and timing · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
 * [DG-380-audience-connection-probe](DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `planned`
-* [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `planned`
+* [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `planned`
 * [DG-383-mcp-story-in-core-readable-approvals](DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `planned`
 * [DG-384-import-recipe-for-ai-clients](DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `planned`

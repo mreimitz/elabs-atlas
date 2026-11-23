@@ -328,6 +328,34 @@ Tab stop; the arrow keys move between them.
 - `Insert` stays for keyboards that have it; `Ctrl` / `⌘` `Enter` works on every keyboard,
   including a Mac's.
 
+### Edit, Slides
+
+In Edit, on the Slides surface, the keys change scene as in a slide editor (DG-381). They come
+from `src/story-editor/scene-keys.ts` and work while the focus is on the slides, the story panel
+beside them, or the page itself. The Previous and Next buttons under the slide do the same.
+
+| Keys            | What it does                                                                     |
+| --------------- | -------------------------------------------------------------------------------- |
+| `Page Down`     | The next scene, also while a box is selected                                     |
+| `Page Up`       | The previous scene, also while a box is selected                                 |
+| `Home`, `End`   | The first or the last scene                                                      |
+| `→`, `↓`        | The next scene, while nothing on the slide is selected                           |
+| `←`, `↑`        | The previous scene, while nothing on the slide is selected                       |
+| Arrows on a box | Move the selected box (`Shift`: a larger step); `Esc` clears the selection first |
+
+- **Typing never changes scene.** A slot being edited, a text field (the Notes field among them)
+  and the source editor keep every key, `Page Down` and `Page Up` included.
+- **Controls with arrows of their own keep them**: the panel's tabs, menus, the beat slider and
+  the panel's resize edge. `Page Down` and `Page Up` still change scene from a control that does
+  not use them itself, such as the resize edge; the tabs and the beat slider use them (the first
+  or last tab, a larger step), so there they do not change scene.
+- **The story panel's edge.** Docked beside the slides, the panel's left edge is a separator you
+  can reach with `Tab`. `←` widens the panel and `→` narrows it by 16 px, `Home` makes it its
+  narrowest (its starting width) and `End` its widest (half the window). Dragged with a pointer,
+  the edge follows it and letting go keeps the width. The width is yours, kept in this browser
+  across scenes and reloads.
+- Holding a key down moves one scene, not one per repeat.
+
 ## When shortcuts are ignored
 
 - **Inside a text field.** Nothing fires while focus is in the YAML editor (Monaco), an input,

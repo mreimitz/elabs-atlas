@@ -28,6 +28,9 @@
  *   click targets and numbered badges) replaces the slot and box layers, and the build list
  *   (`build-panel.tsx`) replaces the slide panel. Every Build mode action is one
  *   `setBuildOrder` / `setBuild` run (`build-mode.ts`), one undo step.
+ * - DG-381: in Edit, Page Down and Page Up, Home and End, and the arrows while nothing on the
+ *   slide is selected change scene (`scene-keys.ts`); a selected box keeps its arrows, a field
+ *   keeps every key.
  */
 import { Badge, Button, Slider } from "@elabs-ai/components-ui";
 import {
@@ -42,6 +45,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
 } from "react";
@@ -76,6 +80,7 @@ import { BuildPanel } from "./build-panel";
 import { applyEditorOperations } from "./slide-actions";
 import { Filmstrip } from "./filmstrip";
 import { InsertMenu, type FindAssets } from "./insert-menu";
+import { sceneKeyTarget } from "./scene-keys";
 import { markStoryStep, useStoryHistory } from "./story-history";
 import { editorDiagnostics, type ValidationSources } from "./validation-model";
 import { SlotLayer } from "./slot-layer";
@@ -382,6 +387,35 @@ export function SlidesPane({
     const next = deck[to];
     if (next) storyEditorActions.present(path, { slideId: next.id, index: to });
   };
+  // DG-381: Page Down and Page Up, Home and End, and the arrows while nothing on the slide is
+  // selected change scene (`scene-keys.ts`). Only an author's pane, and not a nested one (the
+  // waiting screen leaves the keys to the story around it).
+  const sceneKeys = useRef({ deck, position, selected: false, path });
+  sceneKeys.current = {
+    deck,
+    position,
+    selected: !!story.selection?.nodeId,
+    path,
+  };
+  const keysOn = editable && !isolatedStage;
+  useEffect(() => {
+    if (!keysOn) return;
+    const onKey = (event: KeyboardEvent) => {
+      const { deck, position, selected, path } = sceneKeys.current;
+      const to = sceneKeyTarget(event, {
+        position,
+        count: deck.length,
+        selected,
+      });
+      if (to === null) return;
+      event.preventDefault();
+      const next = deck[to];
+      if (to !== position && next)
+        storyEditorActions.present(path, { slideId: next.id, index: to });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [keysOn]);
   const options = useMemo(
     () => ({
       resolve: templatePreviewResolve,

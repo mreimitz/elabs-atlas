@@ -7,6 +7,7 @@ import {
   hashMetadata,
   canonicalMetadata,
 } from "./content-compatibility.mjs";
+import { YAML_CATALOG_WRITE_LIMITS, yamlWriteProblem } from "./safe-yaml.mjs";
 
 export const CATALOG_ADAPTER_VERSION = "atlas-catalog-v1";
 export const CATALOG_LIMITS = Object.freeze({
@@ -45,6 +46,46 @@ export function validateCatalogSourceDescriptor(value) {
   return { format: value.format, role: value.role, vendor: value.vendor };
 }
 const slotKey = ({ role, vendor }) => `${role}:${vendor ?? ""}`;
+/**
+ * DG-443: the problem of stored catalog text past a catalog source's YAML write bounds
+ * (safe-yaml.mjs `yamlWriteProblem` with `YAML_CATALOG_WRITE_LIMITS`: no alias at all), or null.
+ * A text stored before DG-64 may be past one; no engine parser ever reads it. A governed source
+ * or a hosted base file past one is read as an unparseable one is: an error diagnostic
+ * (`catalog-yaml-unreadable`, the bound's sentence, `skipped`) and no entries; a hierarchy past
+ * one is the hierarchy problem an unparseable one is (governed) or no hierarchy (base, overlay).
+ */
+const catalogBound = (text) =>
+  typeof text === "string"
+    ? yamlWriteProblem(text, YAML_CATALOG_WRITE_LIMITS)
+    : null;
+const sourceLabel = (role, vendor) =>
+  role === "parts"
+    ? `catalog/parts/${vendor}.yaml`
+    : role === "vendor"
+      ? `catalog/${vendor}.yaml`
+      : "catalog hierarchy";
+/** The texts of a stored catalog with those past a bound read as empty, and their problems. */
+function boundedCatalog(catalog) {
+  const refused = new Map();
+  const texts = (role, files) =>
+    Object.fromEntries(
+      Object.entries(files ?? {}).map(([vendor, text]) => {
+        const found = catalogBound(text);
+        if (found === null) return [vendor, text];
+        refused.set(slotKey({ role, vendor }), found);
+        return [vendor, ""];
+      }),
+    );
+  const hierarchy = catalog.hierarchy ?? null;
+  return {
+    release: {
+      vendors: texts("vendor", catalog.vendors),
+      parts: texts("parts", catalog.parts),
+      hierarchy: catalogBound(hierarchy) === null ? hierarchy : null,
+    },
+    refused,
+  };
+}
 function authorityOf(value = { type: "direct" }) {
   if (!record(value)) throw new TypeError("Invalid catalog source authority.");
   if (value.type === "direct" && Object.keys(value).length === 1)
@@ -98,10 +139,13 @@ function withOverlay(release, overlay) {
     hierarchy: release.hierarchy,
   };
   for (const source of overlay.sources) {
-    if (source.role === "vendor") out.vendors[source.vendor] = source.yamlText;
+    // DG-443: a person's stored file past a catalog bound is read as empty (no hierarchy).
+    const within = catalogBound(source.yamlText) === null;
+    if (source.role === "vendor")
+      out.vendors[source.vendor] = within ? source.yamlText : "";
     else if (source.role === "parts")
-      out.parts[source.vendor] = source.yamlText;
-    else out.hierarchy = source.yamlText;
+      out.parts[source.vendor] = within ? source.yamlText : "";
+    else out.hierarchy = within ? source.yamlText : null;
   }
   return out;
 }
@@ -186,6 +230,7 @@ export function createCatalogCompatibility({
     if (overlaid.size > 16) overlaid.delete(overlaid.keys().next().value);
     return value;
   };
+  const bounded = new WeakMap();
   if (currentCatalog !== null && typeof currentCatalog !== "function")
     throw new TypeError("currentCatalog must be a function.");
   /**
@@ -195,15 +240,14 @@ export function createCatalogCompatibility({
    */
   async function baseCatalog(engine) {
     const current = (await currentCatalog?.()) ?? null;
-    if (current)
-      return {
-        version: `catalog:${current.version}`,
-        release: {
-          vendors: current.vendors ?? {},
-          parts: current.parts ?? {},
-          hierarchy: current.hierarchy ?? null,
-        },
-      };
+    if (current) {
+      // DG-443: the hosted catalog is stored text, held to the bounds once per catalog object
+      // (the provider returns the same one until its version changes).
+      if (!bounded.has(current)) bounded.set(current, boundedCatalog(current));
+      const { release, refused } = bounded.get(current);
+      return { version: `catalog:${current.version}`, release, refused };
+    }
+    // The engine's release catalog is shipped content.
     return {
       version: "engine",
       release: engine.RELEASE_CATALOG ?? {
@@ -211,6 +255,7 @@ export function createCatalogCompatibility({
         parts: {},
         hierarchy: null,
       },
+      refused: new Map(),
     };
   }
   const load = () =>
@@ -559,7 +604,21 @@ export function createCatalogCompatibility({
     // DG-103: the release catalog is the built-in base for every slot nobody registered. A
     // registered slot (supplied or not) never falls back to it: requireSlot above reports an
     // unsupplied registered source, and a supplied one replaces the base below.
-    const { release } = await baseCatalog(engine);
+    const { release, refused } = await baseCatalog(engine);
+    const unreadable = (role, vendor, found, context = {}) =>
+      diagnostics.push({
+        severity: "error",
+        code: "catalog-yaml-unreadable",
+        role,
+        vendor,
+        skipped: true,
+        message: `${sourceLabel(role, vendor)}: ${found.message}`,
+        ...context,
+      });
+    const fromBase = (role, vendor) => {
+      const found = refused.get(slotKey({ role, vendor }));
+      if (found) unreadable(role, vendor, found);
+    };
     const unregistered = (role, vendor) =>
       (slots.get(slotKey({ role, vendor }))?.documentId ?? null) === null;
     // Namespace enumeration scopes normalization to its namespace and supplied
@@ -577,16 +636,24 @@ export function createCatalogCompatibility({
     // scope have no base icons in the scoped index and would report spurious kind errors.
     const inScope = (vendor) => !enumeration || namespaceVendors.has(vendor);
     for (const [vendor, text] of Object.entries(release.vendors))
-      if (inScope(vendor) && unregistered("vendor", vendor))
+      if (inScope(vendor) && unregistered("vendor", vendor)) {
+        fromBase("vendor", vendor);
         vendors[vendor] = text;
+      }
     for (const [vendor, text] of Object.entries(release.parts))
-      if (inScope(vendor) && unregistered("parts", vendor))
+      if (inScope(vendor) && unregistered("parts", vendor)) {
+        fromBase("parts", vendor);
         parts[vendor] = text;
+      }
     for (const source of bySlot.values()) {
-      if (source.descriptor.role === "vendor")
-        vendors[source.descriptor.vendor] = source.yamlText;
-      if (source.descriptor.role === "parts")
-        parts[source.descriptor.vendor] = source.yamlText;
+      const { role, vendor } = source.descriptor;
+      if (role !== "vendor" && role !== "parts") continue;
+      // DG-443: a governed source past a catalog bound never reaches the engine's parser.
+      const found = catalogBound(source.yamlText);
+      if (found !== null)
+        unreadable(role, vendor, found, { documentId: source.documentId });
+      (role === "vendor" ? vendors : parts)[vendor] =
+        found === null ? source.yamlText : "";
     }
     if (enumeration) {
       requireSlot("vendor", enumeration.namespace);
@@ -638,10 +705,17 @@ export function createCatalogCompatibility({
     }
     const hierarchySource = bySlot.get("hierarchy:");
     if (hierarchySource) {
-      const parsed = engine.parseCatalogSource(
-        hierarchySource.yamlText,
-        "catalog hierarchy",
-      );
+      const found = catalogBound(hierarchySource.yamlText);
+      const parsed =
+        found === null
+          ? engine.parseCatalogSource(
+              hierarchySource.yamlText,
+              "catalog hierarchy",
+            )
+          : {
+              code: "catalog-yaml-unreadable",
+              problem: `catalog hierarchy: ${found.message}`,
+            };
       if ("problem" in parsed)
         error(parsed.code, parsed.problem, {
           role: "hierarchy",
@@ -1049,6 +1123,11 @@ export function createCatalogCompatibility({
         if (typeof token !== "string")
           throw new TypeError("Invalid YAML token.");
       }
+      // DG-443: a stored catalog source is held to a catalog's YAML write bounds (no alias) before
+      // it is parsed; one stored before DG-64 past a bound is an invalid source, as unreadable
+      // YAML is.
+      if (yamlWriteProblem(source.yamlText, YAML_CATALOG_WRITE_LIMITS) !== null)
+        throw new TypeError("Invalid catalog source.");
       const parsed = parseDocument(source.yamlText, { uniqueKeys: true });
       const walk = (node, depth = 0) => {
         charge("parseNodes", 1);

@@ -115,6 +115,11 @@ import { ROLE_MAP_FOLDERS, publishedItem } from "./read-services.mjs";
 import { documentFields } from "./item-fields.mjs";
 // GitHub #18: sub-products the owner did not order follow the tree's natural name order.
 import { naturalCompare } from "./natural-order.mjs";
+import {
+  yamlLimitError,
+  yamlProblemDiagnostics,
+  yamlWriteProblem,
+} from "./safe-yaml.mjs";
 import { READ_BUDGET_COUNTERS } from "./repositories/read-models.mjs";
 
 /** At most this many project files are examined for one list page. */
@@ -164,6 +169,17 @@ function contributorsOf(profile) {
 }
 /** Today's date (UTC) at `now`, `YYYY-MM-DD`. */
 const dayOf = (now) => new Date(now).toISOString().slice(0, 10);
+
+/**
+ * DG-443: refuses a stored product or project text past a YAML write bound (safe-yaml.mjs
+ * `yamlWriteProblem`, `YAML_WRITE_LIMITS`, the bounds their save holds) as `invalid-content`
+ * (HTTP 422) carrying the bound's diagnostics (`yamlLimitError`), the refusal that save gives,
+ * before any reader parses it or anything is written. A text stored before DG-64 may be past one.
+ */
+function requireStoredBounds(text) {
+  const found = typeof text === "string" ? yamlWriteProblem(text) : null;
+  if (found !== null) throw yamlLimitError(yamlProblemDiagnostics(found));
+}
 /** The revision kinds a project write accepts (DG-212). */
 const REVISION_KINDS = [undefined, "edit", "mcp"];
 /** The decisions on an application and the status each leaves. */
@@ -2180,6 +2196,14 @@ export function createProjectServices(config) {
     let releasesId = wsDocumentId(head.profile.releases);
     const created = releasesId === null;
     if (created) {
+      // DG-443: the project file must take the link before the releases document exists, so a
+      // text the link's edit refuses (past a YAML write bound: 422 with the bound's diagnostics;
+      // unreadable: invalid-input) leaves no releases document behind. The same edit, with a
+      // placeholder id of the same shape, refuses exactly what the edit after the create would,
+      // its result included: a text in bounds that the link pushes past one (422 as above).
+      requireStoredBounds(
+        patchProjectText(head.r.yaml, { releases: `ws/${randomUUID()}` }),
+      );
       const name = str(head.profile.name) ?? head.d.title;
       const title = `${name} releases`.slice(0, 512);
       const made = await content.create({
@@ -2716,6 +2740,7 @@ export function createProjectServices(config) {
         throw new StoreError("forbidden");
       return found;
     });
+    requireStoredBounds(head.r.yaml);
     const yaml = productFromCatalogText(head.r.yaml, {
       catalog,
       icon: iconDocumentId,
@@ -2761,7 +2786,9 @@ export function createProjectServices(config) {
    * kept), saved as one revision through the ordinary save, so the §2 and
    * §3 checks, `If-Match` and the audit are the save's own. A text the
    * server cannot edit in place (not a mapping, or the key of another
-   * shape) is `invalid-input`, as for a project, and keeps its text.
+   * shape) is `invalid-input`, as for a project, and keeps its text; a
+   * head past a YAML write bound (stored before DG-64) is `invalid-content`
+   * with the bound's diagnostics, as its save would be (DG-443).
    * Answers the resolved product.
    *
    * DG-314 (`settles`, the attribute and catalog writes): an edit that
@@ -2794,6 +2821,10 @@ export function createProjectServices(config) {
         throw new StoreError("forbidden");
       return found;
     });
+    // DG-443: a head past a YAML write bound is the 422 its save would give, with the bound's
+    // diagnostics, before the edit reads it (the edits' own readers would answer a bare
+    // invalid-input for it).
+    requireStoredBounds(head.r.yaml);
     // After the authority read: a person chosen from the directory costs
     // directory work only for someone who may edit (setProductPeople).
     const yaml = await edit(head.r.yaml);

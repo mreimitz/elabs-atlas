@@ -14,6 +14,9 @@
 // The one allowed difference (DG-103): the platform now reads dialect 2. A `diagram: "2"` file may
 // differ in `status`, `ok`, `supported`, `canPublish` and its issue list, provided the current
 // engine reports it `supported: true` with `canPublish === ok`. v0 and v1 files stay identical.
+// The second (DG-443): an input past a YAML write bound (no write can store it since DG-64) is
+// never parsed; it must now report `invalid`, not ok, not publishable, with exactly the bound's
+// `content-unreadable` error. Its upgrade result stays identical.
 // The entries of inputs the active organization pack keeps (kind-baseline.mjs) live in that
 // pack's `checks/fixtures/kind-baseline/managed.json`, layered over this one by name.
 import { createHash } from "node:crypto";
@@ -23,6 +26,10 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createContentCompatibility } from "../server/managed/content-compatibility.mjs";
+import {
+  YAML_WRITE_LIMITS,
+  yamlWriteProblem,
+} from "../server/managed/safe-yaml.mjs";
 import { buildManagedEngine } from "./build-managed-engine.mjs";
 import {
   baselineDir,
@@ -94,6 +101,8 @@ export async function captureManaged(engine) {
         message: i.message,
       })),
       upgrade,
+      // DG-443: the YAML write bound this input is past, or null (not part of managed.json).
+      pastBound: yamlWriteProblem(text, YAML_WRITE_LIMITS)?.bound ?? null,
     };
   }
   return out;
@@ -125,6 +134,20 @@ export function diffManaged(expected, actual) {
       lines.push(
         `${name}: upgrade ${JSON.stringify(want.upgrade)} -> ${JSON.stringify(got.upgrade)}`,
       );
+    if (got.pastBound) {
+      const issues = got.issues.map((i) => `${i.severity}:${i.code}`);
+      if (
+        got.status !== "invalid" ||
+        got.ok !== false ||
+        got.canPublish !== false ||
+        canonical(issues) !== canonical(["error:content-unreadable"]) ||
+        !/past a server limit/.test(got.issues[0]?.message ?? "")
+      )
+        lines.push(
+          `${name}: past the ${got.pastBound} bound, it must read as unreadable, got ${JSON.stringify(gate(got))} ok=${got.ok} issues=${JSON.stringify(issues)}`,
+        );
+      continue;
+    }
     if (want.dialectVersion === "2") {
       if (canonical(gate(want)) !== canonical(UNPUBLISHABLE))
         lines.push(`${name}: the pre-D1 engine did not report it unsupported`);
@@ -164,7 +187,8 @@ function serialize(captured) {
     .sort()
     .map(
       (name) =>
-        `    ${JSON.stringify(name)}: ${JSON.stringify(captured[name])}`,
+        // `pastBound` is this run's own note (DG-443), never part of the baseline.
+        `    ${JSON.stringify(name)}: ${JSON.stringify({ ...captured[name], pastBound: undefined })}`,
     );
   return `{\n  "version": 1,\n  "files": {\n${lines.join(",\n")}\n  }\n}\n`;
 }

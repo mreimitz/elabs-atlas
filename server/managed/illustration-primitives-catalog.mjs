@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 import { validateHierarchy } from "../catalog-hierarchy.mjs";
+import { YAML_CATALOG_WRITE_LIMITS, yamlWriteProblem } from "./safe-yaml.mjs";
 
 /**
  * The Illustration Primitives catalog folder (DG-171, schema 33): the one-time,
@@ -11,6 +12,11 @@ import { validateHierarchy } from "../catalog-hierarchy.mjs";
  * stays as it is: the root and the label are inserted as text, never by
  * re-serializing the YAML, and a hierarchy whose shape does not allow that
  * (flow style, no Vendors group root, unreadable) is left unchanged.
+ *
+ * DG-443: the tenant's hierarchy and the inserted result are held to a catalog
+ * source's YAML write bounds (`YAML_CATALOG_WRITE_LIMITS`) before they are
+ * parsed; one past them is left unchanged as an unreadable one is. The release's
+ * hierarchy (`illustrationPrimitives`) is shipped.
  */
 export const PRIMITIVES = "illustration-primitives";
 
@@ -39,6 +45,9 @@ const scalar = (label) =>
     ? label
     : JSON.stringify(label);
 
+const withinBounds = (text) =>
+  yamlWriteProblem(text, YAML_CATALOG_WRITE_LIMITS) === null;
+
 /** Index of the first character of the line holding `at`. */
 const lineStart = (text, at) => text.lastIndexOf("\n", at - 1) + 1;
 
@@ -49,6 +58,7 @@ const lineStart = (text, at) => text.lastIndexOf("\n", at - 1) + 1;
  */
 export function mergeIllustrationPrimitivesHierarchy(source, folder) {
   if (typeof source !== "string") return source;
+  if (!withinBounds(source)) return source;
   const doc = parseDocument(source);
   if (doc.errors.length || !isMap(doc.contents) || doc.contents.flow)
     return source;
@@ -124,6 +134,7 @@ export function mergeIllustrationPrimitivesHierarchy(source, folder) {
     body = body.slice(0, at) + text + body.slice(at);
   // Insertion only: the result must read as the tenant's hierarchy plus the
   // root and the label, and nothing else; otherwise keep the tenant's text.
+  if (!withinBounds(body)) return source;
   const merged = parseDocument(body);
   if (merged.errors.length) return source;
   try {

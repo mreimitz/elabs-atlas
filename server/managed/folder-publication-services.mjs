@@ -32,6 +32,7 @@ import { createReviewPreparation } from "./review-preparation.mjs";
 import { createReviewServices } from "./review-services.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import { requestCost } from "./request-cost.mjs";
+import { requireYamlBounds, YAML_SOURCE_FORMATS } from "./safe-yaml.mjs";
 
 /**
  * DG-181 folder publications (owner decisions 2026-10-19): a person
@@ -296,6 +297,39 @@ export function createFolderPublicationServices(config) {
   const chosenIds = new WeakMap();
   const newPublicId = (tx, sourceId) =>
     chosenIds.get(tx)?.get(sourceId) ?? randomUUID();
+  /**
+   * DG-443: each changing item's snapshot revision held to its kind's YAML
+   * write bound (safe-yaml.mjs `requireYamlBounds`) from `bytes` (revision id
+   * to `{ documentId, sourceBytes }`, `fp.sourceBytes`), before anything
+   * parses that text or publishes it. A revision stored before DG-64 can be
+   * past one: `invalid-content` (422, the bound's diagnostic), recorded as no
+   * batch failure, so nothing of the batch is written. A missing row is a
+   * `conflict`, as its hashing treats it.
+   */
+  function requireSourceBounds(items, bytes) {
+    for (const item of items) {
+      if (item.action === "unchanged") continue;
+      const r = bytes.get(item.sourceRevisionId);
+      if (!r || r.documentId !== item.sourceDocumentId)
+        throw new StoreError("conflict");
+      requireYamlBounds(item.kind, Buffer.from(r.sourceBytes).toString("utf8"));
+    }
+  }
+  /** `requireSourceBounds` for `items`, reading only the YAML kinds' bytes. */
+  async function readSourceBounds(tx, items) {
+    const yaml = items.filter(
+      (i) =>
+        i.action !== "unchanged" &&
+        YAML_SOURCE_FORMATS.includes(assetKind(i.kind)?.format),
+    );
+    if (yaml.length)
+      requireSourceBounds(
+        yaml,
+        await tx.folderPublications.sourceBytes(
+          yaml.map((i) => i.sourceRevisionId),
+        ),
+      );
+  }
   async function freeSlug(tx, item, except) {
     if (!isProfileKind(item.kind)) return;
     const r = await tx.revisions.get(item.sourceRevisionId);
@@ -1225,10 +1259,9 @@ export function createFolderPublicationServices(config) {
     const changing = items
       .filter((i) => i.action !== "unchanged")
       .map((i) => i.sourceRevisionId);
-    return {
-      bytes: await tx.folderPublications.sourceBytes(changing),
-      pins: await pinsOf(tx, changing),
-    };
+    const bytes = await tx.folderPublications.sourceBytes(changing);
+    requireSourceBounds(items, bytes);
+    return { bytes, pins: await pinsOf(tx, changing) };
   }
   /**
    * The content hash of each of `items`, by source document id: an
@@ -1405,6 +1438,9 @@ export function createFolderPublicationServices(config) {
         throw new StoreError("conflict");
       current.set(item.sourceDocumentId, copy);
     }
+    // DG-443: no source of this batch is past its YAML bound, before its
+    // profile text is parsed (`freeSlug`) or anything is published.
+    await readSourceBounds(tx, batchItems);
     // The references outside the folder are still public.
     const inside = new Set(pub.items.map((i) => i.sourceDocumentId));
     const changed = [],
@@ -2048,6 +2084,32 @@ export function createFolderPublicationServices(config) {
         )
         .digest("hex")}`,
       changes = { catalog: false };
+    // DG-443: before the first batch publishes anything, every changing
+    // item's snapshot revision of a submitted publication is held to its
+    // YAML bound, in an ordinary read outside the policy lock (a snapshot
+    // revision never changes), so a later batch cannot be refused after an
+    // earlier one published. Anything else (absent, not this approver's,
+    // decided, a replay) is left to the transaction's own checks, and a
+    // stale If-Match still answers 412 first.
+    await read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      const pub = await tx.folderPublications.get(folderPublicationId);
+      if (
+        !pub ||
+        pub.tenantId !== tenantId ||
+        pub.status !== "submitted" ||
+        !(await manages(tx, actor, state, anchorOf(pub)))
+      )
+        return;
+      preconditions.requireIfMatch({
+        ifMatch,
+        tenantId,
+        kind: "folder-publication",
+        id: pub.id,
+        lockedVersion: String(pub.version),
+      });
+      await readSourceBounds(tx, pub.items);
+    });
     // A replay runs no batch inside its transaction: it then gets the whole
     // call's batch budget, as `continue` does.
     let ranInTx = 0;

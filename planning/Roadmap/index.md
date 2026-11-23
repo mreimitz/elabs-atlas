@@ -100,6 +100,8 @@
 * [Document blocks hardening](DG-414-document-blocks-hardening/) - Browse document blocks hardening.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [Bound the stored-YAML readers DG-441 left](DG-443-bound-the-stored-yaml/) - Browse bound the stored-yaml readers dg-441 left.
+* [Bound the browser's front-matter reader](DG-444-bound-the-browser-s/) - Browse bound the browser's front-matter reader.
+* [Release add leaves no releases document on a stale project save](DG-445-release-add-leaves-no/) - Browse release add leaves no releases document on a stale project save.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

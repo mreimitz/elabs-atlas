@@ -23,7 +23,10 @@
  * The text is UTF-8 of at most the table's `maxBytes`, read with the
  * server's bounded, alias-free YAML reader (safe-yaml.mjs), so every input
  * takes bounded time and input beyond the bounds is a diagnostic, never an
- * exception. Pure: no I/O, no database; kinds, folders, people and
+ * exception. DG-443: before either reads it, the text is held to the YAML
+ * write bounds (safe-yaml.mjs `yamlWriteProblem`); a file stored before
+ * DG-64 past one is `content-unreadable`, its message the bound's sentence.
+ * Pure: no I/O, no database; kinds, folders, people and
  * uniqueness are the server's checks (profile-checks.mjs).
  *
  * `tables` (default PROFILE_KINDS) exists so a test can inspect with a table
@@ -31,7 +34,7 @@
  */
 import { parseDocument, isMap, isSeq, isPair, isScalar } from "yaml";
 import { PROFILE_KINDS } from "./profile-kinds.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 
 const UTF8 = new TextEncoder();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -129,6 +132,9 @@ export function inspectProfileDescriptor(kind, text, tables = PROFILE_KINDS) {
         `A ${table.kind} file holds at most ${table.maxBytes} bytes.`,
       ),
     );
+  const bound = yamlWriteProblem(text);
+  if (bound !== null)
+    return fail(issue("content-unreadable", "", bound.message));
   let read;
   try {
     read = safeYaml(text);

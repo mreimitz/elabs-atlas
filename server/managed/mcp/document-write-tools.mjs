@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { writeError } from "../routes/domain.mjs";
 import { StoreError } from "../store-errors.mjs";
-import { safeYaml } from "../safe-yaml.mjs";
 import { assetKind } from "../asset-kinds.mjs";
 import { addHeadingIds } from "../document-references.mjs";
 import { headingIdsOf, moveHeadingIdsToEnd } from "../document-heading-ids.mjs";
-import { frontMatterOf, inspectDocument } from "../document-inspection.mjs";
+import {
+  boundedYaml,
+  frontMatterOf,
+  inspectDocument,
+} from "../document-inspection.mjs";
 import { DOCUMENT_KIND_IDS } from "../document-kinds.mjs";
 import { mayNameDocumentDesign } from "../design-names.mjs";
 import { DIAGNOSTIC_MEANINGS } from "./dialect-guide.mjs";
@@ -372,7 +375,9 @@ function refusalDiagnosis(error, text, designNames) {
 
 /**
  * The placeholders of `text`, each with where it stands (bounded) and the
- * top-level front-matter fields whose value holds it.
+ * top-level front-matter fields whose value holds it. DG-443: a front matter
+ * past the YAML write bounds (document-inspection.mjs `boundedYaml`) is
+ * unreadable and never parsed: no placeholder names a field.
  */
 function placeholderList(uses, text) {
   const position = positioner(text);
@@ -381,7 +386,7 @@ function placeholderList(uses, text) {
   let fields = {};
   if (front?.closed) {
     try {
-      const parsed = safeYaml(front.yaml);
+      const parsed = boundedYaml(front.yaml);
       if (parsed.ok && parsed.value && typeof parsed.value === "object")
         fields = parsed.value;
     } catch {

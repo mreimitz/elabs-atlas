@@ -28,7 +28,7 @@ import {
   IMAGE_DESCRIPTOR_TEXT_LIMITS,
   inspectImageDescriptor,
 } from "./image-descriptor.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import { inspectProductDescriptor } from "./product-descriptor.mjs";
 import { wsDocumentId } from "./profile-checks.mjs";
 import { validateManagedModel } from "./projections.mjs";
@@ -458,13 +458,19 @@ export async function resolveEmbeds({
       // is the document its `defaults.documentation` names, through the
       // product's own pin of it, included whole; the entry names the product
       // in `via`. No documentation, or one the reader cannot read, is
-      // `restricted`.
+      // `restricted`. DG-443: a product text past the YAML write bounds a
+      // product save holds (safe-yaml.mjs `yamlWriteProblem`; one stored
+      // before DG-64 may be) is never parsed: it names no documentation.
       let via = null;
       if (include && hit.target.kind === "product") {
         via = { documentId: hit.target.documentId, kind: "product" };
-        const docId = wsDocumentId(
-          inspectProductDescriptor(hit.text).product?.defaults?.documentation,
-        );
+        const docId =
+          yamlWriteProblem(hit.text) === null
+            ? wsDocumentId(
+                inspectProductDescriptor(hit.text).product?.defaults
+                  ?.documentation,
+              )
+            : null;
         if (docId && onPath.includes(docId)) {
           settle("cycle");
           continue;
@@ -970,7 +976,9 @@ export function createDocumentResolution(config) {
    * one image object its revision links (`assetId`) and that object's stored
    * content type, plus the descriptor's title, alt, caption and credit when
    * the revision's descriptor passes `inspectImageDescriptor` (none of them
-   * otherwise). A revision that does not link exactly one stored object fails
+   * otherwise; DG-443: nor for a descriptor past the YAML write bounds an image
+   * save holds, safe-yaml.mjs `yamlWriteProblem`, which is never parsed: one
+   * stored before DG-64 may be). A revision that does not link exactly one stored object fails
    * closed (503): the server keeps that link on every save. One object read
    * per distinct revision.
    */
@@ -994,7 +1002,10 @@ export function createDocumentResolution(config) {
       if (typeof object?.contentType !== "string")
         throw new StoreError("unavailable");
       const out = { assetId, contentType: object.contentType };
-      if (inspectImageDescriptor(hit.text).valid) {
+      if (
+        yamlWriteProblem(hit.text) === null &&
+        inspectImageDescriptor(hit.text).valid
+      ) {
         const read = safeYaml(hit.text);
         for (const key of Object.keys(IMAGE_DESCRIPTOR_TEXT_LIMITS))
           if (read.ok && typeof read.value[key] === "string")

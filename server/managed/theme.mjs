@@ -11,6 +11,7 @@ import schema, {
 } from "./theme-schema.mjs";
 import { createSchemaCheck, isObject } from "./schema-check.mjs";
 import { fillWording, packReservedThemeNames } from "./organization.mjs";
+import { yamlWriteProblem } from "./safe-yaml.mjs";
 
 export const THEME_SCHEMA = schema;
 /** The shipped base theme's name; no stored theme may take it. */
@@ -179,7 +180,11 @@ export function validateTheme(value, { lookup } = {}) {
   return out.slice(0, MAX_DIAGNOSTICS);
 }
 
-/** Parses YAML text into a plain value, or a `{ diagnostics }` refusal (shared by the design kinds). */
+/**
+ * Parses YAML text into a plain value, or a `{ diagnostics }` refusal (shared by the design kinds).
+ * DG-443: the text is held to the YAML write bounds (safe-yaml.mjs `yamlWriteProblem`) before it
+ * is parsed; a stored text past one (stored before DG-64) is refused with the bound's sentence.
+ */
 export function parseDesignYaml(text, { code, what, limit }) {
   const refuse = (message) => ({
     value: null,
@@ -188,6 +193,8 @@ export function parseDesignYaml(text, { code, what, limit }) {
   if (typeof text !== "string") return refuse(`The ${what} is not text.`);
   if (text.length > limit)
     return refuse(`The ${what} is longer than ${limit} characters.`);
+  const bound = yamlWriteProblem(text);
+  if (bound !== null) return refuse(bound.message);
   try {
     const document = parseDocument(text, {
       uniqueKeys: true,

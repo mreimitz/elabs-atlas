@@ -10,6 +10,7 @@ import { areaSlotsOf } from "./catalog-documents.mjs";
 import { inspectProfileDescriptor } from "./profile-descriptor.mjs";
 import { catalogIconReference, wsDocumentId } from "./profile-checks.mjs";
 import { StoreError } from "./store-errors.mjs";
+import { YAML_CATALOG_WRITE_LIMITS, yamlWriteProblem } from "./safe-yaml.mjs";
 import { READ_BUDGET_COUNTERS } from "./repositories/read-models.mjs";
 import { ROLE_MAP_FOLDERS } from "./role-map-cache.mjs";
 
@@ -30,6 +31,23 @@ import { ROLE_MAP_FOLDERS } from "./role-map-cache.mjs";
 /** DG-331: the refusal also quotes the reference and names the finder call. */
 const CATALOG_MESSAGE = (path, reference) =>
   `\`${path}\` names no entry of the Public catalog. Reference: ${JSON.stringify(String(reference))}. To find one you may use, use find with verb catalog.`;
+
+/**
+ * DG-443: whether stored catalog text `text` (a vendor file, the hierarchy) holds a catalog
+ * source's YAML write bounds (safe-yaml.mjs `yamlWriteProblem` with `YAML_CATALOG_WRITE_LIMITS`:
+ * no alias at all), checked before `parseCatalog` or `parseHierarchyText` (the bare `yaml`
+ * parser, no read budget) sees it. A file stored before DG-64 may be past one: it reads as an
+ * unreadable file does. The last answer is kept, as one vendor text is read for every product.
+ */
+let lastBound = { text: null, within: true };
+function withinCatalogBounds(text) {
+  if (lastBound.text !== text)
+    lastBound = {
+      text,
+      within: yamlWriteProblem(text, YAML_CATALOG_WRITE_LIMITS) === null,
+    };
+  return lastBound.within;
+}
 
 /**
  * The `catalog` reference a product file's text names, or null when it
@@ -57,6 +75,9 @@ async function catalogView(tx, tenantId) {
 
 function viewOfTexts(hierarchyText, vendor) {
   let hierarchy = EMPTY_HIERARCHY;
+  // DG-443: a hierarchy past a bound resolves as one that needs repair.
+  if (typeof hierarchyText === "string" && !withinCatalogBounds(hierarchyText))
+    return { hierarchy, vendor };
   try {
     hierarchy = parseHierarchyText(hierarchyText).hierarchy;
   } catch {
@@ -126,9 +147,12 @@ const bindingKey = (view, reference) => {
   return entry ? `${entry.vendor}/${entry.slug}` : reference;
 };
 
-/** The fields of entry `slug` in the vendor file `text`, or null. */
+/**
+ * The fields of entry `slug` in the vendor file `text`, or null (also for a file past a YAML
+ * bound, DG-443).
+ */
 function entryFields(text, vendor, slug) {
-  if (typeof text !== "string") return null;
+  if (typeof text !== "string" || !withinCatalogBounds(text)) return null;
   const parsed = parseCatalog(text, `catalog/${vendor}.yaml`);
   const fields = parsed.problem ? null : parsed.data?.[slug];
   return fields && typeof fields === "object" && !Array.isArray(fields)
@@ -449,6 +473,9 @@ export async function projectProductIcon(
   if (holder === null) return false;
   const projection = await tx.catalogs.projection(holder);
   if (!projection?.registered || projection.text === null) return false;
+  // DG-443: a file past a bound is not edited, as one `projectedText` cannot edit, before
+  // anything parses it here (`drawnIconBytes`, `projectedText`) or an image is stored.
+  if (!withinCatalogBounds(projection.text)) return false;
   const drawn = await drawnIconBytes(tx, tenantId, projection.text, entry, {
     shippedIcon,
   });

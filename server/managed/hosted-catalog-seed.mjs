@@ -10,7 +10,11 @@
  * @param {{ transaction: (fn: (tx: any) => Promise<any>) => Promise<any> }} store
  * @param {{ vendors?: object, parts?: object, hierarchy?: string|null, images?: object[], curation?: object|null, entryUpgrade?: { vendor: string, entry: string }|null }} release
  * @param {{ tenantId: string }} options
- * @returns {Promise<{ seeded: boolean, version: string }>}
+ * DG-443: a correction whose stored file is past a catalog YAML bound is skipped (see the
+ * repository); `skipped` then lists each one (`{ upgrade, role, vendor }`, never the text) for the
+ * startup log, and is absent when nothing was skipped.
+ *
+ * @returns {Promise<{ seeded: boolean, version: string, skipped?: { upgrade: string, role: string, vendor: string }[] }>}
  */
 export function seedCatalogIfEmpty(store, release, { tenantId }) {
   return store.transaction(async (tx) => {
@@ -36,8 +40,10 @@ export function seedCatalogIfEmpty(store, release, { tenantId }) {
       tenantId,
       release,
     });
+    const skipped = tx.hostedCatalog.skippedUpgrades?.() ?? [];
     return {
       ...result,
+      ...(skipped.length ? { skipped } : {}),
       version:
         entryVersion ??
         primitivesVersion ??

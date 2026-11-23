@@ -1,6 +1,6 @@
 import { assetKind, PERSONAL_ROOT_MARK } from "./asset-kinds.mjs";
 import { frontMatterOf } from "./document-inspection.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import { inspectProfileDescriptor } from "./profile-descriptor.mjs";
 import { isProductIconCatalog } from "./product-text.mjs";
 
@@ -100,10 +100,11 @@ export const profileRule = (kind) =>
  * The top-level `kind` of a YAML text (a diagram's kind, DG-256: a product's
  * `defaults.illustration` names a diagram of kind `illustration`), or null.
  * Read with the server's bounded YAML reader; anything it cannot read has
- * no kind.
+ * no kind. DG-443: a text past a YAML write bound (safe-yaml.mjs
+ * `yamlWriteProblem`; one stored before DG-64) has none and is never parsed.
  */
 export function yamlKindOf(text) {
-  if (typeof text !== "string") return null;
+  if (typeof text !== "string" || yamlWriteProblem(text) !== null) return null;
   let read;
   try {
     read = safeYaml(text);
@@ -122,12 +123,15 @@ export function yamlKindOf(text) {
 /**
  * The front matter `kind` of a Markdown document's text, or null. The front
  * matter is read with the server's bounded YAML reader; anything it cannot
- * read has no kind.
+ * read has no kind. DG-443: a front matter past a YAML write bound
+ * (safe-yaml.mjs `yamlWriteProblem`, as story front matter is held, DG-441)
+ * has none and is never parsed.
  */
 export function frontMatterKind(text) {
   if (typeof text !== "string") return null;
   const front = frontMatterOf(text);
   if (!front?.closed || typeof front.yaml !== "string") return null;
+  if (yamlWriteProblem(front.yaml) !== null) return null;
   let read;
   try {
     read = safeYaml(front.yaml);

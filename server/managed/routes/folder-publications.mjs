@@ -176,7 +176,7 @@ const preview = withPublications(
 const create = withPublications(
   "writes",
   protectedWrite(
-    { status: 201 },
+    { status: 201, mapError: approvalError },
     async ({ actor, body, requestId, writes }) => {
       const { value, etag } = await writes.createFolderPublication({
         actor,
@@ -244,7 +244,7 @@ const decide = withPublications(
 const continueBatches = withPublications(
   "writes",
   protectedWrite(
-    { ifMatch: "forbidden" },
+    { ifMatch: "forbidden", mapError: approvalError },
     async ({ actor, params, body, requestId, writes }) => {
       const { value, etag } = await writes.continueFolderPublication({
         actor,
@@ -256,6 +256,31 @@ const continueBatches = withPublications(
     },
   ),
 );
+
+/**
+ * DG-443: an approval refused because a stored revision is past a YAML bound (`yamlLimitError`)
+ * answers its 422 with the bound's diagnostic as the problem, as MCP names it, not the bare
+ * "Content failed validation.". Every other error maps as `writeError` does.
+ */
+function approvalError(error) {
+  if (
+    error?.name === "StoreError" &&
+    error.code === "invalid-content" &&
+    error.yamlLimit === true &&
+    Array.isArray(error.diagnostics) &&
+    !error.storyProblems
+  )
+    return writeError({
+      name: "StoreError",
+      code: "invalid-content",
+      storyProblems: error.diagnostics.map((diagnostic) => ({
+        message: String(diagnostic.message),
+        sceneId: null,
+        line: null,
+      })),
+    });
+  return writeError(error);
+}
 
 /**
  * POST .../approve. Order, as for a proposal's approval: session cookie
@@ -322,7 +347,7 @@ async function approve({
     res.setHeader("ETag", etag);
     json(req, res, 201, value);
   } catch (error) {
-    const mapped = writeError(error);
+    const mapped = approvalError(error);
     if (publicError(mapped).status === 401)
       res.setHeader("Set-Cookie", clearedSessionCookies());
     throw mapped;

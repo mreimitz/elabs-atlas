@@ -130,6 +130,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-public-merge.test.mjs",
   "scripts/integration/managed-mcp-public-copy.test.mjs",
   "scripts/integration/managed-publish-together.test.mjs",
+  "scripts/integration/managed-publish-yaml-bound.test.mjs",
   "scripts/integration/managed-catalog-area-migration.test.mjs",
   "scripts/integration/hosted-design-area.test.mjs",
   "scripts/integration/hosted-design-defaults.test.mjs",

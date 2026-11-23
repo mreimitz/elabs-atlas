@@ -1,4 +1,4 @@
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import {
   DOCUMENT_BUDGETS,
   EMBED_DIRECTIVES,
@@ -228,6 +228,17 @@ export function quotedText(text, max = FLATTEN_LIMITS.text) {
     .join("\n");
 }
 
+/**
+ * DG-443: stored YAML `text` as `safeYaml` reads it, or `{ ok: false }` when it is not a string
+ * or is past the YAML write bounds a project, product, diagram or component save holds
+ * (safe-yaml.mjs `yamlWriteProblem`, `YAML_WRITE_LIMITS`), never parsed then: a revision
+ * stored before DG-64 may be past one. Throws `safeYaml`'s StoreError past its read budget.
+ */
+const boundedYaml = (text) =>
+  typeof text === "string" && yamlWriteProblem(text) === null
+    ? safeYaml(text)
+    : { ok: false };
+
 /** A project file's `image` key as the key table writes it. */
 const PROJECT_IMAGE =
   /^ws\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -243,7 +254,7 @@ const PROJECT_IMAGE =
 export function digestProject(text) {
   let parsed;
   try {
-    parsed = typeof text === "string" ? safeYaml(text) : { ok: false };
+    parsed = boundedYaml(text);
   } catch (error) {
     if (error?.name !== "StoreError") throw error;
     return { ok: false, project: true };
@@ -279,7 +290,7 @@ export function digestProject(text) {
 export function digestProduct(text) {
   let parsed;
   try {
-    parsed = typeof text === "string" ? safeYaml(text) : { ok: false };
+    parsed = boundedYaml(text);
   } catch (error) {
     if (error?.name !== "StoreError") throw error;
     return { ok: false, product: true };
@@ -376,7 +387,7 @@ export function digestStory(text) {
 export function digestDiagram(text) {
   let parsed;
   try {
-    parsed = typeof text === "string" ? safeYaml(text) : { ok: false };
+    parsed = boundedYaml(text);
   } catch (error) {
     if (error?.name !== "StoreError") throw error;
     return { ok: false };

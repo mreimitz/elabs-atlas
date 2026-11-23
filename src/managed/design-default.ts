@@ -8,6 +8,7 @@ import { parse } from "yaml";
 import type { HostedDesign } from "../design/design-source";
 import type { ManagedClient } from "./client";
 import { documentChosenDesign } from "../../server/managed/document-kinds.mjs";
+import { yamlWriteProblem } from "../../server/managed/safe-yaml.mjs";
 import { storyFrontMatter } from "../../server/managed/story-envelope.mjs";
 
 export type DefaultDesignKind = "story-template" | "document-design";
@@ -30,13 +31,19 @@ const kept = new WeakMap<
   Map<DefaultDesignKind, { at: number; read: Promise<string | null> }>
 >();
 
-/** The name a design's text gives itself (a whole YAML file, or a front matter). */
+/**
+ * The name a design's text gives itself (a whole YAML file, or a front matter). DG-443: the text
+ * is held to the YAML write bounds its kind's save holds (safe-yaml.mjs `yamlWriteProblem`,
+ * `YAML_WRITE_LIMITS`; both kinds are YAML source formats) before any parser runs: a design
+ * published before DG-64 past one is never parsed and names no design, as an unreadable one.
+ */
 export function designTextName(
   text: string,
   kind: DefaultDesignKind,
 ): string | null {
   const key = NAME_KEY[kind];
   try {
+    if (yamlWriteProblem(text) !== null) return null;
     const front = storyFrontMatter(text);
     const data = (front ? front.document.toJS() : parse(text)) as Record<
       string,

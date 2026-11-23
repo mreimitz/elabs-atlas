@@ -8,9 +8,8 @@ import {
   requireAuthoring,
 } from "./source-selection.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
-import { frontMatterOf } from "./document-inspection.mjs";
+import { boundedYaml, frontMatterOf } from "./document-inspection.mjs";
 import { STORY_ID } from "./story-envelope.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
 import { validateManagedModel } from "./projections.mjs";
 import {
   exportPartList,
@@ -163,11 +162,13 @@ export function exportRecordInput(input) {
  * Audience and customer from a revision's text. A missing, unreadable or
  * unknown `audience` is `internal`; `customer` is the front matter's text,
  * trimmed and cut to 256 characters, or null when it is absent, not text,
- * empty or holds a control character.
+ * empty or holds a control character. DG-443: a front matter past the YAML
+ * write bounds (document-inspection.mjs `boundedYaml`) is unreadable, so never
+ * parsed: `internal`, no customer.
  */
 export function exportFrontMatter(text) {
   const front = typeof text === "string" ? frontMatterOf(text) : null;
-  const read = front?.yaml != null ? safeYaml(front.yaml) : null;
+  const read = front?.yaml != null ? boundedYaml(front.yaml) : null;
   const value = read?.ok && plain(read.value) ? read.value : {};
   const audience = value.audience === "customer" ? "customer" : "internal";
   let customer = null;

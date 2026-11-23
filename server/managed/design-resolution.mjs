@@ -62,7 +62,7 @@ import { parseTheme } from "./theme.mjs";
 import { parseDocumentDesign } from "./document-design.mjs";
 import { parsePresentation } from "./story-source.mjs";
 import { frontMatterOf } from "./document-inspection.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { checkDesignPublication } from "./design-versions.mjs";
 import { MAX_DESIGN_BATCH } from "./repositories/design-records.mjs";
@@ -134,7 +134,13 @@ export function forgetPublication(publicationId) {
   facts.delete(publicationId);
 }
 
+/**
+ * The YAML mapping of `text`, or null. DG-443: a text past the YAML write bounds
+ * (safe-yaml.mjs `yamlWriteProblem`, `YAML_WRITE_LIMITS`: a diagram's, and those a story's front
+ * matter is held to) is never parsed and has none; a revision stored before DG-64 may be past one.
+ */
 function yamlObject(text) {
+  if (yamlWriteProblem(text) !== null) return null;
   try {
     const parsed = safeYaml(text);
     return parsed.ok && isObject(parsed.value) ? parsed.value : null;
@@ -146,7 +152,8 @@ function yamlObject(text) {
 /**
  * The data the resolver reads of a stored text of `kind`: a story's front matter, a document's
  * front matter, a diagram's top-level mapping, a design's or a theme's valid manifest. Null
- * when there is none (an invalid design manifest is no design).
+ * when there is none (an invalid design manifest is no design; a text or front matter past a
+ * YAML write bound has none, DG-443).
  */
 export function subjectData(kind, text) {
   if (typeof text !== "string") return null;

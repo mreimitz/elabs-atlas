@@ -4,7 +4,7 @@ import { catalogError } from "../routes/catalog.mjs";
 import { flattenTools } from "./document-flatten-tool.mjs";
 import { CursorError } from "../cursors.mjs";
 import { StoreError } from "../store-errors.mjs";
-import { safeYaml } from "../safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "../safe-yaml.mjs";
 import {
   documentBodyStart,
   parseDocumentBody,
@@ -675,16 +675,22 @@ function readTools({
         const directive = wsDirective("diagram", documentId);
         if (directive) push({ type: "diagram", title, directive });
       }
+      // DG-443: a diagram's YAML holds its write bounds (YAML_WRITE_LIMITS) before any
+      // parser reads it; one stored before them may be past one, and the note names it.
+      const bound = yamlWriteProblem(read.text);
       let value;
-      try {
-        const parsed = safeYaml(read.text);
-        if (parsed.ok && isRecord(parsed.value)) value = parsed.value;
-      } catch (error) {
-        if (error?.name !== "StoreError") throw error;
-      }
+      if (bound === null)
+        try {
+          const parsed = safeYaml(read.text);
+          if (parsed.ok && isRecord(parsed.value)) value = parsed.value;
+        } catch (error) {
+          if (error?.name !== "StoreError") throw error;
+        }
       if (value === undefined)
         notes.push(
-          "The diagram's steps and elements could not be listed: its YAML does not read as plain data within the server's bounds.",
+          `The diagram's steps and elements could not be listed: its YAML does not read as plain data within the server's bounds.${
+            bound === null ? "" : ` ${bound.message}`
+          }`,
         );
       else {
         if (

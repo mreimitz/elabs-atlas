@@ -16,6 +16,7 @@
  */
 import { COMPOSE_EDITS, ComposeError } from "../compose-edits.mjs";
 import { StoreError } from "./store-errors.mjs";
+import { YAML_WRITE_LIMITS, yamlWriteProblem } from "./safe-yaml.mjs";
 
 export { ComposeError };
 
@@ -31,6 +32,21 @@ export class ComposeInvalid extends StoreError {
     this.issues = issues;
   }
 }
+
+/**
+ * DG-443: the bound a diagram or component text is past (`YAML_WRITE_LIMITS`, the bounds its
+ * save holds it to since DG-64), checked before the engine parses it; null within them. A head
+ * revision or a pinned component stored before DG-64 may be past one; it is never parsed.
+ */
+const boundProblem = (text) => yamlWriteProblem(text, YAML_WRITE_LIMITS);
+
+/** The one error a text past a bound compiles to, in local's issue shape. */
+const boundIssue = (message) => ({
+  severity: "error",
+  code: "content-unreadable",
+  path: "",
+  message,
+});
 
 const errorKey = (issue) =>
   `${issue.code}\u0000${issue.path ?? ""}\u0000${issue.message}`;
@@ -153,20 +169,41 @@ export function createAuthoringServices({ loadEngine, catalog } = {}) {
      */
     async compile({ actor, text, components }) {
       const { engine, entries, iconNames } = await sources(actor);
+      // DG-443: a text past a bound compiles to that one error, unparsed (not a diagram).
+      const own = boundProblem(text);
+      if (own !== null)
+        return { ok: false, issues: [boundIssue(own.message)], diagram: null };
       if (!Array.isArray(components))
         return engine.compileText(text, iconNames, entries);
       const files = new Map();
+      const unreadable = [];
       for (const { reference, yaml } of components) {
         const path = engine.refFileOf(reference);
-        if (path && typeof yaml === "string")
-          files.set(path, { text: yaml, mtime: 0 });
+        if (!path || typeof yaml !== "string") continue;
+        // DG-443: a pinned component past a bound is not handed to the engine (a reference to
+        // it reads as missing) and is reported as one error naming it and the bound.
+        const found = boundProblem(yaml);
+        if (found === null) files.set(path, { text: yaml, mtime: 0 });
+        else
+          unreadable.push(
+            boundIssue(
+              `The pinned component ${reference} cannot be read. ${found.message}`,
+            ),
+          );
       }
-      return engine.compileText(
+      const compiled = await engine.compileText(
         text,
         iconNames,
         entries,
         async (path) => files.get(path) ?? null,
       );
+      return unreadable.length === 0
+        ? compiled
+        : {
+            ...compiled,
+            ok: false,
+            issues: [...compiled.issues, ...unreadable],
+          };
     },
 
     /**
@@ -184,6 +221,12 @@ export function createAuthoringServices({ loadEngine, catalog } = {}) {
       });
       if (!plan) throw new ComposeError("Unknown compose edit.");
       const { engine, entries, iconNames } = await sources(actor);
+      // DG-443: a head past a bound is refused unparsed, as a head that does not parse is.
+      const own = boundProblem(text);
+      if (own !== null)
+        throw new ComposeError(
+          `The diagram cannot be read. ${own.message} Fix it with diagram_write.`,
+        );
       const before = await engine.compileText(text, iconNames, entries);
       if (!before.diagram) {
         const newer = before.issues.find(
@@ -207,6 +250,11 @@ export function createAuthoringServices({ loadEngine, catalog } = {}) {
         throw new ComposeError(
           "This edit cannot be made exactly in the diagram's text; use diagram_write.",
         );
+      // DG-443: an edit that takes the text past a bound adds that error; the edited text is
+      // not parsed (neither here nor by the hint check below).
+      const edited = boundProblem(next);
+      if (edited !== null)
+        throw new ComposeInvalid([boundIssue(edited.message)]);
       const after = await engine.compileText(next, iconNames, entries);
       const known = new Map();
       for (const issue of before.issues)

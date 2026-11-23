@@ -1,5 +1,9 @@
 import { StoreError } from "./store-errors.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import {
+  safeYaml,
+  yamlBoundsDiagnostics,
+  yamlWriteProblem,
+} from "./safe-yaml.mjs";
 import { registerRevisionHook } from "./revision-hooks.mjs";
 import { elementIdsOf } from "./document-pins.mjs";
 import { documentAnchorsOf } from "./document-sections.mjs";
@@ -129,8 +133,18 @@ function iconNames(engine) {
  * (`elementIdsOf` in document-pins.mjs, e.g. an illustration's parts). So a
  * flow and its label are elements too. Null when the text does not compile
  * to a scene or exceeds the bound: the ids are then unknown, not empty.
+ *
+ * DG-443: a text past a diagram's YAML write bounds (safe-yaml.mjs
+ * `yamlWriteProblem`, `YAML_WRITE_LIMITS`; a revision stored before DG-64 may
+ * be) reaches neither the engine nor `safeYaml`: its ids are unknown (null).
  */
 export function elementIdsFrom(engine, text) {
+  if (yamlWriteProblem(text) !== null) return null;
+  return boundedElementIds(engine, text);
+}
+
+/** `elementIdsFrom` of a text already held to its kind's YAML write bounds. */
+function boundedElementIds(engine, text) {
   let checked;
   try {
     checked = engine.checkText(text, iconNames(engine));
@@ -158,6 +172,11 @@ export function elementIdsFrom(engine, text) {
  * (`elementIdsFrom`, null when unknown). Markdown and the rest stay null; a
  * Markdown document (`doc`) also carries `blocks`, its comment targets by
  * block id (DG-208, document-sections.mjs `documentAnchorsOf`).
+ *
+ * DG-443: a YAML text past its kind's write bounds (safe-yaml.mjs
+ * `yamlBoundsDiagnostics`: a catalog file's take no alias) is never parsed:
+ * it reads as unparsable text does (`value` and `elementIds` null), so no
+ * anchor is found in it and the re-anchor hook changes nothing.
  */
 export async function readSource(kind, sourceBytes) {
   if (kind === "doc")
@@ -170,6 +189,8 @@ export async function readSource(kind, sourceBytes) {
   if (!["diagram", "component", "catalog-entry"].includes(kind))
     return { kind, value: null, elementIds: null };
   const text = Buffer.from(sourceBytes).toString("utf8");
+  if (yamlBoundsDiagnostics(kind, text) !== null)
+    return { kind, value: null, elementIds: null };
   let value = null;
   try {
     const parsed = safeYaml(text);
@@ -178,7 +199,7 @@ export async function readSource(kind, sourceBytes) {
     value = null;
   }
   const elementIds = ["diagram", "component"].includes(kind)
-    ? elementIdsFrom(await anchorEngine(), text)
+    ? boundedElementIds(await anchorEngine(), text)
     : null;
   return { kind, value, elementIds };
 }

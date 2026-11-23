@@ -84,7 +84,11 @@ import {
   reconcileMerge,
 } from "./proposal-merge.mjs";
 import { compareExactTexts } from "./snapshot-assembly.mjs";
-import { requireYamlBounds } from "./safe-yaml.mjs";
+import {
+  requireYamlBounds,
+  yamlBoundsDiagnostics,
+  yamlLimitError,
+} from "./safe-yaml.mjs";
 import {
   RESOLVER_KIND,
   checkDesignApproval,
@@ -190,6 +194,14 @@ export function checkedUpdate(engine, kind, r, next, publicDocumentId, ids) {
 // copies along from its author's Personal area, and the most documents one
 // publication publishes or copies along with it.
 const COPIED_ALONG = new Set(["doc", "diagram", "component", "image"]);
+/**
+ * DG-443: the YAML bound diagnostics of stored revision `r` as a document of `kind`
+ * (safe-yaml.mjs `yamlBoundsDiagnostics`: null within its kind's write bounds, or for a kind
+ * that is not YAML). A revision stored before DG-64 can be past one; a publish path checks it
+ * before anything parses that text or anything is published.
+ */
+const storedPastBound = (kind, r) =>
+  yamlBoundsDiagnostics(kind, Buffer.from(r.sourceBytes).toString("utf8"));
 const MAX_TOGETHER = 50;
 // Production 2026-11-07: the one-time Public catch-up stops while this much
 // of its administrator's evidence is left (a head took up to 18 s live).
@@ -1697,6 +1709,8 @@ export function createReviewServices(config) {
       return false;
     const head = await tx.revisions.get(d.headRevisionId);
     if (head.valid !== true || unfinishedSlides(head).length) return false;
+    // DG-443: a head past a YAML bound is not publishable, as an invalid one.
+    if (storedPastBound(d.kind, head)) return false;
     return (
       d.ownerId === actor.id ||
       (await managesFolder(tx, actor, state, d.folderId))
@@ -1794,7 +1808,9 @@ export function createReviewServices(config) {
       if (
         r.valid !== true ||
         r.actorId !== where.authorId ||
-        r.reviewTargetId !== source.id
+        r.reviewTargetId !== source.id ||
+        // DG-443: never copied along past a YAML bound, as an invalid head.
+        storedPastBound(source.kind, r)
       )
         return null;
       const proposal = await tx.proposals.insert({
@@ -1933,6 +1949,8 @@ export function createReviewServices(config) {
     if (received === null || received === d.headRevisionId) return;
     const r = await tx.revisions.get(d.headRevisionId);
     if (r.valid !== true || r.actorId !== where.authorId) return;
+    // DG-443: never updated along past a YAML bound, as an invalid head.
+    if (storedPastBound(d.kind, r)) return;
     if (++run.count > MAX_TOGETHER) throw new StoreError("capacity-exceeded");
     return ownAllowance(state, async () => {
       await lock(tx, actor, state, [d.id, e.id]);
@@ -2197,6 +2215,11 @@ export function createReviewServices(config) {
     return ownAllowance(state, async () => {
       await lock(tx, actor, state, [documentId]);
       const d = await tx.documents.get(documentId);
+      const head = await tx.revisions.get(d.headRevisionId);
+      // DG-443: a head past its kind's YAML bound is refused (422, the bound's
+      // diagnostic) before its proposal row or any parse of its text.
+      const past = storedPastBound(d.kind, head);
+      if (past) throw yamlLimitError(past);
       const proposal = await tx.proposals.insert({
         targetDocumentId: d.id,
         submittedDocumentId: d.id,
@@ -2205,7 +2228,7 @@ export function createReviewServices(config) {
         // The head's writer proposes it (the database's proposal display
         // check): a manager of the folder publishes another person's draft
         // as that person's suggestion they approve.
-        authorId: (await tx.revisions.get(d.headRevisionId)).actorId,
+        authorId: head.actorId,
         tenantId: c.settings.tenantId,
         submittedTitle: d.title,
         submittedKind: d.kind,
@@ -2829,6 +2852,11 @@ export function createReviewServices(config) {
       ...commandAudit(actor, "publication.approve", requestId),
       details,
     };
+    // DG-443: the text to publish is held to its kind's YAML bound before it
+    // is stored or published (422, the bound's diagnostic), and a stored draft
+    // past one is not edited again on top: it reads as an edit that does not
+    // apply (`redraft` is never given it).
+    requireYamlBounds(d.kind, text);
     const draft =
       d.headRevisionId === r.id
         ? null
@@ -2867,7 +2895,9 @@ export function createReviewServices(config) {
       server: details,
     });
     const redrafted =
-      draft && redraft?.(Buffer.from(draft.sourceBytes).toString("utf8"));
+      draft &&
+      !storedPastBound(d.kind, draft) &&
+      redraft?.(Buffer.from(draft.sourceBytes).toString("utf8"));
     if (redrafted) {
       const now = await tx.documents.get(documentId);
       await tx.documents.append({
@@ -4108,6 +4138,9 @@ export function createReviewServices(config) {
     publishDocumentProposal,
     // DG-315: a Personal part's Public document for a folder publication.
     twinPublication,
+    // DG-258: the in-transaction server publication of a catalog file's next
+    // revision; not a transport operation (exposed for DG-443's bound test).
+    publishServerRevision,
     // DG-259: the starter products' catalog entry; not a transport operation.
     addCatalogEntry,
     // Owner decision 2026-11-04: a save in Public publishes; not a transport operation.

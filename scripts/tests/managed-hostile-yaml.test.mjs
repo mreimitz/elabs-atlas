@@ -35,8 +35,15 @@ import { managedInputs } from "../kind-managed-baseline.mjs";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-/** "A few seconds": the slowest shape measured (2 MB, 20,000 repeated keys) takes about 3.3 s. */
-const BUDGET_MS = 5000;
+/**
+ * "A few seconds" of this process's CPU time (user plus system), not wall-clock time: a loaded
+ * machine stretches the wall clock of the same work (5 to 6.7 s at load 23-42 for a 3.3 s case,
+ * 2026-11-23) but not the CPU it uses. The slowest case measured here takes about 1.5 s of CPU
+ * (800 timed runs, 2026-11-23). An unbounded read is far past the budget: the yaml library's
+ * pairwise key check alone needs about 1.4 s of CPU for 20,000 keys and grows with their square
+ * (an unbounded parse of `many-keys` inside the guard measured 339 s).
+ */
+const BUDGET_MS = 15000;
 const PLAIN = 'diagram: "1"\ntitle: Plan\nnodes:\n  - id: a\n    label: A\n';
 
 /**
@@ -172,15 +179,17 @@ const CORPUS = corpus();
 const REFUSED = CORPUS.filter((c) => c.bound !== null);
 const ADMITTED = CORPUS.filter((c) => c.bound === null);
 
+/** Runs `run` and reports its outcome and `ms`, the CPU milliseconds this process spent on it. */
 async function timed(run) {
-  const started = performance.now();
+  const started = process.cpuUsage();
   let outcome;
   try {
     outcome = { value: await run() };
   } catch (error) {
     outcome = { error };
   }
-  return { ...outcome, ms: performance.now() - started };
+  const { user, system } = process.cpuUsage(started);
+  return { ...outcome, ms: (user + system) / 1000 };
 }
 
 const UNEXPECTED_IO = "unexpected I/O";

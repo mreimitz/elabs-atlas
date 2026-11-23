@@ -58,7 +58,7 @@ import {
   stepProblem,
   wrongKindMessage,
 } from "./document-pins.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import {
   inspectProfileDescriptor,
   profileReferenceRules,
@@ -707,9 +707,17 @@ export function createSourceSelection(config) {
     if (!row || !kind || row.deletedAt == null) return false;
     return (await withdrawnTarget(tx, actor, state, row, kind)) !== null;
   }
-  /** Fragment warnings (step, node, section, part) of `directives` against the pinned revision. */
+  /**
+   * Fragment warnings (step, node, section, part) of `directives` against the pinned revision.
+   * DG-443: a pinned diagram past a diagram's YAML write bounds (safe-yaml.mjs
+   * `yamlWriteProblem`, `YAML_WRITE_LIMITS`; a revision stored before DG-64 may be) reaches
+   * neither the engine's step reader nor `safeYaml`: like a diagram too large to read here, it
+   * gets no step or node warning, as warnings never block a save.
+   */
   async function fragmentWarnings(directives, got, diagnostics) {
-    let steps, elements, body;
+    let steps, elements, body, readable;
+    const withinBounds = () =>
+      (readable ??= yamlWriteProblem(got.r.yaml) === null);
     for (const directive of directives) {
       const fragment = directive.fragment ?? {};
       const at = (key) =>
@@ -719,7 +727,7 @@ export function createSourceSelection(config) {
       if (fragment.step !== undefined && got.kind === "diagram") {
         if (steps === undefined)
           steps =
-            typeof content.storyStepIdsOf === "function"
+            typeof content.storyStepIdsOf === "function" && withinBounds()
               ? await content.storyStepIdsOf(got.r.yaml).catch((cause) => {
                   throw new StoreError("unavailable", { cause });
                 })
@@ -732,7 +740,7 @@ export function createSourceSelection(config) {
           // The pure reader's own parse budget (no store read): a diagram too large to read
           // here gets no node warning, as warnings never block a save.
           try {
-            const read = safeYaml(got.r.yaml);
+            const read = withinBounds() ? safeYaml(got.r.yaml) : { ok: false };
             if (read.ok) elements = elementIdsOf(read.value);
           } catch (e) {
             if (!(e instanceof StoreError)) throw e;

@@ -131,7 +131,7 @@ test("every corpus file, fixture and probe inspects and upgrades as on the pre-D
   // The one allowed difference (DG-103): a dialect "2" file, unsupported before, is now supported
   // and publishable exactly when it compiles clean.
   const v2 = Object.keys(expected).filter(
-    (name) => expected[name].dialectVersion === "2",
+    (name) => expected[name].dialectVersion === "2" && !actual[name]?.pastBound,
   );
   assert.ok(v2.includes("probes/v2-no-kind.yaml"));
   for (const name of v2)
@@ -140,7 +140,26 @@ test("every corpus file, fixture and probe inspects and upgrades as on the pre-D
       [true, true],
       name,
     );
+  // The second (DG-443): an input past a YAML write bound reads as unreadable, never parsed. Only
+  // the one fixture nested past the flow-depth bound is; a new one must be named here.
+  const pastBound = Object.keys(actual).filter(
+    (name) => actual[name].pastBound,
+  );
+  assert.deepEqual(
+    pastBound.map((name) => [name, actual[name].pastBound]),
+    [["fixtures/invalid-tree-depth.yaml", "flowDepth"]],
+  );
+  for (const name of pastBound)
+    assert.deepEqual(
+      [actual[name].status, actual[name].ok, actual[name].canPublish],
+      ["invalid", false, false],
+      name,
+    );
   // Every other input is byte-for-byte the same report.
-  for (const name of Object.keys(expected).filter((n) => !v2.includes(n)))
-    assert.deepEqual(actual[name], expected[name], name);
+  for (const name of Object.keys(expected).filter(
+    (n) => !v2.includes(n) && !pastBound.includes(n),
+  )) {
+    const { pastBound: _none, ...report } = actual[name];
+    assert.deepEqual(report, expected[name], name);
+  }
 });

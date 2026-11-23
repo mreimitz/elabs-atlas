@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
-import { frontMatterOf, inspectDocument } from "./document-inspection.mjs";
+import {
+  boundedYaml,
+  frontMatterOf,
+  inspectDocument,
+} from "./document-inspection.mjs";
 import { HEADING_ID_PATTERN } from "./document-references.mjs";
 import { formatDocumentLink } from "./research-bundle.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
 
 /**
  * DG-201: the pure part of a Markdown folder import. No I/O, no database, no
@@ -172,13 +175,17 @@ function proseLines(text) {
   return out;
 }
 
-/** The title: front matter `title` (a string), else the first `# ` heading, else the file name. */
+/**
+ * The title: front matter `title` (a string), else the first `# ` heading, else the file name.
+ * DG-443: a front matter past the YAML write bounds (document-inspection.mjs `boundedYaml`) is
+ * unreadable and never parsed, so the heading or file name names the document.
+ */
 export function markdownTitle(text, path) {
   const front = frontMatterOf(text);
   if (front?.closed) {
     let read;
     try {
-      read = safeYaml(front.yaml);
+      read = boundedYaml(front.yaml);
     } catch {
       read = { ok: false };
     }

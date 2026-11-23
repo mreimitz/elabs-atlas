@@ -293,8 +293,22 @@ const CONTROL = /[\u0000-\u001f\u007f]/g;
  * message names the first three, so a client can fix exactly those values
  * without the MCP tool's `path`. The pointers and messages are the
  * request's own keys and the server's text; nothing of the file is shown.
+ * DG-443: a stored product text past a YAML write bound (`yamlLimit`,
+ * safe-yaml.mjs `yamlLimitError`) is that 422 naming the bound, the server's
+ * sentence (its diagnostics carry no pointer), as MCP names it.
  */
 export function productEditError(error) {
+  if (
+    error?.name === "StoreError" &&
+    error.code === "invalid-content" &&
+    error.yamlLimit === true &&
+    typeof error.diagnostics?.[0]?.message === "string"
+  )
+    return new TransportError(
+      422,
+      "validation-failed",
+      `Content failed validation: ${error.diagnostics[0].message.replace(CONTROL, "").slice(0, 400)}`,
+    );
   const diagnostics =
     error?.name === "StoreError" &&
     error.code === "invalid-content" &&

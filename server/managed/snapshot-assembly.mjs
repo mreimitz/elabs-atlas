@@ -3,9 +3,17 @@ import contract from "./managed-contract.mjs";
 import { hashMetadata, canonicalMetadata } from "./content-compatibility.mjs";
 import { mapScopedDiagnostic, validateManagedModel } from "./projections.mjs";
 import { factFailure } from "./facts.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import {
+  safeYaml,
+  YAML_CATALOG_WRITE_LIMITS,
+  YAML_WRITE_LIMITS,
+  yamlWriteProblem,
+} from "./safe-yaml.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
 import { hunkBody, lineScript } from "./line-diff.mjs";
+
+/** The YAML write bounds `safeYaml`'s read budget holds with the same numbers (DG-443). */
+const READ_BUDGET_BOUNDS = new Set(["bytes", "depth", "flowDepth", "indent"]);
 
 const token = () => `snapshot:${randomBytes(24).toString("base64url")}`;
 const key = (r) => JSON.stringify([r.documentId, r.id]);
@@ -321,6 +329,14 @@ export function compareScopedSnapshots({ submitted, base, kind }) {
  * `semanticStatus: "unavailable"` and one `metadata` change when the texts
  * differ, and never parses either text. Without a kind the comparison is
  * `yaml` at the largest source size, as before kinds were passed.
+ *
+ * DG-443: in `yaml` mode each text is held to the YAML write bounds of its kind (safe-yaml.mjs
+ * `yamlWriteProblem`; a catalog's take no alias) before it is parsed. A revision stored before
+ * DG-64 may be past one. Past a bound `safeYaml`'s read budget shares (size, nesting, flow
+ * nesting, indentation: the same numbers) the comparison is `read-budget-exceeded`, as it was;
+ * past any other (keys, token length, aliases, tags, a YAML 1.1 directive) it compares as
+ * unreadable YAML does: the exact diff, one `metadata` change when the texts differ,
+ * `semanticStatus: "unavailable"`.
  */
 export function compareExactTexts({ before, after, kind }) {
   const entry = kind === undefined ? null : assetKind(kind);
@@ -353,8 +369,19 @@ export function compareExactTexts({ before, after, kind }) {
       });
     return { exactYamlDiff, changes, semanticStatus: "unavailable" };
   }
-  const a = safeYaml(before),
-    b = safeYaml(after),
+  const limits =
+    entry?.format === "atlas-catalog"
+      ? YAML_CATALOG_WRITE_LIMITS
+      : YAML_WRITE_LIMITS;
+  const read = (yaml) => {
+    const bound = yamlWriteProblem(yaml, limits);
+    if (bound === null) return safeYaml(yaml);
+    if (READ_BUDGET_BOUNDS.has(bound.bound))
+      factFailure("read-budget-exceeded");
+    return { ok: false };
+  };
+  const a = read(before),
+    b = read(after),
     semanticStatus = a.ok && b.ok ? "available" : "unavailable";
   if (exactYamlDiff) {
     if (!a.ok || !b.ok)

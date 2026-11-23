@@ -1024,6 +1024,8 @@ function composeWith({
             event: "catalog-seed",
             seeded: result.seeded,
             version: result.version,
+            // DG-443: corrections skipped for a stored file past a YAML bound (names only).
+            ...(result.skipped ? { skipped: result.skipped } : {}),
           });
           return result;
         } catch (error) {

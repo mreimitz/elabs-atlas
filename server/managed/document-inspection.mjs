@@ -17,6 +17,13 @@
  *   matter is read with the server's bounded YAML read (safe-yaml.mjs);
  *   nothing after it is ever parsed as YAML (the body's directives and
  *   heading ids are read by document-references.mjs, DG-137).
+ * - DG-443: its front matter, each chart's design head and each research
+ *   part's front matter hold the YAML write bounds (safe-yaml.mjs
+ *   `yamlWriteProblem` with `YAML_WRITE_LIMITS`, as a story's front matter
+ *   does) before any parser reads them (`boundedYaml`). Past one, each is
+ *   unreadable YAML, never parsed; a front matter's one `yaml-syntax` error
+ *   also names the bound. A revision stored before this check, or a save,
+ *   gets the same answer.
  *
  * Document kinds (DG-140): when the front matter is a mapping that names a
  * `kind:`, document-kinds.mjs checks it and the kind's required fields; each
@@ -44,7 +51,7 @@ import { chartHeadDiagnostics } from "./chart-head.mjs";
 import { frontMatterDiagnostics } from "./document-kinds.mjs";
 import { parseDocumentBody } from "./document-references.mjs";
 import { researchBundleDiagnostics } from "./research-bundle.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 
 const LIMIT = assetKind("doc").maxBytes;
 const issue = (code, message, range) => ({
@@ -74,6 +81,21 @@ export function firstControlCharacter(text) {
       return i;
   }
   return -1;
+}
+
+/**
+ * DG-443: the server's bounded YAML read (`safeYaml`) of a Markdown document's
+ * YAML (its front matter, a chart's design head, a research part's front
+ * matter), held to the YAML write bounds (`yamlWriteProblem` with
+ * `YAML_WRITE_LIMITS`) before any parser runs: past one it is
+ * `{ ok: false, bound }`, `bound` the problem `yamlWriteProblem` found (its
+ * `message` names the bound), and nothing parses the text. Else `safeYaml`'s
+ * result; like it, it throws `read-budget-exceeded` past its read budget.
+ */
+export function boundedYaml(yaml) {
+  const bound = yamlWriteProblem(yaml);
+  if (bound !== null) return { ok: false, bound };
+  return safeYaml(yaml);
 }
 
 /**
@@ -145,7 +167,7 @@ export function inspectDocument(text, { designSlugs, designNames } = {}) {
   else if (front) {
     let read;
     try {
-      read = safeYaml(front.yaml);
+      read = boundedYaml(front.yaml);
     } catch (error) {
       if (error?.code !== "read-budget-exceeded") throw error;
       read = { ok: false };
@@ -153,10 +175,11 @@ export function inspectDocument(text, { designSlugs, designNames } = {}) {
     const value = read.ok ? read.value : undefined;
     if (!read.ok)
       diagnostics.push(
-        issue("yaml-syntax", "The front matter is not readable YAML.", [
-          front.start,
-          front.end,
-        ]),
+        issue(
+          "yaml-syntax",
+          `The front matter is not readable YAML.${read.bound ? ` ${read.bound.message}` : ""}`,
+          [front.start, front.end],
+        ),
       );
     else if (
       value !== null &&
@@ -189,14 +212,14 @@ export function inspectDocument(text, { designSlugs, designNames } = {}) {
   diagnostics.push(...decorationDiagnostics(parsed, designSlugs));
   // DG-176: a chart's design head (YAML above the --- line) is checked by chart-head.mjs.
   diagnostics.push(
-    ...chartHeadDiagnostics(text, parsed, { readYaml: safeYaml }),
+    ...chartHeadDiagnostics(text, parsed, { readYaml: boundedYaml }),
   );
   // DG-146: the OKF rules of a research bundle's parts. The parser found
   // parts only if the front matter names the research kind; outside one it
   // gave each `::part` line its warning.
   if (research)
     diagnostics.push(
-      ...researchBundleDiagnostics(text, { readYaml: safeYaml, parsed }),
+      ...researchBundleDiagnostics(text, { readYaml: boundedYaml, parsed }),
     );
   return {
     valid: !diagnostics.some((d) => d.severity === "error"),

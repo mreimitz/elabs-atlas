@@ -15,6 +15,20 @@ import { contractFromManifest, parseTemplate } from "./story-template.mjs";
 import { parseTheme } from "./theme.mjs";
 import { parseDocumentDesign } from "./document-design.mjs";
 import { illustrationIconSet } from "./organization.mjs";
+import {
+  YAML_WRITE_LIMITS,
+  yamlProblemDiagnostics,
+  yamlWriteProblem,
+} from "./safe-yaml.mjs";
+
+/**
+ * DG-443: the bound a diagram or component text (stored, pinned, or offered) is past, before the
+ * content engine parses it, or null within the bounds. Both Atlas dialect kinds are held to
+ * `YAML_WRITE_LIMITS` at their write entry (DG-64), so every text storable since then reads here
+ * exactly as before; a revision stored before DG-64 may be past one and is never parsed.
+ */
+const dialectBoundProblem = (yamlText) =>
+  yamlWriteProblem(yamlText, YAML_WRITE_LIMITS);
 
 /** Hash exact UTF-8 text: no newline, whitespace, or Unicode normalization. */
 export function hashContent(yamlText) {
@@ -741,90 +755,126 @@ export function createContentCompatibility({
     let checked;
     const dependencyIssues = [];
     let dialectVersion = null;
-    try {
-      const { raw } = engine.parseArchYaml(yamlText);
-      if (
-        raw &&
-        typeof raw === "object" &&
-        !Array.isArray(raw) &&
-        "diagram" in raw
-      )
-        dialectVersion = String(raw.diagram);
-      const initial = engine.checkText(yamlText, engine.ICON_NAMES, sources);
-      if (initial.ast)
-        sources.files = await engine.loadComponentFiles(
-          initial.ast,
-          async (path) => sources.files.get(path) ?? null,
-          sources.files,
-        );
-      checked = engine.checkText(yamlText, engine.ICON_NAMES, sources);
-      if (initial.ast) {
-        // The interactive compiler deliberately keeps descendant failures local. Publication
-        // must additionally check every supplied historical snapshot against the same closure.
-        for (const snapshot of snapshots.filter(
-          (item) => item.kind === "diagram",
-        )) {
-          try {
-            const childInitial = engine.checkText(
-              snapshot.yamlText,
-              engine.ICON_NAMES,
-              sources,
-            );
-            const childSources = {
-              ...sources,
-              files: childInitial.ast
-                ? await engine.loadComponentFiles(
-                    childInitial.ast,
-                    async (path) => sources.files.get(path) ?? null,
-                    sources.files,
-                  )
-                : sources.files,
-            };
-            const child = engine.checkText(
-              snapshot.yamlText,
-              engine.ICON_NAMES,
-              childSources,
-            );
-            dependencyIssues.push(
-              ...child.issues.map((issue) => ({
-                ...issue,
-                stage: "dependency",
-                reference: `ws/${engine.refFileOf(snapshot.reference)}`,
-              })),
-            );
-          } catch {
-            dependencyIssues.push({
-              stage: "dependency",
-              reference: snapshot.reference,
-              code: "content-unreadable",
-              severity: "error",
-              path: "",
-              message:
-                "A pinned dependency could not be read. Its original text is retained.",
-            });
-          }
-        }
-      }
-    } catch {
-      // The authoritative parser can throw on recursive aliases. Preserve that draft without
-      // disclosing compiler internals or allowing publication of partially compiled output.
+    // DG-443: a pinned diagram dependency past a bound is never handed to the engine: it is
+    // removed from the files the compiler loads (a reference to it reads as missing), its own
+    // check is skipped, and it is reported as an unreadable dependency naming the bound (the
+    // range is left out: it locates the dependency's text, not this one).
+    const overBoundDependencies = new Set();
+    for (const snapshot of snapshots) {
+      if (snapshot.kind !== "diagram") continue;
+      const found = dialectBoundProblem(snapshot.yamlText);
+      if (found === null) continue;
+      overBoundDependencies.add(snapshot);
+      sources.files.delete(engine.refFileOf(snapshot.reference));
+      dependencyIssues.push({
+        stage: "dependency",
+        reference: snapshot.reference,
+        code: "content-unreadable",
+        severity: "error",
+        path: "",
+        message: found.message,
+      });
+    }
+    // DG-443: this text past a bound is unreadable before any engine parser runs, as the
+    // compiler's own refusal of content it cannot read is, with the bound's diagnostic.
+    const ownBound = dialectBoundProblem(yamlText);
+    if (ownBound !== null)
       checked = {
         ok: false,
         ast: null,
         spec: null,
         view: null,
-        issues: [
-          {
-            stage: "dialect",
-            code: "content-unreadable",
-            severity: "error",
-            path: "",
-            message:
-              "The compiler could not read this content. Its original text is retained.",
-          },
-        ],
+        issues: yamlProblemDiagnostics(ownBound).map((issue) => ({
+          ...issue,
+          path: "",
+        })),
       };
-    }
+    else
+      try {
+        const { raw } = engine.parseArchYaml(yamlText);
+        if (
+          raw &&
+          typeof raw === "object" &&
+          !Array.isArray(raw) &&
+          "diagram" in raw
+        )
+          dialectVersion = String(raw.diagram);
+        const initial = engine.checkText(yamlText, engine.ICON_NAMES, sources);
+        if (initial.ast)
+          sources.files = await engine.loadComponentFiles(
+            initial.ast,
+            async (path) => sources.files.get(path) ?? null,
+            sources.files,
+          );
+        checked = engine.checkText(yamlText, engine.ICON_NAMES, sources);
+        if (initial.ast) {
+          // The interactive compiler deliberately keeps descendant failures local. Publication
+          // must additionally check every supplied historical snapshot against the same closure.
+          for (const snapshot of snapshots.filter(
+            (item) =>
+              item.kind === "diagram" && !overBoundDependencies.has(item),
+          )) {
+            try {
+              const childInitial = engine.checkText(
+                snapshot.yamlText,
+                engine.ICON_NAMES,
+                sources,
+              );
+              const childSources = {
+                ...sources,
+                files: childInitial.ast
+                  ? await engine.loadComponentFiles(
+                      childInitial.ast,
+                      async (path) => sources.files.get(path) ?? null,
+                      sources.files,
+                    )
+                  : sources.files,
+              };
+              const child = engine.checkText(
+                snapshot.yamlText,
+                engine.ICON_NAMES,
+                childSources,
+              );
+              dependencyIssues.push(
+                ...child.issues.map((issue) => ({
+                  ...issue,
+                  stage: "dependency",
+                  reference: `ws/${engine.refFileOf(snapshot.reference)}`,
+                })),
+              );
+            } catch {
+              dependencyIssues.push({
+                stage: "dependency",
+                reference: snapshot.reference,
+                code: "content-unreadable",
+                severity: "error",
+                path: "",
+                message:
+                  "A pinned dependency could not be read. Its original text is retained.",
+              });
+            }
+          }
+        }
+      } catch {
+        // The authoritative parser can throw on recursive aliases. Preserve that draft without
+        // disclosing compiler internals or allowing publication of partially compiled output.
+        checked = {
+          ok: false,
+          ast: null,
+          spec: null,
+          view: null,
+          issues: [
+            {
+              stage: "dialect",
+              code: "content-unreadable",
+              severity: "error",
+              path: "",
+              message:
+                "The compiler could not read this content. Its original text is retained.",
+            },
+          ],
+        };
+      }
     const supported = engine.READ_VERSIONS.includes(dialectVersion);
     const issues = [...checked.issues, ...dependencyIssues];
     const ok =
@@ -868,11 +918,8 @@ export function createContentCompatibility({
     assertText(yamlText);
     const engine = await load();
     let preview;
-    try {
-      // The hosted engine reads dialect 2 (inspectContent reports it supported), so the preview
-      // must read it too: a current file is "current, no change", not unsupported-version.
-      preview = engine.upgradeText(yamlText, { authoring: true });
-    } catch {
+    // DG-443: a text past a bound is not parsed; it previews as text the engine cannot read.
+    if (dialectBoundProblem(yamlText) !== null)
       preview = {
         text: yamlText,
         from: null,
@@ -880,7 +927,20 @@ export function createContentCompatibility({
         lines: [],
         reason: "yaml-error",
       };
-    }
+    else
+      try {
+        // The hosted engine reads dialect 2 (inspectContent reports it supported), so the preview
+        // must read it too: a current file is "current, no change", not unsupported-version.
+        preview = engine.upgradeText(yamlText, { authoring: true });
+      } catch {
+        preview = {
+          text: yamlText,
+          from: null,
+          changed: false,
+          lines: [],
+          reason: "yaml-error",
+        };
+      }
     return {
       version: 1,
       originalText: yamlText,
@@ -913,9 +973,13 @@ export function createContentCompatibility({
     /^catalog\/[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63}){1,8}$/;
   const DIAGRAM_REFERENCE =
     /^ws\/(?!.*(?:^|\/)\.\.?(?:\/|$))[a-zA-Z0-9][a-zA-Z0-9_./ -]*$/;
-  /** DG-103: the references a diagram or component uses, read by the platform's own parser. */
+  /**
+   * DG-103: the references a diagram or component uses, read by the platform's own parser.
+   * DG-443: none for a text past a bound, as for any text the parser cannot read; it is not parsed.
+   */
   async function referencesOf(yamlText, pick) {
     const engine = await load();
+    if (dialectBoundProblem(yamlText) !== null) return [];
     try {
       const { ast } = engine.checkText(yamlText, engine.ICON_NAMES, {});
       return ast ? [...new Set(pick(engine, ast))].sort() : [];
@@ -942,10 +1006,13 @@ export function createContentCompatibility({
   /**
    * DG-137: a diagram's story step ids and its id-less step count (the
    * engine's storyStepIdsOf), for a document's step fragment check.
+   * DG-443: a text past a bound is not parsed and has no steps, as an unreadable one has none.
    */
   const storyStepIdsOf = async (yamlText) => {
     assertText(yamlText);
-    return (await load()).storyStepIdsOf(yamlText);
+    const engine = await load();
+    if (dialectBoundProblem(yamlText) !== null) return { ids: [], idless: 0 };
+    return engine.storyStepIdsOf(yamlText);
   };
   /**
    * DG-138: the content engine's override source readers (`readOverrideSource`,

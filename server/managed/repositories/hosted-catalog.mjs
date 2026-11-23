@@ -20,6 +20,7 @@ import {
   mergeIllustrationPrimitivesHierarchy,
 } from "../illustration-primitives-catalog.mjs";
 import { catalogEntryText, withCatalogEntry } from "../catalog-entry-text.mjs";
+import { YAML_CATALOG_WRITE_LIMITS, yamlWriteProblem } from "../safe-yaml.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -109,8 +110,29 @@ export function hostedCatalogRepositories(tx) {
         entry.actorId ?? null,
       ],
     );
+  /**
+   * DG-443: a startup correction whose stored input (a tenant's text, possibly stored before
+   * DG-64) is past a catalog source's YAML write bounds is skipped: nothing is parsed or changed
+   * and no receipt is set, so it runs again once the text is repaired, and the rest of the seed
+   * transaction still lands. `skippedUpgrades()` lists the skips of this transaction.
+   */
+  const skipped = [];
+  function pastBound(upgrade, rows) {
+    const found = rows.filter(
+      (r) =>
+        typeof r?.source_text === "string" &&
+        yamlWriteProblem(r.source_text, YAML_CATALOG_WRITE_LIMITS) !== null,
+    );
+    for (const r of found)
+      skipped.push({ upgrade, role: r.role, vendor: r.vendor ?? "" });
+    return found.length > 0;
+  }
   return {
     hostedCatalog: {
+      /** The startup corrections this transaction skipped: `[{ upgrade, role, vendor }]`. */
+      skippedUpgrades() {
+        return skipped.map((entry) => ({ ...entry }));
+      },
       /**
        * Everything a reader needs, or null when the tenant has no catalog yet:
        * `{ version, sources: [{ role, vendor, text, revision }], images: [{ name,
@@ -287,6 +309,12 @@ export function hostedCatalogRepositories(tx) {
             [tenantId, curatedVendor],
           )
         ).rows[0];
+        if (
+          pastBound("official-icons", [
+            current && { ...current, role: "parts", vendor: curatedVendor },
+          ])
+        )
+          return version.toString();
         let next = version.toString();
         if (current) {
           const body = text(replaceGenericIcons(current.source_text, icons));
@@ -331,7 +359,7 @@ export function hostedCatalogRepositories(tx) {
           )
         ).rows[0];
         if (receipt.official_collection_v1_at) return version.toString();
-        const changes = [];
+        const inputs = [];
         for (const [role, vendor, merge] of [
           ["parts", collection.vendor, mergeOfficialCollectionParts],
           ["hierarchy", "", mergeOfficialCollectionHierarchy],
@@ -342,6 +370,19 @@ export function hostedCatalogRepositories(tx) {
               [tenantId, role, vendor],
             )
           ).rows[0];
+          inputs.push({ role, vendor, merge, current });
+        }
+        if (
+          pastBound(
+            "official-collection",
+            inputs.map(({ role, vendor, current }) =>
+              current ? { ...current, role, vendor } : null,
+            ),
+          )
+        )
+          return version.toString();
+        const changes = [];
+        for (const { role, vendor, merge, current } of inputs) {
           const body = text(merge(current?.source_text ?? null, collection));
           if (body !== current?.source_text)
             changes.push({ role, vendor, current, body });
@@ -394,6 +435,8 @@ export function hostedCatalogRepositories(tx) {
             [tenantId, collection.rules.vendor],
           )
         ).rows;
+        if (pastBound("curated-generic", currentSources))
+          return version.toString();
         const parts = currentSources.find((row) => row.role === "parts");
         const hierarchy = currentSources.find(
           (row) => row.role === "hierarchy",
@@ -468,6 +511,9 @@ export function hostedCatalogRepositories(tx) {
         ).rows;
         const vendorSource = currentSources.find((r) => r.role === "vendor");
         const hierarchy = currentSources.find((r) => r.role === "hierarchy");
+        // The vendor file is only checked for presence; the hierarchy is parsed.
+        if (pastBound("illustration-primitives", [hierarchy]))
+          return version.toString();
         const changes = [];
         if (!vendorSource)
           changes.push({
@@ -554,6 +600,12 @@ export function hostedCatalogRepositories(tx) {
             [tenantId, vendor],
           )
         ).rows[0];
+        if (
+          current &&
+          !current.converted &&
+          pastBound("release-entry", [{ ...current, role: "vendor", vendor }])
+        )
+          return version.toString();
         const body =
           current && !current.converted
             ? withCatalogEntry(current.source_text, entry, entryText)

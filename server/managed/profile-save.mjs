@@ -8,7 +8,7 @@ import {
   PROFILE_MESSAGES,
   profileMessages,
 } from "./profile-checks.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import { commandAudit } from "./service-context.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -19,8 +19,11 @@ export const PROJECT_FOLDER_RENAME_ACTION = "folder.rename";
 /**
  * The value at top-level `key` of a profile file's text, canonical (JSON), or
  * undefined when the key is absent or the text is not a readable mapping.
+ * DG-443: a text past a YAML write bound (safe-yaml.mjs `yamlWriteProblem`; a
+ * head stored before DG-64) is not readable and is never parsed.
  */
 function rawKey(text, key) {
+  if (yamlWriteProblem(text) !== null) return undefined;
   let read;
   try {
     read = safeYaml(text);

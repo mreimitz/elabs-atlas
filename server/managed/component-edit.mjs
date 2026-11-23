@@ -9,7 +9,13 @@ import {
 } from "yaml";
 import { exactSource, normalizeDiagramReference } from "./source-selection.mjs";
 import { StoreError } from "./store-errors.mjs";
-/** Append one reference node using source ranges; preserve all unrelated bytes. */
+import { yamlWriteProblem } from "./safe-yaml.mjs";
+/**
+ * Append one reference node using source ranges; preserve all unrelated bytes. DG-443: the
+ * stored diagram text is held to the YAML write bounds (safe-yaml.mjs `yamlWriteProblem`) before
+ * it is parsed; a text stored before DG-64 past one is refused as unreadable text is,
+ * `invalid-input`.
+ */
 export function editComponentLink(yaml, reference) {
   exactSource(yaml);
   reference = normalizeDiagramReference(reference);
@@ -18,6 +24,7 @@ export function editComponentLink(yaml, reference) {
     void token;
     if (++lexicalWork > 50000) throw new StoreError("invalid-input");
   }
+  if (yamlWriteProblem(yaml) !== null) throw new StoreError("invalid-input");
   const doc = parseDocument(yaml, { keepSourceTokens: true, uniqueKeys: true }),
     nodes = doc.get("nodes", true);
   let count = 0;

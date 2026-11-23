@@ -11,7 +11,11 @@
  * The whole text is UTF-8 of at most the registry's 8,000 bytes. It is read
  * with the server's bounded, alias-free YAML reader (safe-yaml.mjs), so the
  * time spent on any input is bounded; input beyond its bounds is a YAML
- * diagnostic, never an exception. Pure: no I/O.
+ * diagnostic, never an exception. DG-443: before that read, the text holds the
+ * YAML write bounds of its kind (`yamlWriteProblem` with `YAML_WRITE_LIMITS`,
+ * which a save already requires); a descriptor stored before them that is past
+ * one is never parsed: it is unreadable YAML, its one diagnostic naming the
+ * bound. Pure: no I/O.
  *
  * `inspectImageDescriptor(text)` returns `{ valid, diagnostics, asset, fields }`:
  * each diagnostic has the dialect inspection's shape (`stage`, `code`,
@@ -24,7 +28,7 @@
  * within its limit, so readers show only well-formed text (DG-314).
  */
 import { assetKind } from "./asset-kinds.mjs";
-import { safeYaml } from "./safe-yaml.mjs";
+import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 
 /** The most UTF-8 bytes a descriptor holds (the registry's image maxBytes). */
 export const IMAGE_DESCRIPTOR_MAX_BYTES = assetKind("image").maxBytes;
@@ -72,18 +76,21 @@ export function inspectImageDescriptor(text) {
         `An image descriptor is UTF-8 text of at most ${IMAGE_DESCRIPTOR_MAX_BYTES} bytes.`,
       ),
     );
-  let read;
-  try {
-    read = safeYaml(text);
-  } catch (error) {
-    if (error?.code !== "read-budget-exceeded") throw error;
-    read = { ok: false };
-  }
+  const bound = yamlWriteProblem(text);
+  let read = { ok: false };
+  if (bound === null)
+    try {
+      read = safeYaml(text);
+    } catch (error) {
+      if (error?.code !== "read-budget-exceeded") throw error;
+    }
   if (!read.ok)
     return fail(
       issue(
         "yaml-syntax",
-        "The image descriptor is not readable YAML (no aliases, no duplicate keys, within the read limits).",
+        `The image descriptor is not readable YAML (no aliases, no duplicate keys, within the read limits).${
+          bound === null ? "" : ` ${bound.message}`
+        }`,
       ),
     );
   const value = read.value;

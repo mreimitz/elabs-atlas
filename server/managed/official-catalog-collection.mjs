@@ -1,6 +1,7 @@
 import { isMap, isScalar, parseDocument } from "yaml";
 import { validateHierarchy } from "../catalog-hierarchy.mjs";
 import { curationRules } from "./curated-generic-catalog.mjs";
+import { YAML_CATALOG_WRITE_LIMITS, yamlWriteProblem } from "./safe-yaml.mjs";
 import { StoreError } from "./store-errors.mjs";
 
 const fail = () => {
@@ -13,6 +14,15 @@ function document(text) {
   const doc = parseDocument(text);
   if (doc.errors.length || !isMap(doc.contents)) fail();
   return doc;
+}
+/**
+ * DG-443: a tenant's stored text, held to a catalog source's YAML write bounds
+ * (`YAML_CATALOG_WRITE_LIMITS`: no alias at all) before it is parsed. A text stored before DG-64
+ * may be past one; it is refused as an unreadable one is. The release's texts are shipped.
+ */
+function storedDocument(text) {
+  if (yamlWriteProblem(text, YAML_CATALOG_WRITE_LIMITS) !== null) fail();
+  return document(text);
 }
 
 /**
@@ -73,7 +83,7 @@ function writableMap(map) {
 
 /** Add missing collection defaults; collisions retain metadata except the approved icon. */
 export function mergeOfficialCollectionParts(source, collection) {
-  const doc = document(source ?? "{}\n");
+  const doc = storedDocument(source ?? "{}\n");
   const root = writableMap(doc.contents);
   let changed = false;
   for (const [id, incoming] of collection.entries) {
@@ -100,7 +110,9 @@ export function mergeOfficialCollectionParts(source, collection) {
 
 /** Only collection folders and placements are added/updated; custom labels survive. */
 export function mergeOfficialCollectionHierarchy(source, collection) {
-  const doc = document(source ?? "version: 1\nfolders: {}\nentries: {}\n");
+  const doc = storedDocument(
+    source ?? "version: 1\nfolders: {}\nentries: {}\n",
+  );
   writableMap(doc.contents);
   let changed = false;
   for (const field of ["folders", "entries"]) {

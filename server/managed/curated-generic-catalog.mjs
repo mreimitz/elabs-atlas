@@ -7,6 +7,7 @@
 import { isAlias, isMap, isScalar, isSeq, parseDocument } from "yaml";
 import { validateHierarchy } from "../catalog-hierarchy.mjs";
 import { StoreError } from "./store-errors.mjs";
+import { YAML_CATALOG_WRITE_LIMITS, yamlWriteProblem } from "./safe-yaml.mjs";
 
 const fail = () => {
   throw new StoreError("invalid-input");
@@ -279,6 +280,11 @@ function currentPartIsBaseline(id, value, baseline) {
  * Three-way merge the approved release subset into managed catalog source text. The baseline
  * protects administrator edits; edits are made on YAML documents so comments and custom fields
  * survive. Unrelated vendors and catalog sections are never passed to this function.
+ *
+ * DG-443: the tenant's stored parts and hierarchy texts are held to a catalog's YAML write
+ * bounds (safe-yaml.mjs `yamlWriteProblem` with `YAML_CATALOG_WRITE_LIMITS`: no alias at all)
+ * before either is parsed; one stored before DG-64 past a bound is refused as unreadable text is
+ * (`invalid-input`). The release's own texts (`curatedGeneric`) are shipped content.
  */
 export function mergeCuratedGeneric(
   { parts: oldPartsText, hierarchy: oldHierarchyText },
@@ -305,6 +311,8 @@ export function mergeCuratedGeneric(
   const partsSource = oldPartsText ?? "{}\n";
   const hierarchySource =
     oldHierarchyText ?? "version: 1\nfolders: {}\nentries: {}\n";
+  for (const text of [partsSource, hierarchySource])
+    if (yamlWriteProblem(text, YAML_CATALOG_WRITE_LIMITS) !== null) fail();
   const partsDoc = yamlMap(partsSource, "{}\n");
   const hierarchyDoc = yamlMap(
     hierarchySource,

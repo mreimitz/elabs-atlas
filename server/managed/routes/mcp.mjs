@@ -6,6 +6,7 @@ import { SHARED_ARRANGEMENT_ADAPTER_METHODS } from "./shared-arrangement.mjs";
 import { TAG_ADAPTER_METHODS } from "./tags.mjs";
 import { BLOCK_SERVICE_METHODS } from "./blocks.mjs";
 import { StoreError } from "../store-errors.mjs";
+import { YAML_WRITE_LIMITS, yamlWriteProblem } from "../safe-yaml.mjs";
 import { createManagedTools } from "../mcp/tools.mjs";
 import { viewRecorder } from "../mcp/stats-tools.mjs";
 import { TOOL_GROUPS_HEADER } from "../mcp/groups.mjs";
@@ -377,7 +378,12 @@ export function flowAdapter({ loadEngine } = {}) {
     addStepIds: async (yaml, { head } = {}) => {
       try {
         const loaded = await engine();
-        if (typeof loaded.addStoryStepIds !== "function")
+        // DG-443: a text past a YAML write bound is never parsed here; the
+        // save it belongs to refuses it with the bound's diagnostic.
+        if (
+          typeof loaded.addStoryStepIds !== "function" ||
+          pastWriteBound(yaml)
+        )
           return { text: yaml, added: 0 };
         const reserved = await headStepIds(loaded, yaml, head);
         const result = loaded.addStoryStepIds(yaml, { reserved });
@@ -406,8 +412,17 @@ async function headStepIds(loaded, yaml, head) {
   } catch {
     return [];
   }
-  return typeof text === "string" ? loaded.storyStepIdsOf(text).ids : [];
+  // DG-443: a stored head past a YAML write bound (one saved before DG-64) is
+  // never parsed; it reserves nothing, as a head that cannot be read.
+  return typeof text === "string" && !pastWriteBound(text)
+    ? loaded.storyStepIdsOf(text).ids
+    : [];
 }
+
+/** True for a text past a YAML write bound (safe-yaml.mjs, `YAML_WRITE_LIMITS`). */
+const pastWriteBound = (text) =>
+  typeof text === "string" &&
+  yamlWriteProblem(text, YAML_WRITE_LIMITS) !== null;
 
 /**
  * Transport-facing MCP adapter over the same adapters the HTTP routes use.

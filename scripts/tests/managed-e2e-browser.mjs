@@ -85612,7 +85612,9 @@ function walkSteps(origin) {
     // Step 21m (DG-142): a document includes another whole and one of its sections, with provenance on hover.
     adminAndReader(documentIncludesWalk),
     // Step 21n (DG-146): a research bundle is written, checked, published as one unit and read by part.
-    admin(researchBundleWalk),
+    // DG-409: Create names a document design only when one is published, which the starter content
+    // does; run alone, the step adds it first, as the other document-design steps do.
+    admin(researchBundleWalk, starter),
     // Step 21o (DG-141): a customer design exports as a branded PDF and a flattened Markdown zip.
     adminAndReader(documentExportWalk),
     // Step 21p (DG-145): an attached image is promoted to an Image asset, edited, published and reused.

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Research bundle walk: Create writes no design line"
 description: "Find why a research document made through Create is stored without the design line DG-329 expects between kind and type, fix the product or the walk's expectation with evidence, and make researchBundleWalk pass in full."
 tags: ["roadmap", "DG-409"]
-timestamp: "2026-11-22T06:12:49Z"
-status: "planned"
+timestamp: "2026-11-23T07:11:48Z"
+status: "active"
 mcp: "n/a: fixes an existing Create path or a walk check, no new capability"
 ---
 

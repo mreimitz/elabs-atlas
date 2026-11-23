@@ -492,3 +492,30 @@ test("the page preview draws every block, nested in a column grid too, with the 
   assert.doesNotMatch(markup, />:::</);
   assert.match(markup, /Closing paragraph\./);
 });
+
+test("a chart head past a YAML write bound reads as unreadable, as the server reads it", async () => {
+  // DG-444: the brand-block reader holds the head to the write bounds before it parses.
+  const { parseChartHead } =
+    await import("../../server/managed/chart-head.mjs");
+  const { boundedYaml } =
+    await import("../../server/managed/document-inspection.mjs");
+  const heads = {
+    tags: "dek: !!set { x }\n",
+    keyComparisons:
+      Array.from({ length: 5001 }, (_, i) => `k${i}: 1`).join("\n") + "\n",
+  };
+  for (const [bound, head] of Object.entries(heads)) {
+    const model = await chartOf("bar", `${head}---\n${SALES}`);
+    const server = parseChartHead(head, { readYaml: boundedYaml });
+    assert.deepEqual(
+      model.headProblems,
+      ["The chart's design is not readable YAML."],
+      bound,
+    );
+    assert.deepEqual(
+      model.headProblems,
+      server.problems.map((p) => p.message),
+      bound,
+    );
+  }
+});

@@ -164,6 +164,51 @@ test("readYamlValue is unreadable past the read budget where safeYaml throws", (
   });
 });
 
+// ── DG-444: the browser holds a text to the write bounds before it parses, as the server does ──
+
+const keys = (n) =>
+  Array.from({ length: n }, (_, i) => `k${i}: 1`).join("\n") + "\n";
+const pastBound = {
+  lexeme: `a: "${"x".repeat(1048577)}"\n`,
+  schema: "%YAML 1.1\n---\na: yes\n",
+  keyComparisons: keys(5001),
+  tags: "a: !!set { x }\n",
+};
+// Unreadable in the browser exactly where the server's boundedYaml names that bound.
+const unreadablePast = (bound, yaml) => {
+  const s = server.boundedYaml(yaml);
+  assert.equal(s.ok, false);
+  assert.equal(s.bound.bound, bound);
+  assert.deepEqual(client.readYamlValue(yaml), { value: null, ok: false });
+};
+
+test("readYamlValue is unreadable past the lexeme bound, as the server's boundedYaml", () =>
+  unreadablePast("lexeme", pastBound.lexeme));
+
+test("readYamlValue is unreadable past the schema bound, as the server's boundedYaml", () =>
+  unreadablePast("schema", pastBound.schema));
+
+test("readYamlValue is unreadable past the keyComparisons bound, as the server's boundedYaml", () =>
+  unreadablePast("keyComparisons", pastBound.keyComparisons));
+
+test("readYamlValue is unreadable past the tags bound, as the server's boundedYaml", () => {
+  unreadablePast("tags", pastBound.tags);
+  // The other YAML 1.1 collection tags the browser's parser read before DG-444.
+  unreadablePast("tags", "a: !!omap [ { x: 1 } ]\n");
+  unreadablePast("tags", "a: !!pairs [ { x: 1 } ]\n");
+});
+
+test("front matter past a write bound is unreadable in the browser", () => {
+  for (const bound of ["lexeme", "keyComparisons", "tags"])
+    assert.equal(
+      client.readFrontMatter(`---\n${pastBound[bound]}---\n# Doc\n`).ok,
+      false,
+      bound,
+    );
+  // Just inside the key bound still reads.
+  assert.equal(client.readFrontMatter(`---\n${keys(5000)}---\n`).ok, true);
+});
+
 test("frontMatterIssues add a research bundle's rules, each with its 1-based line", () => {
   const text = [
     "---",

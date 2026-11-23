@@ -31,6 +31,7 @@ import {
   documentBodyStart,
   parseDocumentBody,
 } from "../../server/managed/document-references.mjs";
+import { yamlWriteProblem } from "../../server/managed/safe-yaml.mjs";
 import {
   Lexer,
   isAlias,
@@ -126,9 +127,15 @@ function withinBudget(yaml: string): boolean {
  * plain data (null for nothing or comments only), `{ ok: false, value: null }` for text that is not
  * readable, holds an alias or a non-string key, or is beyond the read budget. Research bundle
  * parts are read with it (a part's front matter that is not a mapping is reported, not unreadable).
+ *
+ * DG-444: like the server's `boundedYaml` (document-inspection.mjs, DG-443), the text is first held
+ * to the YAML write bounds (safe-yaml.mjs `yamlWriteProblem` with `YAML_WRITE_LIMITS`): a text past
+ * one (a stored revision saved before DG-64, say) is unreadable and no parser reads it, so a
+ * hostile front matter or chart head never reaches the unbounded parse in the tab.
  */
 export function readYamlValue(yaml: string): { ok: boolean; value: unknown } {
   if (!withinBudget(yaml)) return { value: null, ok: false };
+  if (yamlWriteProblem(yaml) !== null) return { value: null, ok: false };
   let doc;
   try {
     doc = parseDocument(yaml, {

@@ -1061,9 +1061,14 @@ error is kept when the cap cuts).
 Each diagnostic has stage `dialect` and a `path`: `parts/<part path>` for a part, and
 `parts/<part path>:<field>` for one of its fields (`parts/notes/a:type`); the colon keeps a field
 apart from the part path's own slash. The YAML reader is the caller's, so the module stays free
-of Node built-ins and of a YAML library: the server passes its bounded `safeYaml`, the browser
-`readYamlValue` (`src/managed/document-front-matter.ts`), and a reader that throws
-`read-budget-exceeded` counts as unreadable. Both readers read YAML 1.2's core schema, so a
+of Node built-ins and of a YAML library: the server passes `boundedYaml`
+(`server/managed/document-inspection.mjs`), the browser `readYamlValue`
+(`src/managed/document-front-matter.ts`), and a reader that throws `read-budget-exceeded` counts
+as unreadable. Both hold the text to the YAML write bounds (`yamlWriteProblem` with
+`YAML_WRITE_LIMITS`, `server/managed/safe-yaml.mjs`) before the reader parses it, so a text past
+one (a long scalar, a `%YAML 1.1` directive, more than 5,000 keys in a mapping, a non-JSON tag) is
+unreadable in the tab as on the server (DG-444); the browser's readers of a brand block's chart
+head and of a block definition are the same `readYamlValue`. Both readers read YAML 1.2's core schema, so a
 timestamp is text; any value that is not text (a Date from another reader included) is treated as
 malformed, since its written text is unknown.
 

@@ -226,7 +226,8 @@ a link. A direction that does not exist here is dimmed, and its tooltip says so.
 gray plate when a detour is waiting, and its tooltip names the detour.
 
 - **The arrow keys always move the story**, also while a diagram, an illustration or a
-  document scene has the focus. Every other key stays with that scene. Story keys stop
+  document scene has the focus. In the reader so do `M` (the story's flow), `S` (presenter
+  view) and `E` (edit this scene). Every other key stays with that scene. Story keys stop
   completely while a text field, media controls (a video) or an external frame owns the focus:
   those keep their own keys. A focused strip button keeps `Space` and `Enter` for itself.
 - **In a document scene** with the focus inside the excerpt, the arrow keys move the story too;

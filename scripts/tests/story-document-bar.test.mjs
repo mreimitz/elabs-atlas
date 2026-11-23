@@ -134,6 +134,9 @@ function bar(
     readsHead = false,
     // `issues`: problems the page publishes for Done's list (owner ruling 3), by severity.
     issues = [],
+    // `sceneDiagram`: the story page shows a diagram scene, which draws its own diagram in the
+    // diagram store while the story's text stays in the Markdown store.
+    sceneDiagram = false,
   } = {},
 ) {
   const document = documentBody({
@@ -163,6 +166,17 @@ function bar(
     settled: true,
   });
   ui.updateExternalDocument(path, { title: document.title, kind });
+  ui.markdownTextStore.set({
+    text: "",
+    path: sceneDiagram ? path : null,
+    loadCount: 0,
+  });
+  if (sceneDiagram)
+    ui.diagramStore.set({
+      path: ui.managedPath(uuid(next++)),
+      text: "",
+      loadedText: "",
+    });
   // `storyPage`: the story page route (`#story/<id>`), with its `view` when it names a version.
   window.location.hash = storyPage
     ? ui.toHash({ kind: "story", id: document.id, ...storyPage })
@@ -308,6 +322,25 @@ test("a story's bar in reading: Private draft, then Edit, Export and More as bar
       `${slot} is a bare icon`,
     );
   assert.doesNotMatch(markup, /data-slot="story-view-controls"/);
+});
+
+test("a story page showing a diagram scene keeps its bar usable: the scene's diagram is not the page loading (DG-412 fallout)", () => {
+  const markup = bar("story", "view", { storyPage: {}, sceneDiagram: true });
+  const header = tagOf(markup, 'data-slot="diagram-toolbar"');
+  assert.doesNotMatch(header, /\sinert(=|\s|>)/, "the bar takes clicks");
+  assert.doesNotMatch(header, /aria-busy="true"/, "the bar is not busy");
+});
+
+test("back on the story page from a diagram scene, Edit opens the story, not the scene's diagram (DG-412 fallout)", () => {
+  const markup = bar("story", "view", { storyPage: {}, sceneDiagram: true });
+  const story = ui.markdownTextStore.get().path;
+  const scene = ui.diagramStore.get().path;
+  assert.notEqual(scene, story, "the scene's diagram is in the diagram store");
+  assert.deepEqual(actions(markup), ["Edit story", "Export", "More"]);
+  ui.modeActions.toggleMode();
+  const { modes } = ui.modeStore.get();
+  assert.equal(modes[story], "edit", "the story goes into Edit");
+  assert.notEqual(modes[scene], "edit", "the scene's diagram stays as it was");
 });
 
 test("a shared story's bar has no Private draft badge", () => {

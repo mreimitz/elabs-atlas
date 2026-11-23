@@ -701,21 +701,19 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
             '[data-slot="studio-scene-card"][data-scene-id="s-security"]',
           )
           .click();
-        const scrollKind = size === "phone" ? "reader" : "explanation";
-        const scroll = admin.locator(`[data-story-scroll="${scrollKind}"]`);
+        // DG-412: the reader draws the scene to fit, with one told line under it, at every
+        // width; the desktop's scrolling explanation panel is gone. So nothing scrolls, and
+        // Present comes back to the same scene and address.
+        const scroll = admin.locator('[data-story-scroll="reader"]');
         await expect(scroll).toBeVisible();
-        await expect
-          .poll(() =>
-            scroll.evaluate(
-              (element) => element.scrollHeight - element.clientHeight,
-            ),
-          )
-          .toBeGreaterThan(400);
-        const offset = await scroll.evaluate((element) => {
-          element.scrollTop = 360;
-          return element.scrollTop;
-        });
-        expect(offset).toBeGreaterThan(300);
+        const overflow = await scroll.evaluate(
+          (element) => element.scrollHeight - element.clientHeight,
+        );
+        check(
+          `The ${size} reader fits its scene without a scroll (DG-412)`,
+          overflow <= 1,
+          String(overflow),
+        );
         const beforePresentation = await settledSceneHash("s-security");
         await startPresentation();
         await expect(presenter).toHaveAttribute("data-scene", "s-security", {
@@ -726,11 +724,8 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
           admin.locator('[data-slot="explore-scene"]'),
         ).toHaveAttribute("data-scene", "s-security");
         await expect.poll(currentHash).toBe(beforePresentation);
-        await expect
-          .poll(() => scroll.evaluate((element) => element.scrollTop))
-          .toBe(offset);
         check(
-          `Present restores the ${size} ${scrollKind} reading scroll position`,
+          `Present returns the ${size} reader to the same scene and address`,
           true,
         );
         await shot(admin, `story-workflow-${size}-reading-return`);

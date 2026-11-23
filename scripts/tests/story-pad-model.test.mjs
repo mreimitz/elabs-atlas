@@ -223,7 +223,7 @@ const ARROWS = [
   ["ArrowUp", "up"],
 ];
 
-test("reading rule 5: the four arrows reach the story while a diagram has the focus, other keys do not", () => {
+test("reading rule 5: the four arrows, and in the reader M, S and E, reach the story while a diagram has the focus, other keys do not", () => {
   for (const mode of ["reader", "presenter"]) {
     for (const [arrow, direction] of ARROWS)
       assert.deepEqual(
@@ -231,7 +231,11 @@ test("reading rule 5: the four arrows reach the story while a diagram has the fo
         { kind: "direction", direction },
         `${mode} ${arrow} on a diagram`,
       );
-    for (const other of [" ", "j", "m", "Home", "s", "e", "b", "n", "PageDown"])
+    // Owner ruling 2026-11-23: the reader's S, E and M reach it from a diagram too; the
+    // presenter's letters and every other key stay with the diagram.
+    const kept = [" ", "j", "Home", "b", "n", "PageDown"];
+    if (mode === "presenter") kept.push("m", "s", "e");
+    for (const other of kept)
       assert.equal(
         storyKeyAction(key(other, at("canvas")), mode, NATIVE),
         null,
@@ -255,6 +259,26 @@ test("reading rule 5: the four arrows reach the story while a diagram has the fo
       null,
     );
   }
+  for (const [letter, op] of [
+    ["m", "map"],
+    ["M", "map"],
+    ["s", "presenter"],
+    ["e", "edit"],
+  ])
+    assert.deepEqual(
+      storyKeyAction(key(letter, at("canvas")), "reader", NATIVE),
+      { kind: "other", op },
+      `reader ${letter} on a diagram`,
+    );
+  // A modifier or a repeat keeps the letter with the diagram.
+  assert.equal(
+    storyKeyAction(key("m", at("canvas"), { metaKey: true }), "reader", NATIVE),
+    null,
+  );
+  assert.equal(
+    storyKeyAction(key("s", at("canvas"), { repeat: true }), "reader", NATIVE),
+    null,
+  );
   // Off the diagram the same keys are the story's.
   assert.deepEqual(storyKeyAction(key("j", at("stage")), "reader"), {
     kind: "direction",
@@ -312,7 +336,7 @@ const keydown = (target, k) => {
   return event;
 };
 
-test("useStoryKeys runs the arrows from a focused diagram and leaves its other keys alone", async () => {
+test("useStoryKeys runs the arrows and the reader's M, S and E from a focused diagram and leaves its other keys alone", async () => {
   const directions = [];
   const others = [];
   function Host() {
@@ -337,7 +361,7 @@ test("useStoryKeys runs the arrows from a focused diagram and leaves its other k
   );
   keydown(at("canvas"), "ArrowDown");
   assert.deepEqual(directions, ["next", "down"]);
-  for (const other of ["m", "j", " ", "s", "Home"]) {
+  for (const other of ["j", " ", "Home"]) {
     const event = keydown(at("canvas"), other);
     assert.equal(
       event.defaultPrevented,
@@ -347,6 +371,12 @@ test("useStoryKeys runs the arrows from a focused diagram and leaves its other k
   }
   assert.deepEqual(directions, ["next", "down"]);
   assert.deepEqual(others, []);
+  // Owner ruling 2026-11-23: the reader's M, S and E pass the diagram, as the arrows do.
+  for (const letter of ["m", "s", "e"]) {
+    const event = keydown(at("canvas"), letter);
+    assert.equal(event.defaultPrevented, true, `${letter} reaches the reader`);
+  }
+  assert.deepEqual(others, ["map", "presenter", "edit"]);
   // A key typed outside the story's part of the page is not the story's.
   keydown(at("other"), "ArrowRight");
   assert.deepEqual(directions, ["next", "down"]);

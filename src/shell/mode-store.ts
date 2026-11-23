@@ -29,7 +29,7 @@ import {
   setExternalTabDropper,
   useExternalDocuments,
 } from "../state/external-documents";
-import { navigate, parseRoute, type Route } from "../routes/use-hash";
+import { navigate, parseRoute, useRoute, type Route } from "../routes/use-hash";
 import {
   useWorkspace,
   workspaceActions,
@@ -227,7 +227,27 @@ export function currentMode(): DocMode {
     documentNavigationPending()
   )
     return "view";
-  return modeStore.get().modes[docKey(diagramStore.get().path)] ?? "view";
+  return modeStore.get().modes[shownDocumentKey()] ?? "view";
+}
+
+/**
+ * The key of the document the tab shows. A story read on its story route is that story: its
+ * page holds its text in the Markdown store, while a diagram scene on screen (or kept mounted
+ * under the story page) draws its own diagram in the diagram store. That diagram is not the
+ * document the bar's Edit, `E` and the mode belong to (DG-412 fallout: back from a diagram
+ * scene, Edit opened nothing).
+ */
+export function shownDocumentKey(
+  path: string | null = diagramStore.get().path,
+  route: Route = parseRoute(window.location.hash),
+): string {
+  return route.kind === "story" ? managedPath(route.id) : docKey(path);
+}
+
+/** `shownDocumentKey`, re-read when the shown diagram or the route changes. */
+export function useShownDocumentKey(): string {
+  const path = useDiagram((s) => s.path);
+  return shownDocumentKey(path, useRoute());
 }
 
 // Undo history reads the mode through `state/current-mode` (DG-219).
@@ -245,13 +265,13 @@ function documentNavigationPending(): boolean {
 
 /** The shown document's mode. */
 export function useDocMode(): DocMode {
-  const key = docKey(useDiagram((s) => s.path));
+  const key = useShownDocumentKey();
   return useMode((s) => s.modes[key] ?? "view");
 }
 
 /** The shown document's mode lock, if it has one. */
 export function useModeLock(): ModeLock | undefined {
-  const key = docKey(useDiagram((s) => s.path));
+  const key = useShownDocumentKey();
   return useMode((s) => s.locks[key]);
 }
 
@@ -376,7 +396,7 @@ export const modeActions = {
       (route.kind === "doc" && route.into?.length)
     )
       return;
-    const key = docKey(diagramStore.get().path);
+    const key = shownDocumentKey();
     // DG-315: a Public item asks how to edit it, and a Public reader's Edit makes their copy,
     // before edit mode starts (and before a reader's view lock refuses it).
     if (

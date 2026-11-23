@@ -1189,6 +1189,42 @@ test("DG-412 reader: a document bar that hosts the reader draws its parts; the s
   }
 });
 
+test("DG-412 reader: back on the story page the document bar shows the story's own controls again, while the scene view stays mounted", async () => {
+  const { useReaderBarHost } = await load(
+    "src/story-player/explore/reader-bar.tsx",
+  );
+  const seen = [];
+  function Bar() {
+    seen.push(useReaderBarHost(manifest.story));
+    return null;
+  }
+  const v = await readerView(manifest, {
+    wrap: (view) => h("div", null, h(Bar), view),
+  });
+  const { session } = v;
+  try {
+    await session.start("rt-main");
+    await v.draw();
+    await v.draw();
+    assert.ok(seen.at(-1), "reading a scene, the bar hosts the reader");
+    // The bar's back, as the reader's Escape: the story page.
+    await act(async () => seen.at(-1).back());
+    await v.draw();
+    assert.equal(session.snapshot().view, "opening");
+    assert.equal(
+      seen.at(-1),
+      null,
+      "on the story page the bar is the story's again (pencil, download, More)",
+    );
+    // Reading again hosts the reader again.
+    await session.start("rt-main");
+    await v.draw();
+    assert.ok(seen.at(-1), "back in a scene, the bar hosts the reader again");
+  } finally {
+    await v.close();
+  }
+});
+
 /** Opens a Radix menu from its trigger, as a keyboard does. */
 const openMenu = (trigger) =>
   act(async () => {

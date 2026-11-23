@@ -5,7 +5,8 @@
  * operation of the view (map, overview, leave a frame, the reader's `S`, `E` and `Esc`; blank,
  * notes, search). The focus rules are
  * the chrome's (`story-keys.ts`): the four arrows move the story also while a diagram has the
- * focus; every other key stays with it.
+ * focus, and in the reader so do `S`, `E` and `M` (owner ruling 2026-11-23); every other key
+ * stays with it.
  */
 import { useEffect, useRef, type RefObject } from "react";
 import type { KeyOperation, StoryDirection } from "../navigation";
@@ -71,11 +72,19 @@ export function storyKeyAction(
     mode === "reader" && !context.mapOpen
       ? READER_LETTERS[event.key.toLowerCase()]
       : undefined;
-  // A letter is not an arrow: a native scene, a field or a menu keeps it.
+  // Owner ruling 2026-11-23: in the reader `S`, `E` and `M` reach the story also while a diagram
+  // has the focus, as the arrows do. A field, a frame, media or a menu still keeps them.
   if (letter)
-    return storyHasKeys(event, context) && !event.shiftKey
+    return storyHasKeys(event, context, { diagram: true }) && !event.shiftKey
       ? { kind: "other", op: letter }
       : null;
+  if (
+    mode === "reader" &&
+    !context.mapOpen &&
+    (event.key === "m" || event.key === "M") &&
+    storyHasKeys(event, context, { diagram: true })
+  )
+    return { kind: "other", op: "map" };
   // Owner ruling 2026-11-22: in the reader `Esc` goes back to the story page, as the bar's back
   // does. A menu, a dialog, a field, a frame or a focused diagram keeps it (`storyHasKeys`); with
   // the map open it closes the map, and a frame's own `Esc` leaves the frame (below).

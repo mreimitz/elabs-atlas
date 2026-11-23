@@ -90,7 +90,7 @@ async function expectLiveSurfacesFit(page) {
   }
 }
 
-/** No splitter; the target's two columns and one hairline; keys in the map stay with it. */
+/** No splitter; the target's two columns and one hairline; the map keeps its letters, its arrows move the story (DG-413). */
 export async function checkPresenterResizing(
   page,
   { check, shot, theme, audience },
@@ -120,23 +120,31 @@ export async function checkPresenterResizing(
     true,
   );
 
-  // The story map keeps the keys typed in it, as the splitters once did theirs.
-  // (A card, as presentWalk focuses it; Space would open the card, so the arrows and B only.)
+  // The story map keeps its own letters (B does not blank the screen from inside it). DG-413:
+  // the map is the story's navigator, so the arrows move the story from it as from the stage;
+  // Right then Left comes back to the scene and beat it started on. (A card, as presentWalk
+  // focuses it; Space would open the card.)
   const card = page
     .locator('[data-slot="present-story-map"] .react-flow__node')
     .first();
   await card.focus();
   await expect(card).toBeFocused();
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("b");
   expect(await navigationState(page, "presenter-view")).toEqual(
     beforeNavigation,
   );
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(() => navigationState(page, "presenter-view"))
+    .not.toEqual(beforeNavigation);
+  await page.keyboard.press("ArrowLeft");
+  await expect
+    .poll(() => navigationState(page, "presenter-view"))
+    .toEqual(beforeNavigation);
   if (audience) {
-    expect(await audienceState(audience)).toEqual(beforeAudience);
+    await expect.poll(() => audienceState(audience)).toEqual(beforeAudience);
     check(
-      "Keys typed in the presenter's story map leave the audience scene, beat and viewport unchanged",
+      "Keys typed in the presenter's story map: B stays with the map, Right and Left move the story and the audience follows back to the same scene, beat and viewport (DG-413)",
       true,
     );
   }
@@ -144,7 +152,7 @@ export async function checkPresenterResizing(
     page.locator('[data-slot="present-waiting-overlay"]'),
   ).toHaveCount(0);
   check(
-    `Presenter story map keeps its keys without changing the scene (${theme})`,
+    `Presenter story map keeps its letters, and its arrows move the story as the navigator's (${theme})`,
     true,
   );
   await shot(page, `presenter-resized-keyboard-focus-${theme}`);

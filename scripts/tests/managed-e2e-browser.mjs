@@ -80874,7 +80874,8 @@ async function storyPageEditWalk(origin, { admin }) {
     ).toHaveAttribute("data-route", MAIN, { timeout: 30000 });
     const playedHash = await admin.evaluate(() => location.hash);
     const boardWhilePlaying = await board.count();
-    await reader
+    // DG-412: the reader's way back to the story is the document bar's back, not the reader's own.
+    await admin
       .locator('[data-explore="storyline"]')
       .filter({ visible: true })
       .click();

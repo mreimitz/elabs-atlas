@@ -168,10 +168,51 @@ export function storySceneEditStep(deps) {
     );
     await shot(admin, "story-scene-edit-back");
 
-    // The top bar's Edit on the reader still enters editing.
+    // Owner ruling 2026-11-23: M reaches the reader while a diagram scene has the focus, as the
+    // arrows do (S and E too; the unit test story-pad-model covers those).
+    await admin.goto(`${origin}/#story/${id}/sc-parts`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    const diagramScene = admin.locator(
+      '[data-slot="explore-scene"][data-scene="sc-parts"]',
+    );
+    await expect(diagramScene).toBeVisible({ timeout: 60000 });
+    const diagramNode = diagramScene.locator(".react-flow__node").first();
+    await expect(diagramNode).toBeVisible({ timeout: 60000 });
+    await diagramNode.focus();
+    const focusInDiagram = await admin.evaluate(() => {
+      const active = document.activeElement;
+      const stage = active?.closest("[data-story-stage]");
+      return Boolean(
+        stage && stage !== active && active.closest("[data-keys-local='true']"),
+      );
+    });
+    await admin.keyboard.press("m");
+    const flowOpened = await passes(() =>
+      expect(admin.locator('[data-slot="explore-flow"]')).toBeVisible({
+        timeout: 15000,
+      }),
+    );
+    check(
+      `${WHO}: M opens the story's flow while the diagram scene has the focus`,
+      focusInDiagram && flowOpened,
+      JSON.stringify({ focusInDiagram, flowOpened }),
+    );
+    await shot(admin, "story-scene-edit-diagram-m");
+    // M again closes it; Escape stays with the focused diagram (the ruling names M, S and E).
+    await admin.keyboard.press("m");
+    await expect(admin.locator('[data-slot="explore-flow"]')).toHaveCount(0);
+
+    // DG-412: the reader's bar has no Edit of the whole story (its pencil is Edit this slide);
+    // the bar's back returns to the story page, whose pencil still enters editing.
+    await admin
+      .locator('[data-explore="storyline"]')
+      .filter({ visible: true })
+      .click();
     await admin.locator('[data-slot="managed-document-edit"]').click();
     check(
-      `${WHO}: the top bar's Edit on the reader still opens the story for editing`,
+      `${WHO}: back on the story page from the reader, the bar's Edit still opens the story for editing`,
       await editing(admin),
       await admin.evaluate(() => location.hash),
     );

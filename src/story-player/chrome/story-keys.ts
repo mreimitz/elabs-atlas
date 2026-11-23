@@ -126,18 +126,24 @@ export interface StoryKeyEvent {
  * True when a key other than an arrow reaches the story where this event happened: no modifier,
  * no repeat, no other handler took it, and no menu, dialog, text field, frame, media or native
  * scene owns focus. Present's letters and clicker keys use it (DG-412: only the arrows pass a
- * native scene).
+ * native scene). With `diagram`, a focused native scene does not keep the key either: the
+ * reader's `S`, `E` and `M` (owner ruling 2026-11-23).
  */
 export function storyHasKeys(
   event: StoryKeyEvent,
   context: FocusContext = {},
+  options: { readonly diagram?: boolean } = {},
 ): boolean {
   if (event.repeat || event.defaultPrevented) return false;
   if (event.altKey || event.ctrlKey || event.metaKey) return false;
   const target = event.target instanceof Element ? event.target : null;
   if (!context.mapOpen && target?.closest(OWN_KEYS)) return false;
   const owner = focusOwnerOf(target, context);
-  return owner === "chrome" || owner === "stage";
+  return (
+    owner === "chrome" ||
+    owner === "stage" ||
+    (options.diagram === true && owner === "canvas")
+  );
 }
 
 /**

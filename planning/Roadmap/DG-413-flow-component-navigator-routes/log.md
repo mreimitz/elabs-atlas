@@ -2,6 +2,7 @@
 
 ## 2026-11-23
 
+* **DG-412 and DG-413 fallout fixed** on `wp/DG-413-fallout` (base `2d282f25`), from the supervisor's whole walk on `cf76de18` (five story steps red). Owner ruling 2026-11-23, "Letters reach the player": M, S and E reach the reader on a focused diagram scene, as the arrows do. Product fixes found by the walk: back on the story page the document bar shows the story's own controls again (the reader's bar left with the scene); the top bar no longer goes inert over a diagram scene; and back from a diagram scene the bar's Edit opens the story, not the scene's diagram (the mode follows the story on its story route). Walk checks translated: the presenter map's arrows move the story (milestone 4), the reader fits its scene without a scroll (DG-412 removed the scrolling explanation), and M closes the flow. Walk, the five steps: green, 220 of 220 checks, 683 s. Milestones 6 to 8 still wait for the owner's picture of the Flow tab in edit.
 * **Milestones 1 to 5 built** on `wp/DG-413-nav` (base `fbeb4a5f`): the compact navigator node, opening on the current scene and following it, the played route with its detours, the two-direction arrow keys on the navigator, and a connection's inspector opening on selection with Delete on the line. Code review round 2 and visual review round 2: PASS. Walk steps reached: green (241 of 241 on the last three re-run). Milestones 6 to 8 wait for the owner's picture of the Flow tab in edit.
 
 ## 2026-11-22

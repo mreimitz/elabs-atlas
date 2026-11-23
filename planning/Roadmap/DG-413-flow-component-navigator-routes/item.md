@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Flow component: compact navigator, any route on the canvas, the Flow tab"
 description: "The existing flow canvas (StudioMap) is the one map of a story everywhere: with compact nodes it is the navigator in the reader and the presenter, in edit it builds any route with detours and links on the canvas, and it is the third tab of the story page."
 tags: ["roadmap", "DG-413"]
-timestamp: "2026-11-22T10:37:50Z"
+timestamp: "2026-11-23T09:13:20Z"
 status: "planned"
 depends_on: ["DG-412"]
 mcp: "n/a: a presentation of the existing story operations; no new hosted capability"

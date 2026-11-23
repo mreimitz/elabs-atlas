@@ -303,11 +303,15 @@ export function ExploreSceneView({
       covered,
     ],
   );
+  // The view stays mounted under the story page and the route map (explore.tsx), so the bar is
+  // the document bar's only while a scene is shown: back on the story page the bar shows the
+  // story's own controls again (DG-412 ruling: Private draft, pencil, download, More).
+  const showing = snapshot.view === "scene";
   useEffect(() => {
-    if (!bar) return;
+    if (!bar || !showing) return;
     publishReaderBar(bar);
     return () => clearReaderBar(bar);
-  }, [bar]);
+  }, [bar, showing]);
 
   if (!state || !pad || !bar) return null;
   const title = readerTitle(manifest, nav, state.node);

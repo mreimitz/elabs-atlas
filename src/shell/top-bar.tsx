@@ -120,6 +120,7 @@ import {
   useDocMode,
   useMode,
   useModeLock,
+  useShownDocumentKey,
 } from "./mode-store";
 import {
   isManagedPath,
@@ -560,8 +561,20 @@ export function TopBar() {
     managedPath !== null &&
     documentExports(externalKind ?? shownDocument?.document.kind);
   const shownPath = useDiagram((state) => state.path);
+  // A story read on its story page holds its text in the Markdown store, while a diagram scene
+  // on screen draws its own diagram in the diagram store (DG-432, `document-view.tsx`'s
+  // `shownHere`). That scene is not the page loading: the bar, which hosts the reader's back,
+  // pencil and More since DG-412, stays usable over it.
+  const heldTextPath = useSyncExternalStore(
+    markdownTextStore.subscribe,
+    () => markdownTextStore.get().path,
+  );
   const routePath = route.kind === "doc" ? route.path : managedPath;
-  const loading = onDoc && routePath !== null && routePath !== shownPath;
+  const loading =
+    onDoc &&
+    routePath !== null &&
+    routePath !== shownPath &&
+    !(route.kind === "story" && routePath === heldTextPath);
   const edit = useDocMode() === "edit" && onDoc;
   const viewing = onDoc && !edit; // view-mode direction (maintainer 2026-09-27)
   const direction = useDiagram((s) => s.compiled.ast?.direction);
@@ -1406,9 +1419,11 @@ function EditToggle({
   const finishing = useMode(
     (s) => s.finishing !== null && s.finishing === docKey(path),
   );
+  // The shown document: on a story route the story, not a diagram scene drawn over its page.
+  const shownKey = useShownDocumentKey();
   const label = edit
     ? TOP_BAR_LABELS.done
-    : documents[path ?? ""]?.kind === "story"
+    : documents[shownKey]?.kind === "story"
       ? TOP_BAR_LABELS.editStory
       : TOP_BAR_LABELS.edit;
   // 2026-10-06: a managed document may be held in one mode (`ModeLock`); its reason shows.

@@ -1,9 +1,8 @@
 /**
  * DG-412 reading rule 5, in the reader's scene view (src/story-player/explore/scene-view.tsx):
- * the four arrows move the story also while a diagram has the focus, and every other key stays
- * with the diagram. The reader's own letters, `S` (presenter view) and `E` (edit this scene),
- * are not arrows: on a focused diagram they leave the key to it; on the stage itself they still
- * run.
+ * the four arrows move the story also while a diagram has the focus. Owner ruling 2026-11-23:
+ * so do the reader's own letters, `S` (presenter view), `E` (edit this scene) and `M` (the
+ * story's flow), the same way the arrows do. Every other key stays with the diagram.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/story-reader-letters.test.mjs
  */
@@ -67,7 +66,7 @@ const keydown = (target, key) => {
   return event;
 };
 
-test("S and E on a focused diagram stay with the diagram; the arrows still move the story", async () => {
+test("S and E on a focused diagram reach the reader, as the arrows do; other keys stay with the diagram (owner ruling 2026-11-23)", async () => {
   const hash = `#story/${manifest.story}`;
   window.history.replaceState({}, "", hash);
   const session = createExploreSession({
@@ -107,16 +106,31 @@ test("S and E on a focused diagram stay with the diagram; the arrows still move 
     assert.ok(canvas, "the diagram's canvas is on the stage");
     assert.ok(canvas.closest("[data-story-stage]"));
 
-    for (const letter of ["s", "S", "e", "E"]) {
-      const event = keydown(canvas, letter);
+    // The diagram's own keys stay with it.
+    for (const key of ["j", " ", "Home"]) {
+      const event = keydown(canvas, key);
       assert.equal(
         event.defaultPrevented,
         false,
-        `${letter} stays with the diagram`,
+        `${key} stays with the diagram`,
       );
     }
-    assert.deepEqual(presenter, [], "S on a diagram opened no presenter view");
-    assert.deepEqual(edits, [], "E on a diagram opened no editor");
+    assert.equal(
+      keydown(canvas, "s").defaultPrevented,
+      true,
+      "S is the reader's",
+    );
+    assert.deepEqual(
+      presenter,
+      [true],
+      "S on a diagram opens the presenter view",
+    );
+    assert.equal(
+      keydown(canvas, "e").defaultPrevented,
+      true,
+      "E is the reader's",
+    );
+    assert.deepEqual(edits, ["s-open"], "E on a diagram edits its scene");
 
     // The arrows are the story's, also here.
     const right = keydown(canvas, "ArrowRight");
@@ -131,9 +145,9 @@ test("S and E on a focused diagram stay with the diagram; the arrows still move 
     );
     assert.ok(container);
     assert.equal(keydown(container, "e").defaultPrevented, true);
-    assert.deepEqual(edits, ["s-overview"]);
+    assert.deepEqual(edits, ["s-open", "s-overview"]);
     assert.equal(keydown(container, "s").defaultPrevented, true);
-    assert.deepEqual(presenter, [true]);
+    assert.deepEqual(presenter, [true, true]);
   } finally {
     await act(async () => root.unmount());
     host.remove();

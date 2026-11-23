@@ -2051,7 +2051,7 @@ function StudioEdge({
             data?.held === "raised" && "z-5",
           )}
         >
-          {/* At rest the pill fits the gap between its two cards (--pill-room: STEP.x 452
+          {/* At rest the pill fits the gap between its two cards (--pill-room: STEP.x 501
               less CARD.width 292 less PILL_INSET each side), so a row edge's pill never covers
               its cards; a longer label is cut there, its full text the accessible name and
               tooltip, and shown in full on hover and in the panel when the edge is selected. The edge
@@ -2082,12 +2082,15 @@ function StudioEdge({
             title={text ? `${name} · ${text}` : name}
             onClick={() => data?.onSelect()}
             className={cn(
-              "group pointer-events-auto relative inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-caption text-muted-foreground outline-none hover:max-w-80 focus-visible:max-w-80 focus-ring",
+              "group pointer-events-auto relative inline-flex items-center gap-0.5 rounded-full border bg-background px-1.5 py-0.5 text-meta font-normal tracking-normal text-muted-foreground outline-none hover:max-w-80 focus-visible:max-w-80 focus-ring",
               // Critic round 2, finding 17: a pill is as wide as the room its line has. A down
               // edge and a lane (a go-to above the row, a detour under it) have the gap between
               // two rows (256px); a row edge has the gap between its two cards less 3px each
               // side, so a label that fits there ("Continue · See it live") shows whole. A longer
               // one is cut at rest, whole on hover and focus, its full text the tooltip.
+              // The label is 12px (meta size) at the caption weight, with a 6px inset and a 2px gap
+              // (owner 2026-11-23): at caption size "Continue · The architecture" was cut by 5px;
+              // now it shows whole (181px) and clears both cards by 12px.
               sourcePosition === "bottom" || lane !== null
                 ? "max-w-64"
                 : "max-w-(--pill-room)",

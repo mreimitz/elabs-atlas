@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "name": "atlas-authoring",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "adapter": "skill-directory-v1",
   "dependencies": {
     "installer": "Node.js >=20; built-in modules only",
     "service": "Existing authenticated hosted Atlas MCP; configured separately",
-    "toolkit": "Bundled atlas-illustration-build/1, toolkit 1.0.0, atlas-legacy/1 and opt-in atlas-brand/1; no npm dependencies"
+    "toolkit": "Bundled atlas-illustration-build/1, toolkit 1.1.0 (backup colours passed in, 1.0.0 input accepted), atlas-legacy/1 and opt-in atlas-brand/1; no npm dependencies"
   },
   "sources": [
     "docs/illustration-authoring.md",

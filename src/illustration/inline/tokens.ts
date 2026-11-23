@@ -8,12 +8,8 @@
  * where the theme departs from the corporate theme wins.
  */
 import type { CSSProperties } from "react";
-import {
-  BRAND_PROFILE,
-  BRAND_LIGHT,
-  brandScreenTokens,
-} from "../authoring/profiles-v1.mjs";
-import { THEMES } from "../kit/file-palette.mjs";
+import { BRAND_PROFILE, brandScreenTokens } from "../authoring/profiles-v1.mjs";
+import { drawingPalette } from "../../themes/drawing-palette.mjs";
 import {
   illustrationDelta,
   illustrationRoles,
@@ -45,13 +41,13 @@ export function resolveIllustrationTokens(
   if (profile === BRAND_PROFILE)
     return { ...brandScreenTokens(dark), ...illustrationDelta(scheme, theme) };
   const roles = illustrationRoles(scheme, theme);
+  // DG-358: the colour behind a variable is the theme's own, as its files carry it.
+  const backup = drawingPalette({ theme, scheme });
   const tokens = {} as IllustrationTokens;
   for (const name of ILLUSTRATION_TOKEN_NAMES) {
     // A role that names an application variable keeps the standard's colour behind it.
     const variable = roles[name].match(BARE_VARIABLE)?.[1];
-    tokens[name] = variable
-      ? `var(${variable}, ${THEMES[scheme][name]})`
-      : roles[name];
+    tokens[name] = variable ? `var(${variable}, ${backup[name]})` : roles[name];
   }
   return tokens;
 }
@@ -63,7 +59,9 @@ export function resolvePrintTokens(
   theme?: ContentThemeInput | null,
 ): IllustrationTokens {
   const palette =
-    profile === BRAND_PROFILE ? BRAND_LIGHT : printTokens(designId);
+    profile === BRAND_PROFILE
+      ? drawingPalette({ profile: BRAND_PROFILE })
+      : printTokens(designId);
   const delta = illustrationDelta("light", theme);
   return Object.keys(delta).length ? { ...palette, ...delta } : palette;
 }

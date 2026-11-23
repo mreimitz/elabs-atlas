@@ -1,47 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="55 119 594 346" width="594" height="346" fill="none" font-family="'Source Sans 3', 'Source Sans Pro', Inter, Arial, sans-serif" role="img" aria-label="Atlas and the five things around it">
   <title>Atlas and the five things around it</title>
   <g data-part="link-1" data-role="connector" data-slot="accent" data-motion="draw">
-    <path d="M352 280 L352 192" fill="none" stroke="var(--accent, #009845)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <polygon class="arrowhead" points="352,184 355.5,192 348.5,192" fill="var(--accent, #009845)" stroke="none"/>
+    <path d="M352 280 L352 192" fill="none" stroke="var(--accent, #4F5A00)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <polygon class="arrowhead" points="352,184 355.5,192 348.5,192" fill="var(--accent, #4F5A00)" stroke="none"/>
   </g>
   <g data-part="link-2" data-role="connector" data-motion="draw">
-    <path d="M416 289.78 L496.19 271.96" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <polygon class="arrowhead" points="504,270.22 496.95,275.37 495.43,268.54" fill="var(--ink, #54565A)" stroke="none"/>
+    <path d="M416 289.78 L496.19 271.96" fill="none" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <polygon class="arrowhead" points="504,270.22 496.95,275.37 495.43,268.54" fill="var(--ink, #414853)" stroke="none"/>
   </g>
   <g data-part="link-3" data-role="connector" data-motion="draw">
-    <path d="M377.6 328 L448.56 394.53" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <polygon class="arrowhead" points="454.4,400 446.17,397.08 450.96,391.98" fill="var(--ink, #54565A)" stroke="none"/>
+    <path d="M377.6 328 L448.56 394.53" fill="none" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <polygon class="arrowhead" points="454.4,400 446.17,397.08 450.96,391.98" fill="var(--ink, #414853)" stroke="none"/>
   </g>
   <g data-part="link-4" data-role="connector" data-motion="draw">
-    <path d="M326.4 328 L255.44 394.53" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <polygon class="arrowhead" points="249.6,400 253.04,391.98 257.83,397.08" fill="var(--ink, #54565A)" stroke="none"/>
+    <path d="M326.4 328 L255.44 394.53" fill="none" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <polygon class="arrowhead" points="249.6,400 253.04,391.98 257.83,397.08" fill="var(--ink, #414853)" stroke="none"/>
   </g>
   <g data-part="link-5" data-role="connector" data-motion="draw">
-    <path d="M288 289.78 L207.81 271.96" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <polygon class="arrowhead" points="200,270.22 208.57,268.54 207.05,275.37" fill="var(--ink, #54565A)" stroke="none"/>
+    <path d="M288 289.78 L207.81 271.96" fill="none" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <polygon class="arrowhead" points="200,270.22 208.57,268.54 207.05,275.37" fill="var(--ink, #414853)" stroke="none"/>
   </g>
   <g data-part="hub" data-role="prop" data-hover="tint" data-slot="accent">
-    <rect x="288" y="280" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #009845)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="296" y="300" font-size="12" font-weight="600" fill="var(--ink, #54565A)">Atlas</text>
+    <rect x="288" y="280" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #4F5A00)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="296" y="300" font-size="12" font-weight="600" fill="var(--ink, #414853)">Atlas</text>
   </g>
   <g data-part="spoke-1" data-role="prop" data-hover="tint" data-slot="accent">
-    <rect x="288" y="136" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #009845)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="296" y="156" font-size="12" font-weight="600" fill="var(--ink, #54565A)">Documents</text>
+    <rect x="288" y="136" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #4F5A00)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="296" y="156" font-size="12" font-weight="600" fill="var(--ink, #414853)">Documents</text>
   </g>
   <g data-part="spoke-2" data-role="prop" data-hover="tint">
-    <rect x="504" y="232" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="512" y="252" font-size="12" fill="var(--ink, #54565A)">Catalog</text>
+    <rect x="504" y="232" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="512" y="252" font-size="12" fill="var(--ink, #414853)">Catalog</text>
   </g>
   <g data-part="spoke-3" data-role="prop" data-hover="tint">
-    <rect x="416" y="400" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="424" y="420" font-size="12" fill="var(--ink, #54565A)">MCP</text>
+    <rect x="416" y="400" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="424" y="420" font-size="12" fill="var(--ink, #414853)">MCP</text>
   </g>
   <g data-part="spoke-4" data-role="prop" data-hover="tint">
-    <rect x="160" y="400" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="168" y="420" font-size="12" fill="var(--ink, #54565A)">Viewer</text>
+    <rect x="160" y="400" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="168" y="420" font-size="12" fill="var(--ink, #414853)">Viewer</text>
   </g>
   <g data-part="spoke-5" data-role="prop" data-hover="tint">
-    <rect x="72" y="232" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="80" y="252" font-size="12" fill="var(--ink, #54565A)">Sign-in</text>
+    <rect x="72" y="232" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="80" y="252" font-size="12" fill="var(--ink, #414853)">Sign-in</text>
   </g>
 </svg>

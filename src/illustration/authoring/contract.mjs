@@ -1,5 +1,7 @@
 /** Versioned authoring contract. JSON schema is a checked-in serialization of this value. */
-export const TOOLKIT_VERSION = "1.0.0";
+export const TOOLKIT_VERSION = "1.1.0";
+/** DG-358: the input versions this toolkit reads; 1.1.0 changed only where a file's colours come from. */
+export const TOOLKIT_VERSIONS = Object.freeze(["1.0.0", TOOLKIT_VERSION]);
 export const BUILD_SCHEMA_VERSION = "atlas-illustration-build/1";
 export const THEME_PROFILE = "atlas-legacy/1";
 export const BUILD_LIMITS = Object.freeze({
@@ -68,7 +70,7 @@ export const BUILD_SCHEMA = {
   $id: "https://atlas.local/schema/illustration-build.v1.json",
   ...obj({
     schemaVersion: { const: BUILD_SCHEMA_VERSION },
-    toolkitVersion: { const: TOOLKIT_VERSION },
+    toolkitVersion: { enum: [...TOOLKIT_VERSIONS] },
     themeProfile: { enum: [THEME_PROFILE, "atlas-brand/1"] },
     title: text(160),
     source: text(512),

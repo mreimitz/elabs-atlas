@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, sep } from "node:path";
 import { loadOrganizationPack } from "../../../../server/organization-pack.mjs";
+import { drawingPalette } from "../../../../src/themes/drawing-palette.mjs";
 import {
   iconElementFrom,
   iconFromText,
@@ -44,7 +45,11 @@ export function loadIcon(nameOrPath, options = {}) {
   const file = nameOrPath.endsWith(".svg")
     ? nameOrPath
     : join(ICON_DIR, `${nameOrPath}.svg`);
-  return iconFromText(readFileSync(file, "utf8"), nameOrPath, options);
+  // DG-358: the pack's icon set was drawn in the pack's palette.
+  return iconFromText(readFileSync(file, "utf8"), nameOrPath, {
+    palette: drawingPalette(),
+    ...options,
+  });
 }
 
 /**

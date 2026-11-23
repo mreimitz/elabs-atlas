@@ -12,6 +12,7 @@ import {
   type ConvertedIcon,
 } from "../../illustration/kit/icon-core.mjs";
 import { artUrl, fetchSvgText } from "../../illustration/inline";
+import { drawingPalette } from "../../themes/drawing-palette.mjs";
 import { libraryImage, resolveIcon } from "../../icons/icon-library";
 import { ICON_INDEX } from "../../icons/register-packs";
 
@@ -35,7 +36,8 @@ export function convertFigureMark(
   if (hit !== undefined) return hit ?? undefined;
   let icon: ConvertedIcon | null = null;
   try {
-    icon = iconFromText(text, label);
+    // DG-358: an icon's colours are read against the pack's palette, which its set was drawn in.
+    icon = iconFromText(text, label, { palette: drawingPalette() });
   } catch {
     icon = null;
   }

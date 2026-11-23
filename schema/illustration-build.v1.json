@@ -8,7 +8,7 @@
       "const": "atlas-illustration-build/1"
     },
     "toolkitVersion": {
-      "const": "1.0.0"
+      "enum": ["1.0.0", "1.1.0"]
     },
     "themeProfile": {
       "enum": ["atlas-legacy/1", "atlas-brand/1"]

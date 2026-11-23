@@ -11,7 +11,10 @@ node scripts/illustration-author.mjs --sample analytical-engine --out ./engine-o
 node scripts/illustration-author.mjs --sample dashboard --out ./dashboard-output
 node scripts/illustration-author.mjs --sample storage --out ./storage-output
 node scripts/illustration-author.mjs --input ./engine-output/illustration.input.json --out ./rebuilt-output
+node scripts/illustration-author.mjs --sample storage --palette ./palette.json --out ./storage-themed
 ```
+
+`--palette` names a JSON file of the seven colour roles (`ink`, `ink-faint`, `paper`, `wash`, `shade`, `accent`, `accent-2`), each `#RRGGBB` in upper case, at most 1024 bytes: the backup colours the file carries (see "Backup colours" below). Without it the toolkit writes its defaults.
 
 The output directory must be new and its parent must exist. The CLI audits before writing and refuses to overwrite an existing directory. It writes `illustration.svg`, `illustration.meta.json`, normalized `illustration.input.json`, and `illustration.yaml`. The YAML is a native standalone illustration document, produced by the existing `illustrationFile` writer. Semantic leaf parts receive titles and documentation; fins, contacts and socket walls are geometry inside those parts, not additional keyboard targets. Groups remain addressable but do not get duplicate explanatory cards. Exit codes: 0 success, 1 rejected build, 2 usage/I/O/invalid JSON. A failed write removes only the newly created output directory.
 
@@ -31,7 +34,7 @@ import {
 
 const input = {
   schemaVersion: "atlas-illustration-build/1",
-  toolkitVersion: "1.0.0",
+  toolkitVersion: "1.1.0",
   themeProfile: "atlas-legacy/1",
   title: "Aggregation processor",
   source: "customer-example/processor@1",
@@ -57,7 +60,7 @@ if (result.ok) {
 }
 ```
 
-`buildIllustration(input)` is synchronous and never mutates JSON input. Success is `{ok:true, svg, sidecar, normalizedInput, diagnostics:[]}`. A rejected input/build is `{ok:false, svg:null, sidecar:null, normalizedInput:null, diagnostics:[{code,path,message}]}`. No partial asset is returned. Paths use JSON-pointer-like locations; audit diagnostics use semantic part IDs. Codes include `invalid-input`, `unsupported-version`, `schema-invalid`, `duplicate-id`, `complexity-limit`, `emphasis-limit`, `overlap`, `output-limit`, `build-failed` and `audit-<rule>`.
+`buildIllustration(input, { palette })` is synchronous and never mutates JSON input; `palette` is optional (see "Backup colours"). Success is `{ok:true, svg, sidecar, normalizedInput, diagnostics:[]}`. A rejected input/build is `{ok:false, svg:null, sidecar:null, normalizedInput:null, diagnostics:[{code,path,message}]}`. No partial asset is returned. Paths use JSON-pointer-like locations; audit diagnostics use semantic part IDs. Codes include `invalid-input`, `unsupported-version`, `schema-invalid`, `duplicate-id`, `complexity-limit`, `emphasis-limit`, `overlap`, `output-limit`, `build-failed`, `invalid-palette` and `audit-<rule>`.
 
 `validateBuildInput(input)` returns `{ok, normalizedInput, diagnostics}` without drawing. The exported [JSON schema](../schema/illustration-build.v1.json) is draft-07 and closes every object. Its ordinary schema constraints are also enforced by a dependency-free evaluator, checked against Ajv in repository tests. Additional cross-field constraints enforce unique IDs, depth, aggregate cost and one emphasis. Preflight accepts only bounded plain JSON data; accessors, functions, exotic prototypes, sparse arrays, cycles, nonfinite numbers and malformed Unicode are refused. Host adapters should parse bounded JSON before calling the API; JavaScript proxies are not a supported trust boundary.
 
@@ -65,7 +68,7 @@ if (result.ok) {
 
 ## Input and recipe contracts
 
-All three root versions are required and exact. Unknown schema, toolkit, profile and recipe versions are refused; there is no silent fallback or automatic latest version. `title` is 1–160 Unicode characters and `source` is 1–512. Both exclude control characters. Each part has a caller-supplied ID matching `[A-Za-z][A-Za-z0-9_-]{0,63}`. IDs are globally unique, including groups.
+All three root versions are required and exact. `toolkitVersion` is `1.1.0` or `1.0.0`: the input shape did not change between them, so a 1.0.0 input still builds, and the normalized input and sidecar name 1.1.0. Unknown schema, toolkit, profile and recipe versions are refused; there is no silent fallback or automatic latest version. `title` is 1–160 Unicode characters and `source` is 1–512. Both exclude control characters. Each part has a caller-supplied ID matching `[A-Za-z][A-Za-z0-9_-]{0,63}`. IDs are globally unique, including groups.
 
 Storage recipe version 2 mounts its indicator at the centre of the top circular face; the storage sample opts into version 2. Version 1 retains its original SVG bytes, including its legacy side indicator. All other recipes remain version 1. The native `discStack` primitive exposes this bounded opt-in as `indicatorFace:"top"`; its default is unchanged.
 
@@ -100,15 +103,21 @@ Two explicit profiles are supported. `atlas-legacy/1` preserves all seven existi
 | `accent`     | `--chart-1`                         |
 | `accent-2`   | `--chart-2`                         |
 
-Native SVG still uses only its seven contract tokens. Chart variables enter through trusted runtime CSS, not unsupported variables inside the SVG. Standalone brand SVG has explicit light hex fallbacks, including Ocean `#006580` and Sky `#10CFC9`. On screen the current light/dark chart tokens update with the surrounding theme; dark fallbacks use Sky and blue `#5DAEF1`. The emphasized brand dashboard uses chart one on its selected bar and chart two on its trend. Other recipes retain one selective emphasis and orientation shading.
+Native SVG still uses only its seven contract tokens. Chart variables enter through trusted runtime CSS, not unsupported variables inside the SVG. Standalone brand SVG has explicit light hex fallbacks: the values of the mapped screen tokens in the theme in use (see "Backup colours"). On screen the current light/dark chart tokens update with the surrounding theme. The emphasized brand dashboard uses chart one on its selected bar and chart two on its trend. Other recipes retain one selective emphasis and orientation shading.
 
 Brand-profile print rendering uses the fixed light profile, independent of screen theme and print-design palette. Authored accent overrides remain effective during print; legacy print design mapping is unchanged. Canvas/viewer/export continue to use the same inline renderer. This shared path is implementation coverage, not yet proof from an actual hosted export walkthrough.
 
 Both current themes specify `--radius-base: 0.25rem`, resolved at the canonical 16px build-time root to a default radius of 4 world pixels. A drift test checks that source value. Authors may supply a bounded radius override. Build-time geometry never reads DOM state and does not silently reshape when runtime font size or theme radius changes. A changed theme family or rounding policy needs a new explicit profile version. Unsupported profile versions and raw color properties are rejected. Local tests cover marker validation, palette selection, print output and radius defaults; native light/dark, phone and export visual proof for the new profile remains open.
 
+## Backup colours
+
+Since toolkit 1.1.0 (DG-358) the hex fallback in every `var(--token, #hex)` of a built file is chosen by the caller. `buildIllustration(input, { palette })` takes exactly the seven roles, each `#RRGGBB` in upper case; anything else is refused with `invalid-palette`. The toolkit stays pure: it reads no pack or theme, so Atlas computes the palette from the theme in use (`src/themes/drawing-palette.mjs` in the Atlas repository) and passes it as data. For `atlas-legacy/1` that is the theme's `illustration` roles; for `atlas-brand/1` the values of the screen tokens in the table above. A role that names a variable is followed through the base token table, and any colour is written as six-digit hex; a hex role is kept as written. The hosted build service (and with it the MCP build tools) passes the active pack's palette. The command-line author takes one with `--palette <file.json>`; without it the file carries the toolkit's defaults.
+
+Without a palette the toolkit writes its own defaults, the neutral default component theme's colours, so no organization colour is part of the toolkit. A build given the palette that toolkit 1.0.0 wrote produces that release's bytes exactly: that was checked once against the 1.0.0 `svgHash` values (DG-358 log), and a test holds the hash of every sample with its backup colours blanked, which is the same in both releases. A drawing does not yet take its fallbacks from a presentation's own theme at build time; on screen and in print the theme paints the tokens anyway.
+
 ## Provenance and compatibility
 
-The sidecar retains the native `atlas-illustration/1` contract and adds `authoring`: schema/toolkit/profile versions, exact recipe versions by semantic ID, `sourceHash`, `svgHash`, and `sourcePins`. `sourceHash` is SHA-256 of UTF-8 `JSON.stringify(normalizedInput)` in the documented normalizer's property order, including explicit defaults and sorted IDs. It identifies semantic build input, not original JSON whitespace/key order. `svgHash` identifies the exact UTF-8 SVG bytes. Neither includes timings, local paths, dates or environment details.
+The sidecar retains the native `atlas-illustration/1` contract and adds `authoring`: schema/toolkit/profile versions, the `palette` the build wrote as fallbacks, exact recipe versions by semantic ID, `sourceHash`, `svgHash`, and `sourcePins`. `sourceHash` is SHA-256 of UTF-8 `JSON.stringify(normalizedInput)` in the documented normalizer's property order, including explicit defaults and sorted IDs. It identifies semantic build input, not original JSON whitespace/key order. `svgHash` identifies the exact UTF-8 SVG bytes. Neither includes timings, local paths, dates or environment details.
 
 The synchronous portable SHA-256 helper serves provenance comparison only; it is **not** an authentication/signature primitive. Standard empty, abc, multi-block, Unicode and padding-boundary vectors are checked against Node crypto. Web Crypto is asynchronous, so it is not used in this synchronous API.
 

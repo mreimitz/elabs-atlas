@@ -42,8 +42,26 @@ function readInput(path) {
     closeSync(fd);
   }
 }
+/** DG-358: a palette file is seven short colours; anything past this is not one. */
+const PALETTE_BYTES = 1024;
+function readPalette(path) {
+  const fd = openSync(path, "r");
+  try {
+    const buffer = Buffer.alloc(PALETTE_BYTES + 1);
+    const size = readSync(fd, buffer, 0, buffer.length, null);
+    if (size > PALETTE_BYTES)
+      throw new Error(`Palette exceeds ${PALETTE_BYTES} UTF-8 bytes.`);
+    return JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        buffer.subarray(0, size),
+      ),
+    );
+  } finally {
+    closeSync(fd);
+  }
+}
 export function main(argv) {
-  const usage = `Usage: node scripts/illustration-author.mjs (--input input.json | --sample ${SAMPLE_NAMES.join("|")}) --out NEW_DIRECTORY`;
+  const usage = `Usage: node scripts/illustration-author.mjs (--input input.json | --sample ${SAMPLE_NAMES.join("|")}) --out NEW_DIRECTORY [--palette palette.json]`;
   if (argv.length === 1 && argv[0] === "--help") {
     console.log(usage);
     return 0;
@@ -51,7 +69,7 @@ export function main(argv) {
   const options = {};
   for (let i = 0; i < argv.length; i += 2) {
     if (
-      !["--input", "--sample", "--out"].includes(argv[i]) ||
+      !["--input", "--sample", "--out", "--palette"].includes(argv[i]) ||
       !argv[i + 1] ||
       argv[i + 1].startsWith("--") ||
       Object.hasOwn(options, argv[i])
@@ -73,7 +91,11 @@ export function main(argv) {
     const input = options["--input"]
       ? readInput(options["--input"])
       : sampleInput(options["--sample"]);
-    const result = buildIllustration(input);
+    // DG-358: the file's backup colours, the seven roles as #RRGGBB; absent, the toolkit's defaults.
+    const palette = options["--palette"]
+      ? readPalette(options["--palette"])
+      : undefined;
+    const result = buildIllustration(input, { palette });
     if (!result.ok) {
       console.error(
         JSON.stringify({ diagnostics: result.diagnostics }, null, 2),

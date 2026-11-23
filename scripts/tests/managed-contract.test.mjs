@@ -4604,6 +4604,6 @@ test("DG-382 render features: the contract says a deployment without a render se
   );
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  // DG-335 moved the contract on to 3.17.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.17.0");
+  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0.
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "3.18.0");
 });

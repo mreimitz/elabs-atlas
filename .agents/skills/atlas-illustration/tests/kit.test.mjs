@@ -86,8 +86,9 @@ test("depth sort draws the farther box first", () => {
 test("colours are only token references with hex fallbacks", () => {
   assert.equal(paint("ink"), `var(--ink, ${THEMES.light.ink})`);
   assert.throws(() => paint("red"), /unknown colour token/);
-  assert.equal(colourToken("#54565A"), "ink");
-  assert.equal(colourToken("#009845"), "accent");
+  // DG-358: an icon colour maps to the role whose backup it is (neutral defaults since 1.1.0).
+  assert.equal(colourToken(THEMES.light.ink), "ink");
+  assert.equal(colourToken(THEMES.light.accent), "accent");
   assert.deepEqual(THEMES.print, THEMES.light);
 });
 

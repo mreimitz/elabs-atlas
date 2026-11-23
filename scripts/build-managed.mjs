@@ -217,6 +217,11 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/theme-css.mjs",
   // DG-326: the contrast measure server/managed/design-impact.mjs shares (SHARED_SPEC_RUNTIME).
   "src/spec/colour-contrast.mjs",
+  // DG-358: the backup colours server/managed/illustration-build-services.mjs passes the drawing
+  // toolkit, read from the pack's content theme (SHARED_SPEC_RUNTIME).
+  "src/themes/drawing-palette.mjs",
+  "src/themes/content-root.mjs",
+  "src/themes/corporate/corporate-theme.mjs",
   "server/managed/migrations/*.sql",
   "starter-content/",
 ]);
@@ -905,6 +910,12 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/theme-css.mjs",
   // DG-326: the contrast measure the impact report and the Design area share (imports nothing).
   "src/spec/colour-contrast.mjs",
+  // DG-358: the backup colours the hosted drawing build passes the toolkit, read from the pack's
+  // theme: the helper, the content theme it reads and the toolkit's palette data (imports nothing).
+  "src/themes/drawing-palette.mjs",
+  "src/themes/content-root.mjs",
+  "src/themes/corporate/corporate-theme.mjs",
+  "src/illustration/kit/file-palette.mjs",
 ]);
 
 /**

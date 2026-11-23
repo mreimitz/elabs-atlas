@@ -36,13 +36,24 @@ const GEOMETRY = {
   rect: ["x", "y", "width", "height", "rx", "ry"],
 };
 
-/** Known icon colours and the token each one means. */
+/**
+ * Known icon colours and the token each one means. DG-358 (toolkit 1.1.0): an icon set's own ink
+ * and accent are the palette it was drawn in, which the caller passes (`palette`, the pack's
+ * `src/themes/drawing-palette.mjs`); only white and black are fixed here.
+ */
 export const ICON_COLOURS = Object.freeze({
-  "#54565a": "ink",
-  "#009845": "accent",
   "#ffffff": "paper",
   "#000000": "ink",
 });
+
+/** The known colours for icons drawn in `palette`: its ink and accent, then white and black. */
+function knownColours(palette) {
+  return {
+    [palette.ink.toLowerCase()]: "ink",
+    [palette.accent.toLowerCase()]: "accent",
+    ...ICON_COLOURS,
+  };
+}
 
 function rgb(hex) {
   let h = hex.replace("#", "");
@@ -54,8 +65,11 @@ function rgb(hex) {
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
 }
 
-/** The token a literal icon colour maps to (known colours, else nearest). */
-export function colourToken(value) {
+/**
+ * The token a literal icon colour maps to (known colours, else nearest in `palette`, the colours
+ * the icon was drawn in; absent, the toolkit's defaults).
+ */
+export function colourToken(value, palette = THEMES.light) {
   const v = String(value ?? "")
     .trim()
     .toLowerCase();
@@ -71,12 +85,13 @@ export function colourToken(value) {
           .map((n) => n.toString(16).padStart(2, "0"))
           .join("")}`
       : v;
-  if (ICON_COLOURS[full]) return ICON_COLOURS[full];
+  const known = knownColours(palette);
+  if (Object.hasOwn(known, full)) return known[full];
   const [r, g, b] = rgb(full);
   let best = "ink";
   let bestD = Infinity;
   for (const t of TOKENS) {
-    const [R, G, B] = rgb(THEMES.light[t]);
+    const [R, G, B] = rgb(palette[t]);
     const d = (r - R) ** 2 + (g - G) ** 2 + (b - B) ** 2;
     if (d < bestD) {
       bestD = d;
@@ -122,7 +137,11 @@ const PAINT_KEYS = [
  * icon's own coordinates. `label` names the icon in errors; `weight` is the
  * stroke weight for every stroked shape.
  */
-export function iconFromText(svgText, label, { weight = 1 } = {}) {
+export function iconFromText(
+  svgText,
+  label,
+  { weight = 1, palette = THEMES.light } = {},
+) {
   if (!STROKE_WEIGHTS.includes(weight))
     throw new Error(`icon stroke weight must be 1 or 1.5, not ${weight}`);
   const root = parseSvg(svgText);
@@ -195,8 +214,8 @@ export function iconFromText(svgText, label, { weight = 1 } = {}) {
     }
     for (const key of GEOMETRY[name])
       if (node.attrs[key] != null) attrs[key] = node.attrs[key];
-    const fill = colourToken(style.fill ?? "#000000");
-    const stroke = colourToken(style.stroke ?? "none");
+    const fill = colourToken(style.fill ?? "#000000", palette);
+    const stroke = colourToken(style.stroke ?? "none", palette);
     attrs.fill = paint(fill);
     if (stroke !== "none") {
       attrs.stroke = paint(stroke);

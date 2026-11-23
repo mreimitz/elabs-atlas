@@ -8,17 +8,17 @@ Status: the kit, the audits and the twenty-one fixtures implement this standard.
 
 An asset names colour only as `var(--<token>, <light hex>)`, `none` or `url(#id)` of its own pattern or marker. The fallback is always the light value as sRGB hex, so the file reads correctly where nothing defines the tokens. No other colour and no gradient. Opacity is allowed only inside the decorative floor grid (role `decor`, below); the kit's audit refuses it anywhere else.
 
-| Token       | Meaning                                           | Light and print | Dark      |
-| ----------- | ------------------------------------------------- | --------------- | --------- |
-| `ink`       | Outlines, connectors, label text                  | `#54565A`       | `#D5D8DA` |
-| `ink-faint` | Dotted texture, the floor grid                    | `#A9B3B6`       | `#6C767B` |
-| `paper`     | Top faces and card fills; the page colour         | `#FFFFFF`       | `#14181C` |
-| `wash`      | Left faces and quiet fills                        | `#EEF2F1`       | `#1F262B` |
-| `shade`     | Right faces (the side in shadow)                  | `#E3E8E7`       | `#2A3339` |
-| `accent`    | The one emphasised part or path in a figure       | `#009845`       | `#2BB463` |
-| `accent-2`  | A second emphasis, used sparingly beside `accent` | `#0A8F8B`       | `#10CFC9` |
+| Token       | Meaning                                           | Default light and print | Default dark |
+| ----------- | ------------------------------------------------- | ----------------------- | ------------ |
+| `ink`       | Outlines, connectors, label text                  | `#414853`               | `#EDEFF1`    |
+| `ink-faint` | Dotted texture, the floor grid                    | `#9CA1A5`               | `#A1A5AB`    |
+| `paper`     | Top faces and card fills; the page colour         | `#FFFFFF`               | `#15191E`    |
+| `wash`      | Left faces and quiet fills                        | `#F0F2F4`               | `#25292F`    |
+| `shade`     | Right faces (the side in shadow)                  | `#D6D7DA`               | `#23272C`    |
+| `accent`    | The one emphasised part or path in a figure       | `#4F5A00`               | `#D0E268`    |
+| `accent-2`  | A second emphasis, used sparingly beside `accent` | `#006696`               | `#4EB8F4`    |
 
-The owner approved this palette on 2026-10-18 and added `shade` on 2026-10-20 (DG-182); dark mirrors light. Where the values come from: `#54565A`, `#009845` and `#10CFC9` are the base theme's ink, green and teal (the active pack's theme folder, `pack/<id>/theme/`); `#A9B3B6`, `#009845` and `#10CFC9` appear in the marketecture profile ([src/style/profiles/marketecture.yaml](../src/style/profiles/marketecture.yaml)); `#EEF2F1`, `#E3E8E7`, `#0A8F8B` and the dark values are new with this standard. The kit's print capture uses the light values. In Atlas, dark `ink`, `ink-faint`, `paper`, `wash` and `shade` follow the app theme's own colours (the dark values above are their fallback), and a printed document takes its design's palette, so a figure always matches the page it sits on.
+The owner approved the seven tokens on 2026-10-18 and added `shade` on 2026-10-20 (DG-182). The hex values are not fixed: since toolkit 1.1.0 (DG-358) a file's fallback colours are the `illustration` roles of the theme in use, written as six-digit hex ([src/themes/drawing-palette.mjs](../src/themes/drawing-palette.mjs)). Every Atlas caller passes them: the hosted build service (and through it the MCP build tools), the command-line author (`--palette`), the skill kit's icon conversion, and the screen and print fallbacks. The table shows the defaults a build without a palette writes, which are the neutral default component theme's colours; an organization pack whose theme names hex roles gets exactly those values in its files. On a page the theme paints every token directly; the fallback matters only where nothing defines the tokens. The kit's print capture uses the light values.
 
 ## Strokes, grid and corners
 

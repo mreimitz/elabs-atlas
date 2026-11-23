@@ -2,10 +2,13 @@
 import { auditIllustration } from "./audit-v1.mjs";
 export { auditIllustration } from "./audit-v1.mjs";
 import {
+  BRAND_LIGHT,
   BRAND_PROFILE,
   PROFILE_RADIUS,
   applyBuildProfile,
+  applyFilePalette,
 } from "./profiles-v1.mjs";
+import { THEMES, readFilePalette } from "../kit/file-palette.mjs";
 import { schemaDiagnostics } from "./validation.mjs";
 import { iso } from "../kit/camera.mjs";
 import { group } from "../kit/primitives.mjs";
@@ -13,6 +16,7 @@ import { render } from "../kit/scene.mjs";
 import {
   BUILD_SCHEMA_VERSION,
   TOOLKIT_VERSION,
+  TOOLKIT_VERSIONS,
   THEME_PROFILE,
   BUILD_LIMITS,
 } from "./contract.mjs";
@@ -25,6 +29,7 @@ export {
   BUILD_SCHEMA,
   BUILD_SCHEMA_VERSION,
   TOOLKIT_VERSION,
+  TOOLKIT_VERSIONS,
   THEME_PROFILE,
   BUILD_LIMITS,
 } from "./contract.mjs";
@@ -115,15 +120,16 @@ export function validateBuildInput(input) {
     return failure("invalid-input", "", error.message);
   }
   if (data && !Array.isArray(data) && typeof data === "object") {
+    // DG-358: toolkit 1.1.0 reads the 1.0.0 input unchanged; only the file colours moved.
     for (const [key, expected] of Object.entries({
-      schemaVersion: BUILD_SCHEMA_VERSION,
-      toolkitVersion: TOOLKIT_VERSION,
+      schemaVersion: [BUILD_SCHEMA_VERSION],
+      toolkitVersion: TOOLKIT_VERSIONS,
     })) {
-      if (Object.hasOwn(data, key) && data[key] !== expected)
+      if (Object.hasOwn(data, key) && !expected.includes(data[key]))
         return failure(
           "unsupported-version",
           `/${key}`,
-          `Supported ${key}: ${expected}.`,
+          `Supported ${key}: ${expected.join(", ")}.`,
         );
     }
   }
@@ -219,11 +225,32 @@ export function validateBuildInput(input) {
   };
 }
 
-/** Build normalized SVG/sidecar, or diagnostics with no partial asset. Full native audit is a separate boundary check. */
-export function buildIllustration(input) {
+/**
+ * Build normalized SVG/sidecar, or diagnostics with no partial asset. Full native audit is a
+ * separate boundary check. DG-358 (toolkit 1.1.0): `options.palette` is the seven backup colours
+ * (`#RRGGBB`) the file carries behind its tokens, taken from the theme in use by the caller
+ * (`src/themes/drawing-palette.mjs`); absent, the toolkit's neutral defaults for the profile. The
+ * sidecar records it.
+ */
+export function buildIllustration(input, options = {}) {
   const validation = validateBuildInput(input);
   if (!validation.ok) return { ...validation, svg: null, sidecar: null };
   const normalizedInput = validation.normalizedInput;
+  let palette;
+  try {
+    palette = readFilePalette(
+      options?.palette ??
+        (normalizedInput.themeProfile === BRAND_PROFILE
+          ? BRAND_LIGHT
+          : THEMES.light),
+    );
+  } catch (error) {
+    return {
+      ...failure("invalid-palette", "", error.message),
+      svg: null,
+      sidecar: null,
+    };
+  }
   try {
     const camera = iso();
     const leaves = [];
@@ -268,7 +295,10 @@ export function buildIllustration(input) {
       family: "technical-assembly",
       source: normalizedInput.source,
     });
-    const svg = applyBuildProfile(nativeSvg, normalizedInput.themeProfile);
+    const svg = applyFilePalette(
+      applyBuildProfile(nativeSvg, normalizedInput.themeProfile),
+      palette,
+    );
     const canonicalInput = JSON.stringify(normalizedInput);
     const sidecar = {
       ...meta,
@@ -276,6 +306,7 @@ export function buildIllustration(input) {
         schemaVersion: BUILD_SCHEMA_VERSION,
         toolkitVersion: TOOLKIT_VERSION,
         themeProfile: normalizedInput.themeProfile,
+        palette: { ...palette },
         sourcePins: SOURCE_PINS,
         sourceHash: `sha256:${sha256(canonicalInput)}`,
         svgHash: `sha256:${sha256(svg)}`,

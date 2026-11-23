@@ -14,6 +14,8 @@ import { installEditorDom } from "./helpers/editor-dom.mjs";
 import * as server from "../../server/managed/asset-validation.mjs";
 import * as contract from "../../server/managed/svg-contract.mjs";
 import { CORPORATE_THEME } from "../../src/themes/corporate/corporate-theme.mjs";
+import { hexColour } from "../../src/themes/drawing-palette.mjs";
+import { SHIPPED_BASE } from "../../src/spec/theme-resolution.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const win = installEditorDom();
@@ -142,10 +144,25 @@ test("the seven tokens come from the theme on screen and from the design in prin
     ),
   );
   assert.equal(b["accent-2"], roles["accent-2"].dark);
-  // DG-182: the right-face side shade follows the theme too.
-  assert.match(b.shade, /^var\(--muted, #2A3339\)$/);
+  // DG-182: the right-face side shade follows the theme too. DG-358: the colour behind the
+  // variable is the theme's own dark `--muted`, not a toolkit constant.
+  assert.equal(
+    b.shade,
+    `var(--muted, ${hexColour(SHIPPED_BASE.tokens.dark["--muted"])})`,
+  );
   assert.notDeepEqual(a, b, "a theme switch recolours the drawing");
   assert.match(b.ink, /^var\(--/);
+  // DG-358: a theme whose role names another variable carries that variable's colour behind it,
+  // not the toolkit's default for the role.
+  const probe = {
+    theme: "probe",
+    version: "1",
+    illustration: { ink: { light: "var(--primary)", dark: "var(--primary)" } },
+  };
+  assert.equal(
+    M.resolveIllustrationTokens(true, undefined, probe).ink,
+    `var(--primary, ${hexColour(SHIPPED_BASE.tokens.dark["--primary"])})`,
+  );
 
   const plain = M.resolvePrintTokens("plain");
   const paper = M.resolvePrintTokens("whitepaper");

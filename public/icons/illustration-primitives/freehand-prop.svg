@@ -2,16 +2,16 @@
   <title>A document</title>
   <g data-part="document" data-role="prop" data-hover="tint">
     <g transform="matrix(1 0 0 1 0 0)">
-      <path d="M0 0H40L56 16V72H0Z" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-      <path d="M40 0V16H56" fill="var(--wash, #EEF2F1)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-      <line x1="8" y1="32" x2="48" y2="32" fill="none" stroke="var(--ink-faint, #A9B3B6)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-      <line x1="8" y1="44" x2="48" y2="44" fill="none" stroke="var(--ink-faint, #A9B3B6)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-      <line x1="8" y1="56" x2="32" y2="56" fill="none" stroke="var(--ink-faint, #A9B3B6)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M0 0H40L56 16V72H0Z" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M40 0V16H56" fill="var(--wash, #F0F2F4)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+      <line x1="8" y1="32" x2="48" y2="32" fill="none" stroke="var(--ink-faint, #9CA1A5)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+      <line x1="8" y1="44" x2="48" y2="44" fill="none" stroke="var(--ink-faint, #9CA1A5)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+      <line x1="8" y1="56" x2="32" y2="56" fill="none" stroke="var(--ink-faint, #9CA1A5)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
     </g>
   </g>
   <g data-part="document-label" data-role="label" data-slot="label">
-    <path d="M20 24 L88 8 L104 8" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <circle class="dot" cx="20" cy="24" r="2" fill="var(--ink, #54565A)" stroke="none"/>
-    <text x="110" y="12" font-size="12" fill="var(--ink, #54565A)">Contract</text>
+    <path d="M20 24 L88 8 L104 8" fill="none" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle class="dot" cx="20" cy="24" r="2" fill="var(--ink, #414853)" stroke="none"/>
+    <text x="110" y="12" font-size="12" fill="var(--ink, #414853)">Contract</text>
   </g>
 </svg>

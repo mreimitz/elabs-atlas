@@ -70,6 +70,71 @@ test("CLI audits before writing, refuses overwrite, and handles malformed/oversi
   }
 });
 
+test("DG-358: --palette writes the given backup colours and refuses a malformed or oversized file", () => {
+  const temp = mkdtempSync(join(tmpdir(), "atlas-authoring-palette-"));
+  try {
+    const marked = {
+      ink: "#010101",
+      "ink-faint": "#020202",
+      paper: "#030303",
+      wash: "#040404",
+      shade: "#050505",
+      accent: "#060606",
+      "accent-2": "#070707",
+    };
+    const palette = join(temp, "palette.json");
+    writeFileSync(palette, JSON.stringify(marked));
+    const out = join(temp, "asset");
+    const result = run([
+      "--sample",
+      "analytical-engine",
+      "--out",
+      out,
+      "--palette",
+      palette,
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(
+      readFileSync(join(out, "illustration.svg"), "utf8").includes(
+        "var(--ink, #010101)",
+      ),
+    );
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(out, "illustration.meta.json"), "utf8"))
+        .authoring.palette,
+      marked,
+    );
+    writeFileSync(palette, JSON.stringify({ ...marked, accent: "red" }));
+    assert.equal(
+      run([
+        "--sample",
+        "storage",
+        "--out",
+        join(temp, "bad"),
+        "--palette",
+        palette,
+      ]).status,
+      1,
+    );
+    assert.equal(existsSync(join(temp, "bad")), false);
+    writeFileSync(palette, " ".repeat(1025));
+    assert.equal(
+      run([
+        "--sample",
+        "storage",
+        "--out",
+        join(temp, "big"),
+        "--palette",
+        palette,
+      ]).status,
+      2,
+    );
+    assert.equal(existsSync(join(temp, "big")), false);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test("standalone module closure imports with no repository, Node imports in core, or node_modules", () => {
   const temp = mkdtempSync(join(tmpdir(), "atlas-authoring-standalone-"));
   const visited = new Set();

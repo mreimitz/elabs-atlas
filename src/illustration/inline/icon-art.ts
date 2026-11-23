@@ -5,7 +5,7 @@
  * attributes first (grey to `var(--ink)`, green to `var(--accent)`) and the result goes through the
  * same sanitiser as any upload.
  */
-import { THEMES } from "../kit/file-palette.mjs";
+import { drawingPalette } from "../../themes/drawing-palette.mjs";
 import { parseSvgText, sanitiseElement, type SvgElement } from "./sanitise";
 import { sets } from "../../icons/pack-icons";
 
@@ -16,10 +16,14 @@ export const ILLUSTRATION_ICON_SET: string | undefined = sets.find(
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/** The shipped icon files' own grey and green are the kit's light palette, which they were drawn in. */
+/**
+ * The icon files' own ink and accent are the pack's light palette, which they were drawn in
+ * (DG-358: read from the pack, `src/themes/drawing-palette.mjs`, not from the toolkit).
+ */
+const PACK = drawingPalette();
 const COLOURS: Readonly<Record<string, string>> = {
-  [THEMES.light.ink.toLowerCase()]: "var(--ink)",
-  [THEMES.light.accent.toLowerCase()]: "var(--accent)",
+  [PACK.ink.toLowerCase()]: "var(--ink)",
+  [PACK.accent.toLowerCase()]: "var(--accent)",
 };
 
 /** The icon's URL, or null for a name that is not an icon of the illustration set. */

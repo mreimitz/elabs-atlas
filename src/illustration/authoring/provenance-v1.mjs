@@ -1,4 +1,4 @@
-/** Immutable release-1.0.0 source closure; changes require compatibility review.
+/** Immutable release-1.1.0 source closure (DG-358); changes require compatibility review.
  * Ordinary records hash exact UTF-8 bytes. The self-record zeroes every 64-hex digest
  * in this module before hashing to avoid a self-referential hash. Package checksums
  * independently bind the exact manifest bytes. These pins are not signatures.
@@ -22,7 +22,7 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/authoring/contract.mjs": {
     source: "src/illustration/authoring/contract.mjs",
-    sha256: "dbedf30f2fd82e5b6ddbbbe80b752896cca71ad1a4a65bc59cd142a3be8b9495",
+    sha256: "7b90776412c9c104823c5eac78db553dda5524af33d7616813e20038d0a98467",
   },
   "src/illustration/authoring/hash.mjs": {
     source: "src/illustration/authoring/hash.mjs",
@@ -30,7 +30,7 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/authoring/index.mjs": {
     source: "src/illustration/authoring/index.mjs",
-    sha256: "bfb81c4a62a19e6e86b1e2c1342c2f96c0f30bdadce054a2a0ffa51ca0e909d4",
+    sha256: "d31de23a9953f58ea99586192bc18291e27312d4a6e1b00e6c4fd2d9f6e9a2d9",
   },
   "src/illustration/authoring/native-file.mjs": {
     source: "src/illustration/authoring/native-file.mjs",
@@ -38,11 +38,11 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/authoring/profiles-v1.d.mts": {
     source: "src/illustration/authoring/profiles-v1.d.mts",
-    sha256: "720690937daa0acf06779856c71459eb089f94d7a30e1fb8b7207e92903d926f",
+    sha256: "7f188055473f71c2f75c97c1e19bc045b6aa06edfefef87b8e5ab0ce4ff9286d",
   },
   "src/illustration/authoring/profiles-v1.mjs": {
     source: "src/illustration/authoring/profiles-v1.mjs",
-    sha256: "cc9dff7ab4a8285d347781a42da072b73677ae2dd7cee0a564a0efee3f4bf077",
+    sha256: "10c42cac7ddab2f40f88238700b53422ab65157d5e0143df47777a3ddc11d46a",
   },
   "src/illustration/authoring/recipes-v1.mjs": {
     source: "src/illustration/authoring/recipes-v1.mjs",
@@ -70,7 +70,7 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/kit/icon-core.mjs": {
     source: "src/illustration/kit/icon-core.mjs",
-    sha256: "72d48c4b30ef88043ce9c6892a25f7871186da5a9e42232d966976b23b201c74",
+    sha256: "c23d97b9b8a5555ce2913fba81dbeae311800ae510e48045fca97aebe7d8d998",
   },
   "src/illustration/kit/primitives.mjs": {
     source: "src/illustration/kit/primitives.mjs",
@@ -90,7 +90,7 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/kit/file-palette.mjs": {
     source: "src/illustration/kit/file-palette.mjs",
-    sha256: "f48135d7a290da9c909ad56d290f103268430bca4abf7453112802956ea136a4",
+    sha256: "09562b015cc8de6f6201cccdf6f7572dc09ebf6cf8776879dd92dcccfec895b7",
   },
   "src/illustration/kit/tokens.mjs": {
     source: "src/illustration/kit/tokens.mjs",
@@ -98,15 +98,15 @@ export const SOURCE_PINS = Object.freeze({
   },
   "schema/illustration-build.v1.json": {
     source: "schema/illustration-build.v1.json",
-    sha256: "334d99920631b1ef1a9751cc9aed68c136e4f3a3265fc46f44a13513fd0333fd",
+    sha256: "4beac235a0f4fd7bb8db13f6022fd18b55c58900555809f208a6ff4836d4c8eb",
   },
   "scripts/illustration-author.mjs": {
     source: "scripts/illustration-author.mjs",
-    sha256: "0198e748801e32637c4f02d540b5e2d2e88385e969d6c080f3a7993711632bba",
+    sha256: "d96987713e6378b35e3f3c37b1970bffa072318dd5abfb811063509d3a3da411",
   },
   "src/illustration/inline/tokens.ts": {
     source: "src/illustration/inline/tokens.ts",
-    sha256: "22baa268ea2297caf92fc29e6e80a08bb8ece5e1e6c0575a917529dcf37901ad",
+    sha256: "64d2720c3ec7c0254fabd383f18a3a10b4db46e251a47f55ff8b36814d720e1a",
   },
   "src/illustration/inline/sanitise.ts": {
     source: "src/illustration/inline/sanitise.ts",
@@ -118,7 +118,7 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/authoring/provenance-v1.mjs": {
     source: "src/illustration/authoring/provenance-v1.mjs",
-    sha256: "031f76b0e6efa912f31ccd100d870c0f52c6068a6d44253e35c9fa1f23e53e96",
+    sha256: "f792646fecbdf6473530566537595d10a4127591366b1648cccaab942e68dcbb",
     hashMode: "sha256-digests-zeroed",
   },
 });

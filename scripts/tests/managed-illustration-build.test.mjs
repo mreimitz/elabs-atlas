@@ -9,6 +9,7 @@ import {
   preflightIllustrationInput,
 } from "../../server/managed/illustration-build-services.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { drawingPalette } from "../../src/themes/drawing-palette.mjs";
 
 const actor = { tenantId: "tenant", id: "alice" };
 const input = () => ({
@@ -19,8 +20,15 @@ const input = () => ({
   source: "hosted-builder",
   parts: [{ id: "cpu", recipe: "processor", version: 1, at: [0, 0, 0] }],
 });
+// DG-358: the default loads the pack's backup colours with a dynamic import, whose timing depends
+// on the test loader; the held-worker tests count turns, so they get the same colours directly.
+// The default itself runs in managed-illustration-packaging.test.mjs.
 const service = (options = {}) =>
-  createIllustrationBuildServices({ authorize: async () => {}, ...options });
+  createIllustrationBuildServices({
+    authorize: async () => {},
+    palette: (profile) => drawingPalette({ profile }),
+    ...options,
+  });
 const reason = (expected) => (error) => error.reason === expected;
 function held() {
   const worker = new EventEmitter();
@@ -40,7 +48,13 @@ test("real worker matches pure build exactly and validates/previews without reta
   const request = { actor, input: input() };
   try {
     const built = await s.build(request);
-    assert.deepEqual(built, buildIllustration(input()));
+    // The pack's colours, so the check holds under any organization pack.
+    assert.deepEqual(
+      built,
+      buildIllustration(input(), {
+        palette: drawingPalette({ profile: input().themeProfile }),
+      }),
+    );
     assert.equal(built.ok, true);
     assert.ok(built.sidecar.parts.length > 0);
     const preview = await s.preview(request);
@@ -57,6 +71,53 @@ test("real worker matches pure build exactly and validates/previews without reta
     assert.ok(!("getPreview" in s));
   } finally {
     s.dispose();
+  }
+});
+
+test("DG-358: the built file carries the backup colours the server's palette gives for its profile", async () => {
+  const marked = {
+    ink: "#010101",
+    "ink-faint": "#020202",
+    paper: "#030303",
+    wash: "#040404",
+    shade: "#050505",
+    accent: "#060606",
+    "accent-2": "#070707",
+  };
+  const asked = [];
+  const s = service({
+    palette: async (profile) => {
+      asked.push(profile);
+      return marked;
+    },
+  });
+  try {
+    const built = await s.build({ actor, input: input() });
+    assert.equal(built.ok, true);
+    assert.deepEqual(asked, ["atlas-legacy/1"]);
+    assert.ok(
+      built.svg.includes("var(--ink, #010101)"),
+      "palette reaches the worker",
+    );
+    assert.deepEqual(built.sidecar.authoring.palette, marked);
+  } finally {
+    s.dispose();
+  }
+  const broken = service({
+    palette: async () => {
+      throw new Error("/private/theme");
+    },
+  });
+  try {
+    await assert.rejects(
+      broken.build({ actor, input: input() }),
+      (error) =>
+        error.reason === "unavailable" && !error.message.includes("/private"),
+    );
+    // A failed palette releases its slot.
+    assert.equal((await service().build({ actor, input: input() })).ok, true);
+  } finally {
+    broken.dispose();
   }
 });
 
@@ -204,6 +265,51 @@ test("global and per-person admission spans adapters and credentials, with no qu
   other.dispose();
   await Promise.all([oneEnded, twoEnded]);
   assert.ok(a.terminated() && b.terminated());
+});
+
+test("DG-358: admission holds its slot while the backup colours load", async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const h = held();
+  const s = service({
+    palette: async () => {
+      await gate;
+      return drawingPalette();
+    },
+    workerFactory: () => h.worker,
+  });
+  const one = s.build({ actor, input: input() });
+  const oneEnded = assert.rejects(one, reason("cancelled"));
+  // Same person, while the first call still waits for its colours: one slot per person.
+  await assert.rejects(s.build({ actor, input: input() }), reason("busy"));
+  release();
+  await turn();
+  s.dispose();
+  await oneEnded;
+  assert.ok(h.terminated());
+});
+
+test("DG-358: disposal while the backup colours load cancels the call", async () => {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  let allocations = 0;
+  const s = service({
+    palette: async () => {
+      await gate;
+      return drawingPalette();
+    },
+    workerFactory: () => {
+      allocations++;
+      return held().worker;
+    },
+  });
+  const pending = s.build({ actor, input: input() });
+  const ended = assert.rejects(pending, reason("cancelled"));
+  await turn();
+  s.dispose();
+  release();
+  await ended;
+  assert.equal(allocations, 0);
 });
 
 test("real CPU-bound worker is terminated on timeout; next call gets its slot", async () => {

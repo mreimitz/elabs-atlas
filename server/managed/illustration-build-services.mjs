@@ -89,8 +89,8 @@ export function preflightIllustrationInput(input) {
   return validation;
 }
 
-function checkedBuild(input) {
-  const result = buildIllustration(input);
+function checkedBuild(input, palette) {
+  const result = buildIllustration(input, { palette });
   if (result.ok) {
     if (
       Buffer.byteLength(result.svg, "utf8") > BUILD_LIMITS.svgBytes ||
@@ -120,7 +120,9 @@ function checkedBuild(input) {
 
 if (!isMainThread && workerData?.kind === "atlas-illustration-build-v1") {
   try {
-    parentPort.postMessage({ result: checkedBuild(workerData.input) });
+    parentPort.postMessage({
+      result: checkedBuild(workerData.input, workerData.palette),
+    });
   } catch (error) {
     parentPort.postMessage({
       error:
@@ -131,12 +133,19 @@ if (!isMainThread && workerData?.kind === "atlas-illustration-build-v1") {
   }
 }
 
+/** DG-358: the pack's backup colours for a profile, loaded on the main thread only. */
+async function packPalette(themeProfile) {
+  const { drawingPalette } =
+    await import("../../src/themes/drawing-palette.mjs");
+  return drawingPalette({ profile: themeProfile });
+}
+
 // Shared across service instances and API keys, keyed by tenant + subject.
 let inFlight = 0;
 const people = new Map();
-const defaultWorker = (input) =>
+const defaultWorker = (input, palette) =>
   new Worker(new URL(import.meta.url), {
-    workerData: { kind: "atlas-illustration-build-v1", input },
+    workerData: { kind: "atlas-illustration-build-v1", input, palette },
     env: {},
     execArgv: [],
     resourceLimits: {
@@ -152,15 +161,20 @@ const defaultWorker = (input) =>
  * authorize is the existing policy-checked sessions.read adapter, called
  * before computation and before disclosure (revocation during work wins).
  * workerFactory/timeoutMs are server-owned test seams, never request fields.
+ * DG-358: `palette(themeProfile)` gives the seven backup colours a built file carries, from the
+ * theme in use (the pack's content theme); it runs here, on the main thread, so the worker still
+ * imports only the pure toolkit and receives the colours as data. Never a request field.
  */
 export function createIllustrationBuildServices({
   authorize,
   workerFactory = defaultWorker,
   timeoutMs = ILLUSTRATION_BUILD_LIMITS.timeoutMs,
+  palette = packPalette,
 } = {}) {
   if (
     typeof authorize !== "function" ||
     typeof workerFactory !== "function" ||
+    typeof palette !== "function" ||
     !Number.isInteger(timeoutMs) ||
     timeoutMs < 1 ||
     timeoutMs > ILLUSTRATION_BUILD_LIMITS.timeoutMs
@@ -183,10 +197,20 @@ export function createIllustrationBuildServices({
       (people.get(person) ?? 0) >= ILLUSTRATION_BUILD_LIMITS.workersPerPerson
     )
       throw new IllustrationBuildError("busy");
+    // Admission is taken before the first await, so the check and the count stay one step.
     inFlight++;
     people.set(person, (people.get(person) ?? 0) + 1);
     let worker;
     try {
+      let colours;
+      try {
+        colours = await palette(validation.normalizedInput.themeProfile);
+      } catch {
+        throw new IllustrationBuildError("unavailable");
+      }
+      // Disposal or an abort while the colours load cancels this call, as it would a running one.
+      if (disposed || signal?.aborted)
+        throw new IllustrationBuildError("cancelled");
       const result = await new Promise((resolve, reject) => {
         let finishing = false;
         let timer;
@@ -217,7 +241,7 @@ export function createIllustrationBuildServices({
         }, timeoutMs);
         signal?.addEventListener("abort", abort, { once: true });
         try {
-          worker = workerFactory(validation.normalizedInput);
+          worker = workerFactory(validation.normalizedInput, colours);
           // Do not buffer accidental worker output or reveal input through logs.
           worker.stdout?.resume();
           worker.stderr?.resume();

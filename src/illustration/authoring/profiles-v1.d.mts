@@ -11,3 +11,5 @@ export declare const BRAND_LIGHT: Tokens;
 export declare const BRAND_DARK: Tokens;
 export declare function brandScreenTokens(dark: boolean): Tokens;
 export declare function applyBuildProfile(svg: string, profile: string): string;
+export declare const BRAND_SCREEN_VARIABLES: Tokens;
+export declare function applyFilePalette(svg: string, palette: Tokens): string;

@@ -103,10 +103,15 @@ test("audits still reject malformed policy and sidecar fixtures", async () => {
     r.svg.replace('fill="none"', 'fill="red"'),
     r.svg.replace("<svg ", '<svg onload="alert(1)" '),
     r.svg.replace("</svg>", "<script>alert(1)</script></svg>"),
-    r.svg.replace("var(--ink, #54565A)", "var(--chart-1, #009845)"),
+    // DG-358: the backup colours are the neutral defaults now; a foreign token is still refused.
+    r.svg.replace(
+      `var(--ink, ${THEMES.light.ink})`,
+      `var(--chart-1, ${THEMES.light.accent})`,
+    ),
     r.svg.replace('data-part="dashboard"', 'data-part="1bad"'),
   ];
   for (const svg of mutations) {
+    assert.notEqual(svg, r.svg, "every mutation must change the file");
     assert.deepEqual(checkSvgText(svg), authoritativeCheck(svg));
     assert.ok(auditIllustration(svg, { meta: r.sidecar }).findings.length);
     assert.ok((await audit(svg, { meta: r.sidecar })).findings.length);
@@ -119,24 +124,25 @@ test("audits still reject malformed policy and sidecar fixtures", async () => {
   );
 });
 
-test("legacy palette snapshot preserves all seven light/dark fallbacks", () => {
+test("default palette snapshot keeps all seven light/dark fallbacks (neutral since toolkit 1.1.0)", () => {
+  // DG-358: the defaults are the neutral default component theme's illustration roles.
   assert.deepEqual(THEMES.light, {
-    ink: "#54565A",
-    "ink-faint": "#A9B3B6",
+    ink: "#414853",
+    "ink-faint": "#9CA1A5",
     paper: "#FFFFFF",
-    wash: "#EEF2F1",
-    shade: "#E3E8E7",
-    accent: "#009845",
-    "accent-2": "#0A8F8B",
+    wash: "#F0F2F4",
+    shade: "#D6D7DA",
+    accent: "#4F5A00",
+    "accent-2": "#006696",
   });
   assert.deepEqual(THEMES.dark, {
-    ink: "#D5D8DA",
-    "ink-faint": "#6C767B",
-    paper: "#14181C",
-    wash: "#1F262B",
-    shade: "#2A3339",
-    accent: "#2BB463",
-    "accent-2": "#10CFC9",
+    ink: "#EDEFF1",
+    "ink-faint": "#A1A5AB",
+    paper: "#15191E",
+    wash: "#25292F",
+    shade: "#23272C",
+    accent: "#D0E268",
+    "accent-2": "#4EB8F4",
   });
 });
 

@@ -1,47 +1,33 @@
-/** Explicit opt-in profile. Source values: the brand pack's light/dark theme CSS and theme README.
- * Radius is the published 0.25rem at the canonical 16px build-time root, not a live CSS length.
- * Runtime CSS variables choose the active brand theme; standalone fallbacks use these hex values.
+/** Explicit opt-in profile: the drawing paints with the screen tokens of the theme in use
+ * (`BRAND_SCREEN_VARIABLES`). Radius is the published 0.25rem at the canonical 16px build-time
+ * root, not a live CSS length. Runtime CSS variables choose the active theme; a standalone file
+ * falls back to the hex values its build was given (DG-358, toolkit 1.1.0: the caller passes the
+ * theme's values, `src/themes/drawing-palette.mjs`). `BRAND_LIGHT` and `BRAND_DARK` are only the
+ * defaults without one: the neutral default component theme's values of those tokens.
  */
 import { parseSvg, walk } from "../kit/svg.mjs";
 import { serialize } from "../kit/scene.mjs";
+import {
+  BRAND_DARK,
+  BRAND_LIGHT,
+  BRAND_PROFILE,
+  BRAND_SCREEN_VARIABLES,
+  readFilePalette,
+} from "../kit/file-palette.mjs";
 
-export const BRAND_PROFILE = "atlas-brand/1";
+// The brand palette is data of the file format and lives with it (no imports there), so a theme
+// module can read it without the renderer (DG-358).
+export { BRAND_DARK, BRAND_LIGHT, BRAND_PROFILE, BRAND_SCREEN_VARIABLES };
+
 export const PROFILE_ATTRIBUTE = "data-illustration-profile";
 export const PROFILE_RADIUS = Object.freeze({
   "atlas-legacy/1": 4,
   "atlas-brand/1": 4,
 });
-export const BRAND_LIGHT = Object.freeze({
-  ink: "#898989",
-  "ink-faint": "#999999",
-  paper: "#FFFFFF",
-  wash: "#FAFAFA",
-  shade: "#E6E6E6",
-  accent: "#006580",
-  "accent-2": "#10CFC9",
-});
-export const BRAND_DARK = Object.freeze({
-  ink: "#989898",
-  "ink-faint": "#CECECE",
-  paper: "#333333",
-  wash: "#303030",
-  shade: "#424242",
-  accent: "#10CFC9",
-  "accent-2": "#5DAEF1",
-});
 export function brandScreenTokens(dark) {
   const fallback = dark ? BRAND_DARK : BRAND_LIGHT;
-  const variables = {
-    ink: "border-strong",
-    "ink-faint": "muted-foreground",
-    paper: "card",
-    wash: "surface-muted",
-    shade: "muted",
-    accent: "chart-1",
-    "accent-2": "chart-2",
-  };
   return Object.fromEntries(
-    Object.entries(variables).map(([key, variable]) => [
+    Object.entries(BRAND_SCREEN_VARIABLES).map(([key, variable]) => [
       key,
       `var(--${variable}, ${fallback[key]})`,
     ]),
@@ -63,4 +49,21 @@ export function applyBuildProfile(svg, profile) {
     }
   });
   return `${serialize(root)}\n`;
+}
+
+const FALLBACK =
+  /(\s(?:fill|stroke|color)=")var\(--(ink-faint|accent-2|ink|paper|wash|shade|accent), #[0-9A-Fa-f]{6}\)"/g;
+
+/**
+ * DG-358 (toolkit 1.1.0): `svg` with every token fallback (`var(--role, #RRGGBB)` in a fill,
+ * stroke or color) set to `palette`'s value for that role. A text replacement after the native
+ * renderer and the profile, so every other byte stays as built: the palette the file already
+ * carries gives back the same text.
+ */
+export function applyFilePalette(svg, palette) {
+  const colours = readFilePalette(palette);
+  return svg.replace(
+    FALLBACK,
+    (_, attribute, token) => `${attribute}var(--${token}, ${colours[token]})"`,
+  );
 }

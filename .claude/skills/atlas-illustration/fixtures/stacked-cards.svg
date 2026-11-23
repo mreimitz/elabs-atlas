@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-17 -17 290 234" width="290" height="234" fill="none" font-family="'Source Sans 3', 'Source Sans Pro', Inter, Arial, sans-serif" role="img" aria-label="A draft, a review and a publication">
   <title>A draft, a review and a publication</title>
   <g data-part="card-1" data-role="prop" data-hover="tint">
-    <rect x="0" y="0" width="192" height="56" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="8" y="20" font-size="12" fill="var(--ink, #54565A)">Draft</text>
+    <rect x="0" y="0" width="192" height="56" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="8" y="20" font-size="12" fill="var(--ink, #414853)">Draft</text>
   </g>
   <g data-part="card-2" data-role="prop" data-hover="tint">
-    <rect x="32" y="72" width="192" height="56" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="40" y="92" font-size="12" fill="var(--ink, #54565A)">Review</text>
+    <rect x="32" y="72" width="192" height="56" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="40" y="92" font-size="12" fill="var(--ink, #414853)">Review</text>
   </g>
   <g data-part="card-3" data-role="prop" data-hover="tint" data-slot="accent">
-    <rect x="64" y="144" width="192" height="56" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #009845)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="72" y="164" font-size="12" font-weight="600" fill="var(--ink, #54565A)">Publication</text>
+    <rect x="64" y="144" width="192" height="56" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #4F5A00)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="72" y="164" font-size="12" font-weight="600" fill="var(--ink, #414853)">Publication</text>
   </g>
 </svg>

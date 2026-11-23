@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   runtimeImportGraph,
   stageIllustrationRuntime,
+  stageSharedSpecRuntime,
 } from "../build-managed.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -23,6 +24,13 @@ test("staged illustration service starts its self-URL worker using only packaged
       await mkdir(dirname(join(out, file)), { recursive: true });
       await cp(join(root, file), join(out, file));
     }
+    // DG-358: the backup-colour helper and its theme modules come from the shared spec runtime.
+    const shared = await stageSharedSpecRuntime({
+      from: root,
+      outDir: out,
+      modules: [service],
+    });
+    assert.ok(shared.includes("src/themes/drawing-palette.mjs"));
     const staged = await runtimeImportGraph(out, [service]);
     assert.deepEqual(staged, source);
     assert.deepEqual(staged.packages, []);

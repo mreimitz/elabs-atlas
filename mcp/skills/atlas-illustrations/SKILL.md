@@ -13,6 +13,8 @@ Enable the `diagrams` group (one `tools_enable` call; the person reconnects the 
 
 Inspect the input schemas of `illustration_build`, `illustration_validate` and `illustration_preview`, then supply only the closed declarative `input` object: the advertised schema/toolkit/profile versions, title, source provenance and named recipe parts. Read recipes and bounds from the current contract; never submit JavaScript, shell, arbitrary SVG, remote URLs or file paths as a build recipe.
 
+Since contract 3.18.0 the toolkit is 1.1.0: name the toolkit version the contract advertises (an input naming 1.0.0 still builds). The built file's backup colours come from the content theme of the workspace's pack, and the sidecar lists them as `authoring.palette`; never hand-edit them.
+
 Use `illustration_validate` for diagnostics and `illustration_preview` for the drawing. Previews are returned inline, are not retained as a public link, and are not saved assets. A successful build returns SVG, sidecar, normalized input and provenance hashes; keep them together. Capacity refusal or timeout creates no revision: reduce the input or retry once capacity is available.
 
 Save only after the user-authorized checks: wrap the SVG as a native illustration file, preserve semantic part IDs and part documentation, run `spec_validate`, then `diagram_create` or `diagram_write` with the real permission and fresh `etag` and `expectedRevisionId`. A successful preview is not permission to publish. The standalone illustration must work before a document, slide or story references it. If a hosted tool is not listed, existing-source inspection and valid edits can continue; stop a new geometry build and report the missing capability.

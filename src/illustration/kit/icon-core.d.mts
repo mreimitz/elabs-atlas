@@ -7,11 +7,17 @@ export interface ConvertedIcon {
   children: SvgNode[];
 }
 export declare const ICON_COLOURS: Readonly<Record<string, string>>;
-export declare function colourToken(value: unknown): string;
+type Palette = Readonly<
+  Record<
+    "ink" | "ink-faint" | "paper" | "wash" | "shade" | "accent" | "accent-2",
+    string
+  >
+>;
+export declare function colourToken(value: unknown, palette?: Palette): string;
 export declare function iconFromText(
   svgText: string,
   label: string,
-  options?: { weight?: number },
+  options?: { weight?: number; palette?: Palette },
 ): ConvertedIcon;
 export declare function iconElementFrom(
   icon: ConvertedIcon,

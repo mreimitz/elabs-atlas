@@ -41,7 +41,8 @@ test("opt-in brand builds keep seven tokens, native audit and deterministic outp
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.deepEqual(buildIllustration(input), result);
     assert.match(result.svg, /data-illustration-profile="atlas-brand\/1"/);
-    assert.match(result.svg, /var\(--accent, #006580\)/);
+    // DG-358: a build given no palette writes the brand profile's neutral defaults.
+    assert.ok(result.svg.includes(`var(--accent, ${BRAND_LIGHT.accent})`));
     assert.doesNotMatch(result.svg, /var\(--chart-/);
     assert.deepEqual(
       (await audit(result.svg, { meta: result.sidecar })).findings,
@@ -49,18 +50,19 @@ test("opt-in brand builds keep seven tokens, native audit and deterministic outp
     );
     assert.equal(result.sidecar.authoring.themeProfile, BRAND_PROFILE);
   }
-  assert.match(
-    buildIllustration(branded("dashboard")).svg,
-    /var\(--accent-2, #10CFC9\)/,
+  assert.ok(
+    buildIllustration(branded("dashboard")).svg.includes(
+      `var(--accent-2, ${BRAND_LIGHT["accent-2"]})`,
+    ),
   );
 });
 
 test("profile transformation never edits authored text, and unknown/nonroot markers are rejected", () => {
   const input = branded("dashboard");
-  input.title = "var(--accent, #009845)";
+  input.title = "var(--accent, #123456)";
   const result = buildIllustration(input);
   assert.equal(result.ok, true);
-  assert.match(result.svg, /<title>var\(--accent, #009845\)<\/title>/);
+  assert.match(result.svg, /<title>var\(--accent, #123456\)<\/title>/);
   for (const svg of [
     result.svg.replace("atlas-brand/1", "atlas-brand/2"),
     result.svg.replace("<g ", '<g data-illustration-profile="atlas-brand/1" '),
@@ -111,7 +113,7 @@ test("inline, viewer-compatible and print token selection is explicitly opt-in",
   );
   for (const [result, expected] of [
     [legacy, `--accent:${screenAccent("light")}`],
-    [brand, "--accent:var(--chart-1, #006580)"],
+    [brand, `--accent:var(--chart-1, ${BRAND_LIGHT.accent})`],
   ]) {
     const html = renderToStaticMarkup(
       createElement(M.InlineIllustration, { svg: result.svg, figure: true }),
@@ -125,7 +127,7 @@ test("inline, viewer-compatible and print token selection is explicitly opt-in",
       design: "whitepaper",
     }),
   );
-  assert.ok(printed.includes("--accent:#006580"));
+  assert.ok(printed.includes(`--accent:${BRAND_LIGHT.accent}`));
   assert.ok(!printed.includes("var(--chart-1"));
 });
 

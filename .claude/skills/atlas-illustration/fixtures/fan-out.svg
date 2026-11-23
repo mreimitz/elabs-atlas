@@ -1,39 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-17 -17 418 298" width="418" height="298" fill="none" font-family="'Source Sans 3', 'Source Sans Pro', Inter, Arial, sans-serif" role="img" aria-label="One gateway fans out to four services">
   <title>One gateway fans out to four services</title>
   <g data-part="flow-1" data-role="connector" data-motion="draw">
-    <path d="M128 136 L192 136 L192 24 L248 24" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <polygon class="arrowhead" points="256,24 248,27.5 248,20.5" fill="var(--ink, #54565A)" stroke="none"/>
+    <path d="M128 136 L192 136 L192 24 L248 24" fill="none" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <polygon class="arrowhead" points="256,24 248,27.5 248,20.5" fill="var(--ink, #414853)" stroke="none"/>
   </g>
   <g data-part="flow-2" data-role="connector" data-slot="accent" data-motion="draw">
-    <path d="M128 136 L192 136 L192 96 L248 96" fill="none" stroke="var(--accent, #009845)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <polygon class="arrowhead" points="256,96 248,99.5 248,92.5" fill="var(--accent, #009845)" stroke="none"/>
+    <path d="M128 136 L192 136 L192 96 L248 96" fill="none" stroke="var(--accent, #4F5A00)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <polygon class="arrowhead" points="256,96 248,99.5 248,92.5" fill="var(--accent, #4F5A00)" stroke="none"/>
   </g>
   <g data-part="flow-3" data-role="connector" data-motion="draw">
-    <path d="M128 136 L192 136 L192 168 L248 168" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <polygon class="arrowhead" points="256,168 248,171.5 248,164.5" fill="var(--ink, #54565A)" stroke="none"/>
+    <path d="M128 136 L192 136 L192 168 L248 168" fill="none" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <polygon class="arrowhead" points="256,168 248,171.5 248,164.5" fill="var(--ink, #414853)" stroke="none"/>
   </g>
   <g data-part="flow-4" data-role="connector" data-motion="draw">
-    <path d="M128 136 L192 136 L192 240 L248 240" fill="none" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <polygon class="arrowhead" points="256,240 248,243.5 248,236.5" fill="var(--ink, #54565A)" stroke="none"/>
+    <path d="M128 136 L192 136 L192 240 L248 240" fill="none" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <polygon class="arrowhead" points="256,240 248,243.5 248,236.5" fill="var(--ink, #414853)" stroke="none"/>
   </g>
   <g data-part="source" data-role="prop" data-hover="tint" data-slot="accent">
-    <rect x="0" y="112" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #009845)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="8" y="132" font-size="12" font-weight="600" fill="var(--ink, #54565A)">Gateway</text>
+    <rect x="0" y="112" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #4F5A00)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="8" y="132" font-size="12" font-weight="600" fill="var(--ink, #414853)">Gateway</text>
   </g>
   <g data-part="target-1" data-role="prop" data-hover="tint">
-    <rect x="256" y="0" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="264" y="20" font-size="12" fill="var(--ink, #54565A)">Billing</text>
+    <rect x="256" y="0" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="264" y="20" font-size="12" fill="var(--ink, #414853)">Billing</text>
   </g>
   <g data-part="target-2" data-role="prop" data-hover="tint" data-slot="accent">
-    <rect x="256" y="72" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #009845)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="264" y="92" font-size="12" font-weight="600" fill="var(--ink, #54565A)">Search</text>
+    <rect x="256" y="72" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--accent, #4F5A00)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="264" y="92" font-size="12" font-weight="600" fill="var(--ink, #414853)">Search</text>
   </g>
   <g data-part="target-3" data-role="prop" data-hover="tint">
-    <rect x="256" y="144" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="264" y="164" font-size="12" fill="var(--ink, #54565A)">Audit</text>
+    <rect x="256" y="144" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="264" y="164" font-size="12" fill="var(--ink, #414853)">Audit</text>
   </g>
   <g data-part="target-4" data-role="prop" data-hover="tint">
-    <rect x="256" y="216" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #54565A)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-    <text x="264" y="236" font-size="12" fill="var(--ink, #54565A)">Notify</text>
+    <rect x="256" y="216" width="128" height="48" rx="4" fill="var(--paper, #FFFFFF)" stroke="var(--ink, #414853)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+    <text x="264" y="236" font-size="12" fill="var(--ink, #414853)">Notify</text>
   </g>
 </svg>

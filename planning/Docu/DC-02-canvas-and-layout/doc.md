@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-23T09:01:55Z"
+timestamp: "2026-11-23T15:59:25Z"
 status: "current"
 ---
 
@@ -598,6 +598,22 @@ Completed 2026-11-01. Roadmap item: [DG-286](/Roadmap/completed/DG-286-element-e
 - `src/state/element-edit.ts`
 - `src/links/`
 - `src/spec/dialect/`
+
+### DG-316 — Equal line labels share only where the lines run together
+
+Completed 2026-11-23. Roadmap item: [DG-316](/Roadmap/completed/DG-316-line-labels-share-by-side/item.md).
+
+**Shipped:** Shared flow captions group by the side each flow meets the shared box; a caption split after layout places each flow's own label beside its route; per-flow shareLabel: false (dialect v1/v2, schema, editor help, viewer manifest, MCP dialect guide) keeps a flow's own label (64d07d8a; pnpm gate exit 0 1076s on patch-identical 4b6a323f; 5 reached DB suites green 134s; walk shareLabelWalk+labelPlacementWalk 12/12 60s; shared-label-place.test.mjs 8 tests with fail-without-fix proof)
+
+**Planned vs delivered:** Contract stays 3.14.0: shareLabel reaches MCP as guidance text and the capabilities hash only, no tool or argument change
+
+**Known gaps:** No inspector control for shareLabel (a new control needs the owner per the ui-controls rule; open decision); The change reaches 150 DB suites; tonight's --db all on main covers the ones not run; The retiring local-mode script tests/flow-label-groups.mjs was not run
+
+**Where the code lives:**
+
+- `src/edges/group-flow-labels.ts`
+- `src/spec/dialect/`
+- `scripts/tests/shared-label-place.test.mjs`
 
 ### DG-415 — Diagram theme fills and outlines
 

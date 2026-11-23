@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T15:54:55Z"
+timestamp: "2026-11-23T15:59:25Z"
 status: "active"
 ---
 
@@ -74,7 +74,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-307-atlas-authoring-evaluation](DG-307-atlas-authoring-evaluation/item.md) — Cross-client authoring evaluation and release evidence · `active`
 * [DG-312-announcement-emails](DG-312-announcement-emails/item.md) — Announcement emails to all Atlas users · `active`
 * [DG-313-mcp-picture-upload](DG-313-mcp-picture-upload/item.md) — MCP picture upload · `active`
-* [DG-316-line-labels-share-by-side](DG-316-line-labels-share-by-side/item.md) — Equal line labels share only where the lines run together · `active`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
 * [DG-320-design-theme-seams](DG-320-design-theme-seams/item.md) — Theme and design seams: schemas, kinds, slots, migrations, routes · `active`
 * [DG-324-diagrams-illustrations-read-theme](DG-324-diagrams-illustrations-read-theme/item.md) — Diagrams and illustrations read their theme · `active`
@@ -344,6 +343,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-311-product-page-fits-the](completed/DG-311-product-page-fits-the/item.md) — Product page fits the shared layout; icon and asset pickers fixed · `done`
 * [DG-314-mcp-product-facts-and](completed/DG-314-mcp-product-facts-and/item.md) — MCP product facts and catalog tools · `done`
 * [DG-315-public-edit-workflow](completed/DG-315-public-edit-workflow/item.md) — Public edit workflow: copy, suggest, approve, no publish step · `done`
+* [DG-316-line-labels-share-by-side](completed/DG-316-line-labels-share-by-side/item.md) — Equal line labels share only where the lines run together · `done`
 * [DG-317-server-heading-ids-every-write](completed/DG-317-server-heading-ids-every-write/item.md) — Every stored heading gets its comment id · `done`
 * [DG-318-link-previews-atlas-pages-cards](completed/DG-318-link-previews-atlas-pages-cards/item.md) — Link previews for Atlas pages and a card for sites that refuse framing · `done`
 * [DG-319-tags-on-every-asset](completed/DG-319-tags-on-every-asset/item.md) — Tags on every asset · `done`

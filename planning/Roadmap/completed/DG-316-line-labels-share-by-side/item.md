@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Equal line labels share only where the lines run together"
 description: "Two flows with the same label share one 'label ×N' caption only when they meet their common box on the same side; flows on opposite sides keep their own labels, and a flow can opt out of sharing with shareLabel: false."
 tags: ["roadmap", "DG-316"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
+timestamp: "2026-11-23T15:59:25Z"
+status: "done"
 mcp: "in-item"
 ---
 

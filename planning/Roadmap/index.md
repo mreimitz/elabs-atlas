@@ -44,7 +44,6 @@
 * [Cross-client authoring evaluation and release evidence](DG-307-atlas-authoring-evaluation/) - Browse cross-client authoring evaluation and release evidence.
 * [Announcement emails to all Atlas users](DG-312-announcement-emails/) - Browse announcement emails to all atlas users.
 * [MCP picture upload](DG-313-mcp-picture-upload/) - Browse mcp picture upload.
-* [Equal line labels share only where the lines run together](DG-316-line-labels-share-by-side/) - Browse equal line labels share only where the lines run together.
 * [Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording](DG-32-present-mode-v2/) - Browse present mode v2: full-screen, presenter window with speaker notes, story links, per-step png/svg, webm recording.
 * [Theme and design seams: schemas, kinds, slots, migrations, routes](DG-320-design-theme-seams/) - Browse theme and design seams: schemas, kinds, slots, migrations, routes.
 * [Diagrams and illustrations read their theme](DG-324-diagrams-illustrations-read-theme/) - Browse diagrams and illustrations read their theme.

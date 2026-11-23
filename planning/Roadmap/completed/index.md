@@ -208,6 +208,7 @@
 * [Product page fits the shared layout; icon and asset pickers fixed](DG-311-product-page-fits-the/) - Browse product page fits the shared layout; icon and asset pickers fixed.
 * [MCP product facts and catalog tools](DG-314-mcp-product-facts-and/) - Browse mcp product facts and catalog tools.
 * [Public edit workflow: copy, suggest, approve, no publish step](DG-315-public-edit-workflow/) - Browse public edit workflow: copy, suggest, approve, no publish step.
+* [Equal line labels share only where the lines run together](DG-316-line-labels-share-by-side/) - Browse equal line labels share only where the lines run together.
 * [Every stored heading gets its comment id](DG-317-server-heading-ids-every-write/) - Browse every stored heading gets its comment id.
 * [Link previews for Atlas pages and a card for sites that refuse framing](DG-318-link-previews-atlas-pages-cards/) - Browse link previews for atlas pages and a card for sites that refuse framing.
 * [Tags on every asset](DG-319-tags-on-every-asset/) - Browse tags on every asset.

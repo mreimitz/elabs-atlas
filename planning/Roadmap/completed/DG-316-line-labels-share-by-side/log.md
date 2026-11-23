@@ -3,6 +3,7 @@
 ## 2026-11-23
 
 * **Progress (branch `wp/DG-316`)**: per-flow `shareLabel: false` (dialect, schemas, editor help, MCP `guide` write rules, published sources) keeps that flow's own label; same-side fan-out test added. All milestones met; MCP disposition set to `in-item` since the guide now names the key. Stays `active` until the supervisor's proof runs on merged main.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-02. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-11-06
 

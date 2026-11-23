@@ -396,6 +396,7 @@ import {
   runStoryPageWalk,
 } from "./helpers/story-page-walk.mjs";
 import { storySceneEditStep } from "./helpers/story-scene-edit-walk.mjs";
+import { storyHeadFollowStep } from "./helpers/story-head-follow-walk.mjs";
 import {
   runSceneKindsMotionWalk,
   runSceneMotionWalk,
@@ -86215,6 +86216,8 @@ function walkSteps(origin) {
     // DG-364: E and Edit this slide on the reader open that slide in the slide editor; Done
     // reads the story at the same slide again.
     admin(storySceneEditStep({ api, check, shot, personalRootId }), starter),
+    // DG-432: an open story page on a diagram scene shows a new head saved elsewhere.
+    admin(storyHeadFollowStep({ api, check, shot, personalRootId }), starter),
     // The player's scene change: a leave and an enter layer with the authored transition.
     admin(sceneMotionWalk, starter),
     // Two scene kinds keep a drawn leave layer; Back mirrors; reduced motion plays nothing.

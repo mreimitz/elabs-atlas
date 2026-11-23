@@ -23,3 +23,8 @@ export function drawingPalette(options?: DrawingPaletteOptions): DrawingPalette;
 export function drawingPalettes(
   options?: Omit<DrawingPaletteOptions, "scheme">,
 ): Readonly<{ light: DrawingPalette; dark: DrawingPalette }>;
+/** `svgText` with each role token's backup colour set to `palette`'s; nothing else changes. */
+export function repaintDrawingFallbacks(
+  svgText: string,
+  palette: DrawingPalette,
+): string;

@@ -45,6 +45,8 @@ import {
   baseThemeDataSource,
   shippedIconFile,
   writePackIcons,
+  packDrawingPalette,
+  repaintPrimitiveFiles,
 } from "../server/organization-pack-plugin.mjs";
 import { loadOrganizationPack } from "../server/organization-pack.mjs";
 import { layeredCatalogTexts } from "../server/pack-catalog-files.mjs";
@@ -159,9 +161,9 @@ export async function buildManaged({
  * The release's `icons/` folder in `outDir`: the base `public/icons/`, the active organization
  * pack's icon sets with the layered `icons/index.json` (DG-347), then the pack's design artwork
  * at `icons/design/` (DG-348), so a pack piece that overrides a base piece's slug replaces its
- * file (DG-357).
+ * file (DG-357), then the catalog's ready-made drawings repainted in the pack's colours (DG-358).
  */
-export async function writeReleaseIcons({ from = root, outDir }) {
+export async function writeReleaseIcons({ from = root, outDir, palette }) {
   const pack = loadOrganizationPack({ root: from });
   await cp(resolve(from, "public/icons"), resolve(outDir, "icons"), {
     recursive: true,
@@ -169,6 +171,12 @@ export async function writeReleaseIcons({ from = root, outDir }) {
   writePackIcons(pack, resolve(outDir, "icons"));
   for (const { url, file } of packDesignArtwork(pack))
     await cp(file, resolve(outDir, url.slice(1)));
+  // DG-358: the catalog's ready-made drawings in the pack's backup colours (`palette`, absent the
+  // active pack's drawing palette); the neutral pack's leaves them byte for byte.
+  await repaintPrimitiveFiles(
+    resolve(outDir, "icons"),
+    palette ?? (await packDrawingPalette()),
+  );
 }
 
 /**

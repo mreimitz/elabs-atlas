@@ -20,7 +20,7 @@ Inside Atlas every drawing already paints with the active theme, but the drawing
 
 ## Milestones
 
-- [ ] The drawing kit's file palette, icon-core mapping, authoring profile and illustration primitives read their backup colours from the active pack; neutral values come from the default component theme
+- [x] The drawing kit's file palette, icon-core mapping, authoring profile and illustration primitives read their backup colours from the active pack; neutral values come from the default component theme
 - [ ] organization pack output unchanged: the pinned provenance and file-palette checks hold byte-identical under the organization pack
 - [x] A neutral check finds no organization palette value in any drawing file the neutral pack writes or serves
 

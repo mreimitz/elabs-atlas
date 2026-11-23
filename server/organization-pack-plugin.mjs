@@ -858,6 +858,95 @@ export function writePackIcons(loaded, iconsDir) {
   );
 }
 
+// DG-358: the catalog's Illustration Primitives (`public/icons/illustration-primitives/`, byte
+// for byte the drawing kit's fixtures) carry the toolkit's neutral backup colours behind their
+// tokens, the colours a file shows where nothing sets the tokens (an image, a download). Wherever
+// they are served (the dev server, a build that copies `public/`, `pnpm build:managed`) those
+// backups become the active pack's drawing palette (`src/themes/drawing-palette.mjs`), so a pack
+// with its own look ships them in its colours. The neutral pack's palette is the files' own
+// colours, so its output is byte for byte the source.
+export const PRIMITIVES_FOLDER = "illustration-primitives";
+const PRIMITIVE_FILE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.svg$/;
+const PRIMITIVE_URL = new RegExp(
+  `^/icons/${PRIMITIVES_FOLDER}/([a-z0-9]+(?:-[a-z0-9]+)*\\.svg)$`,
+);
+
+/**
+ * The active pack's drawing palette (the standard profile's light backups). Imported when first
+ * asked: the palette module reads the pack's theme data, whose repository source imports this
+ * plugin, so a static import here would be a cycle.
+ */
+export async function packDrawingPalette() {
+  const { drawingPalette } = await import(
+    new URL("../src/themes/drawing-palette.mjs", import.meta.url).href
+  );
+  return drawingPalette();
+}
+
+/** The primitive drawing files directly in `dir`: regular `<stem>.svg` files, never a link. */
+function primitiveFiles(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => PRIMITIVE_FILE.test(name))
+    .filter((name) => lstatSync(join(dir, name)).isFile())
+    .sort();
+}
+
+/**
+ * Repaints the primitive drawings a build wrote into `<iconsDir>/illustration-primitives/` with
+ * `palette`'s backup colours. A folder that is not there (a tree without the set) is left alone.
+ */
+export async function repaintPrimitiveFiles(iconsDir, palette) {
+  const { repaintDrawingFallbacks } = await import(
+    new URL("../src/themes/drawing-palette.mjs", import.meta.url).href
+  );
+  const dir = join(iconsDir, PRIMITIVES_FOLDER);
+  for (const name of primitiveFiles(dir)) {
+    const file = join(dir, name);
+    const text = readFileSync(file, "utf8");
+    const painted = repaintDrawingFallbacks(text, palette);
+    if (painted !== text) writeFileSync(file, painted);
+  }
+}
+
+/**
+ * Dev-server middleware: answers `/icons/illustration-primitives/<stem>.svg` with the file under
+ * `<publicDir>/icons/` repainted in `palette()`'s colours. Anything else, a name that is not a
+ * primitive file, or a link, is passed on.
+ */
+export function primitivesMiddleware({
+  publicDir,
+  palette = packDrawingPalette,
+}) {
+  return (request, response, next) => {
+    const match = PRIMITIVE_URL.exec((request.url ?? "").split("?")[0]);
+    if (
+      !match ||
+      !publicDir ||
+      (request.method !== "GET" && request.method !== "HEAD")
+    )
+      return next();
+    const dir = join(publicDir, "icons", PRIMITIVES_FOLDER);
+    if (!primitiveFiles(dir).includes(match[1])) return next();
+    Promise.all([
+      palette(),
+      import(
+        new URL("../src/themes/drawing-palette.mjs", import.meta.url).href
+      ),
+    ])
+      .then(([colours, { repaintDrawingFallbacks }]) => {
+        const text = repaintDrawingFallbacks(
+          readFileSync(join(dir, match[1]), "utf8"),
+          colours,
+        );
+        response.setHeader("Content-Type", "image/svg+xml");
+        response.setHeader("Cache-Control", "no-cache");
+        response.end(request.method === "HEAD" ? undefined : text);
+      })
+      .catch(next);
+  };
+}
+
 const ICON_TYPES = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
@@ -935,8 +1024,14 @@ export function packModule(loaded, id, { asset = "vite" } = {}) {
 /**
  * Vite plugin serving the pack modules. The pack is loaded at build or dev-server start, so a
  * malformed pack stops the build with the loader's one-line message before any page is served.
+ * `palette` is the async source of the catalog drawings' backup colours (DG-358; default: the
+ * active pack's drawing palette).
  */
-export function atlasPack({ root, env = process.env } = {}) {
+export function atlasPack({
+  root,
+  env = process.env,
+  palette = packDrawingPalette,
+} = {}) {
   let loaded = null;
   const load = () => (loaded ??= loadOrganizationPack({ root, env }));
   // DG-347: where a build copies `public/` (`icons/` among it), the pack's icon sets join it.
@@ -974,6 +1069,9 @@ export function atlasPack({ root, env = process.env } = {}) {
     },
     configureServer(server) {
       server.middlewares.use(packIconsMiddleware(load));
+      server.middlewares.use(
+        primitivesMiddleware({ publicDir: server.config.publicDir, palette }),
+      );
       server.middlewares.use((request, response, next) => {
         const favicon = faviconOf(load());
         if (!favicon || request.url?.split("?")[0] !== favicon.path)
@@ -1090,8 +1188,10 @@ export function atlasPack({ root, env = process.env } = {}) {
       const inlined = inlinePackStyleImports(code, pack);
       return inlined === null ? null : { code: inlined, map: null };
     },
-    writeBundle() {
-      if (publicIcons) writePackIcons(load(), publicIcons);
+    async writeBundle() {
+      if (!publicIcons) return;
+      writePackIcons(load(), publicIcons);
+      await repaintPrimitiveFiles(publicIcons, await palette());
     },
     watchChange(file) {
       if (

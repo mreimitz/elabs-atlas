@@ -22,6 +22,7 @@ import {
   BRAND_LIGHT,
   BRAND_PROFILE,
   BRAND_SCREEN_VARIABLES,
+  PALETTE_ROLES,
   THEMES,
 } from "../illustration/kit/file-palette.mjs";
 
@@ -100,4 +101,23 @@ export function drawingPalettes(options = {}) {
     light: drawingPalette({ ...options, scheme: "light" }),
     dark: drawingPalette({ ...options, scheme: "dark" }),
   });
+}
+
+/** A backup colour behind one of the seven role tokens: `var(--role, #RRGGBB)`. */
+const FALLBACK =
+  /var\(--(ink-faint|ink|paper|wash|shade|accent-2|accent),(\s*)#[0-9A-Fa-f]{6}\)/g;
+
+/**
+ * `svgText` with every role token's backup colour (`var(--role, #RRGGBB)`) set to `palette`'s,
+ * and nothing else touched: a ready-made drawing file shipped in the toolkit's defaults takes the
+ * theme's colours where it is served. A palette equal to the file's colours returns the same text.
+ */
+export function repaintDrawingFallbacks(svgText, palette) {
+  for (const role of PALETTE_ROLES)
+    if (!HEX6.test(palette?.[role] ?? ""))
+      throw new Error(`not a backup colour for ${role}: ${palette?.[role]}`);
+  return String(svgText).replace(
+    FALLBACK,
+    (_, role, space) => `var(--${role},${space}${palette[role]})`,
+  );
 }

@@ -82016,6 +82016,206 @@ async function storyExploreFallbacksWalk(
 }
 
 /**
+ * DG-292 milestone 2 (acceptance 9): Explore on a phone, on the hosted server. The pilot story is
+ * read on a 360 x 740 touch screen in Light and in Dark, by touch alone: Start, Next, Down into
+ * the second scene's first detail and Up back to it. The opening and every scene fit the screen
+ * without a sideways scroll, the stage takes the phone's width with the explanation under it (one
+ * column), every visible control lies inside the screen and meets the 24 px target size (WCAG
+ * 2.5.8, spacing exception included), and the
+ * scene is drawn in the theme. DG-412 (target-28) removed the full-screen viewer button: the stage
+ * itself fills the width, so no viewer is opened. The two-page harness
+ * (`story-explore-browser.mjs`, test 9) proves the same on a hand-made manifest.
+ */
+async function storyExplorePhoneWalk(origin, { admin }) {
+  const SMALL = { width: 360, height: 740 };
+  const fixture = readFileSync(
+    join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+    "utf8",
+  );
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId: await personalRootId(admin),
+    title: `Story explore phone ${Date.now()}`,
+    yaml: fixture,
+  });
+  const id = created.body?.id;
+  const manifest = id
+    ? await api(
+        admin,
+        "GET",
+        `/api/v1/stories/${id}/manifest?view=revision-live&mode=explore`,
+      )
+    : { status: 0, body: null };
+  const route = manifest.body?.routes?.find((r) => r.default);
+  const [first, second] = route?.stops ?? [];
+  const detour = manifest.body?.connections?.find(
+    (c) => c.meaning === "explore" && c.from === second,
+  );
+  check(
+    "Setup: the pilot story with a main route and a detour from its second scene",
+    created.status === 201 && Boolean(first && second && detour),
+    `create ${created.status} ${JSON.stringify(created.body?.error ?? "")}, manifest ${manifest.status}`,
+  );
+  if (!detour) return;
+  const at = (scene) => new RegExp(`#story/${id}/${scene}(?:&.*)?$`);
+  for (const theme of [LIGHT, DARK]) {
+    // A touch screen is a context of its own; it starts from the admin's sign-in, and its theme
+    // preference stays in it.
+    const context = await admin
+      .context()
+      .browser()
+      .newContext({
+        viewport: SMALL,
+        hasTouch: true,
+        isMobile: true,
+        storageState: await admin.context().storageState(),
+      });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    try {
+      // The theme is stored by the app's own page: a fresh page is blank and has no storage.
+      await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+      await wearTheme(page, origin, theme);
+      await page.goto(`${origin}/#story/${id}`, {
+        waitUntil: "domcontentloaded",
+      });
+      const opening = page.locator('[data-slot="explore-opening"]');
+      await expect(opening).toBeVisible({ timeout: 60000 });
+      const overflow = () =>
+        page.evaluate(() => ({
+          page: document.documentElement.scrollWidth - window.innerWidth,
+          body: document.body.scrollWidth - window.innerWidth,
+        }));
+      const fits = (o) => o.page <= 0 && o.body <= 0;
+      const atOpening = await overflow();
+      const pad = page.locator(
+        '[data-slot="explore-scene"] [data-slot="story-pad"]',
+      );
+      const tapPad = async (slot, scene) => {
+        await pad.locator(`[data-pad="${slot}"]`).tap();
+        await expect(page).toHaveURL(at(scene), { timeout: 30000 });
+      };
+      await opening.locator('[data-explore="start"]').tap();
+      await expect(page).toHaveURL(at(first), { timeout: 30000 });
+      await expect(pad).toBeVisible({ timeout: 30000 });
+      const atFirst = await overflow();
+      await tapPad("next", second);
+      const stage = page.locator(
+        `[data-explore="stage"]:has([data-story-stage][data-scene="${second}"])`,
+      );
+      await expect(stage).toBeVisible({ timeout: 30000 });
+      const atSecond = await overflow();
+      check(
+        `Explore (phone 360 x 740, ${theme}): a tap starts reading and Next goes on, with no sideways scroll on the opening or a scene`,
+        fits(atOpening) && fits(atFirst) && fits(atSecond),
+        JSON.stringify({ atOpening, atFirst, atSecond }),
+      );
+      // One column: the stage takes the phone's width, the explanation stands under it.
+      const column = await page.evaluate(() => {
+        const box = (sel) => {
+          const el = document.querySelector(sel);
+          const r = el?.getBoundingClientRect();
+          return r && r.width > 0
+            ? {
+                left: Math.round(r.left),
+                right: Math.round(r.right),
+                top: Math.round(r.top),
+                bottom: Math.round(r.bottom),
+              }
+            : null;
+        };
+        return {
+          stage: box('[data-explore="stage"]'),
+          told: box('[data-explore="told"]'),
+        };
+      });
+      check(
+        `Explore (phone, ${theme}): the stage fills the phone's width and the explanation stands under it, one column (no full-screen viewer needed, DG-412)`,
+        Boolean(column.stage) &&
+          column.stage.left >= 0 &&
+          column.stage.right <= SMALL.width &&
+          column.stage.right - column.stage.left >= SMALL.width - 24 &&
+          (!column.told || column.told.top >= column.stage.bottom - 1) &&
+          (await page.locator('[data-explore="viewer-open"]').count()) === 0,
+        JSON.stringify(column),
+      );
+      // WCAG 2.5.8 (target size, minimum): a control is at least 24 px, or a 24 px circle on its
+      // centre meets no other control (the spacing exception). Controls in an inert region (the
+      // closed details panel) and a skip link drawn only for screen readers until focused are
+      // not offered to a finger.
+      const reach = await page.evaluate((width) => {
+        const controls = [...document.querySelectorAll("button, a[href]")]
+          .filter(
+            (el) =>
+              el.getClientRects().length &&
+              getComputedStyle(el).visibility !== "hidden" &&
+              !el.closest("[data-story-stage], [inert]"),
+          )
+          .map((el) => ({
+            name: el.getAttribute("aria-label") || el.textContent?.trim(),
+            r: el.getBoundingClientRect(),
+          }))
+          .filter(({ r }) => r.width > 1 && r.height > 1);
+        const small = ({ r }) => r.width < 24 || r.height < 24;
+        const centre = ({ r }) => [r.left + r.width / 2, r.top + r.height / 2];
+        const toRect = ([x, y], { r }) =>
+          Math.hypot(
+            Math.max(r.left - x, 0, x - r.right),
+            Math.max(r.top - y, 0, y - r.bottom),
+          );
+        const spaced = (c) =>
+          controls.every((o) => {
+            if (o === c) return true;
+            const [x, y] = centre(c);
+            if (!small(o)) return toRect([x, y], o) >= 12;
+            const [u, v] = centre(o);
+            return Math.hypot(x - u, y - v) >= 24;
+          });
+        return controls
+          .filter(
+            (c) =>
+              c.r.left < 0 || c.r.right > width || (small(c) && !spaced(c)),
+          )
+          .map(
+            ({ name, r }) =>
+              `${name} ${Math.round(r.left)}-${Math.round(r.right)} ${Math.round(r.width)}x${Math.round(r.height)}`,
+          );
+      }, SMALL.width);
+      check(
+        `Explore (phone, ${theme}): every control lies on the screen and is big enough to tap (24 px, or spaced as WCAG 2.5.8 allows)`,
+        reach.length === 0,
+        reach.join(" | "),
+      );
+      const surface = await seenSurface(
+        page.locator('[data-slot="explore-scene"]'),
+      );
+      check(
+        `Explore (phone, ${theme}): the scene is drawn in the theme`,
+        surface.dark === (theme === DARK),
+        JSON.stringify(surface),
+      );
+      await shot(page, `story-explore-phone-${theme}`);
+      // Touch reaches a detail and back: Down enters the scene's first detour, Up returns.
+      await tapPad("down", detour.to);
+      const inDetail = await overflow();
+      await tapPad("up", second);
+      check(
+        `Explore (phone, ${theme}): Down opens the scene's detail and Up returns, by touch, without a sideways scroll`,
+        fits(inDetail) && fits(await overflow()),
+        JSON.stringify(inDetail),
+      );
+      check(
+        `Explore (phone, ${theme}): no page error`,
+        errors.length === 0,
+        errors.slice(0, 3).join(" | "),
+      );
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+/**
  * tests/fixtures/stories/minimal-mixed.md with its two `ws/` references made real: a hosted
  * create refuses a story naming documents that do not exist, and its closing slide fills
  * the end layout's required call to action, which the fixture leaves empty for tests that
@@ -88662,6 +88862,11 @@ function walkSteps(origin) {
         ...(await w.admin()),
         ...(await chris(w)),
       });
+    }),
+    // DG-292: the pilot story read on a 360 x 740 touch screen, in Light and in Dark.
+    step(storyExplorePhoneWalk, async (w) => {
+      await starter(w);
+      return storyExplorePhoneWalk(origin, await w.admin());
     }),
     step(storyWorkflowWalk, async (w) => {
       await starter(w);

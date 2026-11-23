@@ -39261,13 +39261,15 @@ async function toolbarsWalk(origin, { admin, adminName }) {
           const edge = lum(srgb(getComputedStyle(field).borderTopColor));
           const ground = lum(srgb(getComputedStyle(surface).backgroundColor));
           return {
+            edge: getComputedStyle(field).borderTopColor,
+            ground: getComputedStyle(surface).backgroundColor,
             radius: parseFloat(getComputedStyle(surface).borderTopLeftRadius),
             ratio:
               (Math.max(edge, ground) + 0.05) / (Math.min(edge, ground) + 0.05),
           };
         });
-        expect(facts.radius).toBe(8);
-        expect(facts.ratio).toBeGreaterThanOrEqual(3);
+        expect(facts.radius, JSON.stringify(facts)).toBe(8);
+        expect(facts.ratio, JSON.stringify(facts)).toBeGreaterThanOrEqual(3);
       },
     );
     await admin.keyboard.type("javascript:alert(1)");
@@ -40932,7 +40934,8 @@ async function craftProofWalk(origin, { admin, adminName }) {
               name,
               ratio: Number(ratio(line, under).toFixed(2)),
               need: 3,
-              fg: style.outlineColor,
+              fg: `${style.outlineColor} on ${target.tagName.toLowerCase()}${target.dataset.slot ? `[${target.dataset.slot}]` : ""}`,
+              bg: `rgb(${under.join(", ")})`,
               width: style.outlineWidth,
             };
           }
@@ -40949,6 +40952,7 @@ async function craftProofWalk(origin, { admin, adminName }) {
             return {
               name,
               ratio: Number(ratio(ink, under).toFixed(2)),
+              bg: `rgb(${under.join(", ")})`,
               need: large ? 3 : 4.5,
               fg: style.color,
               size,
@@ -41001,7 +41005,10 @@ async function craftProofWalk(origin, { admin, adminName }) {
       low.length === 0 && missing.length === 0,
       `${facts
         .filter((fact) => !fact.missing)
-        .map((fact) => `${fact.name} ${fact.ratio}/${fact.need}`)
+        .map(
+          (fact) =>
+            `${fact.name} ${fact.ratio}/${fact.need}${fact.ratio < fact.need ? ` (${fact.fg} over ${fact.bg})` : ""}`,
+        )
         .join(
           ", ",
         )}${missing.length ? `; not found: ${missing.join(", ")}` : ""}`,

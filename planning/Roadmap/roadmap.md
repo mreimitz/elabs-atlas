@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T08:14:28Z"
+timestamp: "2026-11-23T08:51:25Z"
 status: "active"
 ---
 
@@ -137,6 +137,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-431-story-primitive-looks-and](DG-431-story-primitive-looks-and/item.md) — Story primitive looks and design table styling · `planned`
 * [DG-432-open-story-page-follows](DG-432-open-story-page-follows/item.md) — Open story page follows a new head revision · `planned`
 * [DG-433-deck-rebuild-fixtures-and](DG-433-deck-rebuild-fixtures-and/item.md) — Deck rebuild fixtures and side-by-side check · `planned`
+* [DG-438-diagram-walk-contrast-fixes](DG-438-diagram-walk-contrast-fixes/item.md) — Diagram walk contrast fixes: selected node outline and field edges · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

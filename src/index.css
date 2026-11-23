@@ -831,7 +831,10 @@ body {
    only its border, shadow and mark recede. The selection is a heavy solid outline flush on the
    box, a node on its path a dashed one, and keyboard focus the design system's ring with its
    background gap and contour (FlowNodeCard), so the three differ in shape, not only in
-   colour. */
+   colour.
+   DG-438: both outlines draw in --primary-text, the brand hue's on-surface rung, because a
+   theme's --primary may be a plate too light to read as a line on a light canvas (the neutral
+   light theme's lime measures 1.3:1 there); the outline needs 3:1 (WCAG 1.4.11). */
 .react-flow__node.hl-faded:not(:focus-visible) > * {
   border-color: color-mix(in oklab, var(--border) 45%, transparent);
   box-shadow: none;
@@ -843,12 +846,12 @@ body {
   opacity: 0.2;
 }
 .react-flow__node.hl-selected > * {
-  outline: 3px solid var(--primary);
+  outline: 3px solid var(--primary-text);
   outline-offset: 0;
   border-radius: inherit;
 }
 .react-flow__node.hl-path > * {
-  outline: 2px dashed color-mix(in srgb, var(--primary) 65%, transparent);
+  outline: 2px dashed var(--primary-text);
   outline-offset: 0;
   border-radius: inherit;
 }

@@ -182,7 +182,11 @@
   /* Neutral hairlines; --border-strong darkened to clear WCAG 1.4.11 (≥3:1) vs --card/--background. */
   --border: oklch(0.88 0.004 257);
   --border-strong: oklch(0.65 0.008 257);
-  --input: oklch(0.88 0.004 257);
+  /* DG-438: a field's edge is an essential boundary (WCAG 1.4.11): 3:1 on every light
+     surface, --surface-muted included, so --input sits a little darker than --border-strong
+     (2.9:1 there). Owner choice 2026-11-23: every field, not only the link form; the owner
+     may narrow it to the link form later. */
+  --input: oklch(0.63 0.008 257);
   /* THE FOCUS RING IS THE BRAND PLATE ITSELF — a maintainer decision that
      SUPERSEDES ADR 0027 clauses 1 and 3 (see the ADR's 2026-08-16 amendment).
      It was `oklch(0.5 0.13 116.5)`, the lime hue at a deep rung chosen so the

@@ -256,7 +256,7 @@ test("a selected node is marked by a flush outline, apart from the focus ring", 
   const css = readFileSync(`${root}src/index.css`, "utf8");
   assert.match(
     css,
-    /\.react-flow__node\.hl-selected > \* \{\s*outline: 3px solid var\(--primary\);\s*outline-offset: 0;/,
+    /\.react-flow__node\.hl-selected > \* \{\s*outline: 3px solid var\(--primary-text\);\s*outline-offset: 0;/,
     "the selection outline sits flush, unlike the focus ring's gap",
   );
   assert.match(

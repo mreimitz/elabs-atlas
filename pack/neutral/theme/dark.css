@@ -105,7 +105,10 @@
   /* Warm-grey hairlines; --border-strong lightened to clear WCAG 1.4.11 (≥3:1) vs --card/--background. */
   --border: oklch(0.32 0.012 257);
   --border-strong: oklch(0.54 0.014 257);
-  --input: oklch(0.38 0.012 257);
+  /* DG-438: a field's edge is an essential boundary (WCAG 1.4.11): 3:1 on every dark
+     surface, --surface-muted included, so --input sits a little lighter than --border-strong
+     (2.9:1 there). Same rule as the light theme (owner choice 2026-11-23: every field). */
+  --input: oklch(0.56 0.014 257);
   /* THE FOCUS RING IS THE BRAND PLATE ITSELF — see the long note in
      themes/light.css, which supersedes ADR 0027 clauses 1 and 3. Was
      `oklch(0.78 0.16 116.5)`, the same hue one rung below the plate.

@@ -104,7 +104,6 @@
 * [Document blocks hardening](DG-414-document-blocks-hardening/) - Browse document blocks hardening.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [Phone header for document pages (RS-32 v2)](DG-422-phone-header-v2/) - Browse phone header for document pages (rs-32 v2).
-* [Heading ids on publication copies](DG-425-heading-ids-on-publication/) - Browse heading ids on publication copies.
 * [Story slide frame: region weight, ink and alignment, mirrored section, box budget](DG-429-story-slide-frame-region/) - Browse story slide frame: region weight, ink and alignment, mirrored section, box budget.
 * [Story panels, layout utilities, labelled arrows and a generated legend](DG-430-story-panels-layout-utilities/) - Browse story panels, layout utilities, labelled arrows and a generated legend.
 * [Story primitive looks and design table styling](DG-431-story-primitive-looks-and/) - Browse story primitive looks and design table styling.

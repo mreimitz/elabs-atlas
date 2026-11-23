@@ -2126,6 +2126,21 @@ Completed 2026-11-23. Roadmap item: [DG-420](/Roadmap/completed/DG-420-admin-mcp
 - `server/managed/mcp/design-tools.mjs`
 - `server/managed/mcp/tools.mjs`
 
+### DG-425 — Heading ids on publication copies
+
+Completed 2026-11-23. Roadmap item: [DG-425](/Roadmap/completed/DG-425-heading-ids-on-publication/item.md).
+
+**Shipped:** Landed as 6a9033f3: a folder publication's copies store every id-less Markdown heading with an id derived from the copy and the heading (sha256 of copy id, level, text, occurrence), so the snapshot hash, the reviewer's item snapshot and the copy at approval are the same bytes (migration 084 holds) and a heading that keeps its level and text keeps its id on republication; copy diagnostics move forward with the inserted ids. Gate exit 0 (913 s); managed-folder-publications DB suite green.
+
+**Planned vs delivered:** A single document's approval into Public does not add ids yet; that milestone moved to DG-434.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/public-copies.mjs`
+- `server/managed/folder-publication-services.mjs`
+
 ### DG-428 — DB suites build the managed engine bundle when it is missing or stale
 
 Completed 2026-11-22. Roadmap item: [DG-428](/Roadmap/completed/DG-428-engine-bundle-before-tests/item.md).

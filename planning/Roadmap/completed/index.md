@@ -268,6 +268,7 @@
 * [Story slide rendering fixes: tables, product cards, kicker, grid type scale](DG-421-story-slide-rendering-fixes/) - Browse story slide rendering fixes: tables, product cards, kicker, grid type scale.
 * [Hosted browser checks for the deck fidelity features](DG-423-hosted-browser-checks-for/) - Browse hosted browser checks for the deck fidelity features.
 * [Visual lens on a diagram kind without one draws the technical lens in documents](DG-424-visual-lens-on-a/) - Browse visual lens on a diagram kind without one draws the technical lens in documents.
+* [Heading ids on publication copies](DG-425-heading-ids-on-publication/) - Browse heading ids on publication copies.
 * [Marketecture: an empty diagram warns, and bands or tiles point to the right key](DG-426-marketecture-an-empty-diagram/) - Browse marketecture: an empty diagram warns, and bands or tiles point to the right key.
 * [Marketecture: a two-way arrow between neighbours keeps a minimum length](DG-427-marketecture-a-two-way/) - Browse marketecture: a two-way arrow between neighbours keeps a minimum length.
 * [DB suites build the managed engine bundle when it is missing or stale](DG-428-engine-bundle-before-tests/) - Browse db suites build the managed engine bundle when it is missing or stale.

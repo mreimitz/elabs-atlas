@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T01:30:35Z"
+timestamp: "2026-11-23T01:46:16Z"
 status: "active"
 ---
 
@@ -134,7 +134,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-422-phone-header-v2](DG-422-phone-header-v2/item.md) — Phone header for document pages (RS-32 v2) · `planned`
-* [DG-425-heading-ids-on-publication](DG-425-heading-ids-on-publication/item.md) — Heading ids on publication copies · `active`
 * [DG-429-story-slide-frame-region](DG-429-story-slide-frame-region/item.md) — Story slide frame: region weight, ink and alignment, mirrored section, box budget · `planned`
 * [DG-430-story-panels-layout-utilities](DG-430-story-panels-layout-utilities/item.md) — Story panels, layout utilities, labelled arrows and a generated legend · `planned`
 * [DG-431-story-primitive-looks-and](DG-431-story-primitive-looks-and/item.md) — Story primitive looks and design table styling · `planned`
@@ -419,6 +418,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-421-story-slide-rendering-fixes](completed/DG-421-story-slide-rendering-fixes/item.md) — Story slide rendering fixes: tables, product cards, kicker, grid type scale · `done`
 * [DG-423-hosted-browser-checks-for](completed/DG-423-hosted-browser-checks-for/item.md) — Hosted browser checks for the deck fidelity features · `done`
 * [DG-424-visual-lens-on-a](completed/DG-424-visual-lens-on-a/item.md) — Visual lens on a diagram kind without one draws the technical lens in documents · `done`
+* [DG-425-heading-ids-on-publication](completed/DG-425-heading-ids-on-publication/item.md) — Heading ids on publication copies · `done`
 * [DG-426-marketecture-an-empty-diagram](completed/DG-426-marketecture-an-empty-diagram/item.md) — Marketecture: an empty diagram warns, and bands or tiles point to the right key · `done`
 * [DG-427-marketecture-a-two-way](completed/DG-427-marketecture-a-two-way/item.md) — Marketecture: a two-way arrow between neighbours keeps a minimum length · `done`
 * [DG-428-engine-bundle-before-tests](completed/DG-428-engine-bundle-before-tests/item.md) — DB suites build the managed engine bundle when it is missing or stale · `done`

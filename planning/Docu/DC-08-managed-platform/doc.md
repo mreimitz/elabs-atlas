@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T14:14:28Z"
+timestamp: "2026-11-23T14:51:45Z"
 status: "current"
 ---
 
@@ -2258,6 +2258,24 @@ Completed 2026-11-23. Roadmap item: [DG-443](/Roadmap/completed/DG-443-bound-the
 - `server/managed/folder-publication-services.mjs`
 - `server/managed/repositories/hosted-catalog.mjs`
 - `server/managed/project-services.mjs`
+
+### DG-445 — Release add leaves no releases document on a stale project save
+
+Completed 2026-11-23. Roadmap item: [DG-445](/Roadmap/completed/DG-445-release-add-leaves-no/item.md).
+
+**Shipped:** 3f9da02f (DG-445): adding a first release creates its releases document and links it in one store transaction, so a stale If-Match answers 412 and leaves no releases document (unit test proven fail-without-fix; new managed-projects DB case green); approvalError lives once in routes/domain.mjs for the proposal and folder-publication approvals; the four product editing MCP tools answer a product past a YAML bound with the routes' 422 naming the bound (proven); each hosted catalog seed correction holds its output to the catalog bounds and skips with reason "output" (proven). pnpm gate exit 0 301s on eadad197; 8 DB suites green (129/0, 263s); the other 98 reached DB suites run in tonight's supervisor --db all. Opus reviewers: FIX then lead-verified small fixes on both builder branches.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Not done (no milestone): the repeated yamlWriteProblem passes per MCP save named in the why-text; the release-entry and Illustration Primitives seed corrections still stamp their receipt silently when their output would be past a bound (documented in docs/managed-catalog.md). Staleness found at execute is covered by the unit fake only, not on PostgreSQL.
+
+**Where the code lives:**
+
+- `server/managed/project-services.mjs`
+- `server/managed/content-services.mjs`
+- `server/managed/routes/domain.mjs`
+- `server/managed/mcp/product-tools.mjs`
+- `server/managed/repositories/hosted-catalog.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

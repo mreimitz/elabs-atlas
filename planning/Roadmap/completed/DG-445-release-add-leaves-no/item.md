@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Release add leaves no releases document on a stale project save"
 description: "Adding the first release to a project never leaves an unlinked releases document behind, including when the project file changes between the read and the link save."
 tags: ["roadmap", "DG-445"]
-timestamp: "2026-11-23T23:45:00Z"
-status: "active"
+timestamp: "2026-11-23T14:51:45Z"
+status: "done"
 mcp: "n/a: fixes an existing MCP path (project_release_add), no new hosted capability"
 ---
 

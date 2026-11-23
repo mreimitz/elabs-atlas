@@ -830,17 +830,11 @@ test("DG-361 the session keeps, per route, where the reader left off; a scene re
   }
 });
 
-test("DG-361 reader: the route's rail jumps, Next names its scene, the panel only with an explanation, the ending offers the other routes", async () => {
+/** DG-412: an Explore scene view on `manifest`, drawn again after each step of the session. */
+async function readerView(authored = manifest, extra = {}) {
   const { ExploreSceneView } = await load(
     "src/story-player/explore/scene-view.tsx",
   );
-  // The demo scene without an explanation: its panel is not drawn.
-  const authored = {
-    ...manifest,
-    scenes: manifest.scenes.map((scene) =>
-      scene.id === "s-demo" ? { ...scene, explanation: "" } : scene,
-    ),
-  };
   const session = createExploreSession({
     manifest: authored,
     persist: false,
@@ -856,26 +850,74 @@ test("DG-361 reader: the route's rail jumps, Next names its scene, the panel onl
         h(
           ThemeProvider,
           { storageKey: null },
-          h(ExploreSceneView, {
-            session,
-            snapshot: session.snapshot(),
-            info: pilotInfo,
-            saveFollowUp: async () => ({ ok: true }),
-          }),
+          extra.wrap
+            ? extra.wrap(
+                h(ExploreSceneView, {
+                  session,
+                  snapshot: session.snapshot(),
+                  info: pilotInfo,
+                  ...extra.props,
+                }),
+              )
+            : h(ExploreSceneView, {
+                session,
+                snapshot: session.snapshot(),
+                info: pilotInfo,
+                ...extra.props,
+              }),
         ),
       ),
     );
-  const q = (s) => host.querySelector(s);
-  const qa = (s) => [...host.querySelectorAll(s)];
-  const click = async (el) => {
-    await act(async () => el.click());
+  const q = (sel) => host.querySelector(sel);
+  const qa = (sel) => [...host.querySelectorAll(sel)];
+  const settle = async () => {
     await session.idle();
     await draw();
   };
+  const click = async (el) => {
+    await act(async () => el.click());
+    await settle();
+  };
+  const key = async (name, target = document.body) => {
+    await act(async () => {
+      target.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          key: name,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await settle();
+  };
+  const close = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    session.dispose();
+  };
+  return { session, host, draw, q, qa, settle, click, key, close };
+}
+
+const mainTitle = manifest.routes.find((r) => r.id === "rt-main").title;
+
+test("DG-361, DG-412 reader: the route's stations jump, Next names its scene, one told line, the route's end is one line and a check back to the story", async () => {
+  // The demo scene without an explanation: nothing is told under it.
+  const authored = {
+    ...manifest,
+    scenes: manifest.scenes.map((scene) =>
+      scene.id === "s-demo" ? { ...scene, explanation: "" } : scene,
+    ),
+  };
+  const v = await readerView(authored, {
+    props: { saveFollowUp: async () => ({ open() {} }) },
+  });
+  const { session, q, qa, click } = v;
   try {
     await session.start("rt-main");
-    await draw();
-    // The rail: every scene of the route, the first current, the mark in each stop's name.
+    await v.draw();
+    // The stations: every scene of the route, the first current, the mark in each name. DG-412:
+    // each station is a plain button in the Tab order (the arrows are the story's, never the
+    // line's), its tooltip the scene's title (target-20, `player.html` `.ln`).
     const stops = qa('[data-explore="rail-stop"]');
     assert.equal(stops.length, 9);
     assert.equal(
@@ -883,26 +925,32 @@ test("DG-361 reader: the route's rail jumps, Next names its scene, the panel onl
       "Your place on this route",
     );
     assert.equal(stops[0].getAttribute("aria-current"), "step");
-    assert.equal(stops[0].tabIndex, 0);
-    assert.equal(stops.filter((s) => s.tabIndex === 0).length, 1);
+    assert.equal(stops[0].textContent, "1");
+    assert.ok(stops.every((s) => s.tabIndex === 0));
     assert.match(
       stops[6].getAttribute("aria-label"),
       /^Go to stop 7 of 9: Content unavailable, not visited$/,
     );
-    // Title and position in the top bar; the explanation in its panel.
+    assert.equal(stops[6].getAttribute("title"), "Content unavailable");
+    // The scene's title for screen readers; the route and the place in the one bar (no document
+    // bar hosts this view, so it draws its own); the explanation is the one line under the scene.
     assert.equal(
       q('[data-explore="scene-title"]').textContent,
       "Why decisions wait for data",
     );
+    assert.equal(q('[data-explore="route-position"]').textContent, "1 of 9");
     assert.equal(
-      q('[data-explore="route-position"]').textContent,
-      "1 of 9 on this route",
+      q('[data-explore="position"]').textContent,
+      `${mainTitle} · 1 of 9`,
     );
-    assert.ok(q('[data-explore="panel"] [data-explore="explanation"]'));
-    // Next names the next scene.
-    const next = q('[data-story-control="continue"]');
-    assert.equal(next.getAttribute("aria-label"), "Next: Platform overview");
-    // A click on the rail jumps there; the earlier stops read as visited.
+    assert.equal(qa('[data-slot="reader-bar"]').length, 1);
+    assert.ok(q('[data-explore="told"] [data-explore="explanation"]'));
+    assert.equal(q('[data-explore="panel"]'), null);
+    // Next names the next scene, on the pad (the one accent control).
+    const next = q('[data-pad="next"]');
+    assert.equal(next.getAttribute("aria-label"), "Next, Platform overview");
+    assert.equal(q('[data-slot="story-control-strip"]'), null);
+    // A click on a station jumps there; the earlier stations read as visited.
     await click(stops[4]);
     assert.equal(session.snapshot().state.node, "s-demo");
     const after = qa('[data-explore="rail-stop"]');
@@ -910,114 +958,434 @@ test("DG-361 reader: the route's rail jumps, Next names its scene, the panel onl
     assert.equal(after[0].dataset.mark, "visited");
     assert.match(after[0].getAttribute("aria-label"), /, visited$/);
     assert.equal(after[1].dataset.mark, "not-visited");
-    // No explanation: no panel; the stage has the width.
-    assert.equal(q('[data-explore="panel"]'), null);
-    assert.equal(
-      q('[data-explore="route-position"]').textContent,
-      "5 of 9 on this route",
-    );
-    // The route's end: the ending lists the other route and what of it was not seen.
+    // No explanation: no told line.
+    assert.equal(q('[data-explore="told"]'), null);
+    assert.equal(q('[data-explore="route-position"]').textContent, "5 of 9");
+    // The route's end (target-23): one line, and Next is the check back to the story. Owner
+    // ruling 2026-11-22: the route's takeaway and next action are told in that same line.
     await act(async () => session.jump("s-next"));
-    await session.idle();
-    await draw();
-    const ending = q('[data-slot="explore-ending"]');
-    assert.ok(ending, "the ending at the route's last scene");
-    const other = ending.querySelector(
-      '[data-explore="other-route"][data-route="rt-tech"]',
-    );
-    assert.ok(other);
+    await v.settle();
+    const told = q('[data-explore="told"]');
+    assert.equal(told.dataset.kind, "end");
     assert.equal(
-      other.querySelector('[data-explore="other-route-unseen"]').textContent,
-      // The jump from the first stop to the fifth passed Platform overview by.
-      "3 scenes you have not seen: Platform overview, Architecture and Security detail",
+      told.textContent,
+      `End of ${mainTitle}. Decisions wait on data handling, not on analysis. Book a data review. The other routes are on the story page.`,
     );
-    const start = other.querySelector('[data-explore="other-route-start"]');
-    assert.equal(start.dataset.action, "start");
-    assert.equal(start.getAttribute("aria-label"), "Start Technical deep dive");
-    await click(start);
+    assert.equal(
+      told.querySelector('[data-explore="takeaway"]').textContent,
+      "Decisions wait on data handling, not on analysis.",
+    );
+    const action = told.querySelector('[data-explore="next-action"]');
+    assert.equal(action.tagName, "A");
+    assert.equal(action.getAttribute("href"), "/help/data-review");
+    assert.equal(action.textContent, "Book a data review");
+    assert.equal(qa('[data-explore="told"]').length, 1, "one line, no card");
+    assert.equal(q('[data-slot="explore-ending"]'), null);
+    assert.equal(q('[data-explore="unvisited-topics"]'), null);
+    const check = q('[data-pad="next"]');
+    assert.ok(check.hasAttribute("data-finish"));
+    assert.equal(check.getAttribute("aria-label"), "Finish");
+    await click(check);
+    assert.equal(session.snapshot().view, "opening");
+    // Another route from the story page: its own stations.
+    await act(async () => session.start("rt-tech"));
+    await v.settle();
     assert.equal(session.snapshot().state.route, "rt-tech");
-    assert.equal(session.snapshot().state.node, "s-overview");
     assert.equal(qa('[data-explore="rail-stop"]').length, 4);
-    // A scene opened on its own: Back to story only; no rail, no controls, no ending.
+    // A scene opened on its own: the way back and the check only; no route line, no end line.
     await act(async () => session.enterAlone("s-appendix"));
-    await session.idle();
-    await draw();
+    await v.settle();
     assert.ok(q('[data-explore="back-to-story"]'));
     assert.equal(q('[data-explore="rail"]'), null);
     assert.equal(q('[data-explore="route-position"]'), null);
-    assert.equal(q('[data-story-control="continue"]'), null);
-    assert.equal(q('[data-slot="explore-ending"]'), null);
+    assert.ok(q('[data-pad="next"]').hasAttribute("data-finish"));
+    assert.equal(q('[data-explore="told"][data-kind="end"]'), null);
   } finally {
-    await act(async () => root.unmount());
-    host.remove();
-    session.dispose();
+    await v.close();
   }
 });
 
-test("DG-361 reader: on a detour, Return and Continue route name where they lead; the rail keeps the stop it left from", async () => {
-  const { ExploreSceneView } = await load(
-    "src/story-player/explore/scene-view.tsx",
-  );
-  const session = createExploreSession({
-    manifest,
-    persist: false,
-    hash: `#story/${manifest.story}`,
-    adapterFor: adapter,
-  });
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  const draw = () =>
-    act(async () =>
-      root.render(
-        h(
-          ThemeProvider,
-          { storageKey: null },
-          h(ExploreSceneView, {
-            session,
-            snapshot: session.snapshot(),
-            info: pilotInfo,
-          }),
-        ),
-      ),
-    );
-  const q = (s) => host.querySelector(s);
-  // A wide screen: the strip shows Return and Continue route side by side (a phone keeps
-  // Continue route behind More).
-  const matchMedia = window.matchMedia;
-  window.matchMedia = (query) => ({
-    matches: true,
-    media: query,
-    addEventListener() {},
-    removeEventListener() {},
-  });
+test("DG-361, DG-412 reader: in a detour, Next leads back to its scene, the told line says where it hangs, its station's dot is filled", async () => {
+  const v = await readerView();
+  const { session, q, qa } = v;
   try {
     await session.enterBranch("s-overview", "cn-engine", "rt-main");
-    await draw();
+    await v.draw();
     assert.equal(session.snapshot().state.node, "s-engine");
-    const rail = [...host.querySelectorAll('[data-explore="rail-stop"]')];
+    const rail = qa('[data-explore="rail-stop"]');
     assert.equal(rail[1].dataset.mark, "current");
     assert.equal(rail[1].dataset.scene, "s-overview");
     assert.equal(
       q('[data-explore="route-position"]').textContent,
-      "Optional detail · Detour from Platform overview",
+      "detour from 2",
     );
-    const labels = [...host.querySelectorAll("[data-story-control]")].map(
-      (el) => el.getAttribute("aria-label"),
+    // target-22: "Detour from scene 2." and the detour's name; no detours line inside it.
+    const told = q('[data-explore="told"]');
+    assert.equal(told.dataset.kind, "detour");
+    assert.match(told.textContent, /^Detour from scene 2\. \S/);
+    assert.equal(q('[data-explore="detours"]'), null);
+    // The station the detour hangs from carries its dots; the open one is filled.
+    const dots = rail[1].parentElement.querySelectorAll(
+      '[data-explore="rail-detour"]',
     );
-    assert.ok(
-      labels.includes("Return to Platform overview"),
-      labels.join(" | "),
+    assert.ok(dots.length >= 1);
+    assert.equal(
+      rail[1].parentElement.querySelectorAll(
+        '[data-explore="rail-detour"][data-open]',
+      ).length,
+      1,
     );
-    assert.ok(
-      labels.includes("Continue route: Why governance"),
-      labels.join(" | "),
+    const open = [
+      ...rail[1].parentElement.querySelectorAll('[data-explore="rail-detour"]'),
+    ].findIndex((dot) => dot.hasAttribute("data-open"));
+    assert.equal(
+      open,
+      session.snapshot().nav.directions(session.snapshot().state).detour,
     );
-    assert.ok(!labels.includes("Continue main story"));
+    // Right inside a detour returns to its scene.
+    assert.equal(
+      q('[data-pad="next"]').getAttribute("aria-label"),
+      "Next, Back to “Platform overview”",
+    );
+    await v.key("ArrowRight");
+    assert.equal(session.snapshot().state.node, "s-overview");
+    assert.equal(session.snapshot().state.stack.length, 0);
   } finally {
-    window.matchMedia = matchMedia;
-    await act(async () => root.unmount());
-    host.remove();
-    session.dispose();
+    await v.close();
   }
+});
+
+test("DG-412 reader: the arrow keys move the story through the pad, also while the scene has the focus; the detours line enters a detour in one click", async () => {
+  const v = await readerView();
+  const { session, q, qa, click } = v;
+  try {
+    await session.start("rt-main");
+    await v.draw();
+    const first = session.snapshot().state.node;
+    await v.key("ArrowRight");
+    const second = session.snapshot().state.node;
+    assert.notEqual(second, first);
+    await v.key("ArrowLeft");
+    assert.equal(session.snapshot().state.node, first);
+    await v.key("ArrowRight");
+    assert.equal(session.snapshot().state.node, "s-overview");
+    // A focused element inside the stage (a diagram) still passes the arrows to the story.
+    const stage = q('[data-explore="stage"]');
+    const inner = document.createElement("button");
+    stage.append(inner);
+    inner.focus();
+    await v.key("ArrowDown", inner);
+    assert.equal(session.snapshot().state.stack.length, 1, "Down: a detour");
+    await v.key("ArrowUp", inner);
+    assert.equal(session.snapshot().state.node, "s-overview");
+    assert.equal(session.snapshot().state.stack.length, 0, "Up: back out");
+    assert.equal(second, "s-overview");
+    inner.remove();
+    // The detours line under the scene: one button per detour, each one click away (target-20).
+    const line = q('[data-explore="detours"]');
+    assert.ok(line, "the scene's detours are named under it");
+    const detours = qa('[data-explore="detour"]');
+    const directions = session
+      .snapshot()
+      .nav.directions(session.snapshot().state);
+    assert.equal(detours.length, directions.detours.length);
+    assert.match(
+      line.textContent,
+      directions.detours.length === 1
+        ? /^Detour from here/
+        : /^Detours from here/,
+    );
+    const last = detours.at(-1);
+    await click(last);
+    assert.equal(session.snapshot().state.stack.length, 1);
+    assert.equal(session.snapshot().state.node, directions.detours.at(-1).to);
+    // The pad: Back, Up, Down, Next; Next the one accent (default variant) control.
+    assert.deepEqual(
+      qa('[data-slot="story-pad"] [data-pad]').map((b) => b.dataset.pad),
+      ["back", "up", "down", "next"],
+    );
+  } finally {
+    await v.close();
+  }
+});
+
+test("DG-412 reader: a document bar that hosts the reader draws its parts; the scene then draws no bar of its own", async () => {
+  const {
+    useReaderBarHost,
+    ReaderBarPlace,
+    ReaderBarActions,
+    ReaderFollowUpItem,
+  } = await load("src/story-player/explore/reader-bar.tsx");
+  const seen = [];
+  function Bar() {
+    const model = useReaderBarHost(manifest.story);
+    seen.push(model);
+    return model
+      ? h(
+          "div",
+          { "data-test": "doc-bar" },
+          h(ReaderBarPlace, { model }),
+          h(ReaderBarActions, { model }),
+        )
+      : null;
+  }
+  const { TooltipProvider } = await import("@elabs-ai/components-ui");
+  const presented = [];
+  const edited = [];
+  const v = await readerView(manifest, {
+    wrap: (view) => h(TooltipProvider, null, h(Bar), view),
+    props: {
+      draft: true,
+      onPresenter: () => presented.push(1),
+      onRehearse: () => {},
+      onEdit: (key) => edited.push(key),
+    },
+  });
+  const { session, q } = v;
+  try {
+    await session.start("rt-main");
+    await v.draw();
+    await v.draw();
+    assert.equal(q('[data-slot="reader-bar"]'), null, "no second bar");
+    assert.equal(q('[data-explore="draft"]'), null, "the draft is the bar's");
+    const bar = q('[data-test="doc-bar"]');
+    assert.ok(bar, "the document bar draws the reader's parts");
+    assert.equal(
+      bar.querySelector('[data-explore="position"]').textContent,
+      `${mainTitle} · 1 of 9`,
+    );
+    const model = seen.at(-1);
+    assert.equal(model.followUp.disabled, false);
+    bar.querySelector('[data-story-action="presenter-view"]').click();
+    bar.querySelector('[data-story-action="edit-scene"]').click();
+    assert.deepEqual(presented, [1]);
+    const at = session.snapshot().state.node;
+    assert.deepEqual(edited, [at]);
+    assert.equal(typeof ReaderFollowUpItem, "function");
+    // The scene's letters: S presents, E edits, from the page.
+    await v.key("s");
+    await v.key("e");
+    assert.deepEqual(presented, [1, 1]);
+    assert.deepEqual(edited, [at, at]);
+  } finally {
+    // A second bar stays while the scene leaves: leaving clears what it shows.
+    const probe = document.createElement("div");
+    document.body.append(probe);
+    const probeRoot = createRoot(probe);
+    await act(async () =>
+      probeRoot.render(
+        h(
+          ThemeProvider,
+          { storageKey: null },
+          h(TooltipProvider, null, h(Bar)),
+        ),
+      ),
+    );
+    assert.ok(seen.at(-1), "the probe sees the reader");
+    await v.close();
+    assert.equal(seen.at(-1), null);
+    await act(async () => probeRoot.unmount());
+    probe.remove();
+  }
+});
+
+/** Opens a Radix menu from its trigger, as a keyboard does. */
+const openMenu = (trigger) =>
+  act(async () => {
+    trigger.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+
+test("DG-412 reader (owner ruling 2026-11-22): Esc goes back to the story page, as the bar's back does; not while a menu, popover or dialog is open", async () => {
+  const { READER_BAR_LABELS } = await load(
+    "src/story-player/explore/reader-bar.tsx",
+  );
+  const v = await readerView(manifest, {
+    props: { onRehearse: () => {} },
+  });
+  const { session, q } = v;
+  try {
+    await session.start("rt-main");
+    await v.draw();
+    await v.key("ArrowRight");
+    assert.equal(session.snapshot().state.node, "s-overview");
+    // The back's name and its key: the tooltip says Esc.
+    const back = q('[data-explore="storyline"]');
+    assert.equal(back.getAttribute("aria-keyshortcuts"), "Escape");
+    assert.equal(READER_BAR_LABELS.backKey, "Esc");
+    // An open dialog, popover or menu owns Esc, wherever the focus is.
+    for (const layer of [
+      '<div role="dialog" data-state="open"></div>',
+      '<div role="menu" data-state="open"></div>',
+      '<div data-radix-popper-content-wrapper><div data-state="open"></div></div>',
+    ]) {
+      const open = document.createElement("div");
+      open.innerHTML = layer;
+      document.body.append(open);
+      await v.key("Escape");
+      open.remove();
+      assert.equal(session.snapshot().view, "scene", `Esc kept by ${layer}`);
+    }
+    // The reader's own More menu: Esc closes the menu only.
+    await openMenu(q('[data-story-action="player-menu"]'));
+    const item = document.querySelector('[data-story-menu="rehearse"]');
+    assert.ok(item, "the menu is open");
+    await v.key("Escape", item);
+    assert.equal(session.snapshot().view, "scene", "Esc closed the menu only");
+    assert.equal(session.snapshot().state.node, "s-overview");
+    // A text field keeps its Esc.
+    const field = document.createElement("input");
+    q('[data-slot="reader-line"]').append(field);
+    await v.key("Escape", field);
+    field.remove();
+    assert.equal(session.snapshot().view, "scene", "a field keeps Esc");
+    // With nothing open, Esc is the way back to the story page.
+    await v.key("Escape");
+    assert.equal(session.snapshot().view, "opening");
+  } finally {
+    await v.close();
+  }
+});
+
+test("DG-412 reader (owner ruling 2026-11-22): More shows when its one line is Create follow-up draft (no Rehearse)", async () => {
+  const v = await readerView(manifest, {
+    props: { saveFollowUp: async () => ({ open() {} }) },
+  });
+  const { session, q } = v;
+  try {
+    await session.start("rt-main");
+    await v.draw();
+    const more = q('[data-story-action="player-menu"]');
+    assert.ok(more, "More is in the bar without Rehearse");
+    await openMenu(more);
+    assert.ok(document.querySelector('[data-story-menu="follow-up"]'));
+    assert.equal(document.querySelector('[data-story-menu="rehearse"]'), null);
+  } finally {
+    await v.close();
+  }
+});
+
+test("DG-412 reader (owner ruling 2026-11-22): the place in the bar names the section the scene sits in", async () => {
+  const v = await readerView();
+  const { session, q } = v;
+  try {
+    await session.start("rt-main");
+    await v.draw();
+    assert.equal(q('[data-explore="section-title"]'), null, "no section");
+    await act(async () => session.jump("in-gov/s-why"));
+    await v.settle();
+    assert.equal(
+      q('[data-explore="section-title"]').textContent,
+      "Governance essentials",
+    );
+    assert.equal(
+      q('[data-explore="position"]').textContent,
+      `Governance essentials · ${mainTitle} · 3 of 9`,
+    );
+    assert.equal(q('[data-explore="route-position"]').textContent, "3 of 9");
+    // Still one bar: no line of its own for the section.
+    assert.equal(
+      q('[data-explore="section-title"]').closest('[data-slot="reader-bar"]'),
+      q('[data-slot="reader-bar"]'),
+    );
+  } finally {
+    await v.close();
+  }
+  // The story's own section (DG-411 `groups`) is named the same way.
+  const own = await readerView(manifest, {
+    props: {
+      info: {
+        ...pilotInfo,
+        groups: [{ title: "The demo", scenes: ["s-demo"] }],
+      },
+    },
+  });
+  try {
+    await own.session.start("rt-main");
+    await act(async () => own.session.jump("s-demo"));
+    await own.settle();
+    assert.equal(
+      own.q('[data-explore="position"]').textContent,
+      `The demo · ${mainTitle} · 5 of 9`,
+    );
+  } finally {
+    await own.close();
+  }
+});
+
+test("DG-412 reader (owner ruling 2026-11-22): the phone's More starts a follow-up and has no Export; the story page's keeps Export", async () => {
+  const { DiagramOptionsMenu } = await load("src/shell/top-bar.tsx");
+  const runs = [];
+  const reader = {
+    storyId: manifest.story,
+    alone: false,
+    place: null,
+    editLabel: "Edit this scene",
+    back() {},
+    followUp: { disabled: false, run: () => runs.push(1) },
+  };
+  const lines = {};
+  for (const [name, model] of [
+    ["page", null],
+    ["reader", reader],
+  ]) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          h(
+            ThemeProvider,
+            { storageKey: null },
+            h(DiagramOptionsMenu, {
+              managedPath: null,
+              kind: "architecture",
+              direction: undefined,
+              nodeStyle: undefined,
+              disabled: false,
+              edit: false,
+              lensDisabled: false,
+              hasOverride: false,
+              viewDirection: undefined,
+              viewNodeStyle: undefined,
+              onViewDirectionChange() {},
+              onViewNodeStyleChange() {},
+              onReset() {},
+              phone: true,
+              canvasView: false,
+              presentStoryId: manifest.story,
+              reader: model,
+            }),
+          ),
+        ),
+      );
+      await openMenu(host.querySelector('[data-slot="document-file-menu"]'));
+      const menu = document.querySelector('[role="menu"]');
+      lines[name] = [...menu.querySelectorAll('[role="menuitem"]')].map(
+        (item) => item.dataset.storyMenu ?? item.textContent.trim(),
+      );
+      if (model) {
+        const item = menu.querySelector('[data-story-menu="follow-up"]');
+        await act(async () =>
+          item.dispatchEvent(new window.MouseEvent("click", { bubbles: true })),
+        );
+      }
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  }
+  assert.ok(lines.page.includes("Export"), "the story page offers Export");
+  assert.ok(!lines.page.includes("follow-up"));
+  assert.ok(lines.reader.includes("follow-up"), "the reader's More");
+  assert.ok(!lines.reader.includes("Export"), "no Export in the reader");
+  assert.ok(!lines.reader.some((line) => /\bpdf\b|download/i.test(line)));
+  assert.ok(lines.reader.includes("rehearse"));
+  assert.deepEqual(runs, [1], "the line starts the follow-up");
 });

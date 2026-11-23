@@ -1,19 +1,17 @@
 /**
- * DG-296 harness: "Review follow-up" on the Present presenter view and on the Explore route
- * ending, over a pilot-shaped story whose ids are document ids (so every entry gets its
- * directive and deep link). The hosted save is replaced by a recorder: it keeps what would be
- * sent to `POST /documents` in `followUpHarness.created()`, and `refuse=1` answers like a
+ * DG-296 harness: "Review follow-up" in the Explore reader, over a pilot-shaped story whose ids
+ * are document ids (so every entry gets its directive and deep link). The presenter offers no
+ * follow-up (DG-412, owner ruling 2026-11-22), so this harness mounts the reader only. The hosted save is replaced by a recorder: it keeps
+ * what would be sent to `POST /documents` in `followUpHarness.created()`, and `refuse=1` answers like a
  * refused Personal root (403 forbidden) until `followUpHarness.allow()` is called;
  * `refuse=busy` answers like a busy service (503), which a Retry can get past.
  *
- * Query: `mode=present|explore`, `theme=light|dark`, `refuse=1|busy`, `start=0` (Present not started). Served by the throwaway Vite server of
+ * Query: `mode=explore`, `theme=light|dark`, `refuse=1|busy`. Served by the throwaway Vite server of
  * scripts/tests/story-follow-up-browser.mjs.
  */
 import { harnessTheme } from "../../harness-theme";
 import "@elabs-ai/components-tokens/styles.css";
 import "../../../src/index.css";
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
 import { setStorageAccount } from "../../../src/managed/account-storage";
 import { ManagedApiError } from "../../../src/managed/client";
 import type { SceneAdapter } from "../../../src/story-player/adapter";
@@ -23,10 +21,6 @@ import type {
   SaveFollowUp,
 } from "../../../src/story-player/follow-up/follow-up-action";
 import type { ReadableScene } from "../../../src/story-player/manifest";
-import {
-  createPresenterSession,
-  PresenterView,
-} from "../../../src/story-player/present";
 import { createStubFactory } from "../stub-adapter";
 import { followUpInfo, followUpPilot } from "./pilot";
 
@@ -97,42 +91,19 @@ const harness = {
   manifest: () => manifest,
 };
 
-if (params.get("mode") === "explore") {
-  root.className = "h-dvh";
-  const mounted = mountExplore(root, {
-    manifest,
-    persist: false,
-    info: followUpInfo,
-    adapterFor: (scene) => card(scene),
-    saveFollowUp: save,
-  });
-  Object.assign(harness, {
-    coverage: () => mounted.session.coverage(),
-    idle: () => mounted.session.idle(),
-    session: mounted.session,
-  });
-} else {
-  if (!location.hash) location.hash = `#story/${manifest.story}`;
-  const session = createPresenterSession({
-    manifest,
-    adapterFor: (scene) => card(scene),
-    hash: location.hash,
-    rehearse: true,
-    persist: false,
-  });
-  createRoot(root).render(
-    <StrictMode>
-      <PresenterView session={session} saveFollowUp={save} />
-    </StrictMode>,
-  );
-  // `start=0`: the state before the first scene is entered (nothing covered yet).
-  if (params.get("start") !== "0") await session.start();
-  Object.assign(harness, {
-    coverage: () => session.coverage(),
-    idle: () => session.idle(),
-    session,
-  });
-}
+root.className = "h-dvh";
+const mounted = mountExplore(root, {
+  manifest,
+  persist: false,
+  info: followUpInfo,
+  adapterFor: (scene) => card(scene),
+  saveFollowUp: save,
+});
+Object.assign(harness, {
+  coverage: () => mounted.session.coverage(),
+  idle: () => mounted.session.idle(),
+  session: mounted.session,
+});
 
 Object.assign(window, { followUpHarness: harness });
 document.documentElement.dataset.harness = "ready";

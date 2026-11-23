@@ -623,9 +623,11 @@ story:
   const before = await counts();
   // Criterion 5's "session", as this suite runs it: one manifest read (what the Present page
   // asks the server for when it opens) plus the player's pure functions in this process
-  // (navigation, coverage, composition, check), then the save. The hosted Present page's own
-  // reads in a browser are not repeated here; the walk step storyFollowUpWalk
-  // (scripts/tests/managed-e2e-browser.mjs) covers them.
+  // (navigation, coverage, composition, check), then the save. The hosted page's own reads in a
+  // browser are not repeated here; the walk step storyFollowUpWalk
+  // (scripts/tests/managed-e2e-browser.mjs) is the browser proof. It starts in the reader: the
+  // story's scenes read with Next, then More, then "Create follow-up draft" (DG-412, owner
+  // ruling 2026-11-22: the presenter has no follow-up).
   // The session: Alice presents her draft (present mode), as the Present page reads it.
   const presented = await composed.dependencies.storyManifests.manifest({
     actor: alice.actor,

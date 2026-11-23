@@ -208,19 +208,29 @@ player decides who owns the focus (`src/story-player/chrome/story-keys.ts`). Eac
 the story's control strip shows its key, and every key has a control, so nothing needs the
 keyboard. Present and Explore use the same keys.
 
-| Keys         | What it does                                                                                                                              |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `→`, `Space` | Continue: the next reveal, the next scene, finish a section, or "Return to …" at the end of a side trip; the control's label says which   |
-| `↓`          | Explore: open the one detail branch, or the list of branches when there are several (an unavailable branch is listed, its title withheld) |
-| `↑`          | Return: leave the side trip and go back to the scene it started from, as it was                                                           |
-| `←`          | Back: the scene seen before this one, even after a jump                                                                                   |
-| `M`          | Map: open or close the story map                                                                                                          |
-| `Home`       | Story overview                                                                                                                            |
-| `Esc`        | Leave a frame (a demo or other external page) and give the focus back to the strip, or close the map; it does nothing else in a story     |
+| Keys         | What it does                                                                                                                                                                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `→`, `Space` | Continue (Next on the pad): the next build, the next scene, or at the end of a detour back to the scene it hangs from; the pad's tooltip says which                                                                                                   |
+| `←`          | Back: the previous build of this scene first, then the place seen before this one                                                                                                                                                                     |
+| `↓`          | Explore (Down on the pad): enter this scene's first detour; inside a detour, go on to the scene's next one (an unavailable detour opens, its title withheld)                                                                                          |
+| `↑`          | Return (Up on the pad): from a detour to the scene's previous detour, or from the first one back to the scene, as it was                                                                                                                              |
+| `J`          | Jump: follow this scene's link to another scene (the first one, when it has several); it leaves the route and does not come back                                                                                                                      |
+| `M`          | Map: open or close the story map                                                                                                                                                                                                                      |
+| `Home`       | Story overview                                                                                                                                                                                                                                        |
+| `Esc`        | Leave a frame (a demo or other external page) and give the focus back to the strip, or close the map. Otherwise, in the reader, back to the story page (the bar's back arrow); an open menu, popover or dialog, a field or a focused diagram keeps it |
 
-- **Story keys stop** while a text field, media controls (a video), an active diagram or
-  document scene, or an external frame owns the focus: those keep their own keys. A focused
-  strip button keeps `Space` and `Enter` for itself.
+A story runs in two directions (DG-412). Left and right run along the route, builds first.
+Down and up go into the detours of the current scene and back out. The pad under the scene
+shows the same moves: Back, Up over Down, Next, and a link icon before them when the scene has
+a link. A direction that does not exist here is dimmed, and its tooltip says so. Down sits on a
+gray plate when a detour is waiting, and its tooltip names the detour.
+
+- **The arrow keys always move the story**, also while a diagram, an illustration or a
+  document scene has the focus. Every other key stays with that scene. Story keys stop
+  completely while a text field, media controls (a video) or an external frame owns the focus:
+  those keep their own keys. A focused strip button keeps `Space` and `Enter` for itself.
+- **In a document scene** with the focus inside the excerpt, the arrow keys move the story too;
+  the mouse wheel, touch and `Page Up`/`Page Down` still scroll the excerpt.
 - **An external frame may swallow `Esc`.** So a frame scene always shows a "Leave frame"
   control on the strip, which comes before the scene in the tab order: `Shift` `Tab` or a click
   always gets out.
@@ -229,8 +239,8 @@ keyboard. Present and Explore use the same keys.
 - **Reduced motion** (the system setting, or Atlas's own motion setting): every key goes to the
   same place, and the scene changes at once instead of fading in.
 - **On a phone** the strip shows Continue, Return and Map; the other controls are under More.
-- **At the end of a side trip** Continue already reads "Return to …", so the strip shows that
-  control once; `↑` still returns.
+- **At the end of a detour** `→` goes back to the scene the detour hangs from, so one clicker
+  button is enough to get back on the route; `↑` goes back at any point.
 
 ### Present
 
@@ -249,7 +259,8 @@ compact arrangement without these dividers.
 
 Present (DG-291) uses the keys above in the presenter view, except `M` and `Home`, and adds
 these. They come from `PRESENT_KEYS` in `src/story-player/present/present-keys.ts` and follow
-the same focus rules: nothing fires in the search field, a dialog, a frame or a native scene.
+the same focus rules: nothing fires in the search field, a dialog or a frame, and a native scene
+(a diagram) passes on only the four arrow keys.
 
 - `PageDown` and `PageUp`: advance and go back, as `→` and `←` do. Remote clickers send these
   keys (some send `→` and `←`, which work too).

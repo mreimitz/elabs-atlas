@@ -105,11 +105,20 @@ async function open({
 
 const view = (page) => page.evaluate(() => window.exploreHarness.view());
 const idle = (page) => page.evaluate(() => window.exploreHarness.idle());
+// DG-412 (RS-32 v2 target-20, -22, -23): the reader's pad (next, back, up, down, link) stands
+// where the control strip stood; the explanation is the one told line under the scene; the
+// route's end is that line's "end" kind; the bar's back leads to the story page.
 const control = (page, slot) =>
+  page.locator(`[data-slot='story-pad'] [data-pad='${slot}']`).first();
+const told = (page) => page.locator("[data-explore='told']");
+const endLine = (page) =>
+  page.locator("[data-explore='told'][data-kind='end']");
+/** A detour named under the scene (the old Explore menu item), one click. */
+const detour = (page, name) =>
   page
-    .locator(`[data-slot='story-control-strip'] [data-story-control='${slot}']`)
-    .first();
-const panel = (page) => page.locator("[data-explore='panel']");
+    .locator("[data-explore='detours'] [data-explore='detour']")
+    .filter({ hasText: name });
+const nextName = (page) => control(page, "next").getAttribute("aria-label");
 async function press(page, slot) {
   await control(page, slot).click();
   await idle(page);
@@ -422,7 +431,7 @@ await test("linear path: Continue only walks the default route, fallbacks hold, 
         /The walkthrough shows the checkout in three steps\./,
       );
       assert.match(
-        await panel(page).innerText(),
+        await told(page).innerText(),
         /A short walkthrough of the checkout\./,
       );
     }
@@ -435,24 +444,21 @@ await test("linear path: Continue only walks the default route, fallbacks hold, 
         await page.locator("[data-explore='unavailable']").textContent(),
         "The pricing details are shared in the meeting.",
       );
-      // The panel without its route position ("6 of 9", "7 of 9"), markup included.
-      unreadablePanels[v.scene] = await page.evaluate(() => {
-        const copy = document
-          .querySelector("[data-explore='panel']")
-          .cloneNode(true);
-        copy.querySelector("[data-explore='route-position']")?.remove();
-        return copy.innerHTML;
-      });
+      // The told line (the old explanation panel; the route position is in the bar now, not in
+      // it), markup included.
+      unreadablePanels[v.scene] = await page.evaluate(
+        () => document.querySelector("[data-explore='told']").innerHTML,
+      );
     }
     if (v.scene !== "s-next" && MAIN_ORDER.includes(v.scene)) {
       const index = MAIN_ORDER.indexOf(v.scene);
       assert.equal(
         await page.locator("[data-explore='route-position']").textContent(),
-        `${index + 1} of ${MAIN_ORDER.length} on this route`,
+        `${index + 1} of ${MAIN_ORDER.length}`,
       );
     }
-    if (await page.locator("[data-slot='explore-ending']").count()) break;
-    await press(page, "continue");
+    if (await endLine(page).count()) break;
+    await press(page, "next");
   }
   assert.deepEqual(seen, MAIN_ORDER);
   // DG-288: a restricted and a withdrawn scene are indistinguishable to the reader.
@@ -465,7 +471,12 @@ await test("linear path: Continue only walks the default route, fallbacks hold, 
     unreadablePanels["s-locked"],
     /restricted|withdrawn|no longer/i,
   );
-  const ending = page.locator("[data-slot='explore-ending']");
+  assert.deepEqual(errors, []);
+  // DG-412 (target-23, owner ruling 2026-11-22): the route's end is one line under the last
+  // scene. The route's takeaway and next action are told in it; the unvisited topics are not
+  // listed (the line's pointer to the story page replaces that list).
+  const ending = endLine(page);
+  assert.equal(await ending.count(), 1);
   assert.equal(
     await ending.locator("[data-explore='takeaway']").textContent(),
     "Decisions wait on data handling, not on analysis.",
@@ -474,122 +485,95 @@ await test("linear path: Continue only walks the default route, fallbacks hold, 
     await ending.locator("[data-explore='next-action']").getAttribute("href"),
     "/help/data-review",
   );
-  assert.deepEqual(
-    await ending
-      .locator("[data-explore-topic]")
-      .evaluateAll((els) => els.map((e) => e.dataset.exploreTopic)),
-    ["s-arch", "s-engine", "in-gov/s-audit"],
+  assert.match(
+    await ending.textContent(),
+    /The other routes are on the story page\.$/,
   );
-  // A topic is a way in; Back to the opening returns there.
-  await ending.locator("[data-explore-topic='s-engine']").click();
-  await idle(page);
-  assert.equal((await view(page)).scene, "s-engine");
-  assert.deepEqual(errors, []);
   await context.close();
 });
 
 await test("ending: the second named route ends with its own takeaway; a detail branch offers Return to its origin", async () => {
   const { page, context } = await open();
   await startRoute(page, "rt-tech");
-  for (
-    let n = 0;
-    n < 6 && !(await page.locator("[data-slot='explore-ending']").count());
-    n++
-  )
-    await press(page, "continue");
+  for (let n = 0; n < 6 && !(await endLine(page).count()); n++)
+    await press(page, "next");
   const v = await view(page);
   assert.equal(v.scene, "s-next");
   assert.equal(v.route, "rt-tech");
+
+  // A detail branch: no ending; Next names its origin (the pad's "Back to <origin>").
+  // DG-412 (target-20): the bar's back is the way to the story page.
+  await page.locator("[data-explore='storyline']").click();
+  await idle(page);
+  await startRoute(page, "rt-main");
+  await press(page, "next");
+  await detour(page, "How the engine works").click();
+  await idle(page);
+  assert.equal((await view(page)).scene, "s-engine");
+  assert.equal(await endLine(page).count(), 0);
+  // At a branch end Next is the way back ("Back to <origin>"), named once (target-20).
+  assert.match(await nextName(page), /Back to “Platform overview”/);
   assert.equal(
-    await page.locator("[data-explore='takeaway']").textContent(),
+    await page.locator("[data-explore='route-position']").textContent(),
+    // DG-361: a detour names the stop it left from ("detour from 2": Platform overview is the
+    // route's second scene; the bar's "Detour from scene N." is the told line's).
+    `detour from ${MAIN_ORDER.indexOf("s-overview") + 1}`,
+  );
+  // DG-412 (target-23, owner ruling 2026-11-22): the second route's own takeaway and next action
+  // are told in its end line.
+  await page.locator("[data-explore='storyline']").click();
+  await idle(page);
+  await startRoute(page, "rt-tech");
+  for (let n = 0; n < 6 && !(await endLine(page).count()); n++)
+    await press(page, "next");
+  assert.equal(
+    await endLine(page).locator("[data-explore='takeaway']").textContent(),
     "One governed engine serves every app.",
   );
   assert.equal(
-    await page.locator("[data-explore='next-action']").textContent(),
+    await endLine(page).locator("[data-explore='next-action']").textContent(),
     "Read the architecture guide",
-  );
-
-  // A detail branch: no ending; Return names its origin.
-  await page.locator("[data-explore='back-to-opening']").click();
-  await idle(page);
-  await startRoute(page, "rt-main");
-  await press(page, "continue");
-  await control(page, "explore").click();
-  await page.getByRole("menuitem", { name: "How the engine works" }).click();
-  await idle(page);
-  assert.equal((await view(page)).scene, "s-engine");
-  assert.equal(await page.locator("[data-slot='explore-ending']").count(), 0);
-  // At a branch end Continue is the Return ("Return to <origin>"), shown once (DG-289 chrome).
-  assert.match(
-    await control(page, "continue").innerText(),
-    /Return to Platform overview/,
-  );
-  assert.equal(
-    await page.locator("[data-explore='route-position']").textContent(),
-    // DG-361: off the route the position names the stop the detour left from.
-    "Optional detail · Detour from Platform overview",
   );
   await context.close();
 });
 
-// 3, 4. Nested detail and Return; Back after Go to.
-await test("nested detail: overview > architecture > security, Return twice restores scene and adapter state; Back after Go to", async () => {
+// 3, 4. Detours and Return; Back after Go to.
+// DG-412 (RS-32 v2 "Navigation: two directions"): a detour is one level. Inside one, Down and Up
+// move between the scene's detours and Next is the way back, so the old overview > architecture >
+// security nesting (stack 2, "Return twice") is not reachable from the pad. This test keeps its
+// assertions on what is: Return restores the scene and adapter state, a detour's Next names its
+// origin, and Back after Go to restores the actual previous scene and its adapter state.
+await test("detours: overview > architecture, Return restores scene and adapter state; Back after Go to", async () => {
   const { page, context, errors } = await open();
   await page.locator("[data-explore='start']").click();
   await idle(page);
-  await press(page, "continue");
+  await press(page, "next");
   assert.equal((await view(page)).scene, "s-overview");
   await page.evaluate(() =>
     window.exploreHarness.setCapture("s-overview", { zoom: 2 }),
   );
-  await control(page, "explore").click();
-  await page
-    .getByRole("menuitem", { name: "Explore the architecture" })
-    .click();
+  assert.equal(
+    await page
+      .locator("[data-explore='detours'] [data-explore='detour']")
+      .count(),
+    2,
+    "the line under the scene names both detours",
+  );
+  await detour(page, "Explore the architecture").click();
   await idle(page);
   assert.deepEqual(
     [(await view(page)).scene, (await view(page)).stack],
     ["s-arch", 1],
   );
-  await page.evaluate(() =>
-    window.exploreHarness.setCapture("s-arch", { zoom: 3 }),
-  );
-  await press(page, "explore");
-  assert.deepEqual(
-    [(await view(page)).scene, (await view(page)).stack],
-    ["s-security", 2],
-  );
   await shot(page, "scene-with-choices-detail");
-
-  // 4. Go to the appendix, then Back: the actual previous scene and its detour context.
-  await press(page, "goto");
-  assert.equal((await view(page)).scene, "s-appendix");
-  await press(page, "back");
+  // Inside a detour, Down is the scene's next detour (the old second Explore).
+  await press(page, "down");
   assert.deepEqual(
     [(await view(page)).scene, (await view(page)).stack],
-    ["s-security", 2],
+    ["s-engine", 1],
   );
-
-  assert.match(
-    await control(page, "continue").innerText(),
-    /Return to Architecture/,
-  );
-  await press(page, "continue");
-  assert.deepEqual(
-    [(await view(page)).scene, (await view(page)).stack],
-    ["s-arch", 1],
-  );
-  assert.ok(
-    (await page.evaluate(() => window.exploreHarness.calls("s-arch"))).includes(
-      'restore({"zoom":3})',
-    ),
-    "architecture's adapter state restored",
-  );
-  assert.match(
-    await control(page, "continue").innerText(),
-    /Return to Platform overview/,
-  );
-  await press(page, "continue");
+  assert.match(await nextName(page), /Back to “Platform overview”/);
+  await press(page, "next");
   assert.deepEqual(
     [(await view(page)).scene, (await view(page)).stack],
     ["s-overview", 0],
@@ -600,27 +584,73 @@ await test("nested detail: overview > architecture > security, Return twice rest
     ).includes('restore({"zoom":2})'),
     "overview's adapter state restored",
   );
+
+  // 4. On the technical route: Go to the appendix, then Back: the actual previous scene and its
+  // adapter state (the old nested Return's restore of the architecture).
+  await page.locator("[data-explore='storyline']").click();
+  await idle(page);
+  await startRoute(page, "rt-tech");
+  await press(page, "next");
+  assert.equal((await view(page)).scene, "s-arch");
+  await page.evaluate(() =>
+    window.exploreHarness.setCapture("s-arch", { zoom: 3 }),
+  );
+  await press(page, "next");
+  assert.deepEqual(
+    [(await view(page)).scene, (await view(page)).stack],
+    ["s-security", 0],
+  );
+  await press(page, "link");
+  assert.equal((await view(page)).scene, "s-appendix");
+  await press(page, "back");
+  assert.deepEqual(
+    [(await view(page)).scene, (await view(page)).stack],
+    ["s-security", 0],
+  );
+  await press(page, "back");
+  assert.equal((await view(page)).scene, "s-arch");
+  assert.ok(
+    (await page.evaluate(() => window.exploreHarness.calls("s-arch"))).includes(
+      'restore({"zoom":3})',
+    ),
+    "architecture's adapter state restored",
+  );
   assert.deepEqual(errors, []);
   await context.close();
 });
 
 // 5. Deep link to a detail.
-await test("deep link: a detail opens with its section context, no Back, Story overview leads to the opening", async () => {
+await test("deep link: a detail opens with its section context, no Back, the bar's back leads to the story page", async () => {
   const { page, context } = await open({ hash: "#story/pilot/in-gov/s-audit" });
   const v = await view(page);
   assert.deepEqual(
     [v.view, v.scene, v.entry, v.history],
     ["scene", "in-gov/s-audit", "deep-link", 0],
   );
-  assert.match(
-    await page.locator("[data-explore='section-title']").textContent(),
-    /Governance essentials/,
+  // DG-412 (target-20): the pad's Back is dimmed, not absent; the bar's back is Story overview.
+  assert.equal(
+    await page
+      .locator(
+        "[data-slot='story-pad'] [data-pad='back']:not([aria-disabled='true'])",
+      )
+      .count(),
+    0,
+    "no fabricated Back",
   );
-  assert.equal(await control(page, "back").count(), 0, "no fabricated Back");
-  await press(page, "overview");
+  await page.locator("[data-explore='storyline']").click();
+  await idle(page);
   assert.equal((await view(page)).view, "opening");
   assert.equal((await view(page)).hash, "#story/pilot");
+  // DG-412 (target-20, owner ruling 2026-11-22): the section is named in the bar's place text.
   await context.close();
+  const again = await open({ hash: "#story/pilot/in-gov/s-audit" });
+  assert.match(
+    await again.page
+      .locator("[data-explore='position'] [data-explore='section-title']")
+      .textContent(),
+    /Governance essentials/,
+  );
+  await again.context.close();
 });
 
 // 6, 7, 12. Explanations without notes, the map, revocation.
@@ -635,7 +665,7 @@ await test("explanations shown, no presenter notes anywhere; map marks; revocati
     await page.locator("[data-explore='explanation']").textContent(),
     "Sources feed one engine; apps read from it. Two optional detours explain the parts.",
   );
-  await press(page, "continue");
+  await press(page, "next");
   assert.equal((await view(page)).scene, "s-arch");
   assert.equal(
     await page.locator("[data-explore='explanation']").textContent(),
@@ -686,7 +716,7 @@ await test("explanations shown, no presenter notes anywhere; map marks; revocati
   assert.match(await row("s-arch").innerText(), /Content unavailable/);
   assert.doesNotMatch(await map.innerText(), /\bArchitecture\b/);
   await page.keyboard.press("Escape");
-  await press(page, "continue");
+  await press(page, "next");
   assert.equal(
     (await view(page)).scene,
     "s-security",
@@ -701,7 +731,7 @@ await test("explanations shown, no presenter notes anywhere; map marks; revocati
 
 // 9. Phone, both themes.
 for (const theme of ["light", "dark"])
-  await test(`phone 360 x 740 (${theme}): no sideways scroll, controls in reach, full-screen viewer opens and closes`, async () => {
+  await test(`phone 360 x 740 (${theme}): no sideways scroll, controls in reach, the stage fills the width`, async () => {
     const { page, context, errors } = await open({
       width: 360,
       height: 740,
@@ -713,20 +743,19 @@ for (const theme of ["light", "dark"])
     assert.notEqual((await view(page)).view, "opening", "a tap starts reading");
     await idle(page);
     await noHorizontalScroll(page, "scene");
-    await press(page, "continue");
+    await press(page, "next");
     assert.equal((await view(page)).scene, "s-overview");
-    const opener = page.locator("[data-explore='viewer-open']");
-    await opener.click();
-    await idle(page);
-    assert.equal((await view(page)).viewer, true);
-    const box = await page.locator("[data-explore='viewer']").boundingBox();
-    assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 360, 740]);
-    await page.locator("[data-explore='viewer-close']").click();
-    await idle(page);
-    assert.equal((await view(page)).viewer, false);
+    // DG-412 (target-28): the reader has no full-screen viewer button; the stage itself takes
+    // the phone's width, which is what the viewer was for. It stands inside the viewport.
     assert.equal(
-      await page.evaluate(() => document.activeElement?.dataset.explore),
-      "viewer-open",
+      await page.locator("[data-explore='viewer-open']").count(),
+      0,
+      "no full-screen viewer button",
+    );
+    const box = await page.locator("[data-explore='stage']").boundingBox();
+    assert.ok(
+      box.x >= 0 && box.x + box.width <= 360 && box.width >= 360 - 24,
+      `the stage fills the phone width: ${JSON.stringify(box)}`,
     );
     // Every visible control lies inside the viewport width and is at least 24 px tall.
     const outside = await page.evaluate(() =>
@@ -781,10 +810,15 @@ await test("keyboard only: default route, one detail and Return, map by key, Esc
   await page.keyboard.press("ArrowRight");
   await idle(page);
   assert.equal((await view(page)).scene, "s-overview");
-  // One detail: ArrowDown opens the branch menu (two choices), Enter picks, ArrowUp returns.
+  // One detail: the line under the scene names two detours, ArrowDown enters the first (no
+  // menu to pick from: DG-412, target-22), ArrowUp returns.
+  assert.equal(
+    await page
+      .locator("[data-explore='detours'] [data-explore='detour']")
+      .count(),
+    2,
+  );
   await page.keyboard.press("ArrowDown");
-  await page.getByRole("menu").waitFor();
-  await page.keyboard.press("Enter");
   await idle(page);
   assert.equal((await view(page)).stack, 1);
   await page.keyboard.press("ArrowUp");
@@ -804,7 +838,8 @@ await test("keyboard only: default route, one detail and Return, map by key, Esc
   for (let n = 0; n < 20 && !onMap; n++) {
     await page.keyboard.press("Tab");
     onMap = await page.evaluate(
-      () => document.activeElement?.dataset.storyControl === "map",
+      // DG-412: the Map control is the flow icon at the left of the line under the scene.
+      () => document.activeElement?.dataset.explore === "flow",
     );
   }
   assert.ok(onMap, "Tab reaches the Map control");
@@ -820,12 +855,12 @@ await test("keyboard only: default route, one detail and Return, map by key, Esc
   await idle(page);
   assert.equal((await view(page)).map, false);
   assert.equal(
-    await page.evaluate(() => document.activeElement?.dataset.storyControl),
-    "map",
+    await page.evaluate(() => document.activeElement?.dataset.explore),
+    "flow",
     "focus returns to the Map control",
   );
   for (let n = 0; n < 12; n++) {
-    if (await page.locator("[data-slot='explore-ending']").count()) break;
+    if (await endLine(page).count()) break;
     await page
       .locator("body")
       .focus()
@@ -834,7 +869,7 @@ await test("keyboard only: default route, one detail and Return, map by key, Esc
     await idle(page);
   }
   assert.equal((await view(page)).scene, "s-next");
-  assert.ok(await page.locator("[data-slot='explore-ending']").count());
+  assert.ok(await endLine(page).count());
   // Home leads back to the opening.
   await page.keyboard.press("Home");
   await idle(page);
@@ -863,7 +898,7 @@ await test("map on a long story: the current scene, or the section holding it, i
     });
     await page.locator("[data-explore='start']").click();
     await idle(page);
-    for (let n = 0; n < steps; n++) await press(page, "continue");
+    for (let n = 0; n < steps; n++) await press(page, "next");
     const scene = (await view(page)).scene;
     await page.keyboard.press("m");
     await page.locator("[data-slot='explore-map']").waitFor();
@@ -966,9 +1001,7 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
     const coldBefore = await work();
     await timed(() =>
       document
-        .querySelector(
-          "[data-slot='story-control-strip'] [data-story-control='continue']",
-        )
+        .querySelector("[data-slot='story-pad'] [data-pad='next']")
         .click(),
     );
     const coldAction = (await work()) - coldBefore;
@@ -984,9 +1017,7 @@ await test("timing: study 8 budgets on the 40-scene story", async () => {
       switches.push(
         await timed(() =>
           document
-            .querySelector(
-              "[data-slot='story-control-strip'] [data-story-control='continue']",
-            )
+            .querySelector("[data-slot='story-pad'] [data-pad='next']")
             .click(),
         ),
       );
@@ -1055,22 +1086,16 @@ await test("screenshots", async () => {
       await shot(page, `opening-${tag}`);
       await page.locator("[data-explore='start']").click();
       await idle(page);
-      await press(page, "continue");
+      await press(page, "next");
       await shot(page, `scene-choices-${tag}`);
       await page.keyboard.press("m");
       await page.locator("[data-slot='explore-map']").waitFor();
       await idle(page);
       await shot(page, `map-${tag}`);
       await page.keyboard.press("Escape");
-      for (
-        let n = 0;
-        n < 10 && !(await page.locator("[data-slot='explore-ending']").count());
-        n++
-      )
-        await press(page, "continue");
-      await page
-        .locator("[data-slot='explore-ending']")
-        .scrollIntoViewIfNeeded();
+      for (let n = 0; n < 10 && !(await endLine(page).count()); n++)
+        await press(page, "next");
+      await endLine(page).scrollIntoViewIfNeeded();
       await shot(page, `ending-${tag}`);
       await context.close();
 
@@ -1084,7 +1109,7 @@ await test("screenshots", async () => {
       await shot(stress.page, `stress-opening-${tag}`);
       await stress.page.locator("[data-explore='start']").click();
       await idle(stress.page);
-      for (let n = 0; n < 12; n++) await press(stress.page, "continue");
+      for (let n = 0; n < 12; n++) await press(stress.page, "next");
       await noHorizontalScroll(stress.page, `stress scene ${tag}`);
       await shot(stress.page, `stress-scene-${tag}`);
       await stress.page.keyboard.press("m");

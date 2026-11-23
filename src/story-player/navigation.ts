@@ -22,6 +22,13 @@
  *   (`derived: "link"`) is never offered as a strip go-to: the slide itself carries it.
  * - A deep link `#story/<id>/<scene-id>[/<beat>]` opens with an empty stack and history and
  *   offers only "Story overview" and "Start the main route" (concept §4).
+ * - Two directions (DG-412, RS-32 v2 "Navigation: two directions"): `directions` and `move`
+ *   give the pad's five moves over the same state. Next and Back run along the route, builds
+ *   first; Down enters the scene's first detour (an Explore connection) and, inside one, goes on
+ *   to the scene's next detour; Up goes back to the previous detour or the scene; Link follows
+ *   the scene's first authored go-to and does not return. Next at a detour's end returns to the
+ *   scene it hangs from, as Continue always has. With no history (a deep link), Back still runs
+ *   along the route: the previous press at its last build, or out of a detour to its scene.
  *
  * Captures are opaque here: the scene adapter decides what one holds, and the controller passes
  * the object through unchanged.
@@ -160,6 +167,59 @@ export interface CaptureOption {
   readonly capture?: Capture;
 }
 
+/** DG-412: the pad's five moves; the arrow keys and `J` press them. */
+export type StoryDirection = "back" | "up" | "down" | "next" | "link";
+
+/** DG-412: one detour of a scene (an Explore connection), as the pad and the detour line name it. */
+export interface Detour {
+  readonly edgeId: string;
+  /** The scene the detour opens (a section's first scene). */
+  readonly to: SceneKey;
+  /** The authored connection label; may be empty. */
+  readonly label: string;
+  /** The opened scene's title ({@link UNAVAILABLE_TITLE} for a placeholder). */
+  readonly title: string;
+  readonly unavailable: boolean;
+}
+
+/** DG-412: the scene's link: an authored go-to that leaves the line and does not return. */
+export interface SceneLink {
+  readonly edgeId: string;
+  readonly to: SceneKey;
+  readonly label: string;
+  readonly title: string;
+  /** The target's stop on the active route, or null when it is not on it. */
+  readonly routeIndex: number | null;
+}
+
+/** DG-412: where each pad direction leads from here; null where it does not exist. */
+export interface Directions {
+  /** Right: what the next press shows (`kind: "end"` after the last press). */
+  readonly next: Successor;
+  /**
+   * Left: the previous build of this scene, else the place seen before this one; with no
+   * history, the scene a detour hangs from, else the previous press along the route.
+   */
+  readonly back:
+    | { readonly kind: "beat"; readonly beat: number }
+    | { readonly kind: "scene"; readonly to: SceneKey; readonly beat: number }
+    | null;
+  /** Down: the detour waiting here (inside a detour, the scene's next one). */
+  readonly down: Detour | null;
+  /** Up: the previous detour of the scene, or the scene this place hangs from. */
+  readonly up:
+    | { readonly kind: "detour"; readonly detour: Detour }
+    | { readonly kind: "scene"; readonly to: SceneKey }
+    | null;
+  readonly link: SceneLink | null;
+  /** The scene this place hangs from: the detour's origin, else the current scene. */
+  readonly anchor: SceneKey;
+  /** The detours of `anchor`, in authored order. */
+  readonly detours: readonly Detour[];
+  /** The index in `detours` of the detour shown now, or -1 when not in one. */
+  readonly detour: number;
+}
+
 interface NodeInfo {
   readonly key: SceneKey;
   readonly title: string;
@@ -264,6 +324,17 @@ export interface Navigator {
   progress(s: NavState): Progress;
   /** Scenes one step away (Back, Return, Continue, Explore, Go to): the adjacent-cache candidates. */
   adjacent(s: NavState): readonly SceneKey[];
+  /** DG-412: where each pad direction leads from `s`. */
+  directions(s: NavState): Directions;
+  /**
+   * DG-412: one press of a pad direction. Returns `s` unchanged when the direction does not
+   * exist here (see `directions`); Down past the detour limit returns `s` with its notice.
+   */
+  move(
+    s: NavState,
+    direction: StoryDirection,
+    options?: CaptureOption,
+  ): NavState;
 }
 
 export function createNavigator(
@@ -504,6 +575,145 @@ export function createNavigator(
     const owner = containers(key)[0];
     return owner !== undefined ? (instances.get(owner) ?? null) : null;
   };
+
+  // DG-412, two directions. A detour is an Explore connection of the scene it hangs from; the
+  // frame it pushed names it (`via`), so the place knows which detour it is in.
+  const detourOf = (c: ManifestConnection): Detour => {
+    const to = entryOf(c.to);
+    const node = nodeOf(to);
+    return {
+      edgeId: c.id,
+      to,
+      label: c.label,
+      title: node.title,
+      unavailable: node.placeholder,
+    };
+  };
+
+  /** The detour `s` is in: its frame, its scene's detours and its index; null off a detour. */
+  const detourAt = (s: NavState) => {
+    const frame = s.stack.at(-1);
+    if (!frame) return null;
+    const edges = outgoing(frame.origin, "explore");
+    const index = edges.findIndex((c) => c.id === frame.via);
+    return index === -1 ? null : { frame, edges, index };
+  };
+
+  /** From inside one detour to another of the same scene: the frame is kept, renamed. */
+  const sibling = (
+    s: NavState,
+    frame: Frame,
+    edge: ManifestConnection,
+    capture: Capture,
+  ): NavState =>
+    visit(
+      s,
+      entryOf(edge.to),
+      {
+        routeIndex: frame.routeIndex,
+        stack: [...s.stack.slice(0, -1), { ...frame, via: edge.id }],
+      },
+      capture,
+    );
+
+  /** The scene's link: its first authored go-to (a slide's derived link returns, so is not one). */
+  const linkOf = (s: NavState): ManifestConnection | undefined =>
+    outgoing(s.node, "goto").find((c) => c.derived !== "link");
+
+  /** The last scene of `key`: a section's last scene, nested sections followed. */
+  const exitOf = (key: SceneKey, seen = 0): SceneKey => {
+    const last = instances.get(key)?.scenes.at(-1);
+    return last !== undefined && seen < 64 ? exitOf(last, seen + 1) : key;
+  };
+
+  /**
+   * DG-412, Left along the route when no history says where the reader came from (a deep link,
+   * a session opened mid-route): the scene before this one in its section, else the previous
+   * stop of the route. Null off the route, in a detail member or at the route's first stop.
+   */
+  function routePredecessor(
+    s: NavState,
+  ): { readonly to: SceneKey; readonly routeIndex: number | null } | null {
+    if (s.stack.length) return null;
+    let child = s.node;
+    for (const instKey of containers(s.node)) {
+      const inst = instances.get(instKey);
+      if (!inst) break;
+      const index = inst.scenes.indexOf(child);
+      if (index === -1) return null; // a detail member: not on a sequence
+      const previous = inst.scenes[index - 1];
+      if (previous !== undefined)
+        return { to: exitOf(previous), routeIndex: s.routeIndex };
+      child = instKey;
+    }
+    const route = routeById(s.route);
+    if (!route || s.routeIndex == null || route.stops[s.routeIndex] !== child)
+      return null;
+    const previous = route.stops[s.routeIndex - 1];
+    return previous !== undefined
+      ? { to: exitOf(previous), routeIndex: s.routeIndex - 1 }
+      : null;
+  }
+
+  function directions(s: NavState): Directions {
+    const inDetour = detourAt(s);
+    const anchor = inDetour ? inDetour.frame.origin : s.node;
+    const edges = inDetour ? inDetour.edges : outgoing(s.node, "explore");
+    const detours = edges.map(detourOf);
+    const index = inDetour ? inDetour.index : -1;
+    const down = inDetour
+      ? (detours[index + 1] ?? null)
+      : s.stack.length < MAX_FRAMES
+        ? (detours[0] ?? null)
+        : null;
+    const previous = inDetour ? detours[index - 1] : undefined;
+    const top = s.stack.at(-1);
+    const up: Directions["up"] = previous
+      ? { kind: "detour", detour: previous }
+      : top
+        ? { kind: "scene", to: top.origin }
+        : null;
+    // Left: the previous build, else the place seen before; with no history, the scene a detour
+    // hangs from (as Up), else the previous press along the route at its last build.
+    const last = s.history.at(-1);
+    const before = last || top ? null : routePredecessor(s);
+    const back: Directions["back"] =
+      s.beat > 0
+        ? { kind: "beat", beat: s.beat - 1 }
+        : last
+          ? { kind: "scene", to: last.node, beat: last.beat }
+          : top
+            ? { kind: "scene", to: top.origin, beat: top.beat }
+            : before
+              ? {
+                  kind: "scene",
+                  to: before.to,
+                  beat: nodeOf(before.to).beats - 1,
+                }
+              : null;
+    const edge = linkOf(s);
+    const linkTo = edge ? entryOf(edge.to) : null;
+    const link: SceneLink | null =
+      edge && linkTo !== null
+        ? {
+            edgeId: edge.id,
+            to: linkTo,
+            label: edge.label,
+            title: titleOf(linkTo),
+            routeIndex: routeIndexFor(s.route, linkTo),
+          }
+        : null;
+    return {
+      next: successor(s),
+      back,
+      down,
+      up,
+      link,
+      anchor,
+      detours,
+      detour: index,
+    };
+  }
 
   const api: Navigator = {
     manifest,
@@ -808,6 +1018,59 @@ export function createNavigator(
       for (const c of outgoing(s.node, "goto")) add(entryOf(c.to));
       return keys;
     },
+
+    directions,
+
+    move(s, direction, { capture } = {}) {
+      switch (direction) {
+        case "next":
+          return api.next(s, { capture });
+        case "back": {
+          if (s.beat > 0)
+            return {
+              ...s,
+              beat: s.beat - 1,
+              restore: undefined,
+              notice: undefined,
+            };
+          if (s.history.length) return api.back(s);
+          if (s.stack.length) return api.return(s, { capture });
+          // No history: along the route, leaving none behind (Left again goes on back).
+          const before = routePredecessor(s);
+          return before
+            ? {
+                node: before.to,
+                beat: nodeOf(before.to).beats - 1,
+                route: s.route,
+                routeIndex: before.routeIndex,
+                stack: [],
+                history: [],
+                entry: s.entry,
+              }
+            : s;
+        }
+        case "down": {
+          const inDetour = detourAt(s);
+          if (!inDetour) {
+            const first = outgoing(s.node, "explore")[0];
+            return first ? api.explore(s, first.id, { capture }) : s;
+          }
+          const edge = inDetour.edges[inDetour.index + 1];
+          return edge ? sibling(s, inDetour.frame, edge, capture) : s;
+        }
+        case "up": {
+          const inDetour = detourAt(s);
+          const edge = inDetour?.edges[inDetour.index - 1];
+          if (inDetour && edge)
+            return sibling(s, inDetour.frame, edge, capture);
+          return api.return(s, { capture });
+        }
+        case "link": {
+          const edge = linkOf(s);
+          return edge ? api.goTo(s, edge.id, { capture }) : s;
+        }
+      }
+    },
   };
   return api;
 }
@@ -994,6 +1257,7 @@ export type KeyOperation =
   | "explore"
   | "return"
   | "back"
+  | "link"
   | "map"
   | "overview"
   | "leave-frame"
@@ -1009,6 +1273,8 @@ export const STORY_KEYS: readonly {
   { key: "ArrowDown", op: "explore" },
   { key: "ArrowUp", op: "return" },
   { key: "ArrowLeft", op: "back" },
+  { key: "j", op: "link" },
+  { key: "J", op: "link" },
   { key: "m", op: "map" },
   { key: "M", op: "map" },
   { key: "Home", op: "overview" },
@@ -1022,6 +1288,18 @@ const LOCAL_OWNERS: ReadonlySet<FocusOwner> = new Set([
   "frame",
 ]);
 
+/**
+ * The four arrow keys (DG-412, RS-32 v2 reading rule 5): they move the story also while an
+ * active canvas (a diagram, an illustration, a document scene) owns focus; every other key stays
+ * with it.
+ */
+const ARROW_KEYS: ReadonlySet<string> = new Set([
+  "ArrowRight",
+  "ArrowLeft",
+  "ArrowUp",
+  "ArrowDown",
+]);
+
 export interface KeyInput {
   readonly key: string;
   readonly altKey?: boolean;
@@ -1031,7 +1309,8 @@ export interface KeyInput {
 
 /**
  * Maps a key to a story operation, or null when the key belongs to someone else. Keys never
- * advance the story while a text field, media control, active canvas or frame owns focus. Escape
+ * advance the story while a text field, media control or frame owns focus; an active canvas
+ * keeps every key but the four arrows, which always move the story (DG-412). Escape
  * leaves a frame or closes the map; a cross-origin frame may swallow it, so the chrome always
  * keeps a visible control outside the frame as well.
  */
@@ -1046,6 +1325,8 @@ export function operationForKey(
       : owner === "map"
         ? "close-map"
         : null;
+  if (owner === "canvas" && ARROW_KEYS.has(input.key))
+    return STORY_KEYS.find((row) => row.key === input.key)?.op ?? null;
   if (LOCAL_OWNERS.has(owner)) return null;
   if (owner === "map")
     return input.key === "m" || input.key === "M" ? "close-map" : null;

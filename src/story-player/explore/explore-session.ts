@@ -40,6 +40,7 @@ import {
   type NavState,
   type Navigator,
   type Operation,
+  type StoryDirection,
 } from "../navigation";
 import {
   persistStoryState,
@@ -49,6 +50,7 @@ import {
 import { createPlayerStage, type PlayerStage } from "../stage/player-stage";
 import type { NavStep } from "../stage/transition-resolve";
 import { bindSlideLinks } from "../chrome/slide-links";
+import { moveStep } from "../chrome/pad-model";
 import { createCoverage, type CoverageEntry } from "../coverage";
 import {
   announcement,
@@ -153,6 +155,12 @@ export interface ExploreSession {
   /** Opens a top-level section from the opening, on the default route, without Back history. */
   enterSection(key: SceneKey): Promise<void>;
   run(operation: Operation, choice?: ExploreChoice): Promise<void>;
+  /**
+   * DG-412: one press of a pad direction or its key (`nav.move`): along the route, into a
+   * detour, out of it, or the scene's link. A direction that does not exist here does nothing;
+   * so does every direction in a scene opened on its own.
+   */
+  move(direction: StoryDirection): Promise<void>;
   /** From the map or the ending: Go there; the stack is cleared and Back still works. */
   jump(key: SceneKey): Promise<void>;
   /**
@@ -610,6 +618,18 @@ export function createExploreSession(
           session.openOpening();
           return queue;
       }
+    },
+
+    move(direction) {
+      const s = state;
+      if (!s || snap.alone) return queue;
+      const [meaning, edgeId] = moveStep(nav, s, direction);
+      if (!meaning) return queue;
+      return step(
+        (c) => nav.move(s, direction, { capture: c }),
+        meaning,
+        edgeId,
+      );
     },
 
     jump(key) {

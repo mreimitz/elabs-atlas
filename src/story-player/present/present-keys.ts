@@ -1,13 +1,15 @@
 /**
- * Present's keys (DG-291 scope 6): the story map of DG-289 (`→`/`Space` Continue, `←` Back,
- * `↑` Return, `↓` Explore) plus the remote-clicker keys `PageDown`/`PageUp` (advance, go back),
- * `B` (blank the audience), `N` (notes) and `S` (search). Focus rules are the chrome's
- * (`storyKeyOperation`): nothing fires in a text field, media, an active canvas, a frame, an
- * open menu or dialog, on key repeat or with a modifier. `Esc` closes the search dialog first
- * (the dialog owns it); in the story it only leaves a frame. `M` and `Home` belong to Explore's
- * map and overview (DG-292) and do nothing in Present.
+ * Present's keys (DG-291 scope 6): the story map of DG-289 (`→`/`Space` Next, `←` Back, `↑` Up,
+ * `↓` Down, `J` the scene's link; DG-412) plus the remote-clicker keys `PageDown`/`PageUp`
+ * (advance, go back), `B` (blank the audience), `N` (notes) and `S` (search). Focus rules are the
+ * chrome's (`storyKeyOperation`, `storyHasKeys`): nothing fires in a text field, media, a frame,
+ * an open menu or dialog, on key repeat or with a modifier; an active canvas keeps every key but
+ * the four arrows (DG-412). `Esc` closes the search dialog first (the dialog owns it); in the
+ * story it only leaves a frame. `M` and `Home` belong to Explore's map and overview (DG-292) and
+ * do nothing in Present.
  */
 import {
+  storyHasKeys,
   storyKeyOperation,
   type FocusContext,
   type StoryKeyEvent,
@@ -18,6 +20,7 @@ export type PresentKeyOp =
   | "back"
   | "return"
   | "explore"
+  | "link"
   | "blank"
   | "notes"
   | "search"
@@ -48,25 +51,22 @@ export function presentKeyOperation(
 ): PresentKeyOp | null {
   const alias = ALIAS[event.key];
   if (alias) {
+    // A clicker key is not an arrow: a native scene keeps it.
+    if (!storyHasKeys(event, context)) return null;
     const op = storyKeyOperation({ ...event, key: alias }, context);
     return op === "continue" || op === "back" ? op : null;
   }
   const letter = PRESENT_KEYS.find(
     (row) => row.key.length === 1 && row.key === event.key.toLowerCase(),
   );
-  if (letter) {
-    // The story owns the keyboard where it would take `→`: reuse the chrome's focus rules.
-    const owns =
-      storyKeyOperation({ ...event, key: "ArrowRight" }, context) ===
-      "continue";
-    return owns ? letter.op : null;
-  }
+  if (letter) return storyHasKeys(event, context) ? letter.op : null;
   const op = storyKeyOperation(event, context);
   switch (op) {
     case "continue":
     case "back":
     case "return":
     case "explore":
+    case "link":
     case "leave-frame":
       return op;
     default:

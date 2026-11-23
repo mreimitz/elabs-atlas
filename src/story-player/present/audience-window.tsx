@@ -464,6 +464,7 @@ function useForwardedKeys(follower: AudienceFollower) {
         op === "back" ||
         op === "return" ||
         op === "explore" ||
+        op === "link" ||
         op === "blank"
       ) {
         event.preventDefault();

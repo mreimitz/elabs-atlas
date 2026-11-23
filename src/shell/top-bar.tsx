@@ -129,6 +129,14 @@ import {
 import { PathCard } from "./path-card";
 import { useExternalDocuments } from "../state/external-documents";
 import { useStudioHref } from "../story-player/page/story-studio-link";
+import {
+  ReaderBarActions,
+  ReaderBarBack,
+  ReaderBarPlace,
+  ReaderFollowUpItem,
+  useReaderBarHost,
+  type ReaderBarModel,
+} from "../story-player/explore/reader-bar";
 // Owner decision of 2026-10-06: a managed document has this same bar; its server actions sit
 // in the File menu on its name.
 import {
@@ -583,6 +591,11 @@ export function TopBar() {
   // one accent) and More. No Present (Play, then the player's Presenter view), no Map switch,
   // no Export in Edit. Every other kind keeps its bar as it was.
   const storyBar = presentStoryId !== null;
+  // DG-412 (RS-32 v2 README "Reading" 1, target-20): while the story's reader shows a scene, this
+  // bar is the reader's one bar: back to the story, the title, the route and the position, the
+  // badge; then Presenter view, Edit this scene and More (no Edit story, no Export).
+  const hostedReader = useReaderBarHost(presentStoryId);
+  const readerBar = hostedReader && !edit ? hostedReader : null;
   const storyView = useStoryBarView(isMobile);
   const hasAst = useDiagram((s) => s.compiled.ast !== undefined);
   // Show only controls that the current diagram can use. A radial tree ignores direction.
@@ -670,6 +683,7 @@ export function TopBar() {
         {promoteAction}
         {storyMapLine ? <StoryMapMenuItem /> : null}
         {presentStoryId ? <StoryRehearseItem storyId={presentStoryId} /> : null}
+        {readerBar ? <ReaderFollowUpItem model={readerBar} /> : null}
       </>
     ) : null;
 
@@ -703,6 +717,7 @@ export function TopBar() {
           )}
         >
           {hasTabs || !isMobile ? null : <SidebarTrigger />}
+          {readerBar ? <ReaderBarBack model={readerBar} /> : null}
           {route.kind === "managed" && route.view === "design" ? (
             <ShellToolbarLocation />
           ) : drilling && route.kind === "doc" ? (
@@ -710,10 +725,11 @@ export function TopBar() {
           ) : (
             <TitleCrumbs
               route={route}
-              trail={trail && !compact}
-              titleOnTab={hasTabs}
+              trail={trail && !compact && !readerBar}
+              titleOnTab={hasTabs && !readerBar}
             />
           )}
+          {readerBar ? <ReaderBarPlace model={readerBar} /> : null}
           {managedPath !== null && !drilling ? (
             <ManagedDocumentBadges path={managedPath} />
           ) : null}
@@ -909,7 +925,9 @@ export function TopBar() {
             ) : onDoc ? (
               <SaveState />
             ) : null}
-            {publishedStoryEditHref && !edit ? (
+            {readerBar ? (
+              <ReaderBarActions model={readerBar} />
+            ) : publishedStoryEditHref && !edit ? (
               <WithTooltip
                 label={TOP_BAR_LABELS.editStory}
                 shortcut={TOP_BAR_LABELS.editKey}
@@ -966,8 +984,12 @@ export function TopBar() {
               <CommentsToggle />
             ) : null}
             {/* DG-411: no Export while a story is edited (the compact bar's menu keeps its item,
-              whose dialog this mounts). */}
-            {onDoc && bar.export && !(storyBar && edit && !compact) ? (
+              whose dialog this mounts). DG-412 (owner ruling 2026-11-22): none in the reader,
+              wide or compact; a PDF is the story page's. */}
+            {onDoc &&
+            bar.export &&
+            !(storyBar && edit && !compact) &&
+            !readerBar ? (
               <ExportMenu
                 compact={compact}
                 {...(presentStoryId ? { story: presentStoryId } : {})}
@@ -1015,6 +1037,7 @@ export function TopBar() {
                     }
                     canvasView={bar.canvasView}
                     presentStoryId={presentStoryId}
+                    reader={readerBar}
                   />
                 ) : managedPath !== null ? (
                   <DocumentOptionsMenu
@@ -2208,6 +2231,11 @@ interface DiagramOptionsMenuProps {
   canvasView?: boolean;
   /** Owner 2026-11-12: a story's page; Present opens the story's presenter. */
   presentStoryId?: string | null;
+  /**
+   * DG-412 (owner ruling 2026-11-22): the story's reader shows a scene. Its More has the
+   * follow-up line and no Export (a PDF is the story page's, never the reader's).
+   */
+  reader?: ReaderBarModel | null;
   direction: DiagramDirection | undefined;
   nodeStyle: NodeStyle | undefined;
   disabled: boolean;
@@ -2310,7 +2338,7 @@ const NODE_STYLE_LABEL_OPTIONS = [
  * actions as the wide bar (each wave-3 item adds its own entries in its slot).
  * P4: library gap — ui has no responsive toolbar that folds its overflow into a menu.
  */
-function DiagramOptionsMenu({
+export function DiagramOptionsMenu({
   managedPath,
   kind,
   direction,
@@ -2328,6 +2356,7 @@ function DiagramOptionsMenu({
   storyViews = false,
   canvasView = true,
   presentStoryId = null,
+  reader = null,
 }: DiagramOptionsMenuProps) {
   const inspectorOpen = useDiagram((s) => s.inspectorOpen); // DG-14
   const sourceOpen = useMode((s) => s.sourceOpen); // DG-284 (owner decision 2026-11-01, Q6)
@@ -2520,10 +2549,15 @@ function DiagramOptionsMenu({
           </>
         ) : null}
         {/* ExportMenuItems/InteractionMenuItems each open with their own separator — no
-            separator here in view mode (doubled up, right above Export, otherwise). */}
-        <ExportMenuItems
-          {...(presentStoryId ? { story: presentStoryId } : {})}
-        />
+            separator here in view mode (doubled up, right above Export, otherwise). DG-412: the
+            reader has no Export; its follow-up line stands there instead. */}
+        {reader ? (
+          <ReaderFollowUpItem model={reader} />
+        ) : (
+          <ExportMenuItems
+            {...(presentStoryId ? { story: presentStoryId } : {})}
+          />
+        )}
 
         <InteractionMenuItems storyId={presentStoryId} />
       </DropdownMenuContent>

@@ -1,5 +1,5 @@
-/** Static neighbouring scenes: previewing never changes navigation or mounts playable media. */
-import { useEffect, useRef, useState } from "react";
+/** Still scenes (the "Next press" frame, studio cards): previewing never changes navigation or mounts playable media. */
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Skeleton } from "@elabs-ai/components-ui";
 import {
   Presentation,
@@ -22,6 +22,16 @@ import type { ScenePicture } from "../explore/opening";
 
 export type PreviewAdapterFor = (scene: ReadableScene) => SceneAdapter;
 
+/**
+ * A scene drawn in the browser at a build, as the stage shows it (a diagram or illustration by
+ * the figure renderer, without the sheet's title block and legend); null when it cannot be drawn
+ * so.
+ */
+export type LivePicture = (
+  entry: ReadableScene,
+  beat: number,
+) => ReactNode | null;
+
 const GLYPHS = {
   slide: Presentation,
   image: Image,
@@ -35,9 +45,12 @@ const GLYPHS = {
 export function StaticScene({
   scene,
   adapterFor,
+  beat,
 }: {
   scene: ReadableScene;
   adapterFor: PreviewAdapterFor;
+  /** DG-412: the build to show (0-based); the whole slide (its last build) when not given. */
+  beat?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">(
@@ -56,8 +69,10 @@ export function StaticScene({
         if (abort.signal.aborted) return;
         await adapter.render(container);
         if (abort.signal.aborted) return;
-        // A still preview shows the whole slide, never a sequence of entrance animations.
-        adapter.beats?.goTo(Math.max(0, adapter.beats.count() - 1));
+        // A still preview shows one build, never a sequence of entrance animations: the whole
+        // slide unless a build is asked for (the presenter's "Next press").
+        const last = Math.max(0, (adapter.beats?.count() ?? 1) - 1);
+        adapter.beats?.goTo(beat === undefined ? last : Math.min(beat, last));
         adapter.pause();
         setStatus("ready");
       } catch {
@@ -73,7 +88,7 @@ export function StaticScene({
         container.remove();
       }, 0);
     };
-  }, [scene, adapterFor]);
+  }, [scene, adapterFor, beat]);
   return (
     <div className="absolute inset-0" data-preview-state={status}>
       <div
@@ -94,64 +109,65 @@ export function StaticScene({
   );
 }
 
-export function PresenterPreview({
-  direction,
+/**
+ * DG-412 (RS-32 v2 target-24 to target-26): the frame of the presenter's "Next press", the place
+ * the next press shows, at its build. A 16:9 frame with one hairline; a slide or an image is drawn
+ * still (`StaticScene` at that build), a diagram or illustration by the figure renderer as the
+ * stage shows it, at that build's step (`livePicture`, so a server without a thumbnail service
+ * still shows it: the scene a detour returns to is often one; never the scene adapter, since
+ * the stage holds the one live canvas), any other scene by its picture or its glyph and title.
+ */
+export function NextPressFrame({
   scene,
+  beat,
   adapterFor,
   picture,
+  livePicture,
 }: {
-  direction: "previous" | "next";
   scene: ManifestScene | undefined;
+  beat: number;
   adapterFor?: PreviewAdapterFor;
   picture?: ScenePicture;
+  livePicture?: LivePicture;
 }) {
-  const title = scene
-    ? isPlaceholder(scene)
-      ? "Content unavailable"
-      : plainSlideText(scene.title)
-    : direction === "previous"
-      ? "No previous scene"
-      : "End of story";
   const readable = scene && !isPlaceholder(scene) ? scene : null;
-  const Glyph = readable ? GLYPHS[readable.type] : scene ? Lock : Presentation;
+  const title = readable
+    ? plainSlideText(readable.title)
+    : scene
+      ? "Content unavailable"
+      : "";
+  const Glyph = readable ? GLYPHS[readable.type] : Lock;
   const renders =
     readable &&
     adapterFor &&
     (readable.type === "slide" || readable.type === "image");
+  const live =
+    readable && !renders ? (livePicture?.(readable, beat) ?? null) : null;
+  const still =
+    live ?? (readable && picture ? picture(readable.id, 420) : null);
   return (
-    <section
-      data-slot={`present-preview-${direction}`}
+    <div
+      data-slot="present-preview-next"
       data-scene={scene?.id}
-      className="flex h-full min-h-0 min-w-0 flex-col"
+      data-beat={beat}
+      className="relative aspect-video w-full max-w-[420px] overflow-hidden rounded-md border border-border bg-muted"
     >
-      <h2 className="mb-2 shrink-0 text-caption font-semibold text-muted-foreground">
-        {direction === "previous" ? "Previous scene" : "Next scene"}
-      </h2>
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-md border border-border bg-muted">
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center text-muted-foreground">
-          <Glyph aria-hidden="true" className="size-6" />
-          <span className="line-clamp-2 text-caption">{title}</span>
-        </div>
-        {renders ? (
-          <StaticScene
-            key={readable.id}
-            scene={readable}
-            adapterFor={adapterFor}
-          />
-        ) : readable && picture ? (
-          <div className="absolute inset-0 [&_img]:object-contain">
-            {picture(readable.id, 360)}
-          </div>
-        ) : null}
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center text-muted-foreground">
+        <Glyph aria-hidden="true" className="size-6" />
+        <span className="line-clamp-2 text-caption">{title}</span>
       </div>
-      {scene ? (
-        <p
-          className="mt-2 shrink-0 truncate text-caption font-medium"
-          title={title}
-        >
-          {title}
-        </p>
+      {renders ? (
+        <StaticScene
+          key={`${readable.id}:${beat}`}
+          scene={readable}
+          adapterFor={adapterFor}
+          beat={beat}
+        />
+      ) : still ? (
+        <div className="absolute inset-0 bg-muted [&_img]:object-contain">
+          {still}
+        </div>
       ) : null}
-    </section>
+    </div>
   );
 }

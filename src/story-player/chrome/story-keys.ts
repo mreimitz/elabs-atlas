@@ -41,7 +41,11 @@ export function keyNamesFor(op: KeyOperation): string[] {
 /** `aria-keyshortcuts` for an operation (the DOM key values, space as `Space`). */
 export function ariaKeysFor(op: KeyOperation): string {
   const keys = STORY_KEYS.filter((row) => row.op === op).map((row) =>
-    row.key === " " ? "Space" : row.key === "m" ? "M" : row.key,
+    row.key === " "
+      ? "Space"
+      : row.key.length === 1
+        ? row.key.toUpperCase()
+        : row.key,
   );
   return [...new Set(keys)].join(" ");
 }
@@ -112,15 +116,35 @@ export interface StoryKeyEvent {
   readonly altKey: boolean;
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
+  readonly shiftKey?: boolean;
   readonly repeat?: boolean;
   readonly defaultPrevented?: boolean;
   readonly target: EventTarget | null;
 }
 
 /**
+ * True when a key other than an arrow reaches the story where this event happened: no modifier,
+ * no repeat, no other handler took it, and no menu, dialog, text field, frame, media or native
+ * scene owns focus. Present's letters and clicker keys use it (DG-412: only the arrows pass a
+ * native scene).
+ */
+export function storyHasKeys(
+  event: StoryKeyEvent,
+  context: FocusContext = {},
+): boolean {
+  if (event.repeat || event.defaultPrevented) return false;
+  if (event.altKey || event.ctrlKey || event.metaKey) return false;
+  const target = event.target instanceof Element ? event.target : null;
+  if (!context.mapOpen && target?.closest(OWN_KEYS)) return false;
+  const owner = focusOwnerOf(target, context);
+  return owner === "chrome" || owner === "stage";
+}
+
+/**
  * The story operation for a keydown, or null when the key is someone else's: a text field, a
- * frame, media, a native scene, an open menu or dialog, a focused button's own Space or Enter,
- * a repeated key, or a key another handler already took.
+ * frame, media, an open menu or dialog, a focused button's own Space or Enter, a repeated key,
+ * or a key another handler already took. A native scene keeps every key but the four arrows,
+ * which always move the story (DG-412).
  */
 export function storyKeyOperation(
   event: StoryKeyEvent,

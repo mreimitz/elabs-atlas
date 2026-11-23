@@ -1,17 +1,29 @@
 /**
- * DG-296 browser test: "Review follow-up" on the Present presenter view and on the Explore route
- * ending, on the harness tests/story-player/follow-up-harness/ served by a throwaway Vite server
- * on port 5196 + the local testPortOffset. The harness mounts Present and Explore through their public mount APIs over the
- * pilot shape (eleven route stops, a shared section from another story, a three-scene detour)
- * and replaces the hosted `POST /documents` with a recorder (`refuse=1`: a 403 until allowed; `refuse=busy`: a 503 until allowed).
+ * DG-296 browser test: "Review follow-up" in the Explore reader, on the harness
+ * tests/story-player/follow-up-harness/ served by a throwaway Vite server on port 5196 + the local
+ * testPortOffset. The harness mounts Explore through its public mount API over the pilot shape
+ * (eleven route stops, a shared section from another story, a three-scene detour) and replaces
+ * the hosted `POST /documents` with a recorder (`refuse=1`: a 403 until allowed; `refuse=busy`: a
+ * 503 until allowed).
  *
- * Checked here (planning/Roadmap/DG-296-story-follow-up/item.md): criterion 1 in the browser (fourteen entries,
+ * The presenter offers no follow-up (DG-412, owner ruling 2026-11-22: the reader starts one), so
+ * every check that ran on the presenter runs on the reader; `reviewAction` is the one place that
+ * finds the reader's follow-up control.
+ *
+ * Checked here (planning/Roadmap/DG-296-story-follow-up/item.md), all started from the reader bar's
+ * More menu (its "Create follow-up draft" line; the route's end has no button): criterion 1 in the browser (fourteen entries,
  * the detour nested and labelled, no notes), criterion 2 (two deep links of the draft open
  * Explore at their scene), criterion 7 (a refused creation keeps the draft in a dialog with Copy
- * and Retry, the session stays; Retry creates), criterion 9 (the Explore ending gives the same
- * draft for the same path), and the UI states: no scene covered (disabled, "No scenes covered
- * yet"), keyboard (Tab reaches the action, Enter creates), phone width 390 (nothing clipped),
+ * and Retry, the session stays; Retry creates), the same path gives the same draft in every
+ * theme and width, and the UI states: keyboard (Tab reaches More, Enter opens it, ArrowDown
+ * reaches the line, Enter creates), phone width 390 (menu line inside the screen, not clipped),
  * reduced motion (no running animation), and nothing stored or sent before the action.
+ *
+ * Not checked: the empty state ("No scenes covered yet", DG-296). The reader's bar exists only
+ * on a scene, and entering a scene records it in the same step, so the More menu's line
+ * (disabled while nothing is covered) cannot be seen disabled in a settled reader. That state
+ * stays unit-level: follow-up-action.tsx draws the hint only for a visible trigger, and the
+ * reader hides it (hideTrigger).
  *
  * Run: node scripts/tests/story-follow-up-browser.mjs
  * Screenshots (light, dark, 1280, 390) go to ATLAS_EVIDENCE (default .review/story/DG-296/).
@@ -103,21 +115,7 @@ async function open(query, { width = 1280, height = 800, reduced, hash } = {}) {
 const coverage = (page) =>
   page.evaluate(() => window.followUpHarness.coverage().map((e) => e.node));
 
-/** Present: s-01..s-04, the detour d-1..d-3, Return, then on to s-11. */
-async function presentPath(page) {
-  await page.evaluate(async () => {
-    const { session } = window.followUpHarness;
-    for (let i = 0; i < 3; i++) await session.continue();
-    await session.explore("c-detour");
-    await session.continue();
-    await session.continue();
-    await session.return();
-    for (let i = 0; i < 7; i++) await session.continue();
-    await session.idle();
-  });
-}
-
-/** Explore: the same path through the reading view's operations. */
+/** Explore: s-01..s-04, the detour d-1..d-3, Return, then on to s-11 (the route's end). */
 async function explorePath(page) {
   await page.evaluate(async () => {
     const { session } = window.followUpHarness;
@@ -152,7 +150,19 @@ async function tabTo(page, selector) {
   return -1;
 }
 
-const REVIEW = '[data-story-follow-up="review"]';
+const MORE = "[data-story-action='player-menu']";
+const FOLLOW_UP = "[data-story-menu='follow-up']";
+/**
+ * The reader's follow-up control, the one place that finds it: the "Create follow-up draft" line
+ * of the reader bar's More menu (DG-412; the route's end draws no button). Opens the menu with a
+ * click unless it is already open (the keyboard path opens it itself) and returns the line.
+ */
+async function reviewAction(page) {
+  const action = page.locator(FOLLOW_UP);
+  if (!(await action.isVisible())) await page.locator(MORE).click();
+  await action.waitFor({ state: "visible" });
+  return action;
+}
 const storedText = (page) =>
   page.evaluate(() => {
     const all = [];
@@ -193,35 +203,11 @@ function checkDraft(markdown) {
 }
 
 try {
-  // Empty state: before the first scene is entered nothing is covered.
+  // Criteria 1, 2 and the keyboard path in the reader; nothing stored or sent before the action.
+  let readerDraft;
   {
-    const { context, page } = await open("mode=present&start=0");
-    const button = page.locator(REVIEW);
-    await button.waitFor();
-    assert.equal(
-      await button.isDisabled(),
-      true,
-      "disabled with nothing covered",
-    );
-    const hint = page.locator('[data-story-follow-up="empty"]');
-    assert.equal(await hint.textContent(), "No scenes covered yet");
-    const described = await button.getAttribute("aria-describedby");
-    assert.equal(
-      await hint.getAttribute("id"),
-      described,
-      "hint describes the action",
-    );
-    note(
-      "empty: disabled, 'No scenes covered yet' beside it and described by it",
-    );
-    await context.close();
-  }
-
-  // Criteria 1, 2 and the keyboard path on Present; nothing stored or sent before the action.
-  let presentDraft;
-  {
-    const { context, page, requests, errors } = await open("mode=present");
-    await presentPath(page);
+    const { context, page, requests, errors } = await open("mode=explore");
+    await explorePath(page);
     assert.deepEqual(await coverage(page), PATH, "the session's coverage list");
     const stored = await storedText(page);
     for (const key of ["d-1", "d-2", "s-04", "rt-main"])
@@ -234,8 +220,20 @@ try {
     );
     assert.deepEqual(sent, [], "no request but the page's own files");
     await page.evaluate(() => document.activeElement?.blur());
-    const presses = await tabTo(page, REVIEW);
-    assert.ok(presses > 0, "Tab reaches Review follow-up");
+    const presses = await tabTo(page, MORE);
+    assert.ok(presses > 0, "Tab reaches More");
+    await page.keyboard.press("Enter");
+    const line = await reviewAction(page);
+    let arrows = 0;
+    while (!(await line.evaluate((el) => el === document.activeElement))) {
+      assert.ok(++arrows <= 5, "ArrowDown reaches Create follow-up draft");
+      await page.keyboard.press("ArrowDown");
+    }
+    assert.equal(
+      await page.evaluate(() => window.followUpHarness.created().length),
+      0,
+      "reaching the line creates nothing",
+    );
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => window.followUpHarness.opened() !== null);
     const created = await page.evaluate(() => window.followUpHarness.created());
@@ -245,10 +243,10 @@ try {
       created[0].title,
       /^Follow-up: Contoso\\: AI analysis — \d{4}-\d{2}-\d{2}$/,
     );
-    presentDraft = created[0].markdown;
-    const links = checkDraft(presentDraft);
+    readerDraft = created[0].markdown;
+    const links = checkDraft(readerDraft);
     note(
-      `present: Tab x${presses} then Enter creates one draft of fourteen entries`,
+      `reader: Tab x${presses} to More, Enter opens it, ArrowDown x${arrows} to the line, Enter creates one draft of fourteen entries`,
     );
     note(
       "criterion 1: detour nested under s-04 and labelled, no notes, no revisit",
@@ -286,11 +284,11 @@ try {
   // (403) cannot pass on a second try: no Retry, Copy is the primary action, under
   // "Couldn't save the follow-up" (rescore 1, 2026-11-07). A busy service (503) can: Retry.
   {
-    const { context, page } = await open("mode=present&refuse=1", {
+    const { context, page } = await open("mode=explore&refuse=1", {
       reduced: true,
     });
-    await presentPath(page);
-    await page.locator(REVIEW).click();
+    await explorePath(page);
+    await (await reviewAction(page)).click();
     const dialog = page.locator('[data-slot="story-follow-up-failed"]');
     await dialog.waitFor();
     assert.ok(
@@ -301,6 +299,17 @@ try {
       .locator('[data-story-follow-up="draft"]')
       .inputValue();
     checkDraft(draft);
+    // The menu's exit and the dialog's enter run at the package's reduced-motion floor
+    // (--motion-min, 0.01ms) and are still in flight right after the click; let those end, then
+    // count what runs. Anything with a real duration is not waited for and still fails.
+    await page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getTiming().duration <= 0.01)
+          .map((a) => a.finished.catch(() => {})),
+      ),
+    );
     const running = await page.evaluate(
       () =>
         document
@@ -322,9 +331,12 @@ try {
       draft,
       "Copy puts the draft on the clipboard",
     );
-    assert.ok(
-      await page.locator('[data-present-control="end"]').isVisible(),
-      "the presenter view stays",
+    assert.equal(
+      await page
+        .locator('[data-slot="explore-scene"]')
+        .getAttribute("data-scene"),
+      PATH.at(-1),
+      "the reader stays on the route's last scene",
     );
     assert.deepEqual(
       await page.evaluate(() => window.followUpHarness.created()),
@@ -354,15 +366,15 @@ try {
       1,
       "one Copy",
     );
-    await page.screenshot({ path: `${out}present-refused-1280-light.png` });
+    await page.screenshot({ path: `${out}reader-refused-1280-light.png` });
     await context.close();
   }
   {
-    const { context, page } = await open("mode=present&refuse=busy", {
+    const { context, page } = await open("mode=explore&refuse=busy", {
       reduced: true,
     });
-    await presentPath(page);
-    await page.locator(REVIEW).click();
+    await explorePath(page);
+    await (await reviewAction(page)).click();
     const dialog = page.locator('[data-slot="story-follow-up-failed"]');
     await dialog.waitFor();
     assert.equal(
@@ -383,7 +395,7 @@ try {
       1,
       "Copy stays next to Retry",
     );
-    await page.screenshot({ path: `${out}present-busy-1280-light.png` });
+    await page.screenshot({ path: `${out}reader-busy-1280-light.png` });
     await page.evaluate(() => window.followUpHarness.allow());
     await page.locator('[data-slot="story-follow-up-retry"]').click();
     await page.waitForFunction(() => window.followUpHarness.opened() !== null);
@@ -397,7 +409,7 @@ try {
     await context.close();
   }
 
-  // Criterion 9 and the screenshots: the Explore route ending gives the same draft.
+  // The screenshots: the same path gives the same draft in every theme and width.
   for (const theme of ["light", "dark"])
     for (const width of [1280, 390]) {
       const { context, page, errors } = await open(
@@ -406,9 +418,10 @@ try {
       );
       await explorePath(page);
       assert.deepEqual(await coverage(page), PATH, "explore coverage");
-      const button = page.locator(REVIEW);
-      await button.scrollIntoViewIfNeeded();
-      await button.waitFor({ state: "visible" });
+      // DG-412 (RS-32 v2 target-20): the reader draws no Review follow-up button of its own; the
+      // bar's More menu has the "Create follow-up draft" line, and the route's end is one line
+      // plus the pad's Finish. The checks that were on the button are on that menu line.
+      const button = await reviewAction(page);
       const box = await button.boundingBox();
       assert.ok(
         box && box.x >= 0 && box.x + box.width <= width,
@@ -419,7 +432,7 @@ try {
       );
       assert.equal(clipped, false, "label not clipped");
       await page.screenshot({
-        path: `${out}explore-ending-${width}-${theme}.png`,
+        path: `${out}explore-reader-more-${width}-${theme}.png`,
       });
       await button.click();
       await page.waitForFunction(
@@ -431,31 +444,12 @@ try {
       assert.equal(created.length, 1);
       assert.equal(
         created[0].markdown,
-        presentDraft,
-        "Explore and Present give the same draft for the same path",
+        readerDraft,
+        "the same path gives the same draft",
       );
       assert.deepEqual(errors, []);
       await context.close();
-
-      const present = await open(`mode=present&theme=${theme}`, {
-        width,
-        height: width === 390 ? 844 : 800,
-      });
-      await presentPath(present.page);
-      const action = present.page.locator(REVIEW);
-      await action.waitFor({ state: "visible" });
-      const pbox = await action.boundingBox();
-      assert.ok(
-        pbox && pbox.x >= 0 && pbox.x + pbox.width <= width,
-        `present action inside ${width}`,
-      );
-      await present.page.screenshot({
-        path: `${out}present-header-${width}-${theme}.png`,
-      });
-      await present.context.close();
-      note(
-        `criterion 9 and ${width} ${theme}: same draft from the Explore ending`,
-      );
+      note(`${width} ${theme}: same draft from the Explore reader's More menu`);
     }
   console.log(`screenshots: ${out}`);
 } finally {

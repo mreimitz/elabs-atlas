@@ -67,7 +67,10 @@ import { downloadStoryPdf, storyPdfVersion } from "../export/story-pdf";
 import { liveStoryPdfDeps } from "../export/story-pdf-dialog";
 import { hostedScenePicture, openingScenePicture } from "./scene-picture";
 import type { FigureLens } from "../../managed/figures/figure-renderer";
-import { presenterScenePicture } from "../../managed/studio-scene-render";
+import {
+  nextPressPicture,
+  presenterScenePicture,
+} from "../../managed/studio-scene-render";
 import { EXPLORE_LABELS, ownSceneGroups } from "../explore/explore-model";
 import { type ExploreSession } from "../explore/explore-session";
 import { createStoryReaderSession } from "../../shell/story-reader-session";
@@ -358,6 +361,7 @@ function HostedPresent(props: StorySurfaceProps) {
               />
             }
             previewAdapterFor={previewAdapterFor}
+            livePicture={nextPressPicture}
             scenePicture={hostedScenePicture(
               opened.manifest.story,
               opened.manifest.revisionId,

@@ -50,6 +50,8 @@ export function printSources(sources: SceneSources): PrintSources {
     // Nothing on a printed page can continue a demo or move a canvas story.
     signals: { continue: () => {} },
     slideMode: "render",
+    // The printed page is outside the player: a draft says so on the paper.
+    showRevisionBanner: true,
   });
   return {
     slide: (scene, signal) => sources.slide(scene, signal),

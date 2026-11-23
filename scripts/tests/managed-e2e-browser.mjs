@@ -57290,55 +57290,65 @@ async function storyEditorWalk(origin, { admin }) {
     waitUntil: "domcontentloaded",
   });
   // Owner 2026-11-12: a story's page draws none of a diagram's view controls (lens, detail
-  // level, View options), and its Present opens the story's own presenter.
-  const storyBar = admin.locator('[data-slot="diagram-toolbar"]');
-  const storyPresent = storyBar.getByRole("button", { name: "Present (P)" });
+  // level, View options). Owner ruling 2026-11-22 (DG-411, DG-412): the story's bar has no
+  // Present of its own; Play opens the player, and the player's Presenter view opens the story's
+  // own presenter.
+  const storyPlay = admin.locator('[data-story-action="play"]');
   await verify(
-    `${who}: the story's bar offers Present and no diagram view control`,
+    `${who}: the story's page offers Play, no Present of its own and no diagram view control`,
     async () => {
-      await expect(storyPresent).toBeEnabled({ timeout: 60000 });
+      await expect(storyPlay).toBeEnabled({ timeout: 60000 });
       await expect(
-        storyBar.locator(
+        admin.getByRole("button", { name: "Present (P)" }),
+      ).toHaveCount(0);
+      await expect(
+        admin.locator(
           '[data-slot="lens-control"], [data-slot="detail-level-control"], [data-slot="view-options"]',
         ),
       ).toHaveCount(0);
     },
   );
   const presentedRevision = (await storyHead(admin, storyId)).revisionId;
-  await storyPresent.click();
-  await verify(`${who}: Present opens the story's presenter`, async () => {
-    await expect
-      .poll(
-        () => {
-          const [path, ...modifiers] = new URL(admin.url()).hash.split("&");
-          const params = new URLSearchParams(modifiers.join("&"));
-          const launch = params.get("launch");
-          const session = params.get("session");
-          params.delete("launch");
-          params.delete("session");
-          return {
-            path,
-            hasLaunch: /^[1-9][0-9]*$/.test(launch ?? ""),
-            hasSession:
-              /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-                session ?? "",
-              ),
-            params: Object.fromEntries(params),
-          };
-        },
-        { timeout: 30000 },
-      )
-      .toEqual({
-        path: `#story/${storyId}/s-cover`,
-        hasLaunch: true,
-        hasSession: true,
-        params: {
-          present: "",
-          view: "revision-live",
-          revision: presentedRevision,
-        },
-      });
-  });
+  await storyPlay.click();
+  const playerPresenter = admin.locator('[data-story-action="presenter-view"]');
+  await expect(playerPresenter).toBeVisible({ timeout: 60000 });
+  await playerPresenter.click();
+  await verify(
+    `${who}: the player's Presenter view opens the story's presenter`,
+    async () => {
+      await expect
+        .poll(
+          () => {
+            const [path, ...modifiers] = new URL(admin.url()).hash.split("&");
+            const params = new URLSearchParams(modifiers.join("&"));
+            const launch = params.get("launch");
+            const session = params.get("session");
+            params.delete("launch");
+            params.delete("session");
+            return {
+              path,
+              hasLaunch: /^[1-9][0-9]*$/.test(launch ?? ""),
+              hasSession:
+                /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+                  session ?? "",
+                ),
+              params: Object.fromEntries(params),
+            };
+          },
+          { timeout: 30000 },
+        )
+        .toEqual({
+          path: `#story/${storyId}/s-cover`,
+          hasLaunch: true,
+          hasSession: true,
+          params: {
+            present: "",
+            view: "revision-live",
+            revision: presentedRevision,
+          },
+        });
+    },
+  );
   await admin.goto(`${origin}/#m/doc/${storyId}`, {
     waitUntil: "domcontentloaded",
   });
@@ -75964,21 +75974,20 @@ async function themedDiagramWalk(origin, { admin }) {
         );
         // A scope is an inline style, so `html` could never show a leak, and a leak carries the
         // theme's `--primary` token, not its accent: read a control outside the content root.
+        // DG-412 (RS-32 v2 target-20): the reader's pad is that control now; the control strip is gone.
         const shell = await bytes(
           admin,
-          '[data-slot="story-control-strip"]',
+          '[data-slot="story-pad"]',
           "--primary",
         );
         const shipped = await paintOf(admin, SHIPPED_PRIMARY[scheme]);
         const leaked = await paintOf(admin, EVENT_PRIMARY[scheme]);
         check(
-          `${who}, ${scheme}: the story's control strip keeps the shipped --primary, not the theme's`,
+          `${who}, ${scheme}: the story's pad keeps the shipped --primary, not the theme's`,
           JSON.stringify(shell) === JSON.stringify(shipped) &&
             JSON.stringify(shell) !== JSON.stringify(leaked) &&
             (await admin
-              .locator(
-                '[data-slot="content-theme"] [data-slot="story-control-strip"]',
-              )
+              .locator('[data-slot="content-theme"] [data-slot="story-pad"]')
               .count()) === 0,
           `${shell} against shipped ${shipped}, leaked ${leaked}`,
         );
@@ -75986,7 +75995,7 @@ async function themedDiagramWalk(origin, { admin }) {
         // what a leak of the root's other properties carries.
         const shellBackground = await bytes(
           admin,
-          '[data-slot="story-control-strip"]',
+          '[data-slot="story-pad"]',
           "--background",
         );
         const shippedBackground = await paintOf(
@@ -75995,11 +76004,11 @@ async function themedDiagramWalk(origin, { admin }) {
         );
         const shellAccent = await bytes(
           admin,
-          '[data-slot="story-control-strip"]',
+          '[data-slot="story-pad"]',
           "--atlas-brand-brand-accent",
         );
         check(
-          `${who}, ${scheme}: the story's control strip keeps the shipped --background and not the theme's brand.accent`,
+          `${who}, ${scheme}: the story's pad keeps the shipped --background and not the theme's brand.accent`,
           JSON.stringify(shellBackground) ===
             JSON.stringify(shippedBackground) &&
             JSON.stringify(shellAccent) !== JSON.stringify(accent),
@@ -76983,8 +76992,12 @@ async function storyNavigationWalk(origin, { admin }) {
     `create ${created.status} ${JSON.stringify(created.body?.error ?? "")}, manifest ${manifest.status}`,
   );
   if (!detour) return;
-  const strip = admin.locator('[data-slot="story-control-strip"]');
-  const control = (slot) => strip.locator(`[data-story-control="${slot}"]`);
+  // DG-412 (RS-32 v2 target-20): the reader's pad replaces the control strip; the detours are
+  // named in one line under the scene.
+  const strip = admin.locator(
+    '[data-slot="explore-scene"] [data-slot="story-pad"]',
+  );
+  const control = (slot) => strip.locator(`[data-pad="${slot}"]`);
   const at = (scene) => new RegExp(`#story/${id}/${scene}(?:&.*)?$`);
   const writes = [];
   const onRequest = (request) => {
@@ -77003,7 +77016,7 @@ async function storyNavigationWalk(origin, { admin }) {
   ).toBeVisible({ timeout: 60000 });
   await expect(strip).toBeVisible({ timeout: 60000 });
   check(
-    "The story player page is ready and shows its control strip",
+    "The story player page is ready and shows its pad",
     await strip.isVisible(),
   );
   admin.on("request", onRequest);
@@ -77011,18 +77024,37 @@ async function storyNavigationWalk(origin, { admin }) {
     await admin.keyboard.press("ArrowRight");
     await expect(admin).toHaveURL(at(second));
     check("Right arrow continues on the main route", true);
-    await control("explore").click();
-    // The second scene has two detours, so Explore opens a menu of them.
-    await admin.getByRole("menuitem", { name: detour.label }).click();
+    // DG-412 (target-20): the second scene has two detours, both named in the line under the
+    // scene, each one click away (the old Explore menu's successor).
+    await expect(
+      admin.locator('[data-explore="detours"] [data-explore="detour"]'),
+    ).toHaveCount(2);
+    await admin
+      .locator(
+        `[data-explore="detours"] [data-explore="detour"][data-edge="${detour.id}"]`,
+      )
+      .click();
     await expect(admin).toHaveURL(at(detour.to));
-    // At a branch's end Continue goes where Return goes, so the strip shows the one control, as
-    // Continue with Return's name (control-strip.tsx); Up still returns.
+    // At a detour's end Next goes back to the scene it left, and the pad names it (the old
+    // Continue-with-Return's-name); Up still returns.
     const secondTitle = manifest.body.scenes.find((s) => s.id === second).title;
-    const way = `Return to ${secondTitle}`;
-    await expect(control("continue")).toContainText(way);
-    check("Explore takes the detour, which offers Return", true);
+    const way = `Back to “${secondTitle}”`;
+    await expect
+      .poll(
+        async () => (await control("next").getAttribute("aria-label")) ?? "",
+      )
+      .toContain(way);
+    check(
+      "A detour under the scene opens in one click, and Next offers the way back",
+      true,
+    );
     await admin.reload({ waitUntil: "domcontentloaded" });
-    await expect(control("continue")).toContainText(way, { timeout: 60000 });
+    await expect
+      .poll(
+        async () => (await control("next").getAttribute("aria-label")) ?? "",
+        { timeout: 60000 },
+      )
+      .toContain(way);
     check("A reload keeps the place and the way back (tab-only state)", true);
     await admin.keyboard.press("ArrowUp");
     await expect(admin).toHaveURL(at(second));
@@ -77045,25 +77077,32 @@ async function storyNavigationWalk(origin, { admin }) {
       await tab.goto(`${origin}/#story/${id}/${detour.to}`, {
         waitUntil: "domcontentloaded",
       });
-      const tabStrip = tab.locator('[data-slot="story-control-strip"]');
+      // DG-412: the pad's Back and Up are dimmed (no invented history) and Next names no way
+      // back; the way out is the bar's back to the story page, where Play starts the main route
+      // (the old strip's "Story overview" and "Start the main route").
+      const tabStrip = tab.locator(
+        '[data-slot="explore-scene"] [data-slot="story-pad"]',
+      );
       await expect(tabStrip).toBeVisible({ timeout: 60000 });
-      const has = (slot) =>
-        tabStrip.locator(`[data-story-control="${slot}"]`).count();
-      const [overview, startMain, back, returns, onward] = await Promise.all([
-        has("overview"),
-        has("start-main-route"),
-        has("back"),
-        has("return"),
-        tabStrip.locator('[data-story-control="continue"]').innerText(),
+      const live = (slot) =>
+        tabStrip
+          .locator(`[data-pad="${slot}"]:not([aria-disabled="true"])`)
+          .count();
+      const [overview, back, returns, onward] = await Promise.all([
+        tab
+          .locator('[data-explore="storyline"], [data-explore="back-to-story"]')
+          .count(),
+        live("back"),
+        live("up"),
+        tabStrip.locator('[data-pad="next"]').getAttribute("aria-label"),
       ]);
       check(
-        'A deep link into the detour has no Back or Return and offers "Story overview" and "Start the main route"',
+        "A deep link into the detour has no Back or Up, names no way back, and offers the story page",
         overview === 1 &&
-          startMain === 1 &&
           back === 0 &&
           returns === 0 &&
-          !onward.includes("Return to"),
-        `overview ${overview}, start ${startMain}, back ${back}, return ${returns}, continue "${onward}"`,
+          !(onward ?? "").includes("Back to"),
+        `overview ${overview}, back ${back}, up ${returns}, next "${onward}"`,
       );
     } finally {
       await tab.close();
@@ -77218,10 +77257,23 @@ async function presentWalk(origin, { admin }) {
     const studioMap = storyMap.locator(
       '[data-slot="studio-map"][data-read-only="true"]',
     );
+    // DG-412 (RS-32 v2 target-24 to target-26): no previous-scene preview; "Next press" shows
+    // the frame the next press lands on, and Back's name says where history leads.
     const previousPreview = admin.locator(
       '[data-slot="present-preview-previous"]',
     );
     const nextPreview = admin.locator('[data-slot="present-preview-next"]');
+    const backControl = admin.locator('[data-present-control="back"]');
+    const titleOf = (key) =>
+      (manifest.body?.scenes ?? []).find((s) => s.id === key)?.title ?? key;
+    const backLeadsTo = async (scene) => {
+      const name = `Back: ${titleOf(scene)}`;
+      await expect(backControl).toHaveAccessibleName(name);
+      check(
+        `Back follows actual history: it leads to ${scene}`,
+        (await backControl.getAttribute("aria-label")) === name,
+      );
+    };
     const sceneCard = (scene) =>
       storyMap.locator(
         `[data-slot="studio-scene-card"][data-scene-id="${scene}"]`,
@@ -77330,8 +77382,8 @@ async function presentWalk(origin, { admin }) {
     );
     await expect(admin.locator('[data-present-control="back"]')).toBeDisabled();
     check(
-      "A deep-link entry has no fabricated previous scene",
-      !(await previousPreview.getAttribute("data-scene")),
+      "A deep-link entry has no fabricated previous scene, and no previous-scene preview",
+      (await previousPreview.count()) === 0,
     );
     await renderedPreview(nextPreview, "s-overview");
     const beforeMapKey = await view.getAttribute("data-scene");
@@ -77441,7 +77493,7 @@ async function presentWalk(origin, { admin }) {
     // Deliberately leave the authored order: Previous must follow actual history.
     await jump("s-query");
     await jump("s-overview");
-    await renderedPreview(previousPreview, "s-query");
+    await backLeadsTo("s-query");
     await renderedPreview(nextPreview, "s-value");
     for (const theme of [LIGHT, DARK]) {
       // The preceding theme ends at phone width, where the studio lane is intentionally hidden.
@@ -77466,7 +77518,7 @@ async function presentWalk(origin, { admin }) {
           admin.locator('[data-present-control="continue"]'),
         ).toBeVisible();
         if (size !== "phone") {
-          await renderedPreview(previousPreview, "s-query");
+          await backLeadsTo("s-query");
           await renderedPreview(nextPreview, "s-value");
           const layout = await admin.evaluate(() => {
             const rect = (slot) =>
@@ -77475,7 +77527,7 @@ async function presentWalk(origin, { admin }) {
                 .getBoundingClientRect();
             const stage = rect("present-stage-frame");
             const map = rect("present-story-map");
-            const previous = rect("present-preview-previous");
+            const side = rect("present-side");
             const next = rect("present-preview-next");
             const notes = rect("present-notes");
             const notesNode = document.querySelector(
@@ -77487,34 +77539,40 @@ async function presentWalk(origin, { admin }) {
                 .querySelector(`[data-present-control="${op}"]`)
                 .getBoundingClientRect(),
             );
+            const sideNode = document.querySelector(
+              '[data-slot="present-side"]',
+            );
             return {
               mapBelow: map.top >= stage.bottom - 1,
-              previewsBesideStage: previous.left >= stage.right - 1,
-              previewsSideBySide:
-                next.left >= previous.right - 1 &&
-                Math.abs(next.top - previous.top) < 2,
-              notesBelowPreviews:
-                notes.top >= Math.max(previous.bottom, next.bottom) - 1,
+              nextBesideStage:
+                side.left >= stage.right - 1 && next.left >= side.left,
+              oneHairline:
+                getComputedStyle(sideNode).borderLeftWidth === "1px" &&
+                document.querySelectorAll(
+                  '[data-present-resize], [data-slot="present-preview-previous"], [data-slot="present-previews"]',
+                ).length === 0,
+              notesBelowNextPress:
+                notes.top >= next.bottom - 1 && notes.left >= side.left,
               notesHeight: notes.height,
               notesFont: parseFloat(getComputedStyle(text).fontSize),
-              arrowsOverlay: controls.every(
+              padUnderStage: controls.every(
                 (r) =>
                   r.left >= stage.left &&
                   r.right <= stage.right + 1 &&
-                  r.top >= stage.top &&
-                  r.bottom <= stage.bottom + 1,
+                  r.top >= stage.bottom - 1 &&
+                  r.bottom <= map.top + 1,
               ),
             };
           });
           check(
-            `${theme} ${size}: real story lane below stage, previews side by side, talktrack fills the right pane`,
+            `${theme} ${size}: real story lane below stage and pad, Next press beside it behind one hairline, notes fill the right column`,
             layout.mapBelow &&
-              layout.previewsBesideStage &&
-              layout.previewsSideBySide &&
-              layout.notesBelowPreviews &&
+              layout.nextBesideStage &&
+              layout.oneHairline &&
+              layout.notesBelowNextPress &&
               layout.notesHeight >= viewport.height * 0.35 &&
               layout.notesFont >= 18 &&
-              layout.arrowsOverlay,
+              layout.padUnderStage,
             JSON.stringify(layout),
           );
         }
@@ -77531,8 +77589,9 @@ async function presentWalk(origin, { admin }) {
     await admin.locator('[data-present-control="continue"]').click();
     await expect(view).toHaveAttribute("data-scene", "s-value");
     await expect(view).toHaveAttribute("data-beat", "0");
-    // The preview names the next distinct scene; the stage arrow still finishes this build.
-    await renderedPreview(nextPreview, "s-demo");
+    // DG-412: Next press is the frame the next press shows: this scene's second build.
+    await renderedPreview(nextPreview, "s-value");
+    await expect(nextPreview).toHaveAttribute("data-beat", "1");
     await admin.locator('[data-present-control="continue"]').click();
     await expect(view).toHaveAttribute("data-scene", "s-value");
     await expect(view).toHaveAttribute("data-beat", "1");
@@ -77557,7 +77616,7 @@ async function presentWalk(origin, { admin }) {
         '[data-slot="studio-section-frame"][data-section-id="se-close"]',
       ),
     ).toBeVisible();
-    await renderedPreview(previousPreview, "s-value");
+    await backLeadsTo("s-value");
     await admin.locator('[data-present-control="back"]').click();
     await expect(view).toHaveAttribute("data-scene", "s-value");
     await follows("Back after a section jump returns through real history");
@@ -78366,15 +78425,50 @@ story:
 }
 
 /**
- * DG-296: "Review follow-up" on the hosted Present view. The administrator presents the concept
- * story through three scenes, chooses Review follow-up beside End story, and gets one new
- * document in the Personal root (the only write of the session), opened for editing. Its text
- * holds one `::scene` directive and one `#story/<id>/<scene>` deep link per covered scene and no
- * presenter note; the first deep link opens Explore at that scene.
+ * Opens the reader bar's More menu and returns its "Create follow-up draft" line. The reader is
+ * the only place a follow-up starts (DG-412, owner ruling 2026-11-22): the presenter has none.
+ */
+async function openFollowUpLine(page) {
+  // Hosted, the reader's bar is the document bar: its More is the document's More menu.
+  await page
+    .locator('[data-slot="diagram-toolbar"] [data-slot="document-file-menu"]')
+    .first()
+    .click();
+  const line = page.locator("[data-story-menu='follow-up']");
+  await expect(line).toBeVisible({ timeout: 30000 });
+  return line;
+}
+
+/**
+ * Press the reader pad's Next until the reader shows another scene: a scene's beats take a press
+ * each, so every press waits for the scene to change before the next.
+ */
+async function nextReaderScene(page, view) {
+  const before = await view.getAttribute("data-scene");
+  const next = page.locator('[data-slot="story-pad"] [data-pad="next"]');
+  for (let n = 0; n < 8; n++) {
+    await next.click();
+    try {
+      await expect(view).not.toHaveAttribute("data-scene", before, {
+        timeout: 3000,
+      });
+      return;
+    } catch {
+      // Still this scene: that press showed a beat.
+    }
+  }
+  throw new Error(`Next never left scene ${before}.`);
+}
+
+/**
+ * DG-296: "Create follow-up draft" in the hosted reader. The administrator opens the concept
+ * story on the story page, plays the main route through three scenes, opens the reader bar's
+ * More menu, chooses "Create follow-up draft", and gets one new document in the Personal root
+ * (the only write of the session), opened for editing. Its text holds one `::scene` directive and
+ * one `#story/<id>/<scene>` deep link per covered scene and no presenter note; the first deep
+ * link opens Explore at that scene. The presenter has no follow-up (DG-412).
  *
- * Written before it can pass, like presentWalk: it needs the hosted story create (DG-227) and the
- * hosted story page that mounts Present and Explore. The action itself is proven on a harness
- * (scripts/tests/story-follow-up-browser.mjs).
+ * The action itself is proven on a harness (scripts/tests/story-follow-up-browser.mjs).
  */
 async function storyFollowUpWalk(origin, { admin }) {
   const source = readFileSync(
@@ -78405,18 +78499,18 @@ async function storyFollowUpWalk(origin, { admin }) {
     .map((s) => s.notes)
     .filter((n) => typeof n === "string" && n.length > 12)
     .map((n) => n.slice(0, 32));
-  const view = admin.locator('[data-slot="presenter-view"]');
-  await admin.goto(`${origin}/#story/${id}/${route.stops[0]}&present`, {
+  const view = admin.locator('[data-slot="explore-scene"]');
+  await admin.goto(`${origin}/#story/${id}/${route.stops[0]}`, {
     waitUntil: "domcontentloaded",
   });
   await expect(view).toBeVisible({ timeout: 60000 });
   check(
-    "Present opens for the follow-up (needs the hosted story page with Present, DG-291)",
+    "The reader opens the story's first scene for the follow-up (needs the hosted story page, DG-289)",
     await view.isVisible(),
   );
   const shown = [await view.getAttribute("data-scene")];
   for (let i = 1; i < 3; i++) {
-    await continueToNextScene(admin, view);
+    await nextReaderScene(admin, view);
     shown.push(await view.getAttribute("data-scene"));
   }
   const writes = [];
@@ -78427,11 +78521,10 @@ async function storyFollowUpWalk(origin, { admin }) {
   admin.on("request", onRequest);
   let documentId = null;
   try {
-    const review = admin.locator('[data-story-follow-up="review"]');
+    const review = await openFollowUpLine(admin);
     check(
-      "Review follow-up sits beside End story and is enabled after three scenes",
-      (await review.isEnabled()) &&
-        (await admin.locator('[data-present-control="end"]').isVisible()),
+      "Create follow-up draft is a line of the reader bar's More menu and is enabled after three scenes",
+      await review.isEnabled(),
     );
     const [response] = await Promise.all([
       admin.waitForResponse(
@@ -78444,7 +78537,7 @@ async function storyFollowUpWalk(origin, { admin }) {
     ]);
     documentId = (await response.json().catch(() => null))?.id ?? null;
     check(
-      "Review follow-up creates one document",
+      "Create follow-up draft creates one document",
       response.status() === 201 && Boolean(documentId),
       `${response.status()}`,
     );
@@ -78764,8 +78857,11 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
     !JSON.stringify(manifest.body ?? {}).includes(note),
   );
   const opening = admin.locator('[data-slot="explore-opening"]');
-  const strip = admin.locator('[data-slot="story-control-strip"]');
-  const control = (slot) => strip.locator(`[data-story-control="${slot}"]`);
+  // DG-412 (RS-32 v2 target-20): the reader's pad stands where the control strip stood.
+  const strip = admin.locator(
+    '[data-slot="explore-scene"] [data-slot="story-pad"]',
+  );
+  const control = (slot) => strip.locator(`[data-pad="${slot}"]`);
   const at = (scene) => new RegExp(`#story/${id}/${scene}(?:&.*)?$`);
   const writes = [];
   const onRequest = (request) => {
@@ -78880,11 +78976,17 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
     await offCard.click();
     await expect(admin).toHaveURL(at(offRoute));
     await expect(admin.locator('[data-explore="back-to-story"]')).toBeVisible();
-    const aloneSteps = await strip
-      .locator(
-        '[data-story-control="continue"], [data-story-control="back"], [data-story-control="explore"]',
-      )
-      .count();
+    // DG-412 (target-20): the pad stays drawn on a lone scene with Back, Up and Down dimmed and
+    // Next the Finish check back to the story; no detour line is drawn. So "no Next, Back or
+    // Explore" is "no live pad move other than Finish, and no detour to enter".
+    const aloneSteps =
+      (await strip
+        .locator(
+          '[data-pad]:not([aria-disabled="true"]):not([data-pad="next"][data-finish])',
+        )
+        .count()) +
+      (await admin.locator('[data-explore="detour"]').count()) +
+      (await strip.locator('[data-pad="next"]:not([data-finish])').count());
     check(
       "A scene off the route, entered from the Scenes tab, has no Next, Back or Explore (DG-361)",
       offRoute !== second && aloneSteps === 0,
@@ -78915,12 +79017,13 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
       first?.explanation ?? "the fixture's explanation of its first stop",
     );
     check("Start enters the main route with the scene's explanation", true);
-    await control("continue").click();
+    await control("next").click();
     await expect(admin).toHaveURL(at(second));
     await expect(admin.locator('[data-explore="route-position"]')).toHaveText(
-      `2 of ${route.stops.length} on this route`,
+      `2 of ${route.stops.length}`,
     );
-    check('Continue moves on; the panel says "2 of N on this route"', true);
+    // DG-412 (target-20): the bar says "<route> · 2 of N"; Next is the pad's accent control.
+    check('Next moves on; the bar says "2 of N"', true);
     await admin.keyboard.press("m");
     const map = admin.locator('[data-slot="explore-map"]');
     await expect(map).toBeVisible();
@@ -78947,15 +79050,19 @@ async function exploreWalk(origin, { admin, reader, readerName }) {
       await tab.goto(`${origin}/#story/${id}/${detour.to}`, {
         waitUntil: "domcontentloaded",
       });
-      const tabStrip = tab.locator('[data-slot="story-control-strip"]');
+      // DG-412 (target-20): the pad's Back is dimmed (no invented history) and the bar's back
+      // leads to the story page (the old strip's "Story overview").
+      const tabStrip = tab.locator(
+        '[data-slot="explore-scene"] [data-slot="story-pad"]',
+      );
       await expect(tabStrip).toBeVisible({ timeout: 60000 });
       const back = await tabStrip
-        .locator('[data-story-control="back"]')
+        .locator('[data-pad="back"]:not([aria-disabled="true"])')
         .count();
       await tab.locator('[data-explore="storyline"]').click();
       await expect(tab.locator('[data-slot="explore-opening"]')).toBeVisible();
       check(
-        'A deep link into a detour has no Back; "Story overview" leads to the opening',
+        "A deep link into a detour has no Back; the bar's back leads to the story page",
         back === 0,
         `back ${back}`,
       );
@@ -79111,10 +79218,16 @@ async function storyLinksWalk(origin, { admin }) {
     );
     await words.click();
     await expect(admin).toHaveURL(at("s-security"));
+    // DG-412 (RS-32 v2 target-20): Return is the pad's Up, named "Up, Back up to “<scene>”"
+    // (the old strip's Return control).
     const returnControl = admin.locator(
-      '[data-story-control="return"], [data-story-control="continue"][aria-label^="Return"]',
+      '[data-slot="story-pad"] [data-pad="up"]:not([aria-disabled="true"])',
     );
     await expect(returnControl.first()).toBeVisible();
+    await expect(returnControl.first()).toHaveAttribute(
+      "aria-label",
+      /Back up to /,
+    );
     check(
       "A click on the linked words lands on the scene with Return offered, and the page does not navigate",
       (await admin.evaluate(() => location.pathname + location.search)) ===
@@ -79307,7 +79420,8 @@ async function storyKeyboardWalk(origin, { admin }) {
     await admin.keyboard.press("Enter");
     await expect(admin).toHaveURL(at(route.stops[0]), { timeout: 30000 });
     await expect(
-      admin.locator('[data-slot="story-control-strip"]'),
+      // DG-412: the reader's pad, the control strip's successor (target-20).
+      admin.locator('[data-slot="explore-scene"] [data-slot="story-pad"]'),
     ).toBeVisible({ timeout: 30000 });
     await admin.keyboard.press("ArrowRight");
     await expect(admin).toHaveURL(at(second), { timeout: 30000 });
@@ -79352,9 +79466,7 @@ async function storyKeyboardWalk(origin, { admin }) {
     await admin.keyboard.press("Enter");
     await expect(admin).toHaveURL(at(second), { timeout: 30000 });
     await expect(
-      admin.locator(
-        '[data-slot="story-control-strip"] [data-story-control="continue"]',
-      ),
+      admin.locator('[data-slot="story-pad"] [data-pad="next"]'),
     ).toBeVisible({ timeout: 30000 });
     await admin.keyboard.press("Home");
     await expect(opening).toBeVisible({ timeout: 30000 });
@@ -79592,9 +79704,10 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
     const position = reader.locator('[data-explore="route-position"]');
     await expect(position).toBeVisible({ timeout: 30000 });
     const where = (await position.innerText()).trim();
+    // DG-412 (target-20): the place follows the route's name in the bar, "<route> · 3 of 4".
     check(
       "Route map: a scene opened from the map reads on that route (3 of 4)",
-      where === "3 of 4 on this route",
+      where === "3 of 4",
       where,
     );
 
@@ -79611,8 +79724,9 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
         label: el.getAttribute("aria-label"),
       })),
     );
+    // DG-412: Next is the pad's accent control, named "Next, <the scene>".
     const nextLabel = await reader
-      .locator('[data-story-control="continue"]')
+      .locator('[data-slot="story-pad"] [data-pad="next"]')
       .first()
       .getAttribute("aria-label");
     const panels = await reader.locator('[data-explore="panel"]').count();
@@ -79624,30 +79738,34 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
         stops[2]?.label === "Go to stop 3 of 4: The live app, current" &&
         stops[1]?.label?.includes("Content unavailable") &&
         !JSON.stringify(stops).includes("The architecture") &&
-        /^Next: \S/.test(nextLabel ?? "") &&
+        /^Next, \S/.test(nextLabel ?? "") &&
         !(nextLabel ?? "").includes("Next scene") &&
         panels === 0,
       JSON.stringify({ stops, nextLabel, panels }),
     );
-    // The last stop on the rail: the ending lists the other route, with what is not seen yet.
+    // The last stop on the rail. DG-412 (target-23, owner default 2026-11-22): the ending is one
+    // line, "End of <route>. The other routes are on the story page.", and Next becomes the check
+    // back to that page, where the other route's row has its Play (the old ending card's list).
     await rail.nth(3).click();
-    const endingBox = reader.locator('[data-slot="explore-ending"]');
-    await expect(endingBox).toBeVisible({ timeout: 30000 });
-    const otherRoute = endingBox.locator(
-      '[data-explore="other-route"][data-route="rt-exec"]',
-    );
-    await expect(otherRoute).toBeVisible();
-    const otherText = (await otherRoute.innerText()).replace(/\s+/g, " ");
-    const endingText = await endingBox.innerText();
+    const endLine = reader.locator('[data-explore="told"][data-kind="end"]');
+    await expect(endLine).toBeVisible({ timeout: 30000 });
+    const endingText = (await endLine.innerText()).replace(/\s+/g, " ").trim();
+    const finish = reader.locator('[data-slot="story-pad"] [data-pad="next"]');
     check(
-      "Reader ending: the other route is listed with the scenes not yet seen and Start; nothing of the restricted scene",
-      /Executive/.test(otherText) &&
-        /you have not seen/.test(otherText) &&
+      "Reader ending: one line names the route's end and the other routes, Next is the check back to the story; nothing of the restricted scene",
+      /^End of \S.*\. The other routes are on the story page\.$/.test(
+        endingText,
+      ) &&
+        (await finish.getAttribute("data-finish")) !== null &&
         !endingText.includes("The architecture") &&
         !endingText.includes(`Secret node ${stamp}`),
-      otherText,
+      endingText,
     );
-    await otherRoute.locator('[data-explore="other-route-start"]').click();
+    await finish.click();
+    await expect(opening).toBeVisible({ timeout: 30000 });
+    await opening
+      .locator('[data-board-route="rt-exec"] [data-board-action="play"]')
+      .click();
     await expect(reader).toHaveURL(new RegExp(`#story/${id}/s-open(?:&.*)?$`));
     await expect(rail).toHaveCount(2, { timeout: 30000 });
 
@@ -79800,15 +79918,20 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
         );
         await demo.scrollIntoViewIfNeeded();
         await demo.click();
-        await expect(position).toBeVisible({ timeout: 30000 });
+        // DG-412 (target-28): a phone shows no route or position in the bar; the line keeps the
+        // current station alone, whose name gives the place.
+        const station = reader.locator(
+          '[data-explore="rail"] [data-explore="rail-stop"][aria-current="step"]',
+        );
+        await expect(station).toBeVisible({ timeout: 30000 });
         const opened = {
           url: reader.url(),
-          where: (await position.innerText()).trim(),
+          where: await station.getAttribute("aria-label"),
         };
         check(
           "Story page (phone): a stop opens its scene on its own route (3 of 4)",
           new RegExp(`#story/${id}/sc-demo(?:&.*)?$`).test(opened.url) &&
-            opened.where === "3 of 4 on this route",
+            opened.where === "Go to stop 3 of 4: The live app, current",
           JSON.stringify(opened),
         );
         // Back to the story page in the app: the board draws no "where you left off" or Continue,

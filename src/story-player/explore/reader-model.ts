@@ -12,12 +12,19 @@
  *   ending call it "Content unavailable".
  */
 import type { SceneKey, StoryManifest } from "../manifest";
-import type { NavState, Navigator, Operation } from "../navigation";
+import type { Detour, NavState, Navigator, Operation } from "../navigation";
+import { detourName } from "../chrome/pad-model";
 import {
   EXPLORE_LABELS,
   defaultRouteOf,
+  placeholderPanel,
+  positionModel,
   readerTitle,
+  routeOf,
   routeOrder,
+  safeHref,
+  type ExploreNextAction,
+  type ExploreStoryInfo,
 } from "./explore-model";
 import { ROUTE_MAP_LABELS } from "./route-map-model";
 import { rankedRoutes } from "./route-order";
@@ -53,6 +60,10 @@ export interface RailStop {
   /** Null for a restricted scene. */
   readonly title: string | null;
   readonly mark: RailMark;
+  /** DG-412 (target-20, -22): the stop's detours, one dot each under its station. */
+  readonly detours: number;
+  /** The index of the detour open now among this stop's detours, or -1 (its dot is filled). */
+  readonly openDetour: number;
   /** The stop's accessible name: where it is, its title (or the placeholder) and its mark. */
   readonly label: string;
 }
@@ -86,6 +97,7 @@ export function railModel(
   const here = origin ?? state.node;
   const index = order.indexOf(here);
   const at = index >= 0 ? index : null;
+  const open = origin !== null ? nav.directions(state).detour : -1;
   const stops = order.map((key, n): RailStop => {
     const restricted = nav.isPlaceholder(key);
     const shown = readerTitle(manifest, nav, key);
@@ -96,6 +108,8 @@ export function railModel(
       position: n + 1,
       title: restricted ? null : shown,
       mark,
+      detours: detourCount(manifest, key),
+      openDetour: n === at && origin !== null ? open : -1,
       label: READER_LABELS.railStop(
         n + 1,
         order.length,
@@ -212,4 +226,162 @@ export function otherRoutes(
       action: unseen.length ? "start" : "replay",
     };
   });
+}
+
+/** DG-412: the reader's words (RS-32 v2 `player.html`, target-20, -22, -23). */
+export const READER_LINE_LABELS = {
+  place: (route: string, n: number, of: number) => `${route} · ${n} of ${of}`,
+  placeInDetour: (route: string, from: number) =>
+    `${route} · detour from ${from}`,
+  position: (n: number, of: number) => `${n} of ${of}`,
+  detourFrom: (n: number) => `detour from ${n}`,
+  thisRoute: "this route",
+  detoursHere: (n: number) =>
+    n === 1 ? "Detour from here" : "Detours from here",
+  endOf: (route: string) => `End of ${route}.`,
+  endRest: "The other routes are on the story page.",
+  inDetour: (n: number) => `Detour from scene ${n}.`,
+} as const;
+
+/** A scene's detours: its `explore` connections, one dot each on the route line. */
+export function detourCount(manifest: StoryManifest, key: SceneKey): number {
+  let n = 0;
+  for (const c of manifest.connections)
+    if (c.from === key && c.meaning === "explore") n++;
+  return n;
+}
+
+/** The reader's place in the bar: the section (when the scene sits in one), the route, where. */
+export interface ReaderPlace {
+  /** The section holding the scene shown, or null outside one. */
+  readonly section: string | null;
+  readonly route: string;
+  readonly position: string;
+}
+
+/**
+ * The section that holds `key`: the innermost shared (linked) section, else the story's own
+ * section (`info.groups`, DG-411) that lists it; null outside any.
+ */
+export function sectionTitleOf(
+  manifest: StoryManifest,
+  state: NavState,
+  info: ExploreStoryInfo = {},
+): string | null {
+  const shared = positionModel(manifest, state).sectionTitle;
+  if (shared) return shared;
+  const own = info.groups?.find((group) => group.scenes.includes(state.node));
+  return (own && plainSlideText(own.title)) || null;
+}
+
+/**
+ * The reader's place, in the document bar after the title: the section the scene sits in (owner
+ * ruling 2026-11-22: named in the place, no line of its own), the route and the position on it
+ * ("Full walkthrough", "4 of 9"), or the stop a detour left from ("detour from 4"). Null for a
+ * scene opened on its own (no route).
+ */
+export function readerPlace(
+  manifest: StoryManifest,
+  state: NavState,
+  alone: boolean,
+  info: ExploreStoryInfo = {},
+): ReaderPlace | null {
+  if (alone) return null;
+  const route = routeOf(manifest, state.route);
+  const order = routeOrder(manifest, route);
+  const origin = state.stack[0]?.origin ?? null;
+  const index = order.indexOf(origin ?? state.node);
+  const title =
+    positionModel(manifest, state).routeTitle ?? READER_LINE_LABELS.thisRoute;
+  return {
+    section: sectionTitleOf(manifest, state, info),
+    route: title,
+    position:
+      index < 0
+        ? EXPLORE_LABELS.optionalDetail
+        : origin !== null
+          ? READER_LINE_LABELS.detourFrom(index + 1)
+          : READER_LINE_LABELS.position(index + 1, order.length),
+  };
+}
+
+export type ToldKind =
+  "notice" | "end" | "detour" | "unavailable" | "explanation";
+
+/** What readers are told about the place: one line under the scene, a bold lead first. */
+export interface ToldLine {
+  readonly kind: ToldKind;
+  readonly lead: string | null;
+  readonly text: string;
+  /**
+   * The route's end only (owner ruling 2026-11-22, target-23): the route's authored takeaway and
+   * next action, told in the same line between its lead and its text; no card of their own.
+   */
+  readonly takeaway?: string | null;
+  readonly nextAction?: ExploreNextAction | null;
+}
+
+/**
+ * The one line under the scene (README "Reading" 4): a notice of the last move first, then the
+ * route's end (target-23, with the route's takeaway and next action when the author wrote them),
+ * the detour shown (target-22), an unreadable scene's fallback, else the scene's explanation;
+ * null when there is nothing to say.
+ */
+export function toldLine(
+  manifest: StoryManifest,
+  nav: Navigator,
+  state: NavState,
+  alone: boolean,
+  info: ExploreStoryInfo = {},
+): ToldLine | null {
+  const notice = state.notice?.message?.trim();
+  if (notice) return { kind: "notice", lead: null, text: notice };
+  const d = alone ? null : nav.directions(state);
+  if (d && d.next.kind === "end") {
+    const route = positionModel(manifest, state).routeTitle;
+    const authored = (state.route && info.routes?.[state.route]) || {};
+    const action = authored.nextAction;
+    const label = action?.label.trim();
+    const href = safeHref(action?.href);
+    return {
+      kind: "end",
+      lead: READER_LINE_LABELS.endOf(route ?? READER_LINE_LABELS.thisRoute),
+      text: READER_LINE_LABELS.endRest,
+      takeaway: authored.takeaway?.trim() || null,
+      nextAction: label ? { label, ...(href ? { href } : {}) } : null,
+    };
+  }
+  if (d && d.detour >= 0) {
+    const shown = d.detours[d.detour];
+    const order = routeOrder(manifest, routeOf(manifest, state.route));
+    const from = order.indexOf(d.anchor);
+    return {
+      kind: "detour",
+      lead: from >= 0 ? READER_LINE_LABELS.inDetour(from + 1) : null,
+      text: shown ? detourName(shown) : readerTitle(manifest, nav, state.node),
+    };
+  }
+  if (nav.isPlaceholder(state.node)) {
+    const fallback = placeholderPanel(manifest, state.node)?.fallback;
+    return fallback
+      ? { kind: "unavailable", lead: null, text: fallback }
+      : null;
+  }
+  const scene = manifest.scenes.find((s) => s.id === state.node);
+  const explanation =
+    scene && "explanation" in scene ? scene.explanation?.trim() : "";
+  return explanation
+    ? { kind: "explanation", lead: null, text: explanation }
+    : null;
+}
+
+/** The detours of the scene shown, for the line under it; none inside a detour or alone. */
+export function detoursHere(
+  nav: Navigator,
+  state: NavState,
+  alone: boolean,
+): readonly Detour[] {
+  if (alone) return [];
+  const d = nav.directions(state);
+  return d.detour >= 0 ? [] : d.detours;
 }

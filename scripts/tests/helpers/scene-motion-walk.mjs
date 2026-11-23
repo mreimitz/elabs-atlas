@@ -321,8 +321,12 @@ export async function runSceneKindsMotionWalk(origin, { admin }, helpers) {
 
   const STAGE = '[data-slot="explore-scene"] [data-explore="stage"]';
   const shown = admin.locator(`${STAGE} > [data-stage-layer="enter"]`);
+  // DG-412 (RS-32 v2 target-20): the reader's pad stands where the control strip stood; its
+  // moves are next and back.
   const control = (op) =>
-    admin.locator(`[data-story-control="${op}"]`).filter({ visible: true });
+    admin
+      .locator(`[data-slot="story-pad"] [data-pad="${op}"]`)
+      .filter({ visible: true });
   /** Clicks `op` until the stage shows another scene (a slide steps its beats first). */
   const stepFrom = async (op, from) => {
     for (let n = 0; n < 8; n += 1) {
@@ -370,14 +374,14 @@ export async function runSceneKindsMotionWalk(origin, { admin }, helpers) {
   try {
     await admin.emulateMedia({ reducedMotion: "no-preference" });
     await open();
-    const first = await stepFrom("continue", "s-open");
+    const first = await stepFrom("next", "s-open");
     const toDiagram = change(first.moments, "s-open", "sc-parts", "forward");
     check(
       "Scene kinds motion: slide to diagram shows the slide on a leave layer, still drawn, and the diagram entering, forward",
       first.to === "sc-parts" && toDiagram.ok,
       JSON.stringify(first),
     );
-    const second = await stepFrom("continue", "sc-parts");
+    const second = await stepFrom("next", "sc-parts");
     const toSlide = change(second.moments, "sc-parts", "s-end", "forward");
     check(
       "Scene kinds motion: diagram to slide shows the diagram on a leave layer, still drawn, and the slide entering, forward",
@@ -408,8 +412,8 @@ export async function runSceneKindsMotionWalk(origin, { admin }, helpers) {
     await admin.emulateMedia({ reducedMotion: "reduce" });
     await open();
     const still = [
-      await stepFrom("continue", "s-open"),
-      await stepFrom("continue", "sc-parts"),
+      await stepFrom("next", "s-open"),
+      await stepFrom("next", "sc-parts"),
     ];
     check(
       "Scene kinds motion: with reduced motion the stage animates nothing, shows no leave layer and names none",

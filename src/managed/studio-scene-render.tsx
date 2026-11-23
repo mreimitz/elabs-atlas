@@ -49,7 +49,9 @@ import {
   type FigureLens,
   type FigurePart,
   type FigureRequest,
+  type FigureStepAddress,
 } from "./figures/render-figure";
+import type { FigureLook } from "./figures/figure-renderer";
 import { templatePreviewResolve } from "./template-preview-model";
 
 /** What a slide card needs to draw its slide. */
@@ -130,20 +132,36 @@ export function SlideCardPicture({
 export function FigureCardPicture({
   part,
   lens,
+  look,
+  step,
 }: {
   part: FigurePart;
   lens: FigureLens;
+  /** What it shows besides the drawing; absent: the whole exported picture (the map's cards). */
+  look?: FigureLook;
+  /** A story step (1-based position); dropped when the part's story has no such step. */
+  step?: FigureStepAddress;
 }) {
   const { ref } = usePreviewVisible();
   const [asked, setAsked] = useState<FigureLens>(lens);
   useEffect(() => setAsked(lens), [lens]);
-  const request: FigureRequest = { part, lens: asked };
+  const [stepOn, setStepOn] = useState(true);
+  useEffect(() => setStepOn(true), [step]);
+  const request: FigureRequest = {
+    part,
+    lens: asked,
+    ...(look ? { look } : {}),
+    ...(stepOn && step !== undefined ? { step } : {}),
+  };
   const state = useFigure(request, ref);
   useEffect(() => {
     // A part with no visual lens is drawn in its technical one, as a slide embed is.
     if (state.status === "unsupported" && asked === "visual")
       setAsked("technical");
-  }, [state.status, asked]);
+    // A step its story does not have: the whole drawing, never an empty frame.
+    else if (state.status === "unsupported" && stepOn && step !== undefined)
+      setStepOn(false);
+  }, [state.status, asked, stepOn, step]);
   useEffect(() => {
     if (state.status === "failed" && asked === "visual") setAsked("technical");
   }, [state.status, asked]);
@@ -314,6 +332,61 @@ function WhenSeen({ children }: { children: ReactNode }) {
     >
       {seen ? children : null}
     </div>
+  );
+}
+
+/**
+ * DG-412 (RS-32 v2 target-26, visual review round 2): the presenter's "Next press" draws a diagram
+ * or illustration as the stage shows it, the canvas and its dots, without the sheet's title block
+ * and legend that the exported picture (the map's cards) carries.
+ */
+export const NEXT_PRESS_LOOK: FigureLook = {
+  background: true,
+  dots: true,
+  titleCard: false,
+  legend: false,
+};
+
+/**
+ * The figure request for "Next press" at `beat`: the stage's look, and the beat's story step (a
+ * diagram has one beat per step, beat 0 the first) when the scene has more than one beat. Null
+ * for a scene the figure renderer does not draw.
+ */
+export function nextPressFigure(
+  entry: ReadableScene,
+  beat: number,
+): FigureRequest | null {
+  if (entry.type !== "diagram" && entry.type !== "illustration") return null;
+  const beats = entry.beats ?? 1;
+  return {
+    part: {
+      documentId: entry.documentId,
+      revisionId: entry.revisionId,
+      publicationId: entry.publicationId ?? null,
+    },
+    lens: "technical",
+    look: NEXT_PRESS_LOOK,
+    ...(beats > 1
+      ? { step: Math.min(Math.max(0, Math.trunc(beat)), beats - 1) + 1 }
+      : {}),
+  };
+}
+
+/** "Next press" for a diagram or illustration (`nextPressFigure`); null for any other scene. */
+export function nextPressPicture(
+  entry: ReadableScene,
+  beat: number,
+): ReactNode | null {
+  const request = nextPressFigure(entry, beat);
+  if (!request) return null;
+  return (
+    <FigureCardPicture
+      key={`next:${entry.id}:${entry.publicationId ?? entry.revisionId}`}
+      part={request.part}
+      lens={request.lens}
+      look={request.look}
+      step={request.step}
+    />
   );
 }
 

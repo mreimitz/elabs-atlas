@@ -134,10 +134,13 @@ async function startReading(page) {
   await page.locator("[data-slot='explore-scene']").waitFor();
 }
 
-/** Return, as the reader offers it: its own control, or Continue when the two name one place. */
+/**
+ * Return, as the reader offers it: the pad's Up, named "Up, Back up to <scene>" (DG-412, RS-32 v2
+ * target-20; the old strip's Return control and its Continue-as-Return).
+ */
 async function pressReturn(page) {
   const control = page.locator(
-    "[data-story-control='return'], [data-story-control='continue'][aria-label^='Return']",
+    "[data-slot='story-pad'] [data-pad='up']:not([aria-disabled='true'])",
   );
   await control.first().click();
 }

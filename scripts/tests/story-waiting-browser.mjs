@@ -101,7 +101,8 @@ try {
         );
         if (width === 1280) {
           await presenter
-            .getByRole("button", { name: "Search scenes", exact: true })
+            // DG-412 (RS-32 v2 target-24): the top bar's icon is "Find a scene".
+            .getByRole("button", { name: "Find a scene", exact: true })
             .click();
           assert.ok(
             await presenter

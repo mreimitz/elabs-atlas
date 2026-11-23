@@ -6,8 +6,8 @@
  *
  * - `#story/<id>/<scene>&present` shows the presenter view (not the story page's own strip),
  *   reads the manifest with `mode=present`, and "Open audience window" opens
- *   `#story/<id>&present=audience` on the same origin with `noopener`; "Review follow-up" goes
- *   to the hosted save (its first read is the Personal area).
+ *   `#story/<id>&present=audience` on the same origin with `noopener`. The presenter offers no
+ *   follow-up (owner ruling 2026-11-22, DG-412): the reader's More menu starts one.
  * - `#story/<id>&present=audience` shows the audience window over its own `mode=explore` read
  *   (no presenter notes), and its own "unavailable" state when that read is refused.
  * - `#story/<id>` shows the Explore opening; `#story/<id>/<scene>` the Explore scene with one
@@ -116,7 +116,7 @@ const noCss = {
   load: (id) =>
     id === "\0story-route-modes-css" ? "export default '';" : null,
 };
-// A server that stays open: "Review follow-up" imports the hosted save on demand.
+// A server that stays open for the whole file: the modes import parts of the app on demand.
 const server = await ssrTestServer(root, { plugins: [noCss] });
 after(() => server.close());
 const {
@@ -278,7 +278,7 @@ async function render(
   };
 }
 
-test("&present shows the presenter view, opens the audience window and reaches the hosted follow-up save", async () => {
+test("&present shows the presenter view and opens the audience window; it offers no follow-up", async () => {
   answer = () => ({ status: 200, body: MANIFEST });
   const opened = [];
   const open = window.open;
@@ -328,12 +328,17 @@ test("&present shows the presenter view, opens the audience window and reaches t
       `#story/${ID}/s-b&present&view=publication-live&revision=rev-1&session=${instance}`,
     );
 
-    const review = $('[data-story-follow-up="review"]');
-    assert.ok(review && !review.disabled, "Review follow-up is offered");
-    await click(review);
-    await until(
-      () => others.some((r) => r.startsWith("GET /api/v1/personal")),
-      "the hosted save reading the Personal root",
+    // DG-412, owner ruling 2026-11-22: the follow-up left the presenter (the reader's More menu
+    // starts one), so the presenter neither offers it nor reads the Personal root.
+    assert.equal(
+      $("[data-story-follow-up]"),
+      null,
+      "the presenter offers no follow-up",
+    );
+    assert.equal(
+      others.some((r) => r.startsWith("GET /api/v1/personal")),
+      false,
+      "nothing reads the Personal root",
     );
   } finally {
     window.open = open;
@@ -430,9 +435,9 @@ test("without present the route shows Explore: the opening, then a deep link's s
       "the Explore scene B",
     );
     assert.equal(
-      document.querySelectorAll('[data-slot="story-control-strip"]').length,
+      document.querySelectorAll('[data-slot="story-pad"]').length,
       1,
-      "one control strip: Explore's own",
+      "one pad: the reader's own (DG-412: the pad replaces the control strip)",
     );
   } finally {
     await page.unmount();
@@ -492,14 +497,14 @@ test("presenter notes use the story text renderer: emphasis is drawn, raw HTML s
     );
     assert.equal(
       $('[data-slot="present-notes"]').textContent.trim(),
-      "No notes for this scene",
+      "No notes for this scene.",
     );
   } finally {
     await page.unmount();
   }
 });
 
-test("Review follow-up reads the session's coverage, then End story is one step: the audience shows its ending and the presenter closes to the story page", async () => {
+test("End story is one step: the audience shows its ending and the presenter closes to the story page", async () => {
   answer = () => ({ status: 200, body: READABLE });
   const instance = newPresentationSession(ID);
   const audience = await render(
@@ -525,23 +530,6 @@ test("Review follow-up reads the session's coverage, then End story is one step:
     await until(
       () => $('[data-slot="presenter-view"][data-scene="s-b"]'),
       "the presenter view on scene B",
-    );
-
-    // Review follow-up reads the whole session's coverage (the save is refused here, so the
-    // draft is shown).
-    await click($('[data-story-follow-up="review"]'));
-    await until(
-      () => $('[data-story-follow-up="draft"]'),
-      "the follow-up draft",
-    );
-    const draft = $('[data-story-follow-up="draft"]').value;
-    // DG-296: the follow-up embeds each covered scene live, by id, not its title.
-    assert.match(draft, /::scene\{ref=ws\/[^ ]+ scene=s-a\}/);
-    assert.match(draft, /::scene\{ref=ws\/[^ ]+ scene=s-b\}/);
-    await act(async () =>
-      document.dispatchEvent(
-        new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      ),
     );
 
     const before = window.history.length;
@@ -1327,7 +1315,8 @@ test("Reader return restores scroll after the mounted scene finishes loading and
     })),
   };
   const capture = document.createElement("div");
-  capture.dataset.storyScroll = "explanation";
+  // DG-412: the reader has no explanation panel (target-20); its scene area is the named scroller.
+  capture.dataset.storyScroll = "reader";
   capture.scrollTop = 360;
   document.body.append(capture);
   window.sessionStorage.clear();
@@ -1374,7 +1363,7 @@ test("Reader return restores scroll after the mounted scene finishes loading and
       },
       focus: () => {
         focused = true;
-        host.querySelector('[data-story-scroll="explanation"]').scrollTop = 0;
+        host.querySelector('[data-story-scroll="reader"]').scrollTop = 0;
       },
       pause() {},
       capture: () => null,
@@ -1410,7 +1399,7 @@ test("Reader return restores scroll after the mounted scene finishes loading and
     await until(() => focused, "scene focus after load");
     await paint();
     assert.equal(
-      host.querySelector('[data-story-scroll="explanation"]').scrollTop,
+      host.querySelector('[data-story-scroll="reader"]').scrollTop,
       360,
     );
   } finally {
@@ -1454,7 +1443,11 @@ test("an audience link without one valid presentation identity cannot join a sto
   }
 });
 
-test("presenter splitters expose named controls and keep resize keys out of story navigation", async () => {
+// DG-412 (RS-32 v2 target-24 to target-26): the presenter has no splitters (its three resize
+// handles were removed with the panels). What the splitter test also guarded, that keys typed
+// in a part of the presenter that owns them do not move the story, now holds for the story map,
+// the one part left that keeps the arrows.
+test("the presenter has no splitters, and keys typed in its story map stay out of story navigation", async () => {
   answer = () => ({ status: 200, body: READABLE });
   const presenter = await render(`#story/${ID}/s-a&present`, { present: true });
   try {
@@ -1463,57 +1456,58 @@ test("presenter splitters expose named controls and keep resize keys out of stor
         presenter.host.querySelector(
           '[data-slot="presenter-view"][data-scene="s-a"]',
         ),
-      "presenter ready for resize",
+      "presenter ready",
     );
-    const handles = presenter.host.querySelectorAll("[data-present-resize]");
-    assert.equal(handles.length, 3, "each marked divider has a resize control");
-    for (const handle of handles) {
-      assert.equal(handle.getAttribute("role"), "separator");
-      assert.match(handle.getAttribute("aria-label"), /^Resize /);
-      assert.equal(handle.tabIndex, 0);
-      assert.equal(
-        handle.getAttribute("aria-orientation"),
-        handle.getAttribute("data-present-resize") === "columns"
-          ? "vertical"
-          : "horizontal",
-      );
-      // The panel library's Node export omits its browser-only ARIA layout effect.
-      // Exact bounds and actual resizing are verified in presenter-resize-checks.mjs.
-      await act(async () => {
-        handle.focus();
-        // Space and the orthogonal arrow are not consumed by the panel library; the
-        // presenter must still leave them with this focused resize control.
-        for (const key of [" ", "ArrowRight", "ArrowDown", "b", "s"]) {
-          handle.dispatchEvent(
-            new window.KeyboardEvent("keydown", {
-              key,
-              bubbles: true,
-              cancelable: true,
-            }),
-          );
-        }
-      });
-      await tick();
-      assert.equal(
-        presenter.host
-          .querySelector('[data-slot="presenter-view"]')
-          .getAttribute("data-scene"),
-        "s-a",
-        "resizing must not advance the story",
-      );
-      assert.equal(
-        Boolean(
-          presenter.host.querySelector('[data-slot="present-waiting-overlay"]'),
-        ),
-        false,
-        "resize keys must not blank the audience",
-      );
-      assert.equal(
-        Boolean(document.querySelector('[role="dialog"]')),
-        false,
-        "resize keys must not open scene search",
-      );
-    }
+    assert.equal(
+      presenter.host.querySelectorAll("[data-present-resize]").length,
+      0,
+      "no splitter in the presenter",
+    );
+    assert.equal(
+      presenter.host.querySelectorAll('[role="separator"]').length,
+      0,
+      "no resize control in the presenter",
+    );
+    await until(
+      () => presenter.host.querySelector('[data-slot="present-story-map"]'),
+      "the story map in the flow's place",
+    );
+    const map = presenter.host.querySelector('[data-slot="present-story-map"]');
+    const inside = document.createElement("button");
+    map.append(inside);
+    await act(async () => {
+      inside.focus();
+      for (const key of [" ", "ArrowRight", "ArrowDown", "b", "s"]) {
+        inside.dispatchEvent(
+          new window.KeyboardEvent("keydown", {
+            key,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+    });
+    await tick();
+    inside.remove();
+    assert.equal(
+      presenter.host
+        .querySelector('[data-slot="presenter-view"]')
+        .getAttribute("data-scene"),
+      "s-a",
+      "keys in the map must not advance the story",
+    );
+    assert.equal(
+      Boolean(
+        presenter.host.querySelector('[data-slot="present-waiting-overlay"]'),
+      ),
+      false,
+      "keys in the map must not blank the audience",
+    );
+    assert.equal(
+      Boolean(document.querySelector('[role="dialog"]')),
+      false,
+      "keys in the map must not open scene search",
+    );
   } finally {
     await presenter.unmount();
   }

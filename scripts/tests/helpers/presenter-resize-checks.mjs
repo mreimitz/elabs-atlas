@@ -1,59 +1,43 @@
-/** Real pointer/keyboard checks for the presenter's private, session-local workspace. */
+/**
+ * Real pointer/keyboard checks of the presenter's layout. DG-412 (RS-32 v2 target-24 to
+ * target-26, README "Presenting" point 1): the presenter has no panels and no splitters, so the
+ * checks of its three resize handles became checks of the fixed layout the target draws: the
+ * scene column two thirds wide (the right column never under 340 px), one hairline between the
+ * two, the live stage and the story map filling their places at every desktop size, and keys
+ * typed in the story map (the one part that keeps the arrows) staying out of story navigation.
+ * The export names stay, so the walks that call them run the translated checks.
+ */
 import { expect } from "@playwright/test";
 
-const SPLITS = [
-  {
-    id: "columns",
-    label: "Resize slide and notes columns",
-    orientation: "vertical",
-    dimension: "width",
-    grow: "ArrowRight",
-    shrink: "ArrowLeft",
-    first: "scene-column",
-    second: "notes-column",
-  },
-  {
-    id: "current-map",
-    label: "Resize current slide and story map",
-    orientation: "horizontal",
-    dimension: "height",
-    grow: "ArrowDown",
-    shrink: "ArrowUp",
-    first: "current",
-    second: "map",
-  },
-  {
-    id: "previews-notes",
-    label: "Resize scene previews and notes",
-    orientation: "horizontal",
-    dimension: "height",
-    grow: "ArrowDown",
-    shrink: "ArrowUp",
-    first: "previews",
-    second: "notes",
-  },
-];
-
-const handleFor = (page, id) => page.locator(`[data-present-resize="${id}"]`);
-const panelFor = (page, id) => page.locator(`[data-present-panel="${id}"]`);
-const valueOf = async (handle) =>
-  Number(await handle.getAttribute("aria-valuenow"));
-
+/** The scene column's share of the presenter's width, in percent, and the right column's px. */
 export async function presenterSplitSizes(page) {
-  return Object.fromEntries(
-    await Promise.all(
-      SPLITS.map(async ({ id }) => [id, await valueOf(handleFor(page, id))]),
-    ),
-  );
+  return page.evaluate(() => {
+    const scene = document
+      .querySelector('[data-slot="present-scene-column"]')
+      .getBoundingClientRect();
+    const side = document
+      .querySelector('[data-slot="present-side"]')
+      .getBoundingClientRect();
+    const width = scene.width + side.width;
+    return {
+      columns: (scene.width / width) * 100,
+      side: side.width,
+      expectedSide: Math.max(340, width / 3),
+    };
+  });
 }
 
+/** The layout is the target's: the right column a third, 340 px at least; `expected` as before. */
 export async function expectPresenterSplitSizes(page, expected) {
-  for (const { id } of SPLITS)
-    await expect
-      .poll(async () =>
-        Math.abs((await valueOf(handleFor(page, id))) - expected[id]),
-      )
-      .toBeLessThan(1);
+  await expect
+    .poll(async () => {
+      const now = await presenterSplitSizes(page);
+      return (
+        Math.abs(now.side - now.expectedSide) <= 2 &&
+        Math.abs(now.columns - expected.columns) < 1
+      );
+    })
+    .toBe(true);
 }
 
 async function expectViewportFit(page) {
@@ -83,25 +67,6 @@ async function audienceState(page) {
   return { ...state, bounds };
 }
 
-async function dragBy(page, split, delta) {
-  const handle = handleFor(page, split.id);
-  const bounds = await handle.boundingBox();
-  expect(bounds, `${split.label} has a real drag surface`).not.toBeNull();
-  const x = bounds.x + bounds.width / 2;
-  const y = bounds.y + bounds.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  try {
-    await page.mouse.move(
-      x + (split.dimension === "width" ? delta : 0),
-      y + (split.dimension === "height" ? delta : 0),
-      { steps: 8 },
-    );
-  } finally {
-    await page.mouse.up();
-  }
-}
-
 async function expectLiveSurfacesFit(page) {
   for (const [host, parent] of [
     ["present-stage-host", "present-stage"],
@@ -125,102 +90,65 @@ async function expectLiveSurfacesFit(page) {
   }
 }
 
-/** Leaves deliberately adjusted sizes for navigation/window/fresh-launch retention checks. */
+/** No splitter; the target's two columns and one hairline; keys in the map stay with it. */
 export async function checkPresenterResizing(
   page,
   { check, shot, theme, audience },
 ) {
-  const defaults = await presenterSplitSizes(page);
+  const presenter = page.locator('[data-slot="presenter-view"]');
   const beforeNavigation = await navigationState(page, "presenter-view");
   const beforeAudience = audience ? await audienceState(audience) : null;
-  for (const split of SPLITS) {
-    const handle = handleFor(page, split.id);
-    await expect(handle).toBeVisible();
-    await expect(handle).toHaveRole("separator");
-    await expect(handle).toHaveAccessibleName(split.label);
-    await expect(handle).toHaveAttribute("aria-orientation", split.orientation);
-    const before = await presenterSplitSizes(page);
-    const firstBefore = await panelFor(page, split.first).boundingBox();
-    const secondBefore = await panelFor(page, split.second).boundingBox();
-    await dragBy(page, split, 70);
-    await expect
-      .poll(() => valueOf(handle))
-      .toBeGreaterThan(before[split.id] + 2);
-    const after = await presenterSplitSizes(page);
-    const firstAfter = await panelFor(page, split.first).boundingBox();
-    const secondAfter = await panelFor(page, split.second).boundingBox();
-    expect(firstAfter[split.dimension]).toBeGreaterThan(
-      firstBefore[split.dimension] + 20,
-    );
-    expect(secondAfter[split.dimension]).toBeLessThan(
-      secondBefore[split.dimension] - 20,
-    );
-    for (const other of SPLITS.filter(({ id }) => id !== split.id))
-      expect(Math.abs(after[other.id] - before[other.id])).toBeLessThan(1);
-    await dragBy(page, split, -35);
-    await expect.poll(() => valueOf(handle)).toBeLessThan(after[split.id] - 1);
-    await expectLiveSurfacesFit(page);
-    await expectViewportFit(page);
-    check(
-      `Presenter ${split.id} divider resizes only its own split in both drag directions (${theme})`,
-      true,
-    );
+  await expect(presenter.locator("[data-present-resize]")).toHaveCount(0);
+  await expect(presenter.getByRole("separator")).toHaveCount(0);
+  const sizes = await presenterSplitSizes(page);
+  expect(Math.abs(sizes.side - sizes.expectedSide)).toBeLessThanOrEqual(2);
+  const hairline = await page
+    .locator('[data-slot="present-side"]')
+    .evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        left: style.borderLeftWidth,
+        right: style.borderRightWidth,
+        top: style.borderTopWidth,
+      };
+    });
+  expect(hairline).toEqual({ left: "1px", right: "0px", top: "0px" });
+  await expectLiveSurfacesFit(page);
+  await expectViewportFit(page);
+  check(
+    `Presenter has no splitter: the scene two thirds, one hairline, the right column ${Math.round(sizes.side)} px (${theme})`,
+    true,
+  );
 
-    await handle.focus();
-    const beforeKey = await valueOf(handle);
-    await handle.press(split.shrink);
-    await expect.poll(() => valueOf(handle)).toBeLessThan(beforeKey);
-    await handle.press(split.grow);
-    await expect.poll(() => valueOf(handle)).toBeGreaterThan(beforeKey - 1);
-    await expect(handle).toBeFocused();
-    // A separator owns even keys that are navigation shortcuts elsewhere in the presenter.
-    await handle.press("Space");
-    await handle.press(
-      split.dimension === "width" ? "ArrowDown" : "ArrowRight",
-    );
-    expect(await navigationState(page, "presenter-view")).toEqual(
-      beforeNavigation,
-    );
-    if (audience) expect(await audienceState(audience)).toEqual(beforeAudience);
-
-    for (const [key, bound] of [
-      ["Home", "aria-valuemin"],
-      ["End", "aria-valuemax"],
-    ]) {
-      await handle.press(key);
-      const limit = Number(await handle.getAttribute(bound));
-      await expect
-        .poll(async () => Math.abs((await valueOf(handle)) - limit))
-        .toBeLessThan(1);
-      const first = await panelFor(page, split.first).boundingBox();
-      const second = await panelFor(page, split.second).boundingBox();
-      expect(first[split.dimension]).toBeGreaterThan(40);
-      expect(second[split.dimension]).toBeGreaterThan(40);
-      await expectViewportFit(page);
-    }
-    await handle.dblclick();
-    await expect
-      .poll(async () => Math.abs((await valueOf(handle)) - defaults[split.id]))
-      .toBeLessThan(1);
-    await handle.focus();
-    await handle.press(split.grow);
-    check(
-      `Presenter ${split.id} keyboard resize respects bounds and resets without changing the scene (${theme})`,
-      true,
-    );
-  }
+  // The story map keeps the keys typed in it, as the splitters once did theirs.
+  // (A card, as presentWalk focuses it; Space would open the card, so the arrows and B only.)
+  const card = page
+    .locator('[data-slot="present-story-map"] .react-flow__node')
+    .first();
+  await card.focus();
+  await expect(card).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("b");
   expect(await navigationState(page, "presenter-view")).toEqual(
     beforeNavigation,
   );
   if (audience) {
     expect(await audienceState(audience)).toEqual(beforeAudience);
     check(
-      "Resizing all presenter sections leaves the audience scene, beat and viewport unchanged",
+      "Keys typed in the presenter's story map leave the audience scene, beat and viewport unchanged",
       true,
     );
   }
+  await expect(
+    page.locator('[data-slot="present-waiting-overlay"]'),
+  ).toHaveCount(0);
+  check(
+    `Presenter story map keeps its keys without changing the scene (${theme})`,
+    true,
+  );
   await shot(page, `presenter-resized-keyboard-focus-${theme}`);
-  return defaults;
+  return sizes;
 }
 
 export async function checkPresenterResizeRetention(
@@ -245,7 +173,7 @@ export async function checkPresenterResizeRetention(
       await expectLiveSurfacesFit(page);
     }
     await page.setViewportSize({ width: 360, height: 740 });
-    for (const { id } of SPLITS) await expect(handleFor(page, id)).toBeHidden();
+    await expect(page.locator("[data-present-resize]")).toHaveCount(0);
     await expectViewportFit(page);
     expect(await stage.evaluate((element) => element.isConnected)).toBe(true);
     await page.setViewportSize(viewport);
@@ -267,7 +195,7 @@ export async function checkPresenterResizeRetention(
     await expectPresenterSplitSizes(page, sizes);
     await expectViewportFit(page);
     check(
-      `Presenter panel sizes survive scene navigation and desktop-phone-desktop resizing without remounting the live stage (${theme})`,
+      `Presenter layout holds through scene navigation and desktop-phone-desktop resizing without remounting the live stage (${theme})`,
       true,
     );
     await shot(page, `presenter-resized-after-phone-${theme}`);

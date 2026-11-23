@@ -13,13 +13,16 @@ export const PRESENT_LABELS = {
   audienceOpen: (stop: number | null) =>
     stop ? `Audience window open · scene ${stop}` : "Audience window open",
   noAudience: "No audience window",
+  /** DG-412: the audience icon's tooltip while no audience window is open (the dot's meaning). */
+  audienceClosed: "Audience window is closed. Open it",
   rehearsing: "Rehearsing: no audience window",
   audienceBlank: "Audience is seeing the waiting screen.",
   waitingWithoutAudience: "Waiting screen enabled. No audience window is open.",
   waitingHint: "Navigate privately. Press B to resume.",
   blank: "Show waiting screen",
   unblank: "Resume presentation",
-  search: "Search scenes",
+  // DG-412 (RS-32 v2 target-24): the top bar's names.
+  search: "Find a scene",
   searchTitle: "Find a scene",
   searchDescription:
     "Only you see this. The audience moves when you choose Show to audience.",
@@ -34,15 +37,20 @@ export const PRESENT_LABELS = {
   endRehearsal: "End rehearsal",
   close: "Close",
   next: "Next",
-  notes: "Notes & talk track",
-  noNotes: "No notes for this scene",
+  notes: "Notes",
+  noNotes: "No notes for this scene.",
   unfinishedTitle: "This scene is not finished",
   unfinishedWhy: "Only you see this. The audience sees the area blank.",
-  explore: "Explore from here",
+  explore: "Detours from here",
   returnsHere: "returns here",
   minutes: (n: number) => `${n} min`,
   position: "Where the route stands",
   elapsed: "Elapsed",
+  /** DG-412: the word after the clock in the top bar. */
+  elapsedWord: "elapsed",
+  /** DG-412: the position line under the scene ("Detour from scene 2 · Title"). */
+  detourFrom: (n: number | null) => (n ? `Detour from scene ${n}` : "Detour"),
+  buildOf: (b: number, n: number) => `build ${b} of ${n}`,
   sceneOf: (i: number, k: number) => `Scene ${i} of ${k}`,
   offRoute: "Off the route",
   beatOf: (b: number, n: number) => `Beat ${b} of ${n}`,

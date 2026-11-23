@@ -56,6 +56,7 @@ function presenter({
   beats = false,
   rehearse = false,
   live = false,
+  story = manifest,
 } = {}) {
   const dom =
     existingDom ??
@@ -81,10 +82,11 @@ function presenter({
   const pauses = [];
   const frames = [];
   const views = [];
+  const ports = [];
   /** Per scene: what its live view reads, and who listens (a canvas scene's camera and card). */
   const shown = new Map();
   const session = createPresenterSession({
-    manifest,
+    manifest: story,
     sessionId,
     rehearse,
     document: dom.window.document,
@@ -138,6 +140,7 @@ function presenter({
           if (message.type === "view") views.push(message);
           post(message);
         };
+        ports.push(port);
         return port;
       },
     },
@@ -154,6 +157,19 @@ function presenter({
         entry.view = view;
         entry.listeners.forEach((listener) => listener());
       }
+    },
+    /** The audience window forwards a key it was pressed with (`ForwardedOp`). */
+    audienceKey(op) {
+      for (const port of ports)
+        port.onmessage?.({
+          data: {
+            type: "key",
+            storyId: manifest.story,
+            sessionId,
+            audience: "audience-1",
+            op,
+          },
+        });
     },
     release: (key) => gates.get(key).release(),
     loading: (key) => gates.get(key).begun,
@@ -524,4 +540,79 @@ test("explicit resume during a queued private navigation shows the prepared scen
   assert.equal(tab.frames.at(-1).sceneId, "s-evidence");
   assert.equal(tab.frames.at(-1).blank, false);
   tab.session.dispose();
+});
+
+test("DG-412: the pad's moves run in the presenter, and the audience window's forwarded keys press them", async () => {
+  const tab = presenter();
+  const { session } = tab;
+  await session.start();
+  const at = () => {
+    const { state } = session.snapshot();
+    return [state.node, state.stack.length];
+  };
+  await session.move("back");
+  assert.deepEqual(at(), ["s-open", 0], "nothing before the first scene");
+  await session.move("next");
+  assert.deepEqual(at(), ["s-overview", 0]);
+  await session.move("down");
+  assert.deepEqual(at(), ["s-arch", 1]);
+  await session.move("down");
+  assert.deepEqual(
+    at(),
+    ["s-engine", 1],
+    "Down again: the scene's next detour",
+  );
+  await session.move("up");
+  assert.deepEqual(at(), ["s-arch", 1], "Up: the previous detour");
+  await session.move("next");
+  assert.deepEqual(at(), ["s-overview", 0], "Right at a detour's end returns");
+  // The audience window forwards its arrows; they are the same presses.
+  tab.audienceKey("explore");
+  await settled();
+  assert.deepEqual(at(), ["s-arch", 1]);
+  tab.audienceKey("explore");
+  await settled();
+  assert.deepEqual(
+    at(),
+    ["s-engine", 1],
+    "a forwarded Down goes to the next detour, not into s-arch's own",
+  );
+  tab.audienceKey("continue");
+  await settled();
+  assert.deepEqual(at(), ["s-overview", 0]);
+  session.dispose();
+});
+
+test("DG-412: J forwarded by the audience window follows the scene's link, as the presenter's J does", async () => {
+  // s-open links to s-evidence (an authored go-to): J leaves the line and does not return.
+  const story = {
+    ...manifest,
+    connections: [
+      ...manifest.connections,
+      {
+        id: "cn-jump",
+        from: "s-open",
+        to: "s-evidence",
+        meaning: "goto",
+        label: "Jump to the evidence",
+        via: null,
+      },
+    ],
+  };
+  const tab = presenter({ story });
+  const { session } = tab;
+  await session.start();
+  const at = () => [
+    session.snapshot().state.node,
+    session.snapshot().state.beat,
+  ];
+  assert.deepEqual(at(), ["s-open", 0]);
+  tab.audienceKey("link");
+  await settled();
+  assert.deepEqual(
+    at(),
+    ["s-evidence", 0],
+    "a forwarded J jumps along the link",
+  );
+  session.dispose();
 });

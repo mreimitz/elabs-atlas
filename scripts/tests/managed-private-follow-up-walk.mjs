@@ -92,11 +92,13 @@ export async function runPrivateFollowUpWalk(
       width: theme === LIGHT ? 1440 : 390,
       height: 900,
     });
-    await page.goto(`${origin}/#story/${id}/${route.stops[0]}&present`, {
+    // The follow-up starts in the reader (DG-412, owner ruling 2026-11-22): the story's first
+    // scene opens in Explore and the bar's More menu has "Create follow-up draft".
+    await page.goto(`${origin}/#story/${id}/${route.stops[0]}`, {
       waitUntil: "domcontentloaded",
     });
-    const presenter = page.locator('[data-slot="presenter-view"]');
-    await expect(presenter).toBeVisible({ timeout: 60000 });
+    const reader = page.locator('[data-slot="explore-scene"]');
+    await expect(reader).toBeVisible({ timeout: 60000 });
     const writes = [];
     const onRequest = (request) => {
       if (
@@ -107,7 +109,16 @@ export async function runPrivateFollowUpWalk(
     };
     page.on("request", onRequest);
     try {
-      await page.locator('[data-story-follow-up="review"]').click();
+      // Hosted, the reader's bar is the document bar: its More is the document's More menu.
+      await page
+        .locator(
+          '[data-slot="diagram-toolbar"] [data-slot="document-file-menu"]',
+        )
+        .first()
+        .click();
+      const line = page.locator("[data-story-menu='follow-up']");
+      await expect(line).toBeVisible({ timeout: 30000 });
+      await line.click();
       const dialog = page.locator('[data-slot="story-follow-up-failed"]');
       await expect(dialog).toBeVisible({ timeout: 30000 });
       await expect(dialog).toContainText("Private stories cannot be embedded");

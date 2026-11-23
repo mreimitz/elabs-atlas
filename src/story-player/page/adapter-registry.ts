@@ -38,7 +38,11 @@ export interface AdapterRegistryOptions {
   readonly signals: SceneSignals;
   /** `present` (default) plays the template's entrances; `render` draws without motion. */
   readonly slideMode?: SlideStageMode;
-  /** Presentation stages show content without authoring status. Defaults to true. */
+  /**
+   * The slide's draft strip (`slide-banner.tsx`). Off by default: the player (reader, presenter,
+   * audience window and their previews) shows draft state once, in the document bar (DG-412,
+   * `.claude/rules/ui-controls.md`). A surface outside the player (the print view) turns it on.
+   */
   readonly showRevisionBanner?: boolean;
 }
 
@@ -59,7 +63,7 @@ export function sceneFactories(
     slide: (scene) =>
       createSlideAdapter(scene, {
         load: (s, signal) => sources.slide(s, signal),
-        showRevisionBanner: options.showRevisionBanner,
+        showRevisionBanner: options.showRevisionBanner ?? false,
         ...(options.slideMode ? { mode: options.slideMode } : {}),
       }),
     diagram: (scene) => createDiagramAdapter(scene, canvas),

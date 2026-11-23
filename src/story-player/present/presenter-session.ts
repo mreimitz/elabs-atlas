@@ -43,6 +43,7 @@ import {
   type NavState,
   type Navigator,
   type Operation,
+  type StoryDirection,
 } from "../navigation";
 import {
   clearStorySession,
@@ -52,6 +53,7 @@ import {
 import { createCoverage, type CoverageEntry } from "../coverage";
 import { createPlayerStage } from "../stage/player-stage";
 import { bindSlideLinks } from "../chrome/slide-links";
+import { moveStep } from "../chrome/pad-model";
 import type { NavStep, ResolvedTransition } from "../stage/transition-resolve";
 import {
   createPresenterLink,
@@ -79,6 +81,17 @@ import {
   currentStorageAccount,
   onStorageAccount,
 } from "../../managed/account-storage";
+
+/** DG-412: the pad direction a key forwarded by the audience window presses. */
+const FORWARDED_MOVE: Readonly<
+  Record<Exclude<ForwardedOp, "blank">, StoryDirection>
+> = {
+  continue: "next",
+  back: "back",
+  explore: "down",
+  return: "up",
+  link: "link",
+};
 
 export const PRESENT_PARAM = "present";
 export const REHEARSE_PARAM = "rehearse";
@@ -153,6 +166,11 @@ export interface PresenterSession {
   back(): Promise<void>;
   return(): Promise<void>;
   explore(edgeId?: string | null): Promise<void>;
+  /**
+   * DG-412: one press of a pad direction or its key (`nav.move`): along the route, into a
+   * detour, out of it, or the scene's link. A direction that does not exist here does nothing.
+   */
+  move(direction: StoryDirection): Promise<void>;
   /** Search's "Show to audience": a jump, recorded in history. */
   show(key: SceneKey): Promise<void>;
   /**
@@ -607,6 +625,15 @@ export function createPresenterSession(
         (choices.length === 1 ? choices[0] : undefined);
       return choice ? session.run(op, choice) : queue;
     },
+    move(direction) {
+      const [meaning, edgeId] = moveStep(nav, state, direction);
+      if (!meaning) return queue;
+      return step(
+        (c) => nav.move(state, direction, { capture: c }),
+        meaning,
+        edgeId,
+      );
+    },
     show(key) {
       return step((c) => nav.jump(state, key, { capture: c }), "goto");
     },
@@ -704,10 +731,10 @@ export function createPresenterSession(
       if (link.displaced()) resetPointer();
       changed();
     });
+    // The audience window's keys are the presenter's (DG-412): the arrows press the pad.
     link.onKey((op: ForwardedOp) => {
       if (op === "blank") session.toggleBlank();
-      else if (op === "explore") void session.explore();
-      else void session[op]();
+      else void session.move(FORWARDED_MOVE[op]);
     });
   }
   return session;

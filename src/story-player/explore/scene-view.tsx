@@ -1,29 +1,29 @@
 /**
- * DG-292 Explore: the scene view. The stage (DG-290 adapters, mounted by the session's scene
- * runtime into the element this view hands it), the reader explanation beside the stage from
- * `md` up and below it on a phone, and the shared DG-289 control strip. The strip comes first in
- * the DOM (it is the story's own control, reached before the stage) and is drawn last.
+ * DG-292, DG-412 Explore: the scene view, built to RS-32 v2 target-20 to -23, -27, -28
+ * (`scripts/spikes/rs32/design/v2/player.html`, README "Reading"). One bar above the scene and
+ * one line below it; the scene takes the rest.
  *
- * - Progress is the route position ("3 of 8 on this route", or "Optional detail") in the top bar
- *   beside the scene title, and the route's progress rail (DG-361) above the strip; the strip's
- *   own progress text is not used (it counts main scenes visited).
- * - DG-361: the explanation panel is drawn only when it has something to say: the scene's
- *   explanation, an unreadable scene's fallback, or the route ending. Continue names its
- *   destination and Continue main story reads "Continue route: …" (`readerOperations`).
- * - A scene opened on its own keeps only Back to story: no rail, no controls, no ending.
- * - Escape closes, in this order, the map (its dialog), the full-screen viewer, then the
- *   explanation panel when the reader opened it with its toggle; focus goes back to the control
- *   that opened it.
- * - A diagram or illustration scene can open a full-screen viewer on a phone: the same stage
- *   element is drawn over the page (the adapter stays mounted), with Close.
- * - "Explanation collapsed" is the one convenience kept for the account (S16).
- * - DG-364 (RS-32 D1, design `playing-a-scene.html`): two bars around the scene. Above: the way
- *   back to the story, the scene title, the route and the place on it, Draft as a badge when the
- *   page reads the saved draft, then Presenter view (S), Edit this slide (E, for a person who may
- *   edit) and a menu with Rehearse. Below: Back, the route's dots, the detours, and the next
- *   button, which names the next scene. S and E follow the story keys' focus rules.
+ * - The bar is the document bar: back to the story, the title, the route and the position, the
+ *   one status badge, then Presenter view (S), Edit this scene (E) and More. The reader publishes
+ *   its parts to it (`reader-bar.tsx`); where no document bar hosts the reader (a harness) the
+ *   view draws the same parts in its own one bar.
+ * - The stage: a 16:9 frame, as large as the room allows.
+ * - Under it, one centred line of what readers are told (the explanation; on a detour where it
+ *   leads from; at the route's end the route's takeaway and next action, then that the other
+ *   routes are on the story page), then the scene's detours, each one click away (none inside a
+ *   detour, none on a phone).
+ * - The line below: the flow of the story (the map, `M`), the route as numbered stations with
+ *   one dot per detour, and the pad (`StoryPad`) with Next as the screen's one accent control. On
+ *   the last scene Next is a check that goes back to the story.
+ * - The keys are the story keys (`useStoryKeys`): the four arrows move the story also while a
+ *   diagram has the focus; `S`, `E` and `Esc` (back to the story) follow the focus rules
+ *   (`storyHasKeys`), and `Esc` does nothing while a menu, popover or dialog is open.
+ * - A scene opened on its own (DG-360) keeps only the way back: no route line, the pad's Next
+ *   is the check.
+ * - Create follow-up draft is a line of More (owner ruling 2026-11-22): More shows whenever it
+ *   has a line (Rehearse, or the follow-up).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
   Badge,
   Button,
@@ -31,108 +31,83 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Kbd,
+  TooltipProvider,
 } from "@elabs-ai/components-ui";
 import { cn } from "@elabs-ai/components-ui/lib/cn";
+import { ArrowDown, EllipsisVertical, Workflow } from "lucide-react";
+import { escapeOwnedByOverlay } from "../../shell/layer-stack";
+import { WithTooltip } from "../../shell/with-tooltip";
+import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
 import {
-  ArrowLeft,
-  ListOrdered,
-  Maximize2,
-  MonitorPlay,
-  MoreHorizontal,
-  PenLine,
-  PanelRightClose,
-  PanelRightOpen,
-  X,
-} from "lucide-react";
-import {
-  readAccountValue,
-  writeAccountValue,
-} from "../../managed/account-storage";
-import { ControlStrip } from "../chrome/control-strip";
-import { storyKeyOperation } from "../chrome/story-keys";
-import type { ExploreChoice, Operation } from "../navigation";
-import { ExploreEnding } from "./ending";
+  detourName,
+  padAction,
+  padModel,
+  type PadAction,
+} from "../chrome/pad-model";
+import { StoryPad } from "../chrome/story-pad";
+import { useStoryKeys } from "../chrome/use-story-keys";
 import {
   FollowUpAction,
   type SaveFollowUp,
 } from "../follow-up/follow-up-action";
-import {
-  EXPLORE_LABELS,
-  endingModel,
-  placeholderPanel,
-  positionModel,
-  readerTitle,
-  type ExploreStoryInfo,
-} from "./explore-model";
+import type { Detour, StoryDirection } from "../navigation";
+import { readerTitle, type ExploreStoryInfo } from "./explore-model";
 import type { ExploreSession, ExploreSnapshot } from "./explore-session";
 import { ProgressRail } from "./progress-rail";
 import {
-  READER_LABELS,
-  otherRoutes,
+  READER_BAR_LABELS,
+  ReaderBarActions,
+  ReaderBarBack,
+  ReaderBarPlace,
+  ReaderFollowUpItem,
+  clearReaderBar,
+  publishReaderBar,
+  useReaderBarHosted,
+  type ReaderBarModel,
+} from "./reader-bar";
+import {
+  READER_LINE_LABELS,
+  detoursHere,
   railModel,
-  readerOperations,
+  readerPlace,
+  toldLine,
 } from "./reader-model";
-
-/** The account-storage name of the explanation panel's collapsed state (a convenience, S16). */
-export const EXPLANATION_COLLAPSED_KEY = "story.explore.explanation-collapsed";
-
-const isBoolean = (value: unknown): value is boolean =>
-  typeof value === "boolean";
 
 export interface ExploreSceneViewProps {
   readonly session: ExploreSession;
   readonly snapshot: ExploreSnapshot;
   readonly info: ExploreStoryInfo;
-  /** DG-296: replaces the hosted save of "Review follow-up" (tests and harnesses). */
+  /** DG-296: replaces the hosted save of "Create follow-up draft" (tests and harnesses). */
   readonly saveFollowUp?: SaveFollowUp;
-  /** DG-364: the page reads the saved draft, not a publication: a Draft badge. */
+  /**
+   * DG-364: the page reads the saved draft. The document bar says so; only the view's own bar
+   * (no document bar hosts it) draws the badge.
+   */
   readonly draft?: boolean;
   /** DG-364: Presenter view (S) at this scene; none in a harness without a presenter. */
   onPresenter?(): void;
-  /** DG-364: Rehearse from this scene. */
+  /** DG-364: Rehearse from this scene (the own bar's More; the document bar has its own). */
   onRehearse?(): void;
   /** DG-364: Edit this scene (E), offered only to a person who may edit the story. */
   onEdit?(sceneKey: string): void;
 }
 
-/** DG-364: the words of the bar above the scene. */
+/** DG-364, DG-412: the words of the reader's own bar and line. */
 export const PLAYER_LABELS = {
   draft: "Draft",
-  presenterView: "Presenter view",
-  editSlide: "Edit this slide",
-  editScene: "Edit this scene",
-  more: "More ways to play",
-  rehearse: "Rehearse",
+  presenterView: READER_BAR_LABELS.presenterView,
+  editSlide: READER_BAR_LABELS.editSlide,
+  editDiagram: READER_BAR_LABELS.editDiagram,
+  editScene: READER_BAR_LABELS.editScene,
+  more: READER_BAR_LABELS.more,
+  rehearse: READER_BAR_LABELS.rehearse,
+  flow: "Flow",
+  flowTip: "Flow of the story",
+  flowKey: "M",
 } as const;
 
-/** The player's own letter keys, under the story keys' focus rules (`storyKeyOperation`). */
-function playerLetter(
-  event: KeyboardEvent,
-  context: { mapOpen: boolean; stageKeysLocal: boolean },
-): "presenter" | "edit" | null {
-  const letter = event.key.toLowerCase();
-  if (letter !== "s" && letter !== "e") return null;
-  const owns =
-    storyKeyOperation(
-      {
-        key: "ArrowRight",
-        altKey: event.altKey,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        repeat: event.repeat,
-        defaultPrevented: event.defaultPrevented,
-        target: event.target,
-      },
-      context,
-    ) === "continue";
-  if (!owns || event.shiftKey) return null;
-  return letter === "s" ? "presenter" : "edit";
-}
-
-const desktop = () =>
-  typeof window !== "undefined" &&
-  window.matchMedia?.("(min-width: 768px)").matches;
+/** The full stop a sentence of the end line needs, unless the author wrote one. */
+const stop = (text: string) => (/[.!?…:]["”’)]?$/.test(text) ? "" : ".");
 
 export function ExploreSceneView({
   session,
@@ -144,549 +119,381 @@ export function ExploreSceneView({
   onRehearse,
   onEdit,
 }: ExploreSceneViewProps) {
-  const {
-    manifest,
-    nav,
-    state,
-    visited,
-    mapOpen,
-    viewerOpen,
-    exploreOpen,
-    alone,
-  } = snapshot;
+  const { manifest, nav, state, visited, mapOpen, alone } = snapshot;
   const rootRef = useRef<HTMLDivElement>(null);
-  const stripRef = useRef<HTMLDivElement>(null);
-  const panelToggle = useRef<HTMLButtonElement>(null);
-  const [collapsed, setCollapsed] = useState(() =>
-    readAccountValue(EXPLANATION_COLLAPSED_KEY, isBoolean, false),
-  );
-  /** The reader expanded the panel with its toggle in this view: Escape may collapse it. */
-  const [expandedByToggle, setExpandedByToggle] = useState(false);
+  const followUp = useRef<{ review(): void } | null>(null);
+  const hosted = useReaderBarHosted(manifest.story);
 
   const stageRef = useCallback(
     (el: HTMLDivElement | null) => session.attachStage(el),
     [session],
   );
 
-  const setPanel = useCallback((collapse: boolean, byToggle: boolean) => {
-    setCollapsed(collapse);
-    setExpandedByToggle(byToggle && !collapse);
-    writeAccountValue(EXPLANATION_COLLAPSED_KEY, collapse);
-  }, []);
-
-  const focusStrip = useCallback(() => {
-    const control = stripRef.current?.querySelector<HTMLElement>(
-      "[data-story-control]:not([disabled])",
-    );
-    control?.focus();
-  }, []);
-
-  const closeViewer = useCallback(() => {
-    session.setViewer(false);
-    // The Full screen button is drawn again once the viewer closes: focus it then.
-    requestAnimationFrame(() =>
-      rootRef.current
-        ?.querySelector<HTMLElement>("[data-explore='viewer-open']")
-        ?.focus(),
-    );
-  }, [session]);
-
-  const run = useCallback(
-    (operation: Operation, choice?: ExploreChoice) => {
-      void session.run(operation, choice);
+  const act = useCallback(
+    (action: PadAction) => {
+      if (action.kind === "finish") session.openOpening();
+      else void session.move(action.direction);
     },
     [session],
   );
 
-  // The story keys (DG-289 map), while the scene view is mounted.
+  const handlers = useRef({ onPresenter, onEdit });
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const root = rootRef.current;
-      const target = event.target instanceof Element ? event.target : null;
-      // Keys typed elsewhere on the page (a menu, a dialog of the host) are not the story's.
-      if (
-        target &&
-        target !== document.body &&
-        root &&
-        !root.contains(target) &&
-        !mapOpen
-      )
-        return;
+    handlers.current = { onPresenter, onEdit };
+  });
+
+  // The story keys (DG-412): one hook for the reader and the presenter.
+  useStoryKeys({
+    mode: "reader",
+    scope: rootRef,
+    context: () => {
       const snap = session.snapshot();
-      const s = snap.state;
-      if (!s || snap.view !== "scene") return;
-      if (event.key === "Escape" && !snap.mapOpen && !event.defaultPrevented) {
-        if (snap.viewerOpen) {
-          event.preventDefault();
-          closeViewer();
-          return;
-        }
-        if (expandedByToggle && desktop()) {
-          event.preventDefault();
-          setPanel(true, false);
-          panelToggle.current?.focus();
-          return;
-        }
-      }
-      const context = {
+      return {
         mapOpen: snap.mapOpen,
-        stageKeysLocal: Boolean(
-          root?.querySelector<HTMLElement>("[data-explore='stage']")?.dataset
-            .keysLocal === "true",
-        ),
+        stageKeysLocal:
+          rootRef.current?.querySelector<HTMLElement>("[data-explore='stage']")
+            ?.dataset.keysLocal === "true",
       };
-      const letter = snap.mapOpen ? null : playerLetter(event, context);
-      if (letter === "presenter" && onPresenter && !snap.alone) {
-        event.preventDefault();
-        onPresenter();
-        return;
-      }
-      if (letter === "edit" && onEdit) {
-        event.preventDefault();
-        onEdit(s.node);
-        return;
-      }
-      const op = storyKeyOperation(event, context);
-      if (!op) return;
-      event.preventDefault();
-      const find = (name: Operation["op"]) =>
-        snap.nav.available(s).find((o) => o.op === name);
+    },
+    onDirection: (direction: StoryDirection) => {
+      const snap = session.snapshot();
+      if (!snap.state || snap.view !== "scene") return;
+      const action = padAction(
+        padModel(snap.nav, snap.state, { alone: snap.alone }),
+        direction,
+      );
+      if (action) act(action);
+    },
+    onOther: (op, event) => {
+      const snap = session.snapshot();
+      if (!snap.state || snap.view !== "scene") return false;
+      const { onPresenter: present, onEdit: edit } = handlers.current;
       switch (op) {
-        case "continue":
-        case "return":
-        case "back": {
-          const operation = find(op);
-          if (operation) void session.run(operation);
-          break;
-        }
-        case "explore": {
-          const operation = find("explore");
-          if (!operation) break;
-          if ((operation.choices?.length ?? 0) > 1)
-            session.setExploreOpen(true);
-          else void session.run(operation, operation.choices?.[0]);
-          break;
-        }
-        case "overview":
-          session.openOpening();
-          break;
         case "map":
           session.setMap(true);
-          break;
+          return;
         case "close-map":
           session.setMap(false);
-          break;
+          return;
+        case "overview":
+          // `Esc` (owner ruling 2026-11-22) belongs to an open menu, popover or dialog first.
+          if (event.key === "Escape" && escapeOwnedByOverlay(event))
+            return false;
+          session.openOpening();
+          return;
         case "leave-frame":
-          focusStrip();
-          break;
+          rootRef.current
+            ?.querySelector<HTMLElement>("[data-pad='next']")
+            ?.focus();
+          return;
+        case "presenter":
+          if (!present || snap.alone) return false;
+          present();
+          return;
+        case "edit":
+          if (!edit) return false;
+          edit(snap.state.node);
+          return;
+        default:
+          return false;
       }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [
-    session,
-    mapOpen,
-    expandedByToggle,
-    closeViewer,
-    focusStrip,
-    setPanel,
-    onPresenter,
-    onEdit,
-  ]);
-
-  // Both read only immutable inputs: recompute when the step, the manifest or the visits change.
-  const position = useMemo(
-    () => (state ? positionModel(manifest, state) : null),
-    [manifest, state],
-  );
-  // A scene opened on its own (DG-360) is not on a route: no route ending.
-  const ending = useMemo(
-    () =>
-      state && !alone ? endingModel(manifest, nav, state, visited, info) : null,
-    [manifest, nav, state, visited, info, alone],
-  );
+    },
+  });
 
   const rail = useMemo(
     () => (state && !alone ? railModel(manifest, nav, state, visited) : null),
     [manifest, nav, state, visited, alone],
   );
-  const operations = useMemo(
-    () => (state && !alone ? readerOperations(manifest, nav, state) : []),
-    [manifest, nav, state, alone],
+  const pad = useMemo(
+    () => (state ? padModel(nav, state, { alone }) : null),
+    [nav, state, alone],
   );
-  const others = useMemo(
-    () =>
-      ending && state ? otherRoutes(manifest, nav, state.route, visited) : [],
-    [ending, manifest, nav, state, visited],
+  const place = useMemo(
+    () => (state ? readerPlace(manifest, state, alone, info) : null),
+    [manifest, state, alone, info],
+  );
+  const told = useMemo(
+    () => (state ? toldLine(manifest, nav, state, alone, info) : null),
+    [manifest, nav, state, alone, info],
+  );
+  const detours = useMemo(
+    () => (state ? detoursHere(nav, state, alone) : []),
+    [nav, state, alone],
   );
 
-  if (!state || !position) return null;
-  const eyebrowTitle =
-    [
-      position.sectionTitle
-        ? `${EXPLORE_LABELS.section}: ${position.sectionTitle}`
-        : null,
-      position.onRoute && !alone ? position.routeTitle : null,
-    ]
-      .filter(Boolean)
-      .join(" · ") || undefined;
-
-  const scene = manifest.scenes.find((s) => s.id === state.node);
-  const unavailable = nav.isPlaceholder(state.node);
-  // An unreadable scene shows only "Content unavailable" and the author's fallback (DG-288).
-  const placeholder = unavailable
-    ? placeholderPanel(manifest, state.node)
-    : null;
-  const title = readerTitle(manifest, nav, state.node);
-  const explanation =
-    scene && !unavailable && "explanation" in scene
-      ? scene.explanation?.trim()
-      : "";
-  const viewable =
-    !unavailable &&
-    scene != null &&
-    "type" in scene &&
-    (scene.type === "diagram" || scene.type === "illustration");
-  const runtimeCaps = sessionCapabilities(session, state.node);
+  const scene = state
+    ? manifest.scenes.find((s) => s.id === state.node)
+    : undefined;
+  const kind = scene && "type" in scene ? scene.type : null;
   const editLabel =
-    scene && "type" in scene && scene.type === "slide"
+    kind === "slide"
       ? PLAYER_LABELS.editSlide
-      : PLAYER_LABELS.editScene;
-  const hasPanel = Boolean(
-    (unavailable ? placeholder?.fallback : explanation) || ending,
+      : kind === "diagram"
+        ? PLAYER_LABELS.editDiagram
+        : PLAYER_LABELS.editScene;
+  const node = state?.node ?? null;
+  const covered = session.coverage().length > 0;
+  const hasPresenter = Boolean(onPresenter);
+  const hasEdit = Boolean(onEdit);
+
+  // The bar's parts: stable while the place, the label and the offers stay the same.
+  const bar = useMemo<ReaderBarModel | null>(
+    () =>
+      node === null
+        ? null
+        : {
+            storyId: manifest.story,
+            alone,
+            place,
+            editLabel,
+            back: () => session.openOpening(),
+            ...(hasPresenter
+              ? { presenter: () => handlers.current.onPresenter?.() }
+              : {}),
+            ...(hasEdit ? { edit: () => handlers.current.onEdit?.(node) } : {}),
+            followUp: {
+              disabled: !covered,
+              run: () => followUp.current?.review(),
+            },
+          },
+    [
+      manifest.story,
+      alone,
+      place,
+      editLabel,
+      session,
+      hasPresenter,
+      hasEdit,
+      node,
+      covered,
+    ],
   );
+  useEffect(() => {
+    if (!bar) return;
+    publishReaderBar(bar);
+    return () => clearReaderBar(bar);
+  }, [bar]);
+
+  if (!state || !pad || !bar) return null;
+  const title = readerTitle(manifest, nav, state.node);
+  const keysLocal = (() => {
+    const caps = session.capabilitiesOf(state.node);
+    return Boolean(caps?.native || caps?.frame);
+  })();
+  const enterDetour = (detour: Detour) =>
+    void session.run(
+      { op: "explore", label: detourName(detour) },
+      {
+        edgeId: detour.edgeId,
+        label: detour.label,
+        unavailable: detour.unavailable,
+      },
+    );
 
   return (
-    <div
-      ref={rootRef}
-      data-slot="explore-scene"
-      data-scene={state.node}
-      className="flex size-full min-h-0 flex-col bg-background text-foreground"
-    >
-      <div className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2">
-        {alone ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-explore="back-to-story"
-            onClick={() => session.openOpening()}
-          >
-            <ArrowLeft aria-hidden="true" />
-            {EXPLORE_LABELS.backToStory}
-          </Button>
+    <TooltipProvider>
+      <div
+        ref={rootRef}
+        data-slot="explore-scene"
+        data-scene={state.node}
+        className="grid size-full min-h-0 grid-rows-[auto_minmax(0,1fr)_auto_auto_auto] bg-background text-foreground"
+      >
+        {hosted ? (
+          <span />
         ) : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-explore="storyline"
-            onClick={() => session.openOpening()}
+          <header
+            data-slot="reader-bar"
+            className="flex h-header min-w-0 items-center gap-2 border-b border-border bg-card px-4"
           >
-            <ListOrdered aria-hidden="true" />
-            {EXPLORE_LABELS.overview}
-          </Button>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-3">
-          <h1
-            className={cn(
-              "min-w-0 truncate text-body font-medium",
-              unavailable && "text-muted-foreground",
-            )}
-            data-explore="scene-title"
-            title={title}
-          >
-            {title}
-          </h1>
-          <p
-            className="flex min-w-0 items-center gap-x-2 overflow-hidden text-meta text-muted-foreground"
-            data-explore="position"
-            title={eyebrowTitle}
-          >
-            {position.sectionTitle ? (
-              <span className="min-w-0 truncate" data-explore="section-title">
-                {EXPLORE_LABELS.section}: {position.sectionTitle}
-              </span>
-            ) : null}
-            {!alone && position.onRoute && position.routeTitle ? (
-              <span className="hidden min-w-0 truncate sm:inline">
-                {position.routeTitle}
-              </span>
-            ) : null}
-            {alone ? null : (
-              <span
-                className={cn(
-                  "min-w-0",
-                  // A Draft badge stays whole beside it: the position gives way on a phone.
-                  draft ? "truncate" : "shrink-0",
-                )}
-                data-explore="route-position"
-              >
-                {rail?.detourFrom && !position.onRoute
-                  ? `${position.position} · ${READER_LABELS.leftAt(rail.detourFrom)}`
-                  : position.position}
-              </span>
-            )}
+            <ReaderBarBack model={bar} />
+            <span
+              data-explore="story-title"
+              className="min-w-0 shrink truncate text-body font-semibold"
+            >
+              {plainSlideText(manifest.title)}
+            </span>
+            <ReaderBarPlace model={bar} className="shrink-[2]" />
             {draft ? (
               <Badge
-                variant="outline"
+                variant="secondary"
                 data-explore="draft"
-                className="shrink-0 text-eyebrow"
+                className="shrink-0"
               >
                 {PLAYER_LABELS.draft}
               </Badge>
             ) : null}
-          </p>
-        </div>
+            <span className="flex-1" />
+            <ReaderBarActions model={bar} />
+            {(onRehearse && !alone) || bar.followUp ? (
+              <DropdownMenu>
+                <WithTooltip label={PLAYER_LABELS.more}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      data-story-action="player-menu"
+                    >
+                      <EllipsisVertical aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </WithTooltip>
+                <DropdownMenuContent align="end">
+                  {onRehearse && !alone ? (
+                    <DropdownMenuItem
+                      data-story-menu="rehearse"
+                      onSelect={onRehearse}
+                    >
+                      {PLAYER_LABELS.rehearse}
+                    </DropdownMenuItem>
+                  ) : null}
+                  <ReaderFollowUpItem model={bar} />
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </header>
+        )}
         <div
-          data-slot="player-actions"
-          className="flex shrink-0 items-center gap-2"
+          data-story-scroll="reader"
+          className="grid min-h-0 place-items-center px-8 pt-6 pb-3 [container-type:size] max-[720px]:px-3 max-[720px]:pt-4 max-[720px]:pb-2"
         >
-          {onPresenter && !alone ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-story-action="presenter-view"
-              aria-keyshortcuts="S"
-              title={`${PLAYER_LABELS.presenterView} (S)`}
-              onClick={onPresenter}
-            >
-              <MonitorPlay aria-hidden="true" />
-              <span className="max-sm:sr-only">
-                {PLAYER_LABELS.presenterView}
-              </span>
-              <Kbd aria-hidden="true" className="max-md:hidden">
-                S
-              </Kbd>
-            </Button>
-          ) : null}
-          {onEdit ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-story-action="edit-scene"
-              aria-keyshortcuts="E"
-              title={`${editLabel} (E)`}
-              onClick={() => onEdit(state.node)}
-            >
-              <PenLine aria-hidden="true" />
-              <span className="max-sm:sr-only">{editLabel}</span>
-              <Kbd aria-hidden="true" className="max-md:hidden">
-                E
-              </Kbd>
-            </Button>
-          ) : null}
-          {onRehearse && !alone ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  data-story-action="player-menu"
-                  aria-label={PLAYER_LABELS.more}
-                  title={PLAYER_LABELS.more}
-                >
-                  <MoreHorizontal aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  data-story-menu="rehearse"
-                  onSelect={onRehearse}
-                >
-                  {PLAYER_LABELS.rehearse}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </div>
-      </div>
-      <div ref={stripRef} className="order-last shrink-0">
-        <ControlStrip
-          operations={operations}
-          routeless={alone}
-          sceneTitle={title}
-          progress={null}
-          frameExit={runtimeCaps.frame}
-          mapOpen={mapOpen}
-          notice={state.notice?.message ?? null}
-          hideTitle
-          rail={
-            rail ? (
-              <ProgressRail
-                model={rail}
-                inline
-                onStop={(key) => void session.jump(key)}
-              />
-            ) : null
-          }
-          exploreOpen={exploreOpen}
-          onExploreOpenChange={(open) => session.setExploreOpen(open)}
-          onOperation={run}
-          onMap={() => session.setMap(!mapOpen)}
-          onOverview={() => session.openOpening()}
-          onLeaveFrame={focusStrip}
-        />
-      </div>
-      <div
-        data-story-scroll="reader"
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden"
-      >
-        <div
-          className={cn(
-            viewerOpen
-              ? "fixed inset-0 z-50 flex flex-col bg-background"
-              : "relative w-full shrink-0 md:min-h-0 md:flex-1",
-          )}
-          data-explore="viewer"
-          data-open={viewerOpen ? "true" : "false"}
-          role={viewerOpen ? "dialog" : undefined}
-          aria-modal={viewerOpen ? true : undefined}
-          aria-label={viewerOpen ? title : undefined}
-        >
-          {viewerOpen ? (
-            <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-              <span className="min-w-0 flex-1 truncate text-body font-medium">
-                {title}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-explore="viewer-close"
-                autoFocus
-                onClick={closeViewer}
-              >
-                <X aria-hidden="true" />
-                {EXPLORE_LABELS.closeFullScreen}
-              </Button>
-            </div>
-          ) : null}
+          <h2 className="sr-only" data-explore="scene-title">
+            {title}
+          </h2>
           <div
             ref={stageRef}
             data-explore="stage"
-            data-keys-local={
-              runtimeCaps.native || runtimeCaps.frame ? "true" : "false"
-            }
-            className={cn(
-              "relative overflow-hidden bg-muted",
-              viewerOpen
-                ? "min-h-0 flex-1"
-                : "aspect-video w-full md:aspect-auto md:h-full",
-            )}
+            data-keys-local={keysLocal ? "true" : "false"}
+            className="relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden rounded-lg bg-card shadow-[0_0_0_1px_var(--border)]"
           />
-          {viewable && !viewerOpen ? (
+        </div>
+        {told ? (
+          <p
+            data-explore="told"
+            data-kind={told.kind}
+            className="mx-auto max-w-[76ch] px-8 pb-3.5 text-center text-body text-muted-foreground"
+          >
+            {told.lead ? (
+              <>
+                <b className="font-semibold text-foreground">
+                  {told.lead}
+                </b>{" "}
+              </>
+            ) : null}
+            {told.takeaway ? (
+              <>
+                <span data-explore="takeaway" className="break-words">
+                  {told.takeaway}
+                </span>
+                {stop(told.takeaway)}{" "}
+              </>
+            ) : null}
+            {told.nextAction ? (
+              <>
+                {told.nextAction.href ? (
+                  <a
+                    href={told.nextAction.href}
+                    data-explore="next-action"
+                    rel="noopener noreferrer"
+                    className="font-medium break-words text-foreground underline underline-offset-2 outline-none hover:decoration-2 focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {told.nextAction.label}
+                  </a>
+                ) : (
+                  <span
+                    data-explore="next-action"
+                    className="font-medium break-words text-foreground"
+                  >
+                    {told.nextAction.label}
+                  </span>
+                )}
+                {stop(told.nextAction.label)}{" "}
+              </>
+            ) : null}
+            <span
+              data-explore={
+                told.kind === "explanation" || told.kind === "unavailable"
+                  ? told.kind
+                  : undefined
+              }
+              className="break-words whitespace-pre-line"
+            >
+              {told.text}
+            </span>
+          </p>
+        ) : (
+          <span />
+        )}
+        {detours.length ? (
+          <div
+            data-explore="detours"
+            className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 px-8 pb-3 text-meta text-muted-foreground max-[720px]:hidden"
+          >
+            <span>{READER_LINE_LABELS.detoursHere(detours.length)}</span>
+            {detours.map((detour) => (
+              <button
+                key={detour.edgeId}
+                type="button"
+                data-explore="detour"
+                data-edge={detour.edgeId}
+                onClick={() => enterDetour(detour)}
+                className="inline-flex h-[22px] items-center gap-1 rounded-sm px-1.5 font-medium text-foreground outline-none hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-colors"
+              >
+                <ArrowDown
+                  aria-hidden="true"
+                  className="size-[13px] text-muted-foreground"
+                />
+                {detourName(detour)}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span />
+        )}
+        <div
+          data-slot="reader-line"
+          className="flex h-14 min-w-0 items-center gap-2 border-t border-border bg-card pr-5 pl-4"
+        >
+          <WithTooltip
+            label={PLAYER_LABELS.flowTip}
+            shortcut={PLAYER_LABELS.flowKey}
+            side="top"
+          >
             <Button
               type="button"
-              variant="outline"
-              size="sm"
-              data-explore="viewer-open"
-              className="absolute right-2 bottom-2 md:hidden"
-              onClick={() => session.setViewer(true)}
+              variant="ghost"
+              size="icon-sm"
+              data-explore="flow"
+              aria-haspopup="dialog"
+              aria-expanded={mapOpen}
+              aria-keyshortcuts="M"
+              className={cn("flex-none", mapOpen && "bg-secondary")}
+              onClick={() => session.setMap(!mapOpen)}
             >
-              <Maximize2 aria-hidden="true" />
-              {EXPLORE_LABELS.fullScreen}
+              <Workflow aria-hidden="true" />
             </Button>
-          ) : null}
+          </WithTooltip>
+          {rail ? (
+            <ProgressRail
+              model={rail}
+              onStop={(key) => void session.jump(key)}
+            />
+          ) : (
+            <span className="flex-1" />
+          )}
+          <StoryPad model={pad} onAction={act} />
         </div>
-        {hasPanel ? (
-          <aside
-            aria-label={EXPLORE_LABELS.explanation}
-            data-explore="panel"
-            data-collapsed={collapsed ? "true" : "false"}
-            className={cn(
-              "flex min-w-0 flex-col border-border md:border-l",
-              collapsed ? "md:w-12" : "md:w-80 lg:w-96",
-            )}
-          >
-            <div className="hidden shrink-0 justify-end p-2 md:flex">
-              <Button
-                ref={panelToggle}
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-explore="panel-toggle"
-                aria-expanded={!collapsed}
-                aria-label={
-                  collapsed
-                    ? EXPLORE_LABELS.showExplanation
-                    : EXPLORE_LABELS.hideExplanation
-                }
-                title={
-                  collapsed
-                    ? EXPLORE_LABELS.showExplanation
-                    : EXPLORE_LABELS.hideExplanation
-                }
-                onClick={() => setPanel(!collapsed, collapsed)}
-              >
-                {collapsed ? (
-                  <PanelRightOpen aria-hidden="true" />
-                ) : (
-                  <PanelRightClose aria-hidden="true" />
-                )}
-              </Button>
-            </div>
-            <div
-              data-story-scroll="explanation"
-              className={cn(
-                "flex min-h-0 flex-1 flex-col gap-4 px-4 pt-4 pb-6 md:overflow-y-auto md:pt-0",
-                collapsed && "md:hidden",
-              )}
-            >
-              {(unavailable ? placeholder?.fallback : explanation) ? (
-                <h2 className="text-meta font-medium text-muted-foreground">
-                  {EXPLORE_LABELS.explanation}
-                </h2>
-              ) : null}
-              {unavailable ? (
-                placeholder?.fallback ? (
-                  <p
-                    className="break-words whitespace-pre-line text-body text-muted-foreground"
-                    data-explore="unavailable"
-                  >
-                    {placeholder.fallback}
-                  </p>
-                ) : null
-              ) : explanation ? (
-                <p
-                  className="break-words whitespace-pre-line text-body"
-                  data-explore="explanation"
-                >
-                  {explanation}
-                </p>
-              ) : null}
-              {ending ? (
-                <ExploreEnding
-                  model={ending}
-                  onTopic={(key) => void session.jump(key)}
-                  onOpening={() => session.openOpening()}
-                  otherRoutes={others}
-                  onRoute={(id) => void session.start(id)}
-                  followUp={
-                    <FollowUpAction
-                      manifest={manifest}
-                      coverage={session.coverage}
-                      {...(saveFollowUp ? { save: saveFollowUp } : {})}
-                    />
-                  }
-                />
-              ) : null}
-            </div>
-          </aside>
-        ) : null}
+        <FollowUpAction
+          manifest={manifest}
+          coverage={session.coverage}
+          hideTrigger
+          control={followUp}
+          {...(saveFollowUp ? { save: saveFollowUp } : {})}
+        />
+        <p className="sr-only" aria-live="polite" data-explore="live">
+          {snapshot.spoken}
+        </p>
       </div>
-      <p className="sr-only" aria-live="polite" data-explore="live">
-        {snapshot.spoken}
-      </p>
-    </div>
+    </TooltipProvider>
   );
-}
-
-/** The active adapter's capabilities, read through the session (no runtime access in React). */
-function sessionCapabilities(session: ExploreSession, key: string) {
-  const caps = session.capabilitiesOf(key);
-  return { native: Boolean(caps?.native), frame: Boolean(caps?.frame) };
 }

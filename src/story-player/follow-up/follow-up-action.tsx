@@ -71,6 +71,12 @@ export interface FollowUpActionProps {
   readonly className?: string;
   /** Compact presenter toolbar; ordinary endings keep their text action. */
   readonly iconOnly?: boolean;
+  /**
+   * DG-412: the reader offers the action as a line of the document bar's More menu, so this
+   * draws no button of its own and only keeps the failure dialog; `control` runs it.
+   */
+  readonly hideTrigger?: boolean;
+  readonly control?: { current: { review(): void } | null };
 }
 
 const localDay = () => {
@@ -100,6 +106,8 @@ export function FollowUpAction({
   today = localDay,
   className,
   iconOnly = false,
+  hideTrigger = false,
+  control,
 }: FollowUpActionProps) {
   const hintId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -177,6 +185,7 @@ export function FollowUpAction({
     }
     void attempt(draft);
   };
+  if (control) control.current = { review: () => !busy && review() };
 
   const copy = async () => {
     if (!failure) return;
@@ -221,9 +230,13 @@ export function FollowUpAction({
   return (
     <div
       data-slot="story-follow-up"
-      className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-2",
+        hideTrigger && "contents",
+        className,
+      )}
     >
-      {iconOnly ? (
+      {hideTrigger ? null : iconOnly ? (
         <WithTooltip
           label={empty ? EMPTY_FOLLOW_UP_MESSAGE : FOLLOW_UP_LABELS.action}
         >
@@ -232,7 +245,7 @@ export function FollowUpAction({
       ) : (
         action
       )}
-      {empty ? (
+      {empty && !hideTrigger ? (
         <span
           id={hintId}
           data-story-follow-up="empty"

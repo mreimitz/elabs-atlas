@@ -127,12 +127,20 @@ const bars = (page) =>
                 : r.top >= box.bottom - 1
                   ? "below"
                   : "over",
-            title: Boolean(el.querySelector("[data-explore='scene-title']")),
-            actions: Boolean(el.querySelector("[data-slot='player-actions']")),
+            // DG-412 (RS-32 v2 target-20): the bar names the story (the scene's title is the
+            // screen-reader heading in the stage area), its actions are the presenter-view and
+            // edit buttons, the pad stands where the control strip stood.
+            title: Boolean(el.querySelector("[data-explore='story-title']")),
+            actions: Boolean(
+              el.querySelector("[data-story-action='presenter-view']"),
+            ),
             strip:
-              el.matches("[data-slot='story-control-strip']") ||
-              Boolean(el.querySelector("[data-slot='story-control-strip']")),
+              el.matches("[data-slot='story-pad']") ||
+              Boolean(el.querySelector("[data-slot='story-pad']")),
             rail: Boolean(el.querySelector("[data-explore='rail']")),
+            // The told line and the detours line: text and links under the scene, no controls
+            // of the bars (target-22, target-23).
+            line: el.matches("[data-explore='told'], [data-explore='detours']"),
             what: `${el.tagName.toLowerCase()}.${el.className} ${Math.round(r.width)}x${Math.round(r.height)}`,
           };
         })
@@ -205,10 +213,16 @@ await test("the reader's chrome is one bar above the scene and one below; Draft 
   const { page, context, errors } = await open();
   await startReading(page);
   const layout = await bars(page);
-  assert.equal(layout.length, 2, JSON.stringify(layout));
-  const [above, below] = [...layout].sort((x) =>
-    x.where === "above" ? -1 : 1,
+  // DG-412 (target-20, -22, -23): one bar above and one line below the scene, as before; the
+  // told line and the detours line sit between the scene and that line and hold no bar controls.
+  const lines = layout.filter((x) => x.line);
+  const bars2 = layout.filter((x) => !x.line);
+  assert.equal(bars2.length, 2, JSON.stringify(layout));
+  assert.ok(
+    lines.every((x) => x.where === "below" && !x.strip && !x.rail && !x.title),
+    JSON.stringify(layout),
   );
+  const [above, below] = [...bars2].sort((x) => (x.where === "above" ? -1 : 1));
   assert.ok(
     above.where === "above" &&
       above.title &&
@@ -224,10 +238,9 @@ await test("the reader's chrome is one bar above the scene and one below; Draft 
   assert.equal(await page.locator("[data-explore='rail']").count(), 1);
   const draft = page.locator("[data-explore='draft']");
   assert.equal((await draft.innerText()).trim(), "Draft");
-  const next = page.locator(
-    "[data-slot='story-control-strip'] [data-story-control='continue']",
-  );
-  assert.match((await next.innerText()).trim(), /^Next: \S/);
+  // DG-412: Next is the pad's icon control; its name is "Next, <the scene>" (pad-model).
+  const next = page.locator("[data-slot='story-pad'] [data-pad='next']");
+  assert.match((await next.getAttribute("aria-label")).trim(), /^Next, \S/);
   assert.deepEqual(errors, []);
   await context.close();
 
@@ -250,7 +263,11 @@ await test("S asks for the presenter view from the scene read; E edits the scene
   const edit = page.locator("[data-story-action='edit-scene']");
   assert.equal(await presenter.getAttribute("aria-keyshortcuts"), "S");
   assert.equal(await edit.getAttribute("aria-keyshortcuts"), "E");
-  assert.match(await edit.innerText(), /Edit this (slide|scene)/);
+  // DG-412: the bar's buttons are bare icons; the name is the accessible name.
+  assert.match(
+    await edit.getAttribute("aria-label"),
+    /Edit this (slide|scene)/,
+  );
   await page.locator("[data-slot='explore-scene']").focus();
   await page.keyboard.press("s");
   await page.keyboard.press("e");
@@ -279,8 +296,8 @@ await test("screenshots: the Play entry and the reader's bars, light and dark, 1
       );
       // The Draft badge is drawn whole, beside the actions, never under them.
       const [badge, actions] = await Promise.all(
-        ["[data-explore='draft']", "[data-slot='player-actions']"].map((q) =>
-          page.locator(q).boundingBox(),
+        ["[data-explore='draft']", "[data-story-action='presenter-view']"].map(
+          (q) => page.locator(q).boundingBox(),
         ),
       );
       assert.ok(

@@ -169,13 +169,15 @@ export interface PingMessage {
   readonly presenter: string;
 }
 
-/** The operations an audience window may ask the presenter for. */
-export type ForwardedOp = "continue" | "back" | "return" | "explore" | "blank";
+/** The operations an audience window may ask the presenter for (DG-412: `link`, the `J` key). */
+export type ForwardedOp =
+  "continue" | "back" | "return" | "explore" | "link" | "blank";
 const FORWARDED: ReadonlySet<string> = new Set([
   "continue",
   "back",
   "return",
   "explore",
+  "link",
   "blank",
 ]);
 

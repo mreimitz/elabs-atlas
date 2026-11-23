@@ -265,17 +265,25 @@ test("concept §14 deep link (acceptance 4): a detail scene opens with no stack,
 });
 
 test("concept §14 native interaction: keys stay local while a text field, media, an active canvas or a frame owns focus", () => {
-  for (const owner of ["text-field", "media", "canvas", "frame"])
-    for (const key of [
-      "ArrowRight",
-      " ",
-      "ArrowLeft",
-      "ArrowDown",
-      "ArrowUp",
-      "m",
-      "Home",
-    ])
+  const arrows = ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"];
+  const others = [" ", "m", "j", "Home"];
+  for (const owner of ["text-field", "media", "frame"])
+    for (const key of [...arrows, ...others])
       assert.equal(operationForKey({ key }, owner), null, `${owner} ${key}`);
+  // DG-412 reading rule 5: an active canvas (a diagram) lets the four arrows move the story and
+  // keeps every other key.
+  for (const key of arrows)
+    assert.equal(
+      operationForKey({ key }, "canvas"),
+      operationForKey({ key }, "stage"),
+      `canvas ${key}`,
+    );
+  for (const key of others)
+    assert.equal(operationForKey({ key }, "canvas"), null, `canvas ${key}`);
+  assert.equal(
+    operationForKey({ key: "ArrowRight", altKey: true }, "canvas"),
+    null,
+  );
   assert.equal(operationForKey({ key: "ArrowRight" }, "stage"), "continue");
   assert.equal(operationForKey({ key: "ArrowRight" }, "chrome"), "continue");
   // A frame keeps Escape as its way out, never the only one (the chrome keeps a visible control).
@@ -419,6 +427,8 @@ test("concept §14 device and accessibility: every key in the keyboard map reach
       ["ArrowDown", "explore"],
       ["ArrowUp", "return"],
       ["ArrowLeft", "back"],
+      ["j", "link"],
+      ["J", "link"],
       ["m", "map"],
       ["M", "map"],
       ["Home", "overview"],

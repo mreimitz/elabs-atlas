@@ -73,6 +73,7 @@ const WORDS = {
   overview: "overview",
   "leave-frame": "Leave a frame",
   "close-map": "close the map",
+  link: "Jump",
 };
 
 test("every shortcut the controller exposes is in the Stories table, named as the strip names it", () => {
@@ -145,10 +146,22 @@ test("story keys stop where focus keeps its own keys", () => {
   assert.equal(storyKeyOperation(key("ArrowRight", at("field"))), null);
   assert.equal(storyKeyOperation(key("ArrowRight", at("frame"))), null);
   assert.equal(storyKeyOperation(key("ArrowRight", at("video"))), null);
-  assert.equal(
-    storyKeyOperation(key("ArrowRight", at("stage")), { stageKeysLocal: true }),
-    null,
-  );
+  // DG-412 reading rule 5: the arrows move the story also while a diagram (a native stage) has
+  // the focus; every other key stays with the diagram.
+  const native = { stageKeysLocal: true };
+  for (const [arrow, op] of [
+    ["ArrowRight", "continue"],
+    ["ArrowLeft", "back"],
+    ["ArrowDown", "explore"],
+    ["ArrowUp", "return"],
+  ])
+    assert.equal(storyKeyOperation(key(arrow, at("stage")), native), op, arrow);
+  for (const other of [" ", "m", "j", "Home", "Escape"])
+    assert.equal(
+      storyKeyOperation(key(other, at("stage")), native),
+      null,
+      other,
+    );
   assert.equal(storyKeyOperation(key("ArrowDown", at("item"))), null);
   assert.equal(storyKeyOperation(key("m", at("field"))), null);
   // A focused strip button keeps Space; the arrows still reach the story.

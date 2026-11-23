@@ -1,8 +1,9 @@
 /**
  * DG-223b: the draft-versus-publication banner of a slide scene (P37: editors may present
  * the version currently open, subject to access). It is a property of the scene, drawn by the scene
- * adapter above the slide, so whichever window hosts the scene (Present, the audience window,
- * Explore) shows the same thing. A publication draws nothing; the page identifies the viewed version.
+ * adapter above the slide when its caller asks: the print view does; the player (reader,
+ * presenter, audience window) does not, since its document bar shows draft state (DG-412). A
+ * publication draws nothing; the page identifies the viewed version.
  *
  * The status comes from the manifest's scene entry (`revisionKind`, see `slide-adapter.ts`).
  */

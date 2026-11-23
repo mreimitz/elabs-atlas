@@ -20,8 +20,9 @@
  *   the slide draws with when it names none (`data-slide-transition`): the stage reads the
  *   design itself, below the design's meaning map. A render-mode slide reports `none`.
  * - The draft-versus-publication banner (P37) is drawn here, above the slide, from the scene's
- *   manifest entry, for reader surfaces (`slide-banner.tsx`). Presentation
- *   stages suppress it; only a draft otherwise carries it.
+ *   manifest entry (`slide-banner.tsx`), when the caller asks for it: the player never does
+ *   (DG-412: draft state is shown once, in the document bar); the print view does. Only a draft
+ *   carries it.
  * - Size: the scene fills its container, which the chrome gives a definite size (its stage box).
  *   The banner takes its own height; the slide's whole canvas is scaled into the rest, at the
  *   template's ratio, centred and letterboxed, so no part of a slide is ever cut off.

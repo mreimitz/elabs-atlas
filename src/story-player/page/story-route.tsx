@@ -277,12 +277,11 @@ export function StoryRoute({
         ? (signals: Parameters<typeof createAdapterRegistry>[0]["signals"]) =>
             createAdapterRegistry({
               sources: load.sources,
-              showRevisionBanner: mode === "explore",
               providers,
               signals,
             })
         : null,
-    [load, providers, mode],
+    [load, providers],
   );
 
   const onAdapterError = (key: string) =>
@@ -314,7 +313,6 @@ export function StoryRoute({
           providers,
           signals,
           slideMode: "render",
-          showRevisionBanner: false,
         }),
       readStructure: load.sources.structure,
       prepareSources: load.sources.prepareForPresentation,

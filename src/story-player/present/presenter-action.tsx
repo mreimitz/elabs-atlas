@@ -1,39 +1,65 @@
 import { forwardRef, type ComponentProps } from "react";
-import { Button } from "@elabs-ai/components-ui";
+import {
+  Button,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@elabs-ai/components-ui";
+import { cn } from "@elabs-ai/components-ui/lib/cn";
 import type { LucideIcon } from "lucide-react";
-import { WithTooltip } from "../../shell/with-tooltip";
 
 /**
- * Presenter controls share Atlas's hover/focus tooltip and an always-present accessible name.
- * DG-364 (RS-32 review: "five unlabelled icon buttons"): `labelled` shows the label beside the
- * icon from `sm` up; at phone width the icon stays with the name for assistive technology.
+ * A presenter top-bar control (DG-412, RS-32 v2 target-24, `.claude/rules/ui-controls.md`): a
+ * bare 32 px icon, no border and no fill (the gray plate while `aria-pressed`), its name and
+ * shortcut in the tooltip only. `tip` is the tooltip's line when it says more than the name (the
+ * audience window's state); the accessible name stays `label`. `dot` marks a state on the icon
+ * (the audience window is closed), the one place that state is shown.
  */
 export const PresenterAction = forwardRef<
   HTMLButtonElement,
-  Omit<ComponentProps<typeof Button>, "children"> & {
+  Omit<ComponentProps<typeof Button>, "children" | "variant" | "size"> & {
     label: string;
+    tip?: string;
     shortcut?: string;
     icon: LucideIcon;
-    labelled?: boolean;
+    dot?: boolean;
   }
 >(function PresenterAction(
-  { label, shortcut, icon: Icon, labelled = false, ...props },
+  { label, tip, shortcut, icon: Icon, dot = false, className, ...props },
   ref,
 ) {
+  const pressed = props["aria-pressed"] === true;
   return (
-    <WithTooltip label={label} shortcut={shortcut}>
-      <Button
-        ref={ref}
-        type="button"
-        variant="outline"
-        size={labelled ? "sm" : "icon"}
-        {...props}
-        aria-label={label}
-        data-labelled={labelled ? "" : undefined}
-      >
-        <Icon aria-hidden="true" />
-        <span className={labelled ? "max-sm:sr-only" : "sr-only"}>{label}</span>
-      </Button>
-    </WithTooltip>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          ref={ref}
+          type="button"
+          variant={pressed ? "secondary" : "ghost"}
+          size="icon"
+          {...props}
+          aria-label={label}
+          data-dot={dot ? "" : undefined}
+          className={cn("relative size-8", className)}
+        >
+          <Icon aria-hidden="true" />
+          {dot ? (
+            <span
+              aria-hidden="true"
+              data-slot="present-audience-dot"
+              className="absolute top-[5px] right-[5px] size-[7px] rounded-full bg-warning"
+            />
+          ) : null}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        {tip ?? label}
+        {shortcut ? (
+          <span data-tooltip-shortcut className="ms-2 text-background/70">
+            {shortcut}
+          </span>
+        ) : null}
+      </TooltipContent>
+    </Tooltip>
   );
 });

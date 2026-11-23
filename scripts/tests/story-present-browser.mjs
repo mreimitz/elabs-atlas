@@ -543,9 +543,18 @@ try {
       false,
       "the video paused",
     );
+    // DG-412: a state is shown once. The waiting screen is said on the stage's overlay
+    // (checked below), no longer also in a notice line above the columns.
     assert.match(
-      await presenter.locator('[data-slot="present-notice"]').innerText(),
+      await presenter
+        .locator('[data-slot="present-waiting-overlay"]')
+        .innerText(),
       /Audience is seeing the waiting screen\./,
+    );
+    assert.equal(
+      await presenter.locator('[data-slot="present-notice"]').count(),
+      0,
+      "the waiting screen is not said twice",
     );
     await act(
       presenter,
@@ -582,9 +591,13 @@ try {
       probe.fillRect(0, 0, 1, 1);
       return [...probe.getImageData(0, 0, 1, 1).data];
     });
+    // DG-412 (.claude/rules/ui-controls.md, three button kinds): the pressed waiting icon sits
+    // on the gray plate, not a red fill: an opaque, neutral background.
     assert.ok(
-      buttonColour[0] > buttonColour[1] && buttonColour[0] > buttonColour[2],
-      "active waiting button is red",
+      buttonColour[3] > 0 &&
+        Math.abs(buttonColour[0] - buttonColour[1]) < 30 &&
+        Math.abs(buttonColour[0] - buttonColour[2]) < 30,
+      `active waiting button sits on the gray plate (${buttonColour})`,
     );
     await press(presenter, "b");
     await audience.waitForFunction(
@@ -1063,8 +1076,9 @@ try {
         await audience.waitForSelector('[data-slot="audience-ending"]');
         // Rescore 1: no dead control stays once the story has ended (a disabled "Continue"
         // above "End of story"); the ending takes over, with the focus on its end control.
+        // DG-412: the story controls are the pad now.
         assert.equal(
-          await presenter.locator('[data-slot="present-controls"]').count(),
+          await presenter.locator('[data-slot="story-pad"]').count(),
           0,
           `${theme} ${width}: no story controls after the end`,
         );

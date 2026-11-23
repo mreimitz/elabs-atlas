@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Story player v2: one bar, the pad and two-direction navigation"
 description: "Reading and presenting look like the v2 target: one bar above the scene and one line below, a pad that shows the four directions (along the route, down into a detour, up out of it), and a presenter view without panels or splitters."
 tags: ["roadmap", "DG-412"]
-timestamp: "2026-11-22T10:37:44Z"
-status: "planned"
+timestamp: "2026-11-22T21:10:52Z"
+status: "active"
 depends_on: ["DG-411"]
 mcp: "n/a: a player layout over the existing session manifest; no new hosted capability"
 ---

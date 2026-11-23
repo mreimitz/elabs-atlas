@@ -2506,13 +2506,14 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
         );
       const architectureUses = [
         { kind: "architecture", element: "node", use: "inline" },
-        { kind: "sequence", element: "participant", use: "link" },
-        { kind: "marketecture", element: "region or tile", use: "link" },
-        { kind: "process", element: "subprocess step", use: "link" },
+        // DG-116 (was: link): every host but a lane draws it read-only in a frame.
+        { kind: "sequence", element: "participant", use: "expand" },
+        { kind: "marketecture", element: "region or tile", use: "expand" },
+        { kind: "process", element: "subprocess step", use: "expand" },
         // DG-115 (owner 2026-10-27, was: not listed): a process lane and an ERD table link too.
         { kind: "process", element: "lane", use: "link" },
-        { kind: "tree", element: "node", use: "link" },
-        { kind: "erd", element: "table", use: "link" },
+        { kind: "tree", element: "node", use: "expand" },
+        { kind: "erd", element: "table", use: "expand" },
       ];
       // Each entry carries the person's own component_status fields (a folder reader may
       // also read the head), listed from the library as "reader".

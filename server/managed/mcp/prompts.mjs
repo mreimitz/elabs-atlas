@@ -126,7 +126,7 @@ ${PACK_PROMPT_TEXT.exampleSaasZone}
         status: ok # ok | degraded | down | planned — shown on the details card
       - id: tenant
         ref: ws/<component document id> # another diagram, pinned in dependencySelections
-        expand: false # false = one box; true = draw read-only referenced contents inline in automatic layout
+        expand: false # false = one box; true = draw it read-only inside, automatic layout only (an architecture inline, another kind in a frame)
 
 flows: # from -> to, by id; <-> both ways
   - erp -> qca: CDC # string form, label after the colon

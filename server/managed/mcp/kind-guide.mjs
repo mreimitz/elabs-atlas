@@ -72,6 +72,8 @@ export const KIND_GUIDES = Object.freeze({
       // DG-417 (RS-36 contract A4, A6, A7).
       "Arrows: write a -> b for one head, a <-> b (or direction: both in an object arrow) for a head at each end; the default id is a->b either way. A horizontal region (row, band, or role layer, platform or foundation) with a title takes titlePlacement: cell to draw the title as its first cell, filled titleFill (a fill name, infra when omitted). The root legend: auto keys each fill and outline used, in the sheet under the regions; a map { <fill name or solid/dashed>: <label> } keys exactly those; none (the default) draws no key.",
       // DG-426.
+      // DG-116.
+      "A region or tile with ref: ws/<path> opens that diagram; with expand: true it is drawn read-only in a frame inside the region or tile.",
       "There is no bands, layers, rows or tiles key: write regions: with type: band (or row, column, panel) on each entry and its tiles under children:. A marketecture with no regions draws nothing and warns empty-marketecture.",
       "Check component and catalog compatibility with this kind before reuse; preserve native ids and relationships. Validate reference support rather than inventing ref fields.",
     ],
@@ -84,7 +86,7 @@ export const KIND_GUIDES = Object.freeze({
       "Next connections accept protocol, protocolRef: catalog/<vendor>/<entry> or ws/<path>, and secure. On annotation steps these fields describe every at association; other steps reject them.",
       'Start with diagram: "2" and kind: process. Pass schemaVersion "2" when validating or saving.',
       "Use steps with unique ids and next connections between step ids. Start/end use type start/end; tasks omit type. Do not use architecture nodes/flows.",
-      "A lane takes ref: catalog/<vendor>/<entry> for a role (it supplies the title and icon) or ref: ws/<path> to open that diagram from the lane; a subprocess step takes ref: ws/<path>, with expand: true to draw a process inline. Published pages keep these references and embed the diagrams.",
+      "A lane takes ref: catalog/<vendor>/<entry> for a role (it supplies the title and icon) or ref: ws/<path> to open that diagram from the lane (expand there warns expand-lane); a subprocess step takes ref: ws/<path>, and with expand: true a process expands inline while any other kind is drawn read-only in a frame inside the step. Published pages keep these references and embed the diagrams.",
       "Check component and catalog compatibility with this kind before reuse; preserve native ids and relationships. Validate reference support rather than inventing ref fields.",
     ],
     example:
@@ -96,6 +98,8 @@ export const KIND_GUIDES = Object.freeze({
       'Start with diagram: "2" and kind: sequence. Pass schemaVersion "2" when validating or saving.',
       "Use participants with unique ids and ordered messages between participant ids. The list order is the message order. Do not use architecture nodes/flows.",
       "Messages accept protocolRef: catalog/<vendor>/<entry> or ws/<path> for the protocol icon and catalog details. Explicit protocol text wins; otherwise the catalog label or the workspace diagram's title is used. Preserve the message label. usableIn restricts node placement only; retain existing dependency pins when saving.",
+      // DG-116.
+      "A participant with ref: ws/<path> opens that diagram; with expand: true it is drawn read-only in a frame at the participant's head, widening its column.",
       "Check component and catalog compatibility with this kind before reuse; preserve native ids and relationships. Validate reference support rather than inventing ref fields.",
     ],
     example:
@@ -107,7 +111,7 @@ export const KIND_GUIDES = Object.freeze({
       "Relations accept protocol, protocolRef: catalog/<vendor>/<entry> or ws/<path>, and secure independently of label, cardinality and identifying.",
       'Start with diagram: "2" and kind: erd. Pass schemaVersion "2" when validating or saving.',
       "Use entities with unique names and columns, and relations between entity.column endpoints. Column shorthand supports pk and fk. Do not use architecture nodes/flows.",
-      "An entity takes ref: catalog/<vendor>/<entry> (its card and, when no title is written, its title) or ref: ws/<path> (opens that diagram from the table). Columns are never supplied by a reference; write them.",
+      "An entity takes ref: catalog/<vendor>/<entry> (its card and, when no title is written, its title) or ref: ws/<path> (opens that diagram from the table; with expand: true it is drawn read-only in a frame below the columns). Columns are never supplied by a reference; write them.",
       "Check component and catalog compatibility with this kind before reuse; preserve native ids and relationships. Validate reference support rather than inventing ref fields.",
     ],
     example:
@@ -119,6 +123,8 @@ export const KIND_GUIDES = Object.freeze({
       "A child node accepts protocol, protocolRef: catalog/<vendor>/<entry> or ws/<path>, and secure alongside linkLabel for its incoming connection; roots reject them. Cross links accept the same protocol fields.",
       'Start with diagram: "2" and kind: tree. Pass schemaVersion "2" when validating or saving.',
       "Use nodes with title and nested children for a hierarchy; child strings are shorthand leaf titles. Do not invent architecture flows.",
+      // DG-116.
+      "A node with ref: ws/<path> opens that diagram; with expand: true it is drawn read-only in a frame inside the node.",
       "Check component and catalog compatibility with this kind before reuse; preserve native ids and relationships. Validate reference support rather than inventing ref fields.",
     ],
     example:

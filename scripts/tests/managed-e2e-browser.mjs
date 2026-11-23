@@ -406,6 +406,7 @@ import { runSlideEditorWalk } from "./helpers/slide-editor-walk.mjs";
 import { runSlideKeysWalk } from "./helpers/slide-keys-walk.mjs";
 import { runDetourKeysWalk } from "./helpers/detour-keys-walk.mjs";
 import { runBuildModeWalk } from "./helpers/build-mode-walk.mjs";
+import { runIllustrationStoryWalk } from "./helpers/illustration-story-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
 import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
@@ -57588,6 +57589,21 @@ async function illustrationKindWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * Step 21v, continued (DG-239): an illustration's story walk on the canvas and in the published
+ * viewer, with a static frame per step under reduced motion (`helpers/illustration-story-walk.mjs`).
+ */
+async function illustrationStoryWalk(origin, people) {
+  return runIllustrationStoryWalk(origin, people, {
+    apiAgain,
+    check,
+    verify,
+    shot,
+    root,
+    out,
+  });
+}
+
+/**
  * Step 21v, continued (DG-171): the Catalog page has an "Illustration Primitives" folder of its
  * own, and its eight drawings (the illustration kit's ready-made figures) are drawn, on the shelf
  * and on the folder's own page.
@@ -87293,6 +87309,7 @@ function walkSteps(origin) {
     // Step 21v (DG-174, DG-175): illustration diagrams drawn on the canvas in both themes, with
     // their stories.
     admin(illustrationKindWalk),
+    admin(illustrationStoryWalk),
     // DG-324 (H12): a drawing in a story takes the story's theme; alone it does not.
     admin(themedDiagramWalk),
     // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,

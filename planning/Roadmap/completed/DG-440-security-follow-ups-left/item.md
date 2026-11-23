@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Security follow-ups left by the DG-64 hardening"
 description: "Close the residual gaps the DG-64 threat model records as follow-ups, each with a negative test that fails without its fix."
 tags: ["roadmap", "DG-440"]
-timestamp: "2026-11-23T11:23:45Z"
-status: "active"
+timestamp: "2026-11-23T11:38:49Z"
+status: "done"
 mcp: "n/a: security hardening, no new capability"
 ---
 

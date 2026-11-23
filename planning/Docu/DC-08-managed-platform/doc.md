@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T08:14:28Z"
+timestamp: "2026-11-23T11:38:49Z"
 status: "current"
 ---
 
@@ -2198,6 +2198,23 @@ Completed 2026-11-23. Roadmap item: [DG-437](/Roadmap/completed/DG-437-byte-chec
 **Where the code lives:**
 
 - `server/managed/review-services.mjs`
+
+### DG-440 — Security follow-ups left by the DG-64 hardening
+
+Completed 2026-11-23. Roadmap item: [DG-440](/Roadmap/completed/DG-440-security-follow-ups-left/item.md).
+
+**Shipped:** The story PDF export record checks read access on every drawn part again inside its own transaction, so an access change after the reread is refused (409 export-parts-changed). YAML resource bounds guard the three-way merge, the proposal merge view, reconcile, review overrides and the Markdown/YAML import plan: a stored text past a bound is 422 invalid-content, never parsed, nothing written. The icon SVG check refuses unprefixed XHTML elements and non-local src/data/poster/srcset/action values outside foreignObject, follows the XML NameStartChar rule for character references, and refuses markup hidden in comments and any '<' inside CDATA; its slow-input test runs each case in a worker with a deadline. The hosted walk step securityHeadersWalk proves CSP, XSS and CSRF behaviour in a real browser. Landed as 35a4e987.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Story readers, the other stored-text readers and approval of a submitted revision past a YAML bound are not bounded yet: follow-up DG-441.; The app page's own CSP under the dev server comes from Vite; only the managed-server unit test covers the production app-shell policy.
+
+**Where the code lives:**
+
+- `server/managed/export-records.mjs`
+- `server/managed/safe-yaml.mjs`
+- `server/catalog-core.mjs`
+- `scripts/tests/managed-e2e-browser.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

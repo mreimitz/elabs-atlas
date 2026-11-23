@@ -9,3 +9,4 @@
 * **Started (branch wp/DG-440, base c138d81e)**: Follow-up of DG-64 (landed as c138d81e). Three bounded deliverables run in parallel (export-record access check, YAML bounds on stored-revision read paths and the import plan, the SVG XHTML and slow-input gaps); the browser CSP/XSS/CSRF walk step runs last and solo. The story readers' YAML bounds wait for the story session's items (DG-406, DG-361, DG-363 to DG-371, DG-411).
 
 * **Initialization**: Created roadmap item [item.md](item.md).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)

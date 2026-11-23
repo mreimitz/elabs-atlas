@@ -287,6 +287,7 @@
 * [Byte check on update approvals into Public](DG-437-byte-check-on-update/) - Browse byte check on update approvals into public.
 * [Diagram walk contrast fixes: selected node outline and field edges](DG-438-diagram-walk-contrast-fixes/) - Browse diagram walk contrast fixes: selected node outline and field edges.
 * [Presenter view: resize the stage and the side column again](DG-439-presenter-view-resize-the/) - Browse presenter view: resize the stage and the side column again.
+* [Security follow-ups left by the DG-64 hardening](DG-440-security-follow-ups-left/) - Browse security follow-ups left by the dg-64 hardening.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

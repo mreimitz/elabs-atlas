@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-23T15:24:43Z"
+timestamp: "2026-11-23T15:29:40Z"
 status: "active"
 ---
 
@@ -90,7 +90,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-34-closure](DG-34-closure/item.md) — Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance · `planned`
 * [DG-340-slides-follow-design-contract](DG-340-slides-follow-design-contract/item.md) — Slides follow the corporate story design's contract · `active`
 * [DG-343-mcp-first-class-client](DG-343-mcp-first-class-client/item.md) — MCP first-class client experience · `planned`
-* [DG-355-drop-old-receipt-columns](DG-355-drop-old-receipt-columns/item.md) — Open-source split: drop the organization-named receipt columns · `planned`
+* [DG-355-drop-old-receipt-columns](DG-355-drop-old-receipt-columns/item.md) — Open-source split: drop the organization-named receipt columns · `active`
 * [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `planned`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
 * [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `active`

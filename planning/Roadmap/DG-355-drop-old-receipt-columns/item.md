@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Open-source split: drop the organization-named receipt columns"
 description: "The three catalog receipt columns that carry an organization's name, and the trigger that mirrors them to their neutral twins, leave the database once no server revision that reads them can serve."
 tags: ["roadmap", "DG-355"]
-timestamp: "2026-11-14T04:21:36Z"
-status: "planned"
+timestamp: "2026-11-23T15:29:39Z"
+status: "active"
 mcp: "n/a: database cleanup, no hosted capability"
 ---
 

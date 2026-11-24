@@ -92,14 +92,19 @@ export const withoutPrefetch = (v) => withoutKeys(v, ["prefetch"]);
 /**
  * DG-245: the candidate read inputs that leave out what the caller's folder
  * roles deny (`read-services.mjs`, the documents, folders and library scans
- * and search), by read model method: `draftScope` and `searchScope` of
+ * and search), by read model method: `draftScope`, `searchScope` and (DG-337,
+ * the by-kind list and search without the index) `readScope` of
  * `documents.listCandidates`, `ids` of `folders.listAllCandidates`,
  * `folderIds` of `publications.listCandidates`. Only the read services
  * pass them to these methods. Without them every candidate is read and
  * authorized on its own, as before DG-245.
  */
 export const NARROWING_INPUTS = Object.freeze({
-  "documents.listCandidates": Object.freeze(["draftScope", "searchScope"]),
+  "documents.listCandidates": Object.freeze([
+    "draftScope",
+    "searchScope",
+    "readScope",
+  ]),
   "folders.listAllCandidates": Object.freeze(["ids"]),
   "publications.listCandidates": Object.freeze(["folderIds"]),
 });

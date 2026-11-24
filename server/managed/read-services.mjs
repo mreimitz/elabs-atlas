@@ -713,6 +713,20 @@ export function createManagedReadServices(config) {
     return { readable, drafts, unsettled };
   }
   /**
+   * DG-337: the `documents.listCandidates` `readScope` of `folderRoles`:
+   * the draft scope (shared drafts in `drafts`, private ones of the actor in
+   * `readable`), publications in `readable`, everything in `unsettled`.
+   */
+  function readScope(roles, actor) {
+    return {
+      shared: roles.drafts,
+      private: roles.readable,
+      authorId: actor.id,
+      readable: roles.readable,
+      unsettled: roles.unsettled,
+    };
+  }
+  /**
    * DG-245, DG-337: every folder of the tenant with its owners, grants and
    * owners' people (`folders.prefetchTree`, one set statement), entered
    * into this read transaction's shared reads, so each facts load of the
@@ -2344,7 +2358,8 @@ export function createManagedReadServices(config) {
           // `documents.listCandidates` `searchScope`); every returned
           // candidate is still authorized and matched below. Without it (an
           // unfinished backfill, a tenant past ROLE_MAP_FOLDERS, a query the
-          // matcher refuses) every document stays a candidate, as before.
+          // matcher refuses) the candidates are the documents the caller
+          // could read at all (DG-337 `readScope`, below).
           let narrowing = {};
           // DG-331: whether the index (or tag terms alone) selected them.
           let indexed = textless;
@@ -2364,17 +2379,23 @@ export function createManagedReadServices(config) {
             if (roles)
               narrowing = {
                 searchScope: {
-                  shared: roles.drafts,
-                  private: roles.readable,
-                  authorId: actor.id,
-                  readable: roles.readable,
-                  unsettled: roles.unsettled,
+                  ...readScope(roles, actor),
                   // As the index stores text (search-text.mjs `storable`).
                   words: words.map((w) =>
                     w.replaceAll("\0", "\n").toWellFormed(),
                   ),
                 },
               };
+          } else {
+            // DG-337: without the index (or with tag terms alone), the
+            // candidates are still only the documents the caller could read
+            // at all (see `documents.listCandidates` `readScope`), so a
+            // hidden one is never examined or counted; each is authorized
+            // and matched below as before.
+            const roles = await folderRoles(tx, actor, now, {
+              asSearch: true,
+            });
+            if (roles) narrowing = { readScope: readScope(roles, actor) };
           }
           // Authorized text matched on this page (see SEARCH_MATCH_BUDGET).
           let matched = 0;
@@ -2666,6 +2687,10 @@ export function createManagedReadServices(config) {
               resource,
             };
           };
+          // DG-337: only the documents the caller could read at all are
+          // candidates (`readScope`), so hidden ones are never examined or
+          // counted; each is still authorized on its own below.
+          const roles = await folderRoles(tx, actor, now, { asSearch: true });
           return policyScan(tx, {
             ledger,
             limit,
@@ -2676,6 +2701,7 @@ export function createManagedReadServices(config) {
                 after,
                 limit: n,
                 kinds,
+                ...(roles ? { readScope: readScope(roles, actor) } : {}),
                 prefetch: { budget: prefetchBudget(remaining) },
               }),
             load: async (c) => {

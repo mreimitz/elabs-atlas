@@ -10,34 +10,36 @@
  * The budget: one row per route. `measure` is the key of the route in
  * `ROUTES` of managed-statement-budget.test.mjs; `ceiling` is the measured count plus max(3, 5 % rounded up);
  * `target` is RS-28 section 5.4. A row marked `enforced` has reached its
- * target (DG-337) and fails above it, not only above its ceiling.
+ * target (DG-337) and fails above it, not only above its ceiling. DG-337
+ * "Candidates filtered in SQL" lowered every enforced row's ceiling to its
+ * target, so ceiling, target and "fails above" are one number there.
  */
 export const BUDGET = [
   {
     route: "GET personal",
     measure: "personal",
-    ceiling: 9,
+    ceiling: 8,
     target: 8,
     enforced: true,
   },
   {
     route: "GET public",
     measure: "public",
-    ceiling: 10,
+    ceiling: 8,
     target: 8,
     enforced: true,
   },
   {
     route: "GET shared",
     measure: "shared",
-    ceiling: 11,
+    ceiling: 8,
     target: 8,
     enforced: true,
   },
   {
     route: "GET catalog-area",
     measure: "catalogArea",
-    ceiling: 9,
+    ceiling: 8,
     target: 8,
     enforced: true,
   },
@@ -46,7 +48,7 @@ export const BUDGET = [
   {
     route: "GET documents shared-drafts in a folder (25)",
     measure: "documentsShared",
-    ceiling: 12,
+    ceiling: 10,
     target: 10,
     enforced: true,
   },
@@ -55,7 +57,7 @@ export const BUDGET = [
   {
     route: "GET documents mine in a folder (25)",
     measure: "documentsMine",
-    ceiling: 12,
+    ceiling: 10,
     target: 10,
     enforced: true,
   },
@@ -64,7 +66,7 @@ export const BUDGET = [
   {
     route: "GET documents shared-drafts, no folder (25)",
     measure: "documentsAll",
-    ceiling: 12,
+    ceiling: 10,
     target: 10,
     enforced: true,
   },
@@ -76,7 +78,7 @@ export const BUDGET = [
   {
     route: "GET projects",
     measure: "projects",
-    ceiling: 13,
+    ceiling: 10,
     target: 10,
     enforced: true,
   },
@@ -96,7 +98,7 @@ export const BUDGET = [
   {
     route: "GET documents/{id}",
     measure: "document",
-    ceiling: 10,
+    ceiling: 8,
     target: 8,
     enforced: true,
   },
@@ -117,7 +119,7 @@ export const BUDGET = [
   {
     route: "GET lock",
     measure: "lock",
-    ceiling: 17,
+    ceiling: 15,
     target: 15,
     enforced: true,
   },
@@ -128,14 +130,14 @@ export const BUDGET = [
   {
     route: "GET stats/views (100)",
     measure: "views",
-    ceiling: 12,
+    ceiling: 9,
     target: 9,
     enforced: true,
   },
   {
     route: "GET catalog/all",
     measure: "catalogAll",
-    ceiling: 13,
+    ceiling: 10,
     target: 10,
     enforced: true,
   },
@@ -162,14 +164,14 @@ export const BUDGET = [
   {
     route: "GET products/{id}",
     measure: "productPage",
-    ceiling: 18,
+    ceiling: 15,
     target: 15,
     enforced: true,
   },
   {
     route: "GET products/{id} 304",
     measure: "productPage304",
-    ceiling: 18,
+    ceiling: 15,
     target: 15,
     enforced: true,
   },
@@ -180,7 +182,7 @@ export const BUDGET = [
   {
     route: "GET revisions/{rid} 304",
     measure: "revision304",
-    ceiling: 10,
+    ceiling: 8,
     target: 8,
     enforced: true,
   },
@@ -189,7 +191,7 @@ export const BUDGET = [
   {
     route: "GET revisions/{rid}/snapshot",
     measure: "revisionSnapshot",
-    ceiling: 12,
+    ceiling: 10,
     target: 10,
     enforced: true,
   },
@@ -198,35 +200,35 @@ export const BUDGET = [
   {
     route: "GET revisions/{rid}/snapshot 304",
     measure: "revisionSnapshot304",
-    ceiling: 12,
+    ceiling: 10,
     target: 10,
     enforced: true,
   },
   {
     route: "GET documents/{id}/published",
     measure: "published",
-    ceiling: 36,
+    ceiling: 33,
     target: 33,
     enforced: true,
   },
   {
     route: "GET documents/{id}/published 304",
     measure: "published304",
-    ceiling: 36,
+    ceiling: 33,
     target: 33,
     enforced: true,
   },
   {
     route: "GET publications/{pid}/snapshot",
     measure: "publicationSnapshot",
-    ceiling: 32,
+    ceiling: 29,
     target: 29,
     enforced: true,
   },
   {
     route: "GET publications/{pid}/snapshot 304",
     measure: "publicationSnapshot304",
-    ceiling: 32,
+    ceiling: 29,
     target: 29,
     enforced: true,
   },
@@ -236,14 +238,14 @@ export const BUDGET = [
   {
     route: "GET catalog/design",
     measure: "design",
-    ceiling: 12,
+    ceiling: 9,
     target: 9,
     enforced: true,
   },
   {
     route: "GET catalog/design 304",
     measure: "design304",
-    ceiling: 8,
+    ceiling: 5,
     target: 5,
     enforced: true,
   },

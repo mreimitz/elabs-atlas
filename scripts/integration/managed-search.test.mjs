@@ -617,15 +617,18 @@ test("hosted full-text search on PostgreSQL never reveals what the caller cannot
       assert.deepEqual(await found(reader, "pubnodealpha", tinyPort), [
         target.id,
       ]);
-      // A cursor is bound to its query.
+      // A cursor is bound to its query. Since DG-337 a search examines only
+      // the documents the caller could read, so a word no document holds
+      // ends on the first page without a cursor; the owner's "owners" (in
+      // the restricted and the hidden plan) needs a second page at limit 1.
       const first = await get(
-        reader,
-        "/api/v1/search?query=zzznowhere&limit=1",
+        owner,
+        "/api/v1/search?query=owners&limit=1",
         tinyPort,
       );
       assert.ok(first.json.nextCursor);
       const reused = await get(
-        reader,
+        owner,
         `/api/v1/search?query=hiddenword&limit=1&cursor=${encodeURIComponent(first.json.nextCursor)}`,
         tinyPort,
       );

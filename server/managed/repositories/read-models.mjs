@@ -470,6 +470,16 @@ const perRow = {
           );
           continue;
         }
+        if (column === "read-scope") {
+          // DG-337: a document the caller could read: its head in the draft
+          // scope, else its current publication in a readable folder; every
+          // document of an `unsettled` folder stays (see `listCandidates`).
+          const s = v[key];
+          clauses.push(
+            `(folder_id=ANY(${at(s.unsettled)}::uuid[]) OR ${draftScope(s)} OR (publication_id IS NOT NULL AND folder_id=ANY(${at(s.readable)}::uuid[])))`,
+          );
+          continue;
+        }
         clauses.push(
           column === "root-author"
             ? rootAuthor(at(v[key]))
@@ -3014,6 +3024,7 @@ export function readModelRepositories(
           "authorId",
           "draftScope",
           "searchScope",
+          "readScope",
           "tagKeys",
           "kinds",
           "folderTree",
@@ -3123,6 +3134,27 @@ export function readModelRepositories(
           folderList(s.unsettled);
           uuid(s.authorId);
         }
+        // DG-337: `readScope: {shared, private, authorId, readable,
+        // unsettled}` keeps the documents the caller could read at all: the
+        // draft scope's (their head), a published one in a `readable` folder
+        // (its current publication), and every document in the `unsettled`
+        // folders (one whose decision failed, so it fails the page as
+        // before). The rest are hidden and never examined.
+        if (v.readScope !== undefined) {
+          const s = v.readScope;
+          if (
+            !s ||
+            Object.getPrototypeOf(s) !== Object.prototype ||
+            Object.keys(s).join() !==
+              "shared,private,authorId,readable,unsettled"
+          )
+            bad();
+          folderList(s.shared);
+          folderList(s.private);
+          folderList(s.readable);
+          folderList(s.unsettled);
+          uuid(s.authorId);
+        }
         for (const k of ["folderId", "ownerId", "authorId", "folderTree"])
           if (v[k] !== undefined) uuid(v[k]);
         if (
@@ -3140,6 +3172,7 @@ export function readModelRepositories(
             authorId: "root-author",
             draftScope: "draft-scope",
             searchScope: "search-scope",
+            readScope: "read-scope",
             tagKeys: "tag-keys",
             kinds: "kinds",
             folderTree: "folder-tree",

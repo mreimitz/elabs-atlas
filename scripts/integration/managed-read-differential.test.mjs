@@ -1176,6 +1176,10 @@ function routes(s) {
     ["/api/v1/deleted-documents", true],
     ["/api/v1/deleted-folders", true],
     ["/api/v1/search?query=Document&limit=5", true],
+    // DG-337: tag terms alone read without the index, so their candidates
+    // are narrowed by `readScope`.
+    ["/api/v1/search?query=tag%3ATeam&limit=5", true],
+    ["/api/v1/search?query=tag%3A%22Fixture%20tag%22&limit=1", true],
     [
       `/api/v1/stats/views?documentIds=${seededDocs
         .slice(0, 100)
@@ -1467,6 +1471,11 @@ test("DG-337 differential: the set path answers exactly as the per-item path, fo
         setCounts.get(narrowedCall("documents.listCandidates", "draftScope")) >
           0,
         `the set path never narrowed document candidates: ${JSON.stringify(countsOf(setCounts))}`,
+      );
+      assert.ok(
+        setCounts.get(narrowedCall("documents.listCandidates", "readScope")) >
+          0,
+        `the set path never narrowed search candidates without the index: ${JSON.stringify(countsOf(setCounts))}`,
       );
       assert.ok(
         [...setCounts.keys()].every(

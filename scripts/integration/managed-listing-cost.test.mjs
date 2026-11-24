@@ -1484,3 +1484,128 @@ test("a scan call batches at most 4 MiB of content over all its fetches", async 
     `one scan call batched ${batchedBytes} source bytes`,
   );
 });
+
+// DG-337 "Candidates filtered in SQL": the by-kind list (MCP component_list)
+// and search without the index read as candidates only the documents the
+// caller could read at all (`documents.listCandidates` `readScope`): a
+// hidden folder's documents and a colleague's unpublished private drafts are
+// never examined, so they can neither stop a page on the examine budget nor
+// be counted by stepping small pages.
+test("hidden documents are never examined by the by-kind list or a search without the index", async (t) => {
+  const store = await database(t);
+  const owner = await employee(store, "Owner"),
+    reader = await employee(store, "Reader");
+  const audit = () => ({
+    actorId: owner.id,
+    action: "cost.fixture",
+    requestId: randomUUID(),
+  });
+  const folder = (folderName, grants) =>
+    store.transaction(
+      async (tx) => {
+        const f = await tx.folders.create({
+          audit: audit(),
+          name: folderName,
+          ownerIds: [owner.id],
+          accessMode: "restricted",
+        });
+        for (const [who, role] of grants)
+          await tx.grants.add({
+            folderId: f.id,
+            tenantId,
+            principalType: "user",
+            objectId: who.objectId,
+            role,
+          });
+        return f;
+      },
+      { policyMutation: true },
+    );
+  const open = await folder("Open", [
+      [owner, "folder-owner"],
+      [reader, "contributor"],
+    ]),
+    hidden = await folder("Hidden", [[owner, "folder-owner"]]);
+  await diagrams(store, owner, open.id, 1, "Visible");
+  await diagrams(store, owner, hidden.id, 12, "Visible hidden");
+  // The owner's private drafts in the open folder: the reader may read the
+  // folder but not these rows (never published, not the reader's own).
+  for (let i = 0; i < 4; i++)
+    await store.transaction((tx) =>
+      tx.documents.create({
+        folderId: open.id,
+        ownerId: owner.id,
+        title: `Visible private ${i}`,
+        kind: "diagram",
+        visibility: "private",
+        revision: {
+          actorId: owner.id,
+          sourceBytes: Buffer.from(`diagram: "1"\nnodes: []\n`),
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: "fixture",
+        },
+        audit: audit(),
+      }),
+    );
+  // Two candidates per page, so at most eight are examined: fewer than the
+  // sixteen hidden documents.
+  const readBudget = { ...FACTS_READ_BUDGET, candidates: 2 };
+  // A title matcher without query words: search reads without the index.
+  const loadEngine = async () => ({
+    matchDocumentText: ({ title, query }) =>
+      title.includes(query)
+        ? { titleMatch: true, titleRanges: [], reasons: [] }
+        : null,
+    searchDisplayText: (text) => text,
+  });
+  const services = (on) =>
+    createManagedReadServices({
+      store: on,
+      tenantId,
+      readBudget,
+      loadEngine,
+      searchComments: false,
+    });
+  /** Every page of `read` as `[ids, exhausted]`, following its cursors. */
+  async function pages(reads, read) {
+    const out = [];
+    let position = null;
+    do {
+      const page = await reads[read.name]({
+        actor: reader,
+        ...read.input,
+        position,
+        limit: 1,
+      });
+      out.push([page.items.map((item) => item.title), page.exhausted]);
+      position = page.nextPosition;
+    } while (position !== null && out.length < 40);
+    return out;
+  }
+  const lists = [
+    { name: "listByKind", input: { kinds: ["diagram"] } },
+    { name: "search", input: { query: "Visible" } },
+  ];
+  for (const read of lists) {
+    // One page: the visible diagram, and the candidates end with it.
+    assert.deepEqual(
+      await pages(services(store), read),
+      [[["Visible 0"], true]],
+      read.name,
+    );
+    // Without the filter (the narrowing inputs dropped) the hidden rows are
+    // examined: the first page stops on the examine budget instead of
+    // ending, which is what the filter removes.
+    const unfiltered = await pages(
+      services(hidingStore(store, [NARROWING])),
+      read,
+    );
+    assert.equal(unfiltered[0][1], false, `${read.name} without the filter`);
+    assert.deepEqual(
+      unfiltered.flatMap(([titles]) => titles),
+      ["Visible 0"],
+      `${read.name} without the filter still answers only the visible one`,
+    );
+  }
+});

@@ -527,6 +527,7 @@ test("composition hands the MCP adapter the one downloader image_create's servic
   const downloads = [];
   const downloaders = [];
   const imageServiceConfigs = [];
+  const kept = [];
   const { media, calls } = recorder({ upload: { value: { id: ITEM } } });
   const composed = composeManagedServices({
     services: {
@@ -549,6 +550,14 @@ test("composition hands the MCP adapter the one downloader image_create's servic
         imageServiceConfigs.push(config);
         return createImageAssetServices(config);
       },
+      // DG-343 (D4c): the generic retry key's store (this store holds
+      // nothing): every key is new and its answer is kept here.
+      createMcpRetries: () => ({
+        find: async () => null,
+        record: async (args) => {
+          kept.push(args);
+        },
+      }),
     },
   });
   // One downloader, and image_create's service holds it.
@@ -591,6 +600,13 @@ test("composition hands the MCP adapter the one downloader image_create's servic
   );
   assert.equal(calls[1][1].contentType, "image/png");
   assert.deepEqual(calls[1][1].bytes, PNG);
+  // The upload ran under the key it answers, kept once.
+  const answer = JSON.parse(response.result.content[0].text);
+  assert.match(answer.idempotencyKey, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(
+    kept.map(({ key, tool, verb }) => [key, tool, verb]),
+    [[answer.idempotencyKey, "media", "upload"]],
+  );
 });
 
 test("the contract lists the facade with its operations, actions and version", () => {
@@ -624,6 +640,6 @@ test("the contract lists the facade with its operations, actions and version", (
   // Reading picture bytes stays excluded.
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw);
-  assert.equal(mcp.serverInfo.version, "4.9.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0
+  assert.equal(mcp.serverInfo.version, "4.10.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0
   assert.ok(GUIDE_TOPICS.includes("media-and-people"));
 });

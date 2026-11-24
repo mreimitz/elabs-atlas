@@ -15,6 +15,8 @@ import {
   storedSelection,
 } from "./groups.mjs";
 import { facadeProblems } from "./facades.mjs";
+import { genericRetryFor, replaySubjects } from "./retry-keys.mjs";
+import { StoreError } from "../store-errors.mjs";
 import { currentCallScope, openCallScope } from "../call-scope.mjs";
 import {
   ToolArgumentError,
@@ -158,6 +160,11 @@ const READ_VIEW_TOOLS = new Set([
  * database can hold at most this many connections for views.
  */
 export const MCP_VIEW_CONCURRENCY = 4;
+/**
+ * DG-343: how long a precondition-failed answer waits for the pinned item's
+ * current etag (`currentEtag`) before it answers without it.
+ */
+export const CURRENT_ETAG_MS = 1_000;
 
 /** Version of the managed tool contract (docs/managed-mcp.md, Versioning). */
 export const MCP_SERVER_VERSION = MCP_CONTRACT_VERSION;
@@ -400,6 +407,11 @@ export function createMcpProtocol({
   tools,
   callBudgetMs = MCP_CALL_BUDGET_MS,
   onRead,
+  // DG-343 (D4c): the generic retry key's store (mcp-retries.mjs `find`,
+  // `record`) and the reads a replay checks again as the person
+  // (`readDocument`, `readFolder`). Without it a call that sends a key is
+  // `unavailable` and a call without one runs unkeyed.
+  retries,
 }) {
   if (!Array.isArray(tools) || tools.length === 0)
     throw new Error("The MCP protocol needs tools.");
@@ -554,6 +566,120 @@ export function createMcpProtocol({
     );
   }
 
+  /**
+   * DG-343: the current etag of what a precondition-failed call pinned, read
+   * as the caller (a resource they cannot read gives nothing); any failure
+   * of the read, or a value that is no etag, gives nothing.
+   */
+  async function currentEtagOf(tool, { actor, args }, keep) {
+    // Bounded (CURRENT_ETAG_MS): a slow read gives nothing rather than
+    // holding the refusal; the read still running is handed to keep.
+    let timer;
+    const read = Promise.resolve().then(() =>
+      tool.currentEtag({ actor, args }),
+    );
+    const late = new Promise((resolve) => {
+      timer = setTimeout(resolve, CURRENT_ETAG_MS, undefined);
+    });
+    try {
+      const tag = await Promise.race([read, late]);
+      if (tag === undefined)
+        keep?.(
+          read.then(
+            () => {},
+            () => {},
+          ),
+        );
+      return typeof tag === "string" && tag.length <= 256 ? tag : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * DG-343 (D4c): calls of one person with one key, one after another in
+   * this process, so a concurrent repeat waits for the first and replays it.
+   */
+  const keyedCalls = new Map();
+  function oneAtATime(id, work) {
+    const before = keyedCalls.get(id) ?? Promise.resolve();
+    const run = before.then(work, work);
+    const tail = run.then(
+      () => {},
+      () => {},
+    );
+    keyedCalls.set(id, tail);
+    tail.then(() => {
+      if (keyedCalls.get(id) === tail) keyedCalls.delete(id);
+    });
+    return run;
+  }
+
+  /**
+   * DG-343 (D4c): runs a write under its generic retry key `key`. A key
+   * already used with the same tool, verb and arguments answers the first
+   * answer's pins again (`replayed: true`) after the reads the replay checks
+   * as the person (replaySubjects); another argument set is `conflict`; the
+   * store's gate refuses a replay exactly as it refuses a write (a suspended
+   * person, a revoked key, the read-only grace). A new key runs the tool and
+   * then keeps its answer's pins; a failed tool keeps nothing, so the key can
+   * be tried again. The write and the kept answer are two transactions: a
+   * crash between them, or a repeat racing the first on another server
+   * process, runs the write again (a pinned write is then refused by its pin).
+   */
+  async function keyedWrite(
+    tool,
+    { actor, args, key, fresh, run, logger, requestId },
+  ) {
+    const request = { version: 1, tool: tool.name, arguments: args };
+    return oneAtATime(`${actor?.id} ${key}`, async () => {
+      // A generated key cannot match a kept one; its lookup would only cost
+      // a write transaction. Its answer is still kept for a later retry.
+      const earlier = fresh
+        ? null
+        : await retries.find({ actor, key, request });
+      if (earlier) {
+        const subjects = replaySubjects(tool, args, earlier.answer);
+        for (const documentId of subjects.documents)
+          await retries.readDocument({ actor, documentId });
+        for (const folderId of subjects.folders)
+          await retries.readFolder({ actor, folderId });
+        return {
+          ...(earlier.verb === undefined ? {} : { verb: earlier.verb }),
+          ...earlier.answer,
+          idempotencyKey: key,
+          replayed: true,
+        };
+      }
+      const value = await run();
+      try {
+        await retries.record({
+          actor,
+          key,
+          request,
+          tool: tool.name,
+          ...(tool.facade ? { verb: args.verb } : {}),
+          value,
+        });
+      } catch (error) {
+        // The write is done; only its repeat is unprotected.
+        logSafely(logger, {
+          event: "mcp-retry-not-kept",
+          requestId,
+          tool: tool.name,
+          code: error?.code,
+        });
+      }
+      return value !== null &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+        ? { ...value, idempotencyKey: key }
+        : value;
+    });
+  }
+
   async function callTool(
     params,
     { actor, requestId, logger, bodyBytes, keep, signal },
@@ -598,14 +724,43 @@ export function createMcpProtocol({
             ? outer
             : openCallScope();
       if (!scope) outer?.end();
-      const start = () =>
+      // DG-343 (D4c): a write without its own key runs keyed (keyedWrite);
+      // the tool itself never sees the key. Only a generically keyed call
+      // loses it: a facade verb with its own key (media promote) gets it.
+      const generic = write === true && genericRetryFor(tool, args);
+      const { idempotencyKey: genericKey, ...unkeyed } = args;
+      const runArgs = generic ? unkeyed : args;
+      if (generic && args.dryRun === true && genericKey !== undefined)
+        throw new ToolArgumentError([
+          "idempotencyKey: not with dryRun: true (a dry run writes nothing to repeat).",
+        ]);
+      const keyed = generic && args.dryRun !== true;
+      if (keyed && !retries && genericKey !== undefined)
+        throw new StoreError("unavailable");
+      if (keyed && retries) state.genericKey = genericKey ?? randomUUID();
+      // A key the server made has never been used: nothing to look up.
+      const fresh = genericKey === undefined;
+      const runTool = () =>
         tool.run({
           actor,
-          args,
+          args: runArgs,
           requestId: auditRequestId,
           state,
           ...(tool.cancelOnDisconnect === true ? { signal } : {}),
         });
+      const start =
+        keyed && retries
+          ? () =>
+              keyedWrite(tool, {
+                actor,
+                args: runArgs,
+                key: state.genericKey,
+                fresh,
+                run: runTool,
+                logger,
+                requestId,
+              })
+          : runTool;
       // The audit entry is part of the work, so a write that ends after its
       // call was answered `timed-out` is still logged with its request ID.
       const work = Promise.resolve()
@@ -647,10 +802,21 @@ export function createMcpProtocol({
         code: failure.code,
         error,
       });
+      // DG-343: a stale etag answers the current one when the tool can read
+      // it as this person (currentEtag), so a client re-reads only to merge.
+      const current =
+        failure.code === "precondition-failed" &&
+        typeof tool.currentEtag === "function"
+          ? await currentEtagOf(tool, { actor, args }, keep)
+          : undefined;
       const result = toolError(error, {
         mapError,
         requestId,
-        extra: tool.errorExtra?.(state),
+        extra: {
+          ...tool.errorExtra?.(state),
+          ...(state.genericKey ? { idempotencyKey: state.genericKey } : {}),
+          ...(current === undefined ? {} : { currentEtag: current }),
+        },
         failure,
       });
       return {

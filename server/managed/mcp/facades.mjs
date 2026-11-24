@@ -20,8 +20,15 @@ import { TOOL_GROUPS } from "./groups.mjs";
  * - declares an `outputSchema`; the result's `structuredContent` (and the
  *   same JSON as text) is `{verb, ...}` of the chosen verb's output schema;
  * - carries tool annotations that hold for every verb: `readOnlyHint` only
- *   when every verb reads, `destructiveHint` when any verb is destructive.
+ *   when every verb reads, `destructiveHint` when any verb is destructive,
+ *   `idempotentHint` when every verb reads or is an idempotent write.
  *   The per-verb hint is in the description and in docs/managed-mcp.md.
+ *
+ * DG-343: a write verb that only records state or creates what is missing
+ * takes no generic retry key (retry-keys.mjs): `idempotent: true` when a
+ * repeat with the same arguments changes nothing more ("write, idempotent"),
+ * `retry: false` when a repeat is harmless but still counts ("write, no
+ * retry key").
  */
 
 /** Error codes a tool can answer (docs/managed-mcp.md, Errors). */
@@ -45,7 +52,18 @@ export const TOOL_ERROR_CODES = Object.freeze([
   "directory-sign-in-required",
   "validation-failed",
   "invalid-cursor",
-  "capacity-exceeded",
+  // DG-343: the codes the write mapper answers that the list missed: a
+  // save without its etag, a suggestion that clashes, the Design defaults
+  // and the document blocks (routes/domain.mjs writeError, routes/blocks.mjs).
+  // `capacity-exceeded` is not here: only the endpoint's limiter answers it,
+  // as HTTP 429 before any tool runs (a tool answers read-budget instead).
+  "precondition-required",
+  "merge-conflict",
+  "design-not-published",
+  "design-default-in-use",
+  "block-title-taken",
+  "blocks-full",
+  "block-in-use",
   // DG-332: a tool's read budget, image_create's download limits and a
   // stored or concurrent limit that is no read budget.
   "read-budget",
@@ -109,11 +127,24 @@ export const MAX_VERB_COST = 16;
 const FACADE_NAME = /^[a-z]{2,32}$/;
 const VERB_NAME = /^[a-z][a-z-]{1,31}$/;
 
+/** A verb's hint word, with DG-343's retry note for a keyless write. */
+const hintWords = (spec) =>
+  spec.idempotent === true
+    ? `${VERB_HINTS[spec.hint]}, idempotent`
+    : spec.retry === false
+      ? `${VERB_HINTS[spec.hint]}, no retry key`
+      : VERB_HINTS[spec.hint];
+
+/** Whether a verb's repeat changes nothing more (a read or an idempotent write). */
+const idempotentVerb = (spec) =>
+  spec.hint === "read" || spec.idempotent === true;
+
 /** One verb's line of the generated description. */
 const verbLine = (verb, spec) =>
-  `- ${verb} (${VERB_HINTS[spec.hint]}): ${spec.summary} Example: ${JSON.stringify(
-    { verb, ...spec.example },
-  )}. Errors: ${spec.errors.join(", ")}.`;
+  `- ${verb} (${hintWords(spec)}): ${spec.summary} Example: ${JSON.stringify({
+    verb,
+    ...spec.example,
+  })}. Errors: ${spec.errors.join(", ")}.`;
 
 /**
  * Builds a facade tool definition (the shape createManagedTools' `tool`
@@ -195,7 +226,7 @@ export function facade({
     ...ANNOTATION_HINTS.write,
     readOnlyHint: hints.every((hint) => hint === "read"),
     destructiveHint: hints.includes("destructive"),
-    idempotentHint: hints.every((hint) => hint === "read"),
+    idempotentHint: names.every((verb) => idempotentVerb(verbs[verb])),
   };
   const costs = names.map((verb) => verbs[verb].cost ?? 1);
   const verbOf = (args) =>
@@ -238,6 +269,8 @@ export function facade({
           verb,
           Object.freeze({
             hint: verbs[verb].hint,
+            ...(verbs[verb].idempotent === true ? { idempotent: true } : {}),
+            ...(verbs[verb].retry === false ? { retry: false } : {}),
             summary: verbs[verb].summary,
             example: verbs[verb].example,
             errors: [...verbs[verb].errors],
@@ -303,6 +336,17 @@ export function facadeProblems(definition) {
     if (!VERB_NAME.test(verbName)) say(`${at}: bad verb name`);
     if (!Object.hasOwn(VERB_HINTS, spec.hint))
       say(`${at}: no read/write/destructive hint`);
+    // DG-343: only a plain write may be keyless; idempotent implies it.
+    if (
+      (spec.idempotent !== undefined || spec.retry !== undefined) &&
+      (spec.hint !== "write" ||
+        ![undefined, true].includes(spec.idempotent) ||
+        ![undefined, false].includes(spec.retry) ||
+        (spec.idempotent === true && spec.retry === false))
+    )
+      say(
+        `${at}: idempotent or retry: false on a verb that is not a plain write`,
+      );
     if (typeof spec.summary !== "string" || spec.summary.length < 10)
       say(`${at}: no summary`);
     if (
@@ -319,6 +363,9 @@ export function facadeProblems(definition) {
       spec.errors.some((code) => !TOOL_ERROR_CODES.includes(code))
     )
       say(`${at}: error list is empty or names an unknown code`);
+    // DG-343: each code once.
+    else if (new Set(spec.errors).size !== spec.errors.length)
+      say(`${at}: error list names a code twice`);
     if (!spec.output || spec.output.type !== "object")
       say(`${at}: no output schema`);
     if (
@@ -347,5 +394,7 @@ export function facadeProblems(definition) {
     say("readOnlyHint does not hold for every verb");
   if (annotations.destructiveHint !== hints.includes("destructive"))
     say("destructiveHint does not cover a destructive verb");
+  if (annotations.idempotentHint !== Object.values(verbs).every(idempotentVerb))
+    say("idempotentHint does not hold for every verb");
   return problems;
 }

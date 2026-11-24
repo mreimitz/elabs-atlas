@@ -111,912 +111,912 @@
     {
       "category": "tool",
       "id": "access",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["access"]
     },
     {
       "category": "tool",
       "id": "activity",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["activity"]
     },
     {
       "category": "tool",
       "id": "admin_orphaned_folders",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["admin_orphaned_folders"]
     },
     {
       "category": "tool",
       "id": "admin_recover_owner",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["admin_recover_owner"]
     },
     {
       "category": "tool",
       "id": "admin_set_administrator",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["admin_set_administrator"]
     },
     {
       "category": "tool",
       "id": "admin_user_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["admin_user_get"]
     },
     {
       "category": "tool",
       "id": "admin_user_sign_out",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["admin_user_sign_out"]
     },
     {
       "category": "tool",
       "id": "admin_user_suspend",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["admin_user_suspend"]
     },
     {
       "category": "tool",
       "id": "admin_user_unsuspend",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["admin_user_unsuspend"]
     },
     {
       "category": "tool",
       "id": "admin_users_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["admin_users_list"]
     },
     {
       "category": "tool",
       "id": "asset_access_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["asset_access_get"]
     },
     {
       "category": "tool",
       "id": "asset_access_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["asset_access_set"]
     },
     {
       "category": "tool",
       "id": "asset_parts_unreadable",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["asset_parts_unreadable"]
     },
     {
       "category": "tool",
       "id": "asset_stats",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["asset_stats"]
     },
     {
       "category": "tool",
       "id": "authoring_capabilities",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["authoring_capabilities"]
     },
     {
       "category": "tool",
       "id": "catalog_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["catalog_get"]
     },
     {
       "category": "tool",
       "id": "catalog_missing",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["catalog_missing"]
     },
     {
       "category": "tool",
       "id": "catalog_read",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["catalog_read"]
     },
     {
       "category": "tool",
       "id": "catalog_update",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["catalog_update"]
     },
     {
       "category": "tool",
       "id": "comment",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["comment"]
     },
     {
       "category": "tool",
       "id": "comment_create",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["comment_create"]
     },
     {
       "category": "tool",
       "id": "comment_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["comment_list"]
     },
     {
       "category": "tool",
       "id": "comment_read",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["comment_read"]
     },
     {
       "category": "tool",
       "id": "comment_reattach",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["comment_reattach"]
     },
     {
       "category": "tool",
       "id": "comment_reopen",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["comment_reopen"]
     },
     {
       "category": "tool",
       "id": "comment_reply",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["comment_reply"]
     },
     {
       "category": "tool",
       "id": "comment_resolve",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["comment_resolve"]
     },
     {
       "category": "tool",
       "id": "component_create",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["component_create"]
     },
     {
       "category": "tool",
       "id": "component_link",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["component_link"]
     },
     {
       "category": "tool",
       "id": "component_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["component_list"]
     },
     {
       "category": "tool",
       "id": "component_matches",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["component_matches"]
     },
     {
       "category": "tool",
       "id": "component_publish",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["component_publish"]
     },
     {
       "category": "tool",
       "id": "component_replace",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["component_replace"]
     },
     {
       "category": "tool",
       "id": "component_replacements",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["component_replacements"]
     },
     {
       "category": "tool",
       "id": "component_status",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["component_status"]
     },
     {
       "category": "tool",
       "id": "compose_add_flows",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["compose_add_flows"]
     },
     {
       "category": "tool",
       "id": "compose_add_nodes",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["compose_add_nodes"]
     },
     {
       "category": "tool",
       "id": "compose_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["compose_set"]
     },
     {
       "category": "tool",
       "id": "deleted_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["deleted_get"]
     },
     {
       "category": "tool",
       "id": "deleted_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["deleted_list"]
     },
     {
       "category": "tool",
       "id": "deleted_restore",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["deleted_restore"]
     },
     {
       "category": "tool",
       "id": "design",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["design"]
     },
     {
       "category": "tool",
       "id": "diagram_create",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["diagram_create"]
     },
     {
       "category": "tool",
       "id": "diagram_kinds",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["diagram_kinds"]
     },
     {
       "category": "tool",
       "id": "diagram_move",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["diagram_move"]
     },
     {
       "category": "tool",
       "id": "diagram_read",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["diagram_read"]
     },
     {
       "category": "tool",
       "id": "diagram_rename",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["diagram_rename"]
     },
     {
       "category": "tool",
       "id": "diagram_render",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["diagram_render"]
     },
     {
       "category": "tool",
       "id": "diagram_trash",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["diagram_trash"]
     },
     {
       "category": "tool",
       "id": "diagram_write",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["diagram_write"]
     },
     {
       "category": "tool",
       "id": "document_block_delete",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_block_delete"]
     },
     {
       "category": "tool",
       "id": "document_block_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_block_get"]
     },
     {
       "category": "tool",
       "id": "document_block_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_block_list"]
     },
     {
       "category": "tool",
       "id": "document_block_put",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_block_put"]
     },
     {
       "category": "tool",
       "id": "document_changed_since_visit",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_changed_since_visit"]
     },
     {
       "category": "tool",
       "id": "document_copy",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_copy"]
     },
     {
       "category": "tool",
       "id": "document_create",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_create"]
     },
     {
       "category": "tool",
       "id": "document_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_list"]
     },
     {
       "category": "tool",
       "id": "document_read",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_read"]
     },
     {
       "category": "tool",
       "id": "document_read_flattened",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_read_flattened"]
     },
     {
       "category": "tool",
       "id": "document_validate",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_validate"]
     },
     {
       "category": "tool",
       "id": "document_write",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["document_write"]
     },
     {
       "category": "tool",
       "id": "find",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["find"]
     },
     {
       "category": "tool",
       "id": "folder_access_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_access_get"]
     },
     {
       "category": "tool",
       "id": "folder_access_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_access_set"]
     },
     {
       "category": "tool",
       "id": "folder_create",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_create"]
     },
     {
       "category": "tool",
       "id": "folder_delete",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_delete"]
     },
     {
       "category": "tool",
       "id": "folder_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_get"]
     },
     {
       "category": "tool",
       "id": "folder_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_list"]
     },
     {
       "category": "tool",
       "id": "folder_publication_approve",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_publication_approve"]
     },
     {
       "category": "tool",
       "id": "folder_publication_continue",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_publication_continue"]
     },
     {
       "category": "tool",
       "id": "folder_publication_decide",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_publication_decide"]
     },
     {
       "category": "tool",
       "id": "folder_publication_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_publication_get"]
     },
     {
       "category": "tool",
       "id": "folder_publication_item",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_publication_item"]
     },
     {
       "category": "tool",
       "id": "folder_publication_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_publication_list"]
     },
     {
       "category": "tool",
       "id": "folder_publish",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_publish"]
     },
     {
       "category": "tool",
       "id": "folder_publish_preview",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_publish_preview"]
     },
     {
       "category": "tool",
       "id": "folder_rename",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["folder_rename"]
     },
     {
       "category": "tool",
       "id": "guide",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["guide"]
     },
     {
       "category": "tool",
       "id": "history",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["history"]
     },
     {
       "category": "tool",
       "id": "history_compare",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["history_compare"]
     },
     {
       "category": "tool",
       "id": "history_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["history_list"]
     },
     {
       "category": "tool",
       "id": "history_restore",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["history_restore"]
     },
     {
       "category": "tool",
       "id": "history_snapshot",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["history_snapshot"]
     },
     {
       "category": "tool",
       "id": "image_create",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["image_create"]
     },
     {
       "category": "tool",
       "id": "inbox",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["inbox"]
     },
     {
       "category": "tool",
       "id": "layout_report",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["layout_report"]
     },
     {
       "category": "tool",
       "id": "library_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["library_list"]
     },
     {
       "category": "tool",
       "id": "lock",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["lock"]
     },
     {
       "category": "tool",
       "id": "media",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["media"]
     },
     {
       "category": "tool",
       "id": "people",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["people"]
     },
     {
       "category": "tool",
       "id": "personal_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["personal_get"]
     },
     {
       "category": "tool",
       "id": "product",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product"]
     },
     {
       "category": "tool",
       "id": "product_attributes_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_attributes_set"]
     },
     {
       "category": "tool",
       "id": "product_catalog_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_catalog_set"]
     },
     {
       "category": "tool",
       "id": "product_children_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_children_set"]
     },
     {
       "category": "tool",
       "id": "product_create",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_create"]
     },
     {
       "category": "tool",
       "id": "product_gallery_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_gallery_set"]
     },
     {
       "category": "tool",
       "id": "product_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_get"]
     },
     {
       "category": "tool",
       "id": "product_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_list"]
     },
     {
       "category": "tool",
       "id": "product_people_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_people_set"]
     },
     {
       "category": "tool",
       "id": "product_set_default",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_set_default"]
     },
     {
       "category": "tool",
       "id": "product_uses",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["product_uses"]
     },
     {
       "category": "tool",
       "id": "project",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project"]
     },
     {
       "category": "tool",
       "id": "project_application_decide",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project_application_decide"]
     },
     {
       "category": "tool",
       "id": "project_apply",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project_apply"]
     },
     {
       "category": "tool",
       "id": "project_create",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project_create"]
     },
     {
       "category": "tool",
       "id": "project_follow",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project_follow"]
     },
     {
       "category": "tool",
       "id": "project_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project_get"]
     },
     {
       "category": "tool",
       "id": "project_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project_list"]
     },
     {
       "category": "tool",
       "id": "project_release_add",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project_release_add"]
     },
     {
       "category": "tool",
       "id": "project_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project_set"]
     },
     {
       "category": "tool",
       "id": "project_stage_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["project_stage_set"]
     },
     {
       "category": "tool",
       "id": "proposal",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["proposal"]
     },
     {
       "category": "tool",
       "id": "proposal_approve",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["proposal_approve"]
     },
     {
       "category": "tool",
       "id": "proposal_decide",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["proposal_decide"]
     },
     {
       "category": "tool",
       "id": "proposal_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["proposal_get"]
     },
     {
       "category": "tool",
       "id": "proposal_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["proposal_list"]
     },
     {
       "category": "tool",
       "id": "proposal_review",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["proposal_review"]
     },
     {
       "category": "tool",
       "id": "proposal_submit",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["proposal_submit"]
     },
     {
       "category": "tool",
       "id": "public_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["public_get"]
     },
     {
       "category": "tool",
       "id": "publication_read",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["publication_read"]
     },
     {
       "category": "tool",
       "id": "publications_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["publications_list"]
     },
     {
       "category": "tool",
       "id": "published_read",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["published_read"]
     },
     {
       "category": "tool",
       "id": "session_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["session_get"]
     },
     {
       "category": "tool",
       "id": "shared_documents",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["shared_documents"]
     },
     {
       "category": "tool",
       "id": "shared_folder_create",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["shared_folder_create"]
     },
     {
       "category": "tool",
       "id": "shared_folder_delete",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["shared_folder_delete"]
     },
     {
       "category": "tool",
       "id": "shared_folder_update",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["shared_folder_update"]
     },
     {
       "category": "tool",
       "id": "shared_folders",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["shared_folders"]
     },
     {
       "category": "tool",
       "id": "shared_item_move",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["shared_item_move"]
     },
     {
       "category": "tool",
       "id": "shared_list",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["shared_list"]
     },
     {
       "category": "tool",
       "id": "spec_compile",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["spec_compile"]
     },
     {
       "category": "tool",
       "id": "spec_schema",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["spec_schema"]
     },
     {
       "category": "tool",
       "id": "spec_validate",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["spec_validate"]
     },
     {
       "category": "tool",
       "id": "story",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["story"]
     },
     {
       "category": "tool",
       "id": "story_template_read",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["story_template_read"]
     },
     {
       "category": "tool",
       "id": "story_template_write",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["story_template_write"]
     },
     {
       "category": "tool",
       "id": "tags_get",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["tags_get"]
     },
     {
       "category": "tool",
       "id": "tags_set",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["tags_set"]
     },
     {
       "category": "tool",
       "id": "tags_suggest",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["tags_suggest"]
     },
     {
       "category": "tool",
       "id": "template_fields",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["template_fields"]
     },
     {
       "category": "tool",
       "id": "theme_read",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["theme_read"]
     },
     {
       "category": "tool",
       "id": "theme_write",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["theme_write"]
     },
     {
       "category": "tool",
       "id": "thread",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["thread"]
     },
     {
       "category": "tool",
       "id": "tools_enable",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["tools_enable"]
     },
     {
       "category": "tool",
       "id": "trash",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["trash"]
     },
     {
       "category": "tool",
       "id": "workspace_tree",
-      "versions": ["4.9.0"],
+      "versions": ["4.10.0"],
       "operations": ["workspace_tree"]
     }
   ],
   "operations": [
     {
       "name": "access",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 3,
-      "inputSchemaHash": "7b86df1abf13c6d1be4a68c953792e9dee0a99fdcb16061f3b3b1e50efd8d8f1"
+      "inputSchemaHash": "1adff5e0a5c76b65bc17bbdb2a8918db10e6353751cb149e7c9a91ec104d1afc"
     },
     {
       "name": "activity",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 20480,
       "cost": 3,
-      "inputSchemaHash": "b6c0c56f08184da42c3eef784029b070d8fc925c41cc71b9bc9736a31ace5270"
+      "inputSchemaHash": "9ddb66c6cd7cc359d8dbd72dbd2e7b7c895262938ca7560eac2d5f8d6b18ea42"
     },
     {
       "name": "admin_orphaned_folders",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1024,55 +1024,55 @@
     },
     {
       "name": "admin_recover_owner",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
-      "inputSchemaHash": "f27c43fc042f60187adc08c0f6b18b015dfdac81d53dc99a9e335a3dc480e40d"
+      "inputSchemaHash": "9940f4942bae98f2a7f7f149dceecb0bcdfe354cb8a1d99f897ff5af7e434f9a"
     },
     {
       "name": "admin_set_administrator",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 17408,
       "cost": 1,
-      "inputSchemaHash": "38d11721c5f3e1bc780dbb8196e614350b232b2edd23a2383f2264893b0b6eb6"
+      "inputSchemaHash": "85c9395e403d5d6fb16fe66e0592832120653c36e1abee3cf241b38975e5857c"
     },
     {
       "name": "admin_user_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "1f286a6524b7e069d3cdf253d8a6f84bd38a773f9d278830bc660f1e50448af4"
+      "inputSchemaHash": "e12a4aea8108c6f51358c7ad9cf357df6fa4b6794f410ef4fdd8df5fde0239ce"
     },
     {
       "name": "admin_user_sign_out",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "1f286a6524b7e069d3cdf253d8a6f84bd38a773f9d278830bc660f1e50448af4"
+      "inputSchemaHash": "615a66709a572819096ae21a3f4606b270b873683f3eb28dae685ea58c2d9120"
     },
     {
       "name": "admin_user_suspend",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 24576,
       "cost": 1,
-      "inputSchemaHash": "64ea9803a2941826d7c6e6217048bdcb66f93a454abb8d554389c34a9e31bebc"
+      "inputSchemaHash": "0edc344ecab4c76d57655a8547d4e7053445eef5ab90051fb61168bf2c262a99"
     },
     {
       "name": "admin_user_unsuspend",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "3ee72f8b84cee3d93a6742eb7b0e4d3d76dd7967118f5b4014b2e679f1f46a6d"
+      "inputSchemaHash": "6b067a043b7735d249c398c560db52b7b8b9a5e5048807baa136306719c72ee3"
     },
     {
       "name": "admin_users_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1080,39 +1080,39 @@
     },
     {
       "name": "asset_access_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "2add3d3794acc403149621b8285a1dd8bbccaeb69c4cf3edc2442806943d05b9"
+      "inputSchemaHash": "19401bda3674a584c32b95a610f3d899eb09dd49ce2acd15c0f019f1aae30af9"
     },
     {
       "name": "asset_access_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 1,
-      "inputSchemaHash": "185bf98481cba70e5b440d02de1eda2b99fab469a35e63ce2f7782b4bfc23377"
+      "inputSchemaHash": "18dca574d4cb2e48a925796540d592dda04825b5e10a198d95c7639eed67d999"
     },
     {
       "name": "asset_parts_unreadable",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "499bacffd3dfbb4df2f4f4c76beb5013b4a8cd4fb8aa269136ef27eb2f236460"
+      "inputSchemaHash": "4cba393bcc3b590f046285ca405262457c18b3cdba94aaef7cb41f887b45b750"
     },
     {
       "name": "asset_stats",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "9ef9943dbdd5b8cc410c8afa05555e2fdb43f9c95c191c4d2cf6a0d5d13c92a4"
+      "inputSchemaHash": "cb51abfce598ff5745968816dd2b121b512aa03aa4a63d0a1cc19d2aa16c0ee9"
     },
     {
       "name": "authoring_capabilities",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1120,7 +1120,7 @@
     },
     {
       "name": "catalog_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1128,7 +1128,7 @@
     },
     {
       "name": "catalog_missing",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1136,7 +1136,7 @@
     },
     {
       "name": "catalog_read",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1144,207 +1144,207 @@
     },
     {
       "name": "catalog_update",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
-      "inputSchemaHash": "991cffc3c8879b14104629ee7507b13e3560daf0c804f1d0417fd9ecdedb3303"
+      "inputSchemaHash": "4055e0ad90c99ba943270a667466a00b88ee8ca96021bd83a7cc0f99dd3bab3b"
     },
     {
       "name": "comment",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 2878124,
       "cost": 4,
-      "inputSchemaHash": "9c20556cb772d834bed7656e31feeb9797e030a83af8d57fac4f270e446e6342"
+      "inputSchemaHash": "89d6484a21a23e632b3e6d8c1face3987cc1c14149466cc543563371fe175109"
     },
     {
       "name": "comment_create",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
-      "inputSchemaHash": "139a624ce9c9eb3784fd0b14432ed17d39ccdb68841e8192432da08dbaa9d5fa"
+      "inputSchemaHash": "7bb79e4a26714a750d4ad4e55913bdd957b6c94b126e408d9f8f46ab54eeab9b"
     },
     {
       "name": "comment_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "1ac4270bc3bab221c7b3a7ea996aa9c4958e67f23a74934cbe0f1d18620b5a0a"
+      "inputSchemaHash": "992517ae5a93b2368f4db19ff1fdaaeae922fec43a13cc856790c39afde90e74"
     },
     {
       "name": "comment_read",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "08b7059e1ef745a588b28326acdab7b44e51cd02feaedfd8f0ee943fbc600bc0"
+      "inputSchemaHash": "37088accbac2cfa9f5297a82713ff59471f689cd2a5e6f798809b1d9eac81ff9"
     },
     {
       "name": "comment_reattach",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
-      "inputSchemaHash": "ffeeb7025a742627b231f93714c38eedb4572f1d147d2f120d9f1d39eff5f62b"
+      "inputSchemaHash": "99e2d574a337c2f887151bf4955e13cca9ecc4dd2111f1e05df9b204693f5c41"
     },
     {
       "name": "comment_reopen",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
-      "inputSchemaHash": "08b7059e1ef745a588b28326acdab7b44e51cd02feaedfd8f0ee943fbc600bc0"
+      "inputSchemaHash": "43f2fd09843a9c3656a8421be709d3e0a7c522f9f8696b955dd1483e2ce5f051"
     },
     {
       "name": "comment_reply",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
-      "inputSchemaHash": "e6a42d1a828f09d03e6ce32ae422439281c6aa11f6ed1be181700d041fffcdb1"
+      "inputSchemaHash": "9f93c91b2f23ea0f293fb5357f61e2095c6103722cf4f361e7a354939b1ca388"
     },
     {
       "name": "comment_resolve",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 2,
-      "inputSchemaHash": "ddba8d9dc37e0bc327713680f8e5c3d3b043445797a2e3c28b4cb24759bff661"
+      "inputSchemaHash": "756249fb90e6dacebb25f290f1e7c354c23f7e782d49347b039457ea443e331a"
     },
     {
       "name": "component_create",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 2,
-      "inputSchemaHash": "74165c56eb69ee5cd4d7feb6d7a9e110133e9f66e28f1b2b24cdfea7f0c7aec3"
+      "inputSchemaHash": "94ca0e27bbced4a158c33d80233ad2c3e6dc6086dbf8a58025dc73e31b46990f"
     },
     {
       "name": "component_link",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 2,
-      "inputSchemaHash": "9fde9730376d262460e57d4feddab4c5c12a0818362a343e496990b91b96861b"
+      "inputSchemaHash": "bfe6488737e5d41f3cf42b44109a0f861e4aa1ddce81021e1e8f059ee5928e25"
     },
     {
       "name": "component_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 6,
-      "inputSchemaHash": "ad6d2b70f6c89f9f61885453945eb0fa99a4f93324440ac7bd19018bc61e777d"
+      "inputSchemaHash": "8b5aa59b057123f46fd770b8862c2b3256ac071115049dbb889993dc788f70b4"
     },
     {
       "name": "component_matches",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
-      "inputSchemaHash": "4d73b79465552edc0bc2223837549d88c195cdfa3a74a6a5827af459782bd9f7"
+      "inputSchemaHash": "aa059a3800712a626eeb7d8c0844d83cb11937b3c9aa787903c0af165d493acd"
     },
     {
       "name": "component_publish",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 4,
-      "inputSchemaHash": "af5e0415b4d0d5e14c49f2e9e5ca719f5370e60b4b196763eece6649017ca117"
+      "inputSchemaHash": "8389684061e674790e1bcb8930788376b285a215af6cc1394744adbd65a4aa18"
     },
     {
       "name": "component_replace",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 1064960,
       "cost": 6,
-      "inputSchemaHash": "baa85df6b6288461d8ca42db4b3b9b5402895e06fc0252c4bf3e2974bc6d0fdf"
+      "inputSchemaHash": "384796c525f24410eb66d5ba9226e749ab1a87cb5a90a99b182464d446061eb9"
     },
     {
       "name": "component_replacements",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 6,
-      "inputSchemaHash": "7aec52f4c73d72d66f203c27256dad497cd13a290084110e96d39e7e82e9c27e"
+      "inputSchemaHash": "e746fcacfada7f67471e7eec31d0231e274a77e20bfc89403d16f3db274099e6"
     },
     {
       "name": "component_status",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "a5cbb044f488fbae34b8f3040f06feafd52e94b781a66046569becdda99b0d56"
+      "inputSchemaHash": "392306ed830f099b0108cdb89994860921cf0b10bcca898e0647c24125ccbbb7"
     },
     {
       "name": "compose_add_flows",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 3,
-      "inputSchemaHash": "d101c91420add938559dbaa4bf3e14021ad3249352e4d08a6f9f1f7b4fc19140"
+      "inputSchemaHash": "8c7674fa6ef7c4977143717a0e4057e54bbded8eeda3f75f39a8978c1438a119"
     },
     {
       "name": "compose_add_nodes",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 3,
-      "inputSchemaHash": "c9e0970cf6a614070a97b5fdc599441e375a6ab08108be01c34fe3c9418b8f1c"
+      "inputSchemaHash": "45e3cffcd2bcb566c3d324f4ac12507baa234dc60d2b397a1259e99e0beab3a8"
     },
     {
       "name": "compose_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 3,
-      "inputSchemaHash": "0ad77ccb725092855c2024c9f6d3fdfe539759649e7a93bc698806ef54fe4435"
+      "inputSchemaHash": "248c40388b2df305d71743b0f01312fbda4ad0c6e91b0363fa0f9ab0cc812d38"
     },
     {
       "name": "deleted_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "2add3d3794acc403149621b8285a1dd8bbccaeb69c4cf3edc2442806943d05b9"
+      "inputSchemaHash": "19401bda3674a584c32b95a610f3d899eb09dd49ce2acd15c0f019f1aae30af9"
     },
     {
       "name": "deleted_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "549535d8f65eefe7e6e29dd4a6851499d272ba193cc1032ba2efb998dd355db6"
+      "inputSchemaHash": "5e26c3be50bc7c1600b5fe2322037b74f127ef4ec83d8c4d3084619c1b2be3e8"
     },
     {
       "name": "deleted_restore",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 17408,
       "cost": 1,
-      "inputSchemaHash": "b11255b0c2c3bae891ad58ab80a4903d1446c030a367a709faa869dd5bab7ed7"
+      "inputSchemaHash": "eaac0c9dd35c98b1237f4d1ce44b1ca5a5d4ad10cd94656a385666f5f06a0268"
     },
     {
       "name": "design",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 802816,
       "cost": 4,
-      "inputSchemaHash": "308a7ce3579c8b5a9e05676594a19ef979980bcdcf7705ec8836ef8159eea5c2"
+      "inputSchemaHash": "786ec10939f1701e4de53bdecca048bf67941ab20b661ec4295b7b1695fbc94f"
     },
     {
       "name": "diagram_create",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 2,
-      "inputSchemaHash": "2ecf348e9a424822015b42f1686c985c7821f07826a2b5fa6831804d58c69753"
+      "inputSchemaHash": "a8dd54aa62df5d95d4a02441a6ee11ccf46fd1a3bfbb940027c17e86b98f334c"
     },
     {
       "name": "diagram_kinds",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1352,199 +1352,199 @@
     },
     {
       "name": "diagram_move",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "b5c6b37714026e94a8f9574e81a85e4dd28898f5631db662f737399d70063a62"
+      "inputSchemaHash": "7b52ba7f824af6d1c8c78b75c1027c54c4f8067c0be3e9aa08e69b641edd2eb5"
     },
     {
       "name": "diagram_read",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "0aa537d0f4949c1100e9ed45e6780bd3a85a2c752d7c86fbbb828f7a75bb8fad"
+      "inputSchemaHash": "9c471e6e4db379bf6a6d08748cf9134b304da2f71aef3a93a13e8bff83ee738f"
     },
     {
       "name": "diagram_rename",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "32335ab4a650153c43993001c9a2eee6be2164a2a9c63037357c4f0b82585939"
+      "inputSchemaHash": "7e4965ba291f6ac68124c51f4fe90bb4c2a17f6232c76e534e312bee1da5e8ce"
     },
     {
       "name": "diagram_render",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "7d5d05a383ca3660b70d2ff3cc5c7ec226338a8e7feb272d68f86679175833b2"
+      "inputSchemaHash": "be9cda1eb5e2f6063eea4814ac682c85b64723695ca9bd0ade9509bdfd868280"
     },
     {
       "name": "diagram_trash",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "32a71b12607d272272060e11a7ef92223af9baf7d33df0e1cbd1c14f043c6f6b"
+      "inputSchemaHash": "690150470accf25b619bf22b8f072978b1b2c35916d1850679a199ccaac7827f"
     },
     {
       "name": "diagram_write",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 2,
-      "inputSchemaHash": "d5b2009e777b4a64a58127080a01e4f1fa14eb5477df30f7cc6adae4ab04972f"
+      "inputSchemaHash": "5a4c7c087de0d1e57f09663ae7730e9b4f124cf5531b52e2fe4277290f904c7a"
     },
     {
       "name": "document_block_delete",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "4af7492d23c3cb991cca1d7fe3faec6f075c4b6e34a941c6ff139b8714d16d04"
+      "inputSchemaHash": "eee397bac7651f969b7b1ef8bfbaf03364a74b3f0d06b708156352d1c9807143"
     },
     {
       "name": "document_block_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "cfc9d8b3e5eeff888742e21cf8e958fed68c9bba5aac28e4144d109737875380"
+      "inputSchemaHash": "7851eb84005989f7f6a9228104ed6912d56d583e952775b447f36ef4c0a1f5c0"
     },
     {
       "name": "document_block_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "ab82da2555260c0f2b60506f8e9ed6ac736aa20aee9881a3625c1d8e1f2f9918"
+      "inputSchemaHash": "7b6e79c3aeae3d7b024e37a0ccf79bdfd5366bc1f0e63aa62ff5665b489e24af"
     },
     {
       "name": "document_block_put",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 3227648,
       "cost": 3,
-      "inputSchemaHash": "d07996fe486a346a252eecd965ce468c823a3ac8cbe68dd7eb49962baad2e31a"
+      "inputSchemaHash": "dd37334958cb40cca4cee178b9c2b1cc672885155c7bf43a9b1815384b13880e"
     },
     {
       "name": "document_changed_since_visit",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "4e13d1e15647fb95cfa9673bafe5a57e1d5a69108450f2ebe5697770ba27025f"
+      "inputSchemaHash": "294609966a9d91f4d9c9442c7e5e3b522a38897a8adfcc3a43711a32761a0489"
     },
     {
       "name": "document_copy",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 3,
-      "inputSchemaHash": "cb2810eccdfc5fe5bc0d9ddaff2cbf8009187345f673d69035c0aeb8e6c85bfc"
+      "inputSchemaHash": "8a0def2ecba783d5fc98b05b8e2ba6997cd4b34e1367435ad13f19c4b526712c"
     },
     {
       "name": "document_create",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "0fe893a05b8c4e6bd5f57fececf38b232af283ffcdca5544bf0c1eec5edbc60b"
+      "inputSchemaHash": "0faeaf623f7f81fdb8a1c899036bdde92ad00bf0c3567600bd40cf9158f1820d"
     },
     {
       "name": "document_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "3405c0c282eaa239e25577c20e2e93669bb1b66c15ddc0a2a4281bb13bfe9673"
+      "inputSchemaHash": "b42868aa30f506419076e7cf02a0e341e5bd0d76ec2d9e2d6426dbe4cb575899"
     },
     {
       "name": "document_read",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
-      "inputSchemaHash": "9963dd8ee3fce148e9a787839b44fac452f433513ca6cdc97830c2d672f88b22"
+      "inputSchemaHash": "5b9e90fc88438157aaa6ecc2dbe12887a1b2bb5dc00d190c3f54c58bbaa628dd"
     },
     {
       "name": "document_read_flattened",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 12,
-      "inputSchemaHash": "9963dd8ee3fce148e9a787839b44fac452f433513ca6cdc97830c2d672f88b22"
+      "inputSchemaHash": "5b9e90fc88438157aaa6ecc2dbe12887a1b2bb5dc00d190c3f54c58bbaa628dd"
     },
     {
       "name": "document_validate",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "5af3ad91960452a1d43321135d4f07a009a48a98a7f4467c7233d778e4f6f96d"
+      "inputSchemaHash": "b84e788b46c7446ab4993bb1eb38222a9ce360d3d0bd6ca09b84bd4f549c12cd"
     },
     {
       "name": "document_write",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 2,
-      "inputSchemaHash": "b95759e88b967995466dbf9542567ab16c166f982aa86c415f9feb387e394a8e"
+      "inputSchemaHash": "f6064d28bc1cc0bd933f30f34a9ccdc832b8671deb568cde993071253455e272"
     },
     {
       "name": "find",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "f7be106c9fdde5d56f8442899b22ecb7fdc8c80296b8cc51a3387942b78c088d"
+      "inputSchemaHash": "354f578e74aa00a4594275f2a9c356193c59fe5f344cd188a4f1a90284f0f898"
     },
     {
       "name": "folder_access_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
-      "inputSchemaHash": "5267afc1c8f551aed779d907dcb75816523ebe01cea3a260f46c454a716e78cb"
+      "inputSchemaHash": "86d36b24f59f4982076be7dc4a715b62d73c47a79337213770237b5a4e8516f2"
     },
     {
       "name": "folder_access_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 1,
-      "inputSchemaHash": "475d83fd49bc45ff728d7b25c50c5bc6f317d359a1d4d16b6492cd769336ec1f"
+      "inputSchemaHash": "5cfabbab4a9ce73451f27fb138ae7046e9f962a3c4b39da924cc313e6c1645ed"
     },
     {
       "name": "folder_create",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 1,
-      "inputSchemaHash": "905230653a59c3976cd7565ed719fb5532be77d949c9d6d17fec7b810f1c8f01"
+      "inputSchemaHash": "b1eaafa085659035122a95df06aa8a0923ab58caf5e519e25540a03dcfa313fd"
     },
     {
       "name": "folder_delete",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "45208ea8cb088d4a1925675774523b12080d7f57e06ccd0a79828ef6b314c304"
+      "inputSchemaHash": "43bade589e42c8a716aaa2fe5db07bba71bf215c32ed5cd6d04899e393d4edd5"
     },
     {
       "name": "folder_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "5267afc1c8f551aed779d907dcb75816523ebe01cea3a260f46c454a716e78cb"
+      "inputSchemaHash": "86d36b24f59f4982076be7dc4a715b62d73c47a79337213770237b5a4e8516f2"
     },
     {
       "name": "folder_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1552,47 +1552,47 @@
     },
     {
       "name": "folder_publication_approve",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "f089b0ecb4d841af5345015069f60d082a20e89160e28de240bde783898b25f8"
+      "inputSchemaHash": "52b59041ed2b685595d37b62a63c35dd81caccea3318094c723b60bd17613a41"
     },
     {
       "name": "folder_publication_continue",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "ca1525f74ca13c0eaecdad9ec342f14540ebffc31dc5b64757adfccc8b0700cc"
+      "inputSchemaHash": "bd180dac293c7425c074713559dd04a07048642ad0948f49a2e427dd5caf2042"
     },
     {
       "name": "folder_publication_decide",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "f7ceaf67212b3c81f96e47114e554ec9fa3fc14ade81567c4b3a929ef0f9e306"
+      "inputSchemaHash": "91f6cc3db38a68596f5a1bd3d290579d02604000438563209f85d2116125bc96"
     },
     {
       "name": "folder_publication_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "ca1525f74ca13c0eaecdad9ec342f14540ebffc31dc5b64757adfccc8b0700cc"
+      "inputSchemaHash": "97cddfddb34f14c84162eda8ba980d20ea36cca379fce9e9688d6a6d9007c65e"
     },
     {
       "name": "folder_publication_item",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "5fe9c5be535acde32cd7d45af2259ca04b1638758def6cde7b78fc69ae7c28dd"
+      "inputSchemaHash": "b2112424e3ef071d441f3fa5940fc20d2cbfa274ba515e9bef2f0725cc8b6c51"
     },
     {
       "name": "folder_publication_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1600,135 +1600,135 @@
     },
     {
       "name": "folder_publish",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "51407121c61ac2677c36ad63cb689cca7d9688c5abfd7545026e93266a2b0b41"
+      "inputSchemaHash": "77ad3d60fa2252a4c7a51d83904af95b9d38c9b89b0602c8cf8772827f430f4a"
     },
     {
       "name": "folder_publish_preview",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "03d5f8667354b17f25ba332bba5a4be0d174e3a6bb405a56d27c71b174ad6b7c"
+      "inputSchemaHash": "83ad9a50004690345d35dc185c544adbe41ccb6857dd3ff70e7ec8d38f0ef2ee"
     },
     {
       "name": "folder_rename",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 278528,
       "cost": 1,
-      "inputSchemaHash": "194bcbab904aa855a659e6b2ae8c4f6c6e5f72eb765ef2f62dbb03bb56d89f14"
+      "inputSchemaHash": "c98eab3d19a8feb77e74d50535594cd6d1aa39f2d7dcdefbff1682c6a9ba0e67"
     },
     {
       "name": "guide",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "8fab174c9d16984dea3012b2ffb69b756edad084fabe6f8656b6e33689978f75"
+      "inputSchemaHash": "c270349c6969267b6523be8655d66daca6b16b5ccb9f78aacd9ad5d77d60f82a"
     },
     {
       "name": "history",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
-      "inputSchemaHash": "53847f2b5abcf9405c4e81cc885fe111a826618fd0479a200946ed1110290fb6"
+      "inputSchemaHash": "e548342c8afffd799cf21a8288c16f42b06b5496ce7eade25eb48e6ef6622a0e"
     },
     {
       "name": "history_compare",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
-      "inputSchemaHash": "9bddd786a3b00d3afded4d736c2e0b656eb2e27273909bfeef959ff8bfb8c05b"
+      "inputSchemaHash": "f4289fa1f9d14a70771f78b3823d17dec5f35a29fa6be813ceb0df0d33b34a85"
     },
     {
       "name": "history_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "a3bd986fe82649078168acf4d69462c434f49168fd0e794d606b5be570d054ed"
+      "inputSchemaHash": "39f04ad9ec41788adbf095d8d1c144c7af82b15efb261650d089d5ad6f241861"
     },
     {
       "name": "history_restore",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
-      "inputSchemaHash": "9f6998b0c0ce2c3ad8403a9cf5396bab3920fbe2b28cd500137e8c5768d75600"
+      "inputSchemaHash": "618a712863af0ff1648c5cab6bf9ad0077c4c0d6942b218ca784e4563b84fb5e"
     },
     {
       "name": "history_snapshot",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
-      "inputSchemaHash": "1ba8f03459930da00d3f9cb4ba245d3c37567d8531b9e39ccdfe571f84835dc4"
+      "inputSchemaHash": "c11626a94893f5d7e5331c7f1e6a741283af1960b62549595bdd9cf41acc24cb"
     },
     {
       "name": "image_create",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4251648,
       "cost": 5,
-      "inputSchemaHash": "61d5681722890cba381841adafc418497b96dffff834029b115c51e8d87485e6"
+      "inputSchemaHash": "78674ede31a917d74a2b9bd9ce059faf7d8d733c0edba6e85db11ae55a4b16f7"
     },
     {
       "name": "inbox",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 17408,
       "cost": 1,
-      "inputSchemaHash": "55dae2fa72941250936a805ea4ba386a12d6029193c87f5138d68b99f6ac3727"
+      "inputSchemaHash": "5adc6684715a0947441dbaf903259d69e4df7a7c4d18ec823b62abbe62b89bfc"
     },
     {
       "name": "layout_report",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "7d5d05a383ca3660b70d2ff3cc5c7ec226338a8e7feb272d68f86679175833b2"
+      "inputSchemaHash": "be9cda1eb5e2f6063eea4814ac682c85b64723695ca9bd0ade9509bdfd868280"
     },
     {
       "name": "library_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "a5eac025236d62390e7b9151b89261f34f6b18f68a1df7886ae74c2ad60ea082"
+      "inputSchemaHash": "ba5900a6c50642923b385bc2d9199eca32fc6c9971b7522497bf414912c1ec23"
     },
     {
       "name": "lock",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 17408,
       "cost": 2,
-      "inputSchemaHash": "36c91fff87d25e86bc0416de8b436742a8b35ab6efb7394d7c38b5590fbf6904"
+      "inputSchemaHash": "d7acc7b73384b892c342eb44843e6e34607267c73528700cc1c33d2c982eb9e8"
     },
     {
       "name": "media",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4227072,
       "cost": 4,
-      "inputSchemaHash": "291e182016f75c65ccf626cfede6439d796aff42c556ef54511b0e3699c51e51"
+      "inputSchemaHash": "38a33c7d1c476a875dcc264c715477d58e0ce0e6c11525ef039ef26a01a1dfe9"
     },
     {
       "name": "people",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 32768,
       "cost": 2,
-      "inputSchemaHash": "4af9a894b9693d88d137139565ca8289b45dcb3f73e78fde95e541392305ee43"
+      "inputSchemaHash": "365012db2cc5b79e6cf301d0d6578db3d1814ec5bb36c1e407cdb4673b9c5ae6"
     },
     {
       "name": "personal_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1736,207 +1736,207 @@
     },
     {
       "name": "product",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 4,
-      "inputSchemaHash": "60b23b3aefd27bc9eec5c22b62f27ac981c7a0b56351cadc15f1c2691a4cd10e"
+      "inputSchemaHash": "739f039d0b4c9fe74d172d887a178d0e0759cc5e5372aa43f976b743cdbbf7cb"
     },
     {
       "name": "product_attributes_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
-      "inputSchemaHash": "fdd5f78681d1bf3819fd85e9827c9eab377ed2e7d7fa33037f111c8759851393"
+      "inputSchemaHash": "15ccb7e90bc86272361882e471509a9d43a9c0e86d4ede309501cfbe418a1927"
     },
     {
       "name": "product_catalog_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
-      "inputSchemaHash": "1299d3437b2375782425542b4f7af6d93b651511de7c28047809d590b72e504c"
+      "inputSchemaHash": "941dae5f89ff4cb0d0d55085c480fe94afd7cf7c1cc960eb27705b454e390d1a"
     },
     {
       "name": "product_children_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
-      "inputSchemaHash": "b8b70087da86108f691f50cc0e3ea842ee3108395a8da162d5ee013099769ece"
+      "inputSchemaHash": "3df6780a3fc9804fdb781dc044a1065b819e106f450ddd23505bba1609db3c27"
     },
     {
       "name": "product_create",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 3,
-      "inputSchemaHash": "cfc7547a68075e6cd9af76a4977780b08cf33fc4af30f183dc41a6da2184caaa"
+      "inputSchemaHash": "ff012b4080b80dbea055272ddbfaafe25124a9b59036d792a3293457c25693e3"
     },
     {
       "name": "product_gallery_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
-      "inputSchemaHash": "aa343a0cb7f57addb5eea291468866f1988f08b5b3ce61ec7339ddcc50219a68"
+      "inputSchemaHash": "6760590aec41ee6f0deaba52cdaab9253955c892020c01639a3a0b3a208f6ab6"
     },
     {
       "name": "product_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "83c1eb8be4164b1850cbac05e2bc9dec73bb43c1308a24cfb396a35e2d18ccad"
+      "inputSchemaHash": "5739c47aa4277d8f932d7784b9b6f20c043cf0d03e0954592c9b6106f6171770"
     },
     {
       "name": "product_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 4,
-      "inputSchemaHash": "53cf3cdaa89fc00a8c3464d275e2e25726911b272e8608ce9b3ca661d19a70f6"
+      "inputSchemaHash": "5c31d7854f6d9ec97d79c6ef86f28245d2321db2b5917a9e78f4048c78af9d68"
     },
     {
       "name": "product_people_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
-      "inputSchemaHash": "3cf20be485921e58947d386f6741928a357abb5ee4ff30e419d78a8c5c4953f5"
+      "inputSchemaHash": "bc150d92fb9f742d74565c5a987b1dce9267685f25d63ee23ebc2cae7b5b4d9c"
     },
     {
       "name": "product_set_default",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 49152,
       "cost": 3,
-      "inputSchemaHash": "30cdb58c7c4cf2bb5765df3af4334c8385de956b5cfb33e51714d70a2d8263eb"
+      "inputSchemaHash": "1fee4f36ea867019bd12547d011d82a45372769ddb76988fb001c2ee376a61e2"
     },
     {
       "name": "product_uses",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 4,
-      "inputSchemaHash": "2fe98850e3a62bbfcf04a5d94eaf66aa66c8f2d9ca559d811ca2b041552adce2"
+      "inputSchemaHash": "a097297051351accad61bc8e8f884b0e9f580cfd87132ad004c037af5f7dac88"
     },
     {
       "name": "project",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 3,
-      "inputSchemaHash": "93ad35dab81787f8e153eb4604d22ac83b95f2a6db17d9fbf34de0d76b984534"
+      "inputSchemaHash": "b195ce011837743d5a49e1366732dceee2239d57fc6b821c55d73f39864358ec"
     },
     {
       "name": "project_application_decide",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 24576,
       "cost": 4,
-      "inputSchemaHash": "2343ee616a31a9878275fbfb165fb808f6ad7bc528de645a37bf9f507df9bec9"
+      "inputSchemaHash": "affeba49872dd3ef748ebd1a836427f9f1cde896417c2d2d38a4e9ec85c39e6a"
     },
     {
       "name": "project_apply",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 24576,
       "cost": 2,
-      "inputSchemaHash": "5fdeb23c471ed405a48ad04de123d4fade2d3a04b26df70d208de94e68c8be8f"
+      "inputSchemaHash": "107dc93286cede6551a2201e06737e5dae66ec430106015d4aa88a862eba9a35"
     },
     {
       "name": "project_create",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
-      "inputSchemaHash": "45ed898172f1ae3f9d25824ddeb6453d80d633661e6d60efc7c00c79b83a319e"
+      "inputSchemaHash": "f390565eb01c732f003af8ff7d59c08e770e4646a868219a3b6aba8aeccada8b"
     },
     {
       "name": "project_follow",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "4da183d807c74e3891484735adcdc127323cb38be618819f9922406b73c48acd"
+      "inputSchemaHash": "0529a7cdf9c08528a230bb7cf06b217f81d62f9515d637a87915237f48723855"
     },
     {
       "name": "project_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "b42cc3d48bb02dc3d9131f01b15a435afbbceefcc44a08c22663409d11f8d21c"
+      "inputSchemaHash": "f49377893d90983c9014a45a2c7f973ee8cdeae86327e1b3d0307c042e7d6152"
     },
     {
       "name": "project_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 4,
-      "inputSchemaHash": "b8626da14c2e484d0993350e7d661d7826614653a13bbeff11331a843cf88343"
+      "inputSchemaHash": "56f699dfc24f1c13189433d56903da107144aa62a53aa3b1f834b9cb10a27f3c"
     },
     {
       "name": "project_release_add",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 5,
-      "inputSchemaHash": "28ae051dfcee300c125a7732a5f382eeadb082e271eda0f7065bcc36798784be"
+      "inputSchemaHash": "7ae53a2a65af3524ca165ac434cf5a755c91974a286899057397b63ee2514490"
     },
     {
       "name": "project_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
-      "inputSchemaHash": "4587ca2ef3bd81c3efc51d6bae57f84a8ad482e55da7c02b0d2a4b4f70ef5e37"
+      "inputSchemaHash": "0f675061670f5ce4901eaa6cf32f8fa07785fa3244a8b046fc4a379199713189"
     },
     {
       "name": "project_stage_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 24576,
       "cost": 4,
-      "inputSchemaHash": "8f8cf0be5325d7cccaa1c1bfd2707498d6e6ae1c45e32534767f99d78e8a6446"
+      "inputSchemaHash": "0a77dec5cec0024892d950699182e92ff8cd81fd716bdb3f14e04c2b1e504eb1"
     },
     {
       "name": "proposal",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 4,
-      "inputSchemaHash": "8f23786aa1dcada537abcd3ac2c96b05daccd44bc8d0808ada94e6c03e62d1e1"
+      "inputSchemaHash": "cd51418777af4d94fcfbc0165f10158414497d1862e0961cb556b779f3b1959d"
     },
     {
       "name": "proposal_approve",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
-      "inputSchemaHash": "a2ffc9f0af18af2da1783e1cba25a294d48291191e31a2f4751a9a09c4df9b74"
+      "inputSchemaHash": "0dc0fd51b7bbe4b822b1ff71ffb0dab4e880ef608dd68e333533e80d01db0b93"
     },
     {
       "name": "proposal_decide",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 1,
-      "inputSchemaHash": "4ff2c160076df4d97a320d505a1d2975a4b18fc01a33b0c73d468e6fa9221ac6"
+      "inputSchemaHash": "bd940446467be029cca6b11209a3806f066d090b73f81b32b133a24ef0cc0604"
     },
     {
       "name": "proposal_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "b16082e888bae26b209b8511149de78cc1554fdc3dc0550efb15be36eb23e8ec"
+      "inputSchemaHash": "eeac6c757f8da583fe899a93274de65930e000162a591ab03eaba175002bb6c0"
     },
     {
       "name": "proposal_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1944,23 +1944,23 @@
     },
     {
       "name": "proposal_review",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 4,
-      "inputSchemaHash": "b16082e888bae26b209b8511149de78cc1554fdc3dc0550efb15be36eb23e8ec"
+      "inputSchemaHash": "eeac6c757f8da583fe899a93274de65930e000162a591ab03eaba175002bb6c0"
     },
     {
       "name": "proposal_submit",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
-      "cost": 1,
-      "inputSchemaHash": "6fbb9280f119e33e3378b3b47d52bf9f886965793bb01433b0b1b91948969a51"
+      "cost": 2,
+      "inputSchemaHash": "93adca7e15a1d61be07d492a48ab3cf5877dcc79132b59be5f7684c11f6f3922"
     },
     {
       "name": "public_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -1968,31 +1968,31 @@
     },
     {
       "name": "publication_read",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "7ef65077e221ab335240b332744a725db5d8bcb7f7a1abebbbae6583b6304b30"
+      "inputSchemaHash": "ce38514fa045b74491358606f0736eea091fb558dd0e62fc965e26159f3a8a7f"
     },
     {
       "name": "publications_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "a3bd986fe82649078168acf4d69462c434f49168fd0e794d606b5be570d054ed"
+      "inputSchemaHash": "39f04ad9ec41788adbf095d8d1c144c7af82b15efb261650d089d5ad6f241861"
     },
     {
       "name": "published_read",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "2add3d3794acc403149621b8285a1dd8bbccaeb69c4cf3edc2442806943d05b9"
+      "inputSchemaHash": "19401bda3674a584c32b95a610f3d899eb09dd49ce2acd15c0f019f1aae30af9"
     },
     {
       "name": "session_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2000,7 +2000,7 @@
     },
     {
       "name": "shared_documents",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2008,31 +2008,31 @@
     },
     {
       "name": "shared_folder_create",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "6be2e40b5806f395b9ea51a969adf9a86ae392e636d974a6e4121efe6f03f2e2"
+      "inputSchemaHash": "5a52cdf2893ad9a2dfd08932f760ca46146a22ecbd61722bf38beac133a513e5"
     },
     {
       "name": "shared_folder_delete",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "2ccddd475de648c122abc54ba4817da0661ffbc79d3c74354d251d3ccf9ab85a"
+      "inputSchemaHash": "8455e78912477dcbe317b5e21c547c32717ad0508b2de7eee290a64c9e51d4ec"
     },
     {
       "name": "shared_folder_update",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "1242e9c75cabd7b5997177246f941e6b84e82b441fbb28e9b3df82226a0af48e"
+      "inputSchemaHash": "4b474ad47b2e7a752a812d405b4e7ab582fd24c6b13f08c2a03c333c6a32e7fa"
     },
     {
       "name": "shared_folders",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2040,15 +2040,15 @@
     },
     {
       "name": "shared_item_move",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 32768,
       "cost": 1,
-      "inputSchemaHash": "c3a31f2b163e7d1298d3f897c368a5e0d9049f9a9daca279badd59c494e8cbef"
+      "inputSchemaHash": "78d2c585e33ca08cef4a56a9b7fc2baa2e813b303d7146f7bb9605205fca16c8"
     },
     {
       "name": "shared_list",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2056,15 +2056,15 @@
     },
     {
       "name": "spec_compile",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 2,
-      "inputSchemaHash": "a9d6d4072d95df48bfa2fefcb93468a36a4e66cbd885ee800b2858626f76dd60"
+      "inputSchemaHash": "a3670bd18874a4b101f38333c19a9fe2164dbe921ec4d9287368899c110908dd"
     },
     {
       "name": "spec_schema",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2072,7 +2072,7 @@
     },
     {
       "name": "spec_validate",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 4259840,
       "cost": 2,
@@ -2080,47 +2080,47 @@
     },
     {
       "name": "story",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 6,
-      "inputSchemaHash": "48b2e9ba5fb1ff1a25420d96d904ea63c249c365ff320ac9c485b15da9cef7d9"
+      "inputSchemaHash": "d21908d35363bed8d742a3425b4768a56028cfdee17372168b3252e3ba487d68"
     },
     {
       "name": "story_template_read",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "608583c5305f6ad5eb5f67f5f850a5840f8fc499ffb21b685e721d38ed879a4a"
+      "inputSchemaHash": "afca5ab554da605e983927bd1e0d52c96b155ee950085b1e219d5e0c1ca86500"
     },
     {
       "name": "story_template_write",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "e6d17be85f71cea20235434ab93fd1dee3821abdb7c75418b251b4612fd29873"
+      "inputSchemaHash": "cc5f07c7fdc525f97e49d840b3ebb33570e483e36ed0def1c2b3d7759e2eb018"
     },
     {
       "name": "tags_get",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "317d400e39c621adba2581c0e5105bd7164cb466687fea3f2f40428befbdd3e7"
+      "inputSchemaHash": "2690b3e07c8d23428321acd9adc66209e689eedc122da625e300d227de6b7a22"
     },
     {
       "name": "tags_set",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "dc7ae7324103d3d7debd2fc42431be0b86d002f85b9578873d531781d76be3a8"
+      "inputSchemaHash": "7af5642dc194700ab5f00de89a21963018a9e2c3f13de2c01791668a155cbe32"
     },
     {
       "name": "tags_suggest",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2128,39 +2128,39 @@
     },
     {
       "name": "template_fields",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 16,
-      "inputSchemaHash": "1e3cbd40f39010586957532ea1f7930b1ff6a73c98e8185ff0e26de89de1a93a"
+      "inputSchemaHash": "06340b5a8f47e2c2b71f4ab814647f151d233a2f95711f83d97ac5ff91245cac"
     },
     {
       "name": "theme_read",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 2,
-      "inputSchemaHash": "abfc39762c633358aad1189b9fee78d74ca4f3afad14b054da043b725db8fd11"
+      "inputSchemaHash": "6517f9b83e81b0cdb600bb890fbcd2ba21b0b53bb495941b8ff4b3fff8f7ce87"
     },
     {
       "name": "theme_write",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "b4131edcbd53534bec3a83ab3f01d660ecf464d3255f95fb8fe6da0c11fe2935"
+      "inputSchemaHash": "cbf7dcccc8dc1f90a8d4e1a4ce6e11e3c0dfcc4d80dad604dc413eaddd3a24e0"
     },
     {
       "name": "thread",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 81920,
       "cost": 3,
-      "inputSchemaHash": "dacae2c0508cfdb61e531bcd49db9c8b0ad556c24526145d4be3ff2eb051da4c"
+      "inputSchemaHash": "9ae8a854a99424d65ddd6ec032f807f05dd1f61ca4d91e61ee2dc0678db59147"
     },
     {
       "name": "tools_enable",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
@@ -2168,15 +2168,15 @@
     },
     {
       "name": "trash",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": true,
       "maxBodyBytes": 17408,
       "cost": 3,
-      "inputSchemaHash": "3d208578393bbaa401da91fec0ab4837698803802e129f307b909d659723a23d"
+      "inputSchemaHash": "567f0c53f1729765e940d0432e990daf0b4e18e2830f4a93978e93147156293c"
     },
     {
       "name": "workspace_tree",
-      "version": "4.9.0",
+      "version": "4.10.0",
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 6,
@@ -2184,7 +2184,7 @@
     }
   ],
   "guides": {
-    "kind-guide": "3131e3ac09130fa8f1e36e95f95dfa91b6e7afe4e207286aab022bab208aacbe",
+    "kind-guide": "e4866c296c53c05dd40104d827ea71044a13829569d2abeea0d35c7b0173bf86",
     "dialect-guide": "016a60f4ae6a1463c5ea653d6f95d67bb860ed9f5d77c81135018fbfaa2e6467",
     "document-guide": "dc58a81aadacd636679bcb6dc66243153f1c34f874b06e5438aed061626db86b",
     "project-guide": "04f37ea28d1c1fc7a43125b1f0fce4225e0f0b3fd53e97a38afe7d01f51007b5",

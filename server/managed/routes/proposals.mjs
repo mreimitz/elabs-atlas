@@ -136,8 +136,15 @@ export function proposalAdapter({
         position,
         limit,
       }),
-    submitProposal: async ({ actor, input, requestId }) => ({
-      value: await reviewServices.submit({ actor, input, requestId }),
+    // idempotencyKey (DG-343, MCP proposal_submit only; the POST route
+    // passes none): a safe retry replays the first proposal.
+    submitProposal: async ({ actor, input, requestId, idempotencyKey }) => ({
+      value: await reviewServices.submit({
+        actor,
+        input,
+        requestId,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      }),
     }),
     getProposal: ({ actor, proposalId }) =>
       reviewServices.proposal({ actor, proposalId }),

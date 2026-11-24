@@ -14,7 +14,7 @@ import {
 } from "./source-selection.mjs";
 import { lockSourceDocuments, storedHeadingIds } from "./content-services.mjs";
 import { assetKind } from "./asset-kinds.mjs";
-import { kindsPlaceable } from "./catalog-documents.mjs";
+import { kindsPlaceable, requireKindsPlaceable } from "./catalog-documents.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import { openPackage, PackageError } from "./ooxml-package.mjs";
 import {
@@ -352,8 +352,7 @@ export function createMarkdownImportServices(config) {
     const read = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor);
       const facts = await target(tx, actor, state, folderId);
-      if (!(await kindsPlaceable(tx, c, state, folderId, [DOC])))
-        throw new StoreError("invalid-input");
+      await requireKindsPlaceable(tx, c, state, folderId, [DOC]);
       const budget = { ...state.readBudget };
       const root = {
         id: folderId,
@@ -628,8 +627,7 @@ export function createMarkdownImportServices(config) {
         { kind: "folder", id: at },
         { contentValidated: true },
       );
-      if (!(await kindsPlaceable(tx, c, state, at, [DOC])))
-        throw new StoreError("invalid-input");
+      await requireKindsPlaceable(tx, c, state, at, [DOC]);
       const data = sources.get(handle);
       if (data.documentIds.length)
         await lockSourceDocuments(c, tx, data.documentIds, actor, state);

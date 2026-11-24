@@ -81,7 +81,11 @@
  *   the kind while the folders below it may take it: a theme or a document
  *   design is never placed directly in the Design root, only in its own
  *   section below it (or a Personal area). Only the folder's own slot is
- *   matched, never an ancestor's.
+ *   matched, never an ancestor's. DG-343 (owner decision 2026-11-12): the
+ *   top of Public/Projects takes only a project, so every other kind
+ *   refuses `public-projects` as its own slot while the project folders
+ *   below it take any kind; a refusal by that slot names its rule
+ *   (`OWN_SLOT_RULES`).
  * - `fragments` (DG-221): the parts of a revision another asset may address
  *   and embed (a story's `slide`, `scene`, `section` and `route`, DG-287;
  *   scenes, sections and routes need the story envelope), or null when the
@@ -122,6 +126,11 @@ const DESIGN_HOME = (home) =>
   ].filter((slot) => slot !== home);
 // DG-320: the Design root itself takes no design kind; its sections do.
 const DESIGN_ROOT_ONLY = ["design-root"];
+// DG-343 (owner decision 2026-11-12): the top of Public/Projects takes only a
+// project, which arrives as its whole folder; every other kind refuses it as
+// its own slot, while a project folder below it takes any kind (no
+// `refusedSlots` entry, which would reach the folders below).
+const PROJECTS_TOP = ["public-projects"];
 // DG-298: Public's light rules. A product lives only below Public/Products
 // and a project only below Public/Projects; every other Public section
 // refuses them (a Personal area takes both, DG-297).
@@ -151,6 +160,7 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
     refusedSlots: [],
+    refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,
   },
@@ -169,6 +179,7 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
     refusedSlots: [],
+    refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,
   },
@@ -187,6 +198,7 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: ["catalog-root"],
     refusedSlots: [],
+    refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,
   },
@@ -210,6 +222,7 @@ const ENTRIES = [
     exportExtension: ".md",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
     refusedSlots: CATALOG_ONLY,
+    refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,
   },
@@ -232,6 +245,7 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
     refusedSlots: CATALOG_ONLY,
+    refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,
   },
@@ -261,6 +275,7 @@ const ENTRIES = [
     exportExtension: ".md",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
     refusedSlots: CATALOG_ONLY,
+    refusedOwnSlots: PROJECTS_TOP,
     fragments: ["slide", "scene", "section", "route"],
     flatten: "embeds-resolved",
   },
@@ -284,6 +299,7 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: ["design-stories"],
     refusedSlots: [...CATALOG_ONLY, "design-themes", "design-documents"],
+    refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,
   },
@@ -313,7 +329,7 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: ["design-themes"],
     refusedSlots: DESIGN_HOME("design-themes"),
-    refusedOwnSlots: DESIGN_ROOT_ONLY,
+    refusedOwnSlots: [...DESIGN_ROOT_ONLY, ...PROJECTS_TOP],
     fragments: null,
     flatten: null,
   },
@@ -337,7 +353,7 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: [],
     refusedSlots: DESIGN_HOME("design-documents"),
-    refusedOwnSlots: DESIGN_ROOT_ONLY,
+    refusedOwnSlots: [...DESIGN_ROOT_ONLY, ...PROJECTS_TOP],
     fragments: null,
     flatten: null,
   },
@@ -393,6 +409,7 @@ const ENTRIES = [
     exportExtension: ".yaml",
     proposalSlots: ["public-products"],
     refusedSlots: PROFILE_REFUSALS("public-products"),
+    refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,
   },
@@ -451,17 +468,66 @@ export function assetKindMap(field) {
 
 /**
  * Whether a proposal of a new document of `kind` may target a folder whose area slots are `slots`
- * (nearest first, the area root last): never a folder any `refusedSlots` entry reaches; anywhere
- * else in Public; in the Design area (DG-323) only below a section the kind's `proposalSlots`
- * names. A catalog entry has its own rule (the Catalog area), checked before this one.
+ * (nearest first, the area root last): never a folder any `refusedSlots` entry reaches, nor one
+ * whose own slot the kind's `refusedOwnSlots` names (DG-343: the top of Public/Projects takes
+ * only a project); anywhere else in Public; in the Design area (DG-323) only below a section the
+ * kind's `proposalSlots` names. A catalog entry has its own rule (the Catalog area), checked
+ * before this one.
  */
 export function folderProposalPlaceable(kind, slots) {
   const entry = assetKind(kind);
   if (slots.some((slot) => entry?.refusedSlots?.includes(slot))) return false;
+  if (ownSlotRefusal([kind], slots[0])) return false;
   const root = slots.at(-1);
   if (root === "public-root") return true;
   return (
     root === "design-root" &&
     slots.some((slot) => entry?.proposalSlots?.includes(slot))
   );
+}
+
+/**
+ * DG-343: the own slots (`refusedOwnSlots`) whose refusal names its rule, so
+ * the caller learns which rule it met. The refusal stays `invalid-input`;
+ * the rule rides on the error as `rule` (catalog-documents.mjs
+ * `placementRefused`). `public-projects-only`: the top of Public/Projects
+ * takes only a project (owner decision 2026-11-12).
+ */
+export const OWN_SLOT_RULES = Object.freeze({
+  "public-projects": "public-projects-only",
+});
+
+/**
+ * DG-343: the own slots whose refusal concerns only a document placed
+ * directly in the folder, never the documents inside a folder moved into it:
+ * a moved folder sits at the top of Public/Projects only as a project folder,
+ * which the folder rules decide (profile-placement.mjs
+ * `folderProfilesMovable`), and its documents keep their own folder.
+ */
+export const DOCUMENTS_ONLY_OWN_SLOTS = Object.freeze(["public-projects"]);
+
+/**
+ * DG-343: the own slots that exist only inside the Public area (the top of
+ * Public/Projects is a fixed Public child), so a folder the caller's facts
+ * prove outside Public never carries one and need not be read for them
+ * (catalog-documents.mjs `kindsPlacementRefusal`, `outsidePublic`).
+ */
+export const PUBLIC_OWN_SLOTS = Object.freeze(["public-projects"]);
+
+/**
+ * The refusal of documents of `kinds` placed directly in a folder whose own
+ * area slot is `slot`, by a kind's `refusedOwnSlots`: null when no kind
+ * refuses it, else `{ rule }` with the rule `OWN_SLOT_RULES` names for the
+ * slot, or null for a slot without a named rule (the Design root).
+ * `folderMove` (the documents arrive inside a moved folder) leaves out the
+ * `DOCUMENTS_ONLY_OWN_SLOTS`.
+ */
+export function ownSlotRefusal(kinds, slot, { folderMove = false } = {}) {
+  if (typeof slot !== "string") return null;
+  if (folderMove && DOCUMENTS_ONLY_OWN_SLOTS.includes(slot)) return null;
+  if (!kinds.some((kind) => assetKind(kind)?.refusedOwnSlots.includes(slot)))
+    return null;
+  return {
+    rule: Object.hasOwn(OWN_SLOT_RULES, slot) ? OWN_SLOT_RULES[slot] : null,
+  };
 }

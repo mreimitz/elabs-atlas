@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { historySchema } from "./repositories/common.mjs";
 import {
@@ -38,13 +38,18 @@ import {
   catalogPlace,
   claimCatalogSlot,
   kindsPlaceable,
+  placementRefused,
   projectCatalogDocument,
 } from "./catalog-documents.mjs";
 import {
   canonicalMetadata,
   createContentCompatibility,
 } from "./content-compatibility.mjs";
-import { assetKind, folderProposalPlaceable } from "./asset-kinds.mjs";
+import {
+  assetKind,
+  folderProposalPlaceable,
+  ownSlotRefusal,
+} from "./asset-kinds.mjs";
 import { releaseNote } from "./project-release.mjs";
 import {
   freeProjectSlug,
@@ -203,6 +208,20 @@ const COPIED_ALONG = new Set(["doc", "diagram", "component", "image"]);
 const storedPastBound = (kind, r) =>
   yamlBoundsDiagnostics(kind, Buffer.from(r.sourceBytes).toString("utf8"));
 const MAX_TOGETHER = 50;
+/**
+ * DG-343: the rule a second open proposal of one revision meets: the submit
+ * answers `conflict` (as the open-folder unique index of migration 021 did
+ * for one document and folder) with `rule` set to this, so a client can be
+ * told the revision is already proposed.
+ */
+export const REVISION_PROPOSED_RULE = "revision-already-proposed";
+/**
+ * DG-343: the idempotency operation of a keyed submit (MCP `proposal_submit`
+ * only; the HTTP route takes no key). The stored result is
+ * `{ version: 1, proposalId }` (repositories/platform.mjs
+ * `validateSubmitBinding`).
+ */
+export const PROPOSAL_SUBMIT_OPERATION = "proposal.submit";
 // Production 2026-11-07: the one-time Public catch-up stops while this much
 // of its administrator's evidence is left (a head took up to 18 s live).
 const CATCH_UP_ACTOR_MARGIN_MS = 60_000;
@@ -516,7 +535,10 @@ export function createReviewServices(config) {
    * Projects, a product only in Public › Products; Assets, Templates and
    * Examples take any other kind in any structure). DG-323: a story design goes
    * only to Design › Story designs or a folder below it, never to Public or
-   * another Design section (`folderProposalPlaceable`).
+   * another Design section (`folderProposalPlaceable`). DG-343 (owner
+   * decision 2026-11-12): the top of Public/Projects takes only a project,
+   * so any other kind proposed or approved there is refused at once naming
+   * its rule (`invalid-input` with `rule` `public-projects-only`).
    */
   async function publicPlacement(tx, state, folderId, kind) {
     if (kind === "catalog-entry")
@@ -528,6 +550,8 @@ export function createReviewServices(config) {
         maxDepth: c.settings.limits.maxFolderDepth - 1,
       }),
     );
+    const own = ownSlotRefusal([kind], slots[0]);
+    if (own?.rule) throw placementRefused(own.rule);
     return folderProposalPlaceable(kind, slots);
   }
   /**
@@ -699,19 +723,113 @@ export function createReviewServices(config) {
     proposalId: p.id,
     recipientIds: [p.authorId],
   });
+  /**
+   * DG-343: the retry identity of a keyed submit, or null without a key: the
+   * key (a canonical UUID) scoped to tenant, caller and operation, and the
+   * SHA-256 of the canonical validated request; `requestId` is not part of it.
+   */
+  function submitRetry(actor, idempotencyKey, input) {
+    if (idempotencyKey === undefined) return null;
+    requireUuid(idempotencyKey);
+    const tenantId = c.settings.tenantId,
+      actorId = actor?.id;
+    requireUuid(actorId);
+    let text;
+    try {
+      text = canonicalMetadata({
+        version: 1,
+        tenantId,
+        actorId,
+        operation: PROPOSAL_SUBMIT_OPERATION,
+        input,
+      });
+    } catch (cause) {
+      throw new StoreError("invalid-input", { cause });
+    }
+    return {
+      identity: {
+        tenantId,
+        actorId,
+        operation: PROPOSAL_SUBMIT_OPERATION,
+        key: idempotencyKey,
+      },
+      fingerprint: `sha256:${createHash("sha256").update(text).digest("hex")}`,
+    };
+  }
+  /**
+   * The keyed submit's earlier proposal, read again as its author
+   * (`proposal.read`), or null when the key is new. `locked`: behind the
+   * key's advisory lock in the writing transaction. The same key with another
+   * request is `conflict`; a proposal its author can no longer read is
+   * `not-found`, never the stored result.
+   */
+  async function submittedBefore(tx, actor, state, retry, locked) {
+    if (locked) await tx.idempotency.lockOnly(retry.identity);
+    const stored = await tx.idempotency.getBounded({
+      ...retry.identity,
+      maxBytes: state.readBudget.metadataBytes,
+    });
+    charge(state, stored.metadataBytes);
+    if (!stored.record) return null;
+    if (stored.record.fingerprint !== retry.fingerprint)
+      throw new StoreError("conflict");
+    const { proposalId } = stored.record.result,
+      f = await authorized(tx, actor, state, "proposal.read", {
+        kind: "proposal",
+        id: proposalId,
+      });
+    if (f.proposals[proposalId]?.authorId !== actor.id)
+      throw new StoreError("not-found");
+    return authorDto(f.proposals[proposalId]);
+  }
   async function submit(args) {
-    closedInput(args, ["actor", "input", "requestId"]);
+    closedInput(args, ["actor", "input", "requestId", "idempotencyKey"]);
     const { actor, requestId } = args,
       input = structuredClone(validateRequest("CreateProposal", args.input));
     commandAudit(actor, "proposal.submit", requestId);
+    const retry = submitRetry(actor, args.idempotencyKey, input);
+    if (retry) {
+      // A replay answers a write's result: refused in read-only outage grace
+      // (`effect: "mutation"`), as the submit itself is.
+      const earlier = await c.store.read(async (tx) =>
+        submittedBefore(
+          tx,
+          actor,
+          await c.authenticate(tx, actor, { effect: "mutation" }),
+          retry,
+          false,
+        ),
+      );
+      if (earlier) return earlier;
+    }
     return withProjection(async (tx, notify) => {
-      const state = await c.authenticate(tx, actor),
-        initial = await submitFacts(tx, actor, state, input),
+      const state = await c.authenticate(tx, actor);
+      // Concurrent duplicates serialize on the key's lock; the second replays.
+      if (retry) {
+        const earlier = await submittedBefore(tx, actor, state, retry, true);
+        if (earlier) return earlier;
+      }
+      const initial = await submitFacts(tx, actor, state, input),
         ids = await lock(tx, actor, state, initial.ids),
         current = await submitFacts(tx, actor, state, input);
       sameLocks(current.f, ids);
       if (current.ids.some((id) => !ids.includes(id)))
         throw new StoreError("transaction-retry-required");
+      // DG-343: a revision is in at most one open proposal. Decided under
+      // the submitted document's row lock (`lock` above), which every submit
+      // of its revisions takes, so two submits of one revision never both
+      // pass; no unique index (rows stored before this rule may repeat). Only
+      // a decidable open proposal counts: a legacy one with unavailable
+      // display metadata is never approved, so it does not block (B4).
+      if (
+        await tx.folderPublications.revisionProposed(
+          input.submittedDocumentId,
+          input.submittedRevisionId,
+        )
+      )
+        throw Object.assign(new StoreError("conflict"), {
+          rule: REVISION_PROPOSED_RULE,
+        });
       // DG-129: into Public only with catalog files from Public/Catalog. The
       // reference comes from the author's own YAML; the target's place is
       // looked up only for a revision that pins one directly.
@@ -763,6 +881,15 @@ export function createReviewServices(config) {
       );
       if (f.proposals[p.id]?.authorId !== actor.id)
         throw new StoreError("not-found");
+      if (retry) {
+        const written = await tx.idempotency.putBounded({
+          ...retry.identity,
+          fingerprint: retry.fingerprint,
+          result: { version: 1, proposalId: p.id },
+          maxBytes: state.readBudget.metadataBytes,
+        });
+        charge(state, written.metadataBytes);
+      }
       notify({
         event: "review-requested",
         actorId: actor.id,

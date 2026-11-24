@@ -415,6 +415,8 @@ export function projectTools({
       title: "Follow or unfollow a project",
       description:
         "Follow (follow true) or stop following (follow false) a project the person may read. A follower gets an inbox entry for each new release and stage move. Members (owner and contributors) always follow; unfollowing as one is conflict. Repeating either changes nothing. Returns {following, followerCount}.",
+      // DG-343: repeating it changes nothing (its description says so).
+      idempotent: true,
       properties: {
         documentId,
         follow: {

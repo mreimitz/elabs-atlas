@@ -76,9 +76,10 @@ export function administrationField(model, property, description) {
 /**
  * Canonical lowercase UUID, as every managed route requires for path
  * parameters (`format: uuid` alone would also accept upper case and URNs).
+ * The repeated middle group is written once to keep tools/list small; it
+ * accepts exactly the strings of the spelled-out 8-4-4-4-12 form.
  */
-export const UUID_PATTERN =
-  "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+export const UUID_PATTERN = "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$";
 
 export const uuid = (description) => ({
   type: "string",
@@ -86,6 +87,16 @@ export const uuid = (description) => ({
   maxLength: 36,
   description,
 });
+
+/**
+ * DG-343: the optional `idempotencyKey` of a create or write tool. A tool
+ * that takes one generates a key when it is omitted and answers it (also with
+ * an error), so a retry after a lost or timed-out answer can reuse it.
+ */
+export const idempotencyKeyProperty = () =>
+  uuid(
+    "Retry key: same arguments replay the first result, others conflict; omitted, one is returned (even on error) to reuse.",
+  );
 
 export const uuidOrNull = (description) => ({
   anyOf: [
@@ -317,7 +328,9 @@ export function withDefinitions(schema) {
 // failure, but only ever runs on a small request (DETAILED_ISSUE_BYTES) that
 // already failed, to name up to five problems at once.
 const compilers = [false, true].map((allErrors) => {
-  const instance = new Ajv2020({ strict: true, allErrors });
+  // DG-343: `verbose` keeps the failing value on each error (a reference,
+  // not a copy), so an issue can show a short enum value back (below).
+  const instance = new Ajv2020({ strict: true, allErrors, verbose: true });
   addFormats(instance);
   instance.addFormat("binary", true);
   return instance;
@@ -345,10 +358,55 @@ const MAX_ISSUES = 5;
 const clip = (text, max = 200) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
+/** Longest submitted string an issue shows back (DG-343). */
+const SHOWN_STRING_CHARS = 64;
+/** Most allowed values an enum issue lists (DG-343). */
+const SHOWN_ALLOWED = 24;
+
 /**
- * Bounded, value-free validation messages: the argument path and the rule
- * that failed, never the submitted value. Unknown and missing argument
- * names are echoed (they are the caller's own keys, clipped).
+ * DG-343: the submitted value as an issue may show it, else undefined: a
+ * number, boolean or null, or a string of at most SHOWN_STRING_CHARS
+ * characters (JSON-quoted, so control characters stay escaped). Objects,
+ * arrays and longer strings are never shown.
+ */
+function shownValue(value) {
+  if (typeof value === "string")
+    return value.length <= SHOWN_STRING_CHARS
+      ? JSON.stringify(value)
+      : undefined;
+  if (
+    (typeof value === "number" && Number.isFinite(value)) ||
+    typeof value === "boolean" ||
+    value === null
+  )
+    return JSON.stringify(value);
+  return undefined;
+}
+
+/** The JSON type of a submitted value, as a schema's `type` names it. */
+function jsonType(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "number")
+    return Number.isInteger(value) ? "integer" : "number";
+  return typeof value;
+}
+
+const NUMBER_LIMITS = new Set([
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+]);
+
+/**
+ * Bounded validation messages: the argument path and the rule that failed.
+ * Unknown and missing argument names are echoed (they are the caller's own
+ * keys, clipped). DG-343, so a client can correct the call: an enum or const
+ * failure lists the allowed values (the schema's, never user data) and shows
+ * the submitted value when it is safe to (shownValue); a type failure names
+ * the type received; a number limit shows the number. Any other rule (a
+ * pattern, a format, a length) never shows the submitted value.
  */
 export function validationIssues(errors = []) {
   const issues = [];
@@ -366,6 +424,33 @@ export function validationIssues(errors = []) {
         clip(
           `${at}: missing "${clip(String(error.params?.missingProperty), 64)}"`,
         ),
+      );
+    else if (error.keyword === "enum" || error.keyword === "const") {
+      const allowed =
+        error.keyword === "const"
+          ? [error.params?.allowedValue]
+          : (error.params?.allowedValues ?? []);
+      const listed = allowed
+        .slice(0, SHOWN_ALLOWED)
+        .map((value) => clip(JSON.stringify(value) ?? "null", 64))
+        .join(", ");
+      const more = allowed.length > SHOWN_ALLOWED ? ", …" : "";
+      const got = shownValue(error.data);
+      issues.push(
+        clip(
+          `${at}: ${got === undefined ? "is not" : `${got} is not`} one of the allowed values: ${listed}${more}`,
+          400,
+        ),
+      );
+    } else if (error.keyword === "type")
+      issues.push(
+        clip(
+          `${at}: ${error.message ?? "is invalid"}, got ${jsonType(error.data)}`,
+        ),
+      );
+    else if (NUMBER_LIMITS.has(error.keyword) && shownValue(error.data))
+      issues.push(
+        clip(`${at}: ${error.message ?? "is invalid"}, got ${error.data}`),
       );
     else issues.push(clip(`${at}: ${error.message ?? "is invalid"}`));
   }

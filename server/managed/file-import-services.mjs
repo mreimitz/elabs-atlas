@@ -14,7 +14,7 @@ import {
 } from "./source-selection.mjs";
 import { lockSourceDocuments } from "./content-services.mjs";
 import { assetKind } from "./asset-kinds.mjs";
-import { kindsPlaceable } from "./catalog-documents.mjs";
+import { requireKindsPlaceable } from "./catalog-documents.mjs";
 import {
   DEFAULT_MAX_IMAGE_BYTES,
   validateImageUpload,
@@ -256,8 +256,7 @@ export function createFileImportServices(config) {
         { kind: "folder", id: folderId },
         { contentValidated: true },
       );
-      if (!(await kindsPlaceable(tx, c, state, folderId, [DOC])))
-        throw new StoreError("invalid-input");
+      await requireKindsPlaceable(tx, c, state, folderId, [DOC]);
       const data = sources.get(handle);
       if (data.documentIds.length)
         await lockSourceDocuments(c, tx, data.documentIds, actor, state);

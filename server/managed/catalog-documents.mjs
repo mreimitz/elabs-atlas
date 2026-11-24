@@ -15,7 +15,7 @@
  */
 import { StoreError } from "./store-errors.mjs";
 import { boundedMetadata } from "./source-selection.mjs";
-import { assetKind } from "./asset-kinds.mjs";
+import { assetKind, ownSlotRefusal, PUBLIC_OWN_SLOTS } from "./asset-kinds.mjs";
 import { CATALOG_ROOT_SLOT, PUBLIC_ROOT_SLOT } from "./area-slots.mjs";
 
 /**
@@ -67,24 +67,86 @@ export function mayBePublic(facts, folderId) {
  * Whether documents of every kind in `kinds` may be placed in `folderId`
  * (DG-136): none of the folder's area slots (its own and its ancestors',
  * as `catalogPlace` reads them) is one of a kind's `refusedSlots`. The slots
- * are read only when a kind refuses any; a diagram, a component or a
- * catalog entry refuses none, so placing one reads nothing more (DG-298:
- * the former Diagrams, Documents and Components sections are ordinary
- * folders below Public › Assets, so no kind refuses them). DG-320: the
- * folder's own slot (the nearest, `slots[0]`) is also matched against a
- * kind's `refusedOwnSlots`, so the Design root itself takes no theme or
- * document design while its sections do.
+ * are read only when a kind refuses any (DG-298: the former Diagrams,
+ * Documents and Components sections are ordinary folders below Public ›
+ * Assets, so no kind refuses them). DG-320: the folder's own slot (the
+ * nearest, `slots[0]`) is also matched against a kind's `refusedOwnSlots`,
+ * so the Design root itself takes no theme or document design while its
+ * sections do; DG-343: and the top of Public/Projects takes no kind but a
+ * project. `folderMove`: the documents arrive inside a folder moved into
+ * `folderId`, so the own slots that concern only a document placed directly
+ * there (`DOCUMENTS_ONLY_OWN_SLOTS`) are left to the folder rules.
+ * `outsidePublic`: the caller's loaded facts prove `folderId` lies outside
+ * the Public area (`mayBePublic` false), so the own slots that exist only
+ * in Public (`PUBLIC_OWN_SLOTS`) cannot match and alone read nothing: a
+ * diagram or a component created in a Personal area or a team tree reads
+ * no slots, as before DG-343.
  */
-export async function kindsPlaceable(tx, c, state, folderId, kinds) {
+export async function kindsPlaceable(tx, c, state, folderId, kinds, options) {
+  return (
+    (await kindsPlacementRefusal(tx, c, state, folderId, kinds, options)) ===
+    null
+  );
+}
+
+/**
+ * `kindsPlaceable`'s answer with its reason: null when every kind may be
+ * placed, else `{ rule }`, the rule the refusal names (`OWN_SLOT_RULES`:
+ * `public-projects-only`), or null for any other refusal.
+ */
+export async function kindsPlacementRefusal(
+  tx,
+  c,
+  state,
+  folderId,
+  kinds,
+  { folderMove = false, outsidePublic = false } = {},
+) {
   const entries = kinds.map((kind) => assetKind(kind));
   const refused = new Set(entries.flatMap((kind) => kind?.refusedSlots ?? []));
   const refusedOwn = new Set(
-    entries.flatMap((kind) => kind?.refusedOwnSlots ?? []),
+    entries
+      .flatMap((kind) => kind?.refusedOwnSlots ?? [])
+      .filter((slot) => !(outsidePublic && PUBLIC_OWN_SLOTS.includes(slot))),
   );
-  if (!refused.size && !refusedOwn.size) return true;
+  if (!refused.size && !refusedOwn.size) return null;
   const slots = await areaSlotsOf(tx, c, state, folderId);
-  if (refusedOwn.has(slots[0])) return false;
-  return !slots.some((slot) => refused.has(slot));
+  const own = ownSlotRefusal(kinds, slots[0], { folderMove });
+  if (own) return own;
+  return slots.some((slot) => refused.has(slot)) ? { rule: null } : null;
+}
+
+/**
+ * DG-343: the `invalid-input` refusal of a placement, carrying the rule it
+ * names as `rule` when it names one (`OWN_SLOT_RULES`), so a client can be
+ * told which rule it met. The HTTP answer is unchanged.
+ */
+export function placementRefused(rule = null) {
+  const error = new StoreError("invalid-input");
+  return rule ? Object.assign(error, { rule }) : error;
+}
+
+/**
+ * Refuses (`placementRefused`) documents of `kinds` in `folderId` when
+ * `kindsPlacementRefusal` refuses them; options as there.
+ */
+export async function requireKindsPlaceable(
+  tx,
+  c,
+  state,
+  folderId,
+  kinds,
+  options,
+) {
+  const refusal = await kindsPlacementRefusal(
+    tx,
+    c,
+    state,
+    folderId,
+    kinds,
+    options,
+  );
+  if (refusal) throw placementRefused(refusal.rule);
 }
 
 /** The area slots of `folderId` and its ancestors, nearest first. */

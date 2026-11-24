@@ -1353,7 +1353,8 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
           "invalid-cursor",
           "not-found",
           "conflict",
-          "capacity-exceeded",
+          "read-budget",
+          "limit-reached",
           "timed-out",
           "service-unavailable",
         ],
@@ -1381,7 +1382,8 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
         errors: [
           "invalid-request",
           "not-found",
-          "capacity-exceeded",
+          "read-budget",
+          "limit-reached",
           "timed-out",
           "service-unavailable",
         ],
@@ -1444,8 +1446,13 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
                 required: ["name"],
               },
             },
+            truncated: {
+              type: "boolean",
+              description:
+                "More match than limit returned: narrow the query or raise limit.",
+            },
           },
-          required: ["results"],
+          required: ["results", "truncated"],
         },
         mapError: catalogError,
         run: ({ actor, args }) => {

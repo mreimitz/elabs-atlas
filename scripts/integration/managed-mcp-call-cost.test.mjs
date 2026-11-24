@@ -129,11 +129,8 @@ const MAX_VIEW_WRITE_STATEMENTS = {
 const AUDIT_BIND = /^SELECT set_config\('atlas\.api_key_id'/;
 // The read transactions of a measured answer: one, shared by all its reads
 // (DG-332). find searches no comments (DG-331), so it has one as well.
-// component_list reads its components' summaries in up to four read
-// transactions at once (DG-332 codes), each checking the person on its own:
-// three components, three transactions, three person reads, one key read.
-const TRANSACTIONS = { component_list: 3 };
-const SUBJECT_READS = { component_list: 3 };
+// component_list reads its components' summaries in one worker (DG-343), so
+// it has one read transaction and one person read like every other tool.
 
 /**
  * The statements sent to PostgreSQL while `fn` runs, as SQL text with the
@@ -564,17 +561,9 @@ test("an MCP call reads each row it needs about once", async (t) => {
     const shown = `${toolName}: ${JSON.stringify(breakdown[toolName])}`;
     // DG-332: the answer authenticates the key and checks its person once,
     // in one read transaction: the key row and the person are read once.
-    assert.equal(
-      breakdown[toolName].transactions,
-      TRANSACTIONS[toolName] ?? 1,
-      shown,
-    );
+    assert.equal(breakdown[toolName].transactions, 1, shown);
     assert.equal(breakdown[toolName].keyReads, 1, shown);
-    assert.equal(
-      breakdown[toolName].subjectReads,
-      SUBJECT_READS[toolName] ?? 1,
-      shown,
-    );
+    assert.equal(breakdown[toolName].subjectReads, 1, shown);
     // The view write is a write: it checks the key and the person in full
     // (once), as every write does.
     assert.equal(breakdown[toolName].viewWritten, VIEWED.has(toolName), shown);

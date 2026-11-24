@@ -303,7 +303,16 @@ test("project_stage_set forwards the stage and reason as an MCP revision with th
     Object.keys(tools.get("project_stage_set").inputSchema.properties).sort(),
     // DG-315: editLive, as on every change in Public (public-edit.mjs).
     // DG-383: title, the approval label, checked and never forwarded.
-    ["documentId", "editLive", "etag", "reason", "stage", "title"],
+    // DG-343 (D4c): idempotencyKey, as on every write.
+    [
+      "documentId",
+      "editLive",
+      "etag",
+      "idempotencyKey",
+      "reason",
+      "stage",
+      "title",
+    ],
   );
 });
 
@@ -432,7 +441,15 @@ test("project_set and project_create refuse by schema what the services never ta
     Object.keys(tools.get("project_set").inputSchema.properties).sort(),
     // DG-315: editLive, as on every change in Public (public-edit.mjs).
     // DG-383: title, the approval label, checked and never forwarded.
-    ["documentId", "editLive", "etag", "title", ...PROJECT_SET_KEYS].sort(),
+    // DG-343 (D4c): idempotencyKey, as on every write, never forwarded.
+    [
+      "documentId",
+      "editLive",
+      "etag",
+      "idempotencyKey",
+      "title",
+      ...PROJECT_SET_KEYS,
+    ].sort(),
   );
   const create = compileInput(tools.get("project_create").inputSchema).validate;
   const valid = {

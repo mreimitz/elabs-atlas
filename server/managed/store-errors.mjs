@@ -118,3 +118,33 @@ export function storeError(error, stage) {
   Error.captureStackTrace?.(mapped, storeError);
   return atStage(mapped, stage);
 }
+
+/**
+ * DG-343: the named refusal rules a `StoreError` may carry as `rule`, each
+ * with the one HTTP status it rides on. The HTTP routes (`routes/domain.mjs`
+ * `withRule`) and the hosted MCP tools (`mcp/errors.mjs`) answer `rule` only
+ * for a listed rule on that status, so no other text reaches a response.
+ * `public-projects-only`: the top of Public/Projects takes only a project
+ * (asset-kinds.mjs `OWN_SLOT_RULES`; 400). `revision-already-proposed`: a
+ * revision already in a pending proposal is refused a second one
+ * (review-services.mjs `REVISION_PROPOSED_RULE`; 409).
+ */
+export const REFUSAL_RULES = Object.freeze({
+  "public-projects-only": 400,
+  "revision-already-proposed": 409,
+});
+
+/** `error`'s listed rule (REFUSAL_RULES) when it is answered with `status`, else undefined. */
+export function refusalRule(error, status) {
+  let rule;
+  try {
+    rule = error?.name === "StoreError" ? error.rule : undefined;
+  } catch {
+    return undefined;
+  }
+  return typeof rule === "string" &&
+    Object.hasOwn(REFUSAL_RULES, rule) &&
+    REFUSAL_RULES[rule] === status
+    ? rule
+    : undefined;
+}

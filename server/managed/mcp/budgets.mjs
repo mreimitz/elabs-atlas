@@ -11,9 +11,16 @@
  *   cached sends until its first useful result, the person's own content:
  *   discovery (`server/discover` or `initialize`), `tools/list`, then the
  *   tool the instructions' start sentence names.
+ * - `guideSectionBytes` (DG-343, contract 4.10.0): one guide section, the
+ *   `guide` tool's structured result for one verb and kind (and, for a
+ *   Markdown document's write, one `design`), in UTF-8 bytes (its JSON,
+ *   once; the text copy a client also receives is the same bytes again and
+ *   is not counted). scripts/tests/managed-mcp-guide-size.test.mjs enforces
+ *   it, with each named exception's own ceiling.
  */
 export const MCP_BUDGETS = Object.freeze({
   defaultToolsListBytes: 60 * 1024,
   instructionsChars: 8000,
   coldStartRoundTrips: 3,
+  guideSectionBytes: 20 * 1024,
 });

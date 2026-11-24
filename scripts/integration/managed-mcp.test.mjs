@@ -10,6 +10,7 @@ import pg from "pg";
 import { stringify } from "yaml";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
+import { createMcpRetries } from "../../server/managed/mcp-retries.mjs";
 import { initializeResponse } from "../../server/managed/http.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { createCredentialRevocations } from "../../server/managed/identity.mjs";
@@ -67,6 +68,9 @@ const opaque = () => randomBytes(32).toString("base64url");
 // A personal API key as the API-key slice issues it: 70 characters.
 const apiKeySecret = () => `atlas_${randomBytes(48).toString("base64url")}`;
 const sha = (value) => createHash("sha256").update(value).digest("hex");
+/** DG-343: the retry key a generically keyed write answers when none was sent. */
+const GENERATED_KEY =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Serves `/mcp` the way app.mjs will once mounted (headers, Connection). */
 async function serve(t, dependencies) {
@@ -327,6 +331,11 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
     admin: administration,
     validation,
     layout,
+    // DG-343 (D4c): the generic retry key's store, as composition passes it.
+    retries: createMcpRetries({
+      ...settings,
+      administratorEvidence: groupSeam,
+    }),
     // DG-313: image_create over the image asset adapter, as composition passes it.
     images: composed.dependencies.imageAssets,
     // DG-137 D6a: composition's story step id writer. The nested-direction conversion
@@ -457,7 +466,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
     // the 8 local authoring tools of DG-112 1.2.0 (spec_compile, three
     // compose_* and four catalog_*) and the 7 component_* tools of DG-112
     // step 3, spec_schema and diagram_kinds (1.4.0), public_get (DG-126) and layout_report (DG-117, 1.5.0),
-    // and component_list and diagram_render (1.6.0); 1.7.0 (DG-136) adds no tool; 1.8.0 (DG-144) adds document_read, document_read_flattened, reference_search, document_write, document_create, template_fields and document_validate; 1.9.0 (DG-145) adds no tool; 1.10.0 (DG-181) adds the seven folder_publish* and folder_publication_* tools; 1.11.0 (DG-221) adds no tool; DG-205 adds asset_stats and DG-211 the seven comment_* tools (no version bump); 1.12.0 (DG-260) adds project_list, project_get, project_create and project_set; 1.13.0 (DG-261) adds project_stage_set; 1.14.0 (DG-262) adds project_apply, project_application_decide, project_follow and project_release_add; 1.15.0 (DG-256) adds product_list, product_get and product_create; 1.16.0 (DG-258) adds no tool; 1.17.0 (DG-258) adds product_uses; 1.18.0 (DG-297) adds no tool; 1.19.0 (DG-300) adds shared_folders, shared_folder_create, shared_folder_update, shared_folder_delete and shared_item_move; 1.20.0 (DG-259) adds no tool; 1.21.0 (DG-257) adds product_set_default, product_people_set, product_children_set and product_gallery_set; 1.22.0 (DG-286) adds no tool; 1.23.0 adds authoring_capabilities and the three gated illustration_* tools; 1.24.0 (DG-298) adds no tool; 1.25.0 (DG-299) adds catalog_area_get; 1.26.0 (DG-301) adds asset_access_get, asset_access_set, asset_parts_unreadable and shared_documents; 1.27.0 (DG-311) adds no tool; 1.28.0 (DG-314) adds product_attributes_set and product_catalog_set, and (DG-313) image_create; 1.29.0 (DG-315) adds document_copy; 1.30.0 adds no tool; 1.31.0 (DG-319) adds tags_get, tags_set and tags_suggest; 1.32.0 (DG-287) adds no tool; 1.33.0 (DG-227) adds story_contract, story_read, story_create, story_write, story_validate and story_render; 1.34.0 (DG-323) adds no tool; 1.35.0 (DG-341, 1.32.0 before the story track landed) adds folder_publication_continue; 1.36.0 (DG-334) adds tools_enable; 1.37.0 (DG-330) adds no tool; 2.0.0 (DG-331) adds find and removes reference_search and catalog_search; 3.10.0 (DG-379) adds document_changed_since_visit; 3.11.0 (DG-165) adds document_block_list, document_block_get, document_block_put and document_block_delete (the composition's block adapter); 3.12.0 (RS-36) adds theme_read, theme_write, story_template_read and story_template_write (DG-420); DG-415 to DG-418 add no tool; 3.13.0 (DG-411) adds no tool (insertScene takes section); 3.17.0 (DG-335) adds lock, thread and inbox; 3.19.0 (DG-335 history) adds history; 3.20.0 (DG-335 media and people) adds media and people; 3.21.0 (DG-335 design) adds design; 4.0.0 (DG-227) replaces the six story_* tools with the story facade; 4.1.0 (DG-335 comment, proposal, access, activity and trash) adds comment, proposal, access, activity and trash; 4.2.0 (DG-335 E3) adds project and product; 4.7.0 (DG-388) adds file_import and file_import_status. The pinned number catches a tool missing from both lists.
+    // and component_list and diagram_render (1.6.0); 1.7.0 (DG-136) adds no tool; 1.8.0 (DG-144) adds document_read, document_read_flattened, reference_search, document_write, document_create, template_fields and document_validate; 1.9.0 (DG-145) adds no tool; 1.10.0 (DG-181) adds the seven folder_publish* and folder_publication_* tools; 1.11.0 (DG-221) adds no tool; DG-205 adds asset_stats and DG-211 the seven comment_* tools (no version bump); 1.12.0 (DG-260) adds project_list, project_get, project_create and project_set; 1.13.0 (DG-261) adds project_stage_set; 1.14.0 (DG-262) adds project_apply, project_application_decide, project_follow and project_release_add; 1.15.0 (DG-256) adds product_list, product_get and product_create; 1.16.0 (DG-258) adds no tool; 1.17.0 (DG-258) adds product_uses; 1.18.0 (DG-297) adds no tool; 1.19.0 (DG-300) adds shared_folders, shared_folder_create, shared_folder_update, shared_folder_delete and shared_item_move; 1.20.0 (DG-259) adds no tool; 1.21.0 (DG-257) adds product_set_default, product_people_set, product_children_set and product_gallery_set; 1.22.0 (DG-286) adds no tool; 1.23.0 adds authoring_capabilities and the three gated illustration_* tools; 1.24.0 (DG-298) adds no tool; 1.25.0 (DG-299) adds catalog_area_get; 1.26.0 (DG-301) adds asset_access_get, asset_access_set, asset_parts_unreadable and shared_documents; 1.27.0 (DG-311) adds no tool; 1.28.0 (DG-314) adds product_attributes_set and product_catalog_set, and (DG-313) image_create; 1.29.0 (DG-315) adds document_copy; 1.30.0 adds no tool; 1.31.0 (DG-319) adds tags_get, tags_set and tags_suggest; 1.32.0 (DG-287) adds no tool; 1.33.0 (DG-227) adds story_contract, story_read, story_create, story_write, story_validate and story_render; 1.34.0 (DG-323) adds no tool; 1.35.0 (DG-341, 1.32.0 before the story track landed) adds folder_publication_continue; 1.36.0 (DG-334) adds tools_enable; 1.37.0 (DG-330) adds no tool; 2.0.0 (DG-331) adds find and removes reference_search and catalog_search; 3.10.0 (DG-379) adds document_changed_since_visit; 3.11.0 (DG-165) adds document_block_list, document_block_get, document_block_put and document_block_delete (the composition's block adapter); 3.12.0 (RS-36) adds theme_read, theme_write, story_template_read and story_template_write (DG-420); DG-415 to DG-418 add no tool; 3.13.0 (DG-411) adds no tool (insertScene takes section); 3.17.0 (DG-335) adds lock, thread and inbox; 3.19.0 (DG-335 history) adds history; 3.20.0 (DG-335 media and people) adds media and people; 3.21.0 (DG-335 design) adds design; 4.0.0 (DG-227) replaces the six story_* tools with the story facade; 4.1.0 (DG-335 comment, proposal, access, activity and trash) adds comment, proposal, access, activity and trash; 4.2.0 (DG-335 E3) adds project and product; 4.7.0 (DG-388) adds file_import and file_import_status; 4.8.0 (DG-333), 4.9.0 (DG-333) and 4.10.0 (DG-343) add no tool. The pinned number catches a tool missing from both lists.
     assert.equal(listed.length, 154);
     const session = await ok(alex, "session_get");
     assert.equal(session.subject.id, alex.actor.id);
@@ -1318,13 +1327,17 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
         "precondition-failed",
       );
       assert.deepEqual(await counts(), before, "refusals write nothing");
-      assert.deepEqual(
-        await ok(alex, "folder_delete", {
-          folderId: scratch.id,
-          etag: scratchTag,
-        }),
-        { folderId: scratch.id, deleted: true },
-      );
+      // DG-343: the write also answers the retry key it ran under.
+      const trashed = await ok(alex, "folder_delete", {
+        folderId: scratch.id,
+        etag: scratchTag,
+      });
+      assert.match(trashed.idempotencyKey, GENERATED_KEY);
+      assert.deepEqual(trashed, {
+        folderId: scratch.id,
+        deleted: true,
+        idempotencyKey: trashed.idempotencyKey,
+      });
       assert.deepEqual(
         (
           await db.query(
@@ -1877,6 +1890,131 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
   );
 
   await t.test(
+    "DG-343: an MCP write called twice with one idempotencyKey writes once and answers the first result; other arguments are conflict; a replay in the read-only grace is refused",
+    async () => {
+      const UUID =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+      const keyRows = async (key) =>
+        (
+          await db.query(
+            "SELECT operation,result FROM idempotency_results WHERE key=$1",
+            [key],
+          )
+        ).rows;
+      const folderCount = async () =>
+        (await db.query("SELECT count(*)::int AS n FROM folders")).rows[0].n;
+      // diagram_create (its own key, D4b): one document for two calls.
+      const createKey = randomUUID();
+      const createArgs = {
+        folderId: team.id,
+        title: "Retried create",
+        yaml,
+        schemaVersion: "1",
+        idempotencyKey: createKey,
+      };
+      const first = await ok(alex, "diagram_create", createArgs);
+      assert.equal(first.idempotencyKey, createKey);
+      const beforeRepeat = await counts();
+      const again = await ok(alex, "diagram_create", createArgs);
+      assert.equal(again.document.id, first.document.id);
+      assert.equal(again.idempotencyKey, createKey);
+      assert.deepEqual(await counts(), beforeRepeat);
+      await refused(
+        alex,
+        "diagram_create",
+        { ...createArgs, title: "Other title" },
+        "conflict",
+      );
+      // folder_create (the generic key, D4c): one folder for two calls, the
+      // repeat answers the first folder's id and says it is a replay; the
+      // kept answer holds ids and flags, never the name.
+      const parentId = (await ok(alex, "personal_get")).root.id;
+      const folderKey = randomUUID();
+      const folderArgs = {
+        parentId,
+        name: "Retried folder",
+        idempotencyKey: folderKey,
+      };
+      const made = await ok(alex, "folder_create", folderArgs);
+      assert.equal(made.idempotencyKey, folderKey);
+      assert.match(made.folder.id, UUID);
+      const foldersBefore = await folderCount();
+      const auditBefore = (await counts()).audit;
+      const replay = await ok(alex, "folder_create", folderArgs);
+      assert.equal(replay.replayed, true);
+      assert.equal(replay.idempotencyKey, folderKey);
+      assert.equal(replay.folder.id, made.folder.id);
+      assert.equal(await folderCount(), foldersBefore);
+      assert.equal((await counts()).audit, auditBefore);
+      const rows = await keyRows(folderKey);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].operation, "mcp.write");
+      assert.equal(rows[0].result.tool, "folder_create");
+      assert.doesNotMatch(JSON.stringify(rows[0].result), /Retried folder/);
+      // The same key with other arguments, or on another tool: conflict.
+      await refused(
+        alex,
+        "folder_create",
+        { ...folderArgs, name: "Other folder" },
+        "conflict",
+      );
+      await refused(
+        alex,
+        "tags_set",
+        {
+          kind: "folder",
+          id: made.folder.id,
+          tags: [],
+          idempotencyKey: folderKey,
+        },
+        "conflict",
+      );
+      assert.equal(await folderCount(), foldersBefore);
+      // Without a key one is made and answered.
+      const unkeyed = await ok(alex, "folder_create", {
+        parentId,
+        name: "Unkeyed folder",
+      });
+      assert.match(unkeyed.idempotencyKey, UUID);
+      // A keyed replay is a write: the read-only grace refuses it, for the
+      // content service's key and for the generic one alike.
+      const live = actors.get(alex.secret);
+      actors.set(alex.secret, { ...live, writableUntil: Date.now() - 1 });
+      try {
+        await refused(alex, "diagram_create", createArgs, "session-read-only");
+        await refused(alex, "folder_create", folderArgs, "session-read-only");
+      } finally {
+        actors.set(alex.secret, live);
+      }
+      // A person who can no longer read the folder gets the refusal a fresh
+      // call gets, never the kept ids: another person's key is their own.
+      const other = await refused(
+        dana,
+        "folder_create",
+        folderArgs,
+        "not-found",
+      );
+      assert.equal(other.folder, undefined);
+      // Keys are scoped per person: the same key on a create dana may make
+      // (in her own Personal area) runs fresh, neither alex's replay nor a
+      // conflict with his arguments, and is kept beside his.
+      const danaRoot = (await ok(dana, "personal_get")).root.id;
+      const danaFolders = await folderCount();
+      const own = await ok(dana, "folder_create", {
+        parentId: danaRoot,
+        name: "Retried folder",
+        idempotencyKey: folderKey,
+      });
+      assert.equal(own.replayed, undefined);
+      assert.equal(own.idempotencyKey, folderKey);
+      assert.notEqual(own.folder.id, made.folder.id);
+      assert.equal(own.folder.parentId, danaRoot);
+      assert.equal(await folderCount(), danaFolders + 1);
+      assert.equal((await keyRows(folderKey)).length, 2);
+    },
+  );
+
+  await t.test(
     "authentication: HTTP 401 only at the authentication step",
     async () => {
       // A revoked session behind a key the authenticator still maps: the
@@ -2006,9 +2144,12 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       assert.ok(written.layout.advisories > 0, JSON.stringify(written));
       // The neutral order-platform fixture carries a story, so the write also
       // answers the ids it gave the story steps.
+      // DG-343: a write answers the retry key it ran under (generated when none was given).
+      assert.match(written.idempotencyKey, /^[0-9a-f-]{36}$/);
       assert.deepEqual(Object.keys(written).sort(), [
         "canvasUrl",
         "etag",
+        "idempotencyKey",
         "layout",
         "revision",
         "stepIds",
@@ -2139,7 +2280,8 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
 
       // Catalog reads: exactly local's answers for the release catalog.
       // DG-331: find's catalog verb answers what local catalog_search
-      // answers; no query there is local's empty query.
+      // answers; no query there is local's empty query. DG-343: plus
+      // `truncated`, true exactly when local finds a match past the limit.
       for (const args of [
         { query: "lambda" },
         { query: "warehouse", limit: 50 },
@@ -2147,6 +2289,11 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
         { query: "" },
       ]) {
         const { query, ...rest } = args;
+        const limit = args.limit ?? 20;
+        const past = await local(localCatalogTools, "catalog_search", {
+          ...args,
+          limit: limit + 1,
+        });
         // A facade's answer names its verb.
         assert.deepEqual(
           await ok(bea, "find", {
@@ -2157,10 +2304,16 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
           {
             verb: "catalog",
             ...(await local(localCatalogTools, "catalog_search", args)),
+            truncated: past.results.length > limit,
           },
           JSON.stringify(args),
         );
       }
+      // The empty query matches more than the default limit.
+      assert.equal(
+        (await ok(bea, "find", { verb: "catalog" })).truncated,
+        true,
+      );
       const lambda = (
         await ok(bea, "find", { verb: "catalog", query: "lambda" })
       ).results[0].name;
@@ -2369,7 +2522,10 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
         await refused(who, "catalog_update", fill, "forbidden");
       assert.equal(await version(), writesBefore);
       const filled = await ok(gail, "catalog_update", fill);
+      // DG-343: the write also answers the retry key it ran under.
+      assert.match(filled.idempotencyKey, GENERATED_KEY);
       assert.deepEqual(filled, {
+        idempotencyKey: filled.idempotencyKey,
         vendor: "aws",
         written: ["dg112-generic"],
         skippedCurated: [],
@@ -2457,9 +2613,13 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       );
 
       // component_status: a reader of the unpublished draft and an outsider see nothing.
+      // DG-343: the create also answered the retry key it ran under; the
+      // status read is the create's answer without it.
+      const { idempotencyKey: createKey, ...createdStatus } = created;
+      assert.match(createKey, GENERATED_KEY);
       assert.deepEqual(
         await ok(bea, "component_status", { documentId: answers }),
-        created,
+        createdStatus,
       );
       for (const who of [chris, dana])
         await refused(
@@ -3192,15 +3352,20 @@ story:
       });
       const mine = created.folder;
       assert.equal(mine.name, "Chris sorted");
-      assert.deepEqual(
-        await ok(chris, "shared_item_move", {
-          itemId: item.id,
-          kind: "folder",
-          area: "folder",
-          folderId: mine.id,
-        }),
-        { area: "folder", folderId: mine.id, sharedWithEveryone: false },
-      );
+      // DG-343: the write also answers the retry key it ran under.
+      const placed = await ok(chris, "shared_item_move", {
+        itemId: item.id,
+        kind: "folder",
+        area: "folder",
+        folderId: mine.id,
+      });
+      assert.match(placed.idempotencyKey, GENERATED_KEY);
+      assert.deepEqual(placed, {
+        area: "folder",
+        folderId: mine.id,
+        sharedWithEveryone: false,
+        idempotencyKey: placed.idempotencyKey,
+      });
       assert.deepEqual(await placementOf(chris), {
         area: "folder",
         folderId: mine.id,
@@ -3282,13 +3447,16 @@ story:
         { folderId: mine.id, etag: created.etag },
         "precondition-failed",
       );
-      assert.deepEqual(
-        await ok(chris, "shared_folder_delete", {
-          folderId: mine.id,
-          etag: renamed.etag,
-        }),
-        { folderId: mine.id, deleted: true },
-      );
+      const removed = await ok(chris, "shared_folder_delete", {
+        folderId: mine.id,
+        etag: renamed.etag,
+      });
+      assert.match(removed.idempotencyKey, GENERATED_KEY);
+      assert.deepEqual(removed, {
+        folderId: mine.id,
+        deleted: true,
+        idempotencyKey: removed.idempotencyKey,
+      });
       assert.deepEqual(await placementOf(chris), {
         area: "top",
         sharedWithEveryone: false,

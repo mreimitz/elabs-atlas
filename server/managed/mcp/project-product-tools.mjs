@@ -97,7 +97,12 @@ export function projectFacade({ projects, maxBodyBytes }) {
         properties: { documentId: PROJECT, ...paging() },
         required: ["documentId"],
         example: { documentId: SAMPLE_DOCUMENT, limit: 20 },
-        errors: [...READ_ERRORS, "invalid-cursor", "capacity-exceeded"],
+        errors: [
+          ...READ_ERRORS,
+          "invalid-cursor",
+          "read-budget",
+          "limit-reached",
+        ],
         output: {
           type: "object",
           properties: {

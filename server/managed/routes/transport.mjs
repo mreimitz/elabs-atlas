@@ -259,6 +259,8 @@ export function publicError(error) {
           ? outageMessage(error.cause)
           : error.message,
       ...(error.problems ? { problems: error.problems } : {}),
+      // DG-343: a named refusal rule (routes/domain.mjs `withRule`).
+      ...(typeof error.rule === "string" ? { rule: error.rule } : {}),
     };
   const code =
     error instanceof IdentityError ||

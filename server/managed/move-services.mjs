@@ -16,7 +16,7 @@ import { withOwner } from "./item-fields.mjs";
 import {
   areaSlotsOf,
   catalogPlace,
-  kindsPlaceable,
+  requireKindsPlaceable,
 } from "./catalog-documents.mjs";
 import { DESIGN_ROOT_SLOT } from "./area-slots.mjs";
 import { DESIGN_RECORD_KINDS } from "./repositories/design-records.mjs";
@@ -200,7 +200,11 @@ export function createMoveServices(config) {
    * (DG-136: a Markdown document stays out of the Components and Catalog
    * folders), alone or inside a moved folder: `invalid-input`, as
    * `catalogMove`. The moved folder's own sub-folders carry no area slot, so
-   * the destination's slots decide.
+   * the destination's slots decide. DG-343: a document moved alone to the
+   * top of Public/Projects is refused naming its rule (`rule`
+   * `public-projects-only`); a folder moved there is the folder rules'
+   * (`profileMove`: only a project folder), its documents keeping their own
+   * folder.
    */
   async function kindMove(tx, state, facts, r, destinationFolderId) {
     const ids =
@@ -210,8 +214,9 @@ export function createMoveServices(config) {
     const kinds = [
       ...new Set(ids.map((id) => facts.documents[id]?.kind).filter(Boolean)),
     ];
-    if (!(await kindsPlaceable(tx, c, state, destinationFolderId, kinds)))
-      throw new StoreError("invalid-input");
+    await requireKindsPlaceable(tx, c, state, destinationFolderId, kinds, {
+      folderMove: r.kind === "folder",
+    });
     await defaultMove(tx, state, facts, r, destinationFolderId, ids, kinds);
     await profileMove(tx, state, facts, r, destinationFolderId);
   }

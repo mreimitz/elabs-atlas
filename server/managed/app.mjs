@@ -84,8 +84,8 @@ export async function createManagedServer({
         ...readCost(),
       }),
     );
-    const fail = (status, code, message, problems) =>
-      failure(req, res, status, code, message, requestId, problems);
+    const fail = (status, code, message, problems, rule) =>
+      failure(req, res, status, code, message, requestId, problems, rule);
     // A caught internal failure: answered like `publicError` says, and a 5xx
     // also names its cause in one `request-failed` entry (DG-61).
     const failWith = (error, mapped = publicError(error)) => {
@@ -96,7 +96,13 @@ export async function createManagedServer({
         code: mapped.code,
         error,
       });
-      return fail(mapped.status, mapped.code, mapped.message, mapped.problems);
+      return fail(
+        mapped.status,
+        mapped.code,
+        mapped.message,
+        mapped.problems,
+        mapped.rule,
+      );
     };
     try {
       const count = (requestCounts.get(req.socket) ?? 0) + 1;

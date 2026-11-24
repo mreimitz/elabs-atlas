@@ -315,6 +315,8 @@ export function threadFacade({ comments, maxBodyBytes }) {
       },
       "mark-read": {
         hint: "write",
+        // DG-343: a repeat leaves the same state, so no retry key.
+        idempotent: true,
         summary:
           "Marks the thread read for you (your own read state; nobody else sees it).",
         properties: { threadId: THREAD },
@@ -329,6 +331,8 @@ export function threadFacade({ comments, maxBodyBytes }) {
       },
       mute: {
         hint: "write",
+        // DG-343: a repeat leaves the same state, so no retry key.
+        idempotent: true,
         summary:
           "Mutes (muted true) or unmutes (false) the thread for you: a muted thread sends you no notices.",
         properties: {
@@ -354,7 +358,8 @@ export function threadFacade({ comments, maxBodyBytes }) {
 
 const INBOX_READ_ERRORS = [
   "invalid-request",
-  "capacity-exceeded",
+  "read-budget",
+  "limit-reached",
   "timed-out",
   "service-unavailable",
 ];
@@ -448,6 +453,8 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
       },
       "mark-read": {
         hint: "write",
+        // DG-343: a repeat leaves the same state, so no retry key.
+        idempotent: true,
         summary:
           "Marks one of your entries read (an entry already read stays read). An id that is not one of your own entries is not-found.",
         properties: {
@@ -471,6 +478,8 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
       },
       "mark-all-read": {
         hint: "write",
+        // DG-343: a repeat leaves the same state, so no retry key.
+        idempotent: true,
         summary: "Marks every one of your entries read, up to now.",
         properties: {},
         example: {},
@@ -501,6 +510,8 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
       },
       "set-watch": {
         hint: "write",
+        // DG-343: a repeat leaves the same state, so no retry key.
+        idempotent: true,
         summary:
           'Sets your own notification choice for one document you may read; "default" removes it. Changes only what reaches your inbox. Returns the stored {state}.',
         properties: {
@@ -533,6 +544,8 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
       },
       "set-settings": {
         hint: "write",
+        // DG-343: a repeat leaves the same state, so no retry key.
+        idempotent: true,
         summary: `Replaces the notice kinds you switched off (each at most once; [] switches every kind on again). Kinds: ${NOTIFICATION_EVENTS.join(", ")}. Returns {offEvents}.`,
         properties: {
           offEvents: {

@@ -40,6 +40,7 @@ import {
   instructionsFor,
   protocolEra,
 } from "../../server/managed/mcp/protocol.mjs";
+import * as protocolModule from "../../server/managed/mcp/protocol.mjs";
 import {
   ENVELOPE_BYTES,
   ERROR_DIAGNOSTICS,
@@ -805,6 +806,8 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       }),
       createDocument: method("createDocument", {
         value: documentOf(ID(12), ID(1), "Plan"),
+        // The content service's create answers the new document's etag.
+        etag: ETAG2,
       }),
       // DG-227: POST /api/v1/stories (story verb create).
       createStory: method("createStory", {
@@ -1283,10 +1286,18 @@ function assertRefusal(response, status, code) {
   assert.equal(response.json.id, null);
   assert.equal(typeof response.json.error.code, "number");
   assert.equal(response.json.error.data.code, code);
-  assert.deepEqual(Object.keys(response.json.error.data).sort(), [
-    "code",
-    "requestId",
-  ]);
+  // DG-343: a 429 also carries its Retry-After wait in the body.
+  assert.deepEqual(
+    Object.keys(response.json.error.data).sort(),
+    status === 429
+      ? ["code", "requestId", "retryAfterSeconds"]
+      : ["code", "requestId"],
+  );
+  if (status === 429)
+    assert.equal(
+      String(response.json.error.data.retryAfterSeconds),
+      response.headers["retry-after"],
+    );
   assert.equal(response.headers["cache-control"], "no-store");
 }
 
@@ -1802,7 +1813,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.9.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0
+    version: "4.10.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1895,7 +1906,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.9.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0
+    version: "4.10.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0
   },
 };
 
@@ -2305,7 +2316,12 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
         `${entry.name}.${key} description`,
       );
     const hints = entry.annotations;
-    assert.equal(hints.openWorldHint, false);
+    // DG-343: image_create downloads a url from outside Atlas.
+    assert.equal(
+      hints.openWorldHint,
+      entry.name === "image_create",
+      entry.name,
+    );
     assert.equal(hints.title, entry.title);
     // template_fields lists placeholders, or fills and saves them (DG-144);
     // product_set_default (DG-257, the contract's name) saves.
@@ -2314,6 +2330,9 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "product_set_default" &&
       // DG-334: tools_enable saves the key's tool groups (a preference).
       entry.name !== "tools_enable" &&
+      // DG-343: their first call creates the person's Personal area.
+      entry.name !== "workspace_tree" &&
+      entry.name !== "personal_get" &&
       // DG-335: the lock, thread, inbox, history, media and design facades
       // have write verbs; DG-227: so has the story facade.
       // DG-335: so have comment, proposal, access, activity (visit) and
@@ -2338,7 +2357,67 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
         entry.name,
       );
     assert.equal(hints.readOnlyHint, readOnly, entry.name);
+    // DG-343: idempotent where true: every read, the two reads that create
+    // the Personal area once, and a write that requires a pinning argument
+    // (a repeat finds the state moved) or promises that repeating it
+    // changes nothing (project_follow). A facade with a write verb is not,
+    // unless every write verb only records the person's own state (inbox,
+    // fix round 1 of the D4c review).
+    const idempotent =
+      readOnly ||
+      entry.name === "inbox" ||
+      entry.name === "workspace_tree" ||
+      entry.name === "personal_get" ||
+      entry.name === "project_follow" ||
+      // DG-343 (D4c): tools_enable sets the key's groups to a value, so a
+      // repeat changes nothing; it takes no retry key (groups.mjs).
+      entry.name === "tools_enable" ||
+      (!/^[a-z]+$/.test(entry.name) &&
+        ["etag", "expectedRevisionId", "expectedRevision"].some((name) =>
+          schema.required.includes(name),
+        ));
+    assert.equal(hints.idempotentHint, idempotent, entry.name);
   }
+  // A create is never idempotent: a repeat makes a second item.
+  for (const create of [
+    "diagram_create",
+    "document_create",
+    "folder_create",
+    "image_create",
+    "project_create",
+    "product_create",
+    "shared_folder_create",
+    "comment_create",
+    "document_copy",
+    "proposal_submit",
+  ])
+    assert.equal(
+      tools.find((entry) => entry.name === create).annotations.idempotentHint,
+      false,
+      create,
+    );
+  // A create stays not idempotent with its optional idempotencyKey (DG-343,
+  // D4b): without a key the tool makes one, so a plain repeat creates again.
+  for (const keyed of ["diagram_create", "document_create", "proposal_submit"])
+    assert.ok(
+      tools.find((entry) => entry.name === keyed).inputSchema.properties
+        .idempotencyKey,
+      keyed,
+    );
+  // component_publish is idempotent: it pins expectedRevisionId, and since
+  // DG-343 (D0) a second proposal of one revision is refused, so a repeat
+  // publishes nothing twice and proposes nothing twice.
+  for (const pinned of [
+    "diagram_write",
+    "document_write",
+    "diagram_trash",
+    "component_publish",
+  ])
+    assert.equal(
+      tools.find((entry) => entry.name === pinned).annotations.idempotentHint,
+      true,
+      pinned,
+    );
   for (const destructive of [
     "diagram_trash",
     "diagram_move",
@@ -2581,6 +2660,10 @@ test("tools call the route adapters with the route's arguments", async (t) => {
     starter: "blank",
   });
   assert.ok(result.value.document, JSON.stringify(result.value));
+  // DG-343: the first save's etag and expectedRevisionId, no read needed.
+  assert.equal(result.value.etag, ETAG2);
+  assert.equal(result.value.revisionId, ID(3));
+  assert.equal(result.value.revisionId, result.value.document.headRevisionId);
   assert.equal(last("createDocument").input.yaml, 'diagram: "1"\n# blank\n');
   assert.equal(last("createDocument").input.schemaVersion, "1");
   assert.deepEqual(last("starter"), { kind: "architecture", id: "blank" });
@@ -3248,6 +3331,160 @@ test("diagram_trash: a document a published version came from says so, in the ro
   );
 });
 
+test("DG-343: invalid arguments name the allowed values and, where safe, the value sent", async (t) => {
+  const { mcp } = build({ rateLimit: unlimited });
+  const port = await serve(t, { mcp });
+  const issuesOf = async (args) => {
+    const { isError, value } = await tool(port, "diagram_create", {
+      ...VALID.diagram_create,
+      ...args,
+    });
+    assert.equal(isError, true);
+    assert.equal(value.code, "invalid-request");
+    return value.issues.join("\n");
+  };
+  // An enum: the value sent and every allowed value.
+  assert.match(
+    await issuesOf({ kind: "dok" }),
+    /^\/kind: "dok" is not one of the allowed values: "diagram", "component", "catalog-entry", "doc"$/m,
+  );
+  // A long string is never shown back; the allowed values still are.
+  const long = "x".repeat(65);
+  const hidden = await issuesOf({ kind: long });
+  assert.match(hidden, /^\/kind: is not one of the allowed values: "diagram"/m);
+  assert.doesNotMatch(hidden, /xxxx/);
+  // A wrong type names the type received, never the value.
+  const typed = await issuesOf({ title: { secret: "s3cr3t" } });
+  assert.match(typed, /^\/title: must be string, got object$/m);
+  assert.doesNotMatch(typed, /s3cr3t/);
+  // A pattern or format failure never shows the value.
+  const format = await issuesOf({ folderId: "not-a-uuid-s3cr3t" });
+  assert.match(format, /^\/folderId: /m);
+  assert.doesNotMatch(format, /s3cr3t/);
+});
+
+test("DG-343: diagram_read on a kind other tools change answers a hint naming them", async (t) => {
+  const expected = {
+    diagram: undefined,
+    component: undefined,
+    "catalog-entry": undefined,
+    doc: /document_read[\s\S]*document_write/,
+    theme: /design, verb draft[\s\S]*proposal_submit[\s\S]*theme_read/,
+    "document-design": /design, verb draft[\s\S]*proposal_submit/,
+  };
+  for (const [kind, hint] of Object.entries(expected)) {
+    const { mcp } = build({
+      overrides: {
+        getDocument: () => ({
+          value: documentOf(ID(2), ID(1), "Read", { kind }),
+          etag: ETAG,
+        }),
+      },
+    });
+    const read = await tool(await serve(t, { mcp }), "diagram_read", {
+      documentId: ID(2),
+    });
+    assert.equal(read.isError, false, kind);
+    assert.equal(read.value.document.kind, kind);
+    if (hint === undefined) assert.equal(read.value.hint, undefined, kind);
+    else assert.match(read.value.hint, hint, kind);
+  }
+});
+
+test("DG-343: precondition-failed carries the current etag of the pinned document or folder", async (t) => {
+  const stale = () => {
+    throw new StoreError("precondition-failed");
+  };
+  const answer = async (name, overrides) => {
+    const { mcp } = build({ overrides });
+    const port = await serve(t, { mcp });
+    return (await tool(port, name, VALID[name])).value;
+  };
+  // A document's etag: read again as this person (the fake reads ETAG).
+  let value = await answer("diagram_write", { saveRevision: stale });
+  assert.equal(value.code, "precondition-failed");
+  assert.equal(value.currentEtag, ETAG);
+  value = await answer("diagram_rename", { renameDocument: stale });
+  assert.equal(value.currentEtag, ETAG);
+  // A project's and a product's etag are their document's (DG-343, D4b).
+  for (const [name, method] of [
+    ["project_set", "setProject"],
+    ["project_stage_set", "setProjectStage"],
+    ["product_set_default", "setProductDefault"],
+    ["product_people_set", "setProductPeople"],
+    ["product_children_set", "setProductChildren"],
+    ["product_gallery_set", "setProductGallery"],
+    ["product_attributes_set", "setProductAttributes"],
+    ["product_catalog_set", "setProductCatalog"],
+  ]) {
+    value = await answer(name, { [method]: stale });
+    assert.equal(value.code, "precondition-failed", name);
+    assert.equal(value.currentEtag, ETAG, name);
+  }
+  // A folder's etag.
+  value = await answer("folder_rename", { renameFolder: stale });
+  assert.equal(value.code, "precondition-failed");
+  assert.equal(value.currentEtag, ETAG);
+  // A proposal's etag is not a document's: nothing is added.
+  value = await answer("proposal_decide", { decideProposal: stale });
+  assert.equal(value.code, "precondition-failed");
+  assert.equal(Object.hasOwn(value, "currentEtag"), false);
+  // Another code adds nothing; nor does a read that fails (not visible).
+  value = await answer("diagram_write", {
+    saveRevision: () => {
+      throw new StoreError("conflict");
+    },
+  });
+  assert.equal(value.code, "conflict");
+  assert.equal(Object.hasOwn(value, "currentEtag"), false);
+  let reads = 0;
+  value = await answer("diagram_write", {
+    saveRevision: stale,
+    getDocument: () => {
+      reads++;
+      throw new StoreError("not-found");
+    },
+  });
+  assert.equal(value.code, "precondition-failed");
+  assert.equal(Object.hasOwn(value, "currentEtag"), false);
+  assert.ok(reads >= 1, "the current etag was looked up");
+});
+
+test(
+  "DG-343: a slow current-etag read gives nothing rather than holding the refusal",
+  { timeout: 15_000 },
+  async (t) => {
+    // folder_rename reads nothing before its write (diagram_write's guard
+    // reads the document first), so only the current-etag read hangs. It is
+    // released when the test ends, so an unbounded read fails the test
+    // instead of holding the server open.
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    t.after(() => release({ etag: ETAG }));
+    const { mcp } = build({
+      overrides: {
+        renameFolder: () => {
+          throw new StoreError("precondition-failed");
+        },
+        // Answers only after the test.
+        getFolder: () => held,
+      },
+    });
+    const port = await serve(t, { mcp });
+    const started = Date.now();
+    const value = (await tool(port, "folder_rename", VALID.folder_rename))
+      .value;
+    assert.equal(value.code, "precondition-failed");
+    assert.equal(Object.hasOwn(value, "currentEtag"), false);
+    assert.ok(
+      Date.now() - started < protocolModule.CURRENT_ETAG_MS + 3_000,
+      String(Date.now() - started),
+    );
+  },
+);
+
 test("service failures map exactly like the HTTP routes", async (t) => {
   const store = (code) => () => {
     throw new StoreError(code);
@@ -3784,6 +4021,7 @@ test("per-credential rate limit with Retry-After, before authentication", async 
   const limited = await rpc(port, "ping");
   assertRefusal(limited, 429, "capacity-exceeded");
   assert.equal(limited.headers["retry-after"], "60");
+  assert.equal(limited.json.error.data.retryAfterSeconds, 60);
   assert.equal(secrets.length, seen, "no authentication once over the limit");
   assert.deepEqual(
     logs.find((entry) => entry.event === "mcp-rate-limited"),
@@ -4052,6 +4290,7 @@ test("a person's keys share one budget, and the process caps requests in progres
     });
     assertRefusal(waiting, 429, "capacity-exceeded");
     assert.equal(waiting.headers["retry-after"], "1");
+    assert.equal(waiting.json.error.data.retryAfterSeconds, 1);
     // Its own slots were given back at once.
     assert.equal(busy.mcp.limiter.personInFlight(ID(101)), 0);
   } finally {
@@ -6157,6 +6396,9 @@ test("DG-168: the MCP catalog tools find the Design family's pieces, never as no
     limit: 50,
   });
   assert.equal(all.value.results.length, design.entries.length);
+  // DG-343: truncated says whether more entries match than limit returned.
+  assert.equal(all.value.truncated, false);
+  assert.equal(found.value.truncated, false);
   // DG-331: no query is every entry (catalog_search took an empty one).
   const only = await tool(port, "find", {
     verb: "catalog",
@@ -6167,6 +6409,27 @@ test("DG-168: the MCP catalog tools find the Design family's pieces, never as no
     only.value.results.map((r) => r.name),
     ["design/streak-light", "design/streak-left", "design/streak-on-dark"],
   );
+  assert.ok(design.entries.length > 3);
+  assert.equal(only.value.truncated, true);
+  // Exactly the matches that fit: not truncated.
+  const exact = await tool(port, "find", {
+    verb: "catalog",
+    vendor: "design",
+    limit: design.entries.length,
+  });
+  assert.equal(exact.value.results.length, design.entries.length);
+  assert.equal(exact.value.truncated, false);
+  // A node match plus pieces past the limit is truncated too.
+  const mixed = await tool(port, "find", {
+    verb: "catalog",
+    query: "streak",
+    limit: 1,
+  });
+  assert.deepEqual(
+    mixed.value.results.map((r) => r.name),
+    ["aws/compute/lambda"],
+  );
+  assert.equal(mixed.value.truncated, true);
   for (const args of [
     { query: "swoosh", usableIn: "architecture" },
     { query: "swoosh", vendor: "aws" },
@@ -6212,11 +6475,14 @@ test("guide kind selection is additive and carries shared authoring rules", asyn
   // DG-174: the illustration kind is the seventh.
   assert.equal(discovery.value.kinds.length, 7);
   assert.equal(discovery.value.kinds.at(-1).kind, "illustration");
-  assert.equal(discovery.value.sessionRules, initial.value.authoringRules);
-  assert.match(initial.value.authoringRules, /Reconciliation mode/);
-  assert.match(initial.value.authoringRules, /dependencySelections/);
+  // DG-343: the shared rules are served once, by start (sessionRules); write
+  // points there instead of repeating 13 KB.
+  assert.match(initial.value.authoringRules, /guide \{verb: "start"\}/);
+  assert.notEqual(discovery.value.sessionRules, initial.value.authoringRules);
+  assert.match(discovery.value.sessionRules, /Reconciliation mode/);
+  assert.match(discovery.value.sessionRules, /dependencySelections/);
   assert.match(
-    initial.value.authoringRules,
+    discovery.value.sessionRules,
     /avoid workspace_tree and personal_get/,
   );
   for (const { kind, sketch } of discovery.value.kinds) {
@@ -6287,11 +6553,36 @@ test("guide kind doc is the document drafting guide, offered with the document t
   assert.match(offered.description, /\bdoc\b/);
   const guide = await tool(port, "guide", { verb: "write", kind: "doc" });
   assert.equal(guide.isError, false);
-  assert.deepEqual(guide.value, {
+  // DG-343: the groups note (derived from the tools the text names) is the
+  // one key beyond the guide.
+  const { groups, ...docGuide } = guide.value;
+  assert.match(groups, /documents group: .*document_validate/);
+  assert.match(groups, /tools_enable.*reconnect/);
+  // DG-343: the design sections are served one at a time (design argument).
+  const { whitepaper, web, ...base } = JSON.parse(
+    JSON.stringify(DOCUMENT_GUIDE),
+  );
+  const { designs, ...docBase } = docGuide;
+  assert.deepEqual(docBase, { verb: "write", kind: "doc", ...base });
+  assert.match(designs, /design: "web"[\s\S]*design: "whitepaper"/);
+  for (const [design, section] of Object.entries({ whitepaper, web })) {
+    const served = await tool(port, "guide", {
+      verb: "write",
+      kind: "doc",
+      design,
+    });
+    assert.equal(served.isError, false, design);
+    const { groups: _groups, ...value } = served.value;
+    assert.deepEqual(value, { verb: "write", kind: "doc", design, ...section });
+  }
+  // design is only for a Markdown document.
+  const other = await tool(port, "guide", {
     verb: "write",
-    kind: "doc",
-    ...JSON.parse(JSON.stringify(DOCUMENT_GUIDE)),
+    kind: "sequence",
+    design: "web",
   });
+  assert.equal(other.value.code, "invalid-request");
+  assert.match(other.value.issues.join(" "), /design: only with kind "doc"/);
   // Static text: no adapter is read, not even the layout guide.
   assert.deepEqual(calls, []);
   // The discovery list stays the diagram types.
@@ -6667,9 +6958,10 @@ test("diagram_write adds the saved revision's layout summary, best effort and af
     labelGrowth: false,
   });
   assert.equal(argument.actor.id, ID(100));
-  // The existing fields are unchanged.
+  // The existing fields are unchanged (DG-343 adds the idempotencyKey).
   assert.deepEqual(Object.keys(written.value).sort(), [
     "etag",
+    "idempotencyKey",
     "layout",
     "revision",
   ]);
@@ -6806,7 +7098,11 @@ test("diagram_write never fails or waits long for its layout summary", async (t)
   const { mcp } = build({ omit: ["layout"] });
   const port = await serve(t, { mcp });
   const written = await tool(port, "diagram_write", VALID.diagram_write);
-  assert.deepEqual(Object.keys(written.value).sort(), ["etag", "revision"]);
+  assert.deepEqual(Object.keys(written.value).sort(), [
+    "etag",
+    "idempotencyKey",
+    "revision",
+  ]);
   // A refused save never asks for a layout.
   const refused = build({
     overrides: {
@@ -7817,7 +8113,8 @@ test("rename, move, trash, restore, history, published reads, proposal_submit an
     [
       "proposal_submit",
       { ...VALID.proposal_submit, targetDocumentId: IMAGE_DOC },
-      "submitProposal",
+      // DG-343: after the submit, the submitted document's etag.
+      ["submitProposal", "getDocument"],
     ],
     // The etag the rename, trash and restore above need, and no text.
     ["document_read", { documentId: IMAGE_DOC }, "getDocument"],
@@ -7831,7 +8128,7 @@ test("rename, move, trash, restore, history, published reads, proposal_submit an
     );
     assert.deepEqual(
       fromRoute(calls.slice(before).map(([method]) => method)),
-      [adapter],
+      [adapter].flat(),
       name,
     );
   }
@@ -7880,9 +8177,11 @@ test("rename, move, trash, restore and submit take a document through their rout
       "proposal_submit",
       { ...VALID.proposal_submit, targetDocumentId: DOC },
       "submitProposal",
+      // DG-343: the submitted document's etag, read after the submit.
+      ["getDocument"],
     ],
   ];
-  for (const [name, args, writer] of lifted) {
+  for (const [name, args, writer, after = []] of lifted) {
     const before = calls.length;
     const result = await tool(port, name, args);
     assert.equal(
@@ -7892,8 +8191,12 @@ test("rename, move, trash, restore and submit take a document through their rout
     );
     const made = calls.slice(before);
     // Exactly the route's one adapter call: no kind lookup before it (only
-    // the DG-315 Public placement reads).
-    assert.deepEqual(fromRoute(made.map(([method]) => method)), [writer], name);
+    // the DG-315 Public placement reads), then any read after it.
+    assert.deepEqual(
+      fromRoute(made.map(([method]) => method)),
+      [writer, ...after],
+      name,
+    );
     const [, input] = made.find(([method]) => method === writer);
     assert.equal(input.actor.id, ID(100), name);
     const id =

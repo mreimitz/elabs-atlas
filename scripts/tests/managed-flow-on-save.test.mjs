@@ -442,9 +442,12 @@ test("diagram_write stores flow and reports the converted zones; a second save i
   assert.deepEqual(first.converted, [
     { zone: "outer", direction: "TB", flow: "across" },
   ]);
+  // DG-343: a write answers the retry key it ran under (generated when none was given).
+  assert.match(first.idempotencyKey, /^[0-9a-f-]{36}$/);
   assert.deepEqual(Object.keys(first).sort(), [
     "converted",
     "etag",
+    "idempotencyKey",
     "revision",
   ]);
   assert.equal(Object.hasOwn(first.revision, "yaml"), false);

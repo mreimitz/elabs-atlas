@@ -412,6 +412,12 @@ test("DG-384: guide write for documents serves the import recipe", async () => {
   assert.match(value.import.steps[4], /image_create/);
 });
 
+test("DG-343: guide render for a diagram says browser sign-in is separate from the API key", async () => {
+  const { rules } = await run({ verb: "render", kind: "architecture" });
+  assert.match(rules.join("\n"), /browser sign-in is separate/);
+  assert.match(rules.join("\n"), /never guess an address/i);
+});
+
 // DG-333 "Served skill", owner decision 2026-11-24 ("Assistants too"): a connected
 // assistant fetches the skill package through guide, file by file, as the settings
 // tab's download holds it.

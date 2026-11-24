@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { writeError } from "../routes/domain.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
@@ -18,9 +18,18 @@ import {
   refuseStoryKind,
   refuseProjectKind,
   refuseProductKind,
+  createdPins,
+  keyedOptions,
+  keyExtra,
+  retryKey,
 } from "./documents.mjs";
 import { ToolArgumentError } from "./errors.mjs";
-import { contractField, etag, uuid } from "./schemas.mjs";
+import {
+  contractField,
+  etag,
+  idempotencyKeyProperty,
+  uuid,
+} from "./schemas.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 
 /**
@@ -98,6 +107,32 @@ function preparation(text, head, randomId) {
     // As in the editor: a writer that throws leaves the text as typed.
     return { prepared: text, moved: text };
   }
+}
+
+/**
+ * DG-343: the heading-id source of a keyed document_create or document_write:
+ * base36 characters drawn from SHA-256 of the key and a counter, so a retry
+ * with the same key and text prepares the same text and answers the same
+ * headingIdsAdded as the first call. Heading ids are visible in the text and
+ * need no secrecy; a key the tool made is itself random.
+ */
+export function keyedHeadingIds(key) {
+  const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz";
+  let block = 0,
+    bytes = Buffer.alloc(0),
+    at = 0;
+  return (length) => {
+    let out = "";
+    while (out.length < length) {
+      if (at >= bytes.length) {
+        bytes = createHash("sha256").update(`${key}:${block++}`).digest();
+        at = 0;
+      }
+      const byte = bytes[at++];
+      if (byte < 252) out += BASE36[byte % 36];
+    }
+    return out;
+  };
 }
 
 /**
@@ -514,7 +549,15 @@ function documentWriteTools({
    * then writes.saveRevision with the actor, as POST .../revisions does.
    * `head` is the replaced revision's text when the caller already read it.
    */
-  async function saveDocument({ actor, requestId, state, args, text, head }) {
+  async function saveDocument({
+    actor,
+    requestId,
+    state,
+    args,
+    text,
+    head,
+    tool: name,
+  }) {
     checkSize(text);
     const { documentId, expectedRevisionId } = args;
     if (head === undefined) {
@@ -525,7 +568,11 @@ function documentWriteTools({
         ? await revisionText(actor, documentId, expectedRevisionId)
         : undefined;
     }
-    const { prepared, moved } = preparation(text, head);
+    const { prepared, moved } = preparation(
+      text,
+      head,
+      state.idempotencyKey ? keyedHeadingIds(state.idempotencyKey) : undefined,
+    );
     const changes = headingIdChanges({ prepared, moved, head });
     const unchanged = head !== undefined && prepared === head;
     const dryRun = args.dryRun === true || unchanged;
@@ -544,6 +591,9 @@ function documentWriteTools({
         ifMatch: args.etag,
         requestId: requestId ?? randomUUID(),
         ...(dryRun ? { dryRun: true } : {}),
+        // DG-343: document_write's key; an unchanged text is a dry run and
+        // takes none.
+        ...(dryRun ? {} : keyedOptions(name, args, state.idempotencyKey)),
       });
     } catch (error) {
       state.diagnosis =
@@ -580,6 +630,7 @@ function documentWriteTools({
       etag: saved.etag,
       ...changes,
       ...addresses(documentId, DOCUMENT_KIND),
+      ...keyExtra(state),
     };
   }
 
@@ -667,7 +718,7 @@ function documentWriteTools({
         "request-too-large",
       ],
       result:
-        "`{revision, etag, headingIdsAdded, headingIdsAddedCount, headingIdsRemoved, headingIdsRemovedCount, addresses}`; a text that saves nothing `{unchanged, revisionId}`",
+        "`{revision, etag, idempotencyKey, headingIdsAdded, headingIdsAddedCount, headingIdsRemoved, headingIdsRemovedCount, addresses}`; a text that saves nothing `{unchanged, revisionId}`",
       operation:
         "`getDocument`, `getRevision`, `saveRevision`, after the editor's heading-id preparation (a lost id is never reused)",
       example: {
@@ -706,13 +757,23 @@ function documentWriteTools({
           description:
             "true: run the whole save and discard it, so nothing is written. Returns {dryRun: true, valid, diagnostics, …} or exactly the error the save would return. Default false.",
         },
+        idempotencyKey: idempotencyKeyProperty(),
       },
       required: ["documentId", "etag", "expectedRevisionId", "text"],
-      errorExtra,
+      errorExtra: (state) => ({ ...errorExtra(state), ...keyExtra(state) }),
       // DG-315: the text budget is refused before the Public guard reads.
       precheck: ({ args }) => checkSize(args.text),
-      run: ({ actor, args, requestId, state }) =>
-        saveDocument({ actor, requestId, state, args, text: args.text }),
+      run: ({ actor, args, requestId, state }) => {
+        retryKey(args, state);
+        return saveDocument({
+          actor,
+          requestId,
+          state,
+          args,
+          text: args.text,
+          tool: "document_write",
+        });
+      },
     }),
     tool({
       name: "document_create",
@@ -726,7 +787,8 @@ function documentWriteTools({
         "session-read-only",
         "request-too-large",
       ],
-      result: "`{document, headingIdsAdded, headingIdsAddedCount, addresses}`",
+      result:
+        "`{document, etag, revisionId, idempotencyKey, headingIdsAdded, headingIdsAddedCount, addresses}`",
       operation:
         "`createDocument`; from a template `getPublishedDocument` and `getFolder` (Public/Templates only); the content engine's blank text, outlines and title fill",
       example: {
@@ -734,7 +796,7 @@ function documentWriteTools({
         title: "Notes",
       },
       title: "Create document",
-      description: `Create a shared Markdown document (kind "doc") in a folder, as the Atlas Create dialog does. from (default blank) chooses the first text: {kind: "blank"} a title heading; {kind: "outline", outline} the outline of a document kind (${DOCUMENT_KIND_IDS.join(", ")}); {kind: "template", templateDocumentId} a copy of the current publication of a document in Public/Templates you may read, with {{title}} filled from title and no link back to the template (any other id is not-found; a template over ${PLACEHOLDER_TEXT_MAX_BYTES} bytes is refused with request-too-large); {kind: "text", text} your own Markdown (at most ${DOCUMENT_TEXT_MAX_BYTES} bytes). Every heading gets an id before the first revision. Placement, permission and validation are the app's: a folder that does not take documents is refused, and an invalid text is refused with validation-failed and its diagnostics. Returns the document (its headRevisionId is the first revision; read it with document_read for the etag) and headingIdsAdded. dryRun: true checks the whole create and writes nothing.`,
+      description: `Create a shared Markdown document (kind "doc") in a folder, as the Atlas Create dialog does. from (default blank) chooses the first text: {kind: "blank"} a title heading; {kind: "outline", outline} the outline of a document kind (${DOCUMENT_KIND_IDS.join(", ")}); {kind: "template", templateDocumentId} a copy of the current publication of a document in Public/Templates you may read, with {{title}} filled from title and no link back to the template (any other id is not-found; a template over ${PLACEHOLDER_TEXT_MAX_BYTES} bytes is refused with request-too-large); {kind: "text", text} your own Markdown (at most ${DOCUMENT_TEXT_MAX_BYTES} bytes). Every heading gets an id before the first revision. Placement, permission and validation are the app's: a folder that does not take documents is refused, and an invalid text is refused with validation-failed and its diagnostics. Returns the document, its etag and revisionId (document_write's etag and expectedRevisionId; no read needed) and headingIdsAdded. dryRun: true checks the whole create and writes nothing.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       // A template's {{title}} fill parses up to PLACEHOLDER_TEXT_MAX_BYTES of
@@ -772,10 +834,12 @@ function documentWriteTools({
           description:
             "true: run the whole create and discard it. Returns {dryRun: true, valid, diagnostics, …} or exactly the error the create would return. Default false.",
         },
+        idempotencyKey: idempotencyKeyProperty(),
       },
       required: ["title"],
-      errorExtra,
+      errorExtra: (state) => ({ ...errorExtra(state), ...keyExtra(state) }),
       run: async ({ actor, args, requestId, state }) => {
+        const key = retryKey(args, state);
         const from = args.from ?? { kind: "blank" };
         const extra = Object.keys(from).filter(
           (key) => key !== "kind" && !FROM_FIELDS[from.kind].includes(key),
@@ -794,7 +858,11 @@ function documentWriteTools({
         if (from.kind === "text") checkSize(from.text);
         const text = await firstText(actor, args.title, from, state);
         checkSize(text);
-        const { prepared, moved } = preparation(text, undefined);
+        const { prepared, moved } = preparation(
+          text,
+          undefined,
+          key ? keyedHeadingIds(key) : undefined,
+        );
         const changes = headingIdChanges({
           prepared,
           moved,
@@ -814,6 +882,7 @@ function documentWriteTools({
             },
             requestId,
             ...(args.dryRun === true ? { dryRun: true } : {}),
+            ...keyedOptions("document_create", args, key),
           });
         } catch (error) {
           state.diagnosis =
@@ -841,9 +910,12 @@ function documentWriteTools({
         const { value } = created;
         return {
           document: value,
+          // DG-343: what the first document_write needs, without a read.
+          ...createdPins(created),
           headingIdsAdded: changes.headingIdsAdded,
           headingIdsAddedCount: changes.headingIdsAddedCount,
           ...addresses(value.id, DOCUMENT_KIND),
+          idempotencyKey: key,
         };
       },
     }),

@@ -475,6 +475,9 @@ export function authoringTools({
 export async function catalogSearch({ catalog, actor, args }) {
   const { entries, design } = await catalog.readAll({ actor, scope: "mine" });
   const limit = args.limit ?? 20;
+  // DG-343: one match past the limit tells whether more exist (`truncated`),
+  // so a client knows to narrow the query or raise the limit.
+  const want = limit + 1;
   // Without a query, every entry (as catalog_search's empty query did).
   const query = args.query ?? "";
   const results =
@@ -482,20 +485,23 @@ export async function catalogSearch({ catalog, actor, args }) {
       ? []
       : search(entries, query, {
           vendor: args.vendor,
-          limit,
+          limit: want,
           usableIn: args.usableIn,
         }).map(catalogBrief);
   if (
     !args.usableIn &&
     (!args.vendor || args.vendor === DESIGN_VENDOR) &&
-    results.length < limit
+    results.length < want
   )
     results.push(
       ...searchDesign(design?.entries ?? [], query, {
-        limit: limit - results.length,
+        limit: want - results.length,
       }).map(designBrief),
     );
-  return { results };
+  return {
+    results: results.slice(0, limit),
+    truncated: results.length > limit,
+  };
 }
 
 /** The tools over the hosted catalog services (`catalog`). */

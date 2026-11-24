@@ -42,12 +42,23 @@ export function json(req, res, status, payload) {
   res.end(req.method === "HEAD" ? undefined : body);
 }
 
-export function failure(req, res, status, code, error, requestId, problems) {
+export function failure(
+  req,
+  res,
+  status,
+  code,
+  error,
+  requestId,
+  problems,
+  rule,
+) {
   json(req, res, status, {
     error,
     code,
     requestId,
     ...(problems?.length ? { problems } : {}),
+    // DG-343: the named refusal rule (store-errors.mjs REFUSAL_RULES).
+    ...(typeof rule === "string" ? { rule } : {}),
   });
 }
 

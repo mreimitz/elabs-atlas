@@ -154,7 +154,8 @@ export const rpcError = (id, code, message, data) => ({
  * request was parsed (a modern-era envelope refusal names its request).
  * `data.code` is the managed error code and `data.requestId` the
  * correlation ID; `detail` adds protocol-defined fields only (the
- * `supported` and `requested` versions of -32022), never request content.
+ * `supported` and `requested` versions of -32022, and a 429's
+ * `retryAfterSeconds`, DG-343), never request content.
  */
 export function refuse(
   req,

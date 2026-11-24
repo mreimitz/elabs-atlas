@@ -1,4 +1,4 @@
-import { domainError } from "../routes/domain.mjs";
+import { domainError, withRule } from "../routes/domain.mjs";
 import { publicError } from "../routes/transport.mjs";
 import { limitReasonOf } from "../store-errors.mjs";
 
@@ -19,6 +19,19 @@ import { limitReasonOf } from "../store-errors.mjs";
  * endpoint limiter's alone; image_create's download limits answer
  * `image-download-limited` (image-tools.mjs, a tool without an HTTP twin).
  */
+
+/**
+ * DG-343: the advice of a named refusal rule (store-errors.mjs
+ * REFUSAL_RULES). A tool error carrying `rule` names it in its `hint` too, so
+ * a client reading only the text learns which rule the call met; the rule
+ * names are code constants, never user data.
+ */
+export const RULE_HINTS = Object.freeze({
+  "public-projects-only":
+    "Refused by rule public-projects-only: the top of Public/Projects takes only a project. Put this document inside a project's folder (workspace_tree lists them), or create a project there with project_create.",
+  "revision-already-proposed":
+    "Refused by rule revision-already-proposed: this revision is already in a pending proposal (proposal_list status submitted). Wait for its decision, or save a new revision and propose that one.",
+});
 
 /** Invalid tool arguments; `issues` are bounded, value-free messages. */
 export class ToolArgumentError extends Error {
@@ -218,6 +231,19 @@ export const ERROR_HINTS = Object.freeze({
     "This document's Media holds as many pictures or folders, or as deep folders, as it may (media list's limits). Delete some or put it higher up.",
   "media-move-invalid":
     "A folder cannot move into itself, one of its own folders or past the deepest level. Choose another parentId.",
+  // DG-343: the write refusals TOOL_ERROR_CODES gained.
+  "merge-conflict":
+    "The suggestion's changes clash with the current version. The person who suggested it updates it to the current version and suggests it again; do not retry.",
+  "design-not-published":
+    "No design of that kind is published in the Design area under this name. Publish it there first, then make it the default.",
+  "design-default-in-use":
+    "This design is a default. Make another design the default first, then move it.",
+  "block-title-taken":
+    "Another block of this document already has this title. Choose another title.",
+  "blocks-full":
+    "This document holds as many blocks as it may. Delete blocks it no longer needs, then try again.",
+  "block-in-use":
+    "The document's saved text uses this block. Remove it from the text and save, then delete it.",
   "validation-failed":
     "The YAML is not valid for this document. Fix the YAML (see diagnostics when present) and retry.",
   "request-too-large":
@@ -361,7 +387,8 @@ export function toolFailure(error, mapError = domainError) {
   } catch {
     mapped = undefined;
   }
-  const failure = publicError(mapped);
+  // DG-343: a named refusal rule rides along, whatever the tool's mapper.
+  const failure = publicError(withRule(mapped, error));
   if (failure.code !== "capacity-exceeded") return failure;
   return limitReason(error) ? { ...LIMIT_REACHED } : { ...READ_BUDGET };
 }
@@ -384,6 +411,7 @@ export function toolError(
   },
 ) {
   const body = { error: failure.message, code: failure.code, requestId };
+  if (typeof failure.rule === "string") body.rule = failure.rule;
   if (error instanceof ToolArgumentError) body.issues = error.issues;
   else if (error instanceof ToolSizeError) body.limitBytes = error.limitBytes;
   // A document refusal's hint is the decision itself, and a timed-out call's
@@ -396,7 +424,7 @@ export function toolError(
       ? READ_BUDGET_FOLDER_HINT
       : body.code === "limit-reached"
         ? (LIMIT_HINTS[limitReason(error)] ?? ERROR_HINTS[body.code])
-        : ERROR_HINTS[body.code];
+        : (RULE_HINTS[body.rule] ?? ERROR_HINTS[body.code]);
   const merged = own
     ? { ...body, hint }
     : { ...body, ...(hint ? { hint } : {}), ...(extra ?? {}) };
@@ -404,5 +432,11 @@ export function toolError(
   merged.error = body.error;
   merged.code = body.code;
   merged.requestId = body.requestId;
+  // The rule is the service's; a tool's extra never replaces it, and its
+  // advice is the rule's own.
+  if (body.rule !== undefined) {
+    merged.rule = body.rule;
+    merged.hint = RULE_HINTS[body.rule];
+  }
   return { ...text(merged), isError: true };
 }

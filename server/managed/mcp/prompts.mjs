@@ -1,5 +1,7 @@
 import { AUTHORING_RULES, promptPackText } from "../../authoring-guidance.mjs";
 import * as organization from "../organization.mjs";
+import { groupOf } from "./groups.mjs";
+import { groupNote } from "./group-note.mjs";
 import { MODEL_IMPORT } from "../../tables-and-keys-erd.mjs";
 
 /**
@@ -346,8 +348,21 @@ export function getPrompt(name, args = {}) {
   const text = prompt.body.replace(/\{\{(\w+)\}\}/g, (_, key) =>
     key === "authoring_rules" ? AUTHORING_RULES : String(args[key] ?? ""),
   );
+  // DG-343: the groups of the tools the template names outside core, from the
+  // template alone (an argument's words never add to it).
+  const note = groupNote(
+    prompt.body.replace(/\{\{(\w+)\}\}/g, (_, key) =>
+      key === "authoring_rules" ? AUTHORING_RULES : "",
+    ),
+    groupOf,
+  );
   return {
     description: prompt.description,
-    messages: [{ role: "user", content: { type: "text", text } }],
+    messages: [
+      {
+        role: "user",
+        content: { type: "text", text: note ? `${note}\n\n${text}` : text },
+      },
+    ],
   };
 }

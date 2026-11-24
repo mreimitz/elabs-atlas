@@ -22,7 +22,7 @@ import {
 import { diagnosticsInSent } from "./document-heading-ids.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
 import { ASSET_KINDS, assetKind } from "./asset-kinds.mjs";
-import { kindsPlaceable } from "./catalog-documents.mjs";
+import { kindsPlaceable, requireKindsPlaceable } from "./catalog-documents.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import { yamlBoundsDiagnostics } from "./safe-yaml.mjs";
 
@@ -1168,8 +1168,7 @@ export function createImportServices(config) {
             { kind: "folder", id: folderId },
             { contentValidated: true },
           );
-          if (!(await kindsPlaceable(tx, c, state, folderId, [r.kind])))
-            throw new StoreError("invalid-input");
+          await requireKindsPlaceable(tx, c, state, folderId, [r.kind]);
           await sources.recheck(tx, { actor, state, prepared: first.handle });
           const data = sources.get(first.handle);
           documentId = (
@@ -1373,8 +1372,7 @@ export function createImportServices(config) {
         { kind: "folder", id: folderId },
         { contentValidated: true },
       );
-      if (!(await kindsPlaceable(tx, c, state, folderId, [r.kind])))
-        throw new StoreError("invalid-input");
+      await requireKindsPlaceable(tx, c, state, folderId, [r.kind]);
       const data = sources.get(item.handle);
       await lockPins(tx, actor, state, r.kind, data);
       await sources.recheck(tx, { actor, state, prepared: item.handle });

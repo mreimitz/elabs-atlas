@@ -203,6 +203,8 @@ function world({
       if (call.dryRun) return { dryRun: true, valid: true, diagnostics: [] };
       return {
         value: { ...documentOf(CREATED, "doc"), title: call.input.title },
+        // The content service's create answers the new document's etag.
+        etag: NEW_ETAG,
       };
     },
   };
@@ -467,13 +469,18 @@ test("document_write refuses a diagram, naming diagram_write, before any save", 
 test("document_write gives the save's answers: unknown and unreadable alike, stale etag and revision", async () => {
   const adapters = world();
   const call = caller(adapters);
+  // DG-343: one idempotencyKey for both, so the answers (which return it)
+  // compare whole.
+  const idempotencyKey = "00000000-0000-4000-8000-0000000000aa";
   const unknown = await call("document_write", {
     ...writeArgs("# X\n"),
     documentId: UNKNOWN,
+    idempotencyKey,
   });
   const hidden = await call("document_write", {
     ...writeArgs("# X\n"),
     documentId: HIDDEN,
+    idempotencyKey,
   });
   assert.equal(unknown.ok, false);
   assert.equal(unknown.value.code, "not-found");
@@ -586,6 +593,9 @@ test("document_create builds the Create dialog's body: blank, outline and own te
   assert.equal(expected.yaml, "# Plan A\n");
   assert.equal(blank.value.headingIdsAddedCount, 1);
   assert.equal(blank.value.document.id, CREATED);
+  // DG-343: the first document_write's etag and expectedRevisionId.
+  assert.equal(blank.value.etag, NEW_ETAG);
+  assert.equal(blank.value.revisionId, HEAD);
 
   await call("document_create", {
     folderId: FOLDER,
@@ -672,6 +682,8 @@ test("document_create refuses every id that is not a readable published template
         folderId: FOLDER,
         title: "X",
         from: { kind: "template", templateDocumentId },
+        // DG-343: one key, so the answers (which return it) compare whole.
+        idempotencyKey: "00000000-0000-4000-8000-0000000000aa",
       })
     ).value;
   const strip = ({ requestId: _r, ...rest }) => rest;
@@ -690,6 +702,8 @@ test("a readable doc outside Templates is refused like an unknown id", async () 
       folderId: FOLDER,
       title: "X",
       from: { kind: "template", templateDocumentId },
+      // DG-343: one key, so the answers (which return it) compare whole.
+      idempotencyKey: "00000000-0000-4000-8000-0000000000aa",
     });
     const { requestId: _r, ...rest } = value;
     return rest;

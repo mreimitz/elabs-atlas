@@ -214,9 +214,11 @@ test("design follows the facade convention in group documents", async () => {
   for (const spec of Object.values(tool.facade.verbs))
     for (const code of spec.errors)
       assert.ok(TOOL_ERROR_CODES.includes(code), code);
-  for (const verb of ["area", "impact", "artwork-list"])
+  for (const verb of ["impact", "artwork-list"])
     assert.equal(tool.writeFor({ verb }), false, verb);
+  // DG-343: area creates a missing Design area for an administrator.
   for (const verb of [
+    "area",
     "draft",
     "artwork-add",
     "artwork-replace",
@@ -737,7 +739,7 @@ test("the contract lists the facade with its operations, actions and version", (
     assert.ok(!mcp.exclusions.planned.some((e) => e.family === family), family);
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw.operations.includes("getThemeArtwork"));
-  assert.equal(mcp.serverInfo.version, "4.9.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0
+  assert.equal(mcp.serverInfo.version, "4.10.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0
   assert.ok(GUIDE_TOPICS.includes("design"));
   // The DG-420 design tools stay as they are.
   for (const name of [

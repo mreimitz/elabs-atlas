@@ -1106,6 +1106,10 @@ function importWorld() {
             objectId: bob.objectId,
           }),
         },
+        // DG-343: every kind's placement reads the folder's area slots (the
+        // top of Public/Projects refuses all but a project); a team folder
+        // carries none.
+        folders: { areaSlots: async () => [null] },
       }),
     },
     imports: { findReceipts: async () => [] },

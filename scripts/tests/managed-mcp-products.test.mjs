@@ -369,7 +369,8 @@ test("product_create refuses by schema what the service never takes", () => {
   assert.deepEqual(
     Object.keys(tools.get("product_create").inputSchema.properties).sort(),
     // DG-315: editLive, as on every change in Public (public-edit.mjs).
-    ["editLive", "name", "parentFolderId", "slug", "summary"],
+    // DG-343 (D4c): idempotencyKey, as on every write.
+    ["editLive", "idempotencyKey", "name", "parentFolderId", "slug", "summary"],
   );
 });
 

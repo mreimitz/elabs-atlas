@@ -176,7 +176,12 @@ export function activityFacade({
         properties: { documentId: DOCUMENT, ...paging() },
         required: ["documentId"],
         example: { documentId: SAMPLE_DOCUMENT, limit: 20 },
-        errors: [...READ_ERRORS, "invalid-cursor", "capacity-exceeded"],
+        errors: [
+          ...READ_ERRORS,
+          "invalid-cursor",
+          "read-budget",
+          "limit-reached",
+        ],
         output: PAGE,
         cost: 2,
         run: ({ actor, args }) => {
@@ -200,6 +205,9 @@ export function activityFacade({
       },
       visit: {
         hint: "write",
+        // DG-343: a repeat only records the visit again (one more view),
+        // so it takes no retry key; it is not idempotent.
+        retry: false,
         summary:
           "Records that you are looking at a document's live view now, named by exactly one of publicationId (a publication you may read) or revisionId (a revision whose history you may read), and returns which of the parts it uses changed since your previous visit: {first, changes: [{documentId, from, to, compare}]}. It counts as one MCP view and replaces your own change marks, so the next visit reports changes from now (first is true the first time). Anything you may not read is not-found.",
         properties: {

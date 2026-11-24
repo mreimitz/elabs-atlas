@@ -34,6 +34,7 @@ import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
+import { createMcpRetries } from "../../server/managed/mcp-retries.mjs";
 import {
   MCP_PATH,
   mcpAdapter,
@@ -357,15 +358,16 @@ test("DG-335 media and people facades match their routes", async (t) => {
       loadEngine: () => engine,
     }),
   };
+  const administratorEvidence = createGroupAdministratorEvidence({
+    tenantId,
+    groupObjectId: randomUUID(),
+  });
   const composed = composeManagedServices({
     services: { store: null, identity: configInput, cursorKeys },
     seams: {
       store,
       loadEngine: () => engine,
-      administratorEvidence: createGroupAdministratorEvidence({
-        tenantId,
-        groupObjectId: randomUUID(),
-      }),
+      administratorEvidence,
       oidcConfigurationFactory: async () => {
         throw new Error("no provider in this suite");
       },
@@ -395,6 +397,13 @@ test("DG-335 media and people facades match their routes", async (t) => {
   const mcpPort = await serveMcp(t, {
     mcp: mcpAdapter({
       ...composed.dependencies,
+      // DG-343 (D4c): the generic retry key's store, as composition passes it.
+      retries: createMcpRetries({
+        store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence,
+      }),
       allowedOrigins: [ORIGIN],
       appOrigin: ORIGIN,
       rateLimit: {
@@ -605,7 +614,10 @@ test("DG-335 media and people facades match their routes", async (t) => {
         mediaType: "image/png",
       });
       assert.equal(mcp.ok, true, JSON.stringify(mcp.value));
-      item = withoutVerb(mcp.value);
+      // DG-343: an upload answers the retry key it ran under (the route has none).
+      const { idempotencyKey: uploadKey, ...uploaded } = mcp.value;
+      assert.match(uploadKey, /^[0-9a-f-]{36}$/);
+      item = withoutVerb(uploaded);
       const route = await routeUpload(ada, doc, {
         file: png(9),
         name: "Other",

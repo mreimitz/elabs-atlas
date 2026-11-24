@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.19.0",
+    "version": "1.20.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -25828,6 +25828,11 @@
             "minLength": 1,
             "maxLength": 4096
           },
+          "rule": {
+            "type": "string",
+            "enum": ["public-projects-only", "revision-already-proposed"],
+            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. Absent for every other refusal."
+          },
           "problems": {
             "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
             "type": "array",
@@ -44481,7 +44486,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.9.0"
+      "version": "4.10.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44577,19 +44582,22 @@
         "name": "diagram_create",
         "group": "core",
         "operations": ["createDocument"],
-        "actions": ["mcp.connect", "document.create"]
+        "actions": ["mcp.connect", "document.create"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun. Stored per person and the content create operation, shared with document_create and the story create."
       },
       {
         "name": "diagram_write",
         "group": "core",
         "operations": ["saveRevision"],
-        "actions": ["mcp.connect", "document.write"]
+        "actions": ["mcp.connect", "document.write"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun."
       },
       {
         "name": "diagram_rename",
         "group": "diagrams",
         "operations": ["renameDocument"],
-        "actions": ["mcp.connect", "document.write"]
+        "actions": ["mcp.connect", "document.write"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "diagram_move",
@@ -44600,19 +44608,22 @@
           "movedocuments",
           "movefolders"
         ],
-        "actions": ["mcp.connect", "resource.move"]
+        "actions": ["mcp.connect", "resource.move"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "diagram_trash",
         "group": "diagrams",
         "operations": ["softDeleteDocument"],
-        "actions": ["mcp.connect", "document.delete"]
+        "actions": ["mcp.connect", "document.delete"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "folder_create",
         "group": "documents",
         "operations": ["createFolder"],
-        "actions": ["mcp.connect", "folder.create"]
+        "actions": ["mcp.connect", "folder.create"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "folder_access_get",
@@ -44624,7 +44635,8 @@
         "name": "folder_access_set",
         "group": "documents",
         "operations": ["setFolderGrants"],
-        "actions": ["mcp.connect", "folder.manage"]
+        "actions": ["mcp.connect", "folder.manage"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "asset_access_get",
@@ -44638,7 +44650,7 @@
         "group": "documents",
         "operations": ["setDocumentAccess"],
         "actions": ["mcp.connect", "folder.manage"],
-        "authorization": "DG-301. Same service as setDocumentAccess; the key's person acts with exactly their own rights: an owner of the item's folder or a Co-owner through the item's own grants, anyone else not-found; a private copy or a Public or Catalog item is conflict. Audited document.share (counts only)."
+        "authorization": "DG-301. Same service as setDocumentAccess; the key's person acts with exactly their own rights: an owner of the item's folder or a Co-owner through the item's own grants, anyone else not-found; a private copy or a Public or Catalog item is conflict. Audited document.share (counts only). Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "asset_parts_unreadable",
@@ -44651,13 +44663,15 @@
         "name": "folder_rename",
         "group": "documents",
         "operations": ["renameFolder"],
-        "actions": ["mcp.connect", "folder.manage"]
+        "actions": ["mcp.connect", "folder.manage"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "folder_delete",
         "group": "documents",
         "operations": ["deleteFolder"],
-        "actions": ["mcp.connect", "folder.delete"]
+        "actions": ["mcp.connect", "folder.delete"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "history_list",
@@ -44681,7 +44695,8 @@
         "name": "history_restore",
         "group": "documents",
         "operations": ["restoreRevision"],
-        "actions": ["mcp.connect", "history.restore"]
+        "actions": ["mcp.connect", "history.restore"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "deleted_list",
@@ -44699,13 +44714,15 @@
         "name": "deleted_restore",
         "group": "documents",
         "operations": ["restoreDeletedDocument"],
-        "actions": ["mcp.connect", "document.restore"]
+        "actions": ["mcp.connect", "document.restore"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "proposal_submit",
         "group": "core",
-        "operations": ["submitProposal"],
-        "actions": ["mcp.connect", "proposal.submit"]
+        "operations": ["submitProposal", "getDocument"],
+        "actions": ["mcp.connect", "proposal.submit", "document.read"],
+        "authorization": "submitProposal under proposal.submit, then getDocument under document.read as the same person for the submitted document's etag (left out when that read fails); answers proposal, documentId, etag and revisionId. Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun. A replay reads the proposal again as its author. A revision already in a pending proposal is refused (409 conflict, rule revision-already-proposed)."
       },
       {
         "name": "proposal_list",
@@ -44729,7 +44746,8 @@
         "name": "proposal_decide",
         "group": "documents",
         "operations": ["decideProposal"],
-        "actions": ["mcp.connect", "proposal.decide"]
+        "actions": ["mcp.connect", "proposal.decide"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "proposal_approve",
@@ -44792,7 +44810,7 @@
         "operations": [],
         "browserRoutes": ["PUT /api/catalog/entry"],
         "actions": ["mcp.connect"],
-        "authorization": "Catalog curators only, the browser's catalog write rule: the catalog gate (administrator group or active Atlas administrator grant, or DG-299 a co-owner grant of the person's own on part of the Catalog area) before any argument is examined, then, when the change is planned, administrator evidence or ownership of the Catalog folder holding the vendor file (a new vendor file is an administrator's); the change is a new revision of that catalog file's Catalog-area document, proposed and approved by the same person, whose approval rewrites the hosted catalog source with a catalog history row (DG-129). Anyone else gets forbidden. The hosted server never fetches docs URLs: every non-empty docs is marked docs_unverified. Optional when the catalog adapter is composed."
+        "authorization": "Catalog curators only, the browser's catalog write rule: the catalog gate (administrator group or active Atlas administrator grant, or DG-299 a co-owner grant of the person's own on part of the Catalog area) before any argument is examined, then, when the change is planned, administrator evidence or ownership of the Catalog folder holding the vendor file (a new vendor file is an administrator's); the change is a new revision of that catalog file's Catalog-area document, proposed and approved by the same person, whose approval rewrites the hosted catalog source with a catalog history row (DG-129). Anyone else gets forbidden. The hosted server never fetches docs URLs: every non-empty docs is marked docs_unverified. Optional when the catalog adapter is composed. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "guide",
@@ -44848,7 +44866,8 @@
           "document.read",
           "history.read",
           "document.write"
-        ]
+        ],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "compose_add_nodes",
@@ -44859,7 +44878,8 @@
           "document.read",
           "history.read",
           "document.write"
-        ]
+        ],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "compose_add_flows",
@@ -44870,7 +44890,8 @@
           "document.read",
           "history.read",
           "document.write"
-        ]
+        ],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "component_status",
@@ -44885,7 +44906,7 @@
         "operations": ["createDocument", "getComponentStatus"],
         "browserRoutes": ["GET /api/catalog/all"],
         "actions": ["mcp.connect", "document.create", "document.read"],
-        "authorization": "createDocument (document.create in folderId) of a kind-component document with local's create text for a catalog entry the person can read (the catalog service of GET /api/catalog/all, any signed-in person, rechecking the actor); an unknown reference is invalid-request before any write. Never overwrites."
+        "authorization": "createDocument (document.create in folderId) of a kind-component document with local's create text for a catalog entry the person can read (the catalog service of GET /api/catalog/all, any signed-in person, rechecking the actor); an unknown reference is invalid-request before any write. Never overwrites. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "component_matches",
@@ -44906,7 +44927,7 @@
         "group": "catalog",
         "operations": ["linkComponentCatalog"],
         "actions": ["mcp.connect", "component.write"],
-        "authorization": "linkComponentCatalog under If-Match (etag) and expectedRevisionId: component.write in the prepared save; a stale etag or revision is precondition-failed. Does not publish."
+        "authorization": "linkComponentCatalog under If-Match (etag) and expectedRevisionId: component.write in the prepared save; a stale etag or revision is precondition-failed. Does not publish. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "component_publish",
@@ -44943,7 +44964,7 @@
         "group": "catalog",
         "operations": ["replaceComponentOccurrences"],
         "actions": ["mcp.connect", "component.write"],
-        "authorization": "replaceComponentOccurrences: every selected document validated before any write, then one prepared save per document under component.write and the document's current revision; a changed selection or publication is conflict."
+        "authorization": "replaceComponentOccurrences: every selected document validated before any write, then one prepared save per document under component.write and the document's current revision; a changed selection or publication is conflict. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "layout_report",
@@ -44971,7 +44992,7 @@
         "group": "documents",
         "operations": ["createFolderPublication"],
         "actions": ["mcp.connect", "proposal.submit"],
-        "authorization": "DG-181. The folder publication route's adapter call and its checks. Optional when the folder publication adapter is composed."
+        "authorization": "DG-181. The folder publication route's adapter call and its checks. Optional when the folder publication adapter is composed. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "folder_publication_list",
@@ -44999,7 +45020,7 @@
         "group": "documents",
         "operations": ["decideFolderPublication"],
         "actions": ["mcp.connect", "proposal.decide"],
-        "authorization": "DG-181. The folder publication route's adapter call and its checks. Optional when the folder publication adapter is composed."
+        "authorization": "DG-181. The folder publication route's adapter call and its checks. Optional when the folder publication adapter is composed. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "folder_publication_approve",
@@ -45013,7 +45034,7 @@
         "group": "documents",
         "operations": ["continueFolderPublication"],
         "actions": ["mcp.connect", "publication.approve"],
-        "authorization": "DG-341. The folder publication route's adapter call and its checks. Optional when the folder publication adapter is composed."
+        "authorization": "DG-341. The folder publication route's adapter call and its checks. Optional when the folder publication adapter is composed. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "admin_users_list",
@@ -45031,25 +45052,29 @@
         "name": "admin_user_suspend",
         "group": "admin",
         "operations": ["suspendUser"],
-        "actions": ["mcp.connect", "admin.user.suspend"]
+        "actions": ["mcp.connect", "admin.user.suspend"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "admin_user_unsuspend",
         "group": "admin",
         "operations": ["unsuspendUser"],
-        "actions": ["mcp.connect", "admin.user.unsuspend"]
+        "actions": ["mcp.connect", "admin.user.unsuspend"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "admin_user_sign_out",
         "group": "admin",
         "operations": ["signOutUser"],
-        "actions": ["mcp.connect", "admin.session.revoke"]
+        "actions": ["mcp.connect", "admin.session.revoke"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "admin_set_administrator",
         "group": "admin",
         "operations": ["setAtlasAdministrator"],
-        "actions": ["mcp.connect", "admin.role.manage"]
+        "actions": ["mcp.connect", "admin.role.manage"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "admin_orphaned_folders",
@@ -45061,7 +45086,8 @@
         "name": "admin_recover_owner",
         "group": "admin",
         "operations": ["recoverOwnership"],
-        "actions": ["mcp.connect", "recovery.reassign"]
+        "actions": ["mcp.connect", "recovery.reassign"],
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "theme_read",
@@ -45080,7 +45106,7 @@
           "document.write",
           "copy.create"
         ],
-        "authorization": "DG-420. Administrators only: the administrator check runs before any argument is examined, and anyone else gets the not-found an unknown document gets. expectedRevision other than the document's head revision is conflict and writes nothing. The text is checked by the ordinary save run as a dry run (the theme checks the UI's save makes); with errors it is validation-failed with its diagnostics and nothing is written. A published theme is never saved over: createDesignDraft (audited copy.create, the design-draft rule) makes the person's private draft from its current publication and saveRevision (audited with the revision) saves the text there; the person's own draft is saved into directly. Publishing stays proposal_submit and an approval in Atlas. The frozen DG-178 design change tables are never written."
+        "authorization": "DG-420. Administrators only: the administrator check runs before any argument is examined, and anyone else gets the not-found an unknown document gets. expectedRevision other than the document's head revision is conflict and writes nothing. The text is checked by the ordinary save run as a dry run (the theme checks the UI's save makes); with errors it is validation-failed with its diagnostics and nothing is written. A published theme is never saved over: createDesignDraft (audited copy.create, the design-draft rule) makes the person's private draft from its current publication and saveRevision (audited with the revision) saves the text there; the person's own draft is saved into directly. Publishing stays proposal_submit and an approval in Atlas. The frozen DG-178 design change tables are never written. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "story_template_read",
@@ -45099,7 +45125,7 @@
           "document.write",
           "copy.create"
         ],
-        "authorization": "DG-420. Administrators only: the administrator check runs before any argument is examined, and anyone else gets the not-found an unknown document gets. expectedRevision other than the document's head revision is conflict and writes nothing. The text is checked by the ordinary save run as a dry run (the story template checks the UI's save makes); with errors it is validation-failed with its diagnostics and nothing is written. A published story template is never saved over: createDesignDraft (audited copy.create, the design-draft rule) makes the person's private draft from its current publication and saveRevision (audited with the revision) saves the text there; the person's own draft is saved into directly. Publishing stays proposal_submit and an approval in Atlas. The frozen DG-178 design change tables are never written."
+        "authorization": "DG-420. Administrators only: the administrator check runs before any argument is examined, and anyone else gets the not-found an unknown document gets. expectedRevision other than the document's head revision is conflict and writes nothing. The text is checked by the ordinary save run as a dry run (the story template checks the UI's save makes); with errors it is validation-failed with its diagnostics and nothing is written. A published story template is never saved over: createDesignDraft (audited copy.create, the design-draft rule) makes the person's private draft from its current publication and saveRevision (audited with the revision) saves the text there; the person's own draft is saved into directly. Publishing stays proposal_submit and an approval in Atlas. The frozen DG-178 design change tables are never written. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "document_read",
@@ -45171,7 +45197,7 @@
           "history.read",
           "document.write"
         ],
-        "authorization": "DG-144. saveRevision of a Markdown document (kind doc) under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the save route; getDocument and getRevision read the head to keep heading ids. Refuses a diagram or component (diagram_write)."
+        "authorization": "DG-144. saveRevision of a Markdown document (kind doc) under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the save route; getDocument and getRevision read the head to keep heading ids. Refuses a diagram or component (diagram_write). Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun. The heading ids it adds derive from the key."
       },
       {
         "name": "document_create",
@@ -45183,7 +45209,7 @@
           "publication.read",
           "folder.read"
         ],
-        "authorization": "DG-144. createDocument of a kind doc under document.create in a folder the caller may write, exactly as the create route. From a template: the current publication of a doc in Public/Templates the caller may read (getPublishedDocument, getFolder); any other id gives the one not-found."
+        "authorization": "DG-144. createDocument of a kind doc under document.create in a folder the caller may write, exactly as the create route. From a template: the current publication of a doc in Public/Templates the caller may read (getPublishedDocument, getFolder); any other id gives the one not-found. Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun. The heading ids it adds derive from the key, so a replay answers the same headingIdsAdded."
       },
       {
         "name": "template_fields",
@@ -45195,7 +45221,7 @@
           "history.read",
           "document.write"
         ],
-        "authorization": "DG-144. Lists the {{placeholders}} of a Markdown document the caller may read (getDocument, getRevision); filling saves through saveRevision under document.write with the caller's etag and expectedRevisionId, as document_write. Texts over a fixed size are refused before any placeholder work."
+        "authorization": "DG-144. Lists the {{placeholders}} of a Markdown document the caller may read (getDocument, getRevision); filling saves through saveRevision under document.write with the caller's etag and expectedRevisionId, as document_write. Texts over a fixed size are refused before any placeholder work. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "document_validate",
@@ -45236,7 +45262,7 @@
           "document.create",
           "document.write"
         ],
-        "authorization": "DG-227 facade over the six story tools it replaces (contract 4.0.0, no alias) and the from-document verb. Each verb calls the same services as before, as the key's person, with the same checks. contract: getStoryContract exactly as GET /api/v1/story-contract: the highest published version of the template the caller may read, or exactly version; an unknown template, a version never published and an unreadable one are the same not-found. theme (DG-321 D2) is the template publication's EffectiveTheme, resolved over the theme and design publications the caller may read (publication.read); an unreadable theme contributes no value. sections keeps theme only when it names theme; without sections the answer equals the web route's. With documentId, the story's head is first read as getDocument and getRevision (any other kind, or a story without a template, is not-found). Writes nothing. read: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), validated against the template its front matter names as the caller reads it (getStoryContract). readable is getStoryManifest's revision-live explore view under the caller's rights: each scene and shared section the caller may not read is a placeholder, never its title or notes. Writes nothing. create: createStory exactly as POST /api/v1/stories: document.create in folderId (default the caller's Personal top), the folder's kind refusals, the shared story compiler and the reference pins a story save derives, audited as document.create; the revision kind is mcp. A folder the caller may not write, a reader's included, is the same not-found as an unknown one. In Public without editLive the story is created at the caller's Personal top (DG-315). getStoryContract only feeds the diagnostics. dryRun writes nothing. from-document: the Markdown document (kind doc) the caller may read through getDocument and getRevision of its head (any other kind, and a document the caller may not read, is not-found), the design's contract as the caller reads it (getStoryContract; the design must have the slide kind from-document), then the story built from it is created exactly as verb create creates (createStory under document.create, DG-315 in Public). It reads the document once and follows no later change. dryRun writes nothing. write: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), saved through saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the studio's save; stores via mcp. With operations, the studio's operation dispatch applies them to the text of expectedRevisionId and that text is saved by the same call, so text and operations store identical text; a refused operation refuses the call with its index and nothing is written. Checked by the shared story compiler against the template its front matter names as the caller reads it (getStoryContract). In Public, without editLive the save goes to the caller's Personal copy (the Public edit rule of document_write). validate: Dry runs only: with documentId, getDocument then saveRevision with dryRun under the head's etag and revision (document.write); with folderId, createStory with dryRun (document.create in that folder; a Public folder without editLive is checked at the caller's Personal top, where verb create would create, DG-315); nothing is saved. Without either, the text is checked alone against the template the caller may read (getStoryContract). render: First the same reads as verb read (getDocument and getRevision of the head as the caller; any other kind, and a story the caller may not read, is the same not-found verb read answers). Then getStoryManifest's revision-live view as the caller and one measure job of the private render service (DG-226) on the story's print page under a one-job render grant minted from that manifest, which lets the service's browser read only what that manifest granted, read-only, rechecking the caller's API key on every read. Answers the measured stage (L-201..L-203) of the default route's slide scenes, at most 30. Then one PNG job of the same route through the kept route renders thumbnails use (none when that render is kept), and per chosen slide an imageUrl: a link to getStoryRenderImage, valid at most 5 minutes and only for the same person, with their browser session or their personal API key (null when the render was too large to keep). The render service answers one kind per job, so measure and PNG are two jobs. An unsaved text, another revision than the head and a step other than last are invalid-request. Without a usable render service 503 render-unavailable with retryable false (none configured: \"This deployment has no render service\"; contract 3.15.0, DG-382): rely on verb validate and tell the person the slides were not seen. A busy or unreachable service is render-unavailable with retryable true. Writes nothing. readiness (DG-335 E3): getStoryReadiness exactly as GET /api/v1/stories/{documentId}/readiness, through the same readiness service and adapter, as the key's person, with the route's views (default publication-live) and readinessError mapping (invalid content is validation-failed); a story the person may not read, another kind and an unpublished story in a publication view are the same not-found. The MCP instance of the service has no link-info: Atlas makes no outside fetch on an assistant's behalf (owner decision 2026-11-23), so a story's demo framing is always reported in notChecked. Writes nothing. import-template (DG-335 E3): importStoryTemplate through the same template import services as POST /api/v1/folders/{folderId}/template-imports, as the key's person: authorize (document.create on the folder) runs before the file is decoded, then importTemplate with the route's package bounds; the file is base64 data of at most 3 MiB decoded (the route takes 16 MiB; a larger template is imported in Atlas); the new draft template's first revision is stored with kind mcp; failures map through the route's importError (a package bound is request-too-large, an unreadable file validation-failed). A Public folder without editLive creates at the top of the Personal area, as verb create does. Without the readiness service or the template import services the verb answers service-unavailable, as the route answers 503."
+        "authorization": "DG-227 facade over the six story tools it replaces (contract 4.0.0, no alias) and the from-document verb. Each verb calls the same services as before, as the key's person, with the same checks. contract: getStoryContract exactly as GET /api/v1/story-contract: the highest published version of the template the caller may read, or exactly version; an unknown template, a version never published and an unreadable one are the same not-found. theme (DG-321 D2) is the template publication's EffectiveTheme, resolved over the theme and design publications the caller may read (publication.read); an unreadable theme contributes no value. sections keeps theme only when it names theme; without sections the answer equals the web route's. With documentId, the story's head is first read as getDocument and getRevision (any other kind, or a story without a template, is not-found). Writes nothing. read: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), validated against the template its front matter names as the caller reads it (getStoryContract). readable is getStoryManifest's revision-live explore view under the caller's rights: each scene and shared section the caller may not read is a placeholder, never its title or notes. Writes nothing. create: createStory exactly as POST /api/v1/stories: document.create in folderId (default the caller's Personal top), the folder's kind refusals, the shared story compiler and the reference pins a story save derives, audited as document.create; the revision kind is mcp. A folder the caller may not write, a reader's included, is the same not-found as an unknown one. In Public without editLive the story is created at the caller's Personal top (DG-315). getStoryContract only feeds the diagnostics. dryRun writes nothing. from-document: the Markdown document (kind doc) the caller may read through getDocument and getRevision of its head (any other kind, and a document the caller may not read, is not-found), the design's contract as the caller reads it (getStoryContract; the design must have the slide kind from-document), then the story built from it is created exactly as verb create creates (createStory under document.create, DG-315 in Public). It reads the document once and follows no later change. dryRun writes nothing. write: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), saved through saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the studio's save; stores via mcp. With operations, the studio's operation dispatch applies them to the text of expectedRevisionId and that text is saved by the same call, so text and operations store identical text; a refused operation refuses the call with its index and nothing is written. Checked by the shared story compiler against the template its front matter names as the caller reads it (getStoryContract). In Public, without editLive the save goes to the caller's Personal copy (the Public edit rule of document_write). validate: Dry runs only: with documentId, getDocument then saveRevision with dryRun under the head's etag and revision (document.write); with folderId, createStory with dryRun (document.create in that folder; a Public folder without editLive is checked at the caller's Personal top, where verb create would create, DG-315); nothing is saved. Without either, the text is checked alone against the template the caller may read (getStoryContract). render: First the same reads as verb read (getDocument and getRevision of the head as the caller; any other kind, and a story the caller may not read, is the same not-found verb read answers). Then getStoryManifest's revision-live view as the caller and one measure job of the private render service (DG-226) on the story's print page under a one-job render grant minted from that manifest, which lets the service's browser read only what that manifest granted, read-only, rechecking the caller's API key on every read. Answers the measured stage (L-201..L-203) of the default route's slide scenes, at most 30. Then one PNG job of the same route through the kept route renders thumbnails use (none when that render is kept), and per chosen slide an imageUrl: a link to getStoryRenderImage, valid at most 5 minutes and only for the same person, with their browser session or their personal API key (null when the render was too large to keep). The render service answers one kind per job, so measure and PNG are two jobs. An unsaved text, another revision than the head and a step other than last are invalid-request. Without a usable render service 503 render-unavailable with retryable false (none configured: \"This deployment has no render service\"; contract 3.15.0, DG-382): rely on verb validate and tell the person the slides were not seen. A busy or unreachable service is render-unavailable with retryable true. Writes nothing. readiness (DG-335 E3): getStoryReadiness exactly as GET /api/v1/stories/{documentId}/readiness, through the same readiness service and adapter, as the key's person, with the route's views (default publication-live) and readinessError mapping (invalid content is validation-failed); a story the person may not read, another kind and an unpublished story in a publication view are the same not-found. The MCP instance of the service has no link-info: Atlas makes no outside fetch on an assistant's behalf (owner decision 2026-11-23), so a story's demo framing is always reported in notChecked. Writes nothing. import-template (DG-335 E3): importStoryTemplate through the same template import services as POST /api/v1/folders/{folderId}/template-imports, as the key's person: authorize (document.create on the folder) runs before the file is decoded, then importTemplate with the route's package bounds; the file is base64 data of at most 3 MiB decoded (the route takes 16 MiB; a larger template is imported in Atlas); the new draft template's first revision is stored with kind mcp; failures map through the route's importError (a package bound is request-too-large, an unreadable file validation-failed). A Public folder without editLive creates at the top of the Personal area, as verb create does. Without the readiness service or the template import services the verb answers service-unavailable, as the route answers 503. Retry: optional idempotencyKey on the write verbs create, from-document, write and import-template (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace; not with dryRun."
       },
       {
         "name": "asset_stats",
@@ -45264,7 +45290,7 @@
         "group": "documents",
         "operations": ["setDocumentTags", "setFolderTags"],
         "actions": ["mcp.connect", "document.write", "folder.manage"],
-        "authorization": "DG-319. The same tag services and rules as setDocumentTags and setFolderTags: the edit right on the document, as a save, or the folder's ownership (a project or product folder: the edit right on its file); a reader who may not edit is forbidden, anyone else not-found, an area folder or Personal root conflict. Writes no revision."
+        "authorization": "DG-319. The same tag services and rules as setDocumentTags and setFolderTags: the edit right on the document, as a save, or the folder's ownership (a project or product folder: the edit right on its file); a reader who may not edit is forbidden, anyone else not-found, an area folder or Personal root conflict. Writes no revision. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "tags_suggest",
@@ -45292,35 +45318,35 @@
         "group": "comments",
         "operations": ["createCommentThread"],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-211. Same service as createCommentThread; stores via mcp. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call."
+        "authorization": "DG-211. Same service as createCommentThread; stores via mcp. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "comment_reply",
         "group": "comments",
         "operations": ["replyToCommentThread", "updateCommentThread"],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-211. Same services as replyToCommentThread and updateCommentThread; resolve:true also needs the resolve right (checked first); stores via mcp. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call."
+        "authorization": "DG-211. Same services as replyToCommentThread and updateCommentThread; resolve:true also needs the resolve right (checked first); stores via mcp. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "comment_resolve",
         "group": "comments",
         "operations": ["updateCommentThread"],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-211. Same service as updateCommentThread with status resolved. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call."
+        "authorization": "DG-211. Same service as updateCommentThread with status resolved. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "comment_reopen",
         "group": "comments",
         "operations": ["updateCommentThread"],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-211. Same service as updateCommentThread with status open. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call."
+        "authorization": "DG-211. Same service as updateCommentThread with status open. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "comment_reattach",
         "group": "comments",
         "operations": ["updateCommentThread"],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-211. Same service as updateCommentThread with a new anchor. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call."
+        "authorization": "DG-211. Same service as updateCommentThread with a new anchor. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "lock",
@@ -45334,7 +45360,7 @@
           "takeOverDocumentLock"
         ],
         "actions": ["mcp.connect", "document.read", "document.write"],
-        "authorization": "DG-335 facade, one verb per lock route: get (getDocumentLock), acquire (acquireDocumentLock), release (releaseDocumentLock), request-takeover (requestDocumentLockTakeover), answer (answerDocumentLockTakeover), take-over (takeOverDocumentLock). Each verb calls the same lock service as its route, as the key's person: reading the lock follows the comment read rule (draft access or the current publication; otherwise not-found; only an editor sees the holder, the request and the viewers); every other verb needs write access as a save does (document.write, plus catalog.write for a shared catalog asset): a reader is forbidden, a non-reader not-found. Another person's live lock is locked. Failures map through lockError, as on the routes; release answers {documentId, released: true} where the route answers 204."
+        "authorization": "DG-335 facade, one verb per lock route: get (getDocumentLock), acquire (acquireDocumentLock), release (releaseDocumentLock), request-takeover (requestDocumentLockTakeover), answer (answerDocumentLockTakeover), take-over (takeOverDocumentLock). Each verb calls the same lock service as its route, as the key's person: reading the lock follows the comment read rule (draft access or the current publication; otherwise not-found; only an editor sees the holder, the request and the viewers); every other verb needs write access as a save does (document.write, plus catalog.write for a shared catalog asset): a reader is forbidden, a non-reader not-found. Another person's live lock is locked. Failures map through lockError, as on the routes; release answers {documentId, released: true} where the route answers 204. Retry: optional idempotencyKey on the write verbs acquire, release, request-takeover, answer and take-over (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "thread",
@@ -45346,7 +45372,7 @@
           "muteCommentThread"
         ],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-335 facade: accept (acceptCommentSuggestion), reject (rejectCommentSuggestion), mark-read (markCommentThreadRead), mute (muteCommentThread). Each verb calls the same comment service as its route, as the key's person; the comment policy decides on every call. A thread the person cannot read is not-found; accepting needs draft access (forbidden otherwise) and saves through the same save checks (the accepted text is a revision of kind mcp; another person's draft lock is locked); rejecting needs the resolve right (forbidden otherwise); a thread no longer open is conflict, a stale suggestion suggestion-stale. Read state and mute are the person's own. Failures map through commentError, as on the routes."
+        "authorization": "DG-335 facade: accept (acceptCommentSuggestion), reject (rejectCommentSuggestion), mark-read (markCommentThreadRead), mute (muteCommentThread). Each verb calls the same comment service as its route, as the key's person; the comment policy decides on every call. A thread the person cannot read is not-found; accepting needs draft access (forbidden otherwise) and saves through the same save checks (the accepted text is a revision of kind mcp; another person's draft lock is locked); rejecting needs the resolve right (forbidden otherwise); a thread no longer open is conflict, a stale suggestion suggestion-stale. Read state and mute are the person's own. Failures map through commentError, as on the routes. Retry: optional idempotencyKey on the write verbs accept and reject (DG-343, 4.10.0, the generic MCP key; a read verb, and mark-read and mute, idempotent writes of the person's own state, refuse it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "inbox",
@@ -45362,14 +45388,14 @@
           "setNotificationSettings"
         ],
         "actions": ["mcp.connect", "session.read", "document.read"],
-        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead), and the person's own DG-210 notification choices: watch (getDocumentWatch), set-watch (setDocumentWatch), settings (getNotificationSettings), set-settings (setNotificationSettings). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes. watch and set-watch need the comment policy's access to the document (its draft, or its current publication, readable by the person; not-found otherwise, an unknown document the same) and read or set only the person's own watch state (watch, mute or default); settings and set-settings read or replace only the person's own list of muted event kinds. These four answer exactly the routes' bodies ({state} and {offEvents}) and map every failure through writeError, as their routes do (E2a)."
+        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead), and the person's own DG-210 notification choices: watch (getDocumentWatch), set-watch (setDocumentWatch), settings (getNotificationSettings), set-settings (setNotificationSettings). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes. watch and set-watch need the comment policy's access to the document (its draft, or its current publication, readable by the person; not-found otherwise, an unknown document the same) and read or set only the person's own watch state (watch, mute or default); settings and set-settings read or replace only the person's own list of muted event kinds. These four answer exactly the routes' bodies ({state} and {offEvents}) and map every failure through writeError, as their routes do (E2a). Retry: no idempotencyKey (DG-343, 4.10.0): every write verb (mark-read, mark-all-read, set-watch, set-settings) only records the person's own state and is idempotent, so a repeat changes nothing; the tool is marked idempotent and a key is invalid-request."
       },
       {
         "name": "history",
         "group": "documents",
         "operations": ["listHistory", "compareHistory", "editRevisionSummary"],
         "actions": ["mcp.connect", "history.read", "history.restore"],
-        "authorization": "DG-335 facade over the DG-212 history timeline: list (listHistory), compare (compareHistory), edit-summary (editRevisionSummary). Each verb calls the same history service as its route, through the same history timeline adapter, as the key's person; the history services decide on every call. list and compare need the authoring rule on the document and history.read on every revision they show; a person who may not author the document, an unknown document and a revision of another document are the same not-found as on the route. edit-summary needs history.restore and the authoring rule, then the revision's author, the document's owner or a folder owner: another contributor is forbidden, anyone who may not author the document not-found; the revision stays immutable, each edit is a new summary edit row audited as revision.summary.edit. list pages with the route's sealed cursors (purpose history.list, bound to the document, filter, q and the key). Reads map failures through domainError, the summary edit through the route's summaryEditError. History export stays excluded (owner decision 2026-11-12, contract 3.1.0)."
+        "authorization": "DG-335 facade over the DG-212 history timeline: list (listHistory), compare (compareHistory), edit-summary (editRevisionSummary). Each verb calls the same history service as its route, through the same history timeline adapter, as the key's person; the history services decide on every call. list and compare need the authoring rule on the document and history.read on every revision they show; a person who may not author the document, an unknown document and a revision of another document are the same not-found as on the route. edit-summary needs history.restore and the authoring rule, then the revision's author, the document's owner or a folder owner: another contributor is forbidden, anyone who may not author the document not-found; the revision stays immutable, each edit is a new summary edit row audited as revision.summary.edit. list pages with the route's sealed cursors (purpose history.list, bound to the document, filter, q and the key). Reads map failures through domainError, the summary edit through the route's summaryEditError. History export stays excluded (owner decision 2026-11-12, contract 3.1.0). Retry: optional idempotencyKey on the write verb edit-summary (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "media",
@@ -45391,7 +45417,7 @@
           "asset.write",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the DG-157 document Media: list (listMedia), upload (uploadMedia), update-item (updateMediaItem), delete-item (deleteMediaItem), create-folder (createMediaFolder), update-folder (updateMediaFolder), delete-folder (deleteMediaFolder). Each verb calls the same Media service as its route, through the same media adapter, as the key's person; the Media services decide document.read (list), asset.write (upload) and document.write (folder and picture changes) in their own transactions. An unknown or unreadable document, a reader's change and a folder or picture of another document are the same not-found as on the route; anyone but a writer lists only the pictures the current publication links. upload asks authorizeUpload before any picture is downloaded or reaches the Media service, as the route does before reading its body; it takes the picture as base64 data (at most 3 MiB decoded) or a public https url fetched by the same guarded downloader as image_create (SSRF checks, byte cap, redirect and time limits, the per-person download bucket shared with image_create), and the Media service checks it as the web upload does (type, content, maxPictureBytes). Changes take the row's etag as If-Match. list maps failures through domainError, the writes through the route's mediaError (a refused download as image_create's imageCreateError). E3 adds the document image operations: stage (uploadAsset) asks the same asset services' authorizeUpload before the picture is decoded and then calls their upload, as the key's person, with the document's head revision (expectedRevisionId) and etag (If-Match) as the route requires; it takes the picture as base64 data (at most 3 MiB decoded, the tool-call envelope's bound; the route's own limit is larger), the asset services check it as the web upload does, and failures map through the route's uploadError. promote (promoteImage) calls the same image asset adapter as the route, whose service decides document.write on the source document and document.create in the target folder; its idempotencyKey is the route's Idempotency-Key (generated and returned, also with errors, when omitted, so a retry with it replays), failures map through the route's writeError, and a target folder in Public needs editLive (the Public guard, as image_create). upload, stage, update-item, delete-item, create-folder, update-folder and delete-folder of a document in Public also need editLive, and with it an author of the document: its Media has no Personal copy (the Public guard, as document_block_put; DG-452 added the item and folder verbs at 4.3.0); without editLive they answer conflict public-live-edit-required, and a non-author with editLive forbidden public-live-edit-refused, before any write. Without the asset services or the image asset adapter the verb answers service-unavailable, as its route answers 503. Reading picture bytes stays excluded (raw-bytes)."
+        "authorization": "DG-335 facade over the DG-157 document Media: list (listMedia), upload (uploadMedia), update-item (updateMediaItem), delete-item (deleteMediaItem), create-folder (createMediaFolder), update-folder (updateMediaFolder), delete-folder (deleteMediaFolder). Each verb calls the same Media service as its route, through the same media adapter, as the key's person; the Media services decide document.read (list), asset.write (upload) and document.write (folder and picture changes) in their own transactions. An unknown or unreadable document, a reader's change and a folder or picture of another document are the same not-found as on the route; anyone but a writer lists only the pictures the current publication links. upload asks authorizeUpload before any picture is downloaded or reaches the Media service, as the route does before reading its body; it takes the picture as base64 data (at most 3 MiB decoded) or a public https url fetched by the same guarded downloader as image_create (SSRF checks, byte cap, redirect and time limits, the per-person download bucket shared with image_create), and the Media service checks it as the web upload does (type, content, maxPictureBytes). Changes take the row's etag as If-Match. list maps failures through domainError, the writes through the route's mediaError (a refused download as image_create's imageCreateError). E3 adds the document image operations: stage (uploadAsset) asks the same asset services' authorizeUpload before the picture is decoded and then calls their upload, as the key's person, with the document's head revision (expectedRevisionId) and etag (If-Match) as the route requires; it takes the picture as base64 data (at most 3 MiB decoded, the tool-call envelope's bound; the route's own limit is larger), the asset services check it as the web upload does, and failures map through the route's uploadError. promote (promoteImage) calls the same image asset adapter as the route, whose service decides document.write on the source document and document.create in the target folder; its idempotencyKey is the route's Idempotency-Key (generated and returned, also with errors, when omitted, so a retry with it replays), failures map through the route's writeError, and a target folder in Public needs editLive (the Public guard, as image_create). upload, stage, update-item, delete-item, create-folder, update-folder and delete-folder of a document in Public also need editLive, and with it an author of the document: its Media has no Personal copy (the Public guard, as document_block_put; DG-452 added the item and folder verbs at 4.3.0); without editLive they answer conflict public-live-edit-required, and a non-author with editLive forbidden public-live-edit-refused, before any write. Without the asset services or the image asset adapter the verb answers service-unavailable, as its route answers 503. Reading picture bytes stays excluded (raw-bytes). Retry: optional idempotencyKey on the write verbs upload, update-item, delete-item, create-folder, update-folder, delete-folder and stage (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person (delete-item and delete-folder: the gate decides a replay again, and the item removed is not read again); another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "people",
@@ -45423,7 +45449,7 @@
           "publication.read",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. impact (getDesignImpact) needs proposal.read on a proposal to a design; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. artwork-add, artwork-replace and artwork-retire change only the person's own private draft of a theme (any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes)."
+        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. impact (getDesignImpact) needs proposal.read on a proposal to a design; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. artwork-add, artwork-replace and artwork-retire change only the person's own private draft of a theme (any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes). Retry: optional idempotencyKey on the write verbs draft, artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "comment",
@@ -45435,7 +45461,7 @@
           "listMyCommentThreads"
         ],
         "actions": ["mcp.connect", "document.read", "session.read"],
-        "authorization": "DG-335 facade over a comment entry and the person's own comments: edit (editCommentEntry), delete (deleteCommentEntry), upload-picture (uploadCommentPicture) and mine (listMyCommentThreads). Each verb calls the same comment service as its route, as the key's person; the comment policy decides on every call and failures map through commentError, as on the routes. An entry or document the person cannot read is not-found. edit: only the entry's author, within 15 minutes of writing it (forbidden otherwise), a deleted entry conflict; it writes no audit row, as on the route. delete: the author or a moderator of the document's comments (forbidden otherwise), audited as comment.entry.delete; deleting a deleted entry changes nothing. upload-picture takes the picture as base64 (at most COMMENT_LIMITS.pictureBytes, 2 MiB decoded, the route's own limit; a longer data argument is invalid-request before any read), checks read access to the document before the picture, then the route's image checks (400, 413 or 422 as on the route) and the limit of 20 unused pictures per document and person (capacity-exceeded); audited as comment.picture.upload. comment_create and comment_reply take the returned pictureId. mine lists only threads on documents the person can still read."
+        "authorization": "DG-335 facade over a comment entry and the person's own comments: edit (editCommentEntry), delete (deleteCommentEntry), upload-picture (uploadCommentPicture) and mine (listMyCommentThreads). Each verb calls the same comment service as its route, as the key's person; the comment policy decides on every call and failures map through commentError, as on the routes. An entry or document the person cannot read is not-found. edit: only the entry's author, within 15 minutes of writing it (forbidden otherwise), a deleted entry conflict; it writes no audit row, as on the route. delete: the author or a moderator of the document's comments (forbidden otherwise), audited as comment.entry.delete; deleting a deleted entry changes nothing. upload-picture takes the picture as base64 (at most COMMENT_LIMITS.pictureBytes, 2 MiB decoded, the route's own limit; a longer data argument is invalid-request before any read), checks read access to the document before the picture, then the route's image checks (400, 413 or 422 as on the route) and the limit of 20 unused pictures per document and person (capacity-exceeded); audited as comment.picture.upload. comment_create and comment_reply take the returned pictureId. mine lists only threads on documents the person can still read. Retry: optional idempotencyKey on the write verbs edit, delete and upload-picture (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person (delete: the gate decides a replay again, and the item removed is not read again); another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "proposal",
@@ -45452,7 +45478,7 @@
           "document.write",
           "publication.read"
         ],
-        "authorization": "DG-335 facade beside the proposal_* tools: snapshot (getProposalSnapshot), merge (getProposalMerge), reconcile (reconcileProposal) and publication (getPublication). Each verb calls the same review adapter method as its route, as the key's person; the facade authorizes nothing itself. snapshot and merge need proposal.read (an unreadable proposal is not-found) and map through domainError; the snapshot grants no access to the private submitted document. reconcile needs the proposal's author and document.write on the private copy, under the proposal etag (If-Match; stale is precondition-failed) and expectedRevisionId (a moved head is conflict), and maps through writeError; a composition without the merge preview or reconcile services answers service-unavailable, as the routes answer 503. publication needs publication.read (not-found otherwise) and maps through domainError."
+        "authorization": "DG-335 facade beside the proposal_* tools: snapshot (getProposalSnapshot), merge (getProposalMerge), reconcile (reconcileProposal) and publication (getPublication). Each verb calls the same review adapter method as its route, as the key's person; the facade authorizes nothing itself. snapshot and merge need proposal.read (an unreadable proposal is not-found) and map through domainError; the snapshot grants no access to the private submitted document. reconcile needs the proposal's author and document.write on the private copy, under the proposal etag (If-Match; stale is precondition-failed) and expectedRevisionId (a moved head is conflict), and maps through writeError; a composition without the merge preview or reconcile services answers service-unavailable, as the routes answer 503. publication needs publication.read (not-found otherwise) and maps through domainError. Retry: optional idempotencyKey on the write verb reconcile (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "access",
@@ -45463,7 +45489,7 @@
           "setDocumentOwner"
         ],
         "actions": ["mcp.connect", "folder.manage", "document.owner.manage"],
-        "authorization": "DG-335 facade over the folder access preview and a shared document's owner (DG-73, DG-132, DG-276). Each verb calls the same write adapter method as its route, as the key's person, and maps failures through writeError, as the routes do. preview (previewFolderGrants) is for a current folder manager (anyone else, and an unknown folder, is not-found) and changes nothing; its body is the SetGrants body folder_access_set sends, owners defaulting to every user granted folder-owner. owner (getDocumentOwner) is for an owner of the document's folder or the document's own owner while they can read the folder; set-owner (setDocumentOwner) for an owner of the folder only, to an eligible employee who can already read the folder, under the document etag (If-Match; stale is precondition-failed), audited as document.owner.manage. Every other refusal is the same non-leaking not-found."
+        "authorization": "DG-335 facade over the folder access preview and a shared document's owner (DG-73, DG-132, DG-276). Each verb calls the same write adapter method as its route, as the key's person, and maps failures through writeError, as the routes do. preview (previewFolderGrants) is for a current folder manager (anyone else, and an unknown folder, is not-found) and changes nothing; its body is the SetGrants body folder_access_set sends, owners defaulting to every user granted folder-owner. owner (getDocumentOwner) is for an owner of the document's folder or the document's own owner while they can read the folder; set-owner (setDocumentOwner) for an owner of the folder only, to an eligible employee who can already read the folder, under the document etag (If-Match; stale is precondition-failed), audited as document.owner.manage. Every other refusal is the same non-leaking not-found. Retry: optional idempotencyKey on the write verb set-owner (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "activity",
@@ -45481,7 +45507,7 @@
           "session.read",
           "history.read"
         ],
-        "authorization": "DG-335 facade (E2a) over document activity, use and change awareness: document (getDocumentActivity), mine (getMyActivity), views (getViewStats), used-in (getDocumentUsedIn), visit (visitDocument). Each verb calls the same adapter method as its route, as the key's person; the services decide on every call. document needs a document the person may read (not-found otherwise) and shows draft work and the readers list only as the route does; mine is only the person's own; views leaves out every document the person may not open, exactly like an unknown one; used-in needs a readable document and lists and counts only documents the person may read, paging with the route's sealed cursors (purpose documents.used-in, bound to the document and the key). These reads map failures through domainError. visit is the one write: through the MCP reader mark adapter, the only caller that admits a personal API key (the visit route stays browser-session only), it needs a publication the person may read or a revision whose history they may read (not-found otherwise), replaces only the person's own change marks exactly as the route does, and records the view on the mcp channel (key id, tool activity, no browser source) instead of the user channel, so browser view counts and document_changed_since_visit stay browser visits; a source argument is refused. visit maps failures through writeError, as its route does."
+        "authorization": "DG-335 facade (E2a) over document activity, use and change awareness: document (getDocumentActivity), mine (getMyActivity), views (getViewStats), used-in (getDocumentUsedIn), visit (visitDocument). Each verb calls the same adapter method as its route, as the key's person; the services decide on every call. document needs a document the person may read (not-found otherwise) and shows draft work and the readers list only as the route does; mine is only the person's own; views leaves out every document the person may not open, exactly like an unknown one; used-in needs a readable document and lists and counts only documents the person may read, paging with the route's sealed cursors (purpose documents.used-in, bound to the document and the key). These reads map failures through domainError. visit is the one write: through the MCP reader mark adapter, the only caller that admits a personal API key (the visit route stays browser-session only), it needs a publication the person may read or a revision whose history they may read (not-found otherwise), replaces only the person's own change marks exactly as the route does, and records the view on the mcp channel (key id, tool activity, no browser source) instead of the user channel, so browser view counts and document_changed_since_visit stay browser visits; a source argument is refused. visit maps failures through writeError, as its route does. Retry: no idempotencyKey (DG-343, 4.10.0): visit only records the visit again (one more view), so a repeat is harmless but not idempotent; a key is invalid-request."
       },
       {
         "name": "trash",
@@ -45492,7 +45518,7 @@
           "restoreDeletedFolder"
         ],
         "actions": ["mcp.connect", "folder.delete"],
-        "authorization": "DG-335 facade (E2a) over the folders in the Trash (GitHub #16): folders (listDeletedFolders), folder (getDeletedFolder), restore-folder (restoreDeletedFolder). Each verb calls the same deletion adapter method as its route, as the key's person; the deletion services decide on every call. Only folders the person may restore (folder.delete) are listed, paging with the route's sealed cursors (purpose deleted-folders.list, bound to the key); a live, unknown or unreadable folder, and one deleted with its parent, are the same not-found. restore-folder needs the folder etag from folder (If-Match; stale is precondition-failed), restores the folder with everything deleted with it, is audited as the route's restore, and answers conflict when a folder inside is not the person's. The reads map failures through domainError, the restore through the route's restoreDeletedFolderError. Deleted documents stay with deleted_list, deleted_get and deleted_restore."
+        "authorization": "DG-335 facade (E2a) over the folders in the Trash (GitHub #16): folders (listDeletedFolders), folder (getDeletedFolder), restore-folder (restoreDeletedFolder). Each verb calls the same deletion adapter method as its route, as the key's person; the deletion services decide on every call. Only folders the person may restore (folder.delete) are listed, paging with the route's sealed cursors (purpose deleted-folders.list, bound to the key); a live, unknown or unreadable folder, and one deleted with its parent, are the same not-found. restore-folder needs the folder etag from folder (If-Match; stale is precondition-failed), restores the folder with everything deleted with it, is audited as the route's restore, and answers conflict when a folder inside is not the person's. The reads map failures through domainError, the restore through the route's restoreDeletedFolderError. Deleted documents stay with deleted_list, deleted_get and deleted_restore. Retry: optional idempotencyKey on the write verb restore-folder (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "project_list",
@@ -45513,49 +45539,49 @@
         "group": "projects",
         "operations": ["createProject"],
         "actions": ["mcp.connect", "folder.create"],
-        "authorization": "DG-260. Same service as createProject; stores the first revision as kind mcp. Public › Projects needs an administrator (forbidden otherwise); a parent outside the folders below the person's Personal root and Public › Projects is invalid-request. The project services decide on every call: a project the key's person cannot read is not-found, one they may read but not edit forbidden."
+        "authorization": "DG-260. Same service as createProject; stores the first revision as kind mcp. Public › Projects needs an administrator (forbidden otherwise); a parent outside the folders below the person's Personal root and Public › Projects is invalid-request. The project services decide on every call: a project the key's person cannot read is not-found, one they may read but not edit forbidden. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "project_set",
         "group": "projects",
         "operations": ["setProject"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-260. Same service as setProject under If-Match (the etag argument); stores the revision as kind mcp; contributors and stage are refused. The project services decide on every call: a project the key's person cannot read is not-found, one they may read but not edit forbidden."
+        "authorization": "DG-260. Same service as setProject under If-Match (the etag argument); stores the revision as kind mcp; contributors and stage are refused. The project services decide on every call: a project the key's person cannot read is not-found, one they may read but not edit forbidden. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "project_stage_set",
         "group": "projects",
         "operations": ["setProjectStage"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-261. Same service as setProjectStage under If-Match (the etag argument); stores the revision as kind mcp; a published Public project is published at it in the same transaction. Only the project's owner, a co-owner of its folder and, in Public, an administrator may move it: any other reader is forbidden, a project the key's person cannot read is not-found. The project services decide on every call."
+        "authorization": "DG-261. Same service as setProjectStage under If-Match (the etag argument); stores the revision as kind mcp; a published Public project is published at it in the same transaction. Only the project's owner, a co-owner of its folder and, in Public, an administrator may move it: any other reader is forbidden, a project the key's person cannot read is not-found. The project services decide on every call. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "project_apply",
         "group": "projects",
         "operations": ["applyToProject"],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-262. Same service as applyToProject: anyone who may read the project; a member or a co-owner of its folder, or an applicant with an open application, is conflict. The project services decide on every call: a project the key's person cannot read is not-found."
+        "authorization": "DG-262. Same service as applyToProject: anyone who may read the project; a member or a co-owner of its folder, or an applicant with an open application, is conflict. The project services decide on every call: a project the key's person cannot read is not-found. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "project_application_decide",
         "group": "projects",
         "operations": ["decideApplication"],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-262. Same service as decideApplication; an approval stores its revision as kind mcp. approve and decline are the owner's and the folder co-owners', withdraw the applicant's: anyone else is not-found, a manager withdrawing or an applicant deciding forbidden, a decided application conflict. The project services decide on every call: a project the key's person cannot read is not-found."
+        "authorization": "DG-262. Same service as decideApplication; an approval stores its revision as kind mcp. approve and decline are the owner's and the folder co-owners', withdraw the applicant's: anyone else is not-found, a manager withdrawing or an applicant deciding forbidden, a decided application conflict. The project services decide on every call: a project the key's person cannot read is not-found. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "project_follow",
         "group": "projects",
         "operations": ["followProject", "unfollowProject"],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-262. Same services as followProject and unfollowProject: anyone who may read the project; a member unfollowing is conflict. The project services decide on every call: a project the key's person cannot read is not-found."
+        "authorization": "DG-262. Same services as followProject and unfollowProject: anyone who may read the project; a member unfollowing is conflict. The project services decide on every call: a project the key's person cannot read is not-found. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "project_release_add",
         "group": "projects",
         "operations": ["setProject", "createDocument", "saveRevision"],
         "actions": ["mcp.connect", "document.write", "document.create"],
-        "authorization": "DG-262. No route of its own: the project services' addProjectRelease, which writes through the services of saveRevision (the release, document.write on the releases document), createDocument (a missing releases document, document.create in the project folder) and setProject (naming it, document.write on the project file; forbidden for a reader of the project). Every revision is stored as kind mcp. The project services decide on every call: a project the key's person cannot read is not-found."
+        "authorization": "DG-262. No route of its own: the project services' addProjectRelease, which writes through the services of saveRevision (the release, document.write on the releases document), createDocument (a missing releases document, document.create in the project folder) and setProject (naming it, document.write on the project file; forbidden for a reader of the project). Every revision is stored as kind mcp. The project services decide on every call: a project the key's person cannot read is not-found. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "product_list",
@@ -45576,7 +45602,7 @@
         "group": "products",
         "operations": ["createProduct"],
         "actions": ["mcp.connect", "folder.create"],
-        "authorization": "DG-256. Same service as createProduct; stores the first revision as kind mcp. Public › Products needs an administrator or a co-owner of the parent (forbidden otherwise); a parent outside Public › Products and the folders below the person's Personal root is invalid-request, a taken Public slug conflict. The product services decide on every call."
+        "authorization": "DG-256. Same service as createProduct; stores the first revision as kind mcp. Public › Products needs an administrator or a co-owner of the parent (forbidden otherwise); a parent outside Public › Products and the folders below the person's Personal root is invalid-request, a taken Public slug conflict. The product services decide on every call. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "product_uses",
@@ -45590,42 +45616,42 @@
         "group": "products",
         "operations": ["setProductDefault"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-257. Same service as setProductDefault under If-Match (the etag argument); stores the revision as kind mcp. The ordinary save's checks decide the asset (its kind, below the product and not below a sub-product, readable) or, for a catalog icon (DG-311), that the Public catalog has the entry. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden."
+        "authorization": "DG-257. Same service as setProductDefault under If-Match (the etag argument); stores the revision as kind mcp. The ordinary save's checks decide the asset (its kind, below the product and not below a sub-product, readable) or, for a catalog icon (DG-311), that the Public catalog has the entry. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "product_people_set",
         "group": "products",
         "operations": ["setProductPeople"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-257. Same service as setProductPeople under If-Match (the etag argument); stores the revision as kind mcp; only known, active people. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden."
+        "authorization": "DG-257. Same service as setProductPeople under If-Match (the etag argument); stores the revision as kind mcp; only known, active people. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "product_children_set",
         "group": "products",
         "operations": ["setProductChildren"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-257. Same service as setProductChildren under If-Match (the etag argument); stores the revision as kind mcp; only the product files of direct sub-product folders. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden."
+        "authorization": "DG-257. Same service as setProductChildren under If-Match (the etag argument); stores the revision as kind mcp; only the product files of direct sub-product folders. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "product_gallery_set",
         "group": "products",
         "operations": ["setProductGallery"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-257. Same service as setProductGallery under If-Match (the etag argument); stores the revision as kind mcp; only Image assets below the product and not below a sub-product. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden."
+        "authorization": "DG-257. Same service as setProductGallery under If-Match (the etag argument); stores the revision as kind mcp; only Image assets below the product and not below a sub-product. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "product_attributes_set",
         "group": "products",
         "operations": ["setProductAttributes"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-314. Same service as setProductAttributes under If-Match (the etag argument); stores the revision as kind mcp, none when nothing changes or with dryRun. A refused key or value is validation-failed with its JSON Pointer path. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden."
+        "authorization": "DG-314. Same service as setProductAttributes under If-Match (the etag argument); stores the revision as kind mcp, none when nothing changes or with dryRun. A refused key or value is validation-failed with its JSON Pointer path. The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace; not with dryRun."
       },
       {
         "name": "product_catalog_set",
         "group": "products",
         "operations": ["setProductCatalog"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-314. Same service as setProductCatalog under If-Match (the etag argument); stores the revision as kind mcp, none when nothing changes or with dryRun. Only an entry of the Public catalog (ref-missing otherwise), never catalog/lucide/, and one no other Public product binds (else conflict, product-catalog-bound). The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden."
+        "authorization": "DG-314. Same service as setProductCatalog under If-Match (the etag argument); stores the revision as kind mcp, none when nothing changes or with dryRun. Only an entry of the Public catalog (ref-missing otherwise), never catalog/lucide/, and one no other Public product binds (else conflict, product-catalog-bound). The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace; not with dryRun."
       },
       {
         "name": "project",
@@ -45637,14 +45663,14 @@
           "setProjectOwner"
         ],
         "actions": ["mcp.connect", "document.read", "document.write"],
-        "authorization": "DG-335 facade (E3) over a project's uses and people: uses (listProjectUses), applications (listApplications), set-contributors (setProjectContributors), set-owner (setProjectOwner). Each verb calls the same project adapter method as its route, as the key's person; the project services decide on every call. A project the person cannot read is not-found; uses lists only documents the person may read, paging with the route's sealed cursors (purpose projects.uses, bound to the key); applications lists every application for the owner and the project folder's co-owners, otherwise only the person's own. set-contributors needs the owner or a co-owner of the project folder, set-owner the owner (only to a co-owner of the folder, else conflict) or an administrator; anyone else who may read the project is forbidden. Both take the project etag as If-Match (stale is precondition-failed), store the revision as kind mcp like project_set, and in Public need editLive (the Public guard, as project_set). uses maps failures through domainError, applications through writeError, the people changes through the route's projectError. Without a project adapter method the verb answers service-unavailable, as its route answers 503."
+        "authorization": "DG-335 facade (E3) over a project's uses and people: uses (listProjectUses), applications (listApplications), set-contributors (setProjectContributors), set-owner (setProjectOwner). Each verb calls the same project adapter method as its route, as the key's person; the project services decide on every call. A project the person cannot read is not-found; uses lists only documents the person may read, paging with the route's sealed cursors (purpose projects.uses, bound to the key); applications lists every application for the owner and the project folder's co-owners, otherwise only the person's own. set-contributors needs the owner or a co-owner of the project folder, set-owner the owner (only to a co-owner of the folder, else conflict) or an administrator; anyone else who may read the project is forbidden. Both take the project etag as If-Match (stale is precondition-failed), store the revision as kind mcp like project_set, and in Public need editLive (the Public guard, as project_set). uses maps failures through domainError, applications through writeError, the people changes through the route's projectError. Without a project adapter method the verb answers service-unavailable, as its route answers 503. Retry: optional idempotencyKey on the write verbs set-contributors and set-owner (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "product",
         "group": "products",
         "operations": ["createProductFromCatalog"],
         "actions": ["mcp.connect", "folder.create"],
-        "authorization": "DG-335 facade (E3): from-catalog (createProductFromCatalog). Calls the same product adapter's catalog create as the route, as the key's person, and answers as the route does (createProductFromCatalogAnswer), an incomplete create that already made the product included. The product services decide on every call, with product_create's parent rules (Public › Products needs an administrator or a co-owner of the parent, forbidden otherwise); a parent in Public also needs editLive (the Public guard, as product_create). A Public catalog entry the person may not read, or a part, is not-found, a taken slug conflict. Failures map through the route's writeError; without the catalog create the verb answers service-unavailable, as the route answers 503."
+        "authorization": "DG-335 facade (E3): from-catalog (createProductFromCatalog). Calls the same product adapter's catalog create as the route, as the key's person, and answers as the route does (createProductFromCatalogAnswer), an incomplete create that already made the product included. The product services decide on every call, with product_create's parent rules (Public › Products needs an administrator or a co-owner of the parent, forbidden otherwise); a parent in Public also needs editLive (the Public guard, as product_create). A Public catalog entry the person may not read, or a part, is not-found, a taken slug conflict. Failures map through the route's writeError; without the catalog create the verb answers service-unavailable, as the route answers 503. Retry: optional idempotencyKey on the write verb from-catalog (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "shared_folders",
@@ -45658,21 +45684,21 @@
         "group": "documents",
         "operations": ["createSharedArrangementFolder"],
         "actions": ["mcp.connect", "session.read"],
-        "authorization": "DG-300. Same service as createSharedArrangementFolder; it reads and writes only the key's person's own arrangement (subject bound in every query), so another person's folder or arrangement, administrators included, is not-found and never listed. No audit, no event."
+        "authorization": "DG-300. Same service as createSharedArrangementFolder; it reads and writes only the key's person's own arrangement (subject bound in every query), so another person's folder or arrangement, administrators included, is not-found and never listed. No audit, no event. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "shared_folder_update",
         "group": "documents",
         "operations": ["updateSharedArrangementFolder"],
         "actions": ["mcp.connect", "session.read"],
-        "authorization": "DG-300. Same service as updateSharedArrangementFolder; it reads and writes only the key's person's own arrangement (subject bound in every query), so another person's folder or arrangement, administrators included, is not-found and never listed. No audit, no event."
+        "authorization": "DG-300. Same service as updateSharedArrangementFolder; it reads and writes only the key's person's own arrangement (subject bound in every query), so another person's folder or arrangement, administrators included, is not-found and never listed. No audit, no event. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "shared_folder_delete",
         "group": "documents",
         "operations": ["deleteSharedArrangementFolder"],
         "actions": ["mcp.connect", "session.read"],
-        "authorization": "DG-300. Same service as deleteSharedArrangementFolder; it reads and writes only the key's person's own arrangement (subject bound in every query), so another person's folder or arrangement, administrators included, is not-found and never listed. No audit, no event."
+        "authorization": "DG-300. Same service as deleteSharedArrangementFolder; it reads and writes only the key's person's own arrangement (subject bound in every query), so another person's folder or arrangement, administrators included, is not-found and never listed. No audit, no event. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "shared_documents",
@@ -45686,7 +45712,7 @@
         "group": "documents",
         "operations": ["moveSharedItem"],
         "actions": ["mcp.connect", "folder.read"],
-        "authorization": "DG-300. Same service as moveSharedItem; it reads and writes only the key's person's own arrangement (subject bound in every query), so another person's folder or arrangement, administrators included, is not-found and never listed. No audit, no event. An item that is not a current shared item of the person is not-found; there is no remove tool."
+        "authorization": "DG-300. Same service as moveSharedItem; it reads and writes only the key's person's own arrangement (subject bound in every query), so another person's folder or arrangement, administrators included, is not-found and never listed. No audit, no event. An item that is not a current shared item of the person is not-found; there is no remove tool. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "image_create",
@@ -45714,14 +45740,14 @@
         "group": "documents",
         "operations": ["createBlock", "updateBlock", "renameBlock"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-165. Without blockId the same service as createBlock; with blockId updateBlock for definition, then renameBlock for title (two transactions, as the routes: a refused rename after a saved definition answers definitionSaved with the new etag). document.write decided in each transaction; a reader or stranger is not-found with nothing written. The definition is checked against its kind's schema (block-kinds.mjs; validation-failed with bounded value-free problems); every change appends a block revision with an audit row. Argument combinations are checked before any read. A block of a Public document changes only with editLive (no Personal copy exists for a block)."
+        "authorization": "DG-165. Without blockId the same service as createBlock; with blockId updateBlock for definition, then renameBlock for title (two transactions, as the routes: a refused rename after a saved definition answers definitionSaved with the new etag). document.write decided in each transaction; a reader or stranger is not-found with nothing written. The definition is checked against its kind's schema (block-kinds.mjs; validation-failed with bounded value-free problems); every change appends a block revision with an audit row. Argument combinations are checked before any read. A block of a Public document changes only with editLive (no Personal copy exists for a block). Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "document_block_delete",
         "group": "documents",
         "operations": ["deleteBlock"],
         "actions": ["mcp.connect", "document.write"],
-        "authorization": "DG-165. Same service as deleteBlock: document.write in the transaction, If-Match from etag, a soft delete with an audit row, refused block-in-use while the document's head revision pins the block; a reader or stranger is not-found with nothing deleted. Every revision that pinned the block keeps showing it. A block of a Public document is deleted only with editLive."
+        "authorization": "DG-165. Same service as deleteBlock: document.write in the transaction, If-Match from etag, a soft delete with an audit row, refused block-in-use while the document's head revision pins the block; a reader or stranger is not-found with nothing deleted. Every revision that pinned the block keeps showing it. A block of a Public document is deleted only with editLive. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; the gate decides a replay again, and the item it removed is not read again; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "file_import",
@@ -45772,7 +45798,7 @@
           "copy.create",
           "document.read"
         ],
-        "authorization": "DG-315. getPublishedDocument finds the current publication this person may read (not-found otherwise), createPrivateCopy copies it exactly as POST /api/v1/copies (copy.create on the source and document.create on the optional own Personal destination folder; the copy is private, linked to its source, its review base the publication), and getDocument returns the copy and its etag. Not idempotent. The same copy also backs every write tool's editLive: false path for a document in Public (a Personal copy instead of a live change); editLive: true needs document.write on the Public document itself, so a reader is refused 403 forbidden before any write."
+        "authorization": "DG-315. getPublishedDocument finds the current publication this person may read (not-found otherwise), createPrivateCopy copies it exactly as POST /api/v1/copies (copy.create on the source and document.create on the optional own Personal destination folder; the copy is private, linked to its source, its review base the publication), and getDocument returns the copy and its etag. Not idempotent. The same copy also backs every write tool's editLive: false path for a document in Public (a Personal copy instead of a live change); editLive: true needs document.write on the Public document itself, so a reader is refused 403 forbidden before any write. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "authoring_capabilities",
@@ -45787,7 +45813,7 @@
         "group": "core",
         "operations": [],
         "actions": ["mcp.connect"],
-        "authorization": "Authenticated; reads or saves the tool groups of the API key the request acts as (api_keys.tool_groups), core always included. A saved group shapes tools/list only and grants no permission; an actor without an API key is not-found."
+        "authorization": "Authenticated; reads or saves the tool groups of the API key the request acts as (api_keys.tool_groups), core always included. A saved group shapes tools/list only and grants no permission; an actor without an API key is not-found. Takes no idempotencyKey (DG-343, 4.10.0): it sets the key's groups to the value given, so a repeat changes nothing, and it is marked idempotent."
       }
     ],
     "prompts": [
@@ -45825,7 +45851,8 @@
       "defaultToolsListBytes": 61440,
       "instructionsChars": 8000,
       "coldStartRoundTrips": 3,
-      "note": "defaultToolsListBytes: the JSON of a default tools/list result. instructionsChars: the server instructions ceiling, met by DG-333 (the instructions are a router; guide carries the detail). coldStartRoundTrips: requests answered from a cold start until the first useful result (discovery, tools/list, the start tool the instructions name)."
+      "guideSectionBytes": 20480,
+      "note": "defaultToolsListBytes: the JSON of a default tools/list result. instructionsChars: the server instructions ceiling, met by DG-333 (the instructions are a router; guide carries the detail). coldStartRoundTrips: requests answered from a cold start until the first useful result (discovery, tools/list, the start tool the instructions name). guideSectionBytes (DG-343, 4.10.0): the UTF-8 bytes of one guide section, the guide tool's structured result for one verb and kind (and one design for a Markdown document's write); the story write section and, since the merge with DG-333's toolsByGroup, the architecture and story start sections are named exceptions with their own ceilings."
     },
     "facades": {
       "workItem": "DG-334",
@@ -46026,7 +46053,46 @@
       "unclassified": {
         "note": "Owner decision 2026-11-11: every operation listed here then (33) goes to MCP and is planned under DG-335, so the list is empty. Implemented operations that fit no owner exclusion and that no open roadmap item plainly brings to MCP would wait here for an owner decision. Never add an operation here to make the coverage test pass.",
         "operations": []
-      }
+      },
+      "browserRoutes": [
+        {
+          "family": "catalog-curation",
+          "decided": "2026-11-12",
+          "decision": "Owner decision 2026-11-12: catalog curation stays in the browser (DG-343).",
+          "reason": "The catalog area and the Design area's pieces are curated in the Atlas app (DG-108); an MCP client reads catalog parts through find and component tools and does not edit the catalog.",
+          "routes": [
+            "DELETE /api/catalog/entry",
+            "GET /api/catalog/all",
+            "GET /api/catalog/design",
+            "GET /api/catalog/design-art/{slug}/{file}",
+            "GET /api/catalog/documentation",
+            "GET /api/catalog/revision",
+            "POST /api/catalog/design/piece",
+            "POST /api/catalog/design/retire",
+            "POST /api/catalog/design/undo",
+            "POST /api/catalog/entry",
+            "POST /api/catalog/folders",
+            "POST /api/catalog/image",
+            "PUT /api/catalog/design/art",
+            "PUT /api/catalog/design/layout",
+            "PUT /api/catalog/documentation",
+            "PUT /api/catalog/entry"
+          ]
+        },
+        {
+          "family": "profile",
+          "decided": "2026-11-12",
+          "decision": "Owner decision 2026-11-12: the personal profile stays in the browser (DG-343).",
+          "reason": "Name, avatar and profile settings are edited in Settings by the person; an MCP client acts as that person and does not change who they are.",
+          "routes": [
+            "DELETE /api/me/avatar",
+            "GET /api/avatars/{subjectId}",
+            "GET /api/me/profile",
+            "PUT /api/me/avatar",
+            "PUT /api/me/profile"
+          ]
+        }
+      ]
     }
   }
 }

@@ -2,9 +2,11 @@ import { authoringRules } from "../../authoring-guidance.mjs";
 import { facade, TOOL_ERROR_CODES } from "./facades.mjs";
 import { groupOf } from "./groups.mjs";
 import { ERROR_HINTS, ToolArgumentError } from "./errors.mjs";
+import { groupNote } from "./group-note.mjs";
 import { SKILL_NAMES } from "./skill-package.mjs";
 import {
   CATALOG_AUTHORING_EXAMPLE,
+  CATALOG_AUTHORING_RULE,
   HOSTED_KINDS,
   KIND_GUIDES,
 } from "./kind-guide.mjs";
@@ -90,6 +92,11 @@ export const GUIDE_PLACEHOLDERS = Object.freeze({
   "<publicationId>": {
     from: "the document's publicationId from your latest read (null before its first publication)",
     sample: "00000000-0000-4000-8000-000000000004",
+  },
+  // DG-343: the create call's text is the validate call's, written once.
+  "<storyText>": {
+    from: "the text of the validate call above, unchanged",
+    sample: "--- {#s-open layout=cover}\n# Sample\n",
   },
   "<publicFolderId>": {
     from: "workspace_tree: a Public folder whose proposalKinds include the kind",
@@ -218,7 +225,7 @@ export function workedCalls(kind) {
     return [
       call(
         "story",
-        "Read the brand template's layouts, regions and primitives. template is the name a story's front matter gives (the example below uses corporate); no tool lists templates, so take the name from an existing story (verb contract with its documentId reads the template its front matter names, or the tenant default) or from the person.",
+        "Read the brand template's layouts, regions and primitives. template is the name a story's front matter gives (the example uses corporate). No tool lists templates: take it from an existing story (verb contract with its documentId reads the template its front matter names, else the tenant default) or from the person.",
         { verb: "contract", template: "corporate" },
       ),
       call("story", "Check the whole source before creating it.", {
@@ -230,7 +237,7 @@ export function workedCalls(kind) {
         verb: "create",
         folderId: "<folderId>",
         title: "Order platform story",
-        text: STORY_GUIDE.example,
+        text: "<storyText>",
       }),
       call("story", "Read its slide index, etag and expectedRevisionId.", {
         verb: "read",
@@ -352,12 +359,12 @@ const SUMMARY = {
 
 const START_STEPS = [
   "1. Settle what to make: subject, audience, purpose and the kind (sessionRules, New diagram intake). Without a kind, suggest two or three from kinds with their sketches and let the person choose.",
-  "2. find: what exists already, in the reuse order components, products, catalog, then custom (guide verb find).",
-  "3. read: read what you change or build on; a change sends back the etag of your latest read (guide verb read).",
-  "4. write: the kind's keys, rules and a valid example (guide verb write).",
-  "5. validate: check before saving (guide verb validate).",
-  "6. render: look at the result, or report the visual check as pending (guide verb render).",
-  "7. publish-or-propose: Public is production; propose, never publish implicitly (guide verb publish-or-propose).",
+  "2. find (a guide verb, as are the steps below): what exists already, in the reuse order components, products, catalog, then custom.",
+  "3. read: read what you change or build on; a change sends back the etag of your latest read.",
+  "4. write: the kind's keys, rules and a valid example.",
+  "5. validate: check before saving.",
+  "6. render: look at the result, or report the visual check as pending.",
+  "7. publish-or-propose: Public is production; propose, never publish implicitly.",
   "references and errors: exact pins and what each error code asks you to do.",
 ];
 
@@ -423,7 +430,7 @@ const VALIDATE = {
 
 const RENDER = {
   diagram: [
-    "Diagram results return canvasUrl (the drawing) and viewUrl (the editor); session_get returns appBaseUrl. With a browser, open canvasUrl right after creating and inspect each save. Never guess an address or put an API key in a URL.",
+    "Diagram results return canvasUrl (the drawing) and viewUrl (the editor); session_get returns appBaseUrl. With a browser, open canvasUrl right after creating and inspect each save. Never guess an address or put an API key in a URL; browser sign-in is separate (the API key never signs the browser in).",
     "Without a browser: diagram_render (diagrams group) returns a layout sketch of a revision or a YAML text, not the app's picture; report the visual check as pending. illustration_preview (diagrams group) previews an illustration.",
   ],
   [DOCUMENT_GUIDE_KIND]: [
@@ -550,11 +557,57 @@ const RETRY = [
   "An error answer is {error, code, requestId, hint?, issues?, diagnostics?}; quote the requestId when you report a failure.",
 ];
 
-const ERROR_CODES = [...TOOL_ERROR_CODES, "precondition-required"];
+// DG-343: the tools' codes, plus the endpoint limiter's (HTTP 429, before any
+// tool runs; no tool answers it).
+const ERROR_CODES = [...TOOL_ERROR_CODES, "capacity-exceeded"];
+
+/** What write says in place of the session rules start serves (DG-343). */
+const AUTHORING_RULES_POINTER =
+  'The shared authoring rules (intake, reuse order, live view, reconciliation, reference pins, hosted tool mappings) are served once, by guide {verb: "start"} in sessionRules: read them there before you write.';
+
+/**
+ * DG-343 (contract 4.10.0): the design sections of a Markdown document's write
+ * topic, each served alone with the write verb's `design` argument, so no
+ * write section is over MCP_BUDGETS.guideSectionBytes (together with the
+ * document guide they were 26 KB).
+ */
+const DOCUMENT_DESIGN_SECTIONS = Object.freeze({
+  web: DOCUMENT_GUIDE.web,
+  whitepaper: DOCUMENT_GUIDE.whitepaper,
+});
+/** The document guide without its design sections. */
+const DOCUMENT_GUIDE_BASE = Object.freeze(
+  Object.fromEntries(
+    Object.entries(DOCUMENT_GUIDE).filter(
+      ([key]) => !Object.hasOwn(DOCUMENT_DESIGN_SECTIONS, key),
+    ),
+  ),
+);
+export const GUIDE_DOCUMENT_DESIGNS = Object.freeze(
+  Object.keys(DOCUMENT_DESIGN_SECTIONS),
+);
+
+/** What write kind doc says in place of the design sections (DG-343). */
+const DOCUMENT_DESIGNS_POINTER =
+  'The design sections are served one at a time: guide {verb: "write", kind: "doc", design: "web"} gives the Web view (the default view: its blocks, its front matter and the customer-story kind) and design: "whitepaper" the whitepaper design (its A4 blocks and page rules). Read the one the document uses before you write its blocks.';
+
+/** The write verb's `design` argument (DG-343). */
+const DESIGN_ARGUMENT = Object.freeze({
+  type: "string",
+  enum: GUIDE_DOCUMENT_DESIGNS,
+  description:
+    'Kind "doc" only: that design\'s section alone, "web" (Web view, front matter, customer story) or "whitepaper" (blocks, page rules).',
+});
 
 /** The write topic: the kind's keys, rules and example (the former dialect guide tool's text). */
-async function writeTopic(kind, layout) {
-  if (kind === DOCUMENT_GUIDE_KIND) return { kind, ...DOCUMENT_GUIDE };
+async function writeTopic(kind, layout, design) {
+  if (design !== undefined && kind !== DOCUMENT_GUIDE_KIND)
+    throw new ToolArgumentError(['design: only with kind "doc"']);
+  if (kind === DOCUMENT_GUIDE_KIND) {
+    if (design !== undefined)
+      return { kind, design, ...DOCUMENT_DESIGN_SECTIONS[design] };
+    return { kind, ...DOCUMENT_GUIDE_BASE, designs: DOCUMENT_DESIGNS_POINTER };
+  }
   if (kind === PROJECT_GUIDE_KIND) return { kind, ...PROJECT_GUIDE };
   if (kind === PRODUCT_GUIDE_KIND) return { kind, ...PRODUCT_GUIDE };
   if (kind === STORY_GUIDE_KIND) return { kind, ...STORY_GUIDE };
@@ -578,7 +631,10 @@ async function writeTopic(kind, layout) {
       example: DIALECT_EXAMPLE,
     }),
     ...(typeof layoutText === "string" ? { layout: layoutText } : {}),
-    authoringRules: HOSTED_RULES,
+    // DG-343: the shared session rules are served once, by guide verb start
+    // (sessionRules); a second 13 KB copy here pushed the section over 20 KB.
+    authoringRules: AUTHORING_RULES_POINTER,
+    catalogAuthoringRule: CATALOG_AUTHORING_RULE,
     catalogAuthoringExample: CATALOG_AUTHORING_EXAMPLE,
   };
 }
@@ -626,7 +682,7 @@ const TOPIC_SPECS = {
   },
   write: {
     summary:
-      "The kind's keys, rules and one valid example (architecture and marketecture also the Layout section), and the authoring rules.",
+      "The kind's keys, rules and one valid example (architecture and marketecture also the Layout section), and where the authoring rules are.",
     example: { kind: "sequence" },
     output: {
       type: "object",
@@ -713,6 +769,10 @@ export function guideTool({
     }. Default architecture.`,
   };
   const offered = () => new Set(tools.map((entry) => entry.name));
+  const groupOfOffered = (name) => {
+    const entry = tools.find((candidate) => candidate.name === name);
+    return entry ? (entry.group ?? groupOf(name)) : undefined;
+  };
   // The discovery list stays the diagram types, as the former dialect guide tool's was; the
   // other kinds offered here are listed apart.
   const otherKinds = () =>
@@ -771,14 +831,28 @@ export function guideTool({
         {
           summary: spec.summary,
           hint: "read",
-          properties: { kind },
+          // DG-343: write takes design (a Markdown document's design section).
+          properties:
+            topic === "write" && documents
+              ? { kind, design: DESIGN_ARGUMENT }
+              : { kind },
           example: spec.example,
           errors: ["invalid-request"],
           output: spec.output ?? RULES_OUTPUT(),
           run: async ({ args }) => {
             const chosen = args.kind ?? "architecture";
-            if (topic === "write") return writeTopic(chosen, layout);
-            return { kind: chosen, ...runs[topic](chosen) };
+            const result =
+              topic === "write"
+                ? await writeTopic(chosen, layout, args.design)
+                : { kind: chosen, ...runs[topic](chosen) };
+            // DG-343: the group of every tool outside core the text names;
+            // start's own groups sentence (DG-333) leads it.
+            const note = groupNote(JSON.stringify(result), groupOfOffered);
+            if (!note) return result;
+            return {
+              ...result,
+              groups: result.groups ? `${result.groups} ${note}` : note,
+            };
           },
         },
       ];

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createMcpRetries } from "./mcp-retries.mjs";
 import { createPostgresStore } from "./postgres.mjs";
 import { createPrincipalSearchLimit } from "./principal-search.mjs";
 import { validateIdentityConfig } from "./identity-config.mjs";
@@ -499,22 +500,44 @@ export function domainWriteAdapter({ folderServices, contentServices }) {
       }),
     // dryRun (MCP only): the whole save, rolled back; no HTTP route passes it.
     // revisionKind (DG-212, MCP only): the stored kind of the revision.
-    createDocument: ({ actor, input, requestId, dryRun, revisionKind }) =>
+    // idempotencyKey (DG-343, MCP only): a safe retry replays the first answer;
+    // idempotencyRequest (MCP only): the tool arguments its fingerprint covers.
+    createDocument: ({
+      actor,
+      input,
+      requestId,
+      dryRun,
+      revisionKind,
+      idempotencyKey,
+      idempotencyRequest,
+    }) =>
       contentServices.create({
         actor,
         input,
         requestId,
         ...(dryRun === undefined ? {} : { dryRun }),
         ...(revisionKind === undefined ? {} : { revisionKind }),
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        ...(idempotencyRequest === undefined ? {} : { idempotencyRequest }),
       }),
     // DG-227: POST /api/v1/stories and the MCP story verbs create and validate.
-    createStory: ({ actor, input, requestId, dryRun, revisionKind }) =>
+    createStory: ({
+      actor,
+      input,
+      requestId,
+      dryRun,
+      revisionKind,
+      idempotencyKey,
+      idempotencyRequest,
+    }) =>
       contentServices.createStory({
         actor,
         input,
         requestId,
         ...(dryRun === undefined ? {} : { dryRun }),
         ...(revisionKind === undefined ? {} : { revisionKind }),
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        ...(idempotencyRequest === undefined ? {} : { idempotencyRequest }),
       }),
     saveRevision: ({
       actor,
@@ -524,6 +547,8 @@ export function domainWriteAdapter({ folderServices, contentServices }) {
       requestId,
       dryRun,
       revisionKind,
+      idempotencyKey,
+      idempotencyRequest,
     }) =>
       contentServices.save({
         actor,
@@ -533,6 +558,8 @@ export function domainWriteAdapter({ folderServices, contentServices }) {
         requestId,
         ...(dryRun === undefined ? {} : { dryRun }),
         ...(revisionKind === undefined ? {} : { revisionKind }),
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        ...(idempotencyRequest === undefined ? {} : { idempotencyRequest }),
       }),
   });
 }
@@ -1961,6 +1988,9 @@ function composeWith({
           // DG-334: the tool groups remembered on the request's API key
           // (tools/list reads them, tools_enable writes them).
           toolGroups: createApiKeyToolGroups(serviceConfig),
+          // DG-343 (D4c): the generic retry key of the MCP writes without
+          // their own (idempotency_results, operation mcp.write).
+          retries: (seams.createMcpRetries ?? createMcpRetries)(serviceConfig),
           // DG-112: the validation adapter also carries the authoring helpers of
           // spec_compile and compose_* (the content engine over the authorized
           // hosted catalog read); they decide nothing and write nothing.

@@ -1,4 +1,5 @@
 import { storyTools } from "./story-tools.mjs";
+import { withRetryKey } from "./retry-keys.mjs";
 import { createIllustrationBuildServices } from "../illustration-build-services.mjs";
 import { illustrationTools } from "./illustration-tools.mjs";
 import { authoringCapabilitiesTool } from "./authoring-capabilities.mjs";
@@ -49,6 +50,11 @@ import {
   refuseStoryKind,
   refuseProjectKind,
   refuseProductKind,
+  createdPins,
+  OTHER_TOOL_HINTS,
+  keyedOptions,
+  keyExtra,
+  retryKey,
 } from "./documents.mjs";
 import {
   authoringTools,
@@ -86,6 +92,7 @@ import {
   contractSchema,
   etag,
   grantItem,
+  idempotencyKeyProperty,
   inputObject,
   paging,
   toGrantInput,
@@ -201,6 +208,8 @@ export const TOOL_COSTS = Object.freeze({
   image_create: 5,
   // DG-315: the publication read, the copy transaction and the copy's read.
   document_copy: 3,
+  // DG-343: the submit, then the submitted document's etag read.
+  proposal_submit: 2,
   // DG-165: a block list or read authorizes, then reads the document's head
   // or publication and its blocks; a put with blockId may run two write
   // transactions (the definition, then the title).
@@ -213,6 +222,68 @@ export const TOOL_COSTS = Object.freeze({
   file_import: 3,
   file_import_status: 2,
 });
+
+/**
+ * DG-343: workspace_tree and personal_get read, but their first call creates
+ * the person's Personal area, so they are not marked read-only. Repeating
+ * them creates nothing more (idempotent), and they stay reads for the call
+ * budget and the read-only session.
+ */
+const CREATES_PERSONAL_AREA = Object.freeze({
+  readOnlyHint: false,
+  idempotentHint: true,
+});
+
+/**
+ * DG-343: the tools whose `etag` is the etag of the document `documentId`
+ * (diagram_read, document_read) or of the folder `folderId` (folder_get), so
+ * a precondition-failed answer can carry the current one. Another tool's etag
+ * (a proposal's, a person's, a block's, an item's sharing) is not listed.
+ */
+export const DOCUMENT_ETAG_TOOLS = Object.freeze([
+  "diagram_write",
+  "diagram_rename",
+  "diagram_trash",
+  "history_restore",
+  "compose_set",
+  "compose_add_nodes",
+  "compose_add_flows",
+  "component_link",
+  "document_write",
+  // project_get and product_get answer the project or product document's
+  // own etag (project-services.mjs etagOf, kind document), so these too.
+  "project_set",
+  "project_stage_set",
+  "product_set_default",
+  "product_people_set",
+  "product_children_set",
+  "product_gallery_set",
+  "product_attributes_set",
+  "product_catalog_set",
+]);
+export const FOLDER_ETAG_TOOLS = Object.freeze([
+  "folder_rename",
+  "folder_delete",
+  "folder_access_set",
+]);
+
+/** `entry` with its `currentEtag` reader (DOCUMENT_ETAG_TOOLS, FOLDER_ETAG_TOOLS). */
+function withCurrentEtag(entry, reads) {
+  if (entry.currentEtag) return entry;
+  if (DOCUMENT_ETAG_TOOLS.includes(entry.name) && reads?.getDocument)
+    return {
+      ...entry,
+      currentEtag: async ({ actor, args }) =>
+        (await reads.getDocument({ actor, documentId: args.documentId })).etag,
+    };
+  if (FOLDER_ETAG_TOOLS.includes(entry.name) && reads?.getFolder)
+    return {
+      ...entry,
+      currentEtag: async ({ actor, args }) =>
+        (await reads.getFolder({ actor, folderId: args.folderId })).etag,
+    };
+  return entry;
+}
 
 /** JSON-RPC envelope allowance on top of an HTTP route's body limit. */
 export const ENVELOPE_BYTES = 16 * 1024;
@@ -242,6 +313,38 @@ const hints = (kind) =>
     },
   })[kind];
 
+/**
+ * DG-343: the arguments that pin the state a write changes. A write that
+ * requires one is idempotent in effect: a repeat with the same arguments
+ * finds the state moved (precondition-failed or conflict) or, when the first
+ * call saved nothing, changes nothing either.
+ */
+export const PINNING_ARGUMENTS = Object.freeze([
+  "etag",
+  "expectedRevisionId",
+  "expectedRevision",
+]);
+
+/**
+ * A tool's annotations: its kind's hints; a write that requires a pinning
+ * argument (PINNING_ARGUMENTS) or declares `idempotent` is idempotent;
+ * `annotations` (DG-343) corrects a hint the kind gets wrong, for example a
+ * read that creates the Personal area on first use.
+ */
+function annotationsOf({ title, kind, required, idempotent, annotations }) {
+  const own = hints(kind);
+  const pinned =
+    kind !== "read" &&
+    (idempotent === true ||
+      required.some((name) => PINNING_ARGUMENTS.includes(name)));
+  return {
+    title,
+    ...own,
+    ...(pinned ? { idempotentHint: true } : {}),
+    ...annotations,
+  };
+}
+
 function tool({
   name,
   title,
@@ -251,6 +354,8 @@ function tool({
   kind = "read",
   mapError = kind === "read" ? domainError : writeError,
   maxBodyBytes = READ_BODY_BYTES,
+  idempotent,
+  annotations,
   run,
   whenNot,
   example,
@@ -279,7 +384,13 @@ function tool({
         : description,
     reference,
     inputSchema: inputObject(properties, required),
-    annotations: { title, ...hints(kind) },
+    annotations: annotationsOf({
+      title,
+      kind,
+      required,
+      idempotent,
+      annotations,
+    }),
     write: kind !== "read",
     // DG-334: the tool's group (groups.mjs); a definition may name its own.
     group: groupOf(name),
@@ -1348,6 +1459,8 @@ export function createManagedTools({
           ? " Public/Products (groups and product folders, nested) lists product; a product folder carries product {documentId, name, slug}: read the product with product_get and its tree with product_list."
           : ""
       } access "author" documents open with diagram_read; "viewer" ones (in a colleague's Personal folder shared with this person to read) open with diagram_read too but cannot be changed; "reader" ones only in published form with published_read. kind "doc" is a Markdown document: read it with document_read and change it with document_write; kind "image" is an Image asset, changed only in Atlas. Each listing stops after 1,000 items; when complete is false continue with folder_list, document_list and library_list.`,
+      // DG-343: not read-only: the first call creates the Personal area.
+      annotations: CREATES_PERSONAL_AREA,
       run: ({ actor }) => workspaceTree(actor),
     }),
     tool({
@@ -1361,6 +1474,8 @@ export function createManagedTools({
       description:
         "The person's own Personal area: its root folder with etag and one page of its subfolders (created on first use). List its documents with document_list and folderId.",
       properties: paging(),
+      // DG-343: not read-only: the first call creates the Personal area.
+      annotations: CREATES_PERSONAL_AREA,
       run: ({ actor, args }) => personalArea(actor, args),
     }),
     tool({
@@ -1501,7 +1616,7 @@ export function createManagedTools({
           : ""
       } With revisionId: that historical revision only. A document of kind "doc" is Markdown, not a diagram: revision.yaml holds its exact Markdown text${
         appOrigin ? " (viewUrl only, no canvasUrl)" : ""
-      }; read it with document_read and change it with document_write, never diagram_write. An Image asset (kind "image"), a story (kind "story"), a story template (kind "story-template") and a project file (kind "project": project_get) are refused.`,
+      }; read it with document_read and change it with document_write, never diagram_write. Kinds "doc", "theme" and "document-design" add hint, naming their tools. An Image asset (kind "image"), a story (kind "story"), a story template (kind "story-template"), a project file (kind "project": project_get) and a product file (kind "product") are refused, with that hint.`,
       properties: {
         documentId: ids.document,
         revisionId: uuid("A historical revision to read instead of the head."),
@@ -1539,6 +1654,10 @@ export function createManagedTools({
             revisionId: value.headRevisionId,
           }),
           ...addresses(documentId, value.kind),
+          // DG-343: a kind other tools change names them.
+          ...(Object.hasOwn(OTHER_TOOL_HINTS, value.kind)
+            ? { hint: OTHER_TOOL_HINTS[value.kind] }
+            : {}),
         };
       },
     }),
@@ -1554,7 +1673,8 @@ export function createManagedTools({
         "session-read-only",
         "request-too-large",
       ],
-      result: "`{document, viewUrl?, canvasUrl?, converted?}`",
+      result:
+        "`{document, etag, revisionId, idempotencyKey, viewUrl?, canvasUrl?, converted?}`",
       operation: "`createDocument`",
       example: {
         folderId: "00000000-0000-4000-8000-000000000001",
@@ -1563,7 +1683,7 @@ export function createManagedTools({
         schemaVersion: "1",
       },
       title: "Create diagram",
-      description: `Create a new shared diagram in a folder the person may edit: any folder of their Personal area or a team folder. folderId may be omitted and then means the top of the Personal area; give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind, which builds the YAML from the starter diagram this Atlas ships, as local diagram_create does).${validateFirst} schemaVersion is the dialect version the YAML declares in its diagram: key ("1" or "2" today; "2" adds the root kind key). dependencySelections pins referenced diagrams and catalog entries (default none; a built-in catalog part catalog/<vendor>/<part> is {kind:"catalog", reference, sources: []}). Returns the document; diagram_read gives its etag.${addressesReturned} dryRun: true checks the whole save without creating anything.${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} kind "doc" (a Markdown document) is refused: create one with document_create.`,
+      description: `Create a new shared diagram in a folder the person may edit: any folder of their Personal area or a team folder. folderId may be omitted and then means the top of the Personal area; give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind, which builds the YAML from the starter diagram this Atlas ships, as local diagram_create does).${validateFirst} schemaVersion is the dialect version the YAML declares in its diagram: key ("1" or "2" today; "2" adds the root kind key). dependencySelections pins referenced diagrams and catalog entries (default none; a built-in catalog part catalog/<vendor>/<part> is {kind:"catalog", reference, sources: []}). Returns the document, its etag and revisionId (diagram_write's etag and expectedRevisionId; no read needed).${addressesReturned} dryRun: true checks the whole save without creating anything.${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} kind "doc" (a Markdown document) is refused: create one with document_create.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       properties: {
@@ -1620,13 +1740,18 @@ export function createManagedTools({
           'Only for kind "catalog-entry".',
         ),
         dryRun: dryRunProperty,
+        idempotencyKey: idempotencyKeyProperty(),
       },
       required: ["title"],
-      errorExtra: (state) => state.diagnosis ?? {},
+      errorExtra: (state) => ({
+        ...(state.diagnosis ?? {}),
+        ...keyExtra(state),
+      }),
       run: async ({ actor, args, requestId, state }) => {
         // DG-136: before anything else runs (no starter, no content engine).
         if (args.kind === DOCUMENT_KIND)
           throw new DocumentReadOnlyError("document_create");
+        const key = retryKey(args, state);
         let { yaml, schemaVersion } = args;
         if (args.starter !== undefined && yaml !== undefined)
           throw new ToolArgumentError([
@@ -1713,6 +1838,7 @@ export function createManagedTools({
             input,
             requestId,
             ...(args.dryRun === true ? { dryRun: true } : {}),
+            ...keyedOptions("diagram_create", args, key),
           });
           if (args.dryRun === true)
             return dryRunResult(
@@ -1724,9 +1850,12 @@ export function createManagedTools({
           const { value } = created;
           return {
             document: value,
+            // DG-343: what the first diagram_write needs, without a read.
+            ...createdPins(created),
             ...addresses(value.id),
             ...(stored.converted ? { converted: stored.converted } : {}),
             ...(stored.stepIds ? { stepIds: stored.stepIds } : {}),
+            idempotencyKey: key,
           };
         } catch (error) {
           // A catalog refusal carries its own diagnostics. Otherwise the
@@ -1762,7 +1891,7 @@ export function createManagedTools({
         "request-too-large",
       ],
       result:
-        "`{revision, etag, viewUrl?, canvasUrl?, layout?, converted?}` (revision without YAML)",
+        "`{revision, etag, idempotencyKey, viewUrl?, canvasUrl?, layout?, converted?}` (revision without YAML)",
       operation: "`saveRevision`",
       example: {
         documentId: "00000000-0000-4000-8000-000000000002",
@@ -1812,6 +1941,7 @@ export function createManagedTools({
           description: "Linked asset IDs; omit to keep the current ones.",
         }),
         dryRun: dryRunProperty,
+        idempotencyKey: idempotencyKeyProperty(),
       },
       required: [
         "documentId",
@@ -1820,8 +1950,12 @@ export function createManagedTools({
         "yaml",
         "schemaVersion",
       ],
-      errorExtra: (state) => state.diagnosis ?? {},
+      errorExtra: (state) => ({
+        ...(state.diagnosis ?? {}),
+        ...keyExtra(state),
+      }),
       run: async ({ actor, args, requestId, state }) => {
+        const key = retryKey(args, state);
         // DG-136: a Markdown document is refused before the content engine
         // (flowOnSave) and the save run; document_write saves it.
         const kind = await guard.document(
@@ -1866,6 +2000,7 @@ export function createManagedTools({
             ifMatch: args.etag,
             requestId,
             ...(args.dryRun === true ? { dryRun: true } : {}),
+            ...keyedOptions("diagram_write", args, key),
           });
         } catch (error) {
           state.diagnosis =
@@ -1921,6 +2056,7 @@ export function createManagedTools({
           ...(summary ? { layout: summary } : {}),
           ...(stored.converted ? { converted: stored.converted } : {}),
           ...(stored.stepIds ? { stepIds: stored.stepIds } : {}),
+          idempotencyKey: key,
         };
       },
     }),
@@ -2753,10 +2889,10 @@ export function createManagedTools({
         "validation-failed",
         "session-read-only",
       ],
-      result: "`{proposal}`",
+      result: "`{proposal, documentId, etag?, revisionId, idempotencyKey}`",
       operation: "`submitProposal`",
       arguments:
-        "`targetDocumentId` or `targetFolderId`, **`submittedRevisionId`**, **`expectedPublicationId`**, `submittedDocumentId`, `summary`",
+        "`targetDocumentId` or `targetFolderId`, **`submittedRevisionId`**, **`expectedPublicationId`**, `submittedDocumentId`, `summary`, `idempotencyKey`",
       example: {
         targetDocumentId: "00000000-0000-4000-8000-000000000002",
         submittedRevisionId: "00000000-0000-4000-8000-000000000003",
@@ -2764,7 +2900,7 @@ export function createManagedTools({
       },
       title: "Propose for publication",
       description:
-        "Propose a revision for publication. A save in Public is live at once (only with editLive: true, by its owners); a change to a Public document without it is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy, as the write's next says. The revision must be one this person saved, based on the document's current publication. Before the first publication (document.publicationId null, no publishedAs) any such revision qualifies, with expectedPublicationId null. After it, first save the revision with diagram_write and reviewBasePublicationId = document.publicationId, then propose that revision with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself (submittedDocumentId defaults to it). To publish a document of your Personal area into Public as a new document, give targetFolderId instead of targetDocumentId: a Public folder that workspace_tree marks with proposalKinds containing the document's kind, with submittedDocumentId (your own document), its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, which creates the Public document; your document stays where it is and later proposes its changes to that Public document (document.publishedAs) with targetDocumentId, saved and proposed against that document's current publicationId (published_read), never its own null one. A refusal lists what did not match. A Markdown document (kind \"doc\") is proposed the same way, saved with document_write instead of diagram_write; a person approves, rejects or withdraws its proposal in Atlas, never through MCP. An Image asset (kind \"image\") is saved in Atlas, never through MCP; a revision saved there is proposed the same way.",
+        "Propose a revision for publication. A save in Public is live at once (only with editLive: true, by its owners); a change to a Public document without it is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy, as the write's next says. The revision must be one this person saved, based on the document's current publication. Before the first publication (document.publicationId null, no publishedAs) any such revision qualifies, with expectedPublicationId null. After it, first save the revision with diagram_write and reviewBasePublicationId = document.publicationId, then propose that revision with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself (submittedDocumentId defaults to it). To publish a document of your Personal area into Public as a new document, give targetFolderId instead of targetDocumentId: a Public folder that workspace_tree marks with proposalKinds containing the document's kind, with submittedDocumentId (your own document), its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, which creates the Public document; your document stays where it is and later proposes its changes to that Public document (document.publishedAs) with targetDocumentId, saved and proposed against that document's current publicationId (published_read), never its own null one. A refusal lists what did not match. A Markdown document (kind \"doc\") is proposed the same way, saved with document_write instead of diagram_write; a person approves, rejects or withdraws its proposal in Atlas, never through MCP. An Image asset (kind \"image\") is saved in Atlas, never through MCP; a revision saved there is proposed the same way. Returns the proposal, idempotencyKey and the submitted documentId, etag and revisionId; a revision already pending is refused (revision-already-proposed).",
       kind: "write",
       maxBodyBytes: withEnvelope(PROPOSAL_BODY_BYTES),
       properties: {
@@ -2803,18 +2939,22 @@ export function createManagedTools({
         summary: contractField("CreateProposal", "summary", {
           description: "What the proposal changes (default empty).",
         }),
+        idempotencyKey: idempotencyKeyProperty(),
       },
       required: ["submittedRevisionId", "expectedPublicationId"],
-      errorExtra: (state) =>
-        state.issues?.length
+      errorExtra: (state) => ({
+        ...(state.issues?.length
           ? {
               issues: state.issues,
               hint: state.toFolder
                 ? "Follow the issues: propose your own document into a Public folder marked with its kind."
                 : "Follow the issues: propose a revision you saved against the document's current publication.",
             }
-          : {},
+          : {}),
+        ...keyExtra(state),
+      }),
       run: async ({ actor, args, requestId, state }) => {
+        const idempotencyKey = retryKey(args, state);
         const toFolder = args.targetFolderId !== undefined;
         if (toFolder === (args.targetDocumentId !== undefined))
           throw new ToolArgumentError([
@@ -2846,8 +2986,28 @@ export function createManagedTools({
             actor,
             input,
             requestId,
+            idempotencyKey,
           });
-          return { proposal: value };
+          // DG-343: the submitted document's pins (its current etag, read
+          // as this person, and the proposed revision), so a further
+          // diagram_write or document_write needs no read. The submit has
+          // committed: a failed read leaves the etag out, never the answer.
+          const tag = await quietly(
+            async () =>
+              (
+                await reads.getDocument({
+                  actor,
+                  documentId: input.submittedDocumentId,
+                })
+              )?.etag,
+          );
+          return {
+            proposal: value,
+            documentId: input.submittedDocumentId,
+            ...(typeof tag === "string" ? { etag: tag } : {}),
+            revisionId: input.submittedRevisionId,
+            idempotencyKey,
+          };
         } catch (error) {
           // A refused rule (invalid-input) or a stale base (conflict): say
           // which, from what this person can read anyway.
@@ -4286,8 +4446,20 @@ export function createManagedTools({
     tools.length,
     ...tools.map(publicEdit.guard).map(titles.guard),
   );
+  // DG-343: precondition-failed answers the current etag of the document or
+  // folder the call pinned (protocol.mjs currentEtagOf).
+  tools.splice(
+    0,
+    tools.length,
+    ...tools.map((entry) => withCurrentEtag(entry, reads)),
+  );
+  // DG-343 (D4c): every write without its own retry key takes the generic
+  // one (retry-keys.mjs; protocol.mjs runs it keyed). Before the two tools
+  // below, which describe the list's schemas (hashes, group definitions).
+  tools.splice(0, tools.length, ...tools.map(withRetryKey));
   tools.push(authoringCapabilitiesTool({ tool, tools }));
   // DG-334: the group catalog and the definitions of the groups not listed.
+  // tools_enable takes no retry key (retry: false, groups.mjs).
   tools.push(toolsEnableTool({ tool, tools, toolGroups }));
   return tools;
 }

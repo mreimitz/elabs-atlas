@@ -6,6 +6,7 @@ import {
   cursorContextFromActor,
 } from "../cursors.mjs";
 import { IdentityError } from "../identity-errors.mjs";
+import { refusalRule } from "../store-errors.mjs";
 import {
   TransportError,
   clearedSessionCookies,
@@ -84,7 +85,7 @@ export function domainError(error) {
     case "not-found":
       return notFound();
     case "invalid-input":
-      return invalid();
+      return withRule(invalid(), error);
     case "locked":
       return lockedError(error.holderName);
     case "capacity-exceeded":
@@ -230,7 +231,7 @@ export function protectedRead(
       if (result.etag) res.setHeader("ETag", result.etag);
       json(req, res, 200, result.body);
     } catch (error) {
-      const mapped = mapError(error);
+      const mapped = withRule(mapError(error), error);
       // Same rule as /api/session: clear only after a definitive denial of a
       // presented cookie; outages keep it so a retry can succeed.
       if (publicError(mapped).status === 401)
@@ -283,6 +284,24 @@ export const LOCKOUT_WARNING =
   "Some people who use this in their diagrams or documents will no longer be able to open them.";
 export const conflict = () =>
   new TransportError(409, "conflict", "Request conflicts with current state.");
+/**
+ * DG-343: `mapped` (a route's public answer for `error`) with the named rule
+ * the service refused with (`StoreError.rule`, store-errors.mjs
+ * `refusalRule`), so the body says which rule the request met. Only a listed
+ * rule on its own status rides along; anything else is `mapped` unchanged.
+ */
+export function withRule(mapped, error) {
+  if (!(mapped instanceof TransportError) || mapped.rule !== undefined)
+    return mapped;
+  const rule = refusalRule(error, mapped.status);
+  if (rule === undefined) return mapped;
+  const named = new TransportError(mapped.status, mapped.code, mapped.message, {
+    cause: mapped.cause,
+  });
+  if (mapped.problems) named.problems = mapped.problems;
+  named.rule = rule;
+  return named;
+}
 /**
  * The retained-publication rule (`docs/managed-storage.md`): a published version keeps the
  * document it came from. Reloading never changes that, so this conflict says why by itself.
@@ -455,7 +474,7 @@ export function writeError(error) {
       );
     case "conflict":
     case "stale-base":
-      return conflict();
+      return withRule(conflict(), error);
     case "document-in-use":
       return new TransportError(409, "conflict", DOCUMENT_IN_USE_MESSAGE);
     case "merge-conflict":
@@ -893,7 +912,7 @@ export function protectedDelete(
       res.writeHead(204);
       res.end();
     } catch (error) {
-      const mapped = mapError(error);
+      const mapped = withRule(mapError(error), error);
       if (publicError(mapped).status === 401)
         res.setHeader("Set-Cookie", clearedSessionCookies());
       throw mapped;
@@ -988,7 +1007,7 @@ export function protectedWrite(
       if (result.etag) res.setHeader("ETag", result.etag);
       json(req, res, status, result.body);
     } catch (error) {
-      const mapped = mapError(error);
+      const mapped = withRule(mapError(error), error);
       if (publicError(mapped).status === 401)
         res.setHeader("Set-Cookie", clearedSessionCookies());
       throw mapped;

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "MCP first-class client experience"
 description: "An AI client that follows Atlas's own guidance finishes every common task on the default tools with small context, sees what it drew, gets answers it can act on without guessing, can retry safely, and cannot place content where Atlas says it does not belong."
 tags: ["roadmap", "DG-343"]
-timestamp: "2026-11-12T14:12:00Z"
-status: "planned"
+timestamp: "2026-11-24T10:00:00Z"
+status: "active"
 depends_on: ["DG-334"]
 effort: "L (5 days)"
 priority: "P1"

@@ -604,6 +604,7 @@ export function mcpAdapter({
   fileImports,
   skills,
   toolGroups,
+  retries,
 } = {}) {
   const adapters = {
     reads,
@@ -781,6 +782,18 @@ export function mcpAdapter({
     }),
     ...(views ? { onRead: viewRecorder(views) } : {}),
     ...(callBudgetMs === undefined ? {} : { callBudgetMs }),
+    // DG-343 (D4c): the generic retry key's store, and the reads its replay
+    // checks again as the person.
+    ...(retries
+      ? {
+          retries: Object.freeze({
+            find: (args) => retries.find(args),
+            record: (args) => retries.record(args),
+            readDocument: (args) => reads.getDocument(args),
+            readFolder: (args) => reads.getFolder(args),
+          }),
+        }
+      : {}),
   });
   const limiter = createRateLimiter({ ...rateLimit, clock });
   const origins = new Set(allowedOrigins);
@@ -824,6 +837,9 @@ function limited(req, res, requestId, refusal, logger) {
     message: "Request limit was exceeded.",
     requestId,
     headers: { "Retry-After": String(refusal.retryAfterSeconds) },
+    // DG-343: the same wait in the body, for a client that cannot read the
+    // header (data.retryAfterSeconds).
+    detail: { retryAfterSeconds: refusal.retryAfterSeconds },
   });
 }
 

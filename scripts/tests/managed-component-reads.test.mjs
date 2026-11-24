@@ -79,7 +79,7 @@ function harness({ readStatus, onTransaction = () => {} }) {
   };
 }
 
-test("summaries reads in four transactions at once, each authenticated once, in input order, skipping gone ones", async () => {
+test("summaries reads in one transaction, authenticated once, in input order, skipping gone ones", async () => {
   const perTransaction = new Map();
   const h = harness({
     readStatus: async (tx, documentId) => {
@@ -95,10 +95,9 @@ test("summaries reads in four transactions at once, each authenticated once, in 
     seam: h.seam,
     clock: () => 0,
   }).summaries({ actor, documentIds: ids });
-  // READ_CONCURRENCY: four transactions at once, never more, and no more
-  // transactions than that: ten components share four (DG-332).
-  assert.equal(h.most(), 4);
-  assert.equal(h.transactions.length, 4);
+  // DG-343: one transaction for all ten components, one person and key read.
+  assert.equal(h.most(), 1);
+  assert.equal(h.transactions.length, 1);
   assert.deepEqual(h.authenticated, h.transactions);
   assert.equal(
     [...perTransaction.values()].reduce((a, b) => a + b, 0),
@@ -169,6 +168,8 @@ test("a transaction that reaches the read budget after a component stops there; 
     clock: () => 0,
   }).summaries({ actor, documentIds: ids });
   assert.equal(complete, false);
+  // The components after the refused one go on in a second transaction.
+  assert.equal(h.transactions.length, 2);
   // The refused component is missing; the others are read.
   assert.deepEqual(
     items.map((item) => item.status.documentId),

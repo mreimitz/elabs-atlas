@@ -1161,7 +1161,30 @@ test("proposal routes on PostgreSQL: submit, self-approval, publication, decisio
     async () => {
       const d = await create(owner, shared.id, "Raced diagram");
       const first = await submit(owner, initial(d, "First"));
-      const second = await submit(owner, initial(d, "Second"));
+      // DG-343: a revision is in at most one open proposal, so the second
+      // proposal carries a later revision; both still propose the first
+      // publication (no base), so they race for the same one.
+      const proposed = await record(d.id);
+      await content.save({
+        actor: owner.actor,
+        documentId: d.id,
+        input: {
+          expectedRevisionId: proposed.headRevisionId,
+          yaml: `${yaml}# second\n`,
+          schemaVersion: "1",
+          summary: "second",
+        },
+        ifMatch: aggregateEtag({
+          tenantId,
+          kind: "document",
+          id: d.id,
+          version: String(proposed.version),
+        }),
+        requestId: randomUUID(),
+      });
+      const later = await record(d.id);
+      assert.notEqual(later.headRevisionId, d.headRevisionId);
+      const second = await submit(owner, initial(later, "Second"));
       assert.equal(first.status, 201, first.body);
       assert.equal(second.status, 201, second.body);
       const etagOf = async (p) =>

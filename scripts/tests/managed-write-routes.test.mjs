@@ -1091,6 +1091,68 @@ test("the write adapter exposes only the eighteen delegating operations", async 
   ]);
 });
 
+test("DG-343: the write adapter passes a content create's or save's idempotency key, and only when given", async () => {
+  const seen = [];
+  const service = (name) =>
+    new Proxy(
+      {},
+      {
+        get: (_, method) => async (input) => {
+          seen.push([name, method, input]);
+          return { value: method };
+        },
+      },
+    );
+  const adapter = domainWriteAdapter({
+    folderServices: service("folders"),
+    contentServices: service("content"),
+  });
+  const input = { a: 1 },
+    idempotencyKey = randomUUID();
+  await adapter.createDocument({
+    actor,
+    input,
+    requestId: "r",
+    idempotencyKey,
+  });
+  await adapter.createStory({ actor, input, requestId: "r", idempotencyKey });
+  await adapter.saveRevision({
+    actor,
+    documentId: id,
+    input,
+    ifMatch: ETAG,
+    requestId: "r",
+    idempotencyKey,
+  });
+  await adapter.createDocument({
+    actor,
+    input,
+    requestId: "r",
+    idempotencyKey: undefined,
+  });
+  assert.deepEqual(seen, [
+    ["content", "create", { actor, input, requestId: "r", idempotencyKey }],
+    [
+      "content",
+      "createStory",
+      { actor, input, requestId: "r", idempotencyKey },
+    ],
+    [
+      "content",
+      "save",
+      {
+        actor,
+        documentId: id,
+        input,
+        ifMatch: ETAG,
+        requestId: "r",
+        idempotencyKey,
+      },
+    ],
+    ["content", "create", { actor, input, requestId: "r" }],
+  ]);
+});
+
 test("DG-132 grants preview: one boolean for the body as sent; a lockout refusal says only the warning", async (t) => {
   const state = newState();
   const { port } = await running(t, { state });

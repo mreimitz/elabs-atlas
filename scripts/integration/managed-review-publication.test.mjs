@@ -796,9 +796,13 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
           );
           assert.deepEqual(await snapshot(), done);
         }
+        // DG-343: a revision is in at most one open proposal, so the second
+        // proposal carries a later revision on the same (empty) base.
         const d = (await create()).value,
-          a = await submit(d),
-          b = await submit(d);
+          a = await submit(d);
+        await save(d, { yaml: yaml.replace("root", "later") });
+        const b = await submit(await get(d));
+        assert.notEqual(b.submittedRevisionId, a.submittedRevisionId);
         await review.approve(approvalArgs(a));
         const v = await review.decide({
           actor: alice,
@@ -1175,9 +1179,12 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
         assert(pid !== secondPid);
         release.resolve();
         assert.deepEqual(await first, await second);
+        // DG-343: a revision is in at most one open proposal, so the
+        // competing proposal carries a later revision on the same base.
         const d2 = (await create()).value,
-          a = await submit(d2),
-          b = await submit(d2),
+          a = await submit(d2);
+        await save(d2, { yaml: yaml.replace("root", "later") });
+        const b = await submit(await get(d2)),
           aArgs = approvalArgs(a),
           bArgs = approvalArgs(b),
           signal = deferred(),
@@ -1361,7 +1368,11 @@ test("B4 actual PostgreSQL review decisions and atomic publication", async (t) =
           },
           d = (await create({ dependencySelections: [selection] })).value,
           p = await submit(d),
-          pending = await submit(d),
+          // DG-343: a revision is in at most one open proposal, so the one
+          // left pending is a second document pinning the same source.
+          pending = await submit(
+            (await create({ dependencySelections: [selection] })).value,
+          ),
           args = approvalArgs(p),
           result = await review.approve(args);
         const restrict = () =>

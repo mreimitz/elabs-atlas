@@ -118,7 +118,8 @@ const SUMMARY = {
 const READ_ERRORS = [
   "invalid-request",
   "not-found",
-  "capacity-exceeded",
+  "read-budget",
+  "limit-reached",
   "timed-out",
   "service-unavailable",
 ];
@@ -378,8 +379,15 @@ export function designFacade({
     mapError: domainError,
     maxBodyBytes,
     verbs: {
+      // DG-343: write, not read: an administrator's first page creates a
+      // missing Design area, so the call runs as a write (no shared read
+      // scope, an audit request ID). The hint refuses nothing itself: the
+      // read-only outage grace refuses only the service's write transaction
+      // (the page that creates the area); a page of an existing area reads.
       area: {
-        hint: "read",
+        hint: "write",
+        // DG-343: a page, at most creating what is missing: no retry key.
+        idempotent: true,
         summary:
           "The Design root and one page of its sections (Themes, slot design-themes; Story designs, design-stories; Document designs, design-documents; and any folder its owners added), with viewer (whether you are an administrator, and per section whether you may change it and its design owners) and defaults (the tenant's default designs). Follow nextCursor (null on the last page). not-found while no administrator has opened the Design area yet. Not quite read-only for an administrator: an administrator's first page creates a missing Design area and its sections, as opening it in Atlas does.",
         properties: { ...paging() },

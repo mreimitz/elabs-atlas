@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance"
 description: "Insert a section of another story as a live reference that follows its source publication automatically: discovery through the reference picker and search, one entry and declared exits with an input schema, nested linked sections within the depth budget, the same section twice with correct per-instance return, per-instance inputs, informational notifications when the source changed, a publication-impact view for the source owner, and alias preservation or a new identity for breaking changes."
 tags: ["roadmap", "DG-294"]
-timestamp: "2026-11-11T09:22:26Z"
+timestamp: "2026-11-24T09:00:00Z"
 status: "active"
 depends_on: ["DG-288", "DG-289", "DG-293"]
 effort: "L (7–8 days)"
@@ -145,3 +145,7 @@ After this item: in the source story, an editor selects a connected set of scene
 - Assumption: the existing include depth budget (3) is enough for nested sections; study 2 confirms or adjusts it with a measured case.
 - Assumption: the approval refusal for breaking changes is acceptable to source owners as an informational blocker with two exits (alias or new identity); the owner reviews the wording at design review.
 - Risk: mixed brand templates between source and consumer — the source keeps its approved template and the consumer's brand policy validates compatibility (authoring study §7); if the policy refuses, the instance is marked, not restyled.
+
+## Operations this item brings to MCP
+
+The planned coverage entry `story-sections` (the "Used by" list of a story section) names this contract operation: `getStoryConsumers`. `scripts/tests/managed-mcp-coverage-inventory.test.mjs` checks the name against the contract.

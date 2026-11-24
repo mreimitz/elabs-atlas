@@ -238,3 +238,110 @@ test("only a limit reason Atlas set counts: an error's own reason property is no
     assert.equal(toolFailure(error).code, "read-budget", reason);
   }
 });
+
+/**
+ * DG-343: TOOL_ERROR_CODES (and so every facade's error list, which
+ * facadeProblems checks against it) matches the codes the tools answer.
+ * The probe: every store code the routes and services name, with and without
+ * each limit reason, through every mapper a tool or facade verb uses.
+ */
+test("TOOL_ERROR_CODES holds every code a tool's mapper answers, and not the endpoint's capacity-exceeded", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { LIMIT_REASONS } =
+    await import("../../server/managed/store-errors.mjs");
+  const { createManagedTools } =
+    await import("../../server/managed/mcp/tools.mjs");
+  const root = new URL("../../server/managed/", import.meta.url);
+  const codes = new Set();
+  for (const dir of ["routes/", "mcp/", ""])
+    for (const file of readdirSync(new URL(dir, root)))
+      if (file.endsWith(".mjs"))
+        for (const [, a, b, c] of readFileSync(
+          new URL(dir + file, root),
+          "utf8",
+        ).matchAll(
+          /code === "([a-z][a-z0-9-]+)"|case "([a-z][a-z0-9-]+)"|StoreError\("([a-z][a-z0-9-]+)"/g,
+        ))
+          codes.add(a ?? b ?? c);
+  assert.ok(codes.size > 100, "the store codes are read");
+  // Every optional adapter, so every tool and its mapper is built.
+  const stub = {};
+  const tools = createManagedTools(
+    Object.fromEntries(
+      [
+        "reads",
+        "writes",
+        "history",
+        "deletions",
+        "proposals",
+        "moves",
+        "folderPublications",
+        "admin",
+        "validation",
+        "catalog",
+        "components",
+        "references",
+        "views",
+        "comments",
+        "locks",
+        "inbox",
+        "historyTimeline",
+        "design",
+        "projects",
+        "products",
+        "sharedArrangement",
+        "images",
+        "copies",
+        "tags",
+        "blocks",
+      ]
+        .map((name) => [name, stub])
+        .concat([
+          ["personal", { catalogArea() {} }],
+          ["sessions", { read() {} }],
+          ["layout", { guide: async () => ({ text: "" }) }],
+          ["stories", { contract() {}, manifest() {}, createStory() {} }],
+          [
+            "flow",
+            {
+              fromDirection() {},
+              placeholders() {},
+              fillPlaceholder() {},
+              outline() {},
+              blankDocument() {},
+            },
+          ],
+        ]),
+    ),
+  );
+  const mappers = new Set();
+  for (const entry of tools) {
+    mappers.add(entry.mapError);
+    for (const verb of Object.keys(entry.facade?.verbs ?? {}))
+      mappers.add(entry.mapErrorFor({ verb }));
+  }
+  mappers.delete(undefined);
+  assert.ok(mappers.size > 10, "the mappers are read");
+  const answered = new Set();
+  for (const mapError of mappers)
+    for (const code of codes)
+      for (const reason of [undefined, ...LIMIT_REASONS])
+        answered.add(
+          toolFailure(new StoreError(code, { reason }), mapError).code,
+        );
+  assert.deepEqual(
+    [...answered].filter((code) => !TOOL_ERROR_CODES.includes(code)).sort(),
+    [],
+  );
+  // The endpoint's limiter answers capacity-exceeded (HTTP 429) before any
+  // tool runs; no tool answers it, so no tool may list it.
+  assert.equal(answered.has("capacity-exceeded"), false);
+  assert.equal(TOOL_ERROR_CODES.includes("capacity-exceeded"), false);
+  for (const entry of tools)
+    for (const [verb, spec] of Object.entries(entry.facade?.verbs ?? {}))
+      assert.equal(
+        new Set(spec.errors).size,
+        spec.errors.length,
+        `${entry.name} ${verb}: a code twice`,
+      );
+});

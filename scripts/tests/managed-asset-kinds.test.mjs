@@ -536,12 +536,17 @@ test("the registry holds the three YAML kinds with today's values and the doc ki
 test("the Design root itself takes no theme or document design; its own section and a Personal folder do", async () => {
   // DG-320: only the folder's own slot is matched against refusedOwnSlots;
   // a design kind placed straight into the Design root is refused while its
-  // section below the root takes it. Every other kind refuses no own slot.
+  // section below the root takes it. DG-343: every kind but a project also
+  // refuses the top of Public/Projects; a project refuses no own slot.
   for (const kind of ASSET_KINDS) {
     assert.ok(Object.isFrozen(kind.refusedOwnSlots), kind.id);
     assert.deepEqual(
       [...kind.refusedOwnSlots],
-      DESIGN_KINDS.includes(kind.id) ? ["design-root"] : [],
+      DESIGN_KINDS.includes(kind.id)
+        ? ["design-root", "public-projects"]
+        : kind.id === "project"
+          ? []
+          : ["public-projects"],
       kind.id,
     );
   }

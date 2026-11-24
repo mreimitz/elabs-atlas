@@ -228,7 +228,8 @@ export function commentFacade({ comments, maxBodyBytes }) {
           ...COMMENT_ERRORS,
           "request-too-large",
           "validation-failed",
-          "capacity-exceeded",
+          "read-budget",
+          "limit-reached",
         ],
         output: {
           type: "object",

@@ -374,12 +374,18 @@ export function createComponentServices(config) {
    * folder-member budget) once, not once per component. A worker that reaches the read budget
    * after its first document stops there (`complete` false) instead of failing the call.
    */
-  async function readEach(actor, documentIds, deadline = Infinity) {
+  async function readEach(
+    actor,
+    documentIds,
+    deadline = Infinity,
+    concurrency = READ_CONCURRENCY,
+  ) {
     if (!Array.isArray(documentIds) || documentIds.length > 100)
       throw new StoreError("invalid-input");
     const reads = new Array(documentIds.length);
     let next = 0,
-      complete = true;
+      complete = true,
+      timedOut = false;
     const skipped = (error) =>
       error?.name === "StoreError" &&
       ["not-found", "invalid-input"].includes(error.code);
@@ -393,6 +399,7 @@ export function createComponentServices(config) {
           state ??= await authenticateRead(tx, actor);
           if (c.clock() >= deadline) {
             complete = false;
+            timedOut = true;
             return;
           }
           if (next >= documentIds.length) return;
@@ -415,12 +422,17 @@ export function createComponentServices(config) {
           }
         }
       });
-    await Promise.all(
-      Array.from(
-        { length: Math.min(READ_CONCURRENCY, documentIds.length) },
-        worker,
-      ),
-    );
+    // A worker that stopped at the read budget ends its transaction; the documents left go on in
+    // new ones (each round reads at least one document or fails, so the rounds end): at most about
+    // 50 for the 100-document cap, and the deadline is checked at every document.
+    do
+      await Promise.all(
+        Array.from(
+          { length: Math.min(concurrency, documentIds.length - next) },
+          worker,
+        ),
+      );
+    while (next < documentIds.length && !timedOut);
     return { reads: reads.filter(Boolean), complete };
   }
 
@@ -444,10 +456,12 @@ export function createComponentServices(config) {
    * status, kind, short description and the hosts that may reference it (`componentUses`).
    * Documents that are gone, unreadable or not components are skipped, as in `matches`. No read
    * starts at or after `deadline` (a `c.clock()` time; none by default): `complete` is false
-   * when one was left out.
+   * when one was left out. DG-343: one worker reads every summary in one read transaction (the
+   * person and key are read once); a call's reads share one connection, so workers in parallel
+   * saved no time and cost a transaction each.
    */
   async function summaries({ actor, documentIds, deadline }) {
-    const { reads, complete } = await readEach(actor, documentIds, deadline),
+    const { reads, complete } = await readEach(actor, documentIds, deadline, 1),
       e = reads.length ? await engine() : null;
     const items = reads.map((read) => {
       const kind = e.diagramKind({

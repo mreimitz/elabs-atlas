@@ -41,7 +41,8 @@ import { MCP_BODY_BYTES } from "./transport.mjs";
 const READ_ERRORS = Object.freeze([
   "invalid-request",
   "not-found",
-  "capacity-exceeded",
+  "read-budget",
+  "limit-reached",
   "timed-out",
   "service-unavailable",
 ]);
@@ -54,7 +55,6 @@ const CHECK_ERRORS = Object.freeze([
 const CREATE_ERRORS = Object.freeze([
   ...CHECK_ERRORS,
   "conflict",
-  "limit-reached",
   "session-read-only",
 ]);
 const WRITE_ERRORS = Object.freeze([

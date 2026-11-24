@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import {
+  MCP_WRITE_OPERATION,
+  validateMcpWriteBinding,
+} from "../mcp-retry-binding.mjs";
 import { row, requireRow, precondition } from "./common.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { requireUuid } from "../facts.mjs";
@@ -55,13 +59,48 @@ export function validateFolderPublicationBinding(value) {
     throw new StoreError("unavailable");
   return value;
 }
+/**
+ * DG-343: the stored result of an exact shape: `{ version: 1, ...ids }`
+ * with each id a canonical lowercase UUID; anything else is `unavailable`.
+ */
+function idBinding(names) {
+  const keys = JSON.stringify([...names, "version"].sort());
+  return (value) => {
+    if (
+      value === null ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      JSON.stringify(Object.keys(value).sort()) !== keys ||
+      value.version !== 1 ||
+      names.some(
+        (name) =>
+          typeof value[name] !== "string" || !CANONICAL_UUID.test(value[name]),
+      )
+    )
+      throw new StoreError("unavailable");
+    return value;
+  };
+}
+/** DG-343: a keyed content save's `{ version: 1, documentId, revisionId }`. */
+export const validateSaveBinding = idBinding(["documentId", "revisionId"]);
+/** DG-343: a keyed proposal submit's `{ version: 1, proposalId }`. */
+export const validateSubmitBinding = idBinding(["proposalId"]);
 /** The operations with a bounded idempotent result, and each one's validator. */
-const IDEMPOTENT_RESULTS = Object.freeze({
+export const IDEMPOTENT_RESULTS = Object.freeze({
   "publication.approve": validateSuccessBinding,
   "image.promote": validatePromoteBinding,
   // DG-313: an MCP picture add stores the same `{ version: 1, documentId }`.
   "image.add": validatePromoteBinding,
   "folder-publication.approve": validateFolderPublicationBinding,
+  // DG-343: a keyed content create (a document or a story) and save, and a
+  // keyed proposal submit (MCP only).
+  "content.create": validatePromoteBinding,
+  "content.save": validateSaveBinding,
+  "proposal.submit": validateSubmitBinding,
+  // DG-343 (D4c): a generically keyed hosted MCP write: the tool, a facade's
+  // verb and the first answer's pins (ids, etags, versions, flags), never its
+  // text (mcp-retry-binding.mjs).
+  [MCP_WRITE_OPERATION]: validateMcpWriteBinding,
 });
 function idempotencyIdentity({ tenantId, actorId, operation, key }) {
   [tenantId, actorId, key].forEach(requireUuid);

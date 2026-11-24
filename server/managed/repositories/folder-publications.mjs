@@ -712,6 +712,28 @@ export function folderPublicationRepositories(tx) {
           ).rows.map((v) => v.id),
         );
       },
+      /**
+       * DG-343: whether revision `revisionId` of document `documentId` is the
+       * submitted side of an open proposal (status `submitted`) that can
+       * still be decided. A legacy open proposal whose display metadata is
+       * not `recorded` (migration 004 stored them `unavailable`) is never
+       * approved (review-preparation.mjs `assertRetainedCompatible` refuses
+       * it `unavailable`), so it cannot race and stays neutral: it does not
+       * block a fresh proposal of its revision (B4 "real003 legacy
+       * unavailable open review/publication remain neutral and exact").
+       */
+      async revisionProposed(documentId, revisionId) {
+        requireUuid(documentId);
+        requireUuid(revisionId);
+        return (
+          (
+            await tx.query(
+              "SELECT 1 FROM proposals p JOIN proposal_display_metadata m ON m.proposal_id=p.id WHERE p.submitted_document_id=$1 AND p.submitted_revision_id=$2 AND p.status='submitted' AND m.status='recorded' LIMIT 1",
+              [documentId, revisionId],
+            )
+          ).rows.length > 0
+        );
+      },
     },
   };
 }

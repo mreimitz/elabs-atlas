@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { assetKind } from "../asset-kinds.mjs";
 import {
   DocumentReadOnlyError,
@@ -7,6 +8,7 @@ import {
   STORY_TEMPLATE_ASSET,
   PROJECT_FILE,
   PRODUCT_FILE,
+  ToolArgumentError,
 } from "./errors.mjs";
 
 /**
@@ -256,3 +258,69 @@ export function documentGuard({ reads, proposals } = {}) {
 
   return Object.freeze({ documentKind, document, image, proposal });
 }
+
+/**
+ * DG-343: the idempotency key a create or write tool passes on: the caller's
+ * `idempotencyKey`, or a new one, kept in `state` for the answer and the
+ * error (`keyExtra`). A dry run writes nothing to repeat: it takes no key, and
+ * one given with it is refused before anything runs.
+ */
+export function retryKey(args, state) {
+  if (args.dryRun === true) {
+    if (args.idempotencyKey !== undefined)
+      throw new ToolArgumentError([
+        "idempotencyKey: not with dryRun: true (a dry run writes nothing to repeat).",
+      ]);
+    return undefined;
+  }
+  state.idempotencyKey = args.idempotencyKey ?? randomUUID();
+  return state.idempotencyKey;
+}
+
+/**
+ * The content service's keyed-command options for `tool`: the key and the
+ * tool's own arguments (without the key) as the request its fingerprint
+ * covers, so a retry whose derived text would differ (new heading or step
+ * ids, a republished template) still replays, and another argument set is
+ * conflict. None without a key (a dry run).
+ */
+export function keyedOptions(tool, args, key) {
+  if (key === undefined) return {};
+  const { idempotencyKey: _key, ...rest } = args;
+  return {
+    idempotencyKey: key,
+    idempotencyRequest: { version: 1, tool, arguments: rest },
+  };
+}
+
+/** The key `retryKey` passed on, for a tool's answer or `errorExtra`. */
+export const keyExtra = (state) =>
+  state?.idempotencyKey ? { idempotencyKey: state.idempotencyKey } : {};
+
+/**
+ * DG-343: the pins a create returns, so the first save needs no read: the
+ * document's `etag` (the service's, when it answered one) and `revisionId`,
+ * its head revision (the next save's expectedRevisionId).
+ */
+export function createdPins({ value, etag: tag }) {
+  return {
+    ...(typeof tag === "string" ? { etag: tag } : {}),
+    ...(typeof value?.headRevisionId === "string"
+      ? { revisionId: value.headRevisionId }
+      : {}),
+  };
+}
+
+/**
+ * DG-343: diagram_read's `hint` for a kind it reads but that other tools
+ * change: the tool that reads or writes it instead. A diagram, component or
+ * catalog entry (diagram_write's kinds) has none.
+ */
+export const OTHER_TOOL_HINTS = Object.freeze({
+  [DOCUMENT_KIND]:
+    'A Markdown document (kind "doc"): read it by section with document_read and change it with document_write, never diagram_write.',
+  theme:
+    'A theme (kind "theme") is a design in the Design area: change it in your own draft (design, verb draft) and propose it with proposal_submit; administrators also read and write its whole text with theme_read and theme_write.',
+  "document-design":
+    'A document design (kind "document-design") is a design in the Design area: change it in your own draft (design, verb draft) and propose it with proposal_submit; a Markdown document names it in its front matter (design:).',
+});

@@ -166,6 +166,15 @@ export const KIND_GUIDES = Object.freeze({
   },
 });
 
+/**
+ * The catalog-source authoring rule (DG-256), served by guide verb write for
+ * diagrams only (DG-343: it is not a session rule, so guide verb start no
+ * longer carries it; AUTHORING_RULES already says which custom concepts to
+ * propose and never to publish implicitly).
+ */
+export const CATALOG_AUTHORING_RULE =
+  'For selected entries, inspect existing catalog-entry documents before choosing a new source. Update an existing source with diagram_write and fresh etag/expectedRevisionId when its vendor/role is already registered; otherwise diagram_create with kind:"catalog-entry", schemaVersion:"1", a writable folderId and title, and catalogSource:{format:"atlas-catalog-v1", role:"parts", vendor:"custom"} (or the selected vendor). Parts YAML maps slugs to metadata including a known icon; vendor YAML uses role:"vendor" and can define a generic kind. The catalogAuthoringExample of guide verb write illustrates valid parts YAML. Catalog YAML has no diagram: key; create/write validates it, not the diagram validator. Handle validation failure or unavailable access without claiming a successful entry. This creates a governed catalog source, not a direct edit to the tenant-wide base catalog. Keep its exact revision/publication pins.';
+
 /** Example arguments except owner-selected destination and title. Catalog YAML is not diagram YAML. */
 export const CATALOG_AUTHORING_EXAMPLE = Object.freeze({
   kind: "catalog-entry",

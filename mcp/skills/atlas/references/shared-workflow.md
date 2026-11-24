@@ -96,13 +96,13 @@ candidate; check the selected asset when creating or actually editing it.
 
 ## Hosted tool mapping
 
-| Action                            | Hosted MCP                                                                                                                                                                                                                         |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Discover kinds                    | `guide` (verb `start` lists the kinds; verb `write` with optional kind)                                                                                                                                                            |
-| `find` components/diagrams        | `workspace_tree`; follow `folder_list`, `document_list` and `library_list` pages when incomplete; `diagram_read` for author access, `published_read`/`publication_read` for readable publications                                  |
-| Find catalog assets               | `find` with verb `catalog` (and `usableIn`), then `catalog_get`; `catalog_read` for tenant catalog assets; inspect reusable `catalog-entry` documents through the workspace/library tools; follow the tool's pagination if offered |
-| Create/edit diagram               | `diagram_create` with authorized folderId/title/yaml/schemaVersion; `diagram_write` with documentId/etag/expectedRevisionId and dependencySelections                                                                               |
-| Create selected catalog proposals | Follow the hosted catalog-authoring workflow in `guide`; create only selected `catalog-entry` documents with valid catalogSource and supported YAML in an authorized folder; publication is separate                               |
+| Action                            | Hosted MCP                                                                                                                                                                                                                                                                                    |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discover kinds                    | `guide` (verb `start` lists the kinds; verb `write` with optional kind)                                                                                                                                                                                                                       |
+| `find` components/diagrams        | `workspace_tree`; follow `folder_list`, `document_list` and `library_list` pages when incomplete; `diagram_read` for author access, `published_read`/`publication_read` for readable publications                                                                                             |
+| Find catalog assets               | `find` with verb `catalog` (and `usableIn`; `truncated: true` means narrow the query or raise `limit`), then `catalog_get`; `catalog_read` for tenant catalog assets; inspect reusable `catalog-entry` documents through the workspace/library tools; follow the tool's pagination if offered |
+| Create/edit diagram               | `diagram_create` with authorized folderId/title/yaml/schemaVersion (it returns `etag` and `revisionId`, the next write's pins); `diagram_write` with documentId/etag/expectedRevisionId and dependencySelections                                                                              |
+| Create selected catalog proposals | Follow the hosted catalog-authoring workflow in `guide`; create only selected `catalog-entry` documents with valid catalogSource and supported YAML in an authorized folder; publication is separate                                                                                          |
 
 Hosted references require `dependencySelections`: pin a component's authorized revision or
 publication; built-in catalog references use the matching catalog selection with `sources: []`.
@@ -116,9 +116,29 @@ is a reported limitation, not permission to bypass the server with local filesys
 - `read-budget`: the call would read more than one call may. Do not retry it unchanged: it
   fails the same way. Narrow it (a `folderId`, a query, a smaller `limit` or one `documentId`).
   If the hint names the folder chain and one item alone still fails, tell the person.
-- `capacity-exceeded` (HTTP 429 with `Retry-After`) and `image-download-limited` (with
-  `retryAfterSeconds`): wait that many seconds, then retry the same call. A picture sent as
-  `data` is not download-limited.
+- `capacity-exceeded` (HTTP 429 with `Retry-After`, and `retryAfterSeconds` in the error's
+  `data`) and `image-download-limited` (with `retryAfterSeconds`): wait that many seconds,
+  then retry the same call. A picture sent as `data` is not download-limited.
+- `precondition-failed` (a stale `etag`): the item moved. Its `currentEtag`, when present, only
+  says so; read it again and redo the change on that read, never resend with `currentEtag` alone.
+- `invalid-request`: its `issues` name the argument, the allowed values of an enum and, when
+  short, the value sent. Correct that argument and call again.
+- A refusal with `rule` names the rule it met; its `hint` says what to do. `public-projects-only`:
+  the top of Public/Projects takes only a project, so put the document in a project's folder.
+  `revision-already-proposed`: that revision already waits in a pending proposal; wait for its
+  decision, or save a new revision and propose that one.
+- A lost answer (a timeout or a dropped connection) of `diagram_create`, `document_create`,
+  `diagram_write`, `document_write`, `proposal_submit` or another tool that returns an
+  `idempotencyKey`: repeat the same call with that `idempotencyKey` (every answer returns it, an
+  error too). The same key with the same arguments answers the first result and writes nothing
+  twice; changed arguments with the same key are `conflict`, so use a new key for a new change.
+- Every other hosted write (and every write verb of a facade) takes the same optional
+  `idempotencyKey`; `tools_enable` takes none, because repeating it changes nothing. Pass a key
+  of your own on a write you may retry, and reuse it only with identical arguments. A repeat
+  answers `replayed: true` with the first call's ids, etags, versions and flags only, not its
+  full answer: read the item again for the rest. A crash between the write and its record can
+  still let a repeat write again, so after a replay or a lost answer, read the item before the
+  next change.
 - `limit-reached`: narrowing does not help; do what its hint says frees the limit.
 - `locked`, `session-read-only`, `directory-sign-in-required`: tell the person; each needs
   their action (wait for the lock, use a writable key, sign in again to the directory).

@@ -277,12 +277,29 @@ function people(store) {
   return { employee, bySession, byKey, evidence };
 }
 
+/**
+ * DG-343 (D4c): the write verbs whose answer carries the generic retry key
+ * they ran under (generated when none was given). promote is not one: it
+ * takes no generic key; its own idempotencyKey (the caller's, or one it
+ * makes) reaches the image service as sent and stays in its answer.
+ */
+const KEYED_VERBS = new Set([
+  "stage",
+  "import-template",
+  "from-catalog",
+  "set-contributors",
+  "set-owner",
+]);
 /** The tool's value without the facade's `verb`, after asserting it. */
 const withoutVerb = (mcp, verb) => {
   assert.equal(mcp.ok, true, mcp.text);
   const { verb: answered, ...rest } = mcp.value;
   assert.equal(answered, verb);
-  return rest;
+  if (!KEYED_VERBS.has(verb)) return rest;
+  // DG-343: a write answers the retry key it ran under; the route has none.
+  const { idempotencyKey, ...answer } = rest;
+  assert.match(idempotencyKey, /^[0-9a-f-]{36}$/);
+  return answer;
 };
 
 /** The route's refusal and the verb's are the same status code and sentence. */

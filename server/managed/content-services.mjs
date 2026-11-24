@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { SECTION_CODES } from "./story-diagnostics.mjs";
 import { storySaveProblems } from "./story-save-problems.mjs";
@@ -40,7 +41,7 @@ import {
   catalogPlace,
   mayBePublic,
   claimCatalogSlot,
-  kindsPlaceable,
+  requireKindsPlaceable,
 } from "./catalog-documents.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
 import { requireYamlBounds } from "./safe-yaml.mjs";
@@ -204,6 +205,41 @@ function callerKind(kind) {
   if (kind === undefined) return undefined;
   if (!CALLER_KINDS.has(kind)) throw new StoreError("invalid-input");
   return kind;
+}
+/**
+ * DG-343: the idempotency operations of a content create (`create`, `createStory`) and a content
+ * save (`save`), keyed in the shared `idempotency_results` store by tenant, actor, operation and
+ * key, as an image add or an approval is.
+ */
+export const CONTENT_CREATE_OPERATION = "content.create";
+export const CONTENT_SAVE_OPERATION = "content.save";
+/**
+ * DG-343: a stored content result, exactly `{ version: 1, documentId }` for a create and
+ * `{ version: 1, documentId, revisionId }` for a save; anything else is `unavailable` (503), as a
+ * bad image or approval binding is.
+ */
+export function contentBinding(operation, value) {
+  const keys =
+    operation === CONTENT_SAVE_OPERATION
+      ? ["documentId", "revisionId", "version"]
+      : operation === CONTENT_CREATE_OPERATION
+        ? ["documentId", "version"]
+        : null;
+  try {
+    if (
+      !keys ||
+      value === null ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      JSON.stringify(Object.keys(value).sort()) !== JSON.stringify(keys) ||
+      value.version !== 1
+    )
+      throw new StoreError("unavailable");
+    for (const key of keys) if (key !== "version") requireUuid(value[key]);
+  } catch (cause) {
+    throw new StoreError("unavailable", { cause });
+  }
+  return value;
 }
 /** DG-212: the stored kind of a save: a restore, the caller's, else by summary. */
 function saveKind(input, options) {
@@ -1272,7 +1308,7 @@ export function createContentServices(config) {
       data = sources.get(p.source);
     if (p.type === "create") {
       await lock(tx, data.documentIds, actor, state);
-      await authorized(
+      const createFacts = await authorized(
         tx,
         actor,
         state,
@@ -1287,11 +1323,17 @@ export function createContentServices(config) {
         ? await catalogPlace(tx, c, state, p.input.folderId)
         : null;
       if (place === "public") throw new StoreError("invalid-input");
-      // DG-136: a kind is not created below a fixed folder that refuses it.
-      if (
-        !(await kindsPlaceable(tx, c, state, p.input.folderId, [p.input.kind]))
-      )
-        throw new StoreError("invalid-input");
+      // DG-136: a kind is not created below a fixed folder that refuses it;
+      // DG-343: the refusal names its rule (the top of Public/Projects),
+      // whose slot is read only for a folder that may lie in Public.
+      await requireKindsPlaceable(
+        tx,
+        c,
+        state,
+        p.input.folderId,
+        [p.input.kind],
+        { outsidePublic: !mayBePublic(createFacts, p.input.folderId) },
+      );
       // DG-260: a project file only in a project folder of its homes.
       await profilesPlaceable(tx, c, state, p.input.folderId, [p.input.kind]);
       // DG-327: a new theme's draft, decided again in the transaction that writes it.
@@ -1562,17 +1604,161 @@ export function createContentServices(config) {
     });
   }
   /**
+   * DG-343 (safe retries): the retry identity of a keyed create or save, or null without a key.
+   * `idempotencyKey` is a UUID; a dry run writes nothing and takes none (`invalid-input`). The
+   * key is scoped to tenant, actor and `operation` in the shared `idempotency_results` store, so
+   * another person's key never reaches this person's result. The fingerprint is the SHA-256 of
+   * the canonical request as the caller sent it (the entry point, the document for a save, the
+   * input and the trusted revision kind); `ifMatch` and `requestId` are not part of it, as an
+   * approval's are not.
+   */
+  function retryFor(actor, operation, idempotencyKey, dryRun, request) {
+    if (idempotencyKey === undefined) return null;
+    requireUuid(idempotencyKey);
+    if (dryRun === true) throw new StoreError("invalid-input");
+    const tenantId = c.settings.tenantId,
+      actorId = actor?.id;
+    requireUuid(actorId);
+    let text;
+    try {
+      text = canonicalMetadata({
+        version: 1,
+        tenantId,
+        actorId,
+        operation,
+        ...request,
+      });
+    } catch (cause) {
+      throw new StoreError("invalid-input", { cause });
+    }
+    return {
+      identity: { tenantId, actorId, operation, key: idempotencyKey },
+      fingerprint: `sha256:${createHash("sha256").update(text).digest("hex")}`,
+    };
+  }
+  /**
+   * DG-343: what a keyed command's fingerprint covers: the input as sent, or, from a trusted server
+   * caller, `idempotencyRequest` (a plain object: the hosted MCP tool's name and arguments) under
+   * its own name, so the two never match each other. Without a key it is unused.
+   */
+  function retried(input, idempotencyRequest) {
+    if (idempotencyRequest === undefined) return { input };
+    if (
+      idempotencyRequest === null ||
+      typeof idempotencyRequest !== "object" ||
+      Array.isArray(idempotencyRequest)
+    )
+      throw new StoreError("invalid-input");
+    return { request: idempotencyRequest };
+  }
+  /** Charges `bytes` of idempotency metadata to the request's read budget (as image add does). */
+  function chargeMetadata(state, bytes) {
+    if (BigInt(bytes) > BigInt(state.readBudget.metadataBytes))
+      throw new StoreError("capacity-exceeded");
+    state.readBudget.metadataBytes = (
+      BigInt(state.readBudget.metadataBytes) - BigInt(bytes)
+    ).toString();
+  }
+  /**
+   * The stored binding for `retry`, or null. `locked`: inside the writing transaction, behind the
+   * key's advisory lock. Read through the store's bounded calls (`lockOnly`, `getBounded`), which
+   * size the record before reading it and charge it to the request's metadata budget, as an image
+   * add's are. The same key with another request is `conflict` (409), as an image add's or an
+   * approval's is; a malformed record is `unavailable`.
+   */
+  async function storedBinding(tx, state, retry, locked) {
+    if (locked) await tx.idempotency.lockOnly(retry.identity);
+    const stored = await tx.idempotency.getBounded({
+      ...retry.identity,
+      maxBytes: state.readBudget.metadataBytes,
+    });
+    chargeMetadata(state, stored.metadataBytes);
+    const record = stored.record;
+    if (!record) return null;
+    if (record.fingerprint !== retry.fingerprint)
+      throw new StoreError("conflict");
+    return contentBinding(retry.identity.operation, record.result);
+  }
+  /** Records the committed create's or save's binding in the same transaction. */
+  async function storeBinding(tx, state, retry, result) {
+    const create = retry.identity.operation === CONTENT_CREATE_OPERATION,
+      binding = contentBinding(retry.identity.operation, {
+        version: 1,
+        documentId: create ? result.value.id : result.value.documentId,
+        ...(create ? {} : { revisionId: result.value.id }),
+      });
+    const written = await tx.idempotency.putBounded({
+      ...retry.identity,
+      fingerprint: retry.fingerprint,
+      result: binding,
+      maxBytes: state.readBudget.metadataBytes,
+    });
+    chargeMetadata(state, written.metadataBytes);
+  }
+  /**
+   * The first answer for a key, read again as the caller under current authority: a create's
+   * document (`document.read`) or a save's revision (`history.read` on that revision), with the
+   * document's current ETag, as an image add's replay is. A person who can no longer read it gets
+   * the uniform `not-found`, never the stored result.
+   */
+  async function replayed(tx, actor, state, retry, binding) {
+    const { documentId, revisionId } = binding,
+      create = retry.identity.operation === CONTENT_CREATE_OPERATION,
+      f = await authorized(
+        tx,
+        actor,
+        state,
+        create ? "document.read" : "history.read",
+        {
+          kind: "document",
+          id: documentId,
+          ...(create ? {} : { revisionId }),
+        },
+      ),
+      d = f.documents[documentId];
+    return {
+      value: create
+        ? documentDto(await withOwner(tx, c.settings.tenantId, d))
+        : revisionDto(f.revisions[revisionId]),
+      etag: tags.aggregateEtag({
+        tenantId: c.settings.tenantId,
+        kind: "document",
+        id: documentId,
+        version: String(d.version),
+      }),
+    };
+  }
+  /** A keyed command's earlier result, looked up (and replayed) before anything is prepared. */
+  async function earlierResult(actor, retry) {
+    if (!retry) return null;
+    // A replay answers a write's result, so it is refused during read-only outage grace
+    // (`effect: "mutation"`, session-read-only) as the write itself would be.
+    return c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor, { effect: "mutation" }),
+        binding = await storedBinding(tx, state, retry, false);
+      return binding ? replayed(tx, actor, state, retry, binding) : null;
+    });
+  }
+  /**
    * Commits a prepared command. A dry run executes every step of the same transaction (locks,
    * authorization, the source recheck, the repository's own writes and checks, and the
    * deferred constraint checks COMMIT would run) and then rolls it back: `{dryRun: true, valid, diagnostics}` of the content it would have stored,
    * or the error the save would have raised.
    */
-  async function run(actor, handle, { dryRun = false } = {}) {
+  async function run(actor, handle, { dryRun = false, retry = null } = {}) {
     const p = prepared.get(handle);
     try {
       return await c.store.transaction(
         async (tx) => {
+          // DG-343: concurrent duplicates serialize on the key's lock; the second replays.
+          let state;
+          if (retry) {
+            state = await c.authenticate(tx, actor);
+            const earlier = await storedBinding(tx, state, retry, true);
+            if (earlier) return replayed(tx, actor, state, retry, earlier);
+          }
           const result = await execute(tx, { actor, prepared: handle });
+          if (retry) await storeBinding(tx, state, retry, result);
           if (!dryRun) return result;
           await tx.checkDeferredConstraints();
           throw new DryRunRollback();
@@ -1823,13 +2009,20 @@ export function createContentServices(config) {
         Object.keys(f.documents).some((id) => !initial.locks.includes(id))
       )
         throw new StoreError("precondition-failed");
-      // DG-136: a copy is not placed below a fixed folder refusing its kind.
-      if (
-        !(await kindsPlaceable(tx, c, state, destinationFolderId, [
-          target.kind,
-        ]))
-      )
-        throw new StoreError("invalid-input");
+      // DG-136: a copy is not placed below a fixed folder refusing its kind;
+      // DG-343: the refusal names its rule (the top of Public/Projects),
+      // whose slot is read only for a destination that may lie in Public.
+      // Defensive: the copy policy already refuses every Public destination
+      // (`not-found`) before this, so the Projects-top rule is not reached
+      // by a copy today; it stays should that policy ever widen.
+      await requireKindsPlaceable(
+        tx,
+        c,
+        state,
+        destinationFolderId,
+        [target.kind],
+        { outsidePublic: !mayBePublic(f, destinationFolderId) },
+      );
       // DG-260: a copied project file keeps the profile placement rules.
       await profilesPlaceable(tx, c, state, destinationFolderId, [target.kind]);
       const origin = {
@@ -1932,7 +2125,19 @@ export function createContentServices(config) {
     designDraft,
     // `revisionKind` (DG-212) is set by trusted server callers only (the
     // hosted MCP passes "mcp"); no route forwards it.
-    async create({ dryRun, revisionKind, ...args }) {
+    // `idempotencyKey` (DG-343): optional; see retryFor. The same key with the same request
+    // replays the first create's document, read again as the caller.
+    // `idempotencyRequest` (DG-343, trusted server callers only: the hosted MCP passes the tool's
+    // own arguments): with a key, what the fingerprint covers instead of `input`, so a retry whose
+    // derived text differs (new heading or step ids, a republished template) still replays; see
+    // retryFor.
+    async create({
+      dryRun,
+      revisionKind,
+      idempotencyKey,
+      idempotencyRequest,
+      ...args
+    }) {
       if (dryRun !== undefined && typeof dryRun !== "boolean")
         throw new StoreError("invalid-input");
       closedInput(args, ["actor", "input", "requestId"]);
@@ -1940,8 +2145,22 @@ export function createContentServices(config) {
         revisionKind: callerKind(revisionKind),
         headingIds: true,
       };
+      const retry = retryFor(
+        args.actor,
+        CONTENT_CREATE_OPERATION,
+        idempotencyKey,
+        dryRun,
+        {
+          entry: "document",
+          ...retried(args.input, idempotencyRequest),
+          revisionKind: options.revisionKind ?? null,
+        },
+      );
+      const earlier = await earlierResult(args.actor, retry);
+      if (earlier) return earlier;
       return settled(args.actor, () => prepareCreate(args, options), {
         dryRun: dryRun === true,
+        retry,
       });
     },
     /**
@@ -1952,8 +2171,15 @@ export function createContentServices(config) {
      * `invalid-content` with its diagnostics), the story's reference pins
      * derived exactly as a story save derives them (story-references.mjs), and
      * the `document.create` audit. `dryRun` validates and rolls back.
+     * `idempotencyKey` (DG-343) as create's, under the same operation.
      */
-    async createStory({ dryRun, revisionKind, ...args }) {
+    async createStory({
+      dryRun,
+      revisionKind,
+      idempotencyKey,
+      idempotencyRequest,
+      ...args
+    }) {
       if (dryRun !== undefined && typeof dryRun !== "boolean")
         throw new StoreError("invalid-input");
       closedInput(args, ["actor", "input", "requestId"]);
@@ -1967,13 +2193,34 @@ export function createContentServices(config) {
         dependencySelections: [],
       };
       const options = { revisionKind: callerKind(revisionKind), story: true };
+      const retry = retryFor(
+        args.actor,
+        CONTENT_CREATE_OPERATION,
+        idempotencyKey,
+        dryRun,
+        {
+          entry: "story",
+          ...retried(story, idempotencyRequest),
+          revisionKind: options.revisionKind ?? null,
+        },
+      );
+      const earlier = await earlierResult(args.actor, retry);
+      if (earlier) return earlier;
       return settled(
         args.actor,
         () => prepareCreate({ ...args, input }, options),
-        { dryRun: dryRun === true },
+        { dryRun: dryRun === true, retry },
       );
     },
-    async save({ dryRun, revisionKind, ...args }) {
+    // `idempotencyKey` (DG-343): optional; see retryFor. The same key with the same request
+    // replays the first save's revision, read again as the caller.
+    async save({
+      dryRun,
+      revisionKind,
+      idempotencyKey,
+      idempotencyRequest,
+      ...args
+    }) {
       if (dryRun !== undefined && typeof dryRun !== "boolean")
         throw new StoreError("invalid-input");
       closedInput(args, [
@@ -1987,8 +2234,22 @@ export function createContentServices(config) {
         revisionKind: callerKind(revisionKind),
         headingIds: true,
       };
+      const retry = retryFor(
+        args.actor,
+        CONTENT_SAVE_OPERATION,
+        idempotencyKey,
+        dryRun,
+        {
+          documentId: args.documentId,
+          ...retried(args.input, idempotencyRequest),
+          revisionKind: options.revisionKind ?? null,
+        },
+      );
+      const earlier = await earlierResult(args.actor, retry);
+      if (earlier) return earlier;
       return settled(args.actor, () => prepareSave(args, options), {
         dryRun: dryRun === true,
+        retry,
       });
     },
     /**

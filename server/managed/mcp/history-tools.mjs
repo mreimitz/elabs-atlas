@@ -73,7 +73,8 @@ const ENTRY = {
 const READ_ERRORS = [
   "invalid-request",
   "not-found",
-  "capacity-exceeded",
+  "read-budget",
+  "limit-reached",
   "timed-out",
   "service-unavailable",
 ];

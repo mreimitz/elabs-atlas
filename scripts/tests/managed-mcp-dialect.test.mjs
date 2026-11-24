@@ -444,10 +444,22 @@ test("guide write's Layout section is the engine's generated guide and names eve
     for (const { key } of generated.keys)
       assert.ok(guide.layout.includes(key), `${kind}: ${key}`);
     // Appended: the kind's own guide is otherwise unchanged.
-    const { layout: _layout, ...rest } = guide;
-    assert.deepEqual(
-      rest,
-      await plainGuide.run({ state: {}, args: { verb: "write", kind } }),
+    // DG-343: the groups note is derived from the text, so the Layout section's
+    // own tool names (layout_report, a diagrams tool) add to it.
+    const { layout: _layout, groups, ...rest } = guide;
+    const { groups: _plainGroups, ...plain } = await plainGuide.run({
+      state: {},
+      args: { verb: "write", kind },
+    });
+    assert.deepEqual(rest, plain, kind);
+    // DG-343: asserted unconditionally. The architecture Layout section names
+    // layout_report and the note names its group; the marketecture section
+    // does not name it (the engine's text), so its note does not either.
+    const named = kind === "architecture";
+    assert.equal(/\blayout_report\b/.test(guide.layout), named, kind);
+    assert.equal(
+      /diagrams group: [^;]*\blayout_report\b/.test(groups ?? ""),
+      named,
       kind,
     );
   }

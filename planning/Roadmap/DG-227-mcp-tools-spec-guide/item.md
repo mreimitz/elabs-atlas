@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story MCP tools, story facade and authoring skill"
 description: "MCP contract §5 items 1–6 hold: the contract output validates against its JSON Schema, every edit operation has a byte-exact fixture, validate returns the expected code for every fixture, text and operation writes yield identical revisions, the guide's examples are parser-checked, and a Claude session with the tools and the skill drafts the pilot's slides 1–5 with zero errors in at most two rounds."
 tags: ["roadmap", "DG-227"]
-timestamp: "2026-11-23T21:20:01Z"
+timestamp: "2026-11-24T09:00:00Z"
 status: "active"
 depends_on: ["DG-221", "DG-223", "DG-226", "DG-334"]
 effort: "M (3 days)"
@@ -114,3 +114,7 @@ Reasons: (1) shipping `presentation_*` and renaming later would break every publ
 - **Brief.** The item is briefed after DG-334 is retired; its two open owner questions above still stand.
 
 Linked research: [RS-29](/Research/RS-29-hosted-mcp-review/topic.md).
+
+## Operations this item brings to MCP
+
+The planned coverage entry `story-templates` (DG-228's MCP disposition is follow-up DG-227) names these contract operations; the item moves them to a tool when it ships: `getStoryTemplatePanel`, `getTemplateMigrationDetail`, `getTemplatePublicationContract`, `getProposalStoryContract`, `getTemplateProposalReview`, `setTemplateReviewStories`. `scripts/tests/managed-mcp-coverage-inventory.test.mjs` checks the names against the contract.

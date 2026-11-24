@@ -21,8 +21,10 @@ import { profilesPlaceable } from "./profile-placement.mjs";
 import {
   catalogPlace,
   claimCatalogSlot,
+  mayBePublic,
   projectCatalogDocument,
   releaseCatalogSlot,
+  requireKindsPlaceable,
 } from "./catalog-documents.mjs";
 
 // Denials a list skips silently, exactly as the live list scan; any other
@@ -377,6 +379,25 @@ export function createDeletionServices(config) {
             id: documentId,
             lockedVersion: locked.version,
           });
+          // DG-343: a document returns to its folder only where its kind may
+          // be placed now. The restore applies every refused slot of every
+          // kind (refusedOwnSlots), not only the Projects rule: one trashed
+          // from the top of Public/Projects (stored before the rule) is
+          // refused naming public-projects-only, and a slot that refuses the
+          // kind for another reason is refused without a rule.
+          await requireKindsPlaceable(
+            tx,
+            c,
+            state,
+            facts.documents[documentId].folderId,
+            [facts.documents[documentId].kind],
+            {
+              outsidePublic: !mayBePublic(
+                facts,
+                facts.documents[documentId].folderId,
+              ),
+            },
+          );
           // DG-260: a restored project file keeps the profile placement
           // rules (one per folder, no nesting, RS-22 §3).
           await profilesPlaceable(

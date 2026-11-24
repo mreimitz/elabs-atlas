@@ -187,7 +187,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.17.0 (DG-333) the MCP skill list and skill download.
   // 1.18.0 (DG-333) every skill at once as one zip (the bundle).
   // 1.19.0 (DG-224) a story's ::slide in its references.
-  assert.equal(contract.info.version, "1.19.0");
+  // 1.20.0 (DG-343) the named rule on a refusal's error body.
+  assert.equal(contract.info.version, "1.20.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

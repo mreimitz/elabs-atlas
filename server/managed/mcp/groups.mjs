@@ -330,6 +330,11 @@ export function toolsEnableTool({ tool, tools, toolGroups }) {
     example: { groups: ["diagrams"] },
     title: "Enable tool groups",
     kind: "write",
+    // DG-343 (D4c): no retry key. It stores the key's group choice, not
+    // workspace content, and the choice replaces the stored one: a repeat
+    // stores the same groups again (idempotent), so a key adds nothing.
+    idempotent: true,
+    retry: false,
     description: `Choose which tool groups this API key lists. Without groups: each group with its purpose and tools, and the groups the key lists now. With groups: stores them on the key (core always stays) and names their tools. ${NEXT} Groups: ${TOOL_GROUPS.join(", ")}; "all" for every group.`,
     properties: {
       groups: {

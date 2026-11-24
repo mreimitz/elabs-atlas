@@ -6,6 +6,7 @@ import YAML from "yaml";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
+import { createMcpRetries } from "../../server/managed/mcp-retries.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
@@ -102,7 +103,9 @@ async function designWorld(t) {
   assert.equal(published.status, 201, published.body);
 
   // The facade as /mcp builds it (routes/mcp.mjs and composition.mjs): the composed adapters,
-  // every revision an MCP verb writes stored with kind "mcp", the composed design adapter.
+  // every revision an MCP verb writes stored with kind "mcp", the composed design adapter,
+  // and (DG-343 D4c) the generic retry key's store with the reads its replay checks.
+  const retries = createMcpRetries(settings);
   const deps = w.dependencies;
   assert.equal(typeof deps.personal?.designArea, "function");
   assert.equal(typeof deps.presentationContracts?.designImpact, "function");
@@ -123,6 +126,12 @@ async function designWorld(t) {
       personal: deps.personal,
       design: deps.design,
     }),
+    retries: {
+      find: (args) => retries.find(args),
+      record: (args) => retries.record(args),
+      readDocument: (args) => deps.reads.getDocument(args),
+      readFolder: (args) => deps.reads.getFolder(args),
+    },
   });
   const design = async (who, args) => {
     const response = await protocol.request(
@@ -214,8 +223,10 @@ test("DG-335 design facade matches the Design routes", async (t) => {
       });
       assert.equal(mcp.ok, true, JSON.stringify(mcp.value));
       // A facade result is {verb, ...the route's DesignDraft} (facades.mjs).
-      const { verb, ...drafted } = mcp.value;
+      // DG-343: a write also answers the retry key it ran under (the route has none).
+      const { verb, idempotencyKey, ...drafted } = mcp.value;
       assert.equal(verb, "draft");
+      assert.match(idempotencyKey, /^[0-9a-f-]{36}$/);
       assert.deepEqual(
         Object.keys(drafted).sort(),
         Object.keys(route.json).sort(),

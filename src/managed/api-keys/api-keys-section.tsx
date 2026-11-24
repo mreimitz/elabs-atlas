@@ -37,6 +37,7 @@ import {
   toast,
   useCopyToClipboard,
 } from "@elabs-ai/components-ui";
+import { KeyConnect } from "../../settings/key-connect";
 import { DialogShell } from "../../shell/dialog-shell";
 import { managedErrorMessage } from "../client";
 import { PLAIN_TEXT } from "../guards";
@@ -603,6 +604,7 @@ export function SecretBody({ created }: { created: CreatedApiKey }) {
           {API_KEY_LABELS.copyFailed}
         </Text>
       ) : null}
+      <KeyConnect secret={created.secret} />
     </div>
   );
 }

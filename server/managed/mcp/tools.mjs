@@ -74,6 +74,7 @@ import { imageTools } from "./image-tools.mjs";
 import { blockTools } from "./block-tools.mjs";
 import { designTools } from "./design-tools.mjs";
 import { publicEditing } from "./public-edit.mjs";
+import { approvalTitles } from "./approval-title.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 import { naturalCompare, naturalPathCompare } from "../natural-order.mjs";
 import { DIAGNOSTIC_MEANINGS } from "./dialect-guide.mjs";
@@ -3606,7 +3607,14 @@ export function createManagedTools({
       ),
   });
   tools.push(...publicEdit.copyTool({ tool, envelope: withEnvelope }));
-  tools.splice(0, tools.length, ...tools.map(publicEdit.guard));
+  // DG-383: a call on one document takes an optional title, checked as the
+  // person before the tool (and the Public guard) reads or writes anything.
+  const titles = approvalTitles({ reads, proposals, deletions });
+  tools.splice(
+    0,
+    tools.length,
+    ...tools.map(publicEdit.guard).map(titles.guard),
+  );
   tools.push(authoringCapabilitiesTool({ tool, tools }));
   // DG-334: the group catalog and the definitions of the groups not listed.
   tools.push(toolsEnableTool({ tool, tools, toolGroups }));

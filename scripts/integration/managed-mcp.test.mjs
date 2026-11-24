@@ -1088,6 +1088,78 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
     },
   );
 
+  // DG-383 (contract 4.5.0): the approval title, checked as the person on
+  // real PostgreSQL before the tool reads or writes anything.
+  await t.test(
+    "DG-383 approval title: a wrong title writes nothing; a missing or unreadable document answers as without title",
+    async () => {
+      // (a) A wrong title on a real document: invalid-request, nothing written.
+      const { etag: current } = await ok(alex, "diagram_read", {
+        documentId: movedId,
+      });
+      const before = await counts();
+      const wrong = await refused(
+        alex,
+        "diagram_trash",
+        { documentId: movedId, etag: current, title: "Not this document" },
+        "invalid-request",
+      );
+      assert.match(wrong.issues.join(" "), /"title"/);
+      assert.doesNotMatch(JSON.stringify(wrong), /Would widen/i);
+      assert.deepEqual(await counts(), before);
+      // The right title (case and outer spaces ignored) reads as without it.
+      const labelled = await ok(alex, "diagram_read", {
+        documentId: movedId,
+        title: "  would WIDEN ",
+      });
+      assert.equal(labelled.etag, current);
+      assert.equal(labelled.revision.yaml, yaml);
+
+      // (b) A documentId nobody has: the same answer with any title or none.
+      // Every error body carries its own requestId (one per HTTP request):
+      // compare the answers without it.
+      const shape = ({ ok: success, value: { requestId, ...rest } }) => {
+        assert.equal(typeof requestId, "string");
+        return { ok: success, ...rest };
+      };
+      const missing = randomUUID();
+      const unknown = await tool(alex, "diagram_read", { documentId: missing });
+      assert.equal(unknown.ok, false);
+      for (const title of ["Would widen", "Anything"])
+        assert.deepEqual(
+          shape(
+            await tool(alex, "diagram_read", { documentId: missing, title }),
+          ),
+          shape(unknown),
+          title,
+        );
+      // A document Chris cannot read: no oracle for its existence or title.
+      const hidden = await tool(chris, "diagram_read", { documentId: movedId });
+      assert.equal(hidden.ok, false);
+      for (const title of ["Would widen", "Anything"])
+        assert.deepEqual(
+          shape(
+            await tool(chris, "diagram_read", { documentId: movedId, title }),
+          ),
+          shape(hidden),
+          title,
+        );
+      // A reader: the head read fails inside the check, the publication's
+      // read decides, and the tool's own read runs in the same call.
+      const published = await ok(chris, "published_read", {
+        documentId,
+        title: "mcp PLAN",
+      });
+      assert.equal(published.snapshot.root.yaml.length > 0, true);
+      await refused(
+        chris,
+        "published_read",
+        { documentId, title: "Would widen" },
+        "invalid-request",
+      );
+    },
+  );
+
   await t.test(
     "workspace_tree: Personal and Shared areas from the real listings",
     async () => {

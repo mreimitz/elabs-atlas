@@ -208,6 +208,8 @@ export function instructionsFor(toolNames) {
       : []),
     "Diagram tools return canvasUrl (the drawing) and viewUrl (the editor): give the person those links, never a guessed address.",
     "A change sends the etag of your latest read (diagram_write also expectedRevisionId); a stale one fails (precondition-failed, conflict): read again and redo the change.",
+    // DG-383 (RS-34 decision D4): the approval label.
+    "On a call about one document (documentId), also send its title: the person approving the call sees which document it is, and a title that is not the document's current one is refused (invalid-request) before anything is read or changed.",
     ...(has("spec_validate")
       ? [
           "Check new YAML with spec_validate; a rejected diagram_create or diagram_write lists its diagnostics.",

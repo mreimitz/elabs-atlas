@@ -5,7 +5,7 @@ description: Create or revise Atlas stories, the branching Markdown source of sl
 
 # Atlas stories
 
-The `story` tool is in the `stories` group; enable it first (see the entry skill, Tool groups). It is one tool whose `verb` picks the operation: `contract`, `read`, `create`, `from-document`, `write`, `validate`, `render`, `readiness` or `import-template` (contract 4.0.0 removed the six `story_*` tools, with no alias; 4.2.0 added the last two).
+The `story` tool is in the `stories` group; enable it first with `tools_enable` (and a reconnect) or the `Atlas-Tool-Groups` header (see the entry skill, Tool groups). Send the story's `title` with every verb on one story (`documentId`); for `from-document`, `title` is the new story's title instead (contract 4.5.0). It is one tool whose `verb` picks the operation: `contract`, `read`, `create`, `from-document`, `write`, `validate`, `render`, `readiness` or `import-template` (contract 4.0.0 removed the six `story_*` tools, with no alias; 4.2.0 added the last two).
 
 Read the [entry skill](../atlas/SKILL.md) and [shared workflow](../atlas/references/shared-workflow.md); retain established requirements and authorization. A story (kind `story`) is one Markdown source: slides on a brand template, plus a `story:` envelope in the front matter that adds scenes of other kinds, sections, connections and routes. A diagram's `story.steps` walkthrough is a diagram feature, not a story.
 

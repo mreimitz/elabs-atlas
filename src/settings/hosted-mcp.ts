@@ -3,7 +3,8 @@
  * docs/managed-mcp.md "Client setup"): JSON-RPC 2.0 MCP over streamable HTTP at
  * `{origin}/mcp`, authenticated with one of the person's own API keys as
  * `Authorization: Bearer <key>`, a static header (Atlas offers no OAuth for MCP). The snippets
- * carry a placeholder, never a key. React-free.
+ * carry a placeholder by default; a real key goes in only where the new-key step shows it once
+ * (`secret`). React-free.
  *
  * Claude Desktop is the exception to the `mcpServers` form: its `claude_desktop_config.json`
  * starts only local commands and refuses a `type: "http"` entry (owner report of 2026-10-07), so
@@ -27,13 +28,42 @@ export const API_KEY_ENV = "ATLAS_API_KEY";
  */
 export const DESKTOP_HEADER_ENV = "AUTH_HEADER";
 
-export function hostedMcpConnection(origin: string) {
+/** The request header that adds tool groups to one connection (docs/managed-mcp.md "Tool groups"). */
+export const TOOL_GROUPS_HEADER = "Atlas-Tool-Groups";
+
+export interface HostedMcpOptions {
+  /**
+   * The tool groups the assistant works on, as the server names them (`core` is always on, so it
+   * is never listed). None: no `Atlas-Tool-Groups` header, the key's saved groups apply.
+   */
+  groups?: readonly string[];
+  /**
+   * A real key, only where a dialog shows it once (the new-key step). Default: the placeholder,
+   * which is all the MCP tab ever uses.
+   */
+  secret?: string;
+}
+
+export function hostedMcpConnection(
+  origin: string,
+  options: HostedMcpOptions = {},
+) {
   const url = `${origin}/mcp`;
-  const header = `Authorization: Bearer ${API_KEY_PLACEHOLDER}`;
+  const key = options.secret ?? API_KEY_PLACEHOLDER;
+  const header = `Authorization: Bearer ${key}`;
+  const groups = [...new Set(options.groups ?? [])];
+  // The server ignores spaces in the list; none are written, so no argument needs quoting.
+  const groupsValue = groups.join(",");
+  const groupsHeader = groups.length
+    ? `${TOOL_GROUPS_HEADER}: ${groupsValue}`
+    : "";
   return {
     url,
     header,
-    claudeCodeCommand: `claude mcp add --transport http ${ATLAS_MCP_NAME} ${url} --header "${header}"`,
+    groupsHeader,
+    claudeCodeCommand: `claude mcp add --transport http ${ATLAS_MCP_NAME} ${url} --header "${header}"${
+      groupsHeader ? ` --header "${groupsHeader}"` : ""
+    }`,
     // The `mcpServers` form many clients read (a Claude Code project's `.mcp.json` among them):
     // a remote server over HTTP with a static header.
     jsonConfig: JSON.stringify(
@@ -42,7 +72,10 @@ export function hostedMcpConnection(origin: string) {
           [ATLAS_MCP_NAME]: {
             type: "http",
             url,
-            headers: { Authorization: `Bearer ${API_KEY_PLACEHOLDER}` },
+            headers: {
+              Authorization: `Bearer ${key}`,
+              ...(groups.length ? { [TOOL_GROUPS_HEADER]: groupsValue } : {}),
+            },
           },
         },
       },
@@ -63,8 +96,12 @@ export function hostedMcpConnection(origin: string) {
               url,
               "--header",
               `Authorization:\${${DESKTOP_HEADER_ENV}}`,
+              // No space in the argument, as for the Authorization one.
+              ...(groups.length
+                ? ["--header", `${TOOL_GROUPS_HEADER}:${groupsValue}`]
+                : []),
             ],
-            env: { [DESKTOP_HEADER_ENV]: `Bearer ${API_KEY_PLACEHOLDER}` },
+            env: { [DESKTOP_HEADER_ENV]: `Bearer ${key}` },
           },
         },
       },

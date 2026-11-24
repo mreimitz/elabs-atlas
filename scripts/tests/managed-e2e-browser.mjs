@@ -3091,6 +3091,23 @@ async function keysWalk(page, origin) {
     /^atlas_[A-Za-z0-9_-]{64}$/.test(secret),
     `${secret.slice(0, 12)}…`,
   );
+  await verify(
+    "Bea: the new-key step shows the Claude Code snippet with her key and, once Comments is ticked, the Atlas-Tool-Groups header",
+    async () => {
+      const code = create.locator('[data-slot="api-key-claude-code"]');
+      await expect(code).toContainText(`Bearer ${secret}`);
+      await expect(code).not.toContainText("Atlas-Tool-Groups");
+      await create.getByRole("checkbox", { name: "Comments" }).check();
+      await expect(code).toContainText(
+        '--header "Atlas-Tool-Groups: comments"',
+      );
+      await expect(
+        create.locator('[data-slot="api-key-claude-desktop"]'),
+      ).toContainText("Atlas-Tool-Groups:comments");
+      await create.getByRole("checkbox", { name: "Comments" }).uncheck();
+      await expect(code).not.toContainText("Atlas-Tool-Groups");
+    },
+  );
   await shot(page, "bea-api-key-secret");
   await create.getByRole("button", { name: "Done" }).click();
   await expect(create).toBeHidden();

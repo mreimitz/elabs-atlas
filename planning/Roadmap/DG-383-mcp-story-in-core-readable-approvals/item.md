@@ -1,10 +1,10 @@
 ---
 type: "Roadmap Item"
 title: "MCP: the story flow without a reconnect, approval prompts a person can read"
-description: "A fresh API key in a fresh client creates, validates and renders a story without tools_enable and without a restart, and the approval prompt of a call on one document shows that document's title, checked by the server."
+description: "A fresh API key with the Stories group ticked in a fresh client creates, validates and renders a story without tools_enable and without a restart, and the approval prompt of a call on one document shows that document's title, checked by the server."
 tags: ["roadmap", "DG-383"]
-timestamp: "2026-11-21T12:22:04Z"
-status: "planned"
+timestamp: "2026-11-24T19:00:00Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -20,13 +20,13 @@ Review of 2026-11-20: the story tools appeared only after Claude Desktop was res
 
 ## Milestones
 
-- [ ] A story facade in core with the verbs contract, read, create, write, validate and render answers exactly as the six story tools, which stay in the stories group (decision D3 of RS-34, awaiting the owner: the facade is recommended; the alternative moves the six tools into core)
+- [x] Dropped by owner decision 2026-11-24 (stories stay opt-in and the 60 KB default tools/list budget stays: the story facade in core measured 82,950 bytes): a story facade in core with the verbs contract, read, create, write, validate and render answers exactly as the six story tools, which stay in the stories group (decision D3 of RS-34)
 - [ ] The size of tools/list for core is recorded before and after
 - [ ] Every tool with a documentId input accepts an optional title; a title equal to the document's (case and surrounding space ignored) changes nothing in the answer; a different one is refused with invalid-request before any read or write (decision D4 of RS-34, awaiting the owner)
-- [ ] The served guide and the server instructions tell a client to send title and name the story entry in core
+- [ ] The served guide and the server instructions tell a client to send title (naming a story entry in core dropped with the first milestone, owner 2026-11-24: they say how to add the stories group)
 - [ ] The API key dialog in Settings offers the tool groups and shows the connection snippet for Claude Desktop and Claude Code with the matching Atlas-Tool-Groups header
 - [ ] Tool contract version bumped; rows in docs/managed-mcp.md; skill references updated
-- [ ] In a fresh Claude Desktop connection with a fresh key: a story is created, validated and rendered with no tools_enable and no restart, and the approval card of a read shows the title
+- [ ] In a fresh Claude Desktop connection with a fresh key whose Stories group is ticked (no tools_enable and no restart since stories stay opt-in, owner 2026-11-24): a story is created, validated and rendered, and the approval card of a read shows the title
 
 ## Linked research
 

@@ -302,7 +302,8 @@ test("project_stage_set forwards the stage and reason as an MCP revision with th
   assert.deepEqual(
     Object.keys(tools.get("project_stage_set").inputSchema.properties).sort(),
     // DG-315: editLive, as on every change in Public (public-edit.mjs).
-    ["documentId", "editLive", "etag", "reason", "stage"],
+    // DG-383: title, the approval label, checked and never forwarded.
+    ["documentId", "editLive", "etag", "reason", "stage", "title"],
   );
 });
 
@@ -430,7 +431,8 @@ test("project_set and project_create refuse by schema what the services never ta
   assert.deepEqual(
     Object.keys(tools.get("project_set").inputSchema.properties).sort(),
     // DG-315: editLive, as on every change in Public (public-edit.mjs).
-    ["documentId", "editLive", "etag", ...PROJECT_SET_KEYS].sort(),
+    // DG-383: title, the approval label, checked and never forwarded.
+    ["documentId", "editLive", "etag", "title", ...PROJECT_SET_KEYS].sort(),
   );
   const create = compileInput(tools.get("project_create").inputSchema).validate;
   const valid = {

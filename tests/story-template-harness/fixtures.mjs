@@ -4,9 +4,9 @@
  * browser test (scripts/tests/story-template-browser.mjs), which first checks every answer
  * against the contract (`managedValidator`).
  *
- * The template versions the page compares (`corporateAt100`, `corporateTest110`) are the
- * organization's own design: the page reads them from the active pack's checks
- * (pack/<id>/checks/fixtures/presentation-contract/corporate-versions.mjs).
+ * The template versions the page compares (`corporateAt100`, `corporateTest110`) are the core
+ * samples (tests/fixtures/presentation-contract/corporate-sample-versions.mjs), so the case runs
+ * under every pack; only the pilot story comes from the active pack's checks.
  */
 
 export const id = (n) =>

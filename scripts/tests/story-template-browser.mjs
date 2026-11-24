@@ -190,7 +190,8 @@ try {
       );
       assert.match(
         await sources(page).nth(0).innerText(),
-        /What changed\s+1\.1\s+The cover/,
+        // The heading's row holds "Show more" when the newest summary is cut (newest-changes.tsx).
+        /What changed\s+(?:Show more\s+)?1\.1\s+The cover/,
       );
       assert.equal(
         await sources(page)

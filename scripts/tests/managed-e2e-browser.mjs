@@ -83768,6 +83768,121 @@ async function storyRouteMapEditWalk(origin, { admin }) {
   }
 }
 
+/**
+ * DG-228 (amendment S23, verification addition): the hosted create flow from the walkthrough
+ * starter through to the studio outline (DG-293). Create › Story offers the three narrative
+ * starters; Walkthrough with detours lists its placeholders as information (the story's own and
+ * the slides'), names no duration placeholder (DG-292 derives the estimate), and Create opens the
+ * new story. Its head holds the starter's seven scenes on a default route plus one named detour
+ * route, the map's outline lists every scene, the detour slide among them, and Done shows no
+ * problem. Light theme; the person's theme is put back at the end.
+ */
+async function storyStartersWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: story starters (DG-228)`;
+  const stamp = randomUUID().slice(0, 6);
+  const themeBefore = await keepTheme(admin);
+  try {
+    await wearTheme(admin, origin, LIGHT);
+    const band = await homeActions(admin, origin, adminName);
+    await band.getByRole("button", { name: "New asset", exact: true }).click();
+    const create = admin.getByRole("dialog", { name: "Create", exact: true });
+    await expect(create).toBeVisible({ timeout: 30000 });
+    await create.getByRole("radio", { name: "Story", exact: true }).click();
+    const starters = create.locator("[data-story-starter]");
+    await expect(starters.first()).toBeVisible({ timeout: 60000 });
+    const offered = await starters.evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("data-story-starter")),
+    );
+    check(
+      `${who}: Create › Story offers the three narrative starters`,
+      JSON.stringify(offered) ===
+        JSON.stringify([
+          "linear-deck",
+          "walkthrough-with-detours",
+          "demo-story",
+        ]),
+      JSON.stringify(offered),
+    );
+    await create
+      .locator('[data-story-starter="walkthrough-with-detours"]')
+      .click();
+    await create
+      .getByRole("textbox", { name: /^Name/ })
+      .fill(`Starter walkthrough ${stamp}`);
+    const list = create.locator('[data-slot="story-placeholders"]');
+    const storyFields = list.locator('[data-slot="story-placeholders-story"]');
+    await verify(
+      `${who}: the walkthrough's placeholders are listed as information, the story's and the slides', with no duration`,
+      async () => {
+        await expect(storyFields).toBeVisible({ timeout: 30000 });
+        for (const field of ["promise", "audience"])
+          await expect(storyFields).toContainText(field);
+        expect(
+          await list
+            .locator('[data-slot="story-placeholders-slides"] li')
+            .count(),
+        ).toBeGreaterThan(0);
+        await expect(list.locator('[role="alert"]')).toHaveCount(0);
+        await expect(list).not.toContainText(/duration/i);
+      },
+    );
+    await shot(admin, "story-starters-create-walkthrough");
+    const made = await responseTo(
+      admin,
+      answers("POST", (path) => /\/api\/v1\/(documents|stories)$/.test(path)),
+      () =>
+        create.getByRole("button", { name: /Create story and open/ }).click(),
+    );
+    const storyId = (await made.json().catch(() => ({}))).id;
+    check(
+      `${who}: Create makes the story`,
+      made.status() === 201 && typeof storyId === "string",
+      String(made.status()),
+    );
+    if (typeof storyId !== "string") return;
+    await expect(admin).toHaveURL(new RegExp(`#m/doc/${storyId}`), {
+      timeout: 30000,
+    });
+    const text = (await headOf(admin, storyId)).yaml ?? "";
+    const slides = [...text.matchAll(/^--- \{#(s-[a-z0-9-]+)/gm)].map(
+      (match) => match[1],
+    );
+    const front = parseYaml(/^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? "");
+    const scenes = front?.story?.scenes ?? [];
+    const routes = front?.story?.routes ?? [];
+    const named = routes.filter((route) => route.default !== true);
+    check(
+      `${who}: the created story holds seven scenes, one default route and one named detour route`,
+      slides.length + scenes.length === 7 &&
+        routes.filter((route) => route.default === true).length === 1 &&
+        named.length === 1 &&
+        named[0].stops?.includes("s-detail") === true,
+      JSON.stringify({ slides, scenes: scenes.map((s) => s.id), routes }),
+    );
+
+    await openStoryMap(admin, origin, storyId);
+    const outline = admin.locator('[data-slot="studio-outline"]');
+    await verify(
+      `${who}: the studio outline lists every scene of the new story, the detour slide among them`,
+      async () => {
+        for (const id of [...slides, ...scenes.map((scene) => scene.id)])
+          await expect(
+            outline.locator(`[role="treeitem"][data-tree-id="${id}"]`),
+          ).toHaveCount(1, { timeout: 60000 });
+      },
+    );
+    await settledDone(admin);
+    check(
+      `${who}: the new story shows no problem on Done`,
+      (await doneProblems(admin)) === null,
+      String(await doneProblems(admin)),
+    );
+    await shot(admin, "story-starters-outline-walkthrough");
+  } finally {
+    await restoreTheme(admin, themeBefore);
+  }
+}
+
 async function storyStudioMapWalk(origin, { admin }) {
   const fixture = (name) =>
     readFileSync(join(root, `tests/fixtures/${name}`), "utf8");
@@ -89388,6 +89503,8 @@ function walkSteps(origin) {
       });
     }),
     admin(storyFollowUpWalk, starter),
+    // DG-228: Create › Story from the walkthrough starter through to the studio outline.
+    admin(storyStartersWalk, starter),
     // DG-293: the studio map's insert +, empty placeholder and reorder with Undo.
     admin(storyStudioMapWalk, starter),
     // DG-360: Edit opens the story page, which edits the title, description, routes and scenes.

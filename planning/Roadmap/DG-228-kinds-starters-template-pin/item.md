@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Kinds, starters, template pin and compare, migration"
 description: "Scenes 1 and 5 recorded in the real app; migration test with a removed layout."
 tags: ["roadmap", "DG-228"]
-timestamp: "2026-11-11T09:22:26Z"
+timestamp: "2026-11-24T01:01:57Z"
 status: "active"
 depends_on: ["DG-222", "DG-223", "DG-226", "DG-214"]
 effort: "M (3 days)"
@@ -23,12 +23,12 @@ Realises the shipped generic kinds and the starters in Public/Templates (P17, P3
 
 ## Milestones
 
-- [ ] Kinds and `from: outline` → create flow (scene 1) in the browser.
-- [ ] Starters → create from starter keeps placeholders listed as information.
-- [ ] Pin/follow and the approval record's template version → a minor republish changes the live page, not the as-approved view.
-- [ ] Compare → changed slides marked for the pilot under 1.0.0 vs a test 1.1.0.
-- [ ] Major migration → diagnostics per presentation in the inbox.
-- [ ] Template proposal review page → reviewer sees the chosen presentations under both versions.
+- [x] Kinds and `from: outline` → create flow (scene 1) in the browser.
+- [x] Starters → create from starter keeps placeholders listed as information.
+- [x] Pin/follow and the approval record's template version → a minor republish changes the live page, not the as-approved view.
+- [x] Compare → changed slides marked for the pilot under 1.0.0 vs a test 1.1.0.
+- [x] Major migration → diagnostics per presentation in the inbox.
+- [x] Template proposal review page → reviewer sees the chosen presentations under both versions.
 
 ## Linked research
 

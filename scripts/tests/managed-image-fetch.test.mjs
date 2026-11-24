@@ -558,3 +558,55 @@ test("connection failures are unreachable; an actor is required", async () => {
     /Invalid image-fetch limit maxBytes/,
   );
 });
+
+test("DG-388: built with the file import's types, it accepts those and sends them as Accept; checkAddress refuses by text alone", async (t) => {
+  const PDF = Buffer.from("%PDF-1.7\n%%EOF\n");
+  const types = ["application/pdf", "application/octet-stream"];
+  const { port, requests } = await pictureServer(t, (req, res) => {
+    const type = req.url === "/a.pdf" ? "application/pdf" : "image/png";
+    res.writeHead(200, { "Content-Type": type });
+    res.end(req.url === "/a.pdf" ? PDF : PICTURE);
+  });
+  const { resolve, lookups } = fakeResolver({ "files.test": LOOPBACK });
+  const files = service({ resolve, contentTypes: types });
+  const result = await files.fetchImage({
+    actor: me,
+    url: `https://files.test:${port}/a.pdf`,
+  });
+  assert.deepEqual(result.bytes, PDF);
+  assert.equal(result.contentType, "application/pdf");
+  assert.equal(
+    requests[0].headers.accept,
+    "application/pdf,application/octet-stream;q=1",
+  );
+  // A picture is not one of its types.
+  await refuses(
+    files.fetchImage({ actor: me, url: `https://files.test:${port}/a.png` }),
+    "not-image",
+  );
+  // The picture downloader still refuses a PDF.
+  await refuses(
+    service({ resolve }).fetchImage({
+      actor: me,
+      url: `https://files.test:${port}/a.pdf`,
+    }),
+    "not-image",
+  );
+  const before = lookups.length;
+  for (const url of [
+    "http://files.test/a.pdf",
+    "https://user:pw@files.test/a.pdf",
+    "https://127.0.0.1/a.pdf",
+    "not an address",
+  ])
+    assert.throws(
+      () => files.checkAddress(url),
+      (error) =>
+        error instanceof ImageFetchError && error.code === "disallowed",
+      url,
+    );
+  assert.doesNotThrow(() => files.checkAddress("https://files.test/a.pdf"));
+  assert.equal(lookups.length, before, "checkAddress looks nothing up");
+  for (const contentTypes of [[], ["not a type"], "application/pdf"])
+    assert.throws(() => service({ contentTypes }), /accepted media types/);
+});

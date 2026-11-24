@@ -285,6 +285,10 @@ test("import a PDF as a private draft through a convert service, on PostgreSQL",
       "authorize",
       "importFile",
       "source",
+      // DG-388 milestone 5: the MCP import's jobs (managed-mcp-file-import.test.mjs).
+      "start",
+      "status",
+      "idle",
     ]);
     return serve(t, {
       ...composed.dependencies,

@@ -493,6 +493,16 @@ GRANT SELECT, INSERT ON public.design_defaults TO atlas_runtime;
 -- does not carry source files.
 GRANT SELECT, INSERT ON public.document_import_sources TO atlas_runtime;
 
+-- File import jobs (DG-388, schema 101): an import started over MCP
+-- (file_import), read by file_import_status
+-- (server/managed/repositories/file-import-jobs.mjs). The runtime inserts a
+-- running job, renews its lease, writes its outcome once (the trigger
+-- guard_file_import_job refuses any other change) and deletes rows older
+-- than seven days. No TRUNCATE; the backup role has no access (a job is not
+-- a record worth restoring).
+GRANT SELECT, INSERT, DELETE ON public.file_import_jobs TO atlas_runtime;
+GRANT UPDATE (state, lease_until, document_id, revision_id, result, error, finished_at) ON public.file_import_jobs TO atlas_runtime;
+
 -- Invoker CHECK-constraint helpers of the catalog tables (schema 3); the
 -- server's bounded preflight also calls canonical_catalog_json.
 GRANT EXECUTE ON FUNCTION public.valid_catalog_descriptor(text, text) TO atlas_runtime;

@@ -22,6 +22,7 @@ import {
   ConvertError,
   CONVERT_SETUP_MESSAGES,
 } from "../convert-service-client.mjs";
+import { ImageFetchError } from "../image-fetch.mjs";
 
 /**
  * DG-388 milestone 4: `GET /api/v1/file-import-service` (`readFileImportService`) and
@@ -123,6 +124,60 @@ export function fileImportError(error, res) {
       "This action is not permitted.",
     );
   return writeError(error);
+}
+
+/** A refused download of the file to import, as the public error. */
+const FILE_FETCH_FAILURES = Object.freeze({
+  unreachable: [
+    422,
+    "validation-failed",
+    "Atlas could not download a file from that address (it did not answer, answered with an error, redirected too often or is not public).",
+    false,
+  ],
+  "not-image": [
+    422,
+    "validation-failed",
+    "That address did not answer with a PDF, Word, PowerPoint or Excel file. Use the address of the file itself, not of a page that shows it.",
+    false,
+  ],
+  "too-large": [
+    413,
+    "request-too-large",
+    "Atlas imports files of at most 16 MiB.",
+    false,
+  ],
+  "rate-limited": [
+    429,
+    "capacity-exceeded",
+    "Too many files were downloaded for this person. Try again in a minute.",
+    true,
+  ],
+  busy: [
+    429,
+    "capacity-exceeded",
+    "Several files are downloading at the moment. Try again shortly.",
+    true,
+  ],
+});
+
+/**
+ * DG-388 milestone 5: a failed import job's outcome, `{ status, code, message, retryable }`,
+ * the same public error the upload route answers (`fileImportError`) plus whether trying again
+ * may succeed. A download refusal of `file_import`'s url names the download, never the
+ * address's answer.
+ */
+export function fileImportFailure(error) {
+  if (error instanceof ImageFetchError) {
+    const [status, code, message, retryable] =
+      FILE_FETCH_FAILURES[error.code] ?? FILE_FETCH_FAILURES.unreachable;
+    return { status, code, message, retryable };
+  }
+  const { status, code, message } = publicError(fileImportError(error));
+  const retryable =
+    error instanceof ConvertError
+      ? error.retryable === true
+      : status === 429 || status === 503;
+  return { status, code, message, retryable };
 }
 
 /** Any signed-in person: `{ available }`, whether this deployment imports files. */

@@ -42,7 +42,7 @@ export const ALL_TOOL_GROUPS = "all";
 export const GROUP_PURPOSES = Object.freeze({
   core: "Start here: find, read, create and write diagrams and Markdown documents, the dialect guide, validation and proposing a change.",
   documents:
-    "Folders, sharing and access, history and restore, the history timeline, compare and summary edits (history), deleted items, proposals and reviews, publications, tags, images, a document's Media folders and pictures, staged image uploads and image promotion (media), people lookup for mentions and sharing (people), the Design area, design drafts, impact reports and theme artwork (design), proposal snapshots, merge previews, reconcile and one publication (proposal), folder access previews and document owners (access), activity, view counts, Used in and your visits (activity), folders in the Trash (trash), copies and Shared with me.",
+    "Folders, sharing and access, history and restore, the history timeline, compare and summary edits (history), deleted items, proposals and reviews, publications, tags, images, a document's Media folders and pictures, staged image uploads and image promotion (media), people lookup for mentions and sharing (people), the Design area, design drafts, impact reports and theme artwork (design), proposal snapshots, merge previews, reconcile and one publication (proposal), folder access previews and document owners (access), activity, view counts, Used in and your visits (activity), folders in the Trash (trash), copies, file imports and Shared with me.",
   diagrams:
     "Move, rename and trash; rendering, layout reports, compiled specs and schemas; composing from components; illustrations.",
   catalog:
@@ -112,6 +112,8 @@ const MEMBERS = {
     "deleted_get",
     "deleted_restore",
     "document_copy",
+    "file_import",
+    "file_import_status",
     "proposal_list",
     "proposal_get",
     "proposal_review",

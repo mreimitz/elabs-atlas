@@ -539,7 +539,9 @@ const pastWriteBound = (text) =>
  *   DG-319) is optional and adds tags_get, tags_set and tags_suggest.
  *   `blocks` (blockAdapter, DG-165) is optional and adds
  *   document_block_list, document_block_get, document_block_put and
- *   document_block_delete. Any other key is ignored, so composition may pass its whole
+ *   document_block_delete. `fileImports` (file-import-services.mjs with `start` and
+ *   `status`, DG-388 milestone 5) is optional and adds file_import and
+ *   file_import_status. Any other key is ignored, so composition may pass its whole
  *   dependency object.
  * - `allowedOrigins`: exact origins a browser request may come from
  *   (default none: any request with an Origin header is refused).
@@ -599,6 +601,7 @@ export function mcpAdapter({
   templateImports,
   tags,
   blocks,
+  fileImports,
   toolGroups,
 } = {}) {
   const adapters = {
@@ -676,6 +679,8 @@ export function mcpAdapter({
       !hasMethods(templateImports, TEMPLATE_IMPORT_METHODS)) ||
     (tags !== undefined && !hasMethods(tags, TAG_ADAPTER_METHODS)) ||
     (blocks !== undefined && !hasMethods(blocks, BLOCK_SERVICE_METHODS)) ||
+    (fileImports !== undefined &&
+      !hasMethods(fileImports, ["start", "status"])) ||
     !Array.isArray(allowedOrigins) ||
     !allowedOrigins.every(validOrigin) ||
     (appOrigin !== undefined && !validOrigin(appOrigin)) ||
@@ -764,6 +769,7 @@ export function mcpAdapter({
       stories: mcpStories,
       tags,
       blocks,
+      fileImports,
       toolGroups,
       appOrigin,
       clock,

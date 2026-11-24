@@ -2,6 +2,18 @@
 
 ## 2026-11-24
 
+* **Built: the MCP file import (fifth milestone, ticked)**:
+  * `file_import` (bytes as base64 up to 3 MiB, or a public https address up to 16 MiB; the four file types) starts a job and answers its `jobId` at once; `file_import_status` answers running, done (document, revision, title, report) or failed (`{status, code, message, retryable}`). The import is the app's own (`importFile`): the same convert service, private draft, pictures, kept source file and report.
+  * Jobs live in `file_import_jobs` (migration 101, schema version 101): no file bytes, a 90-second lease renewed every 30 seconds, and a job whose lease ended is written failed `interrupted` by the next status read (a restart). Jobs older than seven days are deleted when a new one starts. Grants: select, insert, delete, and update on seven columns; the backup role has none.
+  * Refused before any job: the type (415), the size, a refused address (the link-info policy with pinned DNS), a deployment without a convert service (`convert-unavailable`), an unreadable folder (404) and one where the person may not create (403). An `idempotencyKey` replays its job; a different import under it is `conflict`. A fourth running job of the person is `limit-reached` with reason `file-imports-running` over MCP.
+  * The address download is the picture downloader built with the import's types (PDF, the three Office types, `application/octet-stream`), its own per-person bucket (5, refilling 5 a minute) and 2 at once.
+  * Contract 4.7.0 (154 tools); the planned coverage entry `file-import` is gone. `readImportSource` is excluded as `import-source-bytes` (owner decision 2026-11-24: no MCP download, browser only; the person who imported the file has it). Documented in `docs/managed-mcp.md`, `docs/managed-platform-contract.md`, `docs/managed-storage.md`, `docs/convert-protocol.md`, the skill reference and the document guide. The item's MCP disposition is now `in-item`.
+* **Checks**:
+  * Unit tests: fifteen files, 642/642 (the new `managed-file-import-jobs` 14/14, `managed-image-fetch` 17/17, `managed-mcp`, `managed-contract`, `managed-db-roles`, the capabilities snapshot regenerated).
+  * DB suites `managed-mcp-file-import` 7/7 (new), `managed-file-import` 1/1, `managed-mcp-tool-groups` 1/1.
+  * Fail-without-fix, one at a time and restored after each; each turns one unit test red: no limit reason on the cap, no running cap, no convert-unavailable check, no interrupted expiry, no lease renew.
+  * No `pnpm gate` (owner decision 2026-11-24).
+
 * **Built: the source file is kept, and heading levels are rebuilt (third milestone, ticked)**:
   * The import keeps the uploaded file next to the draft (RS-34 D2, owner decision 2026-11-24). It is stored as one asset object holding the exact bytes, plus a `document_import_sources` record (file name, type, who imported it). Migration 100 adds the record; schema version 100. The record is immutable, and a commented runtime grant is added in `infra/azure/sql/20-runtime-grants.sql`.
   * The file is none of the draft's pictures: no revision links it, it is not in Media and it is no upload, so the image routes answer 404 for it and copies, proposals and publications do not carry it. A save naming `asset:<its id>` is kept as an invalid draft (`ref-missing`), and no revision links the file.

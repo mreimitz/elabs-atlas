@@ -44145,7 +44145,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.6.0"
+      "version": "4.7.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -45384,6 +45384,20 @@
         "authorization": "DG-165. Same service as deleteBlock: document.write in the transaction, If-Match from etag, a soft delete with an audit row, refused block-in-use while the document's head revision pins the block; a reader or stranger is not-found with nothing deleted. Every revision that pinned the block keeps showing it. A block of a Public document is deleted only with editLive."
       },
       {
+        "name": "file_import",
+        "group": "documents",
+        "operations": ["readFileImportService", "importFile"],
+        "actions": ["mcp.connect", "session.read", "document.create"],
+        "authorization": "DG-388 milestone 5 (DG-453's design, owner decision 2026-11-24). Starts the same import as importFile as a job and answers its jobId at once (a conversion outlasts an MCP call). Before any job exists: the type by the file name's extension (415), data's size (413), a url's text against the link-info address policy (a refused address is an argument issue), readFileImportService's answer (no usable convert service is 503 convert-unavailable, not retryable), and the folder visible (else 404) and open to document.create (else 403 forbidden), decided by the import services' authorize. Then, in one transaction: the same idempotency key of the same person answers the earlier job (a different file, name, folder or address under it is 409 conflict), the person's jobs older than seven days are deleted, a fourth running job is 429 capacity-exceeded, and the job is stored with a 90-second lease its process renews. The job downloads a url only over public https through image-fetch.mjs built with the import's types and 16 MiB (pinned DNS, every redirect re-checked, its own per-person rate and process limits), then runs importFile's service with the person as actor, so policy is decided again in the import's transaction and the draft, its pictures, its kept source file and its document.create audit are importFile's. The job row holds no file bytes."
+      },
+      {
+        "name": "file_import_status",
+        "group": "documents",
+        "operations": [],
+        "actions": ["mcp.connect", "session.read"],
+        "authorization": "DG-388 milestone 5. No HTTP twin: reads one file import job by id and the key's person (subject bound in the query), so another person's job, administrators included, and an unknown id are the same not-found. A running job whose lease ended belonged to a process that is gone and is written failed interrupted (503, retryable) by the read that finds it. Answers the stored outcome only: documentId, revisionId, title and report for a done job, the public error for a failed one; the draft itself is read with document_read under document.read."
+      },
+      {
         "name": "illustration_build",
         "group": "diagrams",
         "operations": [],
@@ -45640,6 +45654,13 @@
           "decided": "2026-11-23",
           "decision": "Owner decision 2026-11-23 (DG-335)",
           "operations": ["getLinkInfo"]
+        },
+        {
+          "family": "import-source-bytes",
+          "reason": "The imported file's bytes, for the browser; the person who imported it has the file. Tools answer metadata, not file bytes (as raw-bytes).",
+          "decided": "2026-11-24",
+          "decision": "Owner decision 2026-11-24 (DG-388 milestone 5, DG-453): no MCP download tool, browser only",
+          "operations": ["readImportSource"]
         }
       ],
       "planned": [
@@ -45660,16 +45681,6 @@
           "family": "story-sections",
           "workItem": "DG-294",
           "operations": ["getStoryConsumers"]
-        },
-        {
-          "family": "file-import",
-          "workItem": "DG-453",
-          "note": "DG-388's MCP disposition is follow-up DG-453: an MCP call is answered within 11 seconds and a conversion takes longer, so the MCP import needs its own shape for long conversions.",
-          "operations": [
-            "readFileImportService",
-            "importFile",
-            "readImportSource"
-          ]
         }
       ],
       "unclassified": {

@@ -45,6 +45,12 @@ import {
  *   PNG, JPEG, WebP or SVG (`not-image` otherwise). The caller still runs
  *   the bytes through `validateImageUpload`, as for an upload.
  *
+ * DG-388: the same downloader fetches a file for MCP `file_import`, built
+ * with its own `contentTypes` (the four imported types and
+ * `application/octet-stream`), its own limits and so its own per-person
+ * bucket; `not-image` then means "not one of `contentTypes`". The caller
+ * checks the bytes' signature (convert-service-client.mjs).
+ *
  * Errors are `ImageFetchError` with code `disallowed` (from the address
  * text alone), `unreachable` (DNS, blocked address, connection, TLS,
  * status, too many redirects, deadline), `too-large`, `not-image`,
@@ -77,7 +83,6 @@ const IMAGE_FETCH_MESSAGES = Object.freeze({
 });
 
 const USER_AGENT = `AtlasImageFetch/1.0${organizationWebsite() ? ` (+${organizationWebsite()})` : ""}`;
-const ACCEPT = `${IMAGE_CONTENT_TYPES.join(",")};q=1`;
 
 export class ImageFetchError extends Error {
   /**
@@ -151,11 +156,14 @@ function readWhole(response, maxBytes, signal) {
  * - `allowPort(url)`: the port policy (default: only the default port).
  * - `clock`: milliseconds, for the rate limit.
  * - `limits`: overrides of `IMAGE_FETCH_LIMITS`.
+ * - `contentTypes`: the media types accepted (default the four picture
+ *   types); also the Accept header.
  * - `request`: `{ "https:": fn }` with the `https.request` signature.
  *
- * The result is `{ fetchImage({ actor, url, maxBytes? }) }`, which returns
- * `{ bytes, contentType, url }` (the final address after redirects) or
- * throws an `ImageFetchError`.
+ * The result is `{ fetchImage({ actor, url, maxBytes? }), checkAddress(url) }`.
+ * `fetchImage` returns `{ bytes, contentType, url }` (the final address
+ * after redirects) or throws an `ImageFetchError`; `checkAddress` throws
+ * `disallowed` for an address the text rules refuse, without any lookup.
  */
 export function createImageFetch({
   resolve = systemResolve,
@@ -163,6 +171,7 @@ export function createImageFetch({
   allowPort,
   clock = Date.now,
   limits = {},
+  contentTypes = IMAGE_CONTENT_TYPES,
   request = { "https:": httpsRequest },
 } = {}) {
   const config = { ...IMAGE_FETCH_LIMITS, ...limits };
@@ -171,6 +180,14 @@ export function createImageFetch({
       throw new Error(`Invalid image-fetch limit ${name}.`);
   if (typeof request?.["https:"] !== "function")
     throw new Error("Image fetch requires an https request function.");
+  if (
+    !Array.isArray(contentTypes) ||
+    !contentTypes.length ||
+    !contentTypes.every((type) => /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type))
+  )
+    throw new Error("Image fetch requires its accepted media types.");
+  const accepted = Object.freeze([...contentTypes]);
+  const ACCEPT = `${accepted.join(",")};q=1`;
   const takeToken = tokenBuckets({
     capacity: config.rateCapacity,
     refillPerMinute: config.rateRefillPerMinute,
@@ -274,7 +291,7 @@ export function createImageFetch({
           throw fail("unreachable");
         }
         const contentType = mediaTypeOf(response.headers["content-type"]);
-        if (!IMAGE_CONTENT_TYPES.includes(contentType)) {
+        if (!accepted.includes(contentType)) {
           response.destroy();
           throw fail("not-image");
         }
@@ -318,5 +335,10 @@ export function createImageFetch({
     }
   }
 
-  return Object.freeze({ fetchImage });
+  return Object.freeze({
+    fetchImage,
+    checkAddress: (url) => {
+      checkedTarget(url);
+    },
+  });
 }

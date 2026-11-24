@@ -3,9 +3,9 @@ type: "Roadmap Item"
 title: "File import in the app through a convert service"
 description: "A person imports a PDF or an Office file in Atlas and gets a Personal draft with the source's heading tree, tables and pictures, converted by an optional private service inside the deployment."
 tags: ["roadmap", "DG-388"]
-timestamp: "2026-11-24T07:03:08Z"
+timestamp: "2026-11-24T14:00:00Z"
 status: "active"
-mcp: "follow-up DG-453"
+mcp: "in-item"
 ---
 
 # File import in the app through a convert service
@@ -24,7 +24,7 @@ The review of 2026-11-20 asks for PDF import. People without an AI client need i
 - [ ] The convert protocol is a contract with fixtures: a file in; Markdown, pictures and a report out; a private service on the render service's pattern (no public ingress, bearer token, both variables or neither); without it every import feature answers convert-unavailable as not retryable and web readiness never depends on it
 - [x] After any engine: heading ids as every save assigns them, pictures as the document's media, page furniture removed, a front matter line naming the source file, its hash, the engine and its version, and an import report (pages, tables, figures, pages the engine was unsure about); the source file is kept next to the draft (D2 of RS-34, owner decision 2026-11-24)
 - [x] In the app: "Import a file" in the New asset dialog and a file dropped on a folder make a Personal draft; the report is shown once on it; without the service the entry is shown as unavailable with one sentence
-- [ ] MCP: an import by bytes or by address following the upload pattern of DG-313, documented in docs/managed-mcp.md with a contract bump
+- [x] MCP: an import by bytes or by address following the upload pattern of DG-313, documented in docs/managed-mcp.md with a contract bump
 - [ ] Deployment: the image in the release task, an infrastructure module, a section in docs/deploy-to-azure.md
 - [ ] Proof: a 20-page text PDF becomes a draft whose heading tree matches the PDF's contents at the top two levels with every table present or named in the report; no request leaves the deployment during the import
 

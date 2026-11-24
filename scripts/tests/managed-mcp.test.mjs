@@ -92,6 +92,7 @@ import {
   IMAGE_DATA_MAX_CHARS,
   imageSource,
 } from "../../server/managed/mcp/image-tools.mjs";
+import { FILE_IMPORT_BODY_BYTES } from "../../server/managed/mcp/file-import-tools.mjs";
 import { ImageFetchError } from "../../server/managed/image-fetch.mjs";
 import { BLOCK_DEFINITION_BODY_BYTES } from "../../server/managed/routes/blocks.mjs";
 import {
@@ -582,6 +583,23 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         value: documentOf(ID(60), ID(1), "Logo", { kind: "image" }),
         etag: ETAG,
       }),
+    },
+    // DG-388 milestone 5: the file import jobs (file_import, file_import_status).
+    fileImports: {
+      start: method("startFileImport", ({ folderId, fileName }) => ({
+        jobId: ID(90),
+        state: "running",
+        folderId,
+        fileName,
+        startedAt: "2026-11-24T10:00:00.000Z",
+      })),
+      status: method("fileImportStatus", ({ jobId }) => ({
+        jobId,
+        state: "running",
+        folderId: ID(1),
+        fileName: "report.pdf",
+        startedAt: "2026-11-24T10:00:00.000Z",
+      })),
     },
     // DG-165: a Markdown document's Blocks (routes/blocks.mjs blockAdapter).
     blocks: {
@@ -1431,6 +1449,13 @@ const VALID = {
     data: PIXEL_PNG,
     mediaType: "image/png",
   },
+  // DG-388 milestone 5: a file import job.
+  file_import: {
+    folderId: ID(1),
+    data: Buffer.from("%PDF-1.7\n").toString("base64"),
+    fileName: "report.pdf",
+  },
+  file_import_status: { jobId: ID(90) },
   document_block_list: { documentId: ID(2) },
   document_block_get: { documentId: ID(2), blockId: ID(80) },
   document_block_put: {
@@ -1712,6 +1737,10 @@ test("mcpAdapter refuses an incomplete or unsafe configuration", () => {
     // DG-313: an image adapter needs addImage.
     { ...base, images: {} },
     { ...base, images: null },
+    // DG-388 milestone 5: a file import adapter needs start and status.
+    { ...base, fileImports: {} },
+    { ...base, fileImports: null },
+    { ...base, fileImports: { ...adapters.fileImports, status: undefined } },
     { ...base, sessions: {} },
     { ...base, allowedOrigins: ["https://atlas.example.test/path"] },
     { ...base, allowedOrigins: ["null"] },
@@ -1767,7 +1796,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.6.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0
+    version: "4.7.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1860,7 +1889,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.6.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0
+    version: "4.7.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0
   },
 };
 
@@ -2286,7 +2315,8 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "media" &&
       entry.name !== "design" &&
       entry.name !== "story" &&
-      !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue|put)$/.test(
+      // DG-388 milestone 5: file_import creates a draft (in its job).
+      !/_(create|write|move|trash|delete|rename|set|restore|submit|decide|approve|suspend|unsuspend|sign_out|administrator|owner|add_nodes|add_flows|update|link|publish|replace|reply|resolve|reopen|reattach|apply|follow|add|copy|continue|put|import)$/.test(
         entry.name,
       );
     assert.equal(hints.readOnlyHint, readOnly, entry.name);
@@ -5168,6 +5198,8 @@ test("each tool bounds its request by its HTTP route's body limit, before valida
     product_create: PRODUCT_BODY_BYTES + ENVELOPE_BYTES,
     // DG-313: base64 of a 3 MiB picture plus its fields.
     image_create: IMAGE_CREATE_BODY_BYTES + ENVELOPE_BYTES,
+    // DG-388 milestone 5: base64 of a 3 MiB file plus its fields.
+    file_import: FILE_IMPORT_BODY_BYTES + ENVELOPE_BYTES,
     // DG-165: a 1 MiB definition, every byte escaped, as the block routes.
     document_block_put: BLOCK_DEFINITION_BODY_BYTES + ENVELOPE_BYTES,
     document_block_delete: READ_BODY_BYTES,

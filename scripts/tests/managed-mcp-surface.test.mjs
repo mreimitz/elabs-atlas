@@ -466,6 +466,8 @@ test("DG-334, DG-333: the server instructions stay within the 8,000-character bu
     tags: stub,
     // DG-165: the document_block_* tools need the block adapter.
     blocks: stub,
+    // DG-388 milestone 5: file_import and file_import_status need the import jobs.
+    fileImports: { start() {}, status() {} },
     flow: {
       fromDirection() {},
       placeholders() {},

@@ -134,6 +134,8 @@ import { createImageFetch } from "./image-fetch.mjs";
 import { createTemplateImportServices } from "./template-import-services.mjs";
 import { createMarkdownImportServices } from "./markdown-import-services.mjs";
 import { createFileImportServices } from "./file-import-services.mjs";
+import { FILE_FETCH_LIMITS, FILE_FETCH_TYPES } from "./file-import-jobs.mjs";
+import { fileImportFailure } from "./routes/file-imports.mjs";
 import { createPresentationContractServices } from "./story-contract-services.mjs";
 import { createLinkInfo } from "./link-info.mjs";
 import { createContentCompatibility } from "./content-compatibility.mjs";
@@ -1310,13 +1312,20 @@ function composeWith({
         )({ ...catalogConfig, contentServices, folderServices });
       // DG-388: a PDF or Office file imported as a private draft through the convert service;
       // without a usable service the import answers 503 convert-unavailable and the
-      // availability read says so.
+      // availability read says so. Milestone 5: the same import as a job for MCP file_import,
+      // the file sent as bytes or downloaded by its own guarded downloader (image-fetch.mjs
+      // with the import's types, limits and per-person bucket).
       dependencies.fileImports = (
         seams.createFileImportServices ?? createFileImportServices
       )({
         ...catalogConfig,
         convertService: dependencies.convertService,
         byteStore: createDatabaseByteStore({ store }),
+        fetchFile: (seams.createFileFetch ?? createImageFetch)({
+          contentTypes: FILE_FETCH_TYPES,
+          limits: FILE_FETCH_LIMITS,
+        }),
+        describeFailure: fileImportFailure,
       });
       // DG-222-D: the compiler contract of a published brand template the
       // caller may read, by name and optional version, over the shared engine.
@@ -1896,6 +1905,12 @@ function composeWith({
           copies: dependencies.copies,
           // DG-165: the document_block_* tools over the block routes' adapter.
           blocks: dependencies.blocks,
+          // DG-388 milestone 5: file_import and file_import_status over the file import
+          // services' jobs (present only when the services were built with describeFailure).
+          fileImports:
+            typeof dependencies.fileImports?.start === "function"
+              ? dependencies.fileImports
+              : undefined,
           // DG-227: the story tools over the story-contract and manifest services.
           ...(typeof dependencies.presentationContracts?.contract ===
             "function" &&

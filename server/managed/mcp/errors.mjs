@@ -282,6 +282,8 @@ const LIMIT_HINTS = Object.freeze({
     "The renderer is busy: wait a few seconds, then call story with verb render again.",
   "builder-busy":
     "The illustration builder is busy: wait a few seconds, then call the same tool again.",
+  "file-imports-running":
+    "This person has as many file imports running as one person may. Call file_import_status until one of them has finished, then start the import again. Narrowing the call does not help.",
 });
 
 /** The `reason` of `error` or one of its causes (at most five), if any. */

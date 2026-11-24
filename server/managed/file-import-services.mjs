@@ -24,6 +24,8 @@ import { INFRASTRUCTURE } from "./source-selection.mjs";
 import { createReadSlots } from "./read-slots.mjs";
 import { fileIntoMedia } from "./asset-services.mjs";
 import { importedDocument } from "./convert-import.mjs";
+import { createFileImportJobs } from "./file-import-jobs.mjs";
+import { convertSetupError } from "./convert-service-client.mjs";
 
 /**
  * DG-388 milestone 4: a PDF or Office file imported as the caller's private draft, through the
@@ -51,6 +53,10 @@ import { importedDocument } from "./convert-import.mjs";
  *   release }`, streamed as the image routes stream (`body`, one of the person's read slots;
  *   the caller calls `release`). No source, an unknown document and a document the actor may
  *   not read are the same `not-found`; the bytes are read only after the decision.
+ * - `start` and `status` (milestone 5, MCP `file_import` and `file_import_status`): the same
+ *   import as a job (file-import-jobs.mjs), with the file sent as bytes or downloaded from a
+ *   public https address by `fetchFile` (image-fetch.mjs built with the import's types). Only
+ *   when the composition passes `describeFailure` (routes/file-imports.mjs `fileImportFailure`).
  *
  * Refusals that name the file, not a defect: StoreError `invalid-upload` with `upload`
  * `{ status, code, message }` (415 a type Atlas does not import; 422 a file whose content is not
@@ -106,6 +112,10 @@ export function createFileImportServices(config) {
     convertService,
     byteStore,
     readSlots = createReadSlots(),
+    fetchFile,
+    describeFailure,
+    jobTimers,
+    jobLimits,
     ...rest
   } = config ?? {};
   if (
@@ -380,10 +390,36 @@ export function createFileImportServices(config) {
     };
   }
 
+  const jobs =
+    typeof describeFailure === "function"
+      ? createFileImportJobs({
+          context: c,
+          authorize,
+          importFile,
+          fileImportType,
+          maxBytes: MAX_IMPORT_SOURCE_BYTES,
+          unavailable: () =>
+            convertService.configured === true
+              ? undefined
+              : convertSetupError(
+                  convertService.status === "invalid"
+                    ? "config-invalid"
+                    : "not-configured",
+                ),
+          fetchFile,
+          describeFailure,
+          ...(jobTimers ? { timers: jobTimers } : {}),
+          ...(jobLimits ? { limits: jobLimits } : {}),
+        })
+      : undefined;
+
   return Object.freeze({
     available: () => convertService.configured === true,
     authorize,
     importFile,
     source,
+    ...(jobs
+      ? { start: jobs.start, status: jobs.status, idle: jobs.idle }
+      : {}),
   });
 }

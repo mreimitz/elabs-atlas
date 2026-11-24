@@ -635,6 +635,7 @@ export const KEEPS_POLICY_PLACE = Object.freeze([
   "editing_locks",
   "event_clock",
   "event_outbox",
+  "file_import_jobs",
   "idempotency_results",
   "move_previews",
   "notification_entries",

@@ -2821,6 +2821,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     tags: stub,
     // DG-165: the document_block_* tools need the block adapter.
     blocks: stub,
+    // DG-388 milestone 5: file_import and file_import_status need the import jobs.
+    fileImports: { start() {}, status() {} },
     flow: {
       fromDirection() {},
       placeholders() {},
@@ -2846,6 +2848,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     diagram_render: ["document.read"],
     // DG-313: no HTTP twin; the image asset services authorize the create.
     image_create: ["document.create"],
+    // DG-388 milestone 5: no HTTP twin; the job read is the session's own (its subject).
+    file_import_status: ["session.read"],
   };
   for (const tool of mcp.tools) {
     // mcp.connect first, then each equivalent route's own action.
@@ -3054,6 +3058,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // Owner decision 2026-11-23 (contract 4.1.0, DG-335): link previews stay
       // browser-session only.
       "link-preview": "2026-11-23",
+      // DG-388 milestone 5: the imported file's bytes stay a browser download (owner
+      // decision 2026-11-24).
+      "import-source-bytes": "2026-11-24",
     },
   );
 
@@ -4829,6 +4836,6 @@ test("DG-382 render features: the contract says a deployment without a render se
   const tool = contract["x-managed-mcp"].tools.find((t) => t.name === "story");
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.6.0");
+  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0.
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.7.0");
 });

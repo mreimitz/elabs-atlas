@@ -72,6 +72,7 @@ import { projectProductTools } from "./project-product-tools.mjs";
 import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
 import { imageTools } from "./image-tools.mjs";
 import { blockTools } from "./block-tools.mjs";
+import { fileImportTools } from "./file-import-tools.mjs";
 import { designTools } from "./design-tools.mjs";
 import { publicEditing } from "./public-edit.mjs";
 import { approvalTitles } from "./approval-title.mjs";
@@ -205,6 +206,11 @@ export const TOOL_COSTS = Object.freeze({
   document_block_list: 2,
   document_block_get: 2,
   document_block_put: 3,
+  // DG-388 milestone 5: file_import validates, authorizes and stores the job in one
+  // transaction (the import itself runs after the answer); file_import_status reads the job
+  // and, when its lease ended, writes it interrupted.
+  file_import: 3,
+  file_import_status: 2,
 });
 
 /** JSON-RPC envelope allowance on top of an HTTP route's body limit. */
@@ -561,7 +567,9 @@ const STEP_IDS_ON_SAVE =
  * save into the person's Personal copy (public-edit.mjs); without it such a
  * write is refused. `tags` (tagsAdapter, DG-319) adds tags_get, tags_set and
  * tags_suggest. `blocks` (routes/blocks.mjs blockAdapter, DG-165) adds the
- * document_block_* tools (block-tools.mjs). `locks` (locksAdapter) and
+ * document_block_* tools (block-tools.mjs). `fileImports` (file-import-services.mjs with
+ * `start` and `status`, DG-388 milestone 5) adds file_import and file_import_status
+ * (file-import-tools.mjs). `locks` (locksAdapter) and
  * `inbox` (routes/inbox.mjs mcpInboxAdapter) add the DG-335 lock and inbox
  * facades (collaboration-tools.mjs). `historyTimeline` (routes/history.mjs
  * historyTimelineAdapter, DG-212) adds the DG-335 history facade
@@ -622,6 +630,7 @@ export function createManagedTools({
   stories,
   tags,
   blocks,
+  fileImports,
   toolGroups,
   appOrigin,
   clock = Date.now,
@@ -3581,6 +3590,14 @@ export function createManagedTools({
   // /api/v1/documents/{documentId}/blocks routes.
   if (blocks)
     tools.push(...blockTools({ tool, envelope: withEnvelope, blocks }));
+  // DG-388 milestone 5: a PDF or Office file imported as a private draft, as a job.
+  if (
+    typeof fileImports?.start === "function" &&
+    typeof fileImports.status === "function"
+  )
+    tools.push(
+      ...fileImportTools({ tool, envelope: withEnvelope, fileImports }),
+    );
   if (illustrationBuild)
     tools.push(
       ...illustrationTools({ tool, envelope: withEnvelope, illustrationBuild }),

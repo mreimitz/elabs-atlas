@@ -34,6 +34,8 @@ export const LIMIT_REASONS = Object.freeze([
   "renderer-busy",
   // Every illustration build worker is taken (illustration-build-services).
   "builder-busy",
+  // The person's file imports running at once (file-import-jobs.mjs, DG-388).
+  "file-imports-running",
 ]);
 // Symbol-keyed and non-enumerable: only `withLimitReason` sets it, so a
 // property an error class names `reason` for its own purposes never reads as

@@ -451,6 +451,8 @@ const SENTENCES: Record<string, (d: WordedProblem) => string> = {
     "The story map keeps a place for something the story does not have.",
   "L-413": () =>
     "This slide is marked hidden, but in a story with routes a slide is hidden by taking it off the routes.",
+  "L-414": () =>
+    "This slide's time on screen is not a whole number of seconds within the allowed range, so it uses the story's default.",
   "L-501": () => "A section's scenes are not all connected to each other.",
   "L-502": () => "A section is missing something it needs to be filled in.",
   "L-503": () => "A section is given a value it does not take.",

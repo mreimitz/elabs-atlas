@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story resolver, references and the session manifest"
 description: "Resolve a story into a permission-checked, bounded graph (linked sections to depth and size budgets, cycle detection, restricted and withdrawn placeholders), record follow-mode pins at save, add the story kind to the part-change notifications, and produce a per-session manifest that fixes the resolved revision set when a session opens and applies access revocation at once."
 tags: ["roadmap", "DG-288"]
-timestamp: "2026-11-11T09:22:26Z"
+timestamp: "2026-11-24T10:17:07Z"
 status: "active"
 depends_on: ["DG-287"]
 effort: "M (4–5 days)"
@@ -23,10 +23,10 @@ Owner decisions S9, S14, S15 and S22: live references with automatic updates, re
 
 ## Milestones
 
-- [ ] Resolver with budgets, cycles and placeholders over the follow-publication resolver; restricted parts reveal nothing beyond the authored fallback (test).
-- [ ] Session manifest route returns the fixed revision set, notes per S15 and a capability list per scene; a revocation during a session replaces the scene with a placeholder on the next request (DB test).
-- [ ] Story kind in PART_KINDS: part-republished and part-withdrawn reach story owners with the linked section named (DB test).
-- [ ] API contract rows and schema entries added; policy decision count per manifest measured and recorded.
+- [x] Resolver with budgets, cycles and placeholders over the follow-publication resolver; restricted parts reveal nothing beyond the authored fallback (test).
+- [x] Session manifest route returns the fixed revision set, notes per S15 and a capability list per scene; a revocation during a session replaces the scene with a placeholder on the next request (DB test).
+- [x] Story kind in PART_KINDS: part-republished and part-withdrawn reach story owners with the linked section named (DB test).
+- [x] API contract rows and schema entries added; policy decision count per manifest measured and recorded.
 
 ## Linked research
 

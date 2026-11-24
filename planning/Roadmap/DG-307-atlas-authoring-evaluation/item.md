@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Cross-client authoring evaluation and release evidence"
 description: "Release the authoring package only with repeatable evidence that both coding-capable and MCP-only clients can complete representative Atlas journeys safely and well."
 tags: ["roadmap", "DG-307"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-11-24T18:00:00Z"
 status: "active"
 depends_on: ["DG-304", "DG-306"]
 priority: "P1"
@@ -26,6 +26,7 @@ Keeps one governed Atlas service while making external authoring focused, reusab
 - [x] Contract and compatibility decisions reviewed
 - [ ] Bounded implementation and migration complete
 - [ ] Acceptance evidence and required checks recorded
+- [ ] Hosted MCP guidance evaluation (moved from [DG-333](/Roadmap/DG-333-mcp-served-guidance/item.md) on 2026-11-24): the DC-07 24-task benchmark runs once against the hosted server from Claude Code and Claude Desktop with recorded transcripts; acceptance is at least 20 of 24 tasks completed within two rounds; the finding is appended to docs/findings.
 
 ## Linked research
 

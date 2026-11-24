@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "MCP served guidance and skill"
 description: "The hosted server itself serves every piece of guidance an LLM client needs: a guide facade per kind with one hosted end-to-end worked example each, short server instructions that only route to it, and a downloadable skill package linked from the settings tab whose version equals the tool contract; tool descriptions, docs/managed-mcp.md and the skills are generated from one source next to each tool, so they cannot drift."
 tags: ["roadmap", "DG-333"]
-timestamp: "2026-11-12T14:12:00Z"
+timestamp: "2026-11-24T18:00:00Z"
 status: "active"
 depends_on: ["DG-334"]
 effort: "L (5 days)"
@@ -27,7 +27,7 @@ RS-29: users receive no skill (the settings tab has connection snippets only), t
 - [x] Guide facade: guide(kind, topic) on the DG-334 shape with topics start, find, read, write, validate, render, publish-or-propose, references, errors; spec_guide stays as an alias for one release (superseded by the owner decision of 2026-11-11: removed, contract 3.0.0); every kind carries a hosted worked example with real argument names whose calls are checked against the registry in a test. Check: example-replay test.
 - [x] Served skill: the current skill package is served by the server (a route under /mcp or inside authoring_capabilities) with version equal to the contract version and the build marker; the settings MCP tab links it and shows the version; mcp/skills are rewritten for the hosted reality (no browser, no sketches, a UI-only table generated from the contract exclusion list). Check: contract test; a browser proof step for the tab; scripts/tests/atlas-skill-routing.test.mjs updated.
 - [x] No ghost names: refusal and guide text name only tools that exist (presentation_read and presentation_write removed until the story tool lands); unknown JSON-RPC methods are logged by name and resources/list is answered with an empty list. Check: a test over every refusal string; a unit test for the method log.
-- [ ] Evaluation: the DC-07 24-task benchmark runs once against the hosted server from Claude Code and Claude Desktop with recorded transcripts; acceptance is at least 20 of 24 tasks completed within two rounds; the finding is appended to docs/findings.
+- [ ] Evaluation: the DC-07 24-task benchmark runs once against the hosted server from Claude Code and Claude Desktop with recorded transcripts; acceptance is at least 20 of 24 tasks completed within two rounds; the finding is appended to docs/findings. Moved to [DG-307](/Roadmap/DG-307-atlas-authoring-evaluation/item.md) on 2026-11-24: the frozen benchmark and its harness live in the source repository, not in this one, and the Claude Desktop half runs on the owner's machine; this item does not run it.
 
 ## Linked research
 

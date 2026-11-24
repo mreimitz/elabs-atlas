@@ -20,6 +20,7 @@ import * as smoke from "../smoke-builder-image.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const text = (path) => readFileSync(join(root, path), "utf8");
 const dockerfile = text("Dockerfile");
+const BUILD_OUTPUTS = [".managed/", "dist/", ".viewer/"];
 
 function stage(source, name) {
   const from = source.search(new RegExp(`^FROM .* AS ${name}$`, "m"));
@@ -116,7 +117,14 @@ test("everything the atlas command imports is copied into the builder and allowe
       ),
     ];
     for (const next of specifiers)
-      if (existsSync(join(root, next))) queue.push(next);
+      // Build outputs (.managed/, dist/, .viewer/) are made inside the image by `atlas build`
+      // into the writable folders asserted above, never copied; a checkout that has built
+      // them locally must not make the walk demand them.
+      if (
+        !BUILD_OUTPUTS.some((dir) => next.startsWith(dir)) &&
+        existsSync(join(root, next))
+      )
+        queue.push(next);
   }
   for (const file of [
     "scripts/pack-checks.mjs",

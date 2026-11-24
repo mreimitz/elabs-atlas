@@ -441,6 +441,21 @@ Completed 2026-11-23. Roadmap item: [DG-420](/Roadmap/completed/DG-420-admin-mcp
 - `server/managed/mcp/design-tools.mjs`
 - `server/managed/mcp/tools.mjs`
 
+### DG-452 — MCP Media changes on Public documents need editLive
+
+Completed 2026-11-24. Roadmap item: [DG-452](/Roadmap/completed/DG-452-mcp-media-changes-on/item.md).
+
+**Shipped:** MCP media update-item, delete-item, create-folder, update-folder and delete-folder follow the Public guard by documentId as upload and stage do: 409 public-live-edit-required without editLive, 403 public-live-edit-refused for a non-author, live with live: true for an author (contract 4.3.0, still 152 tools). The DG-335 E3 test carry-overs are closed: readiness reports demo framing notChecked through composition, import-template's 3 MiB boundary, and the remaining-operations DB suite drives composition's own MCP adapter, compares a from-catalog success with the route's 201 and checks the set-contributors and set-owner etags.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** No DB test sends the five newly guarded media verbs to a real Public document; registry unit tests cover them.
+
+**Where the code lives:**
+
+- `server/managed/mcp/public-edit.mjs`
+- `server/managed/mcp/media-tools.mjs`
+
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 
 Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-69](../../Roadmap/completed/DG-69-catalog-update-new-entries/item.md).

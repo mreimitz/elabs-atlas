@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Follow-up from a session: the scenes covered, as live references in a reviewed document"
 description: "After presenting, turn the session history held in the tab into a draft document in the presenter's personal area that lists the scenes covered with live references and deep links, for review before sharing with colleagues who can read the story; nothing is stored about the session beyond the draft the presenter chose to create."
 tags: ["roadmap", "DG-296"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-11-24T13:15:19Z"
 status: "active"
 depends_on: ["DG-291", "DG-292", "DG-224"]
 effort: "S (2 days)"
@@ -23,9 +23,9 @@ Journey 8 and owner decision S16: the only durable trace of a session is a docum
 
 ## Milestones
 
-- [ ] Create follow-up from the presenter view: draft document with one entry per covered scene (deep link plus the slide or story directive where one exists), in session order with detours marked.
-- [ ] The draft is reviewed and shared with existing document tools; nothing else is persisted (test that no session row exists).
-- [ ] A hosted walk step presents three scenes and creates the follow-up.
+- [x] Create follow-up from the presenter view: draft document with one entry per covered scene (deep link plus the slide or story directive where one exists), in session order with detours marked.
+- [x] The draft is reviewed and shared with existing document tools; nothing else is persisted (test that no session row exists).
+- [x] A hosted walk step presents three scenes and creates the follow-up.
 
 ## Linked research
 

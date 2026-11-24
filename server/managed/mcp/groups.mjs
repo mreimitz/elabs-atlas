@@ -190,6 +190,8 @@ const MEMBERS = {
     "project_application_decide",
     "project_follow",
     "project_release_add",
+    // DG-335 E3: the project facade (uses and people).
+    "project",
   ],
   products: [
     "product_list",
@@ -202,6 +204,8 @@ const MEMBERS = {
     "product_gallery_set",
     "product_attributes_set",
     "product_catalog_set",
+    // DG-335 E3: the product facade (from a catalog entry).
+    "product",
   ],
   comments: [
     "comment_list",

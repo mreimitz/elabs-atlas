@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "One player for reading and presenting"
 description: "One Play button opens one player. Presenter view (notes, next scene, timer, audience window) is a layout of that player, switched with S; the caret next to Play offers presenter view and rehearse. Around the scene there are two bars instead of seven, and Edit from a scene opens that scene's editor."
 tags: ["roadmap", "DG-364"]
-timestamp: "2026-11-22T10:20:53Z"
+timestamp: "2026-11-24T02:39:50Z"
 status: "active"
 depends_on: ["DG-363"]
 mcp: "n/a: a player layout over the existing session manifest; no new hosted capability"
@@ -23,7 +23,7 @@ The owner asked on 2026-11-21 why the page has both Start and Present. Today rea
 
 - [x] Owner confirms decision D1 (one player) before work starts (owner, 2026-11-21, next-wp brief)
 - [x] One Play entry with a caret menu; the reader's chrome is one bar above and one below the scene; Draft is a badge, the next button names the next scene
-- [ ] Presenter view as a layout of the same session (S): labelled controls, next build as well as next scene, diagrams fitted to the stage, one step to end
+- [x] Presenter view as a layout of the same session (S): labelled controls, next build as well as next scene, diagrams fitted to the stage, one step to end
 - [x] Edit from a scene opens that scene in the slide editor; Done returns to the same scene
 - [x] Readiness, follow-up, pointer, waiting screen and the audience window keep working (their existing walk steps pass)
 

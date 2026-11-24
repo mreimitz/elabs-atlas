@@ -79966,6 +79966,54 @@ story:
       scene(page).locator(`.react-flow__node[data-id="${id}"]`);
     for (const page of [presenter, audience])
       await expect(node(page, "engine")).toBeVisible({ timeout: 60000 });
+    // DG-364 "diagrams fitted to the stage": in the presenter the live stage is a 16:9 box inside
+    // its pane, as large as the pane allows, and the whole diagram (every node) lies inside it.
+    const fitted = () =>
+      presenter.evaluate((selector) => {
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        };
+        const frame = document.querySelector(
+          '[data-slot="present-stage-frame"]',
+        );
+        const stage = document.querySelector('[data-slot="present-stage"]');
+        const nodes = [
+          ...document.querySelectorAll(`${selector} .react-flow__node`),
+        ];
+        if (!frame || !stage || nodes.length === 0) return null;
+        const f = box(frame);
+        const s = box(stage);
+        const tol = 1.5;
+        const inside = (b, o) =>
+          b.x >= o.x - tol &&
+          b.y >= o.y - tol &&
+          b.x + b.w <= o.x + o.w + tol &&
+          b.y + b.h <= o.y + o.h + tol;
+        return {
+          stage: s,
+          frame: f,
+          nodes: nodes.length,
+          ratio: Math.abs(s.w / s.h - 16 / 9) < 0.02,
+          inPane: inside(s, f),
+          largest: Math.abs(s.w - f.w) < tol || Math.abs(s.h - f.h) < tol,
+          whole: nodes.every((n) => inside(box(n), s)),
+        };
+      }, SCENE);
+    const fitsStage = (m) =>
+      Boolean(
+        m && m.nodes === 3 && m.ratio && m.inPane && m.largest && m.whole,
+      );
+    await expect
+      .poll(async () => fitsStage(await fitted()), { timeout: 10000 })
+      .toBe(true)
+      .catch(() => {});
+    const stageFit = await fitted();
+    check(
+      "Diagram sync: the presenter draws the diagram scene on a 16:9 stage fitted to its pane, the whole diagram inside it",
+      fitsStage(stageFit),
+      JSON.stringify(stageFit),
+    );
     // The drawing area each window shows, in drawing units.
     const area = (page) =>
       page.evaluate((selector) => {

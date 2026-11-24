@@ -35,6 +35,7 @@
 * [Peers and stages](DG-120-peers-and-stages/) - Browse peers and stages.
 * [Marketecture roles and sheet](DG-121-marketecture-roles-and-sheet/) - Browse marketecture roles and sheet.
 * [Relative flow and acts](DG-122-relative-flow-and-acts/) - Browse relative flow and acts.
+* [Live event feed with event-time visibility](DG-124-live-event-feed/) - Browse live event feed with event-time visibility.
 * [Public area, fixed Personal folders and the in-place deployment upgrade](DG-126-public-area-personal-folders/) - Browse public area, fixed personal folders and the in-place deployment upgrade.
 * [Sidebar and Home organised by Personal, Shared and Public](DG-127-sidebar-personal-shared-public/) - Browse sidebar and home organised by personal, shared and public.
 * [Propose a new document into a Public folder through Review](DG-128-publish-into-public-folders/) - Browse propose a new document into a public folder through review.
@@ -131,6 +132,7 @@
 * [Reviews modal](DG-215-reviews-modal/) - Browse reviews modal.
 * [Comment search](DG-216-comment-search/) - Browse comment search.
 * [Collaboration statistics](DG-217-collaboration-statistics/) - Browse collaboration statistics.
+* [Collaboration parity, accessibility and browser proof](DG-218-collaboration-parity-proof/) - Browse collaboration parity, accessibility and browser proof.
 * [Untangle core-to-UI imports so a change reaches fewer unit tests](DG-219-untangle-core-ui-imports/) - Browse untangle core-to-ui imports so a change reaches fewer unit tests.
 * [App shell v2: Atlas rail (Home / Workspace / Catalog / Settings), diagram tabs, view ⇄ edit, keyboard map](DG-22-shell-v2/) - Browse app shell v2: atlas rail (home / workspace / catalog / settings), diagram tabs, view ⇄ edit, keyboard map.
 * [MCP public_get test timeout](DG-220-mcp-public-get-test-timeout/) - Browse mcp public_get test timeout.

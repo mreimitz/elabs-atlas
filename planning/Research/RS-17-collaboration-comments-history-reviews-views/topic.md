@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "Collaboration: comments, history, reviews, views"
 description: "Turn the owner's collaboration plan (comments, draft lock and presence, asset views, context menu, notifications, MCP comment tools, history timeline and compare review, reviews modal, search, statistics) into a data model and a sequence of one-worktree roadmap items that can run beside the parallel UI/UX batch DG-186..DG-202 without file collisions."
 tags: ["research", "RS-17"]
-timestamp: "2026-10-27T16:35:21Z"
+timestamp: "2026-11-24T08:20:35Z"
 status: "active"
 ---
 
@@ -62,8 +62,8 @@ Plan §11 (2026-10-24):
 | 6 | Anchor drift | Re-anchor on write; orphaned threads with Re-attach; restore re-anchors | [DG-203](../../Roadmap/completed/DG-203-comments-core/item.md), [DG-208](../../Roadmap/completed/DG-208-document-comments/item.md), [DG-212](../../Roadmap/completed/DG-212-history-digest-compare-server/item.md) |
 | 7 | Embedded figures | Comment on the figure, or on its placement | [DG-208](../../Roadmap/completed/DG-208-document-comments/item.md) |
 | 8 | Suspended users | Comments stay, attributed; owners resolve | [DG-203](../../Roadmap/completed/DG-203-comments-core/item.md) |
-| 9 | MCP attribution | Store `via`, no badge | [DG-211](../../Roadmap/completed/DG-211-mcp-comment-tools/item.md); checked in [DG-218](../../Roadmap/DG-218-collaboration-parity-proof/item.md) |
-| 10 | Exports | No comments in exports or published HTML | every item's out of scope; checked in [DG-218](../../Roadmap/DG-218-collaboration-parity-proof/item.md) |
+| 9 | MCP attribution | Store `via`, no badge | [DG-211](../../Roadmap/completed/DG-211-mcp-comment-tools/item.md); checked in [DG-218](../../Roadmap/completed/DG-218-collaboration-parity-proof/item.md) |
+| 10 | Exports | No comments in exports or published HTML | every item's out of scope; checked in [DG-218](../../Roadmap/completed/DG-218-collaboration-parity-proof/item.md) |
 | 11 | Search and audit | Search finds comments; minimal audit rows, no UI | [DG-216](../../Roadmap/completed/DG-216-comment-search/item.md), [DG-203](../../Roadmap/completed/DG-203-comments-core/item.md) |
 | 12 | Statistics | Per user, per asset, platform (§13) | [DG-217](../../Roadmap/completed/DG-217-collaboration-statistics/item.md) |
 
@@ -72,13 +72,13 @@ Further owner decisions taken in this session (2026-10-24), answering plan §10 
 - Permissions: anyone who can open an asset may comment, including Readers (on a Public publication, every signed-in person). The author, owners and co-owners, and folder editors may resolve.
 - Reviews: the old Reviews, proposal and folder-publication pages are removed; their links open the modal on the same item. This makes DG-200's restyle of the Reviews page short-lived; whether the parallel session skips it is the owner's call.
 - Suggestions: documents only in the first version; diagrams keep Comment and Question until a later item.
-- [DG-77](../../Roadmap/completed/DG-77-version-history-compare-restore/item.md): its open steps move into the new history items and DG-77 is retired. Step 1 (publication markers) to [DG-213](../../Roadmap/completed/DG-213-history-release-timeline/item.md), step 2 (structured change labels) to [DG-212](../../Roadmap/completed/DG-212-history-digest-compare-server/item.md), step 3 (reproduction wording) to [DG-214](../../Roadmap/completed/DG-214-compare-review/item.md), the accessibility, phone-width and dark-theme step to DG-213, DG-214 and [DG-218](../../Roadmap/DG-218-collaboration-parity-proof/item.md).
+- [DG-77](../../Roadmap/completed/DG-77-version-history-compare-restore/item.md): its open steps move into the new history items and DG-77 is retired. Step 1 (publication markers) to [DG-213](../../Roadmap/completed/DG-213-history-release-timeline/item.md), step 2 (structured change labels) to [DG-212](../../Roadmap/completed/DG-212-history-digest-compare-server/item.md), step 3 (reproduction wording) to [DG-214](../../Roadmap/completed/DG-214-compare-review/item.md), the accessibility, phone-width and dark-theme step to DG-213, DG-214 and [DG-218](../../Roadmap/completed/DG-218-collaboration-parity-proof/item.md).
 
 Still open: which brand-ui token is the comment amber (plan §10 question 7), recorded in DG-207.
 
 ## Design update 2026-10-24: hand-drawn marks replace pins
 
-The owner replaced numbered comment pins with hand-drawn marks. A thread is a mark in its author's marker ink (highlighter stroke, pen underline, margin bracket, sketched frame, curved arrow or circle, chosen by the anchor's geometry) beside a chip with avatar, name, age, a hand-written number and the first line of the comment. Six inks are assigned per person and stay stable across assets, with dark variants of lifted luminance; resolved marks are pencil grey and hidden unless the Resolved filter is on; marks are generated from anchor geometry with a jitter seeded by the thread id, never stored as pixels. The panel, context menu, composer and toggle are unchanged. Server share: a `marker_color` on the person record, exposed in the people-suggest route and author payloads ([DG-203](../../Roadmap/completed/DG-203-comments-core/item.md)). Rendering: [DG-207](../../Roadmap/completed/DG-207-diagram-comments/item.md) (shared mark and chip components, rough-path generator, diagram adapter), [DG-208](../../Roadmap/completed/DG-208-document-comments/item.md) (document and chart adapter, margin column), [DG-209](../../Roadmap/completed/DG-209-comment-suggestions/item.md) (suggestion state) and [DG-218](../../Roadmap/DG-218-collaboration-parity-proof/item.md) (other asset kinds and the combined browser proof). Each item carries the detail in its own "Design update 2026-10-24" section. This supersedes the open question of the single comment highlight colour.
+The owner replaced numbered comment pins with hand-drawn marks. A thread is a mark in its author's marker ink (highlighter stroke, pen underline, margin bracket, sketched frame, curved arrow or circle, chosen by the anchor's geometry) beside a chip with avatar, name, age, a hand-written number and the first line of the comment. Six inks are assigned per person and stay stable across assets, with dark variants of lifted luminance; resolved marks are pencil grey and hidden unless the Resolved filter is on; marks are generated from anchor geometry with a jitter seeded by the thread id, never stored as pixels. The panel, context menu, composer and toggle are unchanged. Server share: a `marker_color` on the person record, exposed in the people-suggest route and author payloads ([DG-203](../../Roadmap/completed/DG-203-comments-core/item.md)). Rendering: [DG-207](../../Roadmap/completed/DG-207-diagram-comments/item.md) (shared mark and chip components, rough-path generator, diagram adapter), [DG-208](../../Roadmap/completed/DG-208-document-comments/item.md) (document and chart adapter, margin column), [DG-209](../../Roadmap/completed/DG-209-comment-suggestions/item.md) (suggestion state) and [DG-218](../../Roadmap/completed/DG-218-collaboration-parity-proof/item.md) (other asset kinds and the combined browser proof). Each item carries the detail in its own "Design update 2026-10-24" section. This supersedes the open question of the single comment highlight colour.
 
 ## Data model
 
@@ -115,7 +115,7 @@ A revision hook registry (DG-203) is called inside the revision transaction; it 
 | 13 | [DG-215](../../Roadmap/completed/DG-215-reviews-modal/item.md) | Reviews modal | 203, 205, 207, 213, 214 |
 | 14 | [DG-216](../../Roadmap/completed/DG-216-comment-search/item.md) | Comment search | 203, 207 |
 | 15 | [DG-217](../../Roadmap/completed/DG-217-collaboration-statistics/item.md) | Collaboration statistics | 203, 205 |
-| 16 | [DG-218](../../Roadmap/DG-218-collaboration-parity-proof/item.md) | Collaboration parity, accessibility and browser proof | all of the above |
+| 16 | [DG-218](../../Roadmap/completed/DG-218-collaboration-parity-proof/item.md) | Collaboration parity, accessibility and browser proof | all of the above |
 
 The brief's items 1 to 13 map as follows: comments core (203); lock and presence (204); asset views (205); context menu (206); diagram comments (207); document comments (208), with suggestions split out (209) because together they exceeded six source areas; notifications (210); MCP tools (211); history split into server (212), timeline (213) and compare (214); Reviews modal (215); search (216); statistics (217); parity and proof (218).
 

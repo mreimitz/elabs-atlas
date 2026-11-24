@@ -8,13 +8,11 @@
 
 * [Completed Roadmap Items](completed/) - Browse completed roadmap items.
 * [Retire local file mode and guard hosted parity](DG-113-retire-local-file-mode/) - Browse retire local file mode and guard hosted parity.
-* [Live event feed with event-time visibility](DG-124-live-event-feed/) - Browse live event feed with event-time visibility.
 * [Permanent purge under approved retention](DG-125-permanent-purge/) - Browse permanent purge under approved retention.
 * [WYSIWYG document editing with live embeds](DG-148-document-wysiwyg-editing/) - Browse wysiwyg document editing with live embeds.
 * [Change notification email, daily digest and inbox fan-out limit](DG-150-change-notification-email/) - Browse change notification email, daily digest and inbox fan-out limit.
 * [Policy lock waits no longer fail requests under load](DG-152-policy-lock-wait-under-load/) - Browse policy lock waits no longer fail requests under load.
 * [Diagram tool set for the shared toolbar shell](DG-164-diagram-tool-set-for/) - Browse diagram tool set for the shared toolbar shell.
-* [Collaboration parity, accessibility and browser proof](DG-218-collaboration-parity-proof/) - Browse collaboration parity, accessibility and browser proof.
 * [Embeds and parts: diagram modes, document parts, presentation parts](DG-224-embeds-and-parts-diagram/) - Browse embeds and parts: diagram modes, document parts, presentation parts.
 * [Editors: source, split and slides views; sorter; slot editing; box drag](DG-225-editors-source-split-and/) - Browse editors: source, split and slides views; sorter; slot editing; box drag.
 * [Export and visual gate: server-side PDF and thumbnails, measured rules](DG-226-export-and-visual-gate/) - Browse export and visual gate: server-side pdf and thumbnails, measured rules.

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-24T06:16:44Z"
+timestamp: "2026-11-24T08:22:34Z"
 status: "current"
 ---
 
@@ -174,6 +174,20 @@ Completed 2026-10-10. Roadmap item: [DG-108](/Roadmap/completed/DG-108-editable-
 
 - `server/catalog-core.mjs`
 - `server/managed/routes/catalog.mjs`
+
+### DG-124 — Live event feed with event-time visibility
+
+Completed 2026-11-24. Roadmap item: [DG-124](/Roadmap/completed/DG-124-live-event-feed/item.md).
+
+**Shipped:** Nothing new for this item: the live change stream and its per-type filters shipped in DG-338 (stream mounted, off in production until the owner switches it on) and DG-339 (event time for pre-grant events), which the owner accepted as covering the item.
+
+**Planned vs delivered:** Closed by owner decision on 2026-11-24 as covered by DG-338 and DG-339, not built as planned; milestones stay unticked on purpose. docs/managed-policy.md now says the per-row revision is not planned.
+
+**Known gaps:** No migration records the revision and visibility state on each outbox row; events are judged against the reader's current access, which never widens what a reader who lost access receives.
+
+**Where the code lives:**
+
+- `docs/managed-policy.md`
 
 ### DG-126 — Public area, fixed Personal folders and the in-place deployment upgrade
 
@@ -990,6 +1004,21 @@ Completed 2026-10-27. Roadmap item: [DG-217](/Roadmap/completed/DG-217-collabora
 - `server/managed/stats-rollup.mjs`
 - `server/managed/routes/stats.mjs`
 - `server/managed/daily-jobs.mjs`
+
+### DG-218 — Collaboration parity, accessibility and browser proof
+
+Completed 2026-11-24. Roadmap item: [DG-218](/Roadmap/completed/DG-218-collaboration-parity-proof/item.md).
+
+**Shipped:** Collaboration parity proved in the hosted browser: walk step collaborationProofWalk (flow comment, MCP comment_reply resolving it, Inbox entry naming the resolver, sentence kept through an edit, section orphaned with the hint naming element or section, reader refused by API and screen, keyboard-only at phone width in dark, accessible names) and the compare dialog name check in compareReviewWalk; 6294b112. Combined proof on 9a49e719: gate --full exit 0 (811 s), gate --db all exit 0 (2965 s).
+
+**Planned vs delivered:** The orphaned hint text changed to cover documents as well as diagrams (src/comments/comments-panel.tsx); builder walk steps ran with --only (collaborationProofWalk 49/49, compareReviewWalk 29/29) with a 43/43 mutation failure proof; the whole walk was not rerun for this item.
+
+**Known gaps:** The mention email is not proved: DG-150 has not merged.; The DG-339 ten-session load test was not run.
+
+**Where the code lives:**
+
+- `scripts/tests/managed-e2e-browser.mjs`
+- `src/comments/`
 
 ### DG-219 — Untangle core-to-UI imports so a change reaches fewer unit tests
 

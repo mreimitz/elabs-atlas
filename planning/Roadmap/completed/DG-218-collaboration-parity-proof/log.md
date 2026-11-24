@@ -7,6 +7,7 @@
 * **Every new assertion failed at least once against a deliberate breakage**: one run with each of the 43 new checks given a wrong selector or expected value (and the hint reverted) failed all 43 and passed only the page-health checks (log `2026-11-24T06-34-17-507Z-walk.log`); the compare dialog name check failed with a wrong name (`2026-11-24T06-41-05-233Z-walk.log`) before passing. The walk file was restored byte for byte afterwards.
 * **Already covered elsewhere, not repeated**: §8.1 node, area, toggle, lens and direction, hover and reload (`diagramCommentsWalk`, `diagramCommentMarksWalk`); §8.2 selection, chart and twenty threads (`documentCommentsWalk`, `documentCommentsReaderWalk`); §8.3 mention, bell within 20 s and Inbox deep link (`notificationsWalk`); §8.5 a reader cannot resolve others' threads (`diagramCommentsWalk`); REVIEW-4 §4 history, compare and reviews (`historyTimelineWalk`, `compareReviewWalk`, `detailsPanelWalk`, `reviewsModalWalk`). §8 criterion 7 (gates) is the supervisor's full proof.
 * **Not run**: the mention email (§11 row 5), because DG-150 has not merged. The one end-to-end run of all these steps together is the supervisor's next full walk.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08, DC-02. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-10-27
 

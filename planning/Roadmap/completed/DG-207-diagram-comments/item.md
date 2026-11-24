@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Comments on diagrams: pins, panel and composer"
 description: "Diagrams and components show numbered comment pins on elements, areas and story steps, a quiet Comments toggle in the view group, and a docked Comments panel with filters, hover-to-focus, thread view and a composer with modes and mentions."
 tags: ["roadmap", "DG-207"]
-timestamp: "2026-10-27T16:35:21Z"
+timestamp: "2026-11-24T08:20:35Z"
 status: "done"
 ---
 
@@ -109,7 +109,7 @@ Source areas: `src/comments`, `src/interaction`, `src/panes`, `src/shell`, `docs
 
 ## Out of scope
 
-Comments on documents ([DG-208](../DG-208-document-comments/item.md)), suggestions ([DG-209](../DG-209-comment-suggestions/item.md)), notifications ([DG-210](../DG-210-comment-notifications/item.md)), catalog, image and presentation surfaces ([DG-218](../../DG-218-collaboration-parity-proof/item.md)); suggested changes on diagrams (owner decision 2026-10-24: a later item). Plan-wide exclusions: no realtime sync (polling only); no comments in exports or in the published interactive HTML (decision 10); no audit or GDPR screens (decision 11); no visible "via MCP" badge (decision 9).
+Comments on documents ([DG-208](../DG-208-document-comments/item.md)), suggestions ([DG-209](../DG-209-comment-suggestions/item.md)), notifications ([DG-210](../DG-210-comment-notifications/item.md)), catalog, image and presentation surfaces ([DG-218](../DG-218-collaboration-parity-proof/item.md)); suggested changes on diagrams (owner decision 2026-10-24: a later item). Plan-wide exclusions: no realtime sync (polling only); no comments in exports or in the published interactive HTML (decision 10); no audit or GDPR screens (decision 11); no visible "via MCP" badge (decision 9).
 
 ## Decisions needed
 

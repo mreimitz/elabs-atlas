@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Collaboration parity, accessibility and browser proof"
 description: "Comments reach components, catalog entries and presentation mode; cluster pins, the keyboard chain and screen-reader names are finished; the hosted browser proof covers the plan's acceptance for comments and views."
 tags: ["roadmap", "DG-218"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
+timestamp: "2026-11-24T08:20:35Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,13 +20,13 @@ Plan §1 principle 1 (`.review/comments/PLAN-comments.md`): comments on every as
 
 ## Problem
 
-[DG-207](../completed/DG-207-diagram-comments/item.md) and [DG-208](../completed/DG-208-document-comments/item.md) cover diagrams and documents. Catalog entries, images (rect anchors on the picture), components (in the component viewer) and presentation mode (read-only pins on the current step) are left. Owner decision 9 (§11 row 9) amends plan §8 criterion 4: an MCP-written comment shows its author with no badge. Prototype: comments prototype scenes 1 to 3; history prototype scenes 1 to 3.
+[DG-207](../DG-207-diagram-comments/item.md) and [DG-208](../DG-208-document-comments/item.md) cover diagrams and documents. Catalog entries, images (rect anchors on the picture), components (in the component viewer) and presentation mode (read-only pins on the current step) are left. Owner decision 9 (§11 row 9) amends plan §8 criterion 4: an MCP-written comment shows its author with no badge. Prototype: comments prototype scenes 1 to 3; history prototype scenes 1 to 3.
 
 ## Design
 
-- `src/comments/catalog-comments.tsx` mounts the shared panel and pins on catalog entries; an image adapter maps `rect` anchors to image pixels in [image-asset-preview.tsx](../../../src/managed/image-asset-preview.tsx).
-- [presentation-view.tsx](../../../src/interaction/presentation-view.tsx) shows read-only pins for the current story step; clicking one opens the thread read-only.
-- [entry-view.tsx](../../../src/catalog/entry-view.tsx) gets the Comments toggle and panel.
+- `src/comments/catalog-comments.tsx` mounts the shared panel and pins on catalog entries; an image adapter maps `rect` anchors to image pixels in [image-asset-preview.tsx](../../../../src/managed/image-asset-preview.tsx).
+- [presentation-view.tsx](../../../../src/interaction/presentation-view.tsx) shows read-only pins for the current story step; clicking one opens the thread read-only.
+- [entry-view.tsx](../../../../src/catalog/entry-view.tsx) gets the Comments toggle and panel.
 - The component viewer reuses the diagram surface from DG-207 (components are diagrams); only the toggle placement is new.
 - Browser proof: a two-user scenario per plan §8 criterion and per REVIEW-4 §4 acceptance line, the keyboard chain (Shift+F10, C, Shift+C, J/K, Escape), and accessibility tree assertions for pins ("Comment 2 by <name>, open"), cards and the compare dialog.
 
@@ -34,7 +34,7 @@ Plan §1 principle 1 (`.review/comments/PLAN-comments.md`): comments on every as
 
 The owner replaced numbered comment pins with hand-drawn marks on 2026-10-24. The UI contract is the marker prototype `.review/comments/atlas-marker-concept.html` (kept on the owner's machine and ignored by git, so cited as text; a light-theme board). Where this item says pin, read mark plus chip.
 
-- Catalog entries, images, components and presentation mode show marks and chips through the shared components of [DG-207](../completed/DG-207-diagram-comments/item.md); presentation mode shows them read-only for the current step. Cluster pins become chip clusters (an avatar stack with a count). Accessible names move from pins to chips.
+- Catalog entries, images, components and presentation mode show marks and chips through the shared components of [DG-207](../DG-207-diagram-comments/item.md); presentation mode shows them read-only for the current step. Cluster pins become chip clusters (an avatar stack with a count). Accessible names move from pins to chips.
 - The final browser proof covers, on every asset kind: a highlighter stroke following a wrapped range across two lines; a frame staying attached after switching lens and direction; marks and chips identical after a reload; hover on a panel card raising its mark to 100 % and dimming the others; resolved marks grey and hidden under the Open filter; twenty threads on one page with no overlapping chips; and all of it in light and dark theme.
 
 ## Acceptance criteria
@@ -66,19 +66,19 @@ New (owned by this item):
 
 Changed:
 
-- [entry-view.tsx](../../../src/catalog/entry-view.tsx), [image-asset-preview.tsx](../../../src/managed/image-asset-preview.tsx), [presentation-view.tsx](../../../src/interaction/presentation-view.tsx)
-- [managed-e2e-browser.mjs](../../../scripts/tests/managed-e2e-browser.mjs) (the end-to-end steps)
+- [entry-view.tsx](../../../../src/catalog/entry-view.tsx), [image-asset-preview.tsx](../../../../src/managed/image-asset-preview.tsx), [presentation-view.tsx](../../../../src/interaction/presentation-view.tsx)
+- [managed-e2e-browser.mjs](../../../../scripts/tests/managed-e2e-browser.mjs) (the end-to-end steps)
 
 Source areas: `src/comments`, `src/catalog`, `src/managed`, `src/interaction`, `scripts/tests`.
 
 ## Dependencies
 
-[DG-203](../completed/DG-203-comments-core/item.md) to [DG-217](../completed/DG-217-collaboration-statistics/item.md): runs last, after the items it proves have merged. Steps for an item that has not merged are left out and reported, not faked.
+[DG-203](../DG-203-comments-core/item.md) to [DG-217](../DG-217-collaboration-statistics/item.md): runs last, after the items it proves have merged. Steps for an item that has not merged are left out and reported, not faked.
 
 ## Parallel work
 
-- [DG-190](../completed/DG-190-details-panel-loader-timeouts/item.md): blocked-by for [entry-view.tsx](../../../src/catalog/entry-view.tsx) if it changes the catalog entry panel; check its final diff first.
-- [DG-189](../completed/DG-189-dialog-migration-editors-catalog/item.md): must rebase on catalog files if it touches [entry-view.tsx](../../../src/catalog/entry-view.tsx).
+- [DG-190](../DG-190-details-panel-loader-timeouts/item.md): blocked-by for [entry-view.tsx](../../../../src/catalog/entry-view.tsx) if it changes the catalog entry panel; check its final diff first.
+- [DG-189](../DG-189-dialog-migration-editors-catalog/item.md): must rebase on catalog files if it touches [entry-view.tsx](../../../../src/catalog/entry-view.tsx).
 - Independent of every other item in DG-186 to DG-202; by the time this item starts, the batch is expected to have merged.
 
 ## Gates
@@ -96,4 +96,4 @@ None.
 
 ## Linked research
 
-- [RS-17](../../Research/RS-17-collaboration-comments-history-reviews-views/topic.md), Collaboration: comments, history, reviews, views.
+- [RS-17](../../../Research/RS-17-collaboration-comments-history-reviews-views/topic.md), Collaboration: comments, history, reviews, views.

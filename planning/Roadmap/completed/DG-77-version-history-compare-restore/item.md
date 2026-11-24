@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Full saved history, YAML comparison, and restore as a new revision"
 description: "Full saved history, YAML comparison, and restore as a new revision"
 tags: ["roadmap", "DG-77", "internal-v1", "azure-internal", "M3", "P0"]
-timestamp: "2026-10-27T07:24:08Z"
+timestamp: "2026-11-24T08:20:36Z"
 status: "done"
 depends_on: ["DG-74", "DG-73", "DG-76"]
 effort: "M (estimate; revalidate before implementation)"
@@ -36,7 +36,7 @@ Owner decision 2026-10-24 (recorded in [RS-17](../../../Research/RS-17-collabora
 - Publication markers (step 1) move to [DG-213](../DG-213-history-release-timeline/item.md), the history timeline.
 - Structured change labels (step 2) move to [DG-212](../DG-212-history-digest-compare-server/item.md), the history server.
 - Reproduction wording (step 3) moves to [DG-214](../DG-214-compare-review/item.md), the compare review.
-- Phone width, dark theme, keyboard-only and screen-reader checks move to DG-213 and DG-214 for their screens, and to [DG-218](../../DG-218-collaboration-parity-proof/item.md) for the end-to-end proof.
+- Phone width, dark theme, keyboard-only and screen-reader checks move to DG-213 and DG-214 for their screens, and to [DG-218](../DG-218-collaboration-parity-proof/item.md) for the end-to-end proof.
 
 ## Owner decisions that change this item
 

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T07:12:15Z"
+timestamp: "2026-11-24T08:22:35Z"
 status: "active"
 ---
 
@@ -38,13 +38,11 @@ This concept is the live project-level index of roadmap items and research topic
 ## Roadmap Items
 
 * [DG-113-retire-local-file-mode](DG-113-retire-local-file-mode/item.md) — Retire local file mode and guard hosted parity · `active`
-* [DG-124-live-event-feed](DG-124-live-event-feed/item.md) — Live event feed with event-time visibility · `planned`
 * [DG-125-permanent-purge](DG-125-permanent-purge/item.md) — Permanent purge under approved retention · `planned`
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
 * [DG-150-change-notification-email](DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `planned`
 * [DG-152-policy-lock-wait-under-load](DG-152-policy-lock-wait-under-load/item.md) — Policy lock waits no longer fail requests under load · `active`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
-* [DG-218-collaboration-parity-proof](DG-218-collaboration-parity-proof/item.md) — Collaboration parity, accessibility and browser proof · `active`
 * [DG-224-embeds-and-parts-diagram](DG-224-embeds-and-parts-diagram/item.md) — Embeds and parts: diagram modes, document parts, presentation parts · `active`
 * [DG-225-editors-source-split-and](DG-225-editors-source-split-and/item.md) — Editors: source, split and slides views; sorter; slot editing; box drag · `active`
 * [DG-226-export-and-visual-gate](DG-226-export-and-visual-gate/item.md) — Export and visual gate: server-side PDF and thumbnails, measured rules · `active`
@@ -157,6 +155,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-120-peers-and-stages](completed/DG-120-peers-and-stages/item.md) — Peers and stages · `done`
 * [DG-121-marketecture-roles-and-sheet](completed/DG-121-marketecture-roles-and-sheet/item.md) — Marketecture roles and sheet · `done`
 * [DG-122-relative-flow-and-acts](completed/DG-122-relative-flow-and-acts/item.md) — Relative flow and acts · `done`
+* [DG-124-live-event-feed](completed/DG-124-live-event-feed/item.md) — Live event feed with event-time visibility · `done`
 * [DG-126-public-area-personal-folders](completed/DG-126-public-area-personal-folders/item.md) — Public area, fixed Personal folders and the in-place deployment upgrade · `done`
 * [DG-127-sidebar-personal-shared-public](completed/DG-127-sidebar-personal-shared-public/item.md) — Sidebar and Home organised by Personal, Shared and Public · `done`
 * [DG-128-publish-into-public-folders](completed/DG-128-publish-into-public-folders/item.md) — Propose a new document into a Public folder through Review · `done`
@@ -253,6 +252,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-215-reviews-modal](completed/DG-215-reviews-modal/item.md) — Reviews modal · `done`
 * [DG-216-comment-search](completed/DG-216-comment-search/item.md) — Comment search · `done`
 * [DG-217-collaboration-statistics](completed/DG-217-collaboration-statistics/item.md) — Collaboration statistics · `done`
+* [DG-218-collaboration-parity-proof](completed/DG-218-collaboration-parity-proof/item.md) — Collaboration parity, accessibility and browser proof · `done`
 * [DG-219-untangle-core-ui-imports](completed/DG-219-untangle-core-ui-imports/item.md) — Untangle core-to-UI imports so a change reaches fewer unit tests · `done`
 * [DG-22-shell-v2](completed/DG-22-shell-v2/item.md) — App shell v2: Atlas rail (Home / Workspace / Catalog / Settings), diagram tabs, view ⇄ edit, keyboard map · `done`
 * [DG-220-mcp-public-get-test-timeout](completed/DG-220-mcp-public-get-test-timeout/item.md) — MCP public_get test timeout · `done`

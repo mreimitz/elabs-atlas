@@ -2,15 +2,15 @@
 type: "Roadmap Item"
 title: "Live event feed with event-time visibility"
 description: "Mount the managed event stream so open screens learn about changes without refreshing, filtering each event by who could see it when it happened."
-tags: ["roadmap","DG-124","v2","V2","P2"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
-priority: "P2"
-release: "v2"
-milestone: "V2"
-track: "v2"
+tags: ["roadmap", "DG-124", "v2", "V2", "P2"]
+timestamp: "2026-11-24T08:22:34Z"
+status: "done"
 depends_on: ["DG-73"]
 mcp: "n/a: browser event stream, listed as an MCP exclusion in DG-330"
+milestone: "V2"
+priority: "P2"
+release: "v2"
+track: "v2"
 ---
 
 # Live event feed with event-time visibility

@@ -439,7 +439,7 @@ test("the contract lists the facade with its operations, actions and version", (
   // History export stays an owner exclusion (2026-11-12, contract 3.1.0).
   const exports = mcp.exclusions.excluded.find((e) => e.family === "exports");
   assert.ok(exports.operations.includes("createExportRecord"));
-  assert.equal(mcp.serverInfo.version, "4.0.0"); // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0
+  assert.equal(mcp.serverInfo.version, "4.1.0"); // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0
   assert.equal(contract.info.version, contract.info.version.trim());
 });
 

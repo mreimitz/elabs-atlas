@@ -60,6 +60,8 @@ import { assetStatsTools, changedSinceVisitTools } from "./stats-tools.mjs";
 import { tagTools } from "./tag-tools.mjs";
 import { commentTools } from "./comment-tools.mjs";
 import { collaborationTools } from "./collaboration-tools.mjs";
+import { commentProposalAccessTools } from "./comment-proposal-access-tools.mjs";
+import { activityTrashTools } from "./activity-trash-tools.mjs";
 import { designAreaTools } from "./design-area-tools.mjs";
 import { historyTools } from "./history-tools.mjs";
 import { mediaTools } from "./media-tools.mjs";
@@ -568,7 +570,11 @@ const STEP_IDS_ON_SAVE =
  * `design` (`{impact, uploadArtwork}`: the presentation contract service's
  * `designImpact` and the theme artwork adapter's `upload`) with the personal
  * adapter's `designArea` and the copy adapter's `createDesignDraft` add the
- * DG-335 design facade (design-area-tools.mjs).
+ * DG-335 design facade (design-area-tools.mjs). `activity` (routes/stats.mjs
+ * statsAdapter), `viewStats` (routes/views.mjs viewsAdapter), `usedIn`
+ * (routes/used-in.mjs usedInAdapter) and `readerMarks` (routes/reader-marks.mjs
+ * mcpReaderMarksAdapter) add the DG-335 activity facade, `deletions` the trash
+ * facade (activity-trash-tools.mjs).
  */
 export function createManagedTools({
   reads,
@@ -596,6 +602,10 @@ export function createManagedTools({
   comments,
   locks,
   inbox,
+  activity,
+  viewStats,
+  usedIn,
+  readerMarks,
   historyTimeline,
   media,
   imageFetch,
@@ -3480,6 +3490,33 @@ export function createManagedTools({
       reads,
       writes,
       proposals,
+    }),
+  );
+  // DG-335: the comment facade (entry edit and delete, comment pictures,
+  // your comment threads), the proposal facade (submitted snapshot, merge
+  // preview, reconcile, one publication) and the access facade (folder
+  // access preview, a shared document's owner), over the same adapters as
+  // their routes.
+  tools.push(
+    ...commentProposalAccessTools({
+      envelope: withEnvelope,
+      comments,
+      proposals,
+      writes,
+    }),
+  );
+  // DG-335 E2a: the activity facade (a document's activity, your activity,
+  // batch view counts, Used in, your visit) over the routes' adapters, the
+  // visit through the MCP reader mark adapter, and the trash facade (the
+  // folders in the Trash) over the deletion adapter.
+  tools.push(
+    ...activityTrashTools({
+      envelope: withEnvelope,
+      activity,
+      viewStats,
+      usedIn,
+      readerMarks,
+      deletions,
     }),
   );
   // DG-260: the project tools, over the same adapter as /api/v1/projects.

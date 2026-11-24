@@ -95,6 +95,7 @@
 * [smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree)](DG-447-smoke-managed-rejects-every/) - Browse smoke:managed rejects every staged shared spec module (assertillustrationruntimetree).
 * [Demo scene: Leave demo as a bare control](DG-448-demo-scene-leave-demo/) - Browse demo scene: leave demo as a bare control.
 * [Presenter Next press preview draws demo scenes](DG-449-presenter-next-press-preview/) - Browse presenter next press preview draws demo scenes.
+* [Folder restore answer shows the folder's parent](DG-451-folder-restore-answer-shows/) - Browse folder restore answer shows the folder's parent.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

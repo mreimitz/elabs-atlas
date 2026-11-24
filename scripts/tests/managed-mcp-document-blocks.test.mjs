@@ -528,7 +528,7 @@ test("the contract lists the four tools over all six block operations, version 3
   const mcp = managedContract["x-managed-mcp"];
   // DG-415 moved the current contract to 3.12.0, DG-411 to 3.13.0 and DG-429 to 3.14.0 (no tool change), DG-382 to 3.15.0, DG-386 to 3.16.0, DG-335 to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0; the
   // Blocks tools came in 3.11.0.
-  assert.equal(MCP_SERVER_VERSION, "4.0.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0
+  assert.equal(MCP_SERVER_VERSION, "4.1.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0
   assert.equal(mcp.serverInfo.version, MCP_SERVER_VERSION);
   const byName = new Map(mcp.tools.map((entry) => [entry.name, entry]));
   const expected = {

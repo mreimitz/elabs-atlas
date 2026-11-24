@@ -311,6 +311,15 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       rejectSuggestion: method("rejectSuggestion", { thread: {}, entries: [] }),
       markRead: method("markRead", { lastReadAt: null, muted: false }),
       setMute: method("setMute", { lastReadAt: null, muted: true }),
+      // DG-335: the comment facade's methods.
+      editEntry: method("editEntry", { id: ID(41) }),
+      deleteEntry: method("deleteEntry", { deleted: true }),
+      myThreads: method("myThreads", { threads: [], truncated: false }),
+      uploadPicture: method("uploadPicture", {
+        pictureId: ID(43),
+        contentType: "image/png",
+        byteLength: 68,
+      }),
     },
     // DG-335: the lock routes' adapter methods the lock facade calls.
     locks: {
@@ -337,6 +346,37 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       unread: method("inbox.unread", { unread: 0, more: false }),
       markRead: method("inbox.markRead", null),
       markAllRead: method("inbox.markAllRead", null),
+      // DG-335 E2a: the person's own watch and notification choices.
+      watch: method("inbox.watch", { state: "default" }),
+      setWatch: method("inbox.setWatch", { state: "watch" }),
+      settings: method("inbox.settings", { offEvents: [] }),
+      setSettings: method("inbox.setSettings", { offEvents: [] }),
+    },
+    // DG-335 E2a: the activity facade's adapters (the stats, views and Used
+    // in routes' adapters and the MCP reader mark adapter).
+    activity: {
+      assetActivity: method("activity.assetActivity", {
+        documentId: ID(1),
+        window: "30d",
+        days: [],
+      }),
+      personalActivity: method("activity.personalActivity", {
+        window: "30d",
+        days: [],
+      }),
+    },
+    viewStats: {
+      forDocuments: method("viewStats.forDocuments", {
+        window: "30d",
+        items: [],
+      }),
+    },
+    usedIn: {
+      ...paged,
+      usedIn: method("usedIn.usedIn", page([])),
+    },
+    mcpReaderMarks: {
+      visit: method("readerMarks.visit", { first: true, changes: [] }),
     },
     // DG-335: the history timeline adapter (routes/history.mjs
     // historyTimelineAdapter) the history facade calls.
@@ -700,6 +740,18 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         etag: ETAG2,
       }),
       unreadableParts: method("unreadableParts", { parts: [] }),
+      // DG-335: the access facade's methods.
+      previewFolderGrants: method("previewFolderGrants", {
+        value: { locksOutDiagramUsers: false },
+      }),
+      getDocumentOwner: method("getDocumentOwner", {
+        value: { documentId: ID(2), ownerId: ID(9) },
+        etag: ETAG,
+      }),
+      setDocumentOwner: method("setDocumentOwner", {
+        value: documentOf(ID(2), ID(1), "Plan"),
+        etag: ETAG2,
+      }),
       deleteFolder: method("deleteFolder", {}),
       renameFolder: method("renameFolder", {
         value: folder(ID(1), "Renamed"),
@@ -737,6 +789,16 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       listDeleted: method("listDeleted", page([])),
       restoreDeleted: method("restoreDeleted", {
         value: documentOf(ID(2), ID(1), "Plan"),
+        etag: ETAG2,
+      }),
+      // DG-335 E2a: the trash facade's folder methods.
+      listDeletedFolders: method("listDeletedFolders", page([])),
+      getDeletedFolder: method("getDeletedFolder", {
+        value: { id: ID(30), name: "Old" },
+        etag: ETAG,
+      }),
+      restoreDeletedFolder: method("restoreDeletedFolder", {
+        value: folder(ID(30), "Old", ID(1)),
         etag: ETAG2,
       }),
     },
@@ -778,6 +840,14 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       getProposalSnapshot: method("getProposalSnapshot", {
         value: {},
         etag: ETAG,
+      }),
+      // DG-335: the proposal facade's optional methods.
+      getProposalMerge: method("getProposalMerge", {
+        value: { clean: true },
+        etag: ETAG,
+      }),
+      reconcileProposal: method("reconcileProposal", {
+        outcome: "reconciled",
       }),
       getReview: method("getReview", { value: { proposal: {} }, etag: ETAG }),
       listPublications: method("listPublications", page([])),
@@ -1259,6 +1329,13 @@ const VALID = {
   media: { verb: "list", documentId: ID(1) },
   people: { verb: "search", folderId: ID(1), query: "ana" },
   design: { verb: "impact", proposalId: ID(6) },
+  // DG-335: the comment, proposal and access facades.
+  comment: { verb: "mine", status: "open" },
+  proposal: { verb: "snapshot", proposalId: ID(6) },
+  access: { verb: "owner", documentId: ID(2) },
+  // DG-335 E2a: the activity and trash facades.
+  activity: { verb: "document", documentId: ID(1) },
+  trash: { verb: "folder", folderId: ID(30) },
   project_list: {},
   project_get: { documentId: ID(2) },
   project_create: {
@@ -1661,7 +1738,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.0.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0
+    version: "4.1.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1754,7 +1831,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.0.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0
+    version: "4.1.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0
   },
 };
 
@@ -2163,6 +2240,13 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "tools_enable" &&
       // DG-335: the lock, thread, inbox, history, media and design facades
       // have write verbs; DG-227: so has the story facade.
+      // DG-335: so have comment, proposal, access, activity (visit) and
+      // trash (restore-folder).
+      entry.name !== "comment" &&
+      entry.name !== "proposal" &&
+      entry.name !== "access" &&
+      entry.name !== "activity" &&
+      entry.name !== "trash" &&
       entry.name !== "lock" &&
       entry.name !== "thread" &&
       entry.name !== "inbox" &&

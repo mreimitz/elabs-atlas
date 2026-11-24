@@ -105,6 +105,19 @@ export const MCP_INBOX_METHODS = Object.freeze([
 ]);
 
 /**
+ * DG-335 E2a: the DG-210 notification choices the `inbox` facade's watch and
+ * settings verbs reach. Optional on the MCP inbox adapter: services without
+ * them leave those verbs answering service-unavailable, as the routes answer
+ * 503 without the inbox adapter.
+ */
+export const MCP_NOTIFICATION_METHODS = Object.freeze([
+  "watch",
+  "setWatch",
+  "settings",
+  "setSettings",
+]);
+
+/**
  * DG-335: the hosted MCP inbox adapter, over the same inbox services as
  * `inboxAdapter`, for the `inbox` facade only (composition passes it to
  * mcpAdapter, never to a route). It is the one caller that sets `apiKey:
@@ -112,7 +125,10 @@ export const MCP_INBOX_METHODS = Object.freeze([
  * method still reads and marks only the caller's own entries (`recipient_id`
  * is the actor), and another person's entry is the route's `not-found`. The
  * HTTP adapter above never forwards `apiKey`, so the /api/v1/me routes stay
- * browser-session only. Same arguments as `inboxAdapter`.
+ * browser-session only. Same arguments as `inboxAdapter`. With the DG-210
+ * choice methods (MCP_NOTIFICATION_METHODS) it also carries `watch`,
+ * `setWatch`, `settings` and `setSettings`, each the caller's own choice
+ * (`subject_id` is the actor), the document read as reading its comments.
  */
 export function mcpInboxAdapter({ inbox, pagination, tenantId } = {}) {
   if (
@@ -132,6 +148,20 @@ export function mcpInboxAdapter({ inbox, pagination, tenantId } = {}) {
     markRead: ({ actor, entryId }) =>
       inbox.markRead({ actor, entryId, apiKey: true }),
     markAllRead: ({ actor }) => inbox.markAllRead({ actor, apiKey: true }),
+    // DG-335 E2a: the person's own notification choices, same admission.
+    ...(MCP_NOTIFICATION_METHODS.every(
+      (name) => typeof inbox[name] === "function",
+    )
+      ? {
+          watch: ({ actor, documentId }) =>
+            inbox.watch({ actor, documentId, apiKey: true }),
+          setWatch: ({ actor, documentId, state }) =>
+            inbox.setWatch({ actor, documentId, state, apiKey: true }),
+          settings: ({ actor }) => inbox.settings({ actor, apiKey: true }),
+          setSettings: ({ actor, offEvents }) =>
+            inbox.setSettings({ actor, offEvents, apiKey: true }),
+        }
+      : {}),
   });
 }
 

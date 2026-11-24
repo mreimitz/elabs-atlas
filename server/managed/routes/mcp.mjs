@@ -216,6 +216,16 @@ const HISTORY_TIMELINE_METHODS = Object.freeze([
 // the presentation contract service's `designImpact` (getDesignImpact) and the
 // theme artwork adapter's `upload` (uploadThemeArtwork).
 const DESIGN_METHODS = Object.freeze(["impact", "uploadArtwork"]);
+// DG-335 E2a: the activity facade's adapters, each the one its routes use
+// (optional; a verb whose adapter is absent answers service-unavailable):
+// the statistics adapter (statsAdapter: getDocumentActivity, getMyActivity),
+// the view adapter (viewsAdapter: getViewStats), the Used in adapter
+// (usedInAdapter: getDocumentUsedIn) and the MCP reader mark adapter
+// (mcpReaderMarksAdapter: visitDocument as the key's person).
+const ACTIVITY_METHODS = Object.freeze(["assetActivity", "personalActivity"]);
+const VIEW_STATS_METHODS = Object.freeze(["forDocuments"]);
+const USED_IN_METHODS = Object.freeze(["usedIn"]);
+const READER_MARK_METHODS = Object.freeze(["visit"]);
 // DG-181: the folder publication adapter (optional; its tools need all).
 const FOLDER_PUBLICATION_METHODS = Object.freeze([
   "previewFolderPublication",
@@ -486,6 +496,11 @@ const pastWriteBound = (text) =>
  *   (DG-335), the person's own inbox through their personal API key. Named
  *   apart from the routes' `inbox` (inboxAdapter, browser session only), so
  *   spreading the route dependencies never hands the facade that adapter.
+ *   `activity` (statsAdapter, DG-217), `viewStats` (viewsAdapter, DG-205),
+ *   `usedIn` (usedInAdapter, DG-143) and `mcpReaderMarks`
+ *   (mcpReaderMarksAdapter, DG-143) are optional and add the activity facade
+ *   (DG-335 E2a), each verb over its route's adapter; `deletions` adds the
+ *   trash facade (deleted folders, GitHub #16).
  *   `historyTimeline` (historyTimelineAdapter, DG-212) is optional and adds
  *   the history facade (DG-335): the timeline list, compare and summary
  *   edits, through the same adapter as the history timeline routes.
@@ -553,6 +568,10 @@ export function mcpAdapter({
   comments,
   locks,
   mcpInbox,
+  activity,
+  viewStats,
+  usedIn,
+  mcpReaderMarks,
   historyTimeline,
   media,
   imageFetch,
@@ -610,6 +629,12 @@ export function mcpAdapter({
     (locks !== undefined && !hasMethods(locks, LOCK_METHODS)) ||
     (mcpInbox !== undefined &&
       (!hasMethods(mcpInbox, MCP_INBOX_METHODS) || !paged(mcpInbox))) ||
+    (activity !== undefined && !hasMethods(activity, ACTIVITY_METHODS)) ||
+    (viewStats !== undefined && !hasMethods(viewStats, VIEW_STATS_METHODS)) ||
+    (usedIn !== undefined &&
+      (!hasMethods(usedIn, USED_IN_METHODS) || !paged(usedIn))) ||
+    (mcpReaderMarks !== undefined &&
+      !hasMethods(mcpReaderMarks, READER_MARK_METHODS)) ||
     (historyTimeline !== undefined &&
       (!hasMethods(historyTimeline, HISTORY_TIMELINE_METHODS) ||
         !paged(historyTimeline))) ||
@@ -683,6 +708,10 @@ export function mcpAdapter({
       comments,
       locks,
       inbox: mcpInbox,
+      activity,
+      viewStats,
+      usedIn,
+      readerMarks: mcpReaderMarks,
       historyTimeline,
       media,
       imageFetch,

@@ -28,6 +28,8 @@ import { readJsonBody, requireJsonContentType } from "./body.mjs";
  * row: the marks are per-reader state.
  */
 const ADAPTER_METHODS = Object.freeze(["visit"]);
+/** The visit body limit (route and the MCP activity facade's visit). */
+export const VISIT_BODY_BYTES = 4 * 1024;
 
 /** - `marks`: `createReaderMarks(catalogConfig)`. */
 export function readerMarksAdapter({ marks } = {}) {
@@ -36,6 +38,25 @@ export function readerMarksAdapter({ marks } = {}) {
   return Object.freeze({
     visit: ({ actor, documentId, input }) =>
       marks.visit({ actor, documentId, input }),
+  });
+}
+
+/**
+ * DG-335 E2a: the hosted MCP reader mark adapter, over the same services as
+ * `readerMarksAdapter`, for the `activity` facade's `visit` verb only
+ * (composition passes it to mcpAdapter as `mcpReaderMarks`, never to a
+ * route). It is the one caller that sets `apiKey: true`, which admits a
+ * personal API key acting as its own person: the marks read and replaced are
+ * that person's (`reader_id` is the actor), and the visit's view is recorded
+ * on the mcp channel. The route adapter above never forwards `apiKey`, so the
+ * visit route stays browser-session only.
+ */
+export function mcpReaderMarksAdapter({ marks } = {}) {
+  if (ADAPTER_METHODS.some((name) => typeof marks?.[name] !== "function"))
+    throw new Error("The MCP reader marks require the reader mark services.");
+  return Object.freeze({
+    visit: ({ actor, documentId, input }) =>
+      marks.visit({ actor, documentId, input, apiKey: true }),
   });
 }
 
@@ -106,7 +127,7 @@ export const readerMarkRoutes = defineRoutes([
     name: "documents-visit",
     method: "POST",
     path: "/api/v1/documents/{documentId}/visit",
-    maxBodyBytes: 4 * 1024,
+    maxBodyBytes: VISIT_BODY_BYTES,
     handler: visitDocument,
   },
 ]);

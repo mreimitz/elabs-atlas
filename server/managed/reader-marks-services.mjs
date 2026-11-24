@@ -11,7 +11,11 @@ import {
 } from "./document-resolution.mjs";
 import { documentReferenceOf } from "./document-references.mjs";
 import { validateManagedModel } from "./projections.mjs";
-import { createViewServices, requireUserSource } from "./view-services.mjs";
+import {
+  MCP_VISIT_TOOL,
+  createViewServices,
+  requireUserSource,
+} from "./view-services.mjs";
 
 /**
  * DG-143 step 4: reader change marks. Per reader and using document, the
@@ -72,6 +76,20 @@ const INFRASTRUCTURE = new Set([
 
 function requireSessionActor(actor) {
   if (actor?.credential !== undefined) throw new StoreError("not-found");
+}
+
+/**
+ * DG-335 E2a: a browser session, or with `apiKey: true` (passed only by the
+ * MCP reader mark adapter, routes/reader-marks.mjs mcpReaderMarksAdapter) a
+ * personal API key acting as its own person, as the inbox admits it. The
+ * HTTP adapter never forwards `apiKey`, so the visit route stays
+ * browser-session only. Anything else is the same `not-found`.
+ */
+function requireVisitActor(actor, apiKey) {
+  if (apiKey !== false && apiKey !== true)
+    throw new StoreError("invalid-input");
+  if (apiKey && actor?.credential === "api-key") return;
+  requireSessionActor(actor);
 }
 
 /**
@@ -199,11 +217,15 @@ export function createReaderMarks(config) {
   }
 
   return Object.freeze({
-    async visit({ actor, documentId, input }) {
-      requireSessionActor(actor);
+    async visit({ actor, documentId, input, apiKey = false }) {
+      requireVisitActor(actor, apiKey);
       requireUuid(documentId);
-      const source = visitSource(input),
-        viewSource = visitViewSource(input);
+      const source = visitSource(input);
+      // An API key's visit names no browser view source (DG-205 sources are
+      // the web app's); its view is recorded on the mcp channel below.
+      if (apiKey && Object.hasOwn(input, "source"))
+        throw new StoreError("invalid-input");
+      const viewSource = visitViewSource(input);
       // DG-205: a diagram, component or image has no parts to mark (its
       // references are not followed, so `live` refuses it); its visit is
       // still one view, authorized below as the views read authorizes it.
@@ -244,15 +266,33 @@ export function createReaderMarks(config) {
           ))
         )
           throw new StoreError("invalid-input");
-        await views.record(tx, {
-          viewerId: actor.id,
-          documentId,
-          publicationId: source.publicationId,
-          revisionId: source.revisionId,
-          channel: "user",
-          source: viewSource,
-          at: new Date(state.now),
-        });
+        // DG-335 E2a: an API key's visit is an MCP view (key id and the
+        // facade's name stored, no source), never a browser view, so view
+        // counts split it by channel and DG-379's changed-since-visit, which
+        // reads browser views only, is unchanged by it.
+        await views.record(
+          tx,
+          apiKey
+            ? {
+                viewerId: actor.id,
+                documentId,
+                publicationId: source.publicationId,
+                revisionId: source.revisionId,
+                channel: "mcp",
+                apiKeyId: actor.sessionId,
+                tool: MCP_VISIT_TOOL,
+                at: new Date(state.now),
+              }
+            : {
+                viewerId: actor.id,
+                documentId,
+                publicationId: source.publicationId,
+                revisionId: source.revisionId,
+                channel: "user",
+                source: viewSource,
+                at: new Date(state.now),
+              },
+        );
         // An embedded asset counts as viewed but never moves the reader's
         // marks: the person did not open it as their own document. Nor does
         // presenting: the presentation shows no "What changed" notice, so

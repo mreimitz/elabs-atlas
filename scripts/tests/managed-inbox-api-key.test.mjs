@@ -12,7 +12,10 @@ import { createInbox } from "../../server/managed/notification-services.mjs";
 const PERSON = "33333333-3333-4333-8333-333333333333";
 const ACTOR = Object.freeze({ id: PERSON, credential: "api-key" });
 const ENTRY = "44444444-4444-4444-8444-444444444444";
+const DOCUMENT = "55555555-5555-4555-8555-555555555555";
 const INBOX_METHODS = ["list", "unread", "markRead", "markAllRead"];
+// DG-335 E2a: the person's own notification choices.
+const CHOICE_METHODS = ["watch", "setWatch", "settings", "setSettings"];
 
 function recorder(names) {
   const calls = [];
@@ -31,10 +34,7 @@ function recorder(names) {
 test("only the MCP inbox adapter opens the API-key admission", async () => {
   const { adapter: services, calls } = recorder([
     ...INBOX_METHODS,
-    "watch",
-    "setWatch",
-    "settings",
-    "setSettings",
+    ...CHOICE_METHODS,
   ]);
   const paging = { pagination: { begin() {}, page() {} }, tenantId: "t" };
   const http = inboxAdapter({ inbox: services, ...paging });
@@ -44,25 +44,57 @@ test("only the MCP inbox adapter opens the API-key admission", async () => {
     await adapter.unread({ actor: ACTOR });
     await adapter.markRead({ actor: ACTOR, entryId: ENTRY });
     await adapter.markAllRead({ actor: ACTOR });
+    await adapter.watch({ actor: ACTOR, documentId: DOCUMENT });
+    await adapter.setWatch({
+      actor: ACTOR,
+      documentId: DOCUMENT,
+      state: "mute",
+    });
+    await adapter.settings({ actor: ACTOR });
+    await adapter.setSettings({ actor: ACTOR, offEvents: ["mention"] });
   }
   assert.deepEqual(calls, [
     ["list", { actor: ACTOR, position: null, limit: 5 }],
     ["unread", { actor: ACTOR }],
     ["markRead", { actor: ACTOR, entryId: ENTRY }],
     ["markAllRead", { actor: ACTOR }],
+    ["watch", { actor: ACTOR, documentId: DOCUMENT }],
+    ["setWatch", { actor: ACTOR, documentId: DOCUMENT, state: "mute" }],
+    ["settings", { actor: ACTOR }],
+    ["setSettings", { actor: ACTOR, offEvents: ["mention"] }],
     ["list", { actor: ACTOR, position: null, limit: 5, apiKey: true }],
     ["unread", { actor: ACTOR, apiKey: true }],
     ["markRead", { actor: ACTOR, entryId: ENTRY, apiKey: true }],
     ["markAllRead", { actor: ACTOR, apiKey: true }],
+    ["watch", { actor: ACTOR, documentId: DOCUMENT, apiKey: true }],
+    [
+      "setWatch",
+      { actor: ACTOR, documentId: DOCUMENT, state: "mute", apiKey: true },
+    ],
+    ["settings", { actor: ACTOR, apiKey: true }],
+    ["setSettings", { actor: ACTOR, offEvents: ["mention"], apiKey: true }],
   ]);
   assert.deepEqual(Object.keys(mcp).sort(), [
     "list",
     "markAllRead",
     "markRead",
     "pagination",
+    "setSettings",
+    "setWatch",
+    "settings",
     "tenantId",
     "unread",
+    "watch",
   ]);
+  // Without the choice services the MCP adapter offers the inbox alone (its
+  // choice verbs then answer service-unavailable); it never invents them.
+  const inboxOnly = Object.fromEntries(
+    INBOX_METHODS.map((name) => [name, services[name]]),
+  );
+  assert.deepEqual(
+    Object.keys(mcpInboxAdapter({ inbox: inboxOnly, ...paging })).sort(),
+    ["list", "markAllRead", "markRead", "pagination", "tenantId", "unread"],
+  );
   for (const name of INBOX_METHODS) {
     const inbox = { ...services };
     delete inbox[name];
@@ -118,4 +150,49 @@ test("the inbox services admit an API key only with the explicit option", async 
   await inbox.markRead({ actor: session, entryId: ENTRY });
   await inbox.markAllRead({ actor: ACTOR, apiKey: true });
   assert.deepEqual(statements, [[ENTRY, PERSON], [ENTRY, PERSON], [PERSON]]);
+});
+
+test("the watch and notification settings services admit an API key only with the explicit option", async () => {
+  const statements = [];
+  const tx = {
+    query: async (sql, params) => {
+      statements.push(params);
+      return { rows: [{ off_events: [] }], rowCount: 1 };
+    },
+  };
+  const context = {
+    store: {
+      transaction: async (work) => work(tx),
+      read: async (work) => work(tx),
+    },
+    authenticate: async () => ({ now: 0 }),
+  };
+  const inbox = createInbox({ context, sources: {} });
+  const notFound = { name: "StoreError", code: "not-found" };
+  // A key without the option, and any credential but a key with it: refused
+  // before any statement, exactly like the browser-only routes.
+  for (const call of [
+    (actor, extra) => inbox.watch({ actor, documentId: DOCUMENT, ...extra }),
+    (actor, extra) =>
+      inbox.setWatch({ actor, documentId: DOCUMENT, state: "mute", ...extra }),
+    (actor, extra) => inbox.settings({ actor, ...extra }),
+    (actor, extra) => inbox.setSettings({ actor, offEvents: [], ...extra }),
+  ]) {
+    await assert.rejects(async () => call(ACTOR, {}), notFound);
+    await assert.rejects(
+      async () => call({ ...ACTOR, credential: "other" }, { apiKey: true }),
+      notFound,
+    );
+    await assert.rejects(async () => call(ACTOR, { apiKey: "yes" }), {
+      name: "StoreError",
+      code: "invalid-input",
+    });
+  }
+  assert.deepEqual(statements, []);
+  // Admitted: the key's own person reads and replaces only their own settings.
+  assert.deepEqual(await inbox.settings({ actor: ACTOR, apiKey: true }), {
+    offEvents: [],
+  });
+  await inbox.setSettings({ actor: ACTOR, offEvents: [], apiKey: true });
+  for (const params of statements) assert.equal(params[0], PERSON);
 });

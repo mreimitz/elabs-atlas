@@ -919,7 +919,8 @@ function requireSessionActor(actor) {
   if (actor?.credential !== undefined) throw new StoreError("not-found");
 }
 /**
- * The inbox itself (list, unread, markRead, markAllRead): a browser session,
+ * The inbox itself (list, unread, markRead, markAllRead) and the DG-210
+ * notification choices (watch, setWatch, settings, setSettings): a browser session,
  * or (DG-335) with `apiKey: true` a personal API key acting as its own
  * person. Only the hosted MCP inbox adapter (routes/inbox.mjs
  * mcpInboxAdapter) passes `apiKey`; the HTTP adapter never forwards it, so the
@@ -1580,10 +1581,11 @@ export function createInbox(config) {
     /**
      * GET /api/v1/documents/{documentId}/watch (DG-210): the caller's choice
      * for one document they may comment on: `watch`, `mute` or `default`
-     * (no row). A document they may not read is `not-found`.
+     * (no row). A document they may not read is `not-found`. `apiKey` as
+     * for the inbox: only the MCP inbox adapter passes it (DG-335).
      */
-    watch({ actor, documentId }) {
-      requireSessionActor(actor);
+    watch({ actor, documentId, apiKey = false }) {
+      requireInboxActor(actor, apiKey);
       requireUuid(documentId);
       return c.store.read(async (tx) => {
         const state = await c.authenticate(tx, actor);
@@ -1596,8 +1598,8 @@ export function createInbox(config) {
      * PUT /api/v1/documents/{documentId}/watch: sets the caller's choice;
      * `default` removes it. Returns the stored choice.
      */
-    setWatch({ actor, documentId, state: value }) {
-      requireSessionActor(actor);
+    setWatch({ actor, documentId, state: value, apiKey = false }) {
+      requireInboxActor(actor, apiKey);
       requireUuid(documentId);
       if (!WATCH_STATES.includes(value)) throw new StoreError("invalid-input");
       return c.store.transaction(async (tx) => {
@@ -1622,8 +1624,8 @@ export function createInbox(config) {
     },
 
     /** GET /api/v1/me/notification-settings: the event kinds switched off. */
-    settings({ actor }) {
-      requireSessionActor(actor);
+    settings({ actor, apiKey = false }) {
+      requireInboxActor(actor, apiKey);
       return c.store.read(async (tx) => {
         await c.authenticate(tx, actor);
         return settingsOf(tx, actor);
@@ -1634,8 +1636,8 @@ export function createInbox(config) {
      * PUT /api/v1/me/notification-settings: replaces the switched-off kinds
      * (each one of NOTIFICATION_EVENTS, no repeats).
      */
-    setSettings({ actor, offEvents }) {
-      requireSessionActor(actor);
+    setSettings({ actor, offEvents, apiKey = false }) {
+      requireInboxActor(actor, apiKey);
       if (
         !Array.isArray(offEvents) ||
         offEvents.some((e) => !NOTIFICATION_EVENTS.includes(e)) ||

@@ -43765,7 +43765,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.0.0"
+      "version": "4.1.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44633,10 +44633,14 @@
           "listInbox",
           "getInboxUnread",
           "markInboxEntryRead",
-          "markAllInboxRead"
+          "markAllInboxRead",
+          "getDocumentWatch",
+          "setDocumentWatch",
+          "getNotificationSettings",
+          "setNotificationSettings"
         ],
-        "actions": ["mcp.connect", "session.read"],
-        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes."
+        "actions": ["mcp.connect", "session.read", "document.read"],
+        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead), and the person's own DG-210 notification choices: watch (getDocumentWatch), set-watch (setDocumentWatch), settings (getNotificationSettings), set-settings (setNotificationSettings). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes. watch and set-watch need the comment policy's access to the document (its draft, or its current publication, readable by the person; not-found otherwise, an unknown document the same) and read or set only the person's own watch state (watch, mute or default); settings and set-settings read or replace only the person's own list of muted event kinds. These four answer exactly the routes' bodies ({state} and {offEvents}) and map every failure through writeError, as their routes do (E2a)."
       },
       {
         "name": "history",
@@ -44696,6 +44700,75 @@
           "document.write"
         ],
         "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. impact (getDesignImpact) needs proposal.read on a proposal to a design; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. artwork-add, artwork-replace and artwork-retire change only the person's own private draft of a theme (any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes)."
+      },
+      {
+        "name": "comment",
+        "group": "comments",
+        "operations": [
+          "editCommentEntry",
+          "deleteCommentEntry",
+          "uploadCommentPicture",
+          "listMyCommentThreads"
+        ],
+        "actions": ["mcp.connect", "document.read", "session.read"],
+        "authorization": "DG-335 facade over a comment entry and the person's own comments: edit (editCommentEntry), delete (deleteCommentEntry), upload-picture (uploadCommentPicture) and mine (listMyCommentThreads). Each verb calls the same comment service as its route, as the key's person; the comment policy decides on every call and failures map through commentError, as on the routes. An entry or document the person cannot read is not-found. edit: only the entry's author, within 15 minutes of writing it (forbidden otherwise), a deleted entry conflict; it writes no audit row, as on the route. delete: the author or a moderator of the document's comments (forbidden otherwise), audited as comment.entry.delete; deleting a deleted entry changes nothing. upload-picture takes the picture as base64 (at most COMMENT_LIMITS.pictureBytes, 2 MiB decoded, the route's own limit; a longer data argument is invalid-request before any read), checks read access to the document before the picture, then the route's image checks (400, 413 or 422 as on the route) and the limit of 20 unused pictures per document and person (capacity-exceeded); audited as comment.picture.upload. comment_create and comment_reply take the returned pictureId. mine lists only threads on documents the person can still read."
+      },
+      {
+        "name": "proposal",
+        "group": "documents",
+        "operations": [
+          "getProposalSnapshot",
+          "getProposalMerge",
+          "reconcileProposal",
+          "getPublication"
+        ],
+        "actions": [
+          "mcp.connect",
+          "proposal.read",
+          "document.write",
+          "publication.read"
+        ],
+        "authorization": "DG-335 facade beside the proposal_* tools: snapshot (getProposalSnapshot), merge (getProposalMerge), reconcile (reconcileProposal) and publication (getPublication). Each verb calls the same review adapter method as its route, as the key's person; the facade authorizes nothing itself. snapshot and merge need proposal.read (an unreadable proposal is not-found) and map through domainError; the snapshot grants no access to the private submitted document. reconcile needs the proposal's author and document.write on the private copy, under the proposal etag (If-Match; stale is precondition-failed) and expectedRevisionId (a moved head is conflict), and maps through writeError; a composition without the merge preview or reconcile services answers service-unavailable, as the routes answer 503. publication needs publication.read (not-found otherwise) and maps through domainError."
+      },
+      {
+        "name": "access",
+        "group": "documents",
+        "operations": [
+          "previewFolderGrants",
+          "getDocumentOwner",
+          "setDocumentOwner"
+        ],
+        "actions": ["mcp.connect", "folder.manage", "document.owner.manage"],
+        "authorization": "DG-335 facade over the folder access preview and a shared document's owner (DG-73, DG-132, DG-276). Each verb calls the same write adapter method as its route, as the key's person, and maps failures through writeError, as the routes do. preview (previewFolderGrants) is for a current folder manager (anyone else, and an unknown folder, is not-found) and changes nothing; its body is the SetGrants body folder_access_set sends, owners defaulting to every user granted folder-owner. owner (getDocumentOwner) is for an owner of the document's folder or the document's own owner while they can read the folder; set-owner (setDocumentOwner) for an owner of the folder only, to an eligible employee who can already read the folder, under the document etag (If-Match; stale is precondition-failed), audited as document.owner.manage. Every other refusal is the same non-leaking not-found."
+      },
+      {
+        "name": "activity",
+        "group": "documents",
+        "operations": [
+          "getDocumentActivity",
+          "getMyActivity",
+          "getViewStats",
+          "getDocumentUsedIn",
+          "visitDocument"
+        ],
+        "actions": [
+          "mcp.connect",
+          "document.read",
+          "session.read",
+          "history.read"
+        ],
+        "authorization": "DG-335 facade (E2a) over document activity, use and change awareness: document (getDocumentActivity), mine (getMyActivity), views (getViewStats), used-in (getDocumentUsedIn), visit (visitDocument). Each verb calls the same adapter method as its route, as the key's person; the services decide on every call. document needs a document the person may read (not-found otherwise) and shows draft work and the readers list only as the route does; mine is only the person's own; views leaves out every document the person may not open, exactly like an unknown one; used-in needs a readable document and lists and counts only documents the person may read, paging with the route's sealed cursors (purpose documents.used-in, bound to the document and the key). These reads map failures through domainError. visit is the one write: through the MCP reader mark adapter, the only caller that admits a personal API key (the visit route stays browser-session only), it needs a publication the person may read or a revision whose history they may read (not-found otherwise), replaces only the person's own change marks exactly as the route does, and records the view on the mcp channel (key id, tool activity, no browser source) instead of the user channel, so browser view counts and document_changed_since_visit stay browser visits; a source argument is refused. visit maps failures through writeError, as its route does."
+      },
+      {
+        "name": "trash",
+        "group": "documents",
+        "operations": [
+          "listDeletedFolders",
+          "getDeletedFolder",
+          "restoreDeletedFolder"
+        ],
+        "actions": ["mcp.connect", "folder.delete"],
+        "authorization": "DG-335 facade (E2a) over the folders in the Trash (GitHub #16): folders (listDeletedFolders), folder (getDeletedFolder), restore-folder (restoreDeletedFolder). Each verb calls the same deletion adapter method as its route, as the key's person; the deletion services decide on every call. Only folders the person may restore (folder.delete) are listed, paging with the route's sealed cursors (purpose deleted-folders.list, bound to the key); a live, unknown or unreadable folder, and one deleted with its parent, are the same not-found. restore-folder needs the folder etag from folder (If-Match; stale is precondition-failed), restores the folder with everything deleted with it, is audited as the route's restore, and answers conflict when a folder inside is not the person's. The reads map failures through domainError, the restore through the route's restoreDeletedFolderError. Deleted documents stay with deleted_list, deleted_get and deleted_restore."
       },
       {
         "name": "project_list",
@@ -45011,7 +45084,12 @@
         "media",
         "people",
         "design",
-        "story"
+        "story",
+        "comment",
+        "proposal",
+        "access",
+        "activity",
+        "trash"
       ]
     },
     "deprecation": {
@@ -45150,6 +45228,13 @@
           "decided": "2026-11-12",
           "decision": "Owner decision 2026-11-12 (hosted MCP end-to-end review, docs/findings/2026-11-12-mcp-end-to-end-review.md; DG-343)",
           "operations": ["createExportRecord", "createStoryPdf"]
+        },
+        {
+          "family": "link-preview",
+          "reason": "Link previews (title and description of an outside web page for a link in a document) stay browser-session only (DG-283). An assistant has its own web access, and Atlas makes no outside fetches on an assistant's behalf.",
+          "decided": "2026-11-23",
+          "decision": "Owner decision 2026-11-23 (DG-335)",
+          "operations": ["getLinkInfo"]
         }
       ],
       "planned": [
@@ -45172,39 +45257,6 @@
           "operations": ["getStoryConsumers"]
         },
         {
-          "family": "comment-authoring",
-          "workItem": "DG-335",
-          "operations": [
-            "editCommentEntry",
-            "deleteCommentEntry",
-            "uploadCommentPicture",
-            "listMyCommentThreads"
-          ],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "sharing-preview",
-          "workItem": "DG-335",
-          "operations": ["previewFolderGrants"],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "proposal-merge",
-          "workItem": "DG-335",
-          "operations": [
-            "reconcileProposal",
-            "getProposalSnapshot",
-            "getProposalMerge"
-          ],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "publications",
-          "workItem": "DG-335",
-          "operations": ["getPublication"],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
           "family": "assets",
           "workItem": "DG-335",
           "operations": ["uploadAsset", "promoteImage"],
@@ -45214,18 +45266,6 @@
           "family": "story-template-import",
           "workItem": "DG-335",
           "operations": ["importStoryTemplate"],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "link-preview",
-          "workItem": "DG-335",
-          "operations": ["getLinkInfo"],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified). DG-283 made this route browser-session only; DG-335 decides how a tool reaches it."
-        },
-        {
-          "family": "document-owner",
-          "workItem": "DG-335",
-          "operations": ["getDocumentOwner", "setDocumentOwner"],
           "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
         },
         {
@@ -45242,43 +45282,6 @@
             "listApplications",
             "setProjectContributors",
             "setProjectOwner"
-          ],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "change-awareness",
-          "workItem": "DG-335",
-          "operations": ["getDocumentUsedIn", "visitDocument"],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "watch-and-notifications",
-          "workItem": "DG-335",
-          "operations": [
-            "getDocumentWatch",
-            "setDocumentWatch",
-            "getNotificationSettings",
-            "setNotificationSettings"
-          ],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "activity",
-          "workItem": "DG-335",
-          "operations": [
-            "getDocumentActivity",
-            "getMyActivity",
-            "getViewStats"
-          ],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified). getViewStats is one document's views, not the platform statistics excluded on 2026-11-08."
-        },
-        {
-          "family": "deleted-folders",
-          "workItem": "DG-335",
-          "operations": [
-            "listDeletedFolders",
-            "getDeletedFolder",
-            "restoreDeletedFolder"
           ],
           "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
         },

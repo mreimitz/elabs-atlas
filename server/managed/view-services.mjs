@@ -86,6 +86,13 @@ export const READ_TOOLS = Object.freeze([
   "publication_read",
 ]);
 
+/**
+ * DG-335 E2a: the tool name an MCP visit (the `activity` facade's `visit`
+ * verb, reader-marks-services.mjs) records its view under. Not a read tool:
+ * the protocol's read hook never records for it; the visit records its own.
+ */
+export const MCP_VISIT_TOOL = "activity";
+
 const invalid = () => new StoreError("invalid-input");
 const SKIPPED = Object.freeze([
   "forbidden",
@@ -439,7 +446,8 @@ export function createViewServices(config) {
     else if (channel === "mcp") {
       apiKeyId = requireUuid(view.apiKeyId);
       tool = view.tool;
-      if (!READ_TOOLS.includes(tool)) throw invalid();
+      if (!READ_TOOLS.includes(tool) && tool !== MCP_VISIT_TOOL)
+        throw invalid();
     } else throw invalid();
     // One opening per viewer, channel and document; an embed inside another
     // page is its own opening per page, never part of a direct open.

@@ -288,12 +288,21 @@ test("inbox follows the facade convention in group comments", () => {
     "unread",
     "mark-read",
     "mark-all-read",
+    // DG-335 E2a: the person's own notification choices.
+    "watch",
+    "set-watch",
+    "settings",
+    "set-settings",
   ]);
   for (const [verb, write] of [
     ["list", false],
     ["unread", false],
     ["mark-read", true],
     ["mark-all-read", true],
+    ["watch", false],
+    ["set-watch", true],
+    ["settings", false],
+    ["set-settings", true],
   ]) {
     assert.equal(inbox.writeFor({ verb }), write, verb);
     assert.equal(inbox.costFor({ verb }), 1, verb);

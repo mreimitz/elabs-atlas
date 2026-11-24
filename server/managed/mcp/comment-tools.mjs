@@ -22,13 +22,15 @@ import { uuid } from "./schemas.mjs";
  */
 
 const THREAD = uuid("Comment thread ID (a thread's id from comment_list).");
-const BODY = {
+/** The comment text argument (also the comment facade's, DG-335). */
+export const BODY = {
   type: "string",
   minLength: 1,
   maxLength: COMMENT_LIMITS.bodyChars,
   description: `The comment text: a Markdown subset (bold, italic, code, links), 1 to ${COMMENT_LIMITS.bodyChars} characters.`,
 };
-const MENTIONS = {
+/** The mention list argument (also the comment facade's, DG-335). */
+export const MENTIONS = {
   type: "array",
   maxItems: COMMENT_LIMITS.mentions,
   items: uuid("Atlas subject ID of a known, active person."),
@@ -49,6 +51,10 @@ const ANCHOR_LABEL = {
   maxLength: COMMENT_LIMITS.labelChars,
   description: `Optional short text naming the anchor (at most ${COMMENT_LIMITS.labelChars} characters).`,
 };
+
+const PICTURE = uuid(
+  "Optional picture to attach: the pictureId the comment facade's upload-picture verb returned for this document. A picture of another document, someone else's, or one already attached is invalid-request.",
+);
 
 const present = (args, names) =>
   Object.fromEntries(
@@ -119,6 +125,7 @@ export function commentTools({ tool, envelope, comments }) {
           description: 'Default "comment".',
         },
         mentions: MENTIONS,
+        pictureId: PICTURE,
       },
       required: ["assetId", "anchor", "body"],
       run: ({ actor, args, requestId }) =>
@@ -128,7 +135,7 @@ export function commentTools({ tool, envelope, comments }) {
           documentId: args.assetId,
           anchor: args.anchor,
           body: args.body,
-          ...present(args, ["anchorLabel", "mode", "mentions"]),
+          ...present(args, ["anchorLabel", "mode", "mentions", "pictureId"]),
           via: "mcp",
         }),
     }),
@@ -146,6 +153,7 @@ export function commentTools({ tool, envelope, comments }) {
             "true: also resolve the thread (for example after fixing what it asked for). Default false.",
         },
         mentions: MENTIONS,
+        pictureId: PICTURE,
       },
       required: ["threadId", "body"],
       errorExtra: (state) =>
@@ -173,7 +181,7 @@ export function commentTools({ tool, envelope, comments }) {
           requestId,
           threadId: args.threadId,
           body: args.body,
-          ...present(args, ["mentions"]),
+          ...present(args, ["mentions", "pictureId"]),
           via: "mcp",
         });
         return thread ? { entry, thread } : { entry };

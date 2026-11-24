@@ -45,6 +45,11 @@ const full = () =>
         "media",
         // DG-335: the design facade.
         "design",
+        // DG-335 E2a: the activity facade (the trash facade needs deletions).
+        "activity",
+        "viewStats",
+        "usedIn",
+        "readerMarks",
         "projects",
         "products",
         "sharedArrangement",

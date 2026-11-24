@@ -2794,6 +2794,11 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     // DG-335: the design facade (with personal, copies, reads, writes and
     // proposals).
     design: stub,
+    // DG-335 E2a: the activity facade (the trash facade needs deletions).
+    activity: stub,
+    viewStats: stub,
+    usedIn: stub,
+    readerMarks: stub,
     // DG-260: the project tools need the project adapter.
     projects: stub,
     // DG-256/DG-258: the product tools need the product adapter, as the
@@ -2941,8 +2946,9 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     order:
       "One family at a time, as each facade ships (find, guide, story, ...); the tool groups cover the families not yet folded.",
   });
-  // DG-335 added the lock, thread, inbox, history, media, people and design
-  // facades, DG-227 the story facade.
+  // DG-335 added the lock, thread, inbox, history, media, people, design,
+  // comment, proposal, access, activity and trash facades, DG-227 the
+  // story facade.
   assert.deepEqual(mcp.facades.offered, [
     "find",
     "guide",
@@ -2954,6 +2960,11 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     "people",
     "design",
     "story",
+    "comment",
+    "proposal",
+    "access",
+    "activity",
+    "trash",
   ]);
   // DG-227 folded the six story tools into the story facade: the major bump.
   assert.equal(SERVER_INFO.version.split(".")[0], "4");
@@ -3033,6 +3044,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       feedback: "2026-11-08",
       // Owner decision 2026-11-12 (contract 3.1.0): exported files stay in the browser.
       exports: "2026-11-12",
+      // Owner decision 2026-11-23 (contract 4.1.0, DG-335): link previews stay
+      // browser-session only.
+      "link-preview": "2026-11-23",
     },
   );
 
@@ -3088,7 +3102,31 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
     [
       "inbox",
       "inbox",
-      ["listInbox", "getInboxUnread", "markInboxEntryRead", "markAllInboxRead"],
+      [
+        "listInbox",
+        "getInboxUnread",
+        "markInboxEntryRead",
+        "markAllInboxRead",
+        "getDocumentWatch",
+        "setDocumentWatch",
+        "getNotificationSettings",
+        "setNotificationSettings",
+      ],
+    ],
+    // DG-335 E2a (4.1.0): the person's own watch and notification choices.
+    [
+      "inbox",
+      "watch-and-notifications",
+      [
+        "listInbox",
+        "getInboxUnread",
+        "markInboxEntryRead",
+        "markAllInboxRead",
+        "getDocumentWatch",
+        "setDocumentWatch",
+        "getNotificationSettings",
+        "setNotificationSettings",
+      ],
     ],
     [
       "history",
@@ -3141,6 +3179,75 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "uploadThemeArtwork",
         "saveRevision",
       ],
+    ],
+    // DG-335 (4.1.0): the comment, proposal and access facades.
+    [
+      "comment",
+      "comment-authoring",
+      [
+        "editCommentEntry",
+        "deleteCommentEntry",
+        "uploadCommentPicture",
+        "listMyCommentThreads",
+      ],
+    ],
+    [
+      "proposal",
+      "proposal-merge",
+      [
+        "getProposalSnapshot",
+        "getProposalMerge",
+        "reconcileProposal",
+        "getPublication",
+      ],
+    ],
+    [
+      "proposal",
+      "publications",
+      [
+        "getProposalSnapshot",
+        "getProposalMerge",
+        "reconcileProposal",
+        "getPublication",
+      ],
+    ],
+    [
+      "access",
+      "sharing-preview",
+      ["previewFolderGrants", "getDocumentOwner", "setDocumentOwner"],
+    ],
+    [
+      "access",
+      "document-owner",
+      ["previewFolderGrants", "getDocumentOwner", "setDocumentOwner"],
+    ],
+    // DG-335 E2a (4.1.0): the activity and trash facades.
+    [
+      "activity",
+      "activity",
+      [
+        "getDocumentActivity",
+        "getMyActivity",
+        "getViewStats",
+        "getDocumentUsedIn",
+        "visitDocument",
+      ],
+    ],
+    [
+      "activity",
+      "change-awareness",
+      [
+        "getDocumentActivity",
+        "getMyActivity",
+        "getViewStats",
+        "getDocumentUsedIn",
+        "visitDocument",
+      ],
+    ],
+    [
+      "trash",
+      "deleted-folders",
+      ["listDeletedFolders", "getDeletedFolder", "restoreDeletedFolder"],
     ],
   ]) {
     assert.ok(
@@ -4672,6 +4779,6 @@ test("DG-382 render features: the contract says a deployment without a render se
   const tool = contract["x-managed-mcp"].tools.find((t) => t.name === "story");
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.0.0");
+  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0.
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.1.0");
 });

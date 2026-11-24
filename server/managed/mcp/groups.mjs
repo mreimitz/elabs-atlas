@@ -42,7 +42,7 @@ export const ALL_TOOL_GROUPS = "all";
 export const GROUP_PURPOSES = Object.freeze({
   core: "Start here: find, read, create and write diagrams and Markdown documents, the dialect guide, validation and proposing a change.",
   documents:
-    "Folders, sharing and access, history and restore, the history timeline, compare and summary edits (history), deleted items, proposals and reviews, publications, tags, images, a document's Media folders and pictures (media), people lookup for mentions and sharing (people), the Design area, design drafts, impact reports and theme artwork (design), copies and Shared with me.",
+    "Folders, sharing and access, history and restore, the history timeline, compare and summary edits (history), deleted items, proposals and reviews, publications, tags, images, a document's Media folders and pictures (media), people lookup for mentions and sharing (people), the Design area, design drafts, impact reports and theme artwork (design), proposal snapshots, merge previews, reconcile and one publication (proposal), folder access previews and document owners (access), activity, view counts, Used in and your visits (activity), folders in the Trash (trash), copies and Shared with me.",
   diagrams:
     "Move, rename and trash; rendering, layout reports, compiled specs and schemas; composing from components; illustrations.",
   catalog:
@@ -51,7 +51,7 @@ export const GROUP_PURPOSES = Object.freeze({
     "Project files: list, read, create, edit, stages, applications, follows and releases.",
   products: "Product files: list, read, create, uses and every product edit.",
   comments:
-    "Comment threads on documents: list, read, create, reply, resolve, reopen and reattach; accept or reject suggestions, mark read and mute (thread); a document's draft lock and takeover (lock); your own inbox: list, unread count, mark read (inbox).",
+    "Comment threads on documents: list, read, create, reply, resolve, reopen and reattach; accept or reject suggestions, mark read and mute (thread); a document's draft lock and takeover (lock); your own inbox: list, unread count, mark read, and your notification choices (inbox); edit or delete an entry, comment pictures and the threads that concern you (comment).",
   admin:
     "Administration (administrators only): users, administrators, orphaned folders, and reading and changing themes and story templates.",
   stories:
@@ -103,6 +103,10 @@ const MEMBERS = {
     "media",
     "people",
     "design",
+    "proposal",
+    "access",
+    "activity",
+    "trash",
     "deleted_list",
     "deleted_get",
     "deleted_restore",
@@ -209,6 +213,7 @@ const MEMBERS = {
     "lock",
     "thread",
     "inbox",
+    "comment",
   ],
   admin: [
     "admin_users_list",

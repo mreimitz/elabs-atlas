@@ -617,6 +617,6 @@ test("the contract lists the facade with its operations, actions and version", (
   // Reading picture bytes stays excluded.
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw);
-  assert.equal(mcp.serverInfo.version, "4.0.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0
+  assert.equal(mcp.serverInfo.version, "4.1.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0
   assert.ok(GUIDE_TOPICS.includes("media-and-people"));
 });

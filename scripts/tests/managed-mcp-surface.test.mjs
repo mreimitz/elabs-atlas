@@ -452,6 +452,11 @@ test("DG-334, DG-333: the server instructions stay within the 8,000-character bu
     media: stub,
     // DG-335: the design facade.
     design: stub,
+    // DG-335 E2a: the activity facade (the trash facade needs deletions).
+    activity: stub,
+    viewStats: stub,
+    usedIn: stub,
+    readerMarks: stub,
     projects: stub,
     products: stub,
     sharedArrangement: stub,

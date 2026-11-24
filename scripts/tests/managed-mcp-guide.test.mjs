@@ -117,7 +117,7 @@ const strings = (value) =>
       ? Object.values(value).flatMap(strings)
       : [];
 
-test("guide is a core facade with the twelve topics, offered and in the contract", () => {
+test("guide is a core facade with the thirteen topics, offered and in the contract", () => {
   assert.deepEqual(facadeProblems(guide), []);
   assert.equal(guide.group, "core");
   assert.deepEqual(guide.inputSchema.properties.verb.enum, [...GUIDE_TOPICS]);
@@ -136,10 +136,14 @@ test("guide is a core facade with the twelve topics, offered and in the contract
     "media-and-people",
     // DG-335: the design topic, with the design facade.
     "design",
+    // DG-335: the collaboration topic, with the comment, proposal and access
+    // facades.
+    "collaboration",
     "errors",
   ]);
-  // DG-335 added the lock, thread, inbox, history, media, people and design
-  // facades, DG-227 the story facade.
+  // DG-335 added the lock, thread, inbox, history, media, people, design,
+  // comment, proposal, access, activity and trash facades, DG-227 the
+  // story facade.
   assert.deepEqual(managedContract["x-managed-mcp"].facades.offered, [
     "find",
     "guide",
@@ -151,6 +155,11 @@ test("guide is a core facade with the twelve topics, offered and in the contract
     "people",
     "design",
     "story",
+    "comment",
+    "proposal",
+    "access",
+    "activity",
+    "trash",
   ]);
   assert.equal(byName.has("spec_guide"), false);
   for (const kind of ["architecture", "illustration", "doc", "story"])

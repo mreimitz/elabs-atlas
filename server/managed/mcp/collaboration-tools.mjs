@@ -7,6 +7,12 @@ import {
   JSON_BODY_BYTES as COMMENT_BODY_BYTES,
 } from "../routes/comments.mjs";
 import { COMMENT_LIMITS } from "../comment-services.mjs";
+import {
+  NOTIFICATION_EVENTS,
+  WATCH_STATES,
+} from "../notification-services.mjs";
+import { JSON_BODY_BYTES as INBOX_BODY_BYTES } from "../routes/inbox.mjs";
+import { StoreError } from "../store-errors.mjs";
 import { domainError, paginate, writeError } from "../routes/domain.mjs";
 import { facade } from "./facades.mjs";
 import { paging, uuid } from "./schemas.mjs";
@@ -22,7 +28,9 @@ import { paging, uuid } from "./schemas.mjs";
  *   suggestions and the DG-203 read state): acceptCommentSuggestion,
  *   rejectCommentSuggestion, markCommentThreadRead, muteCommentThread.
  * - `inbox`: the person's own DG-143 inbox (listInbox, getInboxUnread,
- *   markInboxEntryRead, markAllInboxRead) over the MCP inbox adapter
+ *   markInboxEntryRead, markAllInboxRead) and, since DG-335 E2a, their DG-210
+ *   notification choices (getDocumentWatch, setDocumentWatch,
+ *   getNotificationSettings, setNotificationSettings) over the MCP inbox adapter
  *   (routes/inbox.mjs mcpInboxAdapter), the one caller that admits a
  *   personal API key, acting as its own person; the /api/v1/me routes stay
  *   browser-session only.
@@ -345,8 +353,27 @@ const INBOX_WRITE_ERRORS = [
   "timed-out",
   "service-unavailable",
 ];
-/** The inbox mark routes take no body; the envelope bounds the call. */
-const INBOX_BODY_BYTES = 0;
+/**
+ * `inbox[name]`, or the route's 503 (service-unavailable) when the MCP inbox adapter carries
+ * no notification choices (MCP_NOTIFICATION_METHODS are optional on it).
+ */
+function choice(inbox, name) {
+  if (typeof inbox?.[name] !== "function") throw new StoreError("unavailable");
+  return inbox[name].bind(inbox);
+}
+const SAMPLE_DOCUMENT = "7c1e4a2b-5d3f-4e8a-9b6c-2d4f6a8c0e12";
+const WATCH_OUTPUT = {
+  type: "object",
+  properties: { state: { enum: WATCH_STATES } },
+  required: ["state"],
+};
+const SETTINGS_OUTPUT = {
+  type: "object",
+  properties: {
+    offEvents: { type: "array", items: { enum: NOTIFICATION_EVENTS } },
+  },
+  required: ["offEvents"],
+};
 
 export function inboxFacade({ inbox, maxBodyBytes }) {
   return facade({
@@ -441,6 +468,71 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
           await inbox.markAllRead({ actor });
           return { allRead: true };
         },
+      },
+      // DG-335 E2a: the DG-210 notification choices, each the person's own.
+      watch: {
+        hint: "read",
+        summary:
+          'Your notification choice for one document you may read: "watch" (every comment on it reaches your inbox, as for an owner), "mute" (no comment notices from it, mentions included) or "default" (as owner, participant or when mentioned). A document you may not read is not-found. Returns {state}.',
+        properties: { documentId: DOCUMENT },
+        required: ["documentId"],
+        example: { documentId: SAMPLE_DOCUMENT },
+        errors: [...INBOX_READ_ERRORS, "not-found"],
+        output: WATCH_OUTPUT,
+        mapError: writeError,
+        run: ({ actor, args }) =>
+          choice(inbox, "watch")({ actor, documentId: args.documentId }),
+      },
+      "set-watch": {
+        hint: "write",
+        summary:
+          'Sets your own notification choice for one document you may read; "default" removes it. Changes only what reaches your inbox. Returns the stored {state}.',
+        properties: {
+          documentId: DOCUMENT,
+          state: {
+            enum: [...WATCH_STATES],
+            description: `The choice: ${WATCH_STATES.join(", ")}.`,
+          },
+        },
+        required: ["documentId", "state"],
+        example: { documentId: SAMPLE_DOCUMENT, state: "watch" },
+        errors: [...INBOX_WRITE_ERRORS, "not-found"],
+        output: WATCH_OUTPUT,
+        run: ({ actor, args }) =>
+          choice(
+            inbox,
+            "setWatch",
+          )({ actor, documentId: args.documentId, state: args.state }),
+      },
+      settings: {
+        hint: "read",
+        summary:
+          "The collaboration notice kinds you switched off, in a fixed order: a switched-off kind adds no inbox entry for you (entries already listed stay). Notices about parts used in your documents cannot be switched off. Returns {offEvents}.",
+        properties: {},
+        example: {},
+        errors: INBOX_READ_ERRORS,
+        output: SETTINGS_OUTPUT,
+        mapError: writeError,
+        run: ({ actor }) => choice(inbox, "settings")({ actor }),
+      },
+      "set-settings": {
+        hint: "write",
+        summary: `Replaces the notice kinds you switched off (each at most once; [] switches every kind on again). Kinds: ${NOTIFICATION_EVENTS.join(", ")}. Returns {offEvents}.`,
+        properties: {
+          offEvents: {
+            type: "array",
+            maxItems: NOTIFICATION_EVENTS.length,
+            uniqueItems: true,
+            items: { enum: [...NOTIFICATION_EVENTS] },
+            description: "Every kind to switch off; the others are on.",
+          },
+        },
+        required: ["offEvents"],
+        example: { offEvents: ["comment-reopened"] },
+        errors: INBOX_WRITE_ERRORS,
+        output: SETTINGS_OUTPUT,
+        run: ({ actor, args }) =>
+          choice(inbox, "setSettings")({ actor, offEvents: args.offEvents }),
       },
     },
   });

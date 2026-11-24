@@ -52,7 +52,10 @@ import { inboxAdapter, mcpInboxAdapter } from "./routes/inbox.mjs";
 import { createEventServices } from "./event-services.mjs";
 import { createEventStreamHub } from "./event-stream.mjs";
 import { createInbox, createNotifier } from "./notification-services.mjs";
-import { readerMarksAdapter } from "./routes/reader-marks.mjs";
+import {
+  mcpReaderMarksAdapter,
+  readerMarksAdapter,
+} from "./routes/reader-marks.mjs";
 import { createReaderMarks } from "./reader-marks-services.mjs";
 import { commentsAdapter } from "./routes/comments.mjs";
 import { createCommentServices } from "./comment-services.mjs";
@@ -1525,11 +1528,17 @@ function composeWith({
           logger: (event) => logSafely(logger ?? (() => {}), event),
         }),
       });
-      dependencies.readerMarks = readerMarksAdapter({
-        marks: (seams.createReaderMarks ?? createReaderMarks)({
-          ...catalogConfig,
-          views: viewServices,
-        }),
+      const readerMarks = (seams.createReaderMarks ?? createReaderMarks)({
+        ...catalogConfig,
+        views: viewServices,
+      });
+      dependencies.readerMarks = readerMarksAdapter({ marks: readerMarks });
+      // DG-335 E2a: the same services for the hosted MCP activity facade's
+      // visit alone; this adapter admits the personal API key as its own
+      // person (the route above never does). No route reads it; mcpAdapter
+      // takes it as `mcpReaderMarks`.
+      dependencies.mcpReaderMarks = mcpReaderMarksAdapter({
+        marks: readerMarks,
       });
       // DG-203 comments: threads, entries, participants and pictures, each
       // call decided by comment-policy.mjs as reading the document. DG-209:
@@ -1794,8 +1803,17 @@ function composeWith({
           comments: dependencies.comments,
           // DG-335: the lock facade over the lock routes' adapter.
           locks: dependencies.locks,
-          // DG-335: the inbox facade over the MCP inbox adapter.
+          // DG-335: the inbox facade over the MCP inbox adapter (its watch
+          // and settings verbs too, E2a).
           mcpInbox: dependencies.mcpInbox,
+          // DG-335 E2a: the activity facade over the routes' adapters (the
+          // statistics, the batch view counts and Used in) and, for visit,
+          // the MCP reader mark adapter; the trash facade's folder verbs use
+          // the deletion adapter above.
+          activity: dependencies.activity,
+          viewStats: dependencies.viewStats,
+          usedIn: dependencies.usedIn,
+          mcpReaderMarks: dependencies.mcpReaderMarks,
           // DG-335: the history facade over the history timeline routes' adapter.
           historyTimeline: dependencies.historyTimeline,
           // DG-335: the media facade over the same Media adapter as the

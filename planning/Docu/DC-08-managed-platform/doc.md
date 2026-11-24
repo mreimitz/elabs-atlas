@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-24T03:04:07Z"
+timestamp: "2026-11-24T04:34:53Z"
 status: "current"
 ---
 
@@ -2340,6 +2340,20 @@ Completed 2026-11-23. Roadmap item: [DG-446](/Roadmap/completed/DG-446-story-ver
 
 - `src/managed/document-view.tsx`
 - `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-447 — smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree)
+
+Completed 2026-11-24. Roadmap item: [DG-447](/Roadmap/completed/DG-447-smoke-managed-rejects-every/item.md).
+
+**Shipped:** The managed image smoke test accepts the shared spec modules and generated designs the build stages on purpose and still rejects any other source directory under /app/src (beca8a3a). Evidence: combined proof on main 1ef8573f (task b9o5kc2ew): ATLAS_PROOF=1 gate --full green 880s (check 673s), 17-step walk green 838s, --db all 1 suite red (managed-mcp-tool-groups, DG-335 E3 tools without a group, unrelated to this item).
+
+**Planned vs delivered:** None.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `scripts/`
 
 ### DG-450 — managed-search DB suite stores a 1.2 MB scalar the write bound now refuses
 

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Presenter Next press preview draws demo scenes"
 description: "The presenter's Next press preview shows a demo scene as its poster card (title, the site it opens, the poster picture when one is in Atlas), like the other native kinds, instead of a blank grey box."
 tags: ["roadmap", "DG-449"]
-timestamp: "2026-11-23T20:42:40Z"
-status: "active"
+timestamp: "2026-11-24T04:35:16Z"
+status: "done"
 mcp: "n/a: presenter preview drawing, no new capability"
 ---
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-24T03:05:56Z"
+timestamp: "2026-11-24T04:35:16Z"
 status: "current"
 ---
 
@@ -754,6 +754,34 @@ Completed 2026-11-23. Roadmap item: [DG-442](/Roadmap/completed/DG-442-story-pla
 - `src/story-player/`
 - `src/interaction/node-nav.ts`
 - `src/panes/canvas-pane.tsx`
+
+### DG-448 — Demo scene: Leave demo as a bare control
+
+Completed 2026-11-24. Roadmap item: [DG-448](/Roadmap/completed/DG-448-demo-scene-leave-demo/item.md).
+
+**Shipped:** The demo scene's Leave demo control is a borderless gray plate on the poster and while the demo runs, keeping its keyboard reach and Continue behaviour (3ce873a9). Evidence: combined proof on main 1ef8573f (task b9o5kc2ew): ATLAS_PROOF=1 gate --full green 880s (check 673s), 17-step walk green 838s, --db all 1 suite red (managed-mcp-tool-groups, DG-335 E3 tools without a group, unrelated to this item).
+
+**Planned vs delivered:** Delivered in one commit with DG-449.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/story-player/page/`
+
+### DG-449 — Presenter Next press preview draws demo scenes
+
+Completed 2026-11-24. Roadmap item: [DG-449](/Roadmap/completed/DG-449-presenter-next-press-preview/item.md).
+
+**Shipped:** The presenter's Next press preview draws a demo scene as its poster card (title, site, poster picture) or its kind glyph and title, never an empty box (3ce873a9). Evidence: combined proof on main 1ef8573f (task b9o5kc2ew): ATLAS_PROOF=1 gate --full green 880s (check 673s), 17-step walk green 838s, --db all 1 suite red (managed-mcp-tool-groups, DG-335 E3 tools without a group, unrelated to this item).
+
+**Planned vs delivered:** Delivered in one commit with DG-448.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/story-player/page/`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Demo scene: Leave demo as a bare control"
 description: "The demo scene's bar shows Leave demo in one of the three allowed button kinds (accent, gray plate, bare icon) instead of a bordered outline button, on the poster and while the demo runs, with its name in the tooltip and the same look in the reader and the presenter."
 tags: ["roadmap", "DG-448"]
-timestamp: "2026-11-23T20:42:39Z"
-status: "active"
+timestamp: "2026-11-24T04:35:05Z"
+status: "done"
 mcp: "n/a: control styling in the viewer, no new capability"
 ---
 

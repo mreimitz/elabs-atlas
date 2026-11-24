@@ -1,5 +1,9 @@
 # Organization pack and open-source split Update Log
 
+## 2026-11-24
+
+* **Increment**: Recorded DG-358 delivery in [doc.md](doc.md).
+
 ## 2026-11-23
 
 * **Increment**: Recorded DG-359 delivery in [doc.md](doc.md).

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Organization pack and open-source split"
 description: "How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal."
 tags: ["documentation", "DC-09"]
-timestamp: "2026-11-23T15:05:43Z"
+timestamp: "2026-11-24T04:35:52Z"
 status: "current"
 ---
 
@@ -214,6 +214,21 @@ Completed 2026-11-14. Roadmap item: [DG-357](/Roadmap/completed/DG-357-open-sour
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-358 — Open-source split: neutral backup colours in drawing files
+
+Completed 2026-11-24. Roadmap item: [DG-358](/Roadmap/completed/DG-358-open-source-split-drawing-fallback/item.md).
+
+**Shipped:** Drawing files saved under the neutral pack carry the neutral theme's backup colours; catalog drawings and the drawing command line take the active pack's colours (76f2aa50, 172c4f42). Evidence: combined proof on main 1ef8573f (task b9o5kc2ew): ATLAS_PROOF=1 gate --full green 880s (check 673s), 17-step walk green 838s, --db all 1 suite red (managed-mcp-tool-groups, DG-335 E3 tools without a group, unrelated to this item).
+
+**Planned vs delivered:** Milestone 2 (organization pack output byte-identical) moved to DG-123 (80272961): the organization pack is not in this checkout.
+
+**Known gaps:** Organization pack byte-identity not checked here.
+
+**Where the code lives:**
+
+- `public/icons/illustration-primitives/`
+- `scripts/tests/`
 
 ### DG-359 — Neutral-pack test expectations
 

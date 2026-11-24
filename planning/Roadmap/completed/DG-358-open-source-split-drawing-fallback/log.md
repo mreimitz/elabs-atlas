@@ -1,5 +1,9 @@
 # Open-source split: neutral backup colours in drawing files Update Log
 
+## 2026-11-24
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-09. 1 milestone(s) ticked. (task board waived)
+
 ## 2026-11-23
 
 * **Milestone 2 moved out of this checkout (supervisor asked to continue it after milestone 1 landed at 172c4f42)**: the byte identity of the organization pack's drawings can only be checked with that pack, which this repository does not hold (`pack/` has only `neutral`), and the fix it may need lives in the pack's own repository: its content theme writes its illustration roles as the 1.0.0 hex values, and it pins its own 1.0.0 svgHash baselines (9d57c8d2, 0affdf6e, 3513153c). The mechanism that makes this possible is built and tested here (a hex role is kept as written; a passed 1.0.0 palette reproduced those hashes byte for byte, see the implementation entry). The remaining step is a pack-maintainer and live check, so it moves to pilot acceptance (DG-123), next to the milestone 1 live check already recorded in the owner's open decisions. Nothing else in this item is open; it is ready to retire once the supervisor's proof run is green, with milestone 2 recorded as moved to DG-123.

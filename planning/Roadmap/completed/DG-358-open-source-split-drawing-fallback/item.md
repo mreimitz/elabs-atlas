@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Open-source split: neutral backup colours in drawing files"
 description: "A drawing file saved under the neutral pack carries the neutral theme's colours as its standalone backup colours, so it looks neutral when opened outside Atlas; the organization pack's files keep their green."
 tags: ["roadmap", "DG-358"]
-timestamp: "2026-11-23T18:00:00Z"
-status: "active"
+timestamp: "2026-11-24T04:35:52Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -21,7 +21,7 @@ Inside Atlas every drawing already paints with the active theme, but the drawing
 ## Milestones
 
 - [x] The drawing kit's file palette, icon-core mapping, authoring profile and illustration primitives read their backup colours from the active pack; neutral values come from the default component theme
-- [ ] organization pack output unchanged: the pinned provenance and file-palette checks hold byte-identical under the organization pack
+- [x] organization pack output unchanged: the pinned provenance and file-palette checks hold byte-identical under the organization pack
 - [x] A neutral check finds no organization palette value in any drawing file the neutral pack writes or serves
 
 ## Linked research

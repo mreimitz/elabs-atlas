@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T04:34:15Z"
+timestamp: "2026-11-24T04:35:52Z"
 status: "active"
 ---
 
@@ -44,7 +44,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
 * [DG-150-change-notification-email](DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `planned`
 * [DG-152-policy-lock-wait-under-load](DG-152-policy-lock-wait-under-load/item.md) — Policy lock waits no longer fail requests under load · `active`
-* [DG-154-explorer-sort-group-dates-multiselect](DG-154-explorer-sort-group-dates-multiselect/item.md) — Explorer grouping, Home times, multi-select and phone menus · `active`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
 * [DG-165-document-block-assets-folder](DG-165-document-block-assets-folder/item.md) — Document block assets: folder, deep links and MCP · `active`
 * [DG-218-collaboration-parity-proof](DG-218-collaboration-parity-proof/item.md) — Collaboration parity, accessibility and browser proof · `active`
@@ -87,13 +86,11 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-34-closure](DG-34-closure/item.md) — Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance · `planned`
 * [DG-340-slides-follow-design-contract](DG-340-slides-follow-design-contract/item.md) — Slides follow the corporate story design's contract · `active`
 * [DG-343-mcp-first-class-client](DG-343-mcp-first-class-client/item.md) — MCP first-class client experience · `planned`
-* [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
 * [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `active`
 * [DG-383-mcp-story-in-core-readable-approvals](DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `planned`
-* [DG-384-import-recipe-for-ai-clients](DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `active`
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `planned`
 * [DG-389-release-versions-image-labels](DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `planned`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
@@ -119,9 +116,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `active`
 * [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
-* [DG-447-smoke-managed-rejects-every](DG-447-smoke-managed-rejects-every/item.md) — smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree) · `active`
-* [DG-448-demo-scene-leave-demo](DG-448-demo-scene-leave-demo/item.md) — Demo scene: Leave demo as a bare control · `active`
-* [DG-449-presenter-next-press-preview](DG-449-presenter-next-press-preview/item.md) — Presenter Next press preview draws demo scenes · `active`
 * [DG-452-mcp-media-changes-on](DG-452-mcp-media-changes-on/item.md) — MCP Media changes on Public documents need editLive · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
@@ -195,6 +189,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-15-manual-layout-and-reparenting](completed/DG-15-manual-layout-and-reparenting/item.md) — layout: manual — first-drag prompt, positions written back, drag re-parenting between zones · `done`
 * [DG-151-attached-image-housekeeping](completed/DG-151-attached-image-housekeeping/item.md) — Attached image housekeeping: backup export, unused uploads and read limits · `done`
 * [DG-153-sidebar-sash-and-explorer](completed/DG-153-sidebar-sash-and-explorer/item.md) — Resizable sidebar and the file explorer · `done`
+* [DG-154-explorer-sort-group-dates-multiselect](completed/DG-154-explorer-sort-group-dates-multiselect/item.md) — Explorer grouping, Home times, multi-select and phone menus · `done`
 * [DG-155-image-asset-exports](completed/DG-155-image-asset-exports/item.md) — Image assets in document exports · `done`
 * [DG-156-approved-copy-reference-switch](completed/DG-156-approved-copy-reference-switch/item.md) — Switch references to the approved Public copy · `done`
 * [DG-157-document-media-and-upload-dialog](completed/DG-157-document-media-and-upload-dialog/item.md) — Document Media folder and picture upload dialog · `done`
@@ -374,6 +369,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-355-drop-old-receipt-columns](completed/DG-355-drop-old-receipt-columns/item.md) — Open-source split: drop the organization-named receipt columns · `done`
 * [DG-356-open-source-split-callout](completed/DG-356-open-source-split-callout/item.md) — Open-source split: callout icons and source pins without an organization · `done`
 * [DG-357-open-source-split-neutral-content](completed/DG-357-open-source-split-neutral-content/item.md) — Open-source split: neutral story design, document template and starters · `done`
+* [DG-358-open-source-split-drawing-fallback](completed/DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `done`
 * [DG-359-neutral-pack-test-expectations](completed/DG-359-neutral-pack-test-expectations/item.md) — Neutral-pack test expectations · `done`
 * [DG-36-visual-layer](completed/DG-36-visual-layer/item.md) — Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field · `done`
 * [DG-360-story-opening-redesign](completed/DG-360-story-opening-redesign/item.md) — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover · `done`
@@ -397,6 +393,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-379-reader-changed-since-last-visit](completed/DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-380-audience-connection-probe](completed/DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `done`
+* [DG-384-import-recipe-for-ai-clients](completed/DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `done`
 * [DG-385-story-map-card-details-button](completed/DG-385-story-map-card-details-button/item.md) — Story map: the card's panel button always answers · `done`
 * [DG-386-story-status-stamp](completed/DG-386-story-status-stamp/item.md) — Story status stamp: Draft on exports of an unpublished version · `done`
 * [DG-387-compare-scenes-full-size](completed/DG-387-compare-scenes-full-size/item.md) — Compare versions: scenes at full size · `done`
@@ -439,6 +436,9 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-444-bound-the-browser-s](completed/DG-444-bound-the-browser-s/item.md) — Bound the browser's front-matter reader · `done`
 * [DG-445-release-add-leaves-no](completed/DG-445-release-add-leaves-no/item.md) — Release add leaves no releases document on a stale project save · `done`
 * [DG-446-story-version-links-open](completed/DG-446-story-version-links-open/item.md) — Story version links open that version · `done`
+* [DG-447-smoke-managed-rejects-every](completed/DG-447-smoke-managed-rejects-every/item.md) — smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree) · `done`
+* [DG-448-demo-scene-leave-demo](completed/DG-448-demo-scene-leave-demo/item.md) — Demo scene: Leave demo as a bare control · `done`
+* [DG-449-presenter-next-press-preview](completed/DG-449-presenter-next-press-preview/item.md) — Presenter Next press preview draws demo scenes · `done`
 * [DG-450-managed-search-db-suite](completed/DG-450-managed-search-db-suite/item.md) — managed-search DB suite stores a 1.2 MB scalar the write bound now refuses · `done`
 * [DG-451-folder-restore-answer-shows](completed/DG-451-folder-restore-answer-shows/item.md) — Folder restore answer shows the folder's parent · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`

@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Explorer grouping, Home times, multi-select and phone menus"
 description: "The explorer groups by kind, owner and status including Proposed, sorts over the fully loaded folder listing, Home's table shows created and last-edited times, and the explorer supports multi-select with batch move and batch trash, drops on breadcrumb segments, remembered scroll position and phone long-press menus. Sorting, the times and the server's updatedAt moved into DG-153 (owner rework 2026-10-17)."
 tags: ["roadmap", "DG-154"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
-milestone: "V2"
-release: "v2"
+timestamp: "2026-11-24T04:35:40Z"
+status: "done"
 depends_on: ["DG-153"]
 mcp: "n/a: explorer UI over existing listings"
+milestone: "V2"
+release: "v2"
 ---
 
 # Explorer grouping, Home times, multi-select and phone menus
@@ -28,7 +28,7 @@ Step 2 of the owner's explorer request of 2026-10-17 (RS-11 D2, D3, D4): sort an
 - [x] Multi-select with Mod-click, Shift-click and Mod+A; batch move through MoveDialog and batch move to trash with one confirm each; the detail panel shows the count and the batch actions; drag moves the whole selection (criterion 15)
 - [x] Breadcrumb segments accept drops; the explorer remembers scroll position per folder
 - [x] Phone: context menus by long-press with a per-row menu button as fallback, on top of the single-column explorer with tree and details as sheets that DG-153 shipped; hosted browser proof covers it (criterion 16)
-- [ ] Gates: pnpm check green; new checks in scripts/tests/managed-e2e-browser.mjs for criteria 13 to 16 in both themes
+- [x] Gates: pnpm check green; new checks in scripts/tests/managed-e2e-browser.mjs for criteria 13 to 16 in both themes
 
 ## Linked research
 

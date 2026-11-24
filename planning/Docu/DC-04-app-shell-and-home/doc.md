@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-11-23T11:17:52Z"
+timestamp: "2026-11-24T04:35:40Z"
 status: "current"
 ---
 
@@ -114,6 +114,21 @@ Completed 2026-10-16. Roadmap item: [DG-143](/Roadmap/completed/DG-143-document-
 - `src/managed/inbox-button.tsx`
 - `src/managed/reader-marks.ts`
 - `src/managed/reader-marks-view.tsx`
+
+### DG-154 — Explorer grouping, Home times, multi-select and phone menus
+
+Completed 2026-11-24. Roadmap item: [DG-154](/Roadmap/completed/DG-154-explorer-sort-group-dates-multiselect/item.md).
+
+**Shipped:** The explorer groups by kind, owner and status, sorts the loaded folder, supports multi-select with batch move and trash, breadcrumb drops, per-folder scroll memory and phone menus; Home shows created and last-edited times (75ccccf9). Evidence: combined proof on main 1ef8573f (task b9o5kc2ew): ATLAS_PROOF=1 gate --full green 880s (check 673s), 17-step walk green 838s, --db all 1 suite red (managed-mcp-tool-groups, DG-335 E3 tools without a group, unrelated to this item), including explorerWalk.
+
+**Planned vs delivered:** None.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/explorer/`
+- `src/home/`
 
 ### DG-186 — Overlay layer manager and Escape contract
 

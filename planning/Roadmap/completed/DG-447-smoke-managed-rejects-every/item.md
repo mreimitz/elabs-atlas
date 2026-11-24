@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree)"
 description: "The managed image smoke test passes on main again: its illustration runtime check accepts the shared spec modules the image stages on purpose, and still rejects any other source directory under /app/src."
 tags: ["roadmap", "DG-447"]
-timestamp: "2026-11-23T20:31:47Z"
-status: "active"
+timestamp: "2026-11-24T04:34:53Z"
+status: "done"
 mcp: "n/a: image smoke test fix, no hosted capability"
 ---
 

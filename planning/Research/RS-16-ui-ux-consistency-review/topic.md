@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "UI/UX consistency review 2026-10-24"
 description: "Digest the three-part UI/UX review of hosted production (menus, modals, dialogs, panels, document block editors, access control, user management, editor patterns) into cross-cutting findings, production bugs and bounded roadmap items."
 tags: ["research", "RS-16"]
-timestamp: "2026-10-27T16:19:54Z"
+timestamp: "2026-11-24T04:35:40Z"
 status: "active"
 ---
 
@@ -95,7 +95,7 @@ Extended rather than duplicated: [DG-176](../../Roadmap/completed/DG-176-chart-e
 These stay findings until an owner picks them up; each has a suggested home.
 
 - Diagram viewer and editor: two Present buttons and unlabelled view toggles [35], Legend popover [38], Export menu grouping [39], presentation legend [40], story bar layout [41], Save versus Done and the Problems pill [42], [51], Visual layout dialog with no changes [45], Inspector help text [48], Documentation toolbar [47], [52]. Suggested home: the diagram tool set item [DG-164](../../Roadmap/DG-164-diagram-tool-set-for/item.md).
-- Explorer: tree and list sort order differ [21], sort menu [23], details panel `…` does nothing [25], grid skeletons [27], columns preview [28], Move dialog target list [31]. Suggested home: [DG-153](../../Roadmap/completed/DG-153-sidebar-sash-and-explorer/item.md) and [DG-154](../../Roadmap/DG-154-explorer-sort-group-dates-multiselect/item.md).
+- Explorer: tree and list sort order differ [21], sort menu [23], details panel `…` does nothing [25], grid skeletons [27], columns preview [28], Move dialog target list [31]. Suggested home: [DG-153](../../Roadmap/completed/DG-153-sidebar-sash-and-explorer/item.md) and [DG-154](../../Roadmap/completed/DG-154-explorer-sort-group-dates-multiselect/item.md).
 - Home and shell: notifications popover [01], user menu header [02], tab context menu [07], collapsed rail [11], templates gallery empty state [12], gallery `+` menu [13], starter-content bulk write without confirmation [19], inline error [20]. Suggested home: a later shell item; [19] is a risk and is the first candidate.
 - Settings: appearance cards [75], MCP tabs per client [76], session button [77], key caps in tooltips [78]. Suggested home: a later Settings item.
 - Catalog: card hover actions and eyebrow [92], entry preview actions [95] (the panel itself moves into the Details panel), tag chips and counter [96], image picker stacking [97], component publish footer [100], [101]. Suggested home: a later catalog item; [101]'s footer is migrated by the dialog shell item.

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Page grid, Catalog columns and Create dialog sizing"
 description: "Home, Reviews and Trash share one page grid; `main` is not a scroll container so scrolling a block into view never moves the app header; the Explorer shows Catalog folders with catalog columns instead of empty Owner and Created columns; the Create dialog shows every kind without an inner scroll."
 tags: ["roadmap", "DG-200"]
-timestamp: "2026-10-26T15:55:36Z"
+timestamp: "2026-11-24T04:35:40Z"
 status: "done"
 ---
 
@@ -62,7 +62,7 @@ Source areas: `src/managed`, `src/app.tsx` and `src/shell`, `src/explorer`, `src
 
 ## Dependencies
 
-[DG-188](../DG-188-dialog-shell-workspace-dialogs/item.md) (the Create dialog's size). Explorer column work coordinates with [DG-153](../DG-153-sidebar-sash-and-explorer/item.md) and [DG-154](../../DG-154-explorer-sort-group-dates-multiselect/item.md).
+[DG-188](../DG-188-dialog-shell-workspace-dialogs/item.md) (the Create dialog's size). Explorer column work coordinates with [DG-153](../DG-153-sidebar-sash-and-explorer/item.md) and [DG-154](../DG-154-explorer-sort-group-dates-multiselect/item.md).
 
 ## Gates
 

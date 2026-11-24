@@ -62,6 +62,7 @@
 * [layout: manual — first-drag prompt, positions written back, drag re-parenting between zones](DG-15-manual-layout-and-reparenting/) - Browse layout: manual — first-drag prompt, positions written back, drag re-parenting between zones.
 * [Attached image housekeeping: backup export, unused uploads and read limits](DG-151-attached-image-housekeeping/) - Browse attached image housekeeping: backup export, unused uploads and read limits.
 * [Resizable sidebar and the file explorer](DG-153-sidebar-sash-and-explorer/) - Browse resizable sidebar and the file explorer.
+* [Explorer grouping, Home times, multi-select and phone menus](DG-154-explorer-sort-group-dates-multiselect/) - Browse explorer grouping, home times, multi-select and phone menus.
 * [Image assets in document exports](DG-155-image-asset-exports/) - Browse image assets in document exports.
 * [Switch references to the approved Public copy](DG-156-approved-copy-reference-switch/) - Browse switch references to the approved public copy.
 * [Document Media folder and picture upload dialog](DG-157-document-media-and-upload-dialog/) - Browse document media folder and picture upload dialog.
@@ -241,6 +242,7 @@
 * [Open-source split: drop the organization-named receipt columns](DG-355-drop-old-receipt-columns/) - Browse open-source split: drop the organization-named receipt columns.
 * [Open-source split: callout icons and source pins without an organization](DG-356-open-source-split-callout/) - Browse open-source split: callout icons and source pins without an organization.
 * [Open-source split: neutral story design, document template and starters](DG-357-open-source-split-neutral-content/) - Browse open-source split: neutral story design, document template and starters.
+* [Open-source split: neutral backup colours in drawing files](DG-358-open-source-split-drawing-fallback/) - Browse open-source split: neutral backup colours in drawing files.
 * [Neutral-pack test expectations](DG-359-neutral-pack-test-expectations/) - Browse neutral-pack test expectations.
 * [Visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field](DG-36-visual-layer/) - Browse visual layer in the dialect: visual: block (boxes, lanes, pills, hides, flow overrides), zone roles, derivation rules, materialize, catalog capability field.
 * [Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover](DG-360-story-opening-redesign/) - Browse story opening redesign: story page with routes and scenes tabs, route story map, editable cover.
@@ -264,6 +266,7 @@
 * [Document reader: changed since your last visit](DG-379-reader-changed-since-last-visit/) - Browse document reader: changed since your last visit.
 * [Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens](DG-38-lens-switch/) - Browse lens switch: technical | visual control, profile chip (view-only swap, apply to…), lane layout (elk partitions + control-plane band), the smooth animated lens transition (s10), box hover/⌥-click, export/present honour the lens.
 * [Audience window: the connection state is proven by the audience](DG-380-audience-connection-probe/) - Browse audience window: the connection state is proven by the audience.
+* [Import recipe for AI clients](DG-384-import-recipe-for-ai-clients/) - Browse import recipe for ai clients.
 * [Story map: the card's panel button always answers](DG-385-story-map-card-details-button/) - Browse story map: the card's panel button always answers.
 * [Story status stamp: Draft on exports of an unpublished version](DG-386-story-status-stamp/) - Browse story status stamp: draft on exports of an unpublished version.
 * [Compare versions: scenes at full size](DG-387-compare-scenes-full-size/) - Browse compare versions: scenes at full size.
@@ -306,6 +309,9 @@
 * [Bound the browser's front-matter reader](DG-444-bound-the-browser-s/) - Browse bound the browser's front-matter reader.
 * [Release add leaves no releases document on a stale project save](DG-445-release-add-leaves-no/) - Browse release add leaves no releases document on a stale project save.
 * [Story version links open that version](DG-446-story-version-links-open/) - Browse story version links open that version.
+* [smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree)](DG-447-smoke-managed-rejects-every/) - Browse smoke:managed rejects every staged shared spec module (assertillustrationruntimetree).
+* [Demo scene: Leave demo as a bare control](DG-448-demo-scene-leave-demo/) - Browse demo scene: leave demo as a bare control.
+* [Presenter Next press preview draws demo scenes](DG-449-presenter-next-press-preview/) - Browse presenter next press preview draws demo scenes.
 * [managed-search DB suite stores a 1.2 MB scalar the write bound now refuses](DG-450-managed-search-db-suite/) - Browse managed-search db suite stores a 1.2 mb scalar the write bound now refuses.
 * [Folder restore answer shows the folder's parent](DG-451-folder-restore-answer-shows/) - Browse folder restore answer shows the folder's parent.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.

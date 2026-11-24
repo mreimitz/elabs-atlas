@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-11-23T01:30:35Z"
+timestamp: "2026-11-24T04:35:28Z"
 status: "current"
 ---
 
@@ -388,6 +388,21 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-35](..
 **Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
 
 **Evidence:** DG-35-mcp-server.md (in the source repository), DG-35-proof.png (in the source repository)
+
+### DG-384 — Import recipe for AI clients
+
+Completed 2026-11-24. Roadmap item: [DG-384](/Roadmap/completed/DG-384-import-recipe-for-ai-clients/item.md).
+
+**Shipped:** The hosted document guide and the documents skill serve an import recipe for PDF and Office files: converter by file type, heading tree repair, pictures through upload, source noted (f0d03f83). Evidence: combined proof on main 1ef8573f (task b9o5kc2ew): ATLAS_PROOF=1 gate --full green 880s (check 673s), 17-step walk green 838s, --db all 1 suite red (managed-mcp-tool-groups, DG-335 E3 tools without a group, unrelated to this item).
+
+**Planned vs delivered:** The live evaluation through document_validate on the deployment was not run here; it is a DG-123 pilot step.
+
+**Known gaps:** No live run of the recipe by an external client against the deployed server.
+
+**Where the code lives:**
+
+- `server/managed/mcp/`
+- `mcp/skills/atlas/references/`
 
 ### DG-420 — Admin MCP access to story designs and themes
 

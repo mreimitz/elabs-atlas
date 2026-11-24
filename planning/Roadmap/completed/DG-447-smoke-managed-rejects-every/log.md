@@ -3,6 +3,7 @@
 ## 2026-11-24
 
 * **Second smoke failure fixed, milestone met (branch `wp/DG-447`)**: with the tree check fixed, `pnpm smoke:managed` reached its next assertion and failed there: the image's `starter-content/` holds the four generated design files (`designs/defaults.yaml`, `designs/document-designs/plain.yaml`, `designs/document-designs/whitepaper.yaml`, `designs/themes/corporate.yaml`) that DG-323 added to `stageStarterContent`, and the smoke's expected list (`SMOKE_STARTER_CONTENT`) never named them. The smoke now adds `starterDesignContent(repoRoot)`'s paths, as `scripts/tests/starter-project.test.mjs` does; the smoke-source test asserts it (fails with the smoke at the first commit, passes with the fix). Ran: `node --test scripts/tests/managed-illustration-smoke-allowlist.test.mjs` (3/3), `pnpm gate` (green, 257 s), `pnpm gate --db` (6 suites, green, 361 s), `pnpm build:managed`, `pnpm image:managed` and `pnpm smoke:managed` (exit 0).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-11-23
 

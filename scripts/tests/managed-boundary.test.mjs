@@ -113,6 +113,47 @@ test("no server or app module imports the Git history reader", () => {
   assert.deepEqual(violations, []);
 });
 
+// DG-80 operator restore (supervisor decision 2026-11-24, pending owner review):
+// a database-credential CLI, never an HTTP route or MCP tool. Only the CLI
+// (scripts/restore-managed.mjs) and tests load the restore service, and only the
+// service reads through the restore repository.
+const RESTORE_ONLY = "server/managed/restore-services.mjs";
+
+test("no server or app module imports the operator restore service", () => {
+  const violations = [];
+  for (const file of [
+    ...sources(join(root, "server")),
+    ...sources(join(root, "src")),
+  ]) {
+    const self = relative(root, file).split("\\").join("/");
+    if (self === RESTORE_ONLY) continue;
+    for (const [, specifier] of readFileSync(file, "utf8").matchAll(SPECIFIER))
+      if (
+        specifier.startsWith(".") &&
+        resolved(file, specifier) === RESTORE_ONLY
+      )
+        violations.push(`${self} -> ${RESTORE_ONLY}`);
+  }
+  assert.deepEqual(violations, []);
+});
+
+test("only the operator restore service uses the restore repository", () => {
+  const allowed = new Set([
+    RESTORE_ONLY,
+    "server/managed/repositories/restores.mjs",
+  ]);
+  const violations = [];
+  for (const file of [
+    ...sources(join(root, "server")),
+    ...sources(join(root, "src")),
+  ]) {
+    const self = relative(root, file).split("\\").join("/");
+    if (!allowed.has(self) && readFileSync(file, "utf8").includes(".restores."))
+      violations.push(self);
+  }
+  assert.deepEqual(violations, []);
+});
+
 // Everything the backup modules load, transitively, inside the repository.
 function backupImportClosure() {
   const seen = new Set(),

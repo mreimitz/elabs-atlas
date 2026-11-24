@@ -1,0 +1,580 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  BACKUP_FORMAT,
+  BACKUP_FORMAT_VERSION,
+  BACKUP_MANIFEST_NAME,
+} from "../../server/managed/backup-export-services.mjs";
+import {
+  chooseRestoreFolder,
+  createRestoreServices,
+  planRestoreItem,
+  restorePlanDigest,
+  RESTORE_FORMAT,
+  RESTORE_FORMAT_VERSION,
+  selectBackupItems,
+} from "../../server/managed/restore-services.mjs";
+import {
+  formatRestoreReport,
+  loadRestoreEnvironment,
+  parseRestoreArgs,
+  readSelectedItems,
+  readVerifiedBackup,
+  runRestoreCli,
+  validBackupPath,
+} from "../restore-managed.mjs";
+
+const A = "00000000-0000-4000-8000-00000000000a",
+  B = "00000000-0000-4000-8000-00000000000b",
+  F = "00000000-0000-4000-8000-00000000000f",
+  G = "00000000-0000-4000-8000-000000000010",
+  T = "00000000-0000-4000-8000-0000000000aa",
+  R = "00000000-0000-4000-8000-0000000000bb";
+const DIGEST = `sha256:${"a".repeat(64)}`;
+const sha = (bytes) =>
+  `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+
+test("the restore reads exactly the backup format the nightly backup writes", () => {
+  assert.equal(RESTORE_FORMAT, BACKUP_FORMAT);
+  assert.equal(RESTORE_FORMAT_VERSION, BACKUP_FORMAT_VERSION);
+});
+
+test("selection: exactly one mode, every name in the backup, no repeats", () => {
+  const manifest = {
+    items: [
+      { documentId: A, path: "team/a.yaml" },
+      { documentId: B, path: "personal/b.yaml" },
+    ],
+  };
+  assert.deepEqual(
+    selectBackupItems(manifest, { documentIds: [B] }).map((i) => i.path),
+    ["personal/b.yaml"],
+  );
+  assert.deepEqual(
+    selectBackupItems(manifest, { paths: ["team/a.yaml"] }).map(
+      (i) => i.documentId,
+    ),
+    [A],
+  );
+  assert.equal(selectBackupItems(manifest, { all: true }).length, 2);
+  const code = (fn) => {
+    try {
+      fn();
+    } catch (error) {
+      return error.code;
+    }
+    return "none";
+  };
+  assert.equal(
+    code(() => selectBackupItems(manifest, {})),
+    "invalid-input",
+  );
+  assert.equal(
+    code(() => selectBackupItems(manifest, { documentIds: [A], all: true })),
+    "invalid-input",
+  );
+  assert.equal(
+    code(() => selectBackupItems(manifest, { documentIds: [A, A] })),
+    "invalid-input",
+  );
+  assert.equal(
+    code(() => selectBackupItems(manifest, { documentIds: [F] })),
+    "not-in-backup",
+  );
+  assert.equal(
+    code(() => selectBackupItems(manifest, { paths: ["team/x.yaml"] })),
+    "not-in-backup",
+  );
+});
+
+test("folder choice: original while usable, else a fallback that is not another person's area", () => {
+  const usable = { trashed: false, curated: false, personalOwnerId: null };
+  const base = {
+    ownerId: A,
+    originalFolderId: F,
+    original: usable,
+    fallbackFolderId: G,
+    fallback: usable,
+  };
+  assert.deepEqual(chooseRestoreFolder(base), {
+    folderId: F,
+    folderSource: "original",
+  });
+  for (const original of [
+    null,
+    { ...usable, trashed: true },
+    { ...usable, curated: true },
+  ])
+    assert.deepEqual(chooseRestoreFolder({ ...base, original }), {
+      folderId: G,
+      folderSource: "fallback",
+    });
+  assert.deepEqual(
+    chooseRestoreFolder({
+      ...base,
+      original: null,
+      fallbackFolderId: null,
+      fallback: null,
+    }),
+    { reason: "folder-missing" },
+  );
+  assert.deepEqual(
+    chooseRestoreFolder({ ...base, original: null, fallback: null }),
+    { reason: "fallback-folder-unusable" },
+  );
+  assert.deepEqual(
+    chooseRestoreFolder({
+      ...base,
+      original: null,
+      fallback: { ...usable, curated: true },
+    }),
+    { reason: "fallback-folder-unusable" },
+  );
+  assert.deepEqual(
+    chooseRestoreFolder({
+      ...base,
+      original: null,
+      fallback: { ...usable, personalOwnerId: B },
+    }),
+    { reason: "fallback-folder-not-owners-area" },
+  );
+  assert.deepEqual(
+    chooseRestoreFolder({
+      ...base,
+      original: null,
+      fallback: { ...usable, personalOwnerId: A },
+    }),
+    { folderId: G, folderSource: "fallback" },
+  );
+});
+
+test("item decision: append, skip, create, private draft and every refusal", () => {
+  const live = {
+    documentId: A,
+    kind: "diagram",
+    visibility: "shared",
+    headContentHash: `sha256:${"b".repeat(64)}`,
+    foreign: false,
+  };
+  const place = { trashed: false, curated: false, personalOwnerId: null };
+  const item = {
+    kind: "diagram",
+    contentHash: DIGEST,
+    existing: null,
+    existingPlace: null,
+    ownerKnown: true,
+    folder: { folderId: F, folderSource: "original" },
+    placeable: true,
+    valid: true,
+  };
+  const on = (existing, extra = {}) =>
+    planRestoreItem({ ...item, existing, existingPlace: place, ...extra });
+  assert.deepEqual(on(live), { action: "append" });
+  assert.deepEqual(on({ ...live, headContentHash: DIGEST }), {
+    action: "skip-identical",
+    reason: "current",
+  });
+  assert.deepEqual(
+    on({ ...live, headContentHash: DIGEST, viaEarlierRestore: true }),
+    { action: "skip-identical", reason: "restored-earlier" },
+  );
+  assert.equal(on({ ...live, kind: "component" }).reason, "kind-changed");
+  assert.equal(
+    on({ ...live, foreign: true }).reason,
+    "document-of-another-tenant",
+  );
+  assert.equal(
+    on(live, { existingPlace: { ...place, curated: true } }).reason,
+    "curated-area",
+  );
+  assert.equal(on(live, { existingPlace: null }).reason, "folder-unreadable");
+  assert.equal(
+    on(live, { valid: false }).reason,
+    "invalid-content-on-shared-document",
+  );
+  assert.deepEqual(on({ ...live, visibility: "private" }, { valid: false }), {
+    action: "append",
+  });
+  assert.deepEqual(planRestoreItem(item), {
+    action: "create",
+    disposition: "original-visibility",
+  });
+  assert.deepEqual(planRestoreItem({ ...item, valid: false }), {
+    action: "create",
+    disposition: "private-draft",
+  });
+  assert.equal(
+    planRestoreItem({ ...item, ownerKnown: false }).reason,
+    "owner-missing",
+  );
+  assert.equal(
+    planRestoreItem({ ...item, folder: { reason: "folder-missing" } }).reason,
+    "folder-missing",
+  );
+  assert.equal(
+    planRestoreItem({ ...item, placeable: false }).reason,
+    "folder-refuses-kind",
+  );
+  assert.equal(
+    planRestoreItem({ ...item, kind: "presentation" }).reason,
+    "kind-not-restorable",
+  );
+});
+
+test("the plan digest covers every decision field", () => {
+  const items = [
+    {
+      path: "team/a.yaml",
+      sourceDocumentId: A,
+      sourceRevisionId: R,
+      contentHash: DIGEST,
+      kind: "diagram",
+      title: "A",
+      action: "create",
+      disposition: "original-visibility",
+      folderId: F,
+      ownerId: B,
+      visibility: "shared",
+      targetDocumentId: A,
+    },
+  ];
+  const base = {
+    tenantId: T,
+    manifestHash: DIGEST,
+    fallbackFolderId: null,
+    items,
+  };
+  const d = restorePlanDigest(base);
+  assert.match(d, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(restorePlanDigest(structuredClone(base)), d);
+  for (const [key, value] of [
+    ["folderId", G],
+    ["visibility", "private"],
+    ["ownerId", A],
+    ["action", "append"],
+    ["targetDocumentId", null],
+    ["title", "B"],
+  ])
+    assert.notEqual(
+      restorePlanDigest({ ...base, items: [{ ...items[0], [key]: value }] }),
+      d,
+      key,
+    );
+  assert.notEqual(restorePlanDigest({ ...base, fallbackFolderId: G }), d);
+  assert.notEqual(
+    restorePlanDigest({ ...base, manifestHash: `sha256:${"c".repeat(64)}` }),
+    d,
+  );
+});
+
+function fakeStore() {
+  return {
+    read: async () => {
+      throw new Error("the store must not be read");
+    },
+    transaction: async () => {
+      throw new Error("the store must not be written");
+    },
+  };
+}
+const entry = (bytes, extra = {}) => ({
+  path: "team/a.yaml",
+  documentId: A,
+  revisionId: R,
+  contentHash: sha(bytes),
+  byteLength: bytes.byteLength,
+  kind: "diagram",
+  visibility: "shared",
+  title: "A",
+  owner: { id: B, displayName: "B" },
+  folderId: F,
+  ...extra,
+});
+const actor = { id: B };
+
+test("the service refuses a backup whose bytes, format or tenant do not match before reading the store", async () => {
+  const services = createRestoreServices({ store: fakeStore(), tenantId: T });
+  const bytes = new TextEncoder().encode("kind: diagram\n");
+  const backup = (over = {}, item = { entry: entry(bytes), bytes }) => ({
+    format: RESTORE_FORMAT,
+    formatVersion: RESTORE_FORMAT_VERSION,
+    tenantId: T,
+    manifestHash: DIGEST,
+    items: [item],
+    ...over,
+  });
+  const code = async (b) =>
+    services.preview({ actor, backup: b, requestId: "r" }).then(
+      () => "none",
+      (e) => e.code,
+    );
+  const changed = new TextEncoder().encode("kind: diagram\n#");
+  assert.equal(
+    await code(backup({}, { entry: entry(bytes), bytes: changed })),
+    "backup-integrity-failed",
+  );
+  assert.equal(
+    await code(backup({}, { entry: entry(bytes, { byteLength: 99 }), bytes })),
+    "backup-integrity-failed",
+  );
+  assert.equal(
+    await code(backup({ formatVersion: 2 })),
+    "backup-format-unsupported",
+  );
+  assert.equal(
+    await code(backup({ format: "other" })),
+    "backup-format-unsupported",
+  );
+  assert.equal(await code(backup({ tenantId: F })), "backup-tenant-mismatch");
+  assert.equal(
+    await code(
+      backup({}, { entry: entry(bytes, { documentId: "nope" }), bytes }),
+    ),
+    "backup-manifest-invalid",
+  );
+  await assert.rejects(
+    services.apply({
+      actor,
+      backup: backup(),
+      requestId: "r",
+    }),
+    { code: "invalid-input" },
+  );
+});
+
+test("CLI arguments: preview by default, apply only with a plan digest", () => {
+  const base = ["--backup", "b", "--actor", A];
+  const parsed = parseRestoreArgs([...base, "--document", B, "--json"]);
+  assert.equal(parsed.apply, false);
+  assert.equal(parsed.json, true);
+  assert.deepEqual(parsed.documentIds, [B]);
+  assert.deepEqual(
+    parseRestoreArgs([...base, "--path", "a", "--path", "b"]).paths,
+    ["a", "b"],
+  );
+  assert.equal(
+    parseRestoreArgs([...base, "--all", "--apply", "--expect-plan", DIGEST])
+      .expectPlan,
+    DIGEST,
+  );
+  for (const argv of [
+    ["--actor", A, "--all"],
+    ["--backup", "b", "--all"],
+    ["--backup", "b", "--actor", "A", "--all"],
+    base,
+    [...base, "--all", "--document", B],
+    [...base, "--document", B, "--document", B],
+    [...base, "--document", "x"],
+    [...base, "--all", "--apply"],
+    [...base, "--all", "--expect-plan", DIGEST],
+    [...base, "--all", "--apply", "--expect-plan", "sha256:x"],
+    [...base, "--all", "--fallback-folder", "x"],
+    [...base, "--all", "--backup", "c"],
+    [...base, "--all", "stray"],
+    [...base, "--all", "--unknown"],
+  ])
+    assert.throws(
+      () => parseRestoreArgs(argv),
+      { code: "usage" },
+      argv.join(" "),
+    );
+});
+
+test("CLI environment: explicit database and identity only", () => {
+  const env = {
+    ATLAS_RESTORE_DATABASE_URL: "postgres://x",
+    ATLAS_RESTORE_IDENTITY_CONFIG: "i.json",
+    ATLAS_RESTORE_CLIENT_SECRET: "s",
+    ATLAS_RESTORE_SESSION_TOKEN: "t",
+  };
+  assert.equal(loadRestoreEnvironment(env).tls, "verify");
+  assert.throws(
+    () => loadRestoreEnvironment({ ...env, ATLAS_RESTORE_DATABASE_URL: "" }),
+    { code: "database-config-required" },
+  );
+  assert.throws(
+    () =>
+      loadRestoreEnvironment({ ...env, ATLAS_RESTORE_DATABASE_TLS: "maybe" }),
+    { code: "database-config-required" },
+  );
+  for (const key of [
+    "ATLAS_RESTORE_IDENTITY_CONFIG",
+    "ATLAS_RESTORE_CLIENT_SECRET",
+    "ATLAS_RESTORE_SESSION_TOKEN",
+  ])
+    assert.throws(() => loadRestoreEnvironment({ ...env, [key]: "" }), {
+      code: "identity-required",
+    });
+  // Import's variables never configure a restore.
+  assert.throws(
+    () =>
+      loadRestoreEnvironment({
+        ATLAS_IMPORT_DATABASE_URL: "postgres://x",
+      }),
+    { code: "database-config-required" },
+  );
+});
+
+test("backup paths stay relative and inside the backup", () => {
+  assert.equal(validBackupPath("team/a.yaml"), true);
+  for (const p of [
+    "",
+    "/a",
+    "a//b",
+    "../a",
+    "a/../b",
+    "./a",
+    "a\\b",
+    "a\0b",
+    7,
+  ])
+    assert.equal(validBackupPath(p), false, String(p));
+});
+
+function writeBackup(files, extra = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-restore-"));
+  const items = [];
+  for (const [path, text] of Object.entries(files)) {
+    const bytes = Buffer.from(text);
+    mkdirSync(join(dir, ...path.split("/").slice(0, -1)), { recursive: true });
+    writeFileSync(join(dir, ...path.split("/")), bytes);
+    items.push({ path, contentHash: sha(bytes), byteLength: bytes.byteLength });
+  }
+  const manifest = {
+    format: BACKUP_FORMAT,
+    formatVersion: BACKUP_FORMAT_VERSION,
+    tenantId: T,
+    items,
+    ...extra,
+  };
+  const manifestBytes = Buffer.from(JSON.stringify(manifest));
+  writeFileSync(join(dir, BACKUP_MANIFEST_NAME), manifestBytes);
+  return { dir, manifest, manifestHash: sha(manifestBytes) };
+}
+
+test("the whole backup is verified against its manifest before anything is planned", async (t) => {
+  const ok = writeBackup({ "team/a.yaml": "a\n", "personal/b.yaml": "b\n" });
+  t.after(() => rmSync(ok.dir, { recursive: true, force: true }));
+  const read = await readVerifiedBackup(ok.dir);
+  assert.equal(read.manifestHash, ok.manifestHash);
+  assert.equal(read.manifest.items.length, 2);
+  const selected = await readSelectedItems(read.rootReal, [
+    read.manifest.items[1],
+  ]);
+  assert.equal(Buffer.from(selected[0].bytes).toString(), "b\n");
+
+  // Any listed file that changed, vanished, became a symlink or escapes refuses the run.
+  const changed = writeBackup({ "team/a.yaml": "a\n" });
+  t.after(() => rmSync(changed.dir, { recursive: true, force: true }));
+  writeFileSync(join(changed.dir, "team", "a.yaml"), "tampered\n");
+  await assert.rejects(readVerifiedBackup(changed.dir), {
+    code: "backup-integrity-failed",
+  });
+  const missing = writeBackup({ "team/a.yaml": "a\n" });
+  t.after(() => rmSync(missing.dir, { recursive: true, force: true }));
+  rmSync(join(missing.dir, "team", "a.yaml"));
+  await assert.rejects(readVerifiedBackup(missing.dir), {
+    code: "backup-integrity-failed",
+  });
+  const linked = writeBackup({ "team/a.yaml": "a\n", "team/b.yaml": "a\n" });
+  t.after(() => rmSync(linked.dir, { recursive: true, force: true }));
+  rmSync(join(linked.dir, "team", "b.yaml"));
+  symlinkSync(
+    join(linked.dir, "team", "a.yaml"),
+    join(linked.dir, "team", "b.yaml"),
+  );
+  await assert.rejects(readVerifiedBackup(linked.dir), {
+    code: "backup-integrity-failed",
+  });
+  const escaping = writeBackup(
+    {},
+    { items: [{ path: "../x.yaml", contentHash: DIGEST, byteLength: 1 }] },
+  );
+  t.after(() => rmSync(escaping.dir, { recursive: true, force: true }));
+  await assert.rejects(readVerifiedBackup(escaping.dir), {
+    code: "backup-integrity-failed",
+  });
+  // A non-item file the manifest lists (an image, a comment file) is verified too.
+  const extraFile = writeBackup(
+    { "team/a.yaml": "a\n" },
+    {
+      documentImages: {
+        files: [{ path: "document-images/x.png", contentHash: DIGEST }],
+      },
+    },
+  );
+  t.after(() => rmSync(extraFile.dir, { recursive: true, force: true }));
+  await assert.rejects(readVerifiedBackup(extraFile.dir), {
+    code: "backup-integrity-failed",
+  });
+  const noManifest = mkdtempSync(join(tmpdir(), "atlas-restore-"));
+  t.after(() => rmSync(noManifest, { recursive: true, force: true }));
+  await assert.rejects(readVerifiedBackup(noManifest), {
+    code: "backup-manifest-invalid",
+  });
+});
+
+test("the CLI refuses a tampered backup before it opens the database", async (t) => {
+  const b = writeBackup({ "team/a.yaml": "a\n" });
+  t.after(() => rmSync(b.dir, { recursive: true, force: true }));
+  writeFileSync(join(b.dir, "team", "a.yaml"), "b\n");
+  let opened = false;
+  await assert.rejects(
+    runRestoreCli({
+      argv: ["--backup", b.dir, "--actor", A, "--all"],
+      env: {
+        ATLAS_RESTORE_DATABASE_URL: "postgres://x",
+        ATLAS_RESTORE_IDENTITY_CONFIG: "i.json",
+        ATLAS_RESTORE_CLIENT_SECRET: "s",
+        ATLAS_RESTORE_SESSION_TOKEN: "t",
+      },
+      deps: {
+        createStore: () => {
+          opened = true;
+          return {};
+        },
+      },
+    }),
+    { code: "backup-integrity-failed" },
+  );
+  assert.equal(opened, false);
+});
+
+test("the terminal report escapes control and bidi characters and names the rerun", () => {
+  const text = formatRestoreReport({
+    mode: "preview",
+    manifestHash: DIGEST,
+    planDigest: DIGEST,
+    scope: { notRestored: ["blocks", "images"] },
+    summary: { create: 1 },
+    items: [
+      {
+        action: "create",
+        path: "team/‮a.yaml",
+        title: "x\u001b[2J",
+        folderSource: "original",
+        folderId: F,
+        visibility: "private",
+        disposition: "private-draft",
+        valid: false,
+        diagnosticCount: 2,
+      },
+    ],
+  });
+  assert.equal(text.includes(String.fromCodePoint(0x1b)), false);
+  assert.equal(text.includes(String.fromCodePoint(0x202e)), false);
+  assert.match(text, /\\u202e/);
+  assert.match(text, /private draft/);
+  assert.match(text, /Not restored: blocks, images\./);
+  assert.match(text, new RegExp(`--apply --expect-plan ${DIGEST}`));
+});

@@ -12,7 +12,7 @@ track: "azure-internal"
 effort: "L (estimate; revalidate before implementation)"
 depends_on: ["DG-78","DG-74","DG-65"]
 source: "planning/Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md"
-mcp: "n/a: backups, no hosted capability"
+mcp: "n/a: backups and an operator restore CLI acting with a database credential, no hosted capability (supervisor decision 2026-11-24, pending owner review)"
 ---
 
 

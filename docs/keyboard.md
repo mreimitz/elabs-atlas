@@ -205,8 +205,8 @@ takes a key typed into text). `Alt` `F10`, `Mod` `K` and `Esc` are bound by the 
 A story (DG-289) has its own keys, read by the story player rather than the shell keymap. The
 keys come from `STORY_KEYS` and `operationForKey` in `src/story-player/navigation.ts`; the
 player decides who owns the focus (`src/story-player/chrome/story-keys.ts`). Each control on
-the story's control strip shows its key, and every key has a control, so nothing needs the
-keyboard. Present and Explore use the same keys.
+the story's control strip names its key in its tooltip (no key chips, `.claude/rules/ui-controls.md`),
+and every key has a control, so nothing needs the keyboard. Present and Explore use the same keys.
 
 | Keys         | What it does                                                                                                                                                                                                                                          |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -238,7 +238,11 @@ gray plate when a detour is waiting, and its tooltip names the detour.
 - **A deep link** (`#story/<story>/<scene>`) opens the scene on its own: there is no Back and no
   Return, and the strip offers "Story overview" and "Start the main route" instead.
 - **Reduced motion** (the system setting, or Atlas's own motion setting): every key goes to the
-  same place, and the scene changes at once instead of fading in.
+  same place, and the scene changes at once instead of fading in. Nothing on the page animates
+  while it loads either.
+- **A strip menu** (Explore with several detours, or More on a phone) hands the focus back to
+  its button when it closes, without opening that button's tooltip, so the next `Esc` still
+  closes the map or goes back.
 - **On a phone** the strip shows Continue, Return and Map; the other controls are under More.
 - **At the end of a detour** `→` goes back to the scene the detour hangs from, so one clicker
   button is enough to get back on the route; `↑` goes back at any point.

@@ -18,8 +18,23 @@
  * - DG-364: the reader's one bar below the scene passes its route dots as `rail` and draws the
  *   scene title in its bar above (`hideTitle`): the dots take the title's place, between Back
  *   and the next button, which names the next scene.
+ *
+ * `.claude/rules/ui-controls.md` (owner decision 2026-11-22), as the pad (`story-pad.tsx`) draws
+ * it: Continue is the one accent control; Back, Return, Explore, Map and More are bare icons
+ * (Explore on the gray plate, a detour waits; Map on it while open); a control that names a
+ * destination the icon could not (Continue main story, Go to, a section, Story overview, Start
+ * the main route, Leave frame) is a gray plate with its label. No borders, no key chips: each
+ * control's name and shortcut are in its tooltip.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import {
   Button,
   DropdownMenu,
@@ -28,9 +43,20 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  Kbd,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from "@elabs-ai/components-ui";
 import { cn } from "@elabs-ai/components-ui/lib/cn";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  EllipsisVertical,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
 import type {
   ExploreChoice,
   KeyOperation,
@@ -86,60 +112,153 @@ function useWide(): boolean {
   return wide;
 }
 
-function Keys({ op }: { op: KeyOperation }) {
-  const names = keyNamesFor(op);
-  if (!names.length) return null;
+/**
+ * A control's tooltip: its name, then its shortcut (the one place the key is shown).
+ *
+ * `menuOpen` marks a menu's trigger. A closing menu hands focus back to its trigger, and that
+ * focus is not a request for the tooltip: shown, it would take the next `Esc` (a tooltip closes
+ * first), so `Esc` would no longer close the map or go back. The tooltip stays closed until the
+ * pointer leaves the trigger or the focus moves on.
+ */
+function Tip({
+  label,
+  keyOp,
+  menuOpen,
+  children,
+}: {
+  readonly label: string;
+  readonly keyOp?: KeyOperation;
+  readonly menuOpen?: boolean;
+  readonly children: ReactNode;
+}) {
+  const key = keyOp ? keyNamesFor(keyOp)[0] : undefined;
+  const [open, setOpen] = useState(false);
+  const quiet = useRef(false);
+  const wasOpen = useRef(false);
+  // A layout effect: it runs before the menu's focus scope hands the focus back.
+  useLayoutEffect(() => {
+    if (wasOpen.current && !menuOpen) quiet.current = true;
+    wasOpen.current = Boolean(menuOpen);
+  }, [menuOpen]);
+  const wake = () => {
+    quiet.current = false;
+  };
+  const control =
+    menuOpen === undefined
+      ? {}
+      : {
+          open: open && !menuOpen,
+          onOpenChange: (next: boolean) => {
+            if (next && quiet.current) return;
+            setOpen(next);
+          },
+        };
   return (
-    <span aria-hidden="true" className="flex shrink-0 items-center gap-0.5">
-      {names.slice(0, 1).map((name) => (
-        <Kbd key={name}>{name}</Kbd>
-      ))}
-    </span>
+    <Tooltip {...control}>
+      <TooltipTrigger asChild onBlur={wake} onPointerLeave={wake}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-[24rem]">
+        {label}
+        {key ? (
+          <span data-tooltip-shortcut className="ms-2 text-background/70">
+            {key}
+          </span>
+        ) : null}
+      </TooltipContent>
+    </Tooltip>
   );
 }
+
+type ButtonProps = Omit<
+  ComponentProps<typeof Button>,
+  "children" | "variant" | "size"
+>;
+
+interface StripButtonProps extends ButtonProps {
+  readonly slot: string;
+  readonly label: string;
+  readonly keyOp?: KeyOperation;
+  /** A bare icon; without one, the label on the gray plate (or the accent). */
+  readonly icon?: LucideIcon;
+  readonly primary?: boolean;
+  /** An icon on the gray plate: a detour waits, or the map is open. */
+  readonly plate?: boolean;
+  readonly grow?: boolean;
+}
+
+/** One strip control; forwards its ref so a menu or a tooltip can be its trigger. */
+const StripButton = forwardRef<HTMLButtonElement, StripButtonProps>(
+  function StripButton(
+    {
+      slot,
+      label,
+      keyOp,
+      icon: Icon,
+      primary,
+      plate,
+      grow,
+      className,
+      ...rest
+    },
+    ref,
+  ) {
+    const pressed = rest["aria-pressed"] === true;
+    return (
+      <Button
+        ref={ref}
+        type="button"
+        variant={
+          primary
+            ? "default"
+            : Icon && !plate && !pressed
+              ? "ghost"
+              : "secondary"
+        }
+        size={Icon ? "icon" : "default"}
+        data-story-control={slot}
+        aria-label={label}
+        aria-keyshortcuts={keyOp ? ariaKeysFor(keyOp) || undefined : undefined}
+        {...rest}
+        className={cn(
+          Icon ? "shrink-0" : "min-w-0",
+          !Icon && (grow ? "flex-1 sm:flex-none" : "shrink-0"),
+          className,
+        )}
+      >
+        {Icon ? (
+          <Icon aria-hidden="true" />
+        ) : (
+          <span className="min-w-0 max-w-[16rem] truncate">{label}</span>
+        )}
+      </Button>
+    );
+  },
+);
 
 interface ControlProps {
   readonly slot: string;
   readonly label: string;
   readonly keyOp?: KeyOperation;
-  readonly showKeys: boolean;
+  readonly icon?: LucideIcon;
   readonly primary?: boolean;
+  readonly plate?: boolean;
   readonly disabled?: boolean;
   readonly pressed?: boolean;
   readonly grow?: boolean;
   readonly onClick?: () => void;
-  readonly children?: ReactNode;
 }
 
-function Control({
-  slot,
-  label,
-  keyOp,
-  showKeys,
-  primary,
-  disabled,
-  pressed,
-  grow,
-  onClick,
-  children,
-}: ControlProps) {
+function Control({ label, keyOp, pressed, ...props }: ControlProps) {
   return (
-    <Button
-      type="button"
-      variant={primary ? "default" : "outline"}
-      data-story-control={slot}
-      aria-label={label}
-      aria-keyshortcuts={keyOp ? ariaKeysFor(keyOp) || undefined : undefined}
-      aria-pressed={pressed}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      className={cn("min-w-0", grow ? "flex-1 sm:flex-none" : "shrink-0")}
-    >
-      <span className="min-w-0 max-w-[16rem] truncate">{label}</span>
-      {children}
-      {showKeys && keyOp ? <Keys op={keyOp} /> : null}
-    </Button>
+    <Tip label={label} keyOp={keyOp}>
+      <StripButton
+        label={label}
+        keyOp={keyOp}
+        aria-pressed={pressed}
+        {...props}
+      />
+    </Tip>
   );
 }
 
@@ -234,7 +353,6 @@ export function ControlStrip({
     <Control
       slot="leave-frame"
       label="Leave frame"
-      showKeys={wide}
       keyOp="leave-frame"
       onClick={onLeaveFrame}
     />
@@ -245,7 +363,7 @@ export function ControlStrip({
       slot="map"
       label="Map"
       keyOp="map"
-      showKeys={wide}
+      icon={Workflow}
       pressed={Boolean(mapOpen)}
       onClick={onMap}
     />
@@ -256,7 +374,6 @@ export function ControlStrip({
       slot="continue"
       label={cont?.label ?? END_OF_STORY_LABEL}
       keyOp="continue"
-      showKeys={wide}
       primary
       grow
       disabled={!cont}
@@ -274,8 +391,7 @@ export function ControlStrip({
         slot="return"
         label={ret.label}
         keyOp="return"
-        showKeys={wide}
-        grow={!wide}
+        icon={ArrowUp}
         onClick={go(ret)}
       />
     ) : null;
@@ -287,7 +403,7 @@ export function ControlStrip({
       data-layout={wide ? "wide" : "narrow"}
       className="flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-2 border-t border-border bg-background px-3 py-1.5"
     >
-      {children}
+      <TooltipProvider>{children}</TooltipProvider>
     </nav>
   );
 
@@ -302,7 +418,6 @@ export function ControlStrip({
           slot="overview"
           label="Story overview"
           keyOp="overview"
-          showKeys={wide}
           onClick={runOverview}
         />
       </>,
@@ -336,17 +451,15 @@ export function ControlStrip({
           {mapControl}
           {rest.length || choices.length ? (
             <DropdownMenu open={open} onOpenChange={setOpen}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  data-story-control="more"
-                  aria-label="More story controls"
-                  className="shrink-0"
-                >
-                  More
-                </Button>
-              </DropdownMenuTrigger>
+              <Tip label="More story controls" menuOpen={open}>
+                <DropdownMenuTrigger asChild>
+                  <StripButton
+                    slot="more"
+                    label="More story controls"
+                    icon={EllipsisVertical}
+                  />
+                </DropdownMenuTrigger>
+              </Tip>
               <DropdownMenuContent align="end" className="max-w-[90vw]">
                 {rest.map((item) => (
                   <DropdownMenuItem
@@ -389,7 +502,7 @@ export function ControlStrip({
           slot="back"
           label={back.label}
           keyOp="back"
-          showKeys
+          icon={ArrowLeft}
           onClick={go(back)}
         />
       ) : null}
@@ -402,7 +515,6 @@ export function ControlStrip({
             slot="overview"
             label={overview.label}
             keyOp="overview"
-            showKeys
             onClick={go(overview)}
           />
         ) : null}
@@ -410,7 +522,6 @@ export function ControlStrip({
           <Control
             slot="start-main-route"
             label={startMain.label}
-            showKeys={false}
             onClick={go(startMain)}
           />
         ) : null}
@@ -419,25 +530,19 @@ export function ControlStrip({
             key={s.to}
             slot="section-entry"
             label={s.label}
-            showKeys={false}
             onClick={go(s)}
           />
         ))}
         {gotos.map((g) => (
-          <Control
-            key={g.edgeId}
-            slot="goto"
-            label={g.label}
-            showKeys={false}
-            onClick={go(g)}
-          />
+          <Control key={g.edgeId} slot="goto" label={g.label} onClick={go(g)} />
         ))}
         {explore && !severalBranches && choices[0] ? (
           <Control
             slot="explore"
             label={choiceLabel(choices[0])}
             keyOp="explore"
-            showKeys
+            icon={ArrowDown}
+            plate={!choices[0].unavailable}
             disabled={choices[0].unavailable}
             onClick={go(explore, choices[0])}
           />
@@ -447,19 +552,21 @@ export function ControlStrip({
             open={Boolean(exploreOpen)}
             onOpenChange={(next) => onExploreOpenChange?.(next)}
           >
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                data-story-control="explore"
-                aria-label={`Explore, ${choices.length} branches`}
-                aria-keyshortcuts={ariaKeysFor("explore")}
-                className="shrink-0"
-              >
-                Explore
-                <Keys op="explore" />
-              </Button>
-            </DropdownMenuTrigger>
+            <Tip
+              label={`Explore, ${choices.length} branches`}
+              keyOp="explore"
+              menuOpen={Boolean(exploreOpen)}
+            >
+              <DropdownMenuTrigger asChild>
+                <StripButton
+                  slot="explore"
+                  label={`Explore, ${choices.length} branches`}
+                  keyOp="explore"
+                  icon={ArrowDown}
+                  plate
+                />
+              </DropdownMenuTrigger>
+            </Tip>
             <DropdownMenuContent align="end" className="max-w-[28rem]">
               <DropdownMenuLabel>Explore a branch</DropdownMenuLabel>
               {choices.map((choice) => (
@@ -476,12 +583,7 @@ export function ControlStrip({
           </DropdownMenu>
         ) : null}
         {main ? (
-          <Control
-            slot="continue-main"
-            label={main.label}
-            showKeys={false}
-            onClick={go(main)}
-          />
+          <Control slot="continue-main" label={main.label} onClick={go(main)} />
         ) : null}
         {continueControl}
         {mapControl}

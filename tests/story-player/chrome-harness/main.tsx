@@ -70,7 +70,16 @@ for (const scene of manifest.scenes as ReadableScene[]) {
 const nav = createNavigator(manifest);
 const FRAME_SCENE = "s-demo";
 const stub = createStubFactory();
-const stage = document.getElementById("stage") as HTMLElement;
+// DG-289: as on the product's page, only the mount root is in the HTML. Markup there is styled
+// before the stylesheet arrives (it is injected by script) and changes when it does, so the strip's
+// header and the stage are made here, after it.
+const player = document.getElementById("player") as HTMLElement;
+const stripRoot = document.createElement("header");
+stripRoot.id = "strip";
+const stage = document.createElement("main");
+stage.id = "stage";
+stage.className = "relative min-h-0 flex-1";
+player.append(stripRoot, stage);
 const containers = new Map<string, HTMLElement>();
 const container = (key: string) => {
   let el = containers.get(key);
@@ -285,7 +294,7 @@ function Strip() {
   );
 }
 
-createRoot(document.getElementById("strip") as HTMLElement).render(
+createRoot(stripRoot).render(
   <StrictMode>
     <Strip />
   </StrictMode>,

@@ -1312,6 +1312,24 @@ body:has([data-feedback-overlay]) [data-sonner-toaster] {
   pointer-events: none;
 }
 
+/* DG-289: the tokens' reduced-motion backstop (below) gives every element `transition: all
+   0.01ms`, the page, its body and the app's mount root included. Those three are styled before
+   the stylesheet arrives (in a dev build it is injected by script), so its arrival changes their
+   inherited values (`tab-size` 8 to 4, from preflight) and starts a transition on each. An
+   element mounted under a parent still mid-transition inherits the old value and starts its own
+   when the parent's ends, one frame per level, so the deepest controls were still transitioning
+   a quarter of a second later. None of the three ever animates: no transition on them, and the
+   values change once, at once. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion-pref="full"]),
+  :root:not([data-motion-pref="full"]) body,
+  :root:not([data-motion-pref="full"])
+    body
+    > div[id]:not([class*="transition"]):not([class*="animate"]) {
+    transition-property: none;
+  }
+}
+
 /* Study 8 (N4), DG-361: the tokens' reduced-motion backstop gives every element
    `transition-duration: 0.01ms`, so an element with no transition of its own gets
    `transition: all 0.01ms`, and each restyle compares every animatable property of every element.

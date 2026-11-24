@@ -93,6 +93,7 @@ async function open({
   reducedMotion = "no-preference",
   hash = "",
   context,
+  init,
 } = {}) {
   const ctx =
     context ??
@@ -100,6 +101,7 @@ async function open({
       viewport: { width, height },
       reducedMotion,
     }));
+  if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const errors = [];
   const requests = [];
@@ -362,8 +364,30 @@ try {
 
   // ── Reduced motion: same destinations, instant change ─────────────────────────────────
   {
-    const tab = await open({ reducedMotion: "reduce" });
+    // `tab-size` is set once, on the root (preflight), and only inherited below it: a transition
+    // of it anywhere is the stylesheet's arrival cascading down the tree one frame per level,
+    // which left the deepest controls transitioning when the scene changed (DG-289,
+    // src/index.css). Recorded from the page's first style on.
+    const tab = await open({
+      reducedMotion: "reduce",
+      init: () => {
+        window.__inherited = [];
+        addEventListener(
+          "transitionrun",
+          (event) => {
+            if (event.propertyName === "tab-size")
+              window.__inherited.push(event.target.nodeName.toLowerCase());
+          },
+          true,
+        );
+      },
+    });
     const { page } = tab;
+    assert.deepEqual(
+      await page.evaluate(() => window.__inherited),
+      [],
+      "no tab-size transition while the page loads under reduced motion",
+    );
     await focusStage(page);
     let v = await press(page, "ArrowRight");
     assert.equal(v.scene, "s-overview");

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story navigation controller and the scene adapter contract"
 description: "Build the pure navigation model shared by Present and Explore (Continue, Explore with contextual return, Return, Back over actual history, Go to, Map, deep links without fabricated history, per-instance return for repeated linked sections) and the scene adapter contract (load, render, focus, local beats, pause, dispose, capture/restore, static fallback, accessible description) that every scene type implements, with session state living only in the open tab."
 tags: ["roadmap", "DG-289"]
-timestamp: "2026-11-24T10:28:16Z"
+timestamp: "2026-11-24T10:45:29Z"
 status: "active"
 depends_on: ["DG-288"]
 effort: "M (4–5 days)"
@@ -25,7 +25,7 @@ Owner decisions S2, S3 and S16: branching stories with a clear main route, detou
 
 - [x] Navigation model as a React-free module with the 15 concept cases encoded as unit tests, including nested detours and the same linked section visited twice.
 - [x] Adapter contract typed and documented; a placeholder adapter and a test-only stub adapter prove it (the slide adapter is DG-223's, the native adapters DG-290's); capability flags drive the controls shown.
-- [ ] Keyboard map (Right/Continue, Down/Explore, Up/Return, Left/Back, M/Map, Escape rules for frames) and reduced-motion behaviour documented in docs/keyboard.md.
+- [x] Keyboard map (Right/Continue, Down/Explore, Up/Return, Left/Back, M/Map, Escape rules for frames) and reduced-motion behaviour documented in docs/keyboard.md.
 - [x] State survives a reload within the tab only (URL plus session storage under the account prefix); closing the tab ends the session; nothing is written to the server (test).
 
 ## Linked research

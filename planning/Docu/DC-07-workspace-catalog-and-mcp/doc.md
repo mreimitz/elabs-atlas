@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-11-24T12:00:37Z"
+timestamp: "2026-11-24T12:12:49Z"
 status: "current"
 ---
 
@@ -483,6 +483,21 @@ Completed 2026-11-24. Roadmap item: [DG-452](/Roadmap/completed/DG-452-mcp-media
 
 - `server/managed/mcp/public-edit.mjs`
 - `server/managed/mcp/media-tools.mjs`
+
+### DG-453 — MCP file import into a Personal draft
+
+Completed 2026-11-24. Roadmap item: [DG-453](/Roadmap/completed/DG-453-mcp-file-import-into/item.md).
+
+**Shipped:** Hosted MCP file import: file_import starts a job that imports one PDF, Word or PowerPoint file into a new private Personal draft and answers its jobId; file_import_status answers running, done or failed, and a restart reads as interrupted (d331eba8, contract 4.7.0, 154 tools); the job's lease renewal and outcome pass the revocation gate as the person who started it (cf1f7c57)
+
+**Planned vs delivered:** Built as DG-388 milestone 5. Evidence: combined proof on fa58d739 (2026-11-24) found the ungated job writes and the stale tool-count pin; fixed in cf1f7c57 with a fail-without-fix proof, managed-revocation-window plus managed-file-import-jobs 44/44 on main, managed-mcp DB suite 29/29 on 5fbeac36; Downloading the original imported file from MCP excluded by the owner (2026-11-24: browser only)
+
+**Known gaps:** No MCP download of the original imported file (owner exclusion)
+
+**Where the code lives:**
+
+- `server/managed/file-import-jobs.mjs`
+- `server/managed/mcp/file-import-tools.mjs`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

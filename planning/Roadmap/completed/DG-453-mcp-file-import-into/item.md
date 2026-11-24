@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "MCP file import into a Personal draft"
 description: "An AI client imports a PDF or an Office file into the person's Personal draft through the same convert service and the same import as the app's Import a file."
 tags: ["roadmap", "DG-453"]
-timestamp: "2026-11-24T14:00:00Z"
-status: "planned"
+timestamp: "2026-11-24T12:12:49Z"
+status: "done"
 mcp: "in-item"
 ---
 

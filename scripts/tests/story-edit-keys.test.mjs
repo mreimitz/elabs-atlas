@@ -66,6 +66,7 @@ after(() => server.close());
 const load = (path) => server.ssrLoadModule(`${root}${path}`);
 const read = (path) => readFileSync(`${root}${path}`, "utf8");
 const { sceneKeyTarget } = await load("src/story-editor/scene-keys.ts");
+const { createSceneWheel } = await load("src/story-editor/scene-wheel.ts");
 const width = await load("src/story-editor/story-panel-width.ts");
 const { StoryPanel } = await load("src/story-editor/story-panel.tsx");
 const { storyEditorActions } = await load("src/story-editor/store.ts");
@@ -110,6 +111,58 @@ function page() {
 }
 
 const FIVE = { position: 2, count: 5, selected: false };
+
+/** The slide stage with a box and a slot in it, and a filmstrip beside it. */
+function stagePage() {
+  document.body.innerHTML = `
+    <section data-slot="story-slides">
+      <div data-slot="story-slide-stage" id="stage"><button id="box">Box</button>
+        <div id="slot" contenteditable="true"><span id="in-slot">Title</span></div>
+        <div class="monaco-editor"><textarea id="monaco"></textarea></div></div>
+      <ol id="strip"><li><button id="thumb">1</button></li></ol>
+    </section>`;
+  return (id) => document.getElementById(id);
+}
+
+/** A wheel event as the stage sees it: `deltaY` pixels at `timeStamp` milliseconds. */
+const wheel = (deltaY, timeStamp, target, extra = {}) => ({
+  deltaX: 0,
+  deltaY,
+  deltaMode: 0,
+  ctrlKey: false,
+  metaKey: false,
+  defaultPrevented: false,
+  timeStamp,
+  target,
+  ...extra,
+});
+
+/**
+ * One trackpad swipe as macOS sends it: deltas that rise for about 100 ms, then an inertia tail
+ * that decays over more than a second, one event every 16 ms (`sign` 1: down, -1: up).
+ */
+function swipe(start, sign = 1) {
+  const deltas = [2, 6, 14, 30, 48, 60, 64];
+  for (let d = 60; d >= 1; d = Math.floor(d * 0.93)) deltas.push(d);
+  for (let i = 0; i < 40; i += 1) deltas.push(1);
+  return deltas.map((d, i) => ({ delta: sign * d, at: start + i * 16 }));
+}
+
+/** Feeds `events` to `track` as a pane would: each position answered becomes the next state. */
+function run(track, events, target, state = FIVE) {
+  let position = state.position;
+  let moves = 0;
+  const answers = [];
+  for (const { delta, at, extra } of events) {
+    const to = track(wheel(delta, at, target, extra), { ...state, position });
+    answers.push(to);
+    if (to !== null && to !== position) {
+      moves += 1;
+      position = to;
+    }
+  }
+  return { position, moves, answers };
+}
 
 test("Page Down and Page Up change scene always, also while a box is selected, and Home and End go to the ends", () => {
   const el = page();
@@ -385,4 +438,128 @@ test("the Notes field fills the panel's height, on every scene, and is never siz
   } finally {
     unmount();
   }
+});
+
+test("the wheel over the stage: one mouse notch moves one scene, down the next and up the previous", () => {
+  const el = stagePage();
+  for (const target of [el("stage"), el("box")]) {
+    const track = createSceneWheel();
+    assert.equal(track(wheel(100, 1000, target), FIVE), 3);
+    assert.equal(track(wheel(-100, 2000, target), FIVE), 1);
+  }
+  // Firefox counts a notch in lines (3 lines, 48 px), a page wheel in pages.
+  assert.equal(
+    createSceneWheel()(wheel(3, 10, el("stage"), { deltaMode: 1 }), FIVE),
+    3,
+  );
+  assert.equal(
+    createSceneWheel()(wheel(-1, 10, el("stage"), { deltaMode: 2 }), FIVE),
+    1,
+  );
+  // A horizontal swipe counts on its own axis: right the next, left the previous.
+  assert.equal(
+    createSceneWheel()(wheel(0, 10, el("stage"), { deltaX: 40 }), FIVE),
+    3,
+  );
+  assert.equal(
+    createSceneWheel()(wheel(2, 10, el("stage"), { deltaX: -40 }), FIVE),
+    1,
+  );
+});
+
+test("one trackpad swipe with its inertia moves exactly one scene, and the whole tail stays the pane's", () => {
+  const el = stagePage();
+  const events = swipe(1000);
+  assert.ok(
+    events.at(-1).at - events[0].at > 1000,
+    "the tail lasts over a second",
+  );
+  const down = run(createSceneWheel(), events, el("stage"));
+  assert.equal(down.moves, 1);
+  assert.equal(down.position, 3);
+  // Every event of the gesture is handled (the page does not scroll), none moves again.
+  assert.ok(down.answers.every((to) => to !== null));
+  const up = run(createSceneWheel(), swipe(1000, -1), el("box"));
+  assert.deepEqual([up.moves, up.position], [1, 1]);
+});
+
+test("a pause ends the gesture: two swipes move two scenes, two notches two", () => {
+  const el = stagePage();
+  const first = swipe(1000);
+  const second = swipe(first.at(-1).at + 400);
+  const result = run(createSceneWheel(), [...first, ...second], el("stage"));
+  assert.deepEqual([result.moves, result.position], [2, 4]);
+  const notches = run(
+    createSceneWheel(),
+    [
+      { delta: 100, at: 0 },
+      { delta: 100, at: 500 },
+      { delta: -100, at: 1000 },
+    ],
+    el("stage"),
+  );
+  assert.deepEqual([notches.moves, notches.position], [3, 3]);
+  // A touch below the threshold moves nothing but is still the pane's.
+  assert.equal(createSceneWheel()(wheel(3, 10, el("stage")), FIVE), 2);
+});
+
+test("the wheel stays the browser's with Ctrl or Cmd, while a box is selected, over a field and outside the stage", () => {
+  const el = stagePage();
+  const track = createSceneWheel();
+  assert.equal(
+    track(wheel(100, 10, el("stage"), { ctrlKey: true }), FIVE),
+    null,
+  );
+  assert.equal(
+    track(wheel(100, 20, el("stage"), { metaKey: true }), FIVE),
+    null,
+  );
+  assert.equal(
+    track(wheel(100, 30, el("box")), { ...FIVE, selected: true }),
+    null,
+  );
+  for (const id of ["slot", "in-slot", "monaco", "strip", "thumb"])
+    assert.equal(createSceneWheel()(wheel(100, 10, el(id)), FIVE), null, id);
+  assert.equal(createSceneWheel()(wheel(100, 10, document.body), FIVE), null);
+  // Something inside the stage already used it (a live figure zooms with the wheel).
+  assert.equal(
+    createSceneWheel()(
+      wheel(100, 10, el("stage"), { defaultPrevented: true }),
+      FIVE,
+    ),
+    null,
+  );
+  // A pinch arrives as Ctrl and the wheel in the middle of a swipe: it zooms and moves nothing.
+  const pinch = swipe(1000).map((e, i) =>
+    i < 10 ? { ...e, extra: { ctrlKey: true } } : e,
+  );
+  const result = run(createSceneWheel(), pinch, el("stage"));
+  assert.equal(result.moves, 1);
+  assert.deepEqual(result.answers.slice(0, 10), Array(10).fill(null));
+});
+
+test("the wheel at the deck's ends is the pane's and moves nowhere", () => {
+  const el = stagePage();
+  assert.equal(
+    createSceneWheel()(wheel(100, 10, el("stage")), { ...FIVE, position: 4 }),
+    4,
+  );
+  assert.equal(
+    createSceneWheel()(wheel(-100, 10, el("stage")), { ...FIVE, position: 0 }),
+    0,
+  );
+  assert.equal(
+    createSceneWheel()(wheel(100, 10, el("stage")), { ...FIVE, count: 0 }),
+    null,
+  );
+});
+
+test("the pane listens for the wheel on its stage, not passive, only while its keys are on", () => {
+  const pane = read("src/story-editor/slides-pane.tsx");
+  assert.match(pane, /ref=\{stageRef\}\s+data-slot="story-slide-stage"/);
+  assert.match(
+    pane,
+    /stage\?\.addEventListener\("wheel", onWheel, \{ passive: false \}\)/,
+  );
+  assert.match(pane, /\}, \[keysOn, staged\]\);/);
 });

@@ -365,6 +365,12 @@ beside them, or the page itself. The Previous and Next buttons under the slide d
   the edge follows it and letting go keeps the width. The width is yours, kept in this browser
   across scenes and reloads.
 - Holding a key down moves one scene, not one per repeat.
+- **The wheel over the slide changes scene too**, one scene per gesture, while nothing on the
+  slide is selected: one notch of a mouse wheel, or one swipe on a trackpad with the glide that
+  follows it, moves one scene (down or right the next, up or left the previous). A pause of a
+  fifth of a second ends the gesture. `Ctrl` or `Cmd` with the wheel, and a pinch, stay the
+  browser's zoom; over a slot being edited, the source editor, or a live figure (which zooms with
+  the wheel) the wheel stays theirs. It comes from `src/story-editor/scene-wheel.ts`.
 
 ## When shortcuts are ignored
 

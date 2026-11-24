@@ -17,7 +17,8 @@ export const SCENE_KEY_SCOPE =
   '[data-slot="story-slides"], [data-slot="story-panel"]';
 
 /** Fields with keys of their own: nothing typed there changes scene. */
-const OWN_TEXT = "input, textarea, select, [contenteditable], .monaco-editor";
+export const OWN_TEXT =
+  "input, textarea, select, [contenteditable], .monaco-editor";
 
 /** Controls with arrows (and Home and End) of their own. */
 const OWN_ARROWS =

@@ -81,6 +81,7 @@ import { applyEditorOperations } from "./slide-actions";
 import { Filmstrip } from "./filmstrip";
 import { InsertMenu, type FindAssets } from "./insert-menu";
 import { sceneKeyTarget } from "./scene-keys";
+import { createSceneWheel } from "./scene-wheel";
 import { markStoryStep, useStoryHistory } from "./story-history";
 import { editorDiagnostics, type ValidationSources } from "./validation-model";
 import { SlotLayer } from "./slot-layer";
@@ -397,25 +398,39 @@ export function SlidesPane({
     selected: !!story.selection?.nodeId,
     path,
   };
+  // The wheel over the stage changes scene too, one scene per gesture (`scene-wheel.ts`).
+  const stageRef = useRef<HTMLDivElement>(null);
   const keysOn = editable && !isolatedStage;
+  // The stage appears only once the deck shows a slide: the wheel listener follows it.
+  const staged = !!shown;
   useEffect(() => {
     if (!keysOn) return;
-    const onKey = (event: KeyboardEvent) => {
-      const { deck, position, selected, path } = sceneKeys.current;
-      const to = sceneKeyTarget(event, {
-        position,
-        count: deck.length,
-        selected,
-      });
+    const move = (event: Event, to: number | null) => {
       if (to === null) return;
       event.preventDefault();
+      const { deck, position, path } = sceneKeys.current;
       const next = deck[to];
       if (to !== position && next)
         storyEditorActions.present(path, { slideId: next.id, index: to });
     };
+    const state = () => {
+      const { deck, position, selected } = sceneKeys.current;
+      return { position, count: deck.length, selected };
+    };
+    const onKey = (event: KeyboardEvent) =>
+      move(event, sceneKeyTarget(event, state()));
+    const wheelTarget = createSceneWheel();
+    const onWheel = (event: WheelEvent) =>
+      move(event, wheelTarget(event, state()));
+    const stage = stageRef.current;
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [keysOn]);
+    // Not passive: a wheel the pane takes must not also reach the page.
+    stage?.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      stage?.removeEventListener("wheel", onWheel);
+    };
+  }, [keysOn, staged]);
   const options = useMemo(
     () => ({
       resolve: templatePreviewResolve,
@@ -597,6 +612,7 @@ export function SlidesPane({
           </div>
         ) : null}
         <div
+          ref={stageRef}
           data-slot="story-slide-stage"
           className="grid min-h-0 flex-1 place-items-center overflow-hidden p-4"
           style={{ containerType: "size" }}

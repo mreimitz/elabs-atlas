@@ -5,6 +5,8 @@
  * and Page Down still changes scene; keys typed into a slot being edited change nothing. The Notes
  * field fills the panel and keeps its size from scene to scene. The panel's left edge widens it
  * from the keyboard and with the pointer, and the width survives a scene change and a reload.
+ * The wheel over the stage changes scene one scene per gesture: one notch moves one scene, one
+ * trackpad swipe with its inertia moves exactly one, and Ctrl with the wheel stays the browser's.
  *
  * Called from managed-e2e-browser.mjs with its helpers, as `runSlideEditorWalk` is:
  * `{ api, check, shot, personalRootId, wearTheme, openDocumentEditor, storyHead }`.
@@ -127,6 +129,86 @@ export async function runSlideKeysWalk(origin, { admin }, deps) {
     walked,
     seen.join(" "),
   );
+
+  // The wheel over the stage: one scene per gesture, Ctrl with the wheel stays the browser's.
+  const stage = admin.locator('[data-slot="story-slide-stage"]');
+  const stageBox = await stage.boundingBox();
+  if (stageBox)
+    await admin.mouse.move(
+      stageBox.x + stageBox.width * 0.75,
+      stageBox.y + stageBox.height * 0.75,
+    );
+  await admin.mouse.wheel(0, 100);
+  const notchDown = await reaches("s-two");
+  await admin.waitForTimeout(400);
+  await admin.mouse.wheel(0, -100);
+  const notchUp = await reaches("s-one");
+  check(
+    `${who}: one wheel notch over the stage moves one scene, down the next and up the previous`,
+    notchDown && notchUp,
+    `${notchDown} ${notchUp} ${await scene()}`,
+  );
+  await admin.waitForTimeout(400);
+  // One trackpad swipe as macOS sends it: rising deltas, then over a second of inertia, one
+  // event every 16 ms. The scene changes once, and every event is the pane's (none scrolls).
+  const swipe = await stage.evaluate(async (element) => {
+    const slidesEl = element.closest('[data-slot="story-slides"]');
+    const changes = [];
+    const observer = new MutationObserver(() =>
+      changes.push(slidesEl.getAttribute("data-slide-id")),
+    );
+    observer.observe(slidesEl, { attributeFilter: ["data-slide-id"] });
+    const deltas = [2, 6, 14, 30, 48, 60, 64];
+    for (let d = 60; d >= 1; d = Math.floor(d * 0.93)) deltas.push(d);
+    for (let i = 0; i < 40; i += 1) deltas.push(1);
+    const rect = element.getBoundingClientRect();
+    const started = performance.now();
+    let unhandled = 0;
+    for (const deltaY of deltas) {
+      const handled = !element.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY,
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.x + rect.width * 0.75,
+          clientY: rect.y + rect.height * 0.75,
+        }),
+      );
+      if (!handled) unhandled += 1;
+      await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+    const ms = Math.round(performance.now() - started);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    observer.disconnect();
+    return { events: deltas.length, ms, unhandled, changes };
+  });
+  check(
+    `${who}: one trackpad swipe with its inertia over the stage moves exactly one scene`,
+    swipe.ms > 1000 &&
+      swipe.unhandled === 0 &&
+      JSON.stringify(swipe.changes) === JSON.stringify(["s-two"]) &&
+      (await scene()) === "s-two",
+    JSON.stringify(swipe),
+  );
+  await admin.waitForTimeout(400);
+  const zoom = await stage.evaluate(async (element) => {
+    const event = new WheelEvent("wheel", {
+      deltaY: 100,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    element.dispatchEvent(event);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return event.defaultPrevented;
+  });
+  check(
+    `${who}: Ctrl with the wheel over the stage keeps the scene and stays the browser's zoom`,
+    zoom === false && (await scene()) === "s-two",
+    `${zoom} ${await scene()}`,
+  );
+  await pagePress("Home");
+  await reaches("s-one");
 
   // A selected box keeps the arrows (they nudge it); Page Down still changes scene.
   const frame = admin.locator('[data-box-frame="b-one"]');

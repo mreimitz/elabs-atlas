@@ -301,5 +301,5 @@ test("the contract lists the facade with its operations, actions and version", (
   ]);
   assert.ok(mcp.facades.offered.includes("people"));
   assert.ok(!mcp.exclusions.planned.some((e) => e.family === "people"));
-  assert.equal(mcp.serverInfo.version, "4.2.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0
+  assert.equal(mcp.serverInfo.version, "4.3.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0
 });

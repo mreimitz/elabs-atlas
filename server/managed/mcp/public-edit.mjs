@@ -143,9 +143,16 @@ const FACADE_VERBS = Object.freeze({
   // (image_create, project_set, product_create): in Public only with editLive.
   // upload and stage change the document's Media (stage also its version and
   // etag), and a picture has no Personal copy, like document_block_put.
+  // DG-452: so does every other verb that changes the Media (a picture's name
+  // or folder, its deletion, and the Media folders), by the document it is of.
   media: Object.freeze({
     upload: { kind: "live", documents: (args) => [args.documentId] },
     stage: { kind: "live", documents: (args) => [args.documentId] },
+    "update-item": { kind: "live", documents: (args) => [args.documentId] },
+    "delete-item": { kind: "live", documents: (args) => [args.documentId] },
+    "create-folder": { kind: "live", documents: (args) => [args.documentId] },
+    "update-folder": { kind: "live", documents: (args) => [args.documentId] },
+    "delete-folder": { kind: "live", documents: (args) => [args.documentId] },
     promote: { kind: "live", folders: (args) => [args.folderId] },
   }),
   project: Object.freeze({

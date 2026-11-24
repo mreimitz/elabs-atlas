@@ -8,8 +8,9 @@
  * row and audit counts as they were (counted right before the refusals, never across a write).
  * The people changes and the template import store the tool's revision as kind mcp. Writes
  * change state, so the route and the tool each act on their own identical document or project.
- * from-catalog's allowed path needs a seeded Public catalog entry; managed-starter-content and
- * the unit registry test cover it, this suite its refusals.
+ * from-catalog's allowed path runs on the release catalog seeded as startup seeds it (DG-452).
+ * `/mcp` is composition's own adapter (composed.dependencies.mcp, DG-452), so a verb composition
+ * does not wire fails here; only the key's authentication is this suite's (its stored keys).
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -41,11 +42,11 @@ import { createCatalogCompatibility } from "../../server/managed/catalog-compati
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import {
   MCP_PATH,
-  mcpAdapter,
   mcpMethodNotAllowed,
   mcpRoutes,
 } from "../../server/managed/routes/mcp.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
+import { seedCatalogIfEmpty } from "../../server/managed/hosted-catalog-seed.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
@@ -353,6 +354,22 @@ test("DG-335 E3 media, story, project and product verbs match their routes", asy
   await migrateManaged({ connectionString: url, ssl: false });
   await db.connect();
   const store = open();
+  // DG-452: the release catalog seeded as startup does (managed-catalog-all-products), so
+  // from-catalog's allowed path has an entry; the pack's curation travels with it.
+  assert.equal(
+    (
+      await seedCatalogIfEmpty(
+        store,
+        {
+          ...engine.RELEASE_CATALOG,
+          curation: engine.RELEASE_CURATION ?? null,
+          entryUpgrade: engine.RELEASE_ENTRY_UPGRADE ?? null,
+        },
+        { tenantId },
+      )
+    ).seeded,
+    true,
+  );
 
   const { employee, bySession, byKey, evidence } = people(store);
   const administratorEvidence = createGroupAdministratorEvidence({
@@ -381,9 +398,30 @@ test("DG-335 E3 media, story, project and product verbs match their routes", asy
     }),
   };
   const composed = composeManagedServices({
-    services: { store: null, identity: configInput, cursorKeys },
+    // DG-452: composition builds the MCP adapter itself, as in production.
+    services: {
+      store: null,
+      identity: configInput,
+      cursorKeys,
+      mcpEnabled: true,
+    },
     seams: {
       store,
+      // The suite's stored keys by secret, as the identity harness has no pepper here; the
+      // mcp.connect decision after it is composition's own.
+      createApiKeyAuthentication: () => ({
+        authenticateApiKey: async (key) => {
+          const actor = byKey.get(key);
+          if (!actor) throw new IdentityError("authentication-required");
+          return actor;
+        },
+      }),
+      mcpRateLimit: {
+        capacity: 10000,
+        refillPerMinute: 100000,
+        personCapacity: 10000,
+        personRefillPerMinute: 100000,
+      },
       loadEngine: () => engine,
       administratorEvidence,
       oidcConfigurationFactory: async () => {
@@ -406,6 +444,7 @@ test("DG-335 E3 media, story, project and product verbs match their routes", asy
     "templateImports",
     "projects",
     "products",
+    "mcp",
   ])
     assert.ok(composed.dependencies[name], name);
   const settings = {
@@ -431,32 +470,9 @@ test("DG-335 E3 media, story, project and product verbs match their routes", asy
       },
     },
   });
-  const mcpPort = await serveMcp(t, {
-    mcp: mcpAdapter({
-      ...composed.dependencies,
-      // As composition wires them: the image asset adapter as `images` (verb
-      // promote) and the story contract and manifest services as `stories`.
-      images: composed.dependencies.imageAssets,
-      stories: {
-        contract: (args) =>
-          composed.dependencies.presentationContracts.contract(args),
-        manifest: (args) => composed.dependencies.storyManifests.manifest(args),
-      },
-      allowedOrigins: [ORIGIN],
-      appOrigin: ORIGIN,
-      rateLimit: {
-        capacity: 10000,
-        refillPerMinute: 100000,
-        personCapacity: 10000,
-        personRefillPerMinute: 100000,
-      },
-      authenticateBearer: async (key) => {
-        const actor = byKey.get(key);
-        if (!actor) throw new IdentityError("authentication-required");
-        return actor;
-      },
-    }),
-  });
+  // DG-452: composition's own MCP adapter, with the E3 wrappers it passes (`images`, `stories`,
+  // `mcpStoryReadiness`), never one rebuilt here from raw dependencies.
+  const mcpPort = await serveMcp(t, { mcp: composed.dependencies.mcp });
 
   const unsafe = (who, extra = {}) => ({
     Cookie: `__Host-atlas_session=${who.token}`,
@@ -1085,6 +1101,8 @@ test("DG-335 E3 media, story, project and product verbs match their routes", asy
       );
       assert.deepEqual(contributors(toolJoined), [ada.actor.id]);
       assert.equal(routeJoined.headers.etag, await etagOf(viaRoute));
+      // DG-452: the tool's etag is the stored one, as the route's header is.
+      assert.equal(toolJoined.etag, await etagOf(viaTool));
       assert.equal(await headKind(viaTool), "mcp");
       assert.equal(await headKind(viaRoute), "edit");
 
@@ -1110,6 +1128,8 @@ test("DG-335 E3 media, story, project and product verbs match their routes", asy
         contributors(routeHanded.json),
       );
       assert.deepEqual(contributors(toolHanded), []);
+      assert.equal(routeHanded.headers.etag, await etagOf(viaRoute));
+      assert.equal(toolHanded.etag, await etagOf(viaTool));
       assert.equal(await headKind(viaTool), "mcp");
       assert.equal(await headKind(viaRoute), "edit");
     },
@@ -1123,7 +1143,7 @@ test("DG-335 E3 media, story, project and product verbs match their routes", asy
         catalog: "catalog/no-vendor/no-entry",
       };
       // The entry is read before the folder is checked, so both answers are the
-      // unknown entry's; this suite seeds no catalog entry to reach the folder check.
+      // unknown entry's (the seeded release catalog has no such vendor).
       const before = await counts();
       for (const who of [olga, otto])
         sameRefusal(
@@ -1138,6 +1158,70 @@ test("DG-335 E3 media, story, project and product verbs match their routes", asy
         before,
         "a refused create writes nothing",
       );
+    },
+  );
+
+  await t.test(
+    "product from-catalog: an entry of the seeded release catalog makes a product as the route's 201 does, each in its own new folder",
+    async () => {
+      // DG-452: one vendor entry of the seeded release catalog (not a part, no product yet).
+      const all = ok(await send(olga, "GET", "/api/catalog/all"));
+      const entry = (all.entries ?? [])
+        .filter(
+          (one) =>
+            !one.part &&
+            one.product === undefined &&
+            /^[a-z0-9][a-z0-9-]*$/.test(one.vendor ?? "") &&
+            /^[a-z0-9][a-z0-9-]*$/.test(one.slug ?? ""),
+        )
+        .sort((x, y) => x.name.localeCompare(y.name))[0];
+      assert.ok(entry, "the seeded release catalog has a vendor entry");
+      // Olga's own Personal documents folder: a product there needs no free Public slug,
+      // so the route and the tool make one from the same entry side by side.
+      const parentFolderId = (
+        await personalFolders(folders, {
+          actor: olga.actor,
+          requestId: randomUUID(),
+        })
+      ).children["personal-documents"].id;
+      const body = {
+        parentFolderId,
+        catalog: `catalog/${entry.vendor}/${entry.slug}`,
+      };
+      const route = await send(
+        olga,
+        "POST",
+        "/api/v1/products/from-catalog",
+        body,
+      );
+      assert.equal(route.status, 201, route.body);
+      const mcp = withoutVerb(
+        await tool(olga, "product", { verb: "from-catalog", ...body }),
+        "from-catalog",
+      );
+      // Each answer names its own new product and folder (and its own icon, when one was made).
+      const differ = ["documentId", "folderId", "iconDocumentId"];
+      sameShape(route.json, mcp, differ, "from-catalog");
+      assert.notEqual(mcp.documentId, route.json.documentId);
+      assert.notEqual(mcp.folderId, route.json.folderId);
+      assert.equal(
+        mcp.iconDocumentId === null,
+        route.json.iconDocumentId === null,
+        "both made an icon, or neither",
+      );
+      if (mcp.iconDocumentId !== null)
+        assert.notEqual(mcp.iconDocumentId, route.json.iconDocumentId);
+      for (const answer of [route.json, mcp]) {
+        const { rows } = await db.query(
+          "SELECT d.kind,d.folder_id FROM documents d WHERE d.id=$1",
+          [answer.documentId],
+        );
+        assert.deepEqual(
+          rows.map((row) => [row.kind, row.folder_id]),
+          [["product", answer.folderId]],
+          "the answer names the product it made",
+        );
+      }
     },
   );
 });

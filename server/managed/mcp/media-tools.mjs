@@ -141,7 +141,10 @@ const ITEM_VIEW = {
   required: ["id", "folderId", "name", "assetId", "etag"],
 };
 
-/** upload, stage and promote: a change in Public only with editLive (public-edit.mjs). */
+/**
+ * Every verb that changes the Media, and stage and promote: a change in Public only with
+ * editLive (public-edit.mjs; DG-452 added update-item, delete-item and the folder verbs).
+ */
 const EDIT_LIVE_ARG = { type: "boolean", description: EDIT_LIVE.live };
 
 const WRITE_ERRORS = [
@@ -355,14 +358,14 @@ export function mediaFacade({
       },
       "update-item": {
         hint: "write",
-        summary:
-          "Renames a picture (name), moves it to another folder of the same Media (parentId, null for the top level), or both. Returns the MediaItem with its new etag.",
+        summary: `Renames a picture (name), moves it to another folder of the same Media (parentId, null for the top level), or both. Returns the MediaItem with its new etag.${PUBLIC_DESCRIBED.live}`,
         properties: {
           documentId: DOCUMENT,
           itemId: ITEM,
           etag: ETAG,
           name: NAME,
           parentId: PARENT,
+          editLive: EDIT_LIVE_ARG,
         },
         required: ["documentId", "itemId", "etag"],
         example: {
@@ -388,9 +391,13 @@ export function mediaFacade({
       },
       "delete-item": {
         hint: "destructive",
-        summary:
-          "Deletes a picture from the Media. Refused with media-in-use while the document's text (draft or publication) still shows it: remove the image from the text first.",
-        properties: { documentId: DOCUMENT, itemId: ITEM, etag: ETAG },
+        summary: `Deletes a picture from the Media. Refused with media-in-use while the document's text (draft or publication) still shows it: remove the image from the text first.${PUBLIC_DESCRIBED.live}`,
+        properties: {
+          documentId: DOCUMENT,
+          itemId: ITEM,
+          etag: ETAG,
+          editLive: EDIT_LIVE_ARG,
+        },
         required: ["documentId", "itemId", "etag"],
         example: {
           documentId: SAMPLE_DOCUMENT,
@@ -425,9 +432,13 @@ export function mediaFacade({
       },
       "create-folder": {
         hint: "write",
-        summary:
-          "Creates a folder in the Media, in parentId (null or omitted: the top level). Returns the MediaFolder with its etag.",
-        properties: { documentId: DOCUMENT, name: NAME, parentId: PARENT },
+        summary: `Creates a folder in the Media, in parentId (null or omitted: the top level). Returns the MediaFolder with its etag.${PUBLIC_DESCRIBED.live}`,
+        properties: {
+          documentId: DOCUMENT,
+          name: NAME,
+          parentId: PARENT,
+          editLive: EDIT_LIVE_ARG,
+        },
         required: ["documentId", "name"],
         example: { documentId: SAMPLE_DOCUMENT, name: "Diagrams" },
         errors: [...WRITE_ERRORS, "media-name-taken", "media-full"],
@@ -445,14 +456,14 @@ export function mediaFacade({
       },
       "update-folder": {
         hint: "write",
-        summary:
-          "Renames a folder (name), moves it into another folder of the same Media (parentId, null for the top level), or both. Returns the MediaFolder with its new etag.",
+        summary: `Renames a folder (name), moves it into another folder of the same Media (parentId, null for the top level), or both. Returns the MediaFolder with its new etag.${PUBLIC_DESCRIBED.live}`,
         properties: {
           documentId: DOCUMENT,
           folderId: FOLDER,
           etag: ETAG,
           name: NAME,
           parentId: PARENT,
+          editLive: EDIT_LIVE_ARG,
         },
         required: ["documentId", "folderId", "etag"],
         example: {
@@ -483,9 +494,13 @@ export function mediaFacade({
       },
       "delete-folder": {
         hint: "destructive",
-        summary:
-          "Deletes an empty folder of the Media (a folder that still holds folders or pictures is refused with conflict).",
-        properties: { documentId: DOCUMENT, folderId: FOLDER, etag: ETAG },
+        summary: `Deletes an empty folder of the Media (a folder that still holds folders or pictures is refused with conflict).${PUBLIC_DESCRIBED.live}`,
+        properties: {
+          documentId: DOCUMENT,
+          folderId: FOLDER,
+          etag: ETAG,
+          editLive: EDIT_LIVE_ARG,
+        },
         required: ["documentId", "folderId", "etag"],
         example: {
           documentId: SAMPLE_DOCUMENT,

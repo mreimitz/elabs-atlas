@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import { mediaFacade } from "../../server/managed/mcp/media-tools.mjs";
+import { IMAGE_DATA_MAX_CHARS } from "../../server/managed/mcp/image-tools.mjs";
 import { classifyMessage } from "../../server/managed/mcp/protocol.mjs";
 import { PUBLIC_GUARDED_VERBS } from "../../server/managed/mcp/public-edit.mjs";
 import { storyTools } from "../../server/managed/mcp/story-tools.mjs";
@@ -9,6 +10,8 @@ import { writeError } from "../../server/managed/routes/domain.mjs";
 import { mcpAdapter } from "../../server/managed/routes/mcp.mjs";
 import { MEDIA_SERVICE_METHODS } from "../../server/managed/routes/media.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { compileStory } from "../../server/managed/story-envelope.mjs";
+import { createStoryResolution } from "../../server/managed/story-resolution.mjs";
 import { configInput } from "./helpers/identity-harness.mjs";
 
 // The project and product facades are a new module (DG-335 E3): it loads inside each test
@@ -327,9 +330,15 @@ test("product from-catalog answers an incomplete create as its route does", asyn
 
 test("the Public guard covers the new changes as it covers their older twins", () => {
   assert.ok(PUBLIC_GUARDED_VERBS.story.includes("import-template"));
+  // DG-452: every verb that changes the Media, not only upload and stage.
   assert.deepEqual([...PUBLIC_GUARDED_VERBS.media].sort(), [
+    "create-folder",
+    "delete-folder",
+    "delete-item",
     "promote",
     "stage",
+    "update-folder",
+    "update-item",
     "upload",
   ]);
   assert.deepEqual([...PUBLIC_GUARDED_VERBS.project].sort(), [
@@ -642,6 +651,141 @@ test("registry: import-template refuses data that is not plain base64 before any
   );
 });
 
+test("registry: import-template takes data up to 3 MiB decoded and refuses 4 characters more", async () => {
+  const templateImports = anyRecorder({
+    importTemplate: {
+      value: { document: { id: DOC }, report: {} },
+      etag: ETAG,
+    },
+  });
+  const { protocol } = adapterWith({
+    stories: anyRecorder().adapter,
+    templateImports: templateImports.adapter,
+  });
+  const args = (data) => ({
+    verb: "import-template",
+    folderId: FOLDER,
+    title: "Deck",
+    data,
+  });
+  const over = await callTool(
+    protocol,
+    "story",
+    args("A".repeat(IMAGE_DATA_MAX_CHARS + 4)),
+  );
+  assert.deepEqual([over.ok, over.code], [false, "invalid-request"]);
+  assert.deepEqual(templateImports.calls, [], "refused before any service");
+  const largest = await callTool(
+    protocol,
+    "story",
+    args("A".repeat(IMAGE_DATA_MAX_CHARS)),
+  );
+  assert.equal(largest.ok, true, JSON.stringify(largest.body));
+  const imports = callsOf(templateImports, "importTemplate");
+  assert.equal(imports.length, 1);
+  // Exactly 3 MiB decoded reaches the import.
+  assert.equal(imports[0][1].bytes.length, 3 * 1024 * 1024);
+});
+
+/** A story with one demo scene on its default route, as the resolver inspects it. */
+function demoInspection() {
+  const story = compileStory(
+    `---
+title: Demo
+story:
+  scenes:
+    - { type: demo, id: sc-demo, title: Demo, ref: "https://frames.example/app", fallback: Demo picture }
+  routes:
+    - { id: rt-main, title: Main, default: true, stops: [sc-demo] }
+---
+`,
+    [],
+  ).story;
+  const scene = story.scenes.find((entry) => entry.id === "sc-demo");
+  return {
+    manifest: {
+      story: DOC,
+      title: "Demo",
+      revisionId: REVISION,
+      scenes: [
+        {
+          id: "sc-demo",
+          status: "ok",
+          type: "demo",
+          title: "Demo",
+          documentId: DOC,
+          revisionId: REVISION,
+        },
+      ],
+      sections: [],
+      routes: [],
+      connections: [],
+      diagnostics: [],
+    },
+    envelope: story,
+    entries: new Map([["sc-demo", { type: "demo", entry: scene.entry }]]),
+    settled: new Map(),
+    changed: new Set(),
+  };
+}
+
+test("composition: MCP story readiness reports demo framing notChecked and never asks link-info", async () => {
+  // Owner decision 2026-11-23: Atlas makes no outside fetch on an assistant's behalf, so
+  // composition gives MCP readiness its own instance without link-info, while the route's
+  // readiness asks link-info for each demo address.
+  const lookups = [];
+  const store = {
+    ready: async () => true,
+    read: async () => {
+      throw new StoreError("not-found");
+    },
+    transaction: async () => {
+      throw new StoreError("not-found");
+    },
+    close: async () => {},
+  };
+  const composed = composeManagedServices({
+    services: {
+      identity: configInput,
+      cursorKeys: `k1:${"A".repeat(43)}`,
+      mcpEnabled: true,
+    },
+    seams: {
+      store,
+      // The real resolution (manifests use it too) with this story's inspection.
+      createStoryResolution: (config) => ({
+        ...createStoryResolution(config),
+        inspect: async () => demoInspection(),
+      }),
+      createLinkInfo: () => ({
+        lookup: async ({ url }) => {
+          lookups.push(url);
+          return { url, frameable: true };
+        },
+      }),
+    },
+  });
+  // The control: the route's readiness reaches link-info, which answers frameable.
+  const route = await composed.dependencies.storyReadiness.check({
+    actor: KEY_ACTOR,
+    documentId: DOC,
+  });
+  assert.deepEqual(lookups, ["https://frames.example/app"]);
+  assert.ok(!route.notChecked.includes("demo-framing"), route.notChecked);
+  lookups.length = 0;
+  const answer = await callTool(composed.dependencies.mcp.protocol, "story", {
+    verb: "readiness",
+    documentId: DOC,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.body));
+  assert.equal(answer.value.verb, "readiness");
+  assert.ok(
+    answer.value.notChecked.includes("demo-framing"),
+    JSON.stringify(answer.value.notChecked),
+  );
+  assert.deepEqual(lookups, [], "no outside fetch from MCP");
+});
+
 test("composition wires every E3 verb to its route's service", async () => {
   // A store every read and write of which is not-found: a verb whose service is
   // wired reaches it (not-found); an unwired one answers service-unavailable first.
@@ -784,10 +928,22 @@ function publicWorld(extra = {}) {
 
 /** The E3 change verbs of a Public document or folder, each with its adapter's recorder. */
 function liveCases() {
+  const item = {
+    id: "i-1",
+    folderId: null,
+    name: "Logo",
+    assetId: ASSET,
+    etag,
+  };
+  const mediaFolder = { id: "f-1", parentId: null, name: "Diagrams", etag };
   const media = anyRecorder({
-    upload: {
-      value: { id: "i-1", folderId: null, name: "Logo", assetId: ASSET, etag },
-    },
+    upload: { value: item },
+    // DG-452: the other Media changes, guarded as upload is.
+    updateItem: { value: item },
+    deleteItem: {},
+    createFolder: { value: mediaFolder },
+    updateFolder: { value: mediaFolder },
+    deleteFolder: {},
   });
   const assets = anyRecorder({ upload: { value: { id: ASSET }, etag } });
   const images = anyRecorder({
@@ -825,6 +981,48 @@ function liveCases() {
       "upload",
     ],
     ["media", { ...STAGE, documentId: PUBLIC_DOC }, assets, "upload"],
+    [
+      "media",
+      {
+        verb: "update-item",
+        documentId: PUBLIC_DOC,
+        itemId: ASSET,
+        etag,
+        name: "Logo v2",
+      },
+      media,
+      "updateItem",
+    ],
+    [
+      "media",
+      { verb: "delete-item", documentId: PUBLIC_DOC, itemId: ASSET, etag },
+      media,
+      "deleteItem",
+    ],
+    [
+      "media",
+      { verb: "create-folder", documentId: PUBLIC_DOC, name: "Diagrams" },
+      media,
+      "createFolder",
+    ],
+    [
+      "media",
+      {
+        verb: "update-folder",
+        documentId: PUBLIC_DOC,
+        folderId: FOLDER,
+        etag,
+        parentId: null,
+      },
+      media,
+      "updateFolder",
+    ],
+    [
+      "media",
+      { verb: "delete-folder", documentId: PUBLIC_DOC, folderId: FOLDER, etag },
+      media,
+      "deleteFolder",
+    ],
     [
       "project",
       {

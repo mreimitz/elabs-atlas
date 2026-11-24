@@ -30,19 +30,29 @@
  * problem. Refuses any origin that is not this
  * machine: the development sign-in exists only there, and this never touches a deployment.
  *
- * Options: --origin (http://localhost:<devPort>) --sessions (10) --minutes (3) --users
- * (bea,chris,dana) --p95-ms (1000) --think-ms (400, the mean pause between steps)
+ * `--ephemeral` needs no running server: it starts its own hosted Atlas with a throwaway
+ * database and random ports (`dev-managed.mjs --ephemeral --port 0 --json`, Docker required),
+ * runs against it, and stops it afterwards, also when the run fails or is interrupted, so the
+ * run never writes into a database someone is working in. The summary records the commit.
+ *
+ * Options: --ephemeral, or --origin (http://localhost:<devPort>) --sessions (10) --minutes
+ * (3) --users (bea,chris,dana) --p95-ms (1000) --think-ms (400, the mean pause between steps)
  * --stream-seconds (2) --json <file> --keep.
  */
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   assignPeople,
+  devLifecycle,
   findDataLoss,
   findLeaks,
   guardedStep,
   listedIds,
+  loadTarget,
   routeTable,
   runPhases,
   SETUP_PREFIX,
@@ -53,16 +63,15 @@ import {
 import { localSettings } from "../server/local-settings.mjs";
 
 const USAGE =
-  "usage: node scripts/load-managed.mjs [--origin http://localhost:<devPort>] [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--json <file>] [--keep]";
+  "usage: node scripts/load-managed.mjs [--ephemeral | --origin http://localhost:<devPort>] [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--json <file>] [--keep]";
 
 function options(argv) {
   const { values } = parseArgs({
     args: argv,
     options: {
-      origin: {
-        type: "string",
-        default: `http://localhost:${localSettings().devPort}`,
-      },
+      // No default here: --ephemeral refuses an explicit origin (loadTarget).
+      origin: { type: "string" },
+      ephemeral: { type: "boolean", default: false },
       sessions: { type: "string", default: "10" },
       minutes: { type: "string", default: "3" },
       users: { type: "string", default: "bea,chris,dana" },
@@ -84,12 +93,17 @@ function options(argv) {
       throw new Error(`--${name} must be a number from ${min} to ${max}`);
     return n;
   };
-  const url = new URL(values.origin);
+  const target = loadTarget(
+    values,
+    `http://localhost:${localSettings().devPort}`,
+  );
+  const url = target.ephemeral ? null : new URL(target.origin);
   if (
-    url.protocol !== "http:" ||
-    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-    url.pathname !== "/" ||
-    url.search
+    url &&
+    (url.protocol !== "http:" ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+      url.pathname !== "/" ||
+      url.search)
   )
     throw new Error(
       "--origin must be http://localhost:<port> (or 127.0.0.1, [::1]): the load test runs only against a hosted Atlas on this machine",
@@ -101,7 +115,8 @@ function options(argv) {
   if (!users.length || users.some((u) => !/^[a-z]+$/.test(u)))
     throw new Error("--users is a comma-separated list of first names");
   return {
-    origin: url.origin,
+    ephemeral: target.ephemeral,
+    origin: url?.origin ?? null,
     sessions: Math.round(number("sessions", 1, 50)),
     minutes: number("minutes", 0.1, 120),
     users,
@@ -803,14 +818,144 @@ function session({ origin, run, index, person, rec }) {
   };
 }
 
+const root = fileURLToPath(new URL("../", import.meta.url));
+
+/** The checked-out commit, recorded in the summary; null outside a git checkout. */
+function commit() {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root })
+      .toString()
+      .trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `--ephemeral`: starts a throwaway hosted Atlas (its own PostgreSQL container, state
+ * directory and random loopback ports) in its own process group and waits for its ready line.
+ * Returns `{ origin, stop }`; `stop` ends the whole group as Ctrl+C in a terminal does, and
+ * kills it after 60 s. Throws when it fails, exits or is not ready within 5 minutes.
+ */
+async function startEphemeral() {
+  const child = spawn(
+    process.execPath,
+    [
+      fileURLToPath(new URL("./dev-managed.mjs", import.meta.url)),
+      "--ephemeral",
+      "--port",
+      "0",
+      "--json",
+    ],
+    {
+      cwd: root,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      // The development server sets its development flag itself.
+      env: { ...process.env, ATLAS_DEV_IDENTITY: undefined },
+    },
+  );
+  const stderr = [];
+  child.stderr.on("data", (chunk) => {
+    stderr.push(String(chunk));
+    if (stderr.length > 40) stderr.shift();
+  });
+  const exited = new Promise((done) => {
+    child.once("exit", (code, signal) => done({ code, signal }));
+    child.once("error", (error) => done({ error: error.message }));
+  });
+  let gone = false;
+  exited.then(() => (gone = true));
+  const stop = async () => {
+    if (gone) return;
+    try {
+      process.kill(-child.pid, "SIGINT");
+    } catch {
+      return;
+    }
+    const late = await Promise.race([
+      exited.then(() => false),
+      sleep(60000).then(() => true),
+    ]);
+    if (late) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+      await exited;
+    }
+  };
+  const lines = createInterface({ input: child.stdout });
+  try {
+    const origin = await new Promise((done, fail) => {
+      const timer = setTimeout(
+        () => fail(new Error("the server was not ready within 5 minutes")),
+        300000,
+      );
+      lines.on("line", (line) => {
+        const said = devLifecycle(line);
+        if (said?.origin) {
+          clearTimeout(timer);
+          done(said.origin);
+        } else if (said?.failed) {
+          clearTimeout(timer);
+          fail(new Error(`the server did not start: ${said.failed}`));
+        }
+      });
+      exited.then((how) => {
+        clearTimeout(timer);
+        fail(
+          new Error(
+            `the server exited before it was ready (${JSON.stringify(how)}): ${stderr.join("").trim().slice(-2000)}`,
+          ),
+        );
+      });
+    });
+    return { origin, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
 async function main() {
   let o;
   try {
     o = options(process.argv.slice(2));
+    assignPeople(o.sessions, o.users);
   } catch (error) {
     console.error(`${error.message}\n${USAGE}`);
     return 2;
   }
+  if (!o.ephemeral) return runLoad(o);
+  console.error(
+    "Starting a throwaway hosted Atlas (its own database and ports)...",
+  );
+  let server;
+  try {
+    server = await startEphemeral();
+  } catch (error) {
+    console.error(`Could not start: ${error.message}`);
+    return 2;
+  }
+  // A Ctrl+C reaches this process only (the server runs in its own group): stop it too.
+  const interrupt = () => {
+    server.stop().finally(() => process.exit(130));
+  };
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
+  try {
+    return await runLoad({ ...o, origin: server.origin });
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+    console.error("Stopping the throwaway hosted Atlas...");
+    await server.stop();
+  }
+}
+
+async function runLoad(o) {
   const run =
     new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "") +
     "-" +
@@ -927,6 +1072,8 @@ async function main() {
 
   const summary = {
     run,
+    commit: commit(),
+    server: o.ephemeral ? "ephemeral" : "running",
     origin: o.origin,
     sessions: o.sessions,
     people: o.users,

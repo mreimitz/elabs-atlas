@@ -8,10 +8,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assignPeople,
+  devLifecycle,
   findDataLoss,
   findLeaks,
   guardedStep,
   listedIds,
+  loadTarget,
   percentile,
   routeTable,
   runPhases,
@@ -392,4 +394,54 @@ test("the cleanup runs when the mix or the read back throws", async () => {
   });
   assert.deepEqual(phases, ["work", "readBack", "cleanUp"]);
   assert.equal(fine.fatal, null);
+});
+
+test("--ephemeral reads the throwaway server's origin from its ready line and ignores the rest", () => {
+  const ready = JSON.stringify({
+    event: "dev-managed-ready",
+    origin: "http://localhost:51234",
+    apiOrigin: "http://127.0.0.1:51235",
+  });
+  assert.deepEqual(devLifecycle(ready), { origin: "http://localhost:51234" });
+  assert.deepEqual(
+    devLifecycle(
+      JSON.stringify({
+        event: "dev-managed-failed",
+        message: "Docker is not running",
+      }),
+    ),
+    { failed: "Docker is not running" },
+  );
+  for (const line of [
+    JSON.stringify({ event: "dev-managed-log", message: "Starting database" }),
+    JSON.stringify({ event: "request-complete", status: 200 }),
+    JSON.stringify({ event: "dev-managed-ready" }),
+    "  VITE ready in 900 ms",
+    "",
+  ])
+    assert.equal(devLifecycle(line), null, line);
+});
+
+test("--ephemeral never runs against a named origin; without it the default is this machine's dev port", () => {
+  const fallback = "http://localhost:6181";
+  assert.deepEqual(loadTarget({ ephemeral: true }, fallback), {
+    ephemeral: true,
+    origin: null,
+  });
+  assert.throws(
+    () =>
+      loadTarget(
+        { ephemeral: true, origin: "http://localhost:6181" },
+        fallback,
+      ),
+    /leave out --origin/,
+  );
+  assert.deepEqual(loadTarget({ ephemeral: false }, fallback), {
+    ephemeral: false,
+    origin: fallback,
+  });
+  assert.deepEqual(
+    loadTarget({ ephemeral: false, origin: "http://127.0.0.1:7000" }, fallback),
+    { ephemeral: false, origin: "http://127.0.0.1:7000" },
+  );
 });

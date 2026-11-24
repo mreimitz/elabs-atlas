@@ -280,3 +280,38 @@ export function routeTable(routes) {
     )
     .join("\n");
 }
+
+/**
+ * `--ephemeral`: what one stdout line of `dev-managed.mjs --ephemeral --port 0 --json` says
+ * about the throwaway hosted Atlas it starts. `{ origin }` on its ready line, `{ failed }` on
+ * its failure line, `null` for anything else (a log line, a request line, a line that is not
+ * JSON). Its other lines are the server's own log, which the load test does not read.
+ */
+export function devLifecycle(line) {
+  let event;
+  try {
+    event = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (event?.event === "dev-managed-ready" && typeof event.origin === "string")
+    return { origin: event.origin };
+  if (event?.event === "dev-managed-failed")
+    return { failed: String(event.message ?? "no message") };
+  return null;
+}
+
+/**
+ * Where the load test runs: `--ephemeral` starts its own throwaway server and database and
+ * takes the origin from it, so it cannot also name one; without it, `--origin` or the
+ * default (the `pnpm dev` port of this machine). Throws on a combination it refuses.
+ */
+export function loadTarget({ ephemeral, origin }, defaultOrigin) {
+  if (ephemeral && origin !== undefined)
+    throw new Error(
+      "--ephemeral starts its own server and takes its origin from it: leave out --origin",
+    );
+  return ephemeral
+    ? { ephemeral: true, origin: null }
+    : { ephemeral: false, origin: origin ?? defaultOrigin };
+}

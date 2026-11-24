@@ -2,6 +2,12 @@
 
 ## 2026-11-24
 
+* **"Budgets as contract": the contract half verified, the load test runnable in one command (milestone stays open)**:
+  * Contract half: `docs/managed-platform-contract.md`, "Route statement budgets", already lists every route row of the DB suite with the same fails-above value, target and ceiling, and `scripts/tests/statement-budget-contract.test.mjs` holds the two together (one row per route, no mismatch, no extra route). It passes on main `cf487e6a`; no code changed for it.
+  * Load test: `pnpm load:managed --ephemeral` starts its own hosted Atlas with a throwaway PostgreSQL container, state directory and random ports, runs the ten sessions against it, and stops it afterwards (also on failure or Ctrl+C), so the run writes into nobody's database. Before, the script defaulted to the `pnpm dev` port (6181), the server the owner works in. The summary now records `commit` and `server`. `--ephemeral` with `--origin` is refused. `docs/testing.md` documents the one-command form.
+  * New unit tests (`load-managed-checks`, the ready-line reader and the target choice): fail without the fix (guards removed, 2 fail), pass restored (15 of 15).
+  * Smoke run of the new mode (2 sessions of one person, 0.3 minutes, not the acceptance run): exit 0, 138 requests, 13 saves, 2 conflicts, 3 races, no leak, no data loss, nothing left behind; the Docker container list was the same before and after.
+  * Still open: the ten-session acceptance run (`pnpm load:managed --ephemeral --json <file>`), a supervisor proof run from 22:00 to 07:00, with its result recorded in that day's run log.
 * **Milestone "Pollers retired" found built, verified and ticked**: the code already did what the milestone asks. No change was made to it here. It predates the repository import (`a7443d1c`), so no earlier landing in this log records it.
   * `src/state/poll-cadence.ts` follows the tab's change stream (`src/managed/tab-change-stream.ts`). The inbox count, the comments, the design state and the catalog revision run on their change events while the stream is up (`wake`, with bursts coalesced), plus a 60 s fallback round. They run every 30 s while the stream is down.
   * The navigation (`src/managed/navigation-freshness.ts`) reads nothing on a route change while the stream is up; a `document.changed` event or the 60 s fallback re-reads it. Presence has the same 60 s fallback.

@@ -2,6 +2,8 @@
 
 ## 2026-11-24
 
+* **Deployment (sixth milestone) waits for the engine choice**: the render service's pattern (its own source folder and Dockerfile, an image built by the release task, an infrastructure module, a token secret, a section in docs/deploy-to-azure.md) needs the service's image, and every part of it depends on the engine: the image, the port and health of the wrapper around it, CPU and memory (a model-based engine needs several times the memory of a text extractor) and its start time. Building the module without an image would describe a service no deployment can run, so nothing is built until the owner picks the engine after the bake-off (first milestone). `docs/convert-protocol.md` status updated: the import route and app entry exist; no service or engine yet.
+
 * **Built: "Import a file" in the app (fourth milestone)**: `POST /api/v1/folders/{id}/file-imports` (one multipart file, 16 MiB) sends a PDF, Word, PowerPoint or Excel file to the convert service and makes a private draft in that folder; `GET /api/v1/file-import-service` says whether this Atlas imports files.
   * The draft's text comes from `importedDocument`; each picture is filed in the draft's Media as "Picture N"; the revision kind is `import` and the audit records `document.create`.
   * The source file is not stored (D2 of RS-34 stays open); the answer carries the report, which the app shows once as the import's notice when the draft opens, and does not keep.

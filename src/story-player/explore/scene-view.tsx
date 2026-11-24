@@ -393,14 +393,14 @@ export function ExploreSceneView({
           <h2 className="sr-only" data-explore="scene-title">
             {title}
           </h2>
-          {/* The Play view fills its row (owner 2026-11-24): no margin, frame or shadow. The scene
-              paints the story's own surround over the whole stage and keeps its ratio, centred,
-              as large as fits (a slide: `slide-adapter.ts`, with its inset and shadow off). */}
+          {/* The Play view (owner 2026-11-24): the scene paints the story's own surround over the
+              whole stage and keeps its ratio, centred, as large as fits inside a modest inset, so
+              it does not fill the row edge to edge; no shadow (a slide: `slide-adapter.ts`). */}
           <div
             ref={stageRef}
             data-explore="stage"
             data-keys-local={keysLocal ? "true" : "false"}
-            className="relative size-full min-h-0 overflow-hidden [--story-slide-shadow:none] [--story-stage-inset:0px]"
+            className="relative size-full min-h-0 overflow-hidden [--story-slide-shadow:none] [--story-stage-inset:clamp(16px,3vmin,40px)]"
           />
         </div>
         {told ? (

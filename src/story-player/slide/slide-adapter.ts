@@ -223,7 +223,7 @@ export function createSlideAdapter(
                 }),
                 boxSizing: "border-box",
                 // The host may set the surround's inset and the slide's shadow (the reader's
-                // Play view sets both to nothing: the surround fills its row, owner 2026-11-24).
+                // Play view: a modest inset and no shadow, owner 2026-11-24).
                 padding: `var(${STAGE_INSET_VAR}, clamp(12px, 2vmin, 32px))`,
               }
             : STAGE_STYLE,

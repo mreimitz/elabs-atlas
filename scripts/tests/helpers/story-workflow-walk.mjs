@@ -126,10 +126,13 @@ async function openAlone(page, scene, { keyboard = false } = {}) {
 }
 
 /**
- * Owner report 2026-11-24: the Play view fills its whole area. The stage spans the row between
- * the bar and the told line edge to edge (no margin, frame or shadow), the story's own surround
- * (the slide scene's stage, not the app background) paints all of it with no inset, and the
- * slide keeps its 16:9 canvas, centred and as large as fits.
+ * Owner reports 2026-11-24: the Play view fills its whole area. The stage spans the row between
+ * the bar and the told line edge to edge (no frame or shadow), and the story's own surround (the
+ * slide scene's stage, not the app background) paints all of it. Second report the same day
+ * ("make the scene a little smaller so it doesn't fill the space"): the surround keeps a modest
+ * inset, 16 to 40 px (`clamp(16px, 3vmin, 40px)`), the same on every side, and the slide keeps
+ * its 16:9 canvas, centred and as large as fits inside it. Third ("the white overlay from the
+ * top"): the document bar's fade below itself (its `::after`) is not drawn over the scene.
  */
 async function readerStageFill(page) {
   return page.evaluate(() => {
@@ -168,6 +171,10 @@ async function readerStageFill(page) {
         : null,
       surroundColour: style?.backgroundColor ?? null,
       slideShadow: slide ? getComputedStyle(slide).boxShadow : null,
+      barFade: (() => {
+        const bar = document.querySelector("header[data-asset-bar]");
+        return bar ? getComputedStyle(bar, "::after").display : null;
+      })(),
     };
   });
 }
@@ -182,25 +189,28 @@ function readerStageFills(m) {
     near(a.b, b.b);
   if (!m.view || !m.row || !m.stage || !m.surround || !m.slide) return false;
   const { stage, slide } = m;
-  const fitsWidth = near(slide.w, stage.w, 2);
-  const fitsHeight = near(slide.h, stage.h, 2);
+  const [top, right, bottom, left] = m.padding ?? [];
+  const fitsWidth = near(slide.w, stage.w - left - right, 2);
+  const fitsHeight = near(slide.h, stage.h - top - bottom, 2);
   return (
     // The row spans the reader's width and the stage fills the row.
     near(m.row.l, m.view.l) &&
     near(m.row.r, m.view.r) &&
     same(m.stage, m.row) &&
-    // The story's surround paints the whole stage, with no inset.
+    // The story's surround paints the whole stage, with a modest inset the same on every side.
     same(m.surround, m.stage) &&
-    m.padding.every((value) => value === 0) &&
+    m.padding.every((value) => value >= 16 && value <= 40 && value === top) &&
     m.surroundColour !== "rgba(0, 0, 0, 0)" &&
     m.slideShadow === "none" &&
     // The slide keeps its ratio, centred, as large as fits.
     Math.abs(slide.w / slide.h - 16 / 9) <= 0.01 &&
     (fitsWidth || fitsHeight) &&
-    slide.w <= stage.w + 1 &&
-    slide.h <= stage.h + 1 &&
+    slide.w <= stage.w - left - right + 1 &&
+    slide.h <= stage.h - top - bottom + 1 &&
     near(slide.l - stage.l, stage.r - slide.r, 2) &&
-    near(slide.t - stage.t, stage.b - slide.b, 2)
+    near(slide.t - stage.t, stage.b - slide.b, 2) &&
+    // No fade from the document bar over the scene.
+    m.barFade === "none"
   );
 }
 
@@ -220,7 +230,7 @@ async function checkReaderStageFills(page, { check, shot, size, theme }) {
       () => false,
     );
   check(
-    `The ${size} Play view fills its row with the story's surround; the slide keeps 16:9, centred and as large as fits (${theme}, owner 2026-11-24)`,
+    `The ${size} Play view fills its row with the story's surround, a 16 to 40 px inset round the slide and no fade from the bar above; the slide keeps 16:9, centred and as large as fits (${theme}, owner 2026-11-24)`,
     ok,
     JSON.stringify(measured),
   );

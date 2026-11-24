@@ -15,11 +15,11 @@ param secretNames string[]
 
 var secretsUserRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
 
-resource vault 'Microsoft.KeyVault/vaults@2024-11-01' existing = {
+resource vault 'Microsoft.KeyVault/vaults@2026-02-01' existing = {
   name: vaultName
 }
 
-resource secrets 'Microsoft.KeyVault/vaults/secrets@2024-11-01' existing = [
+resource secrets 'Microsoft.KeyVault/vaults/secrets@2026-02-01' existing = [
   for secretName in secretNames: {
     parent: vault
     name: secretName

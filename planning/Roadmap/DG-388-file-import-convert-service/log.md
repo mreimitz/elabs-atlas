@@ -2,6 +2,9 @@
 
 ## 2026-11-24
 
+* **Fixed: the infrastructure lint (Key Vault API version)**: `modules/keyvault.bicep` and `modules/secret-access.bicep` use `Microsoft.KeyVault/vaults` and `vaults/secrets` `2026-02-01`, the newest stable version the Bicep type index knows, instead of `2024-11-01`, whose age warning failed `pnpm infra:lint` on main. `docs/managed-deployment.md` names the new version.
+* **Checks**: the compiled template differs from the old one only in the three `apiVersion` values and the `reference()` version, with no property warning; `pnpm infra:lint` passes; `node --test scripts/tests/deploy-infra.test.mjs` 13/13. No `pnpm gate` (owner decision 2026-11-24).
+
 * **Built: the Docling service, its image and its deployment (sixth milestone, ticked)**:
   * `convert-service/service.py`: the convert protocol over Python's standard HTTP server around Docling on CPU. Bearer check with `hmac.compare_digest`, exit 2 without a token, `GET /healthz` 200 only once every engine slot has loaded its models, `ATLAS_CONVERT_MAX_JOBS` slots (more answer 429), one JSON log line per conversion without the file name, content or token. Its unit tests are `convert-service/test_service.py`.
   * `convert-service/Dockerfile`: two pinned `python:3.12-slim-bookworm` digests; `requirements.lock` installed with `--require-hashes --no-deps --only-binary :all:` (docling 2.152.0, the CPU builds of torch and torchvision, no CUDA); the models downloaded at build time and the hub switched off at run time; user `convert` (uid 10001); a health check. Its own deny-by-default context `convert-service/Dockerfile.dockerignore`. `pnpm image:convert` builds it locally (about 2.5 GB), `pnpm smoke:convert` checks it.

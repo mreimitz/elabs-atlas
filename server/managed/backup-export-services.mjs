@@ -97,8 +97,8 @@ export const BACKUP_SCOPE = Object.freeze({
   deleted: "not-exported",
   history: "not-exported",
   permissions: "not-exported",
-  proposals: "not-exported",
-  publications: "not-exported",
+  proposals: "open",
+  publications: "current",
   lineage: "not-exported",
   assets: "head-revision-images",
   hostedCatalog: "current-yaml",
@@ -308,6 +308,7 @@ export function buildBackupManifest({
   sharedArrangements = null,
   tags = null,
   blocks = null,
+  reviews = null,
   themeArtwork = null,
 }) {
   const imageFiles = documentImages?.files ?? [];
@@ -318,6 +319,9 @@ export function buildBackupManifest({
   const arrangementFiles = sharedArrangements?.files ?? [];
   const tagFiles = tags?.files ?? [];
   const blockFiles = blocks?.files ?? [];
+  const reviewFiles = reviews
+    ? [...reviews.files, ...reviews.revisionFiles]
+    : [];
   return {
     format: BACKUP_FORMAT,
     formatVersion: BACKUP_FORMAT_VERSION,
@@ -335,6 +339,7 @@ export function buildBackupManifest({
       ...arrangementFiles,
       ...tagFiles,
       ...blockFiles,
+      ...reviewFiles,
       ...artworkFiles,
     ].reduce((n, i) => n + i.byteLength, 0),
     ...(catalogSources.length
@@ -357,6 +362,9 @@ export function buildBackupManifest({
     ...(tags ? { tags } : {}),
     // Present only when a live document has a block (DG-165, DG-80).
     ...(blocks ? { blocks } : {}),
+    // Present only when a live document has a publication or an open
+    // proposal, or a live folder an open publication request (DG-80).
+    ...(reviews ? { reviews } : {}),
     // Present only when the tenant holds a theme picture (DG-328).
     ...(themeArtwork ? { themeArtwork } : {}),
   };
@@ -365,7 +373,8 @@ export function buildBackupManifest({
  * Every file a parsed manifest lists besides itself, as `{path, contentHash}`:
  * the documents, the hosted catalog sources, the document images, the comment
  * files, the Shared with me arrangement files, the tag file, the block
- * files and the theme pictures. Readers
+ * files, the publication and proposal files with their bytes and the theme
+ * pictures. Readers
  * that check a stored backup against its manifest use this one list.
  */
 export function backupManifestFiles(manifest) {
@@ -380,6 +389,8 @@ export function backupManifestFiles(manifest) {
     ...(manifest?.sharedArrangements?.files ?? []),
     ...(manifest?.tags?.files ?? []),
     ...(manifest?.blocks?.files ?? []),
+    ...(manifest?.reviews?.files ?? []),
+    ...(manifest?.reviews?.revisionFiles ?? []),
     ...(manifest?.themeArtwork?.files ?? []),
   ].map((f) => ({ path: f.path, contentHash: f.contentHash }));
 }
@@ -1440,6 +1451,429 @@ export function blocksManifest(plan) {
   };
 }
 
+// Proposals and publications (DG-80, owner decision 2026-11-24): what is
+// published and what waits for review. Per live document, its current
+// publication (the record, its frozen title and kind, the approval's
+// comment, its dependencies) and the exact published bytes; per open
+// proposal on a live document or folder, the record, the submitted title,
+// kind and summary, and the exact submitted bytes; per open folder
+// publication request of a live folder, the record with its folders and
+// documents (IDs, names, hashes). Bytes the backup already holds as an
+// exported document (same content hash) are not written twice; the record
+// names that file. Older publications and decided proposals are not read:
+// their history is the backup repository's git history, from the first
+// backup that includes them. Grants, owners and reader lists stay out (the
+// database restore carries permissions). Restore is out of scope here.
+export const BACKUP_REVIEWS_SCOPE = Object.freeze({
+  documents: "live",
+  publications: "current",
+  proposals: "open",
+  folderPublications: "open",
+  history: "backup-repository-git-history",
+  permissions: "not-exported",
+  restore: "not-supported",
+});
+export const BACKUP_PUBLICATIONS_ROOT = "publications";
+export const BACKUP_PROPOSALS_ROOT = "proposals";
+export const BACKUP_FOLDER_PUBLICATIONS_ROOT = "folder-publications";
+// Titles, summaries and comments are retained in the snapshot, with a
+// bounded memory budget.
+export const BACKUP_MAX_REVIEW_BYTES = 64 * 1024 * 1024;
+const CONTENT_HASH = /^sha256:[a-f0-9]{64}$/;
+const textOrNull = (v) => {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "string" || !v.isWellFormed()) throw inconsistent();
+  return v;
+};
+
+/**
+ * Reads, inside the metadata snapshot, the current publications of the
+ * live documents, the open proposals on live targets and the open folder
+ * publication requests of live folders. Bounded pages by key, a memory
+ * budget, and every row checked against the snapshot (a document, folder
+ * or tenant outside it fails the run as `backup-inconsistent`). Returns
+ * `{publications, proposals, folderPublications, personIds}`, each list
+ * sorted by its key.
+ */
+async function readReviews(tx, { documents, liveFolderIds, tenantId }) {
+  const live = new Map(documents.map((d) => [d.id, d]));
+  let budget = 0;
+  const keep = (...texts) => {
+    for (const t of texts) if (t) budget += Buffer.byteLength(t, "utf8");
+    if (budget > BACKUP_MAX_REVIEW_BYTES) throw capacity();
+  };
+  const tenantOf = (v) => {
+    if (String(v ?? "").toLowerCase() !== tenantId) throw inconsistent();
+  };
+  const revisionOf = (r, documentId) => {
+    if (!CONTENT_HASH.test(r.content_hash ?? "")) throw inconsistent();
+    return {
+      documentId,
+      revisionId: asId(r.revision_id),
+      contentHash: r.content_hash,
+      byteLength: asCount(r.byte_length),
+    };
+  };
+  // Keyset pages: `cursorOf(row)` gives the key values the next page
+  // starts after (null for the first page).
+  const pages = async (sql, cursorOf, take) => {
+    for (let cursor = cursorOf(null); ;) {
+      const rows = (await tx.query(sql, [...cursor, BACKUP_PAGE.metadataRows]))
+        .rows;
+      for (const r of rows) take(r);
+      if (rows.length < BACKUP_PAGE.metadataRows) break;
+      cursor = cursorOf(rows.at(-1));
+    }
+  };
+  const personIds = new Set();
+  // The current publication of every live document.
+  const publications = new Map();
+  await pages(
+    "SELECT d.id AS document_id, p.id, p.number, p.revision_document_id, p.revision_id, p.proposal_id, p.author_id, p.approver_id, p.renderer_version, p.created_at, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, m.tenant_id, m.status AS display_status, m.title, m.kind AS display_kind, q.decision_comment, q.decision_at FROM documents d JOIN publications p ON p.id=d.publication_id AND p.document_id=d.id JOIN revisions r ON r.id=p.revision_id AND r.document_id=p.revision_document_id JOIN proposals q ON q.id=p.proposal_id LEFT JOIN publication_display_metadata m ON m.publication_id=p.id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR d.id>$1) ORDER BY d.id LIMIT $2",
+    (r) => [r?.document_id ?? null],
+    (r) => {
+      const documentId = asId(r.document_id);
+      if (!live.has(documentId) || publications.has(documentId))
+        throw inconsistent();
+      if (r.display_status !== null && r.display_status !== undefined)
+        tenantOf(r.tenant_id);
+      const record = {
+        documentId,
+        publicationId: asId(r.id),
+        number: asCount(r.number),
+        proposalId: asId(r.proposal_id),
+        authorId: asId(r.author_id),
+        approverId: asId(r.approver_id),
+        rendererVersion: textOrNull(r.renderer_version),
+        createdAt: iso(r.created_at),
+        title: r.display_status === "recorded" ? textOrNull(r.title) : null,
+        kind: textOrNull(r.display_kind ?? null),
+        approval: {
+          comment: textOrNull(r.decision_comment),
+          decidedAt: iso(r.decision_at),
+        },
+        documentKind: live.get(documentId).kind,
+        revision: revisionOf(r, asId(r.revision_document_id)),
+        dependencies: [],
+      };
+      if (record.number < 1) throw inconsistent();
+      keep(record.title, record.approval.comment, record.rendererVersion);
+      personIds.add(record.authorId).add(record.approverId);
+      publications.set(documentId, record);
+    },
+  );
+  const byPublication = new Map(
+    [...publications.values()].map((p) => [p.publicationId, p]),
+  );
+  await pages(
+    "SELECT dp.publication_id, dp.reference, dp.kind, dp.document_id, dp.revision_id, dp.content_hash, dp.hash_meaning, dp.source_publication_id, dp.source_target_document_id FROM documents d JOIN publication_dependencies dp ON dp.publication_id=d.publication_id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR (dp.publication_id, dp.reference)>($1::uuid, $2::text)) ORDER BY dp.publication_id, dp.reference LIMIT $3",
+    (r) => [r?.publication_id ?? null, r?.reference ?? null],
+    (r) => {
+      const publication = byPublication.get(asId(r.publication_id));
+      if (
+        !publication ||
+        typeof r.reference !== "string" ||
+        !r.reference.isWellFormed() ||
+        !CONTENT_HASH.test(r.content_hash ?? "")
+      )
+        throw inconsistent();
+      keep(r.reference);
+      publication.dependencies.push({
+        reference: r.reference,
+        kind: r.kind,
+        documentId: asId(r.document_id),
+        revisionId: asId(r.revision_id),
+        contentHash: r.content_hash,
+        hashMeaning: r.hash_meaning,
+        sourcePublicationId: asIdOrNull(r.source_publication_id),
+        sourceTargetDocumentId: asIdOrNull(r.source_target_document_id),
+      });
+    },
+  );
+  // Every open proposal on a live document or a live folder.
+  const proposals = [];
+  await pages(
+    "SELECT q.id, q.target_document_id, q.target_folder_id, q.submitted_document_id, q.submitted_revision_id AS revision_id, q.expected_publication_id, q.resealed_revision_id, q.author_id, q.created_at, sd.kind AS document_kind, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, m.tenant_id, m.status AS display_status, m.submitted_title, m.submitted_kind, m.submission_summary FROM proposals q JOIN documents sd ON sd.id=q.submitted_document_id JOIN revisions r ON r.id=q.submitted_revision_id AND r.document_id=q.submitted_document_id LEFT JOIN documents td ON td.id=q.target_document_id LEFT JOIN folders tf ON tf.id=q.target_folder_id LEFT JOIN proposal_display_metadata m ON m.proposal_id=q.id WHERE q.status='submitted' AND ((td.id IS NOT NULL AND td.deleted_at IS NULL) OR (tf.id IS NOT NULL AND tf.deleted_at IS NULL)) AND ($1::uuid IS NULL OR q.id>$1) ORDER BY q.id LIMIT $2",
+    (r) => [r?.id ?? null],
+    (r) => {
+      const targetDocumentId = asIdOrNull(r.target_document_id);
+      const targetFolderId = asIdOrNull(r.target_folder_id);
+      if (
+        (targetDocumentId === null) === (targetFolderId === null) ||
+        (targetDocumentId !== null && !live.has(targetDocumentId)) ||
+        (targetFolderId !== null && !liveFolderIds.has(targetFolderId)) ||
+        !assetKind(r.document_kind)?.exportExtension
+      )
+        throw inconsistent();
+      if (r.display_status !== null && r.display_status !== undefined)
+        tenantOf(r.tenant_id);
+      const recorded = r.display_status === "recorded";
+      const record = {
+        proposalId: asId(r.id),
+        targetDocumentId,
+        targetFolderId,
+        expectedPublicationId: asIdOrNull(r.expected_publication_id),
+        resealedRevisionId: asIdOrNull(r.resealed_revision_id),
+        authorId: asId(r.author_id),
+        createdAt: iso(r.created_at),
+        documentKind: r.document_kind,
+        title: recorded ? textOrNull(r.submitted_title) : null,
+        kind: textOrNull(r.submitted_kind ?? null),
+        summary: recorded ? textOrNull(r.submission_summary) : null,
+        revision: revisionOf(r, asId(r.submitted_document_id)),
+      };
+      keep(record.title, record.summary);
+      personIds.add(record.authorId);
+      proposals.push(record);
+    },
+  );
+  // Every open folder publication request of a live folder, with the
+  // folders and documents it captured.
+  const folderPublications = new Map();
+  const liveSource =
+    "JOIN folders s ON s.id=p.source_folder_id AND s.deleted_at IS NULL WHERE p.status IN ('submitted','publishing')";
+  await pages(
+    `SELECT p.id, p.tenant_id, p.mode, p.status, p.requester_id, p.source_folder_id, p.destination_folder_id, p.public_folder_id, p.summary, p.created_at FROM folder_publications p ${liveSource} AND ($1::uuid IS NULL OR p.id>$1) ORDER BY p.id LIMIT $2`,
+    (r) => [r?.id ?? null],
+    (r) => {
+      tenantOf(r.tenant_id);
+      const sourceFolderId = asId(r.source_folder_id);
+      if (
+        !liveFolderIds.has(sourceFolderId) ||
+        !["request", "direct"].includes(r.mode) ||
+        !["submitted", "publishing"].includes(r.status)
+      )
+        throw inconsistent();
+      const record = {
+        folderPublicationId: asId(r.id),
+        mode: r.mode,
+        status: r.status,
+        requesterId: asId(r.requester_id),
+        sourceFolderId,
+        destinationFolderId: asId(r.destination_folder_id),
+        publicFolderId: asId(r.public_folder_id),
+        summary: textOrNull(r.summary),
+        createdAt: iso(r.created_at),
+        folders: [],
+        items: [],
+      };
+      keep(record.summary);
+      personIds.add(record.requesterId);
+      folderPublications.set(record.folderPublicationId, record);
+    },
+  );
+  const requestOf = (v) => {
+    const record = folderPublications.get(asId(v));
+    if (!record) throw inconsistent();
+    return record;
+  };
+  await pages(
+    `SELECT f.folder_publication_id, f.source_folder_id, f.public_folder_id, f.public_parent_id, f.action, f.name, f.depth FROM folder_publication_folders f JOIN folder_publications p ON p.id=f.folder_publication_id ${liveSource} AND ($1::uuid IS NULL OR (f.folder_publication_id, f.source_folder_id)>($1::uuid, $2::uuid)) ORDER BY f.folder_publication_id, f.source_folder_id LIMIT $3`,
+    (r) => [r?.folder_publication_id ?? null, r?.source_folder_id ?? null],
+    (r) => {
+      const name = textOrNull(r.name);
+      keep(name);
+      requestOf(r.folder_publication_id).folders.push({
+        sourceFolderId: asId(r.source_folder_id),
+        publicFolderId: asId(r.public_folder_id),
+        publicParentId: asId(r.public_parent_id),
+        action: r.action,
+        name,
+        depth: asCount(r.depth),
+      });
+    },
+  );
+  await pages(
+    `SELECT i.folder_publication_id, i.position, i.source_document_id, i.source_revision_id, i.source_folder_id, i.public_document_id, i.action, i.kind, i.title, i.content_hash FROM folder_publication_items i JOIN folder_publications p ON p.id=i.folder_publication_id ${liveSource} AND ($1::uuid IS NULL OR (i.folder_publication_id, i.position)>($1::uuid, $2::int)) ORDER BY i.folder_publication_id, i.position LIMIT $3`,
+    (r) => [r?.folder_publication_id ?? null, r?.position ?? null],
+    (r) => {
+      if (!CONTENT_HASH.test(r.content_hash ?? "")) throw inconsistent();
+      const title = textOrNull(r.title);
+      keep(title);
+      requestOf(r.folder_publication_id).items.push({
+        position: asCount(r.position),
+        sourceDocumentId: asId(r.source_document_id),
+        sourceRevisionId: asId(r.source_revision_id),
+        sourceFolderId: asId(r.source_folder_id),
+        publicDocumentId: asId(r.public_document_id),
+        action: r.action,
+        kind: r.kind,
+        title,
+        contentHash: r.content_hash,
+      });
+    },
+  );
+  const byIdOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  for (const p of publications.values())
+    p.dependencies.sort((a, b) => byIdOrder(a.reference, b.reference));
+  for (const f of folderPublications.values()) {
+    f.folders.sort((a, b) => byIdOrder(a.sourceFolderId, b.sourceFolderId));
+    f.items.sort((a, b) => a.position - b.position);
+  }
+  return {
+    publications: [...publications.values()].sort((a, b) =>
+      byIdOrder(a.documentId, b.documentId),
+    ),
+    proposals: proposals.sort((a, b) => byIdOrder(a.proposalId, b.proposalId)),
+    folderPublications: [...folderPublications.values()].sort((a, b) =>
+      byIdOrder(a.folderPublicationId, b.folderPublicationId),
+    ),
+    personIds: [...personIds],
+  };
+}
+
+/**
+ * The review files of one backup: `publications/<document id>.json` per
+ * live document with a current publication, `proposals/<proposal id>.json`
+ * per open proposal and `folder-publications/<id>.json` per open folder
+ * publication request, each naming its people by ID and display name
+ * (every one must belong to `tenantId`). Exact published and submitted
+ * bytes go beside their record (`<id><extension>`) unless an exported
+ * document already holds the same bytes; the record's `bytesPath` names
+ * the file either way. Deterministic: sorted, no run ID or time. Null when
+ * there is nothing to export.
+ */
+export function planReviews({ tenantId, reviews, subjects, items }) {
+  if (
+    !reviews ||
+    !(
+      reviews.publications.length ||
+      reviews.proposals.length ||
+      reviews.folderPublications.length
+    )
+  )
+    return null;
+  const person = (id) => {
+    const s = subjects.get(id);
+    if (!s || s.tenantId !== tenantId) throw inconsistent();
+    return { id, displayName: s.displayName };
+  };
+  // The path of an exported document with these exact bytes, if any.
+  const exported = new Map();
+  for (const item of [...items].sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+  ))
+    if (!exported.has(item.contentHash))
+      exported.set(item.contentHash, item.path);
+  const files = [],
+    revisionFiles = [];
+  const bytesOf = (root, id, kind, revision) => {
+    const extension = assetKind(kind)?.exportExtension;
+    if (!extension) throw inconsistent();
+    const known = exported.get(revision.contentHash);
+    if (known) return known;
+    const path = `${root}/${id}${extension}`;
+    revisionFiles.push({ path, ...revision });
+    return path;
+  };
+  const record = (path, kind, value, counts) => {
+    const bytes = jsonBytes(value);
+    files.push({
+      path,
+      kind,
+      ...counts,
+      contentHash: sha256(bytes),
+      byteLength: bytes.byteLength,
+      bytes,
+    });
+  };
+  for (const p of reviews.publications) {
+    record(
+      `${BACKUP_PUBLICATIONS_ROOT}/${p.documentId}.json`,
+      "publication",
+      {
+        format: "atlas-backup-publication",
+        formatVersion: 1,
+        documentId: p.documentId,
+        publicationId: p.publicationId,
+        number: p.number,
+        proposalId: p.proposalId,
+        author: person(p.authorId),
+        approver: person(p.approverId),
+        rendererVersion: p.rendererVersion,
+        createdAt: p.createdAt,
+        title: p.title,
+        kind: p.kind,
+        approval: p.approval,
+        revision: {
+          ...p.revision,
+          bytesPath: bytesOf(
+            BACKUP_PUBLICATIONS_ROOT,
+            p.documentId,
+            p.documentKind,
+            p.revision,
+          ),
+        },
+        dependencies: p.dependencies,
+      },
+      { documentId: p.documentId },
+    );
+  }
+  for (const q of reviews.proposals)
+    record(
+      `${BACKUP_PROPOSALS_ROOT}/${q.proposalId}.json`,
+      "proposal",
+      {
+        format: "atlas-backup-proposal",
+        formatVersion: 1,
+        proposalId: q.proposalId,
+        targetDocumentId: q.targetDocumentId,
+        targetFolderId: q.targetFolderId,
+        expectedPublicationId: q.expectedPublicationId,
+        resealedRevisionId: q.resealedRevisionId,
+        author: person(q.authorId),
+        createdAt: q.createdAt,
+        title: q.title,
+        kind: q.kind,
+        summary: q.summary,
+        revision: {
+          ...q.revision,
+          bytesPath: bytesOf(
+            BACKUP_PROPOSALS_ROOT,
+            q.proposalId,
+            q.documentKind,
+            q.revision,
+          ),
+        },
+      },
+      { proposalId: q.proposalId },
+    );
+  for (const f of reviews.folderPublications) {
+    const { requesterId, ...rest } = f;
+    record(
+      `${BACKUP_FOLDER_PUBLICATIONS_ROOT}/${f.folderPublicationId}.json`,
+      "folder-publication",
+      {
+        format: "atlas-backup-folder-publication",
+        formatVersion: 1,
+        ...rest,
+        requester: person(requesterId),
+      },
+      { folderPublicationId: f.folderPublicationId },
+    );
+  }
+  return { files, revisionFiles };
+}
+
+/** The manifest's `reviews` section: file descriptors only, no titles or text. */
+export function reviewsManifest(plan) {
+  const count = (kind) => plan.files.filter((f) => f.kind === kind).length;
+  return {
+    scope: BACKUP_REVIEWS_SCOPE,
+    publicationCount: count("publication"),
+    proposalCount: count("proposal"),
+    folderPublicationCount: count("folder-publication"),
+    files: plan.files.map(({ bytes: _bytes, ...f }) => f),
+    revisionFiles: plan.revisionFiles.map((f) => ({
+      path: f.path,
+      documentId: f.documentId,
+      revisionId: f.revisionId,
+      contentHash: f.contentHash,
+      byteLength: f.byteLength,
+    })),
+  };
+}
+
 async function readSnapshot(tx, { limits, tenantId }) {
   const schema = (
     await tx.query(
@@ -1545,7 +1979,12 @@ async function readSnapshot(tx, { limits, tenantId }) {
     liveFolderIds: new Set(folders.keys()),
   });
   const blocks = await readBlocks(tx, { documents });
-  const wanted = new Set(comments.personIds);
+  const reviews = await readReviews(tx, {
+    documents,
+    liveFolderIds: new Set(folders.keys()),
+    tenantId,
+  });
+  const wanted = new Set([...comments.personIds, ...reviews.personIds]);
   for (const a of sharedArrangements) wanted.add(a.subjectId);
   for (const d of documents) wanted.add(d.ownerId).add(d.authorId);
   for (const f of folders.values())
@@ -1653,6 +2092,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
     sharedArrangements,
     tags,
     blocks,
+    reviews,
     startedAt: new Date(startedAt).toISOString(),
     sourceSchemaVersion: schema.version,
     folders,
@@ -1740,12 +2180,22 @@ export function createBackupExportServices({
       const tagFiles = tagPlan?.files ?? [];
       const blockPlan = planBlocks({ blocks: snapshot.blocks });
       const blockFiles = blockPlan?.files ?? [];
+      const reviewPlan = planReviews({
+        tenantId,
+        reviews: snapshot.reviews,
+        subjects: snapshot.subjects,
+        items,
+      });
+      const reviewFiles = reviewPlan
+        ? [...reviewPlan.files, ...reviewPlan.revisionFiles]
+        : [];
       const artworkPlan = planThemeArtwork({
         pictures: snapshot.themeArtwork,
       });
       const artworkFiles = artworkPlan?.files ?? [];
-      // Image, comment, arrangement, tag, block and theme picture files count
-      // towards the same limits, checked before any write.
+      // Image, comment, arrangement, tag, block, publication, proposal and
+      // theme picture files count towards the same limits, checked before
+      // any write.
       if (
         items.length +
           snapshot.hostedCatalog.length +
@@ -1754,6 +2204,7 @@ export function createBackupExportServices({
           arrangementFiles.length +
           tagFiles.length +
           blockFiles.length +
+          reviewFiles.length +
           artworkFiles.length >
           limits.maxDocuments ||
         [
@@ -1764,6 +2215,7 @@ export function createBackupExportServices({
           ...arrangementFiles,
           ...tagFiles,
           ...blockFiles,
+          ...reviewFiles,
           ...artworkFiles,
         ].reduce((n, i) => n + i.byteLength, 0) > limits.maxTotalBytes
       )
@@ -1801,40 +2253,48 @@ export function createBackupExportServices({
           }
         }
       };
-      for (const batch of bytePages(items, page)) {
-        const rows = await store.read(
-          async (tx) =>
-            (
-              await tx.query(
-                "SELECT id, document_id, content_hash, source_bytes FROM revisions WHERE id=ANY($1::uuid[])",
-                [batch.map((i) => i.revisionId)],
-              )
-            ).rows,
-        );
-        const byId = new Map(rows.map((r) => [String(r.id).toLowerCase(), r]));
-        for (const item of batch) {
-          const r = byId.get(item.revisionId);
-          if (
-            !r ||
-            String(r.document_id).toLowerCase() !== item.documentId ||
-            r.content_hash !== item.contentHash ||
-            !Buffer.isBuffer(r.source_bytes)
-          )
-            throw inconsistent();
-          if (
-            r.source_bytes.byteLength !== item.byteLength ||
-            sha256(r.source_bytes) !== item.contentHash
-          )
-            throw new StoreError("backup-integrity-failed");
-          await writer.writeDocument({
-            path: item.path,
-            bytes: r.source_bytes,
-            contentHash: item.contentHash,
-          });
-          written++;
-          totalBytes += item.byteLength;
+      // Revisions are immutable rows: fetch their bytes by ID in bounded
+      // pages after the snapshot and check them against its document, hash
+      // and length.
+      const writeRevisionFiles = async (files) => {
+        for (const batch of bytePages(files, page)) {
+          const rows = await store.read(
+            async (tx) =>
+              (
+                await tx.query(
+                  "SELECT id, document_id, content_hash, source_bytes FROM revisions WHERE id=ANY($1::uuid[])",
+                  [[...new Set(batch.map((i) => i.revisionId))]],
+                )
+              ).rows,
+          );
+          const byId = new Map(
+            rows.map((r) => [String(r.id).toLowerCase(), r]),
+          );
+          for (const item of batch) {
+            const r = byId.get(item.revisionId);
+            if (
+              !r ||
+              String(r.document_id).toLowerCase() !== item.documentId ||
+              r.content_hash !== item.contentHash ||
+              !Buffer.isBuffer(r.source_bytes)
+            )
+              throw inconsistent();
+            if (
+              r.source_bytes.byteLength !== item.byteLength ||
+              sha256(r.source_bytes) !== item.contentHash
+            )
+              throw new StoreError("backup-integrity-failed");
+            await writer.writeDocument({
+              path: item.path,
+              bytes: r.source_bytes,
+              contentHash: item.contentHash,
+            });
+            written++;
+            totalBytes += item.byteLength;
+          }
         }
-      }
+      };
+      await writeRevisionFiles(items);
       if (written !== items.length) throw inconsistent();
       const catalogSources = [];
       for (const source of snapshot.hostedCatalog) {
@@ -1865,13 +2325,23 @@ export function createBackupExportServices({
         });
         totalBytes += commentPlan.people.byteLength;
       }
-      for (const file of [...arrangementFiles, ...tagFiles, ...blockFiles]) {
+      for (const file of [
+        ...arrangementFiles,
+        ...tagFiles,
+        ...blockFiles,
+        ...(reviewPlan?.files ?? []),
+      ]) {
         await writer.writeDocument({
           path: file.path,
           bytes: file.bytes,
           contentHash: file.contentHash,
         });
         totalBytes += file.byteLength;
+      }
+      if (reviewPlan) {
+        await writeRevisionFiles(reviewPlan.revisionFiles);
+        if (written !== items.length + reviewPlan.revisionFiles.length)
+          throw inconsistent();
       }
       // Theme pictures are immutable rows: fetch them by hash in bounded
       // pages after the snapshot, each from the store that listed it, and
@@ -1928,6 +2398,7 @@ export function createBackupExportServices({
           : null,
         tags: tagPlan ? tagsManifest(tagPlan) : null,
         blocks: blockPlan ? blocksManifest(blockPlan) : null,
+        reviews: reviewPlan ? reviewsManifest(reviewPlan) : null,
         themeArtwork: artworkPlan ? themeArtworkManifest(artworkPlan) : null,
       });
       const bytes = manifestBytes(manifest),
@@ -1942,6 +2413,7 @@ export function createBackupExportServices({
           ...arrangementFiles,
           ...tagFiles,
           ...blockFiles,
+          ...reviewFiles,
           ...artworkFiles,
         ].map((i) => ({
           path: i.path,
@@ -1974,6 +2446,7 @@ export function createBackupExportServices({
           : {}),
         ...(tagPlan ? { tagFileCount: tagFiles.length } : {}),
         ...(blockPlan ? { blockFileCount: blockFiles.length } : {}),
+        ...(reviewPlan ? { reviewFileCount: reviewFiles.length } : {}),
         ...(artworkPlan ? { themeArtworkCount: artworkFiles.length } : {}),
         totalBytes,
         privateDraftCount: manifest.privateDraftCount,

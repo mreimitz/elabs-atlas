@@ -141,3 +141,22 @@ GRANT SELECT (folder_id, label, position, tag_key) ON public.folder_tags TO atla
 GRANT SELECT (id, document_id, kind, title, head_revision_id, deleted_at) ON public.document_blocks TO atlas_backup;
 GRANT SELECT (id, document_id, block_id, number, definition_yaml, content_hash) ON public.document_block_revisions TO atlas_backup;
 GRANT SELECT (revision_id, document_id, block_id, block_revision_id) ON public.revision_block_pins TO atlas_backup;
+-- Publications and proposals (DG-80, owner decision 2026-11-24): the current
+-- publication of every live document (which revision, its number, who
+-- proposed and approved it, the approval comment, its recorded title and
+-- kind, and every dependency it pinned), every open proposal on a live
+-- document or folder (the proposed revision, its recorded title, kind and
+-- summary), and every open folder publication request of a live folder,
+-- read inside the snapshot. Earlier publications and closed proposals stay
+-- out: their history is the backup repository's own history. Nothing here
+-- reads a reader list (folder_publications.reader_ids), a grant or an owner
+-- change; documents.publication_id names the current publication.
+GRANT SELECT (publication_id) ON public.documents TO atlas_backup;
+GRANT SELECT (id, document_id, number, revision_document_id, revision_id, proposal_id, author_id, approver_id, renderer_version, created_at) ON public.publications TO atlas_backup;
+GRANT SELECT (publication_id, reference, kind, document_id, revision_id, content_hash, hash_meaning, source_publication_id, source_target_document_id) ON public.publication_dependencies TO atlas_backup;
+GRANT SELECT (publication_id, tenant_id, status, title, kind) ON public.publication_display_metadata TO atlas_backup;
+GRANT SELECT (id, target_document_id, target_folder_id, submitted_document_id, submitted_revision_id, expected_publication_id, resealed_revision_id, author_id, status, created_at, decision_comment, decision_at) ON public.proposals TO atlas_backup;
+GRANT SELECT (proposal_id, tenant_id, status, submitted_title, submitted_kind, submission_summary) ON public.proposal_display_metadata TO atlas_backup;
+GRANT SELECT (id, tenant_id, mode, status, requester_id, source_folder_id, destination_folder_id, public_folder_id, summary, created_at) ON public.folder_publications TO atlas_backup;
+GRANT SELECT (folder_publication_id, source_folder_id, public_folder_id, public_parent_id, action, name, depth) ON public.folder_publication_folders TO atlas_backup;
+GRANT SELECT (folder_publication_id, position, source_document_id, source_revision_id, source_folder_id, public_document_id, action, kind, title, content_hash) ON public.folder_publication_items TO atlas_backup;

@@ -22,6 +22,7 @@ import {
   BACKUP_DOCUMENT_IMAGES_SCOPE,
   BACKUP_MAX_TAG_BYTES,
   BACKUP_MAX_BLOCK_BYTES,
+  BACKUP_MAX_REVIEW_BYTES,
   BACKUP_THEME_ARTWORK_SCOPE,
   allocatePersonalAreas,
   backupManifestFiles,
@@ -439,6 +440,55 @@ function fakeStore(
               .map(({ leak: _leak, ...r }) => ({ ...r })),
           };
         }
+      // Publications and proposals (DG-80): each statement by its key, one
+      // page after the cursor values. The rows stand for what the
+      // statements' joins return (live documents, open proposals on live
+      // targets, open requests of live folders).
+      const rv = w.reviews ?? {};
+      for (const [marker, list, columns] of [
+        [
+          "FROM documents d JOIN publications p",
+          "publications",
+          ["document_id"],
+        ],
+        [
+          "FROM documents d JOIN publication_dependencies dp",
+          "dependencies",
+          ["publication_id", "reference"],
+        ],
+        ["FROM proposals q", "proposals", ["id"]],
+        ["FROM folder_publications p JOIN folders s", "requests", ["id"]],
+        [
+          "FROM folder_publication_folders f",
+          "requestFolders",
+          ["folder_publication_id", "source_folder_id"],
+        ],
+        [
+          "FROM folder_publication_items i",
+          "requestItems",
+          ["folder_publication_id", "position"],
+        ],
+      ])
+        if (sql.includes(marker)) {
+          const order = (a, b) => {
+            for (const column of columns)
+              if (a[column] !== b[column])
+                return a[column] < b[column] ? -1 : 1;
+            return 0;
+          };
+          const after =
+            values[0] === null
+              ? null
+              : Object.fromEntries(columns.map((c, n) => [c, values[n]]));
+          return {
+            rows: structuredClone(
+              (rv[list] ?? [])
+                .filter((r) => after === null || order(r, after) > 0)
+                .sort(order)
+                .slice(0, values[columns.length]),
+            ),
+          };
+        }
       // Blocks (DG-165, DG-80): live blocks at their heads and the pins of
       // the live heads (the statements' joins keep live documents only), by
       // (document, block), one page.
@@ -666,15 +716,20 @@ function fakeStore(
         };
       if (sql.includes("FROM revisions WHERE id=ANY"))
         return {
-          rows: values[0].map((rid) => {
+          rows: values[0].flatMap((rid) => {
             const d = live.find((x) => x.headRevisionId === rid);
-            const bytes = Buffer.from(w.bytes.get(rid));
-            return {
-              id: rid,
-              document_id: d.id,
-              content_hash: d.contentHash,
-              source_bytes: tamper?.(rid, bytes) ?? bytes,
-            };
+            // Revisions other than the heads: published and submitted ones.
+            const other = w.reviews?.revisions?.get(rid);
+            if (!d && !other) return [];
+            const bytes = Buffer.from(d ? w.bytes.get(rid) : other.bytes);
+            return [
+              {
+                id: rid,
+                document_id: d ? d.id : other.documentId,
+                content_hash: d ? d.contentHash : sha(Buffer.from(other.bytes)),
+                source_bytes: tamper?.(rid, bytes) ?? bytes,
+              },
+            ];
           }),
         };
       if (sql.startsWith("INSERT INTO backup_runs")) {
@@ -1706,6 +1761,17 @@ test("a database without comments or marker colours keeps the manifest without a
     [...files.keys()].some((p) => p.startsWith("tags/")),
     false,
   );
+  // Nor a publications and proposals section (DG-80): the same manifest.
+  assert.equal(Object.hasOwn(manifest, "reviews"), false);
+  assert.equal(Object.hasOwn(exported, "reviewFileCount"), false);
+  assert.equal(
+    [...files.keys()].some((p) =>
+      ["publications/", "proposals/", "folder-publications/"].some((root) =>
+        p.startsWith(root),
+      ),
+    ),
+    false,
+  );
   // Nor a blocks section (DG-80): the same manifest.
   assert.equal(Object.hasOwn(manifest, "blocks"), false);
   assert.equal(Object.hasOwn(exported, "blockFileCount"), false);
@@ -2355,6 +2421,470 @@ test("a block whose text does not match its hash, a block of an unexported docum
   }, "backup-capacity-exceeded");
   // The two block files count towards the document limit (11 documents + 2).
   await fails(() => {}, "backup-capacity-exceeded", { maxDocuments: 12 });
+});
+
+// Publications and proposals (DG-80, owner decision 2026-11-24): document
+// 201 is published at its current text (the bytes are already the exported
+// document); document 202 was published at an older revision, whose bytes
+// export beside the record. Bob proposes a new text for document 203 from
+// his draft 205; Ada proposes her component 206 into folder 10 (its display
+// metadata was never recorded). Bob asks to publish folder 11.
+function withReviews(w) {
+  const ada = id(1),
+    bob = id(2);
+  const older = 'diagram: "1"\ntitle: Doc 2 as published\n',
+    proposed = 'diagram: "1"\ntitle: Doc 3 proposed été\n';
+  const hashOf = (text) => sha(Buffer.from(text, "utf8"));
+  const head = (n) => w.documents.find((d) => d.id === id(n));
+  const publication = (n, extra) => ({
+    document_id: id(n),
+    id: id(700 + n),
+    number: "1",
+    revision_document_id: id(n),
+    revision_id: head(n).headRevisionId,
+    proposal_id: id(710 + n),
+    author_id: ada,
+    approver_id: bob,
+    renderer_version: "renderer-1",
+    created_at: new Date("2026-11-01T10:00:00.000Z"),
+    content_hash: head(n).contentHash,
+    byte_length: String(head(n).byteLength),
+    tenant_id: tenant,
+    display_status: "recorded",
+    title: `Published ${n}`,
+    display_kind: "diagram",
+    decision_comment: "Looks right",
+    decision_at: new Date("2026-11-01T09:59:00.000Z"),
+    ...extra,
+  });
+  const dependency = (publication, reference, n) => ({
+    publication_id: id(publication),
+    reference,
+    kind: "diagram",
+    document_id: id(n),
+    revision_id: head(n).headRevisionId,
+    content_hash: head(n).contentHash,
+    hash_meaning: "yaml-bytes",
+    source_publication_id: null,
+    source_target_document_id: null,
+  });
+  w.reviews = {
+    publications: [
+      publication(201),
+      publication(202, {
+        number: "3",
+        revision_id: id(752),
+        content_hash: hashOf(older),
+        byte_length: String(Buffer.byteLength(older)),
+      }),
+    ],
+    dependencies: [
+      dependency(902, "parts/ingest", 203),
+      dependency(902, "overview", 201),
+    ],
+    proposals: [
+      {
+        id: id(720),
+        target_document_id: id(203),
+        target_folder_id: null,
+        submitted_document_id: id(205),
+        revision_id: id(721),
+        expected_publication_id: null,
+        resealed_revision_id: null,
+        author_id: bob,
+        created_at: new Date("2026-11-02T08:00:00.000Z"),
+        document_kind: "diagram",
+        content_hash: hashOf(proposed),
+        byte_length: String(Buffer.byteLength(proposed)),
+        tenant_id: tenant,
+        display_status: "recorded",
+        submitted_title: "Ingest, revised",
+        submitted_kind: "diagram",
+        submission_summary: "Adds the queue",
+      },
+      {
+        id: id(730),
+        target_document_id: null,
+        target_folder_id: id(10),
+        submitted_document_id: id(206),
+        revision_id: id(106),
+        expected_publication_id: null,
+        resealed_revision_id: null,
+        author_id: ada,
+        created_at: new Date("2026-11-03T08:00:00.000Z"),
+        document_kind: "component",
+        content_hash: head(206).contentHash,
+        byte_length: String(head(206).byteLength),
+        tenant_id: tenant,
+        display_status: "unavailable",
+        submitted_title: null,
+        submitted_kind: "component",
+        submission_summary: null,
+      },
+    ],
+    requests: [
+      {
+        id: id(740),
+        tenant_id: tenant,
+        mode: "request",
+        status: "submitted",
+        requester_id: bob,
+        source_folder_id: id(11),
+        destination_folder_id: id(12),
+        public_folder_id: id(741),
+        summary: "Publish the lake",
+        created_at: new Date("2026-11-04T08:00:00.000Z"),
+      },
+    ],
+    requestFolders: [
+      {
+        folder_publication_id: id(740),
+        source_folder_id: id(11),
+        public_folder_id: id(741),
+        public_parent_id: id(12),
+        action: "create",
+        name: "Data/Lake",
+        depth: 0,
+      },
+    ],
+    requestItems: [1, 0].map((position) => ({
+      folder_publication_id: id(740),
+      position,
+      source_document_id: id(203 + position),
+      source_revision_id: id(103 + position),
+      source_folder_id: id(11),
+      public_document_id: id(750 + position),
+      action: "create",
+      kind: "diagram",
+      title: `Lake ${position}`,
+      content_hash: head(203 + position).contentHash,
+    })),
+    revisions: new Map([
+      [id(752), { documentId: id(202), bytes: older }],
+      [id(721), { documentId: id(205), bytes: proposed }],
+    ]),
+  };
+  return w;
+}
+const REVIEW_PATH = /^(publications|proposals|folder-publications)\//;
+
+test("current publications, open proposals and open folder publication requests export as deterministic files with their exact bytes, listed in the manifest", async () => {
+  const run = async (w) => {
+    const files = new Map();
+    const exported = await createBackupExportServices({
+      store: fakeStore(w),
+      tenantId: tenant,
+      idFactory: () => id(500),
+    }).exportBackup({ writer: capture(files) });
+    return { files, exported };
+  };
+  const a = await run(withReviews(world()));
+  const shuffled = withReviews(world());
+  for (const list of Object.values(shuffled.reviews))
+    if (Array.isArray(list)) list.reverse();
+  const b = await run(shuffled);
+  const verified = a.files.get("<verify>");
+  a.files.delete("<verify>");
+  b.files.delete("<verify>");
+  assert.deepEqual([...a.files.keys()].sort(), [...b.files.keys()].sort());
+  for (const [path, bytes] of a.files)
+    assert.ok(bytes.equals(b.files.get(path)), `${path} differs`);
+  assert.deepEqual(
+    [...a.files.keys()].filter((p) => REVIEW_PATH.test(p)).sort(),
+    [
+      `folder-publications/${id(740)}.json`,
+      `proposals/${id(720)}.json`,
+      `proposals/${id(720)}.yaml`,
+      `proposals/${id(730)}.json`,
+      `publications/${id(201)}.json`,
+      `publications/${id(202)}.json`,
+      `publications/${id(202)}.yaml`,
+    ],
+  );
+  const manifest = JSON.parse(a.files.get(BACKUP_MANIFEST_NAME));
+  const itemPath = (documentId) =>
+    manifest.items.find((i) => i.documentId === documentId).path;
+  const json = (path) => JSON.parse(a.files.get(path));
+  const fileOf = (path) => ({
+    contentHash: sha(a.files.get(path)),
+    byteLength: a.files.get(path).byteLength,
+  });
+  const heads = new Map(world().documents.map((d) => [d.id, d]));
+  // The exact older published bytes beside the record; the current ones
+  // are the exported document already.
+  assert.equal(
+    a.files.get(`publications/${id(202)}.yaml`).toString("utf8"),
+    'diagram: "1"\ntitle: Doc 2 as published\n',
+  );
+  assert.deepEqual(json(`publications/${id(201)}.json`).revision, {
+    documentId: id(201),
+    revisionId: id(101),
+    contentHash: heads.get(id(201)).contentHash,
+    byteLength: heads.get(id(201)).byteLength,
+    bytesPath: itemPath(id(201)),
+  });
+  const dependency = (reference, n) => ({
+    reference,
+    kind: "diagram",
+    documentId: id(n),
+    revisionId: heads.get(id(n)).headRevisionId,
+    contentHash: heads.get(id(n)).contentHash,
+    hashMeaning: "yaml-bytes",
+    sourcePublicationId: null,
+    sourceTargetDocumentId: null,
+  });
+  assert.deepEqual(json(`publications/${id(202)}.json`), {
+    format: "atlas-backup-publication",
+    formatVersion: 1,
+    documentId: id(202),
+    publicationId: id(902),
+    number: 3,
+    proposalId: id(912),
+    author: { id: id(1), displayName: "Ada Lovelace" },
+    approver: { id: id(2), displayName: "Bob" },
+    rendererVersion: "renderer-1",
+    createdAt: "2026-11-01T10:00:00.000Z",
+    title: "Published 202",
+    kind: "diagram",
+    approval: {
+      comment: "Looks right",
+      decidedAt: "2026-11-01T09:59:00.000Z",
+    },
+    revision: {
+      documentId: id(202),
+      revisionId: id(752),
+      ...fileOf(`publications/${id(202)}.yaml`),
+      bytesPath: `publications/${id(202)}.yaml`,
+    },
+    dependencies: [
+      dependency("overview", 201),
+      dependency("parts/ingest", 203),
+    ],
+  });
+  assert.equal(
+    a.files.get(`proposals/${id(720)}.yaml`).toString("utf8"),
+    'diagram: "1"\ntitle: Doc 3 proposed été\n',
+  );
+  assert.deepEqual(json(`proposals/${id(720)}.json`), {
+    format: "atlas-backup-proposal",
+    formatVersion: 1,
+    proposalId: id(720),
+    targetDocumentId: id(203),
+    targetFolderId: null,
+    expectedPublicationId: null,
+    resealedRevisionId: null,
+    author: { id: id(2), displayName: "Bob" },
+    createdAt: "2026-11-02T08:00:00.000Z",
+    title: "Ingest, revised",
+    kind: "diagram",
+    summary: "Adds the queue",
+    revision: {
+      documentId: id(205),
+      revisionId: id(721),
+      ...fileOf(`proposals/${id(720)}.yaml`),
+      bytesPath: `proposals/${id(720)}.yaml`,
+    },
+  });
+  // A folder proposal whose submitted text is an exported document, and
+  // whose display metadata was never recorded.
+  const folderProposal = json(`proposals/${id(730)}.json`);
+  assert.equal(folderProposal.targetDocumentId, null);
+  assert.equal(folderProposal.targetFolderId, id(10));
+  assert.equal(folderProposal.title, null);
+  assert.equal(folderProposal.summary, null);
+  assert.equal(folderProposal.kind, "component");
+  assert.equal(folderProposal.revision.bytesPath, itemPath(id(206)));
+  // A folder publication request: its people by name, no reader list.
+  const request = json(`folder-publications/${id(740)}.json`);
+  assert.equal(request.format, "atlas-backup-folder-publication");
+  assert.deepEqual(request.requester, { id: id(2), displayName: "Bob" });
+  assert.equal(Object.hasOwn(request, "requesterId"), false);
+  assert.equal(Object.hasOwn(request, "readerIds"), false);
+  assert.equal(request.summary, "Publish the lake");
+  assert.deepEqual(
+    request.items.map((i) => [i.position, i.title, i.sourceDocumentId]),
+    [
+      [0, "Lake 0", id(203)],
+      [1, "Lake 1", id(204)],
+    ],
+  );
+  assert.deepEqual(request.folders, [
+    {
+      sourceFolderId: id(11),
+      publicFolderId: id(741),
+      publicParentId: id(12),
+      action: "create",
+      name: "Data/Lake",
+      depth: 0,
+    },
+  ]);
+  // The manifest lists every file by hash, and holds no title, summary,
+  // comment or text.
+  const descriptor = (path, kind, key) => ({
+    path,
+    kind,
+    ...key,
+    ...fileOf(path),
+  });
+  assert.deepEqual(manifest.reviews, {
+    scope: {
+      documents: "live",
+      publications: "current",
+      proposals: "open",
+      folderPublications: "open",
+      history: "backup-repository-git-history",
+      permissions: "not-exported",
+      restore: "not-supported",
+    },
+    publicationCount: 2,
+    proposalCount: 2,
+    folderPublicationCount: 1,
+    files: [
+      descriptor(`publications/${id(201)}.json`, "publication", {
+        documentId: id(201),
+      }),
+      descriptor(`publications/${id(202)}.json`, "publication", {
+        documentId: id(202),
+      }),
+      descriptor(`proposals/${id(720)}.json`, "proposal", {
+        proposalId: id(720),
+      }),
+      descriptor(`proposals/${id(730)}.json`, "proposal", {
+        proposalId: id(730),
+      }),
+      descriptor(`folder-publications/${id(740)}.json`, "folder-publication", {
+        folderPublicationId: id(740),
+      }),
+    ],
+    revisionFiles: [
+      {
+        path: `publications/${id(202)}.yaml`,
+        documentId: id(202),
+        revisionId: id(752),
+        ...fileOf(`publications/${id(202)}.yaml`),
+      },
+      {
+        path: `proposals/${id(720)}.yaml`,
+        documentId: id(205),
+        revisionId: id(721),
+        ...fileOf(`proposals/${id(720)}.yaml`),
+      },
+    ],
+  });
+  assert.equal(manifest.scope.publications, "current");
+  assert.equal(manifest.scope.proposals, "open");
+  const manifestText = a.files.get(BACKUP_MANIFEST_NAME).toString("utf8");
+  for (const text of [
+    "Published 202",
+    "Looks right",
+    "Adds the queue",
+    "Publish the lake",
+    "Lake 0",
+    "Doc 2 as published",
+  ])
+    assert.equal(manifestText.includes(text), false, text);
+  assert.deepEqual(
+    backupManifestFiles(manifest).sort((x, y) => (x.path < y.path ? -1 : 1)),
+    verified.documents
+      .map((d) => ({ path: d.path, contentHash: d.contentHash }))
+      .sort((x, y) => (x.path < y.path ? -1 : 1)),
+  );
+  const sum = [...a.files]
+    .filter(([p]) => p !== BACKUP_MANIFEST_NAME)
+    .reduce((n, [, bytes]) => n + bytes.byteLength, 0);
+  assert.equal(manifest.totalBytes, sum);
+  assert.equal(a.exported.totalBytes, sum);
+  assert.equal(a.exported.reviewFileCount, 7);
+
+  // More dependencies than one metadata page: every one is read.
+  const many = withReviews(world());
+  many.reviews.dependencies = Array.from({ length: 1100 }, (_, n) => ({
+    ...many.reviews.dependencies[0],
+    reference: `part-${String(n).padStart(4, "0")}`,
+  }));
+  const paged = await run(many);
+  assert.equal(
+    JSON.parse(paged.files.get(`publications/${id(202)}.json`)).dependencies
+      .length,
+    1100,
+  );
+});
+
+test("review rows outside the export, other tenants, changed bytes and the limits fail the export instead of a partial backup", async () => {
+  const fails = async (change, expected, options = {}) => {
+    const w = withReviews(world());
+    change(w);
+    const files = new Map();
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w, options.store),
+        tenantId: tenant,
+        idFactory: () => id(500),
+        ...(options.limits ? { limits: options.limits } : {}),
+      }).exportBackup({ writer: capture(files) }),
+      code(expected),
+    );
+    assert.equal(files.has(BACKUP_MANIFEST_NAME), false);
+  };
+  // Published bytes that no longer match their hash, or are missing.
+  await fails(() => {}, "backup-integrity-failed", {
+    store: {
+      tamper: (rid, bytes) =>
+        rid === id(752) ? Buffer.concat([bytes, Buffer.from("x")]) : null,
+    },
+  });
+  await fails((w) => {
+    w.reviews.revisions.delete(id(721));
+  }, "backup-inconsistent");
+  // Bytes of another document than the record names.
+  await fails((w) => {
+    w.reviews.revisions.get(id(721)).documentId = id(204);
+  }, "backup-inconsistent");
+  // A publication of a document the snapshot does not export, a dependency
+  // of a publication it does not read, a proposal on a target outside it, a
+  // proposal with two targets, a request of an unexported folder, a
+  // captured document of a request it does not read.
+  await fails((w) => {
+    w.reviews.publications[0].document_id = id(299);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.reviews.dependencies[0].publication_id = id(999);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.reviews.proposals[0].target_document_id = id(299);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.reviews.proposals[1].target_folder_id = id(99);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.reviews.proposals[0].target_folder_id = id(10);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.reviews.requests[0].source_folder_id = id(99);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.reviews.requestItems[0].folder_publication_id = id(999);
+  }, "backup-inconsistent");
+  // Rows of another tenant, and a person of another tenant.
+  await fails((w) => {
+    w.reviews.requests[0].tenant_id = id(99);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.reviews.publications[1].tenant_id = id(99);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.reviews.proposals[0].author_id = id(4);
+  }, "backup-inconsistent");
+  // More title and summary text than the snapshot may hold.
+  await fails((w) => {
+    w.reviews.proposals[0].submission_summary = "x".repeat(
+      BACKUP_MAX_REVIEW_BYTES,
+    );
+  }, "backup-capacity-exceeded");
+  // The seven review files count towards the document limit (11 + 7).
+  await fails(() => {}, "backup-capacity-exceeded", {
+    limits: { maxDocuments: 17 },
+  });
 });
 
 test("comment pictures, people and limits fail the export instead of a partial backup", async () => {

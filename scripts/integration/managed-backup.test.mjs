@@ -92,7 +92,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       .split(";")
       .map((s) => s.trim().replace(/\s+/g, " "))
       .filter(Boolean);
-    assert.equal(statements.length, 30);
+    assert.equal(statements.length, 39);
     for (const s of statements)
       assert.match(s, /^(?:GRANT|REVOKE) .* (?:TO|FROM) atlas_backup$/, s);
     assert.equal(
@@ -410,6 +410,116 @@ test("nightly backup of every live document as the atlas_backup role against act
         blockText.gone,
       );
     });
+    // --- Publications and proposals (DG-80, owner decision 2026-11-24): the
+    // lake is published at its first revision (the saved head below moves
+    // on, so the published bytes export beside the record) and Alice's
+    // shared note at its head (its bytes are the exported document). Carol
+    // proposes her twin's text; Bob asks to publish the Data/Lake folder for
+    // Alice alone. The approved proposals behind both publications are
+    // closed and not exported. ---
+    const publishNow = async (d, author, approver, title) => {
+      const proposal = await store.transaction((tx) =>
+        tx.proposals.insert({
+          tenantId,
+          targetDocumentId: d.id,
+          submittedDocumentId: d.id,
+          submittedRevisionId: d.headRevisionId,
+          authorId: author.id,
+          submittedTitle: title,
+          submittedKind: "diagram",
+          submissionSummary: "First release",
+          audit: fixture(author),
+        }),
+      );
+      return store.transaction(async (tx) => {
+        await tx.query(
+          "UPDATE proposals SET status='approved',decision_comment='Ship it',decision_actor_id=$2,decision_at='2026-11-24T07:00:00.000Z',version=version+1 WHERE id=$1",
+          [proposal.id, approver.id],
+        );
+        await tx.audit.append({
+          ...fixture(approver),
+          resourceId: proposal.id,
+          resourceVersion: "2",
+        });
+        const publication = await tx.publications.insert({
+          tenantId,
+          documentId: d.id,
+          number: 1,
+          revisionDocumentId: d.id,
+          revisionId: d.headRevisionId,
+          proposalId: proposal.id,
+          authorId: author.id,
+          approverId: approver.id,
+          rendererVersion: "fixture",
+          audit: fixture(approver),
+        });
+        await tx.query(
+          "UPDATE documents SET publication_id=$2,version=version+1 WHERE id=$1",
+          [d.id, publication.id],
+        );
+        await tx.audit.append({
+          ...fixture(approver),
+          resourceId: d.id,
+          resourceVersion: (await tx.documents.get(d.id)).version,
+        });
+        return { proposal, publication };
+      });
+    };
+    const review = {
+      lake: await publishNow(docs.lake, alice, bob, "Ingest"),
+      note: await publishNow(docs.aliceShared, alice, bob, "Shared note"),
+      twin: await store.transaction((tx) =>
+        tx.proposals.insert({
+          tenantId,
+          targetDocumentId: docs.twinRoot.id,
+          submittedDocumentId: docs.twinRoot.id,
+          submittedRevisionId: docs.twinRoot.headRevisionId,
+          authorId: carol.id,
+          submittedTitle: "Ingest",
+          submittedKind: "diagram",
+          submissionSummary: "Renames the twin",
+          audit: fixture(carol),
+        }),
+      ),
+      request: randomUUID(),
+      publicFolder: randomUUID(),
+    };
+    await store.transaction((tx) =>
+      tx.folderPublications.insert({
+        id: review.request,
+        tenantId,
+        mode: "request",
+        requesterId: bob.id,
+        sourceFolderId: data.id,
+        destinationFolderId: platform.id,
+        publicFolderId: review.publicFolder,
+        summary: "Publish the lake",
+        readerIds: [alice.id],
+        folders: [
+          {
+            sourceFolderId: data.id,
+            publicFolderId: review.publicFolder,
+            publicParentId: platform.id,
+            action: "create",
+            name: "Data/Lake",
+            depth: 0,
+          },
+        ],
+        items: [
+          {
+            sourceDocumentId: docs.lake.id,
+            sourceRevisionId: docs.lake.headRevisionId,
+            sourceFolderId: data.id,
+            publicDocumentId: randomUUID(),
+            action: "create",
+            kind: "diagram",
+            title: "Ingest",
+            contentHash: sha(Buffer.from(yaml("Ingest"), "utf8")),
+          },
+        ],
+        audit: fixture(bob),
+      }),
+    );
     // A saved head: the backup exports the current revision, not the first.
     const savedText = `${yaml("Ingest")}# saved\n`;
     const saved = await store.transaction(async (tx) => {
@@ -744,8 +854,36 @@ test("nightly backup of every live document as the atlas_backup role against act
       "documents.id",
       "documents.kind",
       "documents.owner_id",
+      "documents.publication_id",
       "documents.title",
       "documents.visibility",
+      "folder_publication_folders.action",
+      "folder_publication_folders.depth",
+      "folder_publication_folders.folder_publication_id",
+      "folder_publication_folders.name",
+      "folder_publication_folders.public_folder_id",
+      "folder_publication_folders.public_parent_id",
+      "folder_publication_folders.source_folder_id",
+      "folder_publication_items.action",
+      "folder_publication_items.content_hash",
+      "folder_publication_items.folder_publication_id",
+      "folder_publication_items.kind",
+      "folder_publication_items.position",
+      "folder_publication_items.public_document_id",
+      "folder_publication_items.source_document_id",
+      "folder_publication_items.source_folder_id",
+      "folder_publication_items.source_revision_id",
+      "folder_publication_items.title",
+      "folder_publications.created_at",
+      "folder_publications.destination_folder_id",
+      "folder_publications.id",
+      "folder_publications.mode",
+      "folder_publications.public_folder_id",
+      "folder_publications.requester_id",
+      "folder_publications.source_folder_id",
+      "folder_publications.status",
+      "folder_publications.summary",
+      "folder_publications.tenant_id",
       "folder_tags.folder_id",
       "folder_tags.label",
       "folder_tags.position",
@@ -768,6 +906,48 @@ test("nightly backup of every live document as the atlas_backup role against act
       "hosted_design_pieces.media_type",
       "hosted_design_pieces.revision",
       "hosted_design_pieces.tenant_id",
+      "proposal_display_metadata.proposal_id",
+      "proposal_display_metadata.status",
+      "proposal_display_metadata.submission_summary",
+      "proposal_display_metadata.submitted_kind",
+      "proposal_display_metadata.submitted_title",
+      "proposal_display_metadata.tenant_id",
+      "proposals.author_id",
+      "proposals.created_at",
+      "proposals.decision_at",
+      "proposals.decision_comment",
+      "proposals.expected_publication_id",
+      "proposals.id",
+      "proposals.resealed_revision_id",
+      "proposals.status",
+      "proposals.submitted_document_id",
+      "proposals.submitted_revision_id",
+      "proposals.target_document_id",
+      "proposals.target_folder_id",
+      "publication_dependencies.content_hash",
+      "publication_dependencies.document_id",
+      "publication_dependencies.hash_meaning",
+      "publication_dependencies.kind",
+      "publication_dependencies.publication_id",
+      "publication_dependencies.reference",
+      "publication_dependencies.revision_id",
+      "publication_dependencies.source_publication_id",
+      "publication_dependencies.source_target_document_id",
+      "publication_display_metadata.kind",
+      "publication_display_metadata.publication_id",
+      "publication_display_metadata.status",
+      "publication_display_metadata.tenant_id",
+      "publication_display_metadata.title",
+      "publications.approver_id",
+      "publications.author_id",
+      "publications.created_at",
+      "publications.document_id",
+      "publications.id",
+      "publications.number",
+      "publications.proposal_id",
+      "publications.renderer_version",
+      "publications.revision_document_id",
+      "publications.revision_id",
       "revision_assets.asset_id",
       "revision_assets.revision_id",
       "revision_block_pins.block_id",
@@ -863,6 +1043,15 @@ test("nightly backup of every live document as the atlas_backup role against act
       "SELECT created_at FROM document_tags LIMIT 1",
       "SELECT * FROM folder_tags LIMIT 1",
       "SELECT * FROM tag_adoption_state",
+      // DG-80: publications and proposals are read-only for the backup, and
+      // only these columns: no reader list, no decision actor, no writes.
+      "SELECT reader_ids FROM folder_publications LIMIT 1",
+      "SELECT decision_actor_id FROM proposals LIMIT 1",
+      "SELECT * FROM publications LIMIT 1",
+      "UPDATE proposals SET status='withdrawn'",
+      "DELETE FROM publication_dependencies",
+      "UPDATE documents SET publication_id=NULL",
+      "UPDATE folder_publications SET status='withdrawn'",
     ])
       await assert.rejects(role.query(sql), denied, sql);
     assert.deepEqual(await contentCounts(), before);
@@ -1242,6 +1431,141 @@ test("nightly backup of every live document as the atlas_backup role against act
     assert.equal(manifestFile.includes("Revenue"), false);
     assert.equal(manifestFile.includes("type: bar"), false);
     assert.equal(report.blockFileCount, 1);
+    // Publications and proposals (DG-80, owner decision 2026-11-24): the
+    // lake's publication with the bytes it published (its first revision,
+    // not the saved head), the shared note's pointing at its exported text,
+    // Carol's open proposal, Bob's open folder request without its reader
+    // list; the approved proposals behind the publications are closed and
+    // left out. The manifest lists each file by hash and holds no text.
+    const lakePublished = Buffer.from(yaml("Ingest"), "utf8");
+    const itemPath = (d) =>
+      manifest.items.find((i) => i.documentId === d.id).path;
+    assert.deepEqual(manifest.reviews.scope, {
+      documents: "live",
+      publications: "current",
+      proposals: "open",
+      folderPublications: "open",
+      history: "backup-repository-git-history",
+      permissions: "not-exported",
+      restore: "not-supported",
+    });
+    assert.equal(manifest.reviews.publicationCount, 2);
+    assert.equal(manifest.reviews.proposalCount, 1);
+    assert.equal(manifest.reviews.folderPublicationCount, 1);
+    assert.deepEqual(
+      manifest.reviews.files.map((f) => f.path).sort(),
+      [
+        `folder-publications/${review.request}.json`,
+        `proposals/${review.twin.id}.json`,
+        `publications/${docs.aliceShared.id}.json`,
+        `publications/${docs.lake.id}.json`,
+      ].sort(),
+    );
+    assert.deepEqual(manifest.reviews.revisionFiles, [
+      {
+        path: `publications/${docs.lake.id}.yaml`,
+        documentId: docs.lake.id,
+        revisionId: docs.lake.headRevisionId,
+        contentHash: sha(lakePublished),
+        byteLength: lakePublished.byteLength,
+      },
+    ]);
+    for (const f of [
+      ...manifest.reviews.files,
+      ...manifest.reviews.revisionFiles,
+    ]) {
+      const bytes = await commentFile(f.path);
+      assert.equal(sha(bytes), f.contentHash, f.path);
+      assert.equal(bytes.byteLength, f.byteLength, f.path);
+    }
+    assert.ok(
+      (await commentFile(`publications/${docs.lake.id}.yaml`)).equals(
+        lakePublished,
+      ),
+    );
+    const lakePublication = JSON.parse(
+      await commentFile(`publications/${docs.lake.id}.json`),
+    );
+    assert.ok(Number.isFinite(Date.parse(lakePublication.createdAt)));
+    assert.deepEqual(lakePublication, {
+      format: "atlas-backup-publication",
+      formatVersion: 1,
+      documentId: docs.lake.id,
+      publicationId: review.lake.publication.id,
+      number: 1,
+      proposalId: review.lake.proposal.id,
+      author: { id: alice.id, displayName: "Alice Example" },
+      approver: { id: bob.id, displayName: "Bob" },
+      rendererVersion: "fixture",
+      createdAt: lakePublication.createdAt,
+      title: "Ingest",
+      kind: "diagram",
+      approval: {
+        comment: "Ship it",
+        decidedAt: "2026-11-24T07:00:00.000Z",
+      },
+      revision: {
+        documentId: docs.lake.id,
+        revisionId: docs.lake.headRevisionId,
+        contentHash: sha(lakePublished),
+        byteLength: lakePublished.byteLength,
+        bytesPath: `publications/${docs.lake.id}.yaml`,
+      },
+      dependencies: [],
+    });
+    const notePublication = JSON.parse(
+      await commentFile(`publications/${docs.aliceShared.id}.json`),
+    );
+    assert.equal(notePublication.publicationId, review.note.publication.id);
+    assert.equal(notePublication.title, "Shared note");
+    assert.equal(
+      notePublication.revision.bytesPath,
+      itemPath(docs.aliceShared),
+    );
+    const twinProposal = JSON.parse(
+      await commentFile(`proposals/${review.twin.id}.json`),
+    );
+    assert.ok(Number.isFinite(Date.parse(twinProposal.createdAt)));
+    assert.deepEqual(twinProposal, {
+      format: "atlas-backup-proposal",
+      formatVersion: 1,
+      proposalId: review.twin.id,
+      targetDocumentId: docs.twinRoot.id,
+      targetFolderId: null,
+      expectedPublicationId: null,
+      resealedRevisionId: null,
+      author: { id: carol.id, displayName: "Carol" },
+      createdAt: twinProposal.createdAt,
+      title: "Ingest",
+      kind: "diagram",
+      summary: "Renames the twin",
+      revision: {
+        documentId: docs.twinRoot.id,
+        revisionId: docs.twinRoot.headRevisionId,
+        contentHash: sha(Buffer.from(yaml("Twin"), "utf8")),
+        byteLength: Buffer.byteLength(yaml("Twin")),
+        bytesPath: itemPath(docs.twinRoot),
+      },
+    });
+    const request = JSON.parse(
+      await commentFile(`folder-publications/${review.request}.json`),
+    );
+    assert.equal(request.format, "atlas-backup-folder-publication");
+    assert.deepEqual(request.requester, { id: bob.id, displayName: "Bob" });
+    assert.equal(Object.hasOwn(request, "readerIds"), false);
+    assert.equal(JSON.stringify(request).includes(alice.id), false);
+    assert.equal(request.summary, "Publish the lake");
+    assert.deepEqual(
+      request.items.map((i) => [i.position, i.sourceDocumentId, i.title]),
+      [[0, docs.lake.id, "Ingest"]],
+    );
+    assert.deepEqual(
+      request.folders.map((f) => [f.sourceFolderId, f.name]),
+      [[data.id, "Data/Lake"]],
+    );
+    for (const text of ["Ship it", "Renames the twin", "Publish the lake"])
+      assert.equal(manifestFile.includes(text), false, text);
+    assert.equal(report.reviewFileCount, 5);
     // Without the arrangement the manifest is exactly the one from before
     // anyone arranged anything: only the section and its bytes differ.
     {
@@ -1763,9 +2087,10 @@ test("nightly backup of every live document as the atlas_backup role against act
       // file, its picture and the people file; the secret draft's comments
       // left with the draft), Alice's and Bob's arrangement files, the
       // image the lake's head links, the tags file (DG-319), the tenant's
-      // one theme artwork picture (DG-328) and the lake's blocks file
-      // (DG-80).
-      assert.equal(ls().length, pushedSecret + 1 + 3 + 2 + 1 + 1 + 1 + 1);
+      // one theme artwork picture (DG-328), the lake's blocks file (DG-80)
+      // and the five publication, proposal and folder request files with
+      // the lake's published bytes (DG-80).
+      assert.equal(ls().length, pushedSecret + 1 + 3 + 2 + 1 + 1 + 1 + 1 + 5);
       assert.deepEqual(
         ls().filter((p) => p.startsWith("blocks/")),
         [`blocks/${docs.lake.id}.json`],

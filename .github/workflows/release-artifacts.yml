@@ -1,0 +1,69 @@
+# Release artifacts (contract A7, right column; DG-391). Left DISABLED: the job is `if: false`
+# and the only trigger is a manual dispatch. GitHub Actions stay off until the owner asks
+# (owner decision 2026-11-06; enable once public, owner answer 2026-11-21).
+#
+# The job runs the same command as a release on a machine with Docker and a registry sign-in:
+# `node scripts/release/release.mjs`. The other steps only provide what that machine already
+# has (a checkout, Node, the pinned dependencies, a registry sign-in); none does release work.
+# Inputs reach the command through environment variables, never interpolated into the script.
+#
+# Before enabling: release.mjs refuses without a green `pnpm gate --full` stamp for the
+# commit's tree, which a fresh runner does not have; the proof evidence for a workflow run is
+# an owner decision still open. The registry and its token are repository settings
+# (vars.ATLAS_RELEASE_REGISTRY, secrets.ATLAS_RELEASE_REGISTRY_TOKEN); no value lives here.
+name: Release artifacts
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "rc or stable (edge publishes only from the public launch)"
+        required: true
+        type: choice
+        options: [rc, stable]
+      rc:
+        description: "Release candidate number (rc only)"
+        required: false
+      previous_version:
+        description: "Previous release x.y.z (rc and stable)"
+        required: false
+      previous_image:
+        description: "Previous release's atlas runtime image ref (upgrade check)"
+        required: true
+      previous_ref:
+        description: "Previous release's git ref (migrations added)"
+        required: true
+      confirm:
+        description: "The exact version to publish (owner confirmation)"
+        required: true
+permissions:
+  contents: read
+jobs:
+  release:
+    if: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ${{ vars.ATLAS_RELEASE_REGISTRY_HOST }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.ATLAS_RELEASE_REGISTRY_TOKEN }}
+      - name: Release (the same command as on a local machine)
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          RC: ${{ inputs.rc }}
+          PREVIOUS_VERSION: ${{ inputs.previous_version }}
+          PREVIOUS_IMAGE: ${{ inputs.previous_image }}
+          PREVIOUS_REF: ${{ inputs.previous_ref }}
+          CONFIRM: ${{ inputs.confirm }}
+          REGISTRY: ${{ vars.ATLAS_RELEASE_REGISTRY }}
+        run: node scripts/release/release.mjs --channel "$CHANNEL" --registry "$REGISTRY" --out-dir release-out --previous-image "$PREVIOUS_IMAGE" --previous-ref "$PREVIOUS_REF" ${PREVIOUS_VERSION:+--previous-version "$PREVIOUS_VERSION"} ${RC:+--rc "$RC"} --confirm "$CONFIRM"

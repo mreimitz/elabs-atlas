@@ -9,7 +9,7 @@
  *
  * CLI:
  *   node scripts/release/manifest.mjs --out-dir <dir> [--channel edge|rc|stable] [--rc N]
- *     [--commit <sha>] (--digests <file.json> | --image <name>=sha256:<hex> ...)
+ *     [--commit <sha>] [--build <1.yymmdd.hhmmss>] (--digests <file.json> | --image <name>=sha256:<hex> ...)
  *     [--previous <git ref> | --migrations-added 100,101] [--previous-version <x.y.z>]
  *     [--previous-release-runs true|false] [--contract-change pack|api|mcp|environment=<text> ...]
  *     [--changes <file.md>]
@@ -17,6 +17,9 @@
  * --digests is a JSON object {"atlas": "sha256:...", ...}. --previous diffs the NNN-*.sql names
  * in server/managed/migrations between that git ref and the working tree; --migrations-added
  * gives the versions directly. With neither, no migration is recorded as added.
+ * --build names the build the images carry (their org.atlas.build label, as
+ * scripts/release/build-images.mjs reports it), so a release has one build name; the release
+ * path always passes it. Without it the build is the date name of now (version.mjs).
  * Writes release-manifest.json and release-note.md into --out-dir. Exit 0 on success, 1 on a
  * refused value or an invalid manifest (message on stderr), 2 on wrong usage.
  */
@@ -236,7 +239,7 @@ function remoteOrPlaceholder(git) {
 
 function usage(message) {
   process.stderr.write(
-    `${message}\nUsage: node scripts/release/manifest.mjs --out-dir <dir> [--channel edge|rc|stable] [--rc N] [--commit <sha>] (--digests <file.json> | --image <name>=sha256:<hex> ...) [--previous <git ref> | --migrations-added 100,101] [--previous-version <x.y.z>] [--previous-release-runs true|false] [--contract-change <pack|api|mcp|environment>=<text> ...] [--changes <file.md>]\n`,
+    `${message}\nUsage: node scripts/release/manifest.mjs --out-dir <dir> [--channel edge|rc|stable] [--rc N] [--commit <sha>] [--build <1.yymmdd.hhmmss>] (--digests <file.json> | --image <name>=sha256:<hex> ...) [--previous <git ref> | --migrations-added 100,101] [--previous-version <x.y.z>] [--previous-release-runs true|false] [--contract-change <pack|api|mcp|environment>=<text> ...] [--changes <file.md>]\n`,
   );
   process.exit(2);
 }
@@ -247,6 +250,7 @@ function parseArgs(argv) {
     "--channel",
     "--rc",
     "--commit",
+    "--build",
     "--digests",
     "--previous",
     "--migrations-added",
@@ -340,7 +344,7 @@ function main(argv) {
       }
       contractChanges[key] = pair.slice(at + 1);
     }
-    const facts = releaseFacts({
+    const named = releaseFacts({
       channel: given.channel,
       rc: given.rc,
       commit,
@@ -350,6 +354,10 @@ function main(argv) {
       // The manifest does not carry the source URL; a checkout without origin still works.
       remote: remoteOrPlaceholder(git),
     });
+    // One build name per release: the one the images carry, never a second one made now.
+    // validateManifest refuses a value that is not a build name.
+    const facts =
+      given.build === undefined ? named : { ...named, build: given.build };
     const manifest = buildManifest({
       facts,
       images,

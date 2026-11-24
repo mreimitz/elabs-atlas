@@ -1,6 +1,6 @@
 # Release artifacts
 
-Status: the release name, the release manifest and the release-note skeleton are written by scripts (DG-389). Image labels and the version route's `release` field are built by the other deliverables of the same item (DG-389), not by the scripts on this page. The builder image and the `atlas` command are built locally (DG-390); building the builder in the registry release task, the build, push and tag scripts, and the channels are **planned** and are listed under [Still planned](#still-planned). This page is the current form of contract A of the open-source distribution research (RS-35); it covers what DG-389 and DG-390 build.
+Status: the release name, the release manifest and the release-note skeleton are written by scripts (DG-389). Image labels and the version route's `release` field are built by the other deliverables of the same item (DG-389), not by the scripts on this page. The builder image and the `atlas` command are built locally (DG-390). The build, push and release scripts of DG-391 exist and are tested against a recording stand-in for Docker; no release has yet been run against a registry (see [Release path](#release-path)). What remains is listed under [Still planned](#still-planned). This page is the current form of contract A of the open-source distribution research (RS-35); it covers what DG-389 and DG-390 build.
 
 ## Images
 
@@ -126,11 +126,35 @@ Commands:
 
 `scripts/edition/` is the minimal edition build the comparison needs; the edition template of contract C ships its own copy with the edition labels.
 
+## Release path
+
+`pnpm release` (`node scripts/release/release.mjs`) runs the six steps of contract A7 on a machine with Docker and a registry sign-in. It needs no GitHub token and uses no `docker login` of its own; it contacts only the registry it is given (and the staging registry, from 1.0.0). Each step is also a command of its own:
+
+| Step             | Command                                           | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Proof         | (inside `pnpm release`)                           | Refuses unless the checkout is clean, at the commit, and a green `pnpm gate --full` stamp exists for that commit's tree.                                                                                                                                                                                                                                                                                                                                          |
+| 2. Version       | `node scripts/release/version.mjs`                | Names the release from `package.json` and the channel.                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 3. Build         | `pnpm release:build`                              | Builds `atlas`, `atlas-ops`, `atlas-render` and `atlas-builder`, each tagged `<image>:sha-<12 hex>`, with the label values of the version script, then reads every label back and refuses on any mismatch. Below 1.0.0: the machine's own platform, loaded locally. From 1.0.0: `linux/amd64` and `linux/arm64` through a throwaway builder pushed to `--staging-registry`, then the native platform pulled for the smokes; the builder is removed on every path. |
+| 4. Smokes        | `pnpm smoke:managed` and the others               | `scripts/smoke-managed-image.mjs`, `smoke-ops-image.mjs`, `smoke-render-image.mjs` and `smoke-builder-image.mjs`, each given the `sha-<12>` tag.                                                                                                                                                                                                                                                                                                                  |
+| 5. Upgrade, push | `pnpm release:upgrade-check`, `pnpm release:push` | The upgrade check of the new `atlas-ops` against the previous release's image; then the push, which refuses to overwrite a fixed tag and moves the channel tags of A2. From 1.0.0 it copies the whole multi-platform index from the staging registry (`--source-registry`).                                                                                                                                                                                       |
+| 6. Manifest      | `pnpm release:manifest`                           | Writes the release manifest and note into `--out-dir` from the pushed digests and the build name the images carry (`--build`, their `org.atlas.build` label), so a release has one build name; `pnpm release` also writes `image-digests.json` and `release-run.json` (the plan, the proof stamp and the confirmed version).                                                                                                                                      |
+
+Any failed step stops the run before the push; Ctrl-C ends it with exit 130. `--dry-run` prints the plan and writes and runs nothing beyond reading git.
+
+- **Bump proposal.** For `rc` and `stable`, `--previous-version x.y.z` is required. The script proposes major for any `--contract-change key=breaking: …`, minor for any `added`, patch otherwise. The proposal is advice: the version published is the one in the commit's `package.json`, which must be newer than the previous version.
+- **Confirmation.** Nothing is built or pushed without the owner's confirmation. On a terminal the script asks: `y` accepts the proposal, a typed version overrides it. Without a terminal, `--confirm <exact version>` is required. Either way the confirmed version must equal the version the commit builds; otherwise the script stops and asks for that version to be committed to `package.json` first.
+- **Edge.** `--channel edge` is refused without `--public-launch`, and only for the newest local `main` (the commit must equal `refs/heads/main`). Edge takes no contract changes.
+- **Migrations.** When the commit adds migrations since `--previous-ref`, `--previous-release-runs true|false` is required.
+
+The workflow `.github/workflows/release-artifacts.yml` is the same command on a runner: a manual trigger only, its job switched off (`if: false`), its steps a checkout, Node, the pinned dependencies, the registry sign-in through a secret reference, and `node scripts/release/release.mjs`. GitHub Actions stay off until the owner asks; a fresh runner has no proof stamp, so the proof evidence for a workflow run is still an open owner decision.
+
+Not live-proven yet: a real build, smoke and push into a registry, the multi-platform build through a staging registry, and the workflow. The tests run every command against a recording stand-in for Docker and git.
+
 ## Still planned
 
-- Building `atlas-builder` in the registry release task and naming it in the manifest: DG-391.
+- Building `atlas-builder` in the registry release task, which still builds the first three (the release path above builds all four and names them in the manifest): DG-391.
 - The pack test kit in the builder and checking a pack's declared Atlas range: DG-392.
-- Build, push and tag scripts, the tags (`1.4`, `stable`, `rc`, `edge`, `sha-<12 hex>`), the refusal to push a fixed tag twice, and the registry task passing the build arguments (contract A2 tags and A7 step 5): DG-391.
+- A live release through the release path above (a real build, smoke and push into a registry, and the multi-platform build from 1.0.0): DG-391.
 - The upgrade guarantee (contract A5) as a tested promise: not yet.
 
 Until those exist, nothing here claims that a release has been published to a registry.

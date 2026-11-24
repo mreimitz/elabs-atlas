@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-11-24T16:25:00Z"
+timestamp: "2026-11-24T17:15:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -100,6 +100,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The corporate organization pack output is checked byte-identical against the pack, outside this checkout (from DG-358)
 - [ ] Real mail delivery through Microsoft Graph Mail.Send reaches a mailbox: a sharing email, a sharer's own mailbox, a fix notice from an administrator and an announcement with its test (from DG-133, DG-301, DG-309, DG-312, DG-150)
 - [ ] The live PDF timing and the pilot PDF with its page count are checked on the live server (from DG-226)
+- [ ] A real release push: `node scripts/release/release.mjs` (or its steps) pushes the four images to the public registry (GHCR) with a registry sign-in. From 1.0.0 the images are linux/amd64 and linux/arm64 through a staging registry, and the release-artifacts workflow runs once on a fresh runner after the owner enables it (from DG-391)
 
 ### G-OPS (logs, alerts, backups, restore timings)
 

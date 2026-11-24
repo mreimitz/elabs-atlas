@@ -11,3 +11,5 @@
 * **Added from DG-79 and DG-61 (release commit)**: a release records the real commit, and `/release` step 3's migration diff and previous-version check resolve it (G-AZURE and G-DEPLOYMENT section).
 
 * **Added from DG-390 (builder image)**: the S1 comparison run on a second machine (reproducibility across machines), which one Mac cannot show (Other section). The registry push stays with DG-391.
+
+* **Added from DG-391 (release scripts)**: the real release push to GHCR, the multi-platform build from 1.0.0 and the first run of the release-artifacts workflow on a fresh runner (G-AZURE and G-DEPLOYMENT section). The throwaway local-registry proof stays with DG-391.

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T04:33:40Z"
+timestamp: "2026-11-24T04:33:49Z"
 status: "active"
 ---
 
@@ -123,7 +123,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-447-smoke-managed-rejects-every](DG-447-smoke-managed-rejects-every/item.md) — smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree) · `active`
 * [DG-448-demo-scene-leave-demo](DG-448-demo-scene-leave-demo/item.md) — Demo scene: Leave demo as a bare control · `active`
 * [DG-449-presenter-next-press-preview](DG-449-presenter-next-press-preview/item.md) — Presenter Next press preview draws demo scenes · `active`
-* [DG-451-folder-restore-answer-shows](DG-451-folder-restore-answer-shows/item.md) — Folder restore answer shows the folder's parent · `active`
 * [DG-452-mcp-media-changes-on](DG-452-mcp-media-changes-on/item.md) — MCP Media changes on Public documents need editLive · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
@@ -441,6 +440,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-445-release-add-leaves-no](completed/DG-445-release-add-leaves-no/item.md) — Release add leaves no releases document on a stale project save · `done`
 * [DG-446-story-version-links-open](completed/DG-446-story-version-links-open/item.md) — Story version links open that version · `done`
 * [DG-450-managed-search-db-suite](completed/DG-450-managed-search-db-suite/item.md) — managed-search DB suite stores a 1.2 MB scalar the write bound now refuses · `done`
+* [DG-451-folder-restore-answer-shows](completed/DG-451-folder-restore-answer-shows/item.md) — Folder restore answer shows the folder's parent · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

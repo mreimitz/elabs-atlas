@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-23T23:32:15Z"
+timestamp: "2026-11-24T03:04:07Z"
 status: "current"
 ---
 
@@ -2354,6 +2354,20 @@ Completed 2026-11-23. Roadmap item: [DG-450](/Roadmap/completed/DG-450-managed-s
 **Where the code lives:**
 
 - `scripts/integration/managed-search.test.mjs`
+
+### DG-451 — Folder restore answer shows the folder's parent
+
+Completed 2026-11-24. Roadmap item: [DG-451](/Roadmap/completed/DG-451-folder-restore-answer-shows/item.md).
+
+**Shipped:** Restoring a folder from the Trash answers, through the route and the MCP trash restore-folder verb, with the folder a read then serves: its parent (visible-parent facts as getFolder), tags and profile (04cbe357)
+
+**Planned vs delivered:** The answer also gains the tags and profile a read adds (withProfile), beyond the planned parentId; the route DB test uses a restricted folder, since an inherited folder loads its parent anyway and passed without the fix
+
+**Known gaps:** The other 26 DB suites the change reaches run in the supervisor's combined proof on merged main
+
+**Where the code lives:**
+
+- `server/managed/deletion-services.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

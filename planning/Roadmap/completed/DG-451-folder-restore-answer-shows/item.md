@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Folder restore answer shows the folder's parent"
 description: "Restoring a folder from the Trash answers with the same folder, including its parent folder, that reading the folder afterwards shows, through the browser route and the MCP trash tool alike."
 tags: ["roadmap", "DG-451"]
-timestamp: "2026-11-24T01:23:26Z"
-status: "active"
+timestamp: "2026-11-24T03:04:07Z"
+status: "done"
 mcp: "n/a: fixes an existing answer; the MCP trash restore-folder verb already shares the service"
 ---
 

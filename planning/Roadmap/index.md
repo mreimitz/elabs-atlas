@@ -93,7 +93,6 @@
 * [smoke:managed rejects every staged shared spec module (assertIllustrationRuntimeTree)](DG-447-smoke-managed-rejects-every/) - Browse smoke:managed rejects every staged shared spec module (assertillustrationruntimetree).
 * [Demo scene: Leave demo as a bare control](DG-448-demo-scene-leave-demo/) - Browse demo scene: leave demo as a bare control.
 * [Presenter Next press preview draws demo scenes](DG-449-presenter-next-press-preview/) - Browse presenter next press preview draws demo scenes.
-* [Folder restore answer shows the folder's parent](DG-451-folder-restore-answer-shows/) - Browse folder restore answer shows the folder's parent.
 * [MCP Media changes on Public documents need editLive](DG-452-mcp-media-changes-on/) - Browse mcp media changes on public documents need editlive.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.

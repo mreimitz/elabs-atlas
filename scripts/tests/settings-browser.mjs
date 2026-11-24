@@ -2420,23 +2420,29 @@ async function managedHomeLanding(browser) {
     await page
       .locator('[data-slot="managed-home"]')
       .evaluate((element) => element.scrollTo(0, 0));
+    // The cover is the diagram itself, drawn by the diagram's own compiler and renderers
+    // (diagram-card-preview.tsx). The footer names the owner as the explorer does ("You" for
+    // the caller's own drafts, explorer-items.ts), else the folder the document is in.
     const cards = await list.evaluate((ul) =>
       [...ul.querySelectorAll('[data-slot="browser-result"]')].map((card) => ({
         title: card.querySelector("h3")?.textContent,
-        cover: Boolean(card.querySelector('[data-slot="fingerprint"]')),
-        text: card.textContent.replace(/\s+/g, " ").trim(),
+        cover: card.querySelectorAll(
+          '[data-slot="diagram-card-preview"] .react-flow__node',
+        ).length,
+        location: [...card.querySelectorAll("[title]")].map((el) => el.title),
       })),
     );
     report.measurements.push({ label: `${label} cards`, cards });
     check(
-      `${label}: three cover cards, newest first, titles and covers from the managed API, with their folders`,
+      `${label}: three cover cards, newest first, titles and drawn covers from the managed API, with their owner or folder`,
       cards.length === 3 &&
-        cards.every((card) => card.cover) &&
+        cards.every((card) => card.cover > 0) &&
         cards[0].title === "Payments landscape" &&
+        cards[0].location.includes("You") &&
         cards[1].title === "Checkout flow" &&
-        cards[1].text.includes("Team Platform") &&
+        cards[1].location.includes("You") &&
         cards[2].title === "Alice’s sketch" &&
-        cards[2].text.includes("Alice Example’s Personal"),
+        cards[2].location.includes("Alice Example’s Personal"),
       JSON.stringify(cards),
     );
     await page.waitForTimeout(600);
@@ -2478,10 +2484,18 @@ async function managedHomeLanding(browser) {
     check(`${label}: New diagram on the hero opens the Create dialog`, created);
     if (created) {
       const create = page.getByRole("dialog", { name: "Create" });
+      // Three choice groups: what is made, the kind cards, and Start from's Blank, Template
+      // or Example (DG-200), which sits in the starter choice.
+      const kindCards = create.locator(
+        '[role="radiogroup"][aria-labelledby$="-kinds"]',
+      );
+      const starter = create.locator('[data-slot="starter-choice"]');
       check(
         `${label}: the Create dialog offers the kind cards and Start from`,
-        (await create.getByRole("radiogroup").count()) === 1 &&
-          (await create.locator('[data-slot="starter-choice"]').count()) === 1,
+        (await kindCards.count()) === 1 &&
+          (await kindCards.getByRole("radio").count()) > 1 &&
+          (await starter.count()) === 1 &&
+          (await starter.getByRole("radiogroup").count()) === 1,
       );
       await page.keyboard.press("Escape");
       await expect(create).toBeHidden();
@@ -2512,15 +2526,16 @@ async function managedHomeLanding(browser) {
       .locator('[data-slot="home-collection-link"]', { hasText: "Personal" })
       .first()
       .click();
+    // Focus lands on the first row of the Personal area's folder list: the list under the
+    // area's own row (#managed-area-personal) in the sidebar tree.
     const focused = await page
       .waitForFunction(
         () =>
-          document.activeElement?.closest(
-            'section[aria-labelledby="managed-area-personal"]',
-          ) !== null &&
-          document.activeElement?.closest(
-            'section[aria-labelledby="managed-area-personal"]',
-          ) !== undefined,
+          document
+            .getElementById("managed-area-personal")
+            ?.closest("li")
+            ?.querySelector('[data-sidebar="menu-sub"]')
+            ?.contains(document.activeElement) === true,
         null,
         { timeout: 3000 },
       )
@@ -2531,6 +2546,12 @@ async function managedHomeLanding(browser) {
     check(
       `${label}: Library > Personal opens the sidebar on the Personal area`,
       focused,
+      await page.evaluate(
+        () =>
+          document.activeElement?.getAttribute("aria-label") ??
+          document.activeElement?.textContent ??
+          "",
+      ),
     );
     await page.waitForTimeout(400);
     await shot(page, `${label}-library-personal`);

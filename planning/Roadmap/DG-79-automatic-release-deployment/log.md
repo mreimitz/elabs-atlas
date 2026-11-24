@@ -2,6 +2,8 @@
 
 ## 2026-11-24
 
+* **Gap added (from DG-61)**: the release task does not record the real commit; every hand-started `/release` run records `acr-run-<id>`, which `/release` step 3 cannot use as a git ref. Wanted: `/release` passes `origin/main`'s SHA as a run value and the task checks its clone matches. Until then `/release` step 3 takes the previous release's commit from its report or notes, or asks the owner. The live proof is in pilot acceptance (DG-456).
+
 * **Guard and queue tested**: `scripts/tests/deploy-scripts.test.mjs` now runs `scripts/deploy/azure-release.sh` itself against the Azure CLI stand-in (`scripts/tests/helpers/azure-cli-stub.mjs`, which gains sign-in, `acr show`, `acr task show-run` and `acr task list-runs`; a run can finish after a set number of listings). Three tests: an older running run holds the release until it finishes while a finished older run and a younger queued run do not, after which the release migrates on the run's ops image and serves a newer version; an older run that never finishes ends the release at the queue timeout with production unchanged; a version not newer than production, an unreadable production version and a run outside a registry task are each refused with production unchanged (no job, no revision, same traffic). Each fails when its rule is removed from the script (guard, queue, older-only ordering). `node --test scripts/tests/deploy-scripts.test.mjs` 27/27. Local only: no GitHub or Azure run. The "new version is live" notice stays open.
 
 ## 2026-10-26

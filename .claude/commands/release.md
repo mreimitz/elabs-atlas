@@ -103,7 +103,12 @@ when the release has new migrations, and only from a verified mapping or the own
    ```
 
    The revision at weight 100 is the live one. Stop if these queries do not identify one such
-   revision. A commit value `acr-run-<id>` means a run started without a commit.
+   revision. A commit value `acr-run-<id>` means a run started without a commit, which is every
+   `/release` run today (the registry task has no commit trigger, DG-79). Then `<live>` below is
+   the head of `origin/main` that the previous release shipped: take that full SHA from the
+   previous `/release` report or its release notes, and check it with
+   `git rev-parse --verify <sha>^{commit}`. If it cannot be found or does not resolve, stop and
+   ask the owner which commit is live. Never guess a ref, and never use `acr-run-<id>` as one.
 
 3. Show `git log --oneline <live>..origin/main` in plain words (what users will notice), and list
    any new files in `server/managed/migrations/` — they run against the live database before

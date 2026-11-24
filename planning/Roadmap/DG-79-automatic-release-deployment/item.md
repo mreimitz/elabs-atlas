@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Stable-release automatic deployment and application rollback"
 description: "Stable-release automatic deployment and application rollback"
 tags: ["roadmap","DG-79","internal-v1","azure-internal","M4","P0"]
-timestamp: "2026-11-24T19:00:00Z"
+timestamp: "2026-11-24T20:00:00Z"
 status: "active"
 priority: "P0"
 release: "internal-v1"
@@ -90,6 +90,7 @@ Checked against main `8e3162e3`'s code and tests, not against this log. Still mi
 
 - The browser shows no "a new version is live" notice that waits for open saves (later work, owner decision 2026-10-26).
 - ~~The newer-than-production guard and the one-release-at-a-time queue in `scripts/deploy/azure-release.sh` have no test.~~ Closed 2026-11-24: `scripts/tests/deploy-scripts.test.mjs` runs the script against the Azure CLI stand-in (see log).
+- The registry release task does not record the real commit: every `/release` run is started by hand, so `{{.Run.Commit}}` is empty and the revision records `ATLAS_RELEASE_COMMIT=acr-run-<id>` (`scripts/deploy/azure-release.sh`). `/release` step 3 then has no ref for its migration diff and its previous-version check (`pnpm compat:corpus --previous`). Wanted: `/release` passes `origin/main`'s full SHA as a run value, and the task checks that its clone's commit matches before building (found 2026-11-24 in DG-61; proving it needs a live registry run).
 
 ## Release scope (2026-10-26)
 

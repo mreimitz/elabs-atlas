@@ -16,6 +16,7 @@
     - `node --test` on the 13 changed or reached unit files: 267 of 267 passing.
     - DB suite `managed-mcp-image-create`: 9 of 9 passing.
     - `pnpm gate --walk -- --only mcpPictureDocumentWalk`: green.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-07. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-11-12
 

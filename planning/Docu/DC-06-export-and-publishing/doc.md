@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Export and publishing"
 description: "Image export and the self-contained interactive HTML viewer."
 tags: ["documentation", "DC-06"]
-timestamp: "2026-11-24T07:12:14Z"
+timestamp: "2026-11-24T09:49:52Z"
 status: "current"
 ---
 
@@ -284,6 +284,21 @@ Completed 2026-10-18. Roadmap item: [DG-175](/Roadmap/completed/DG-175-illustrat
 - `src/spec/dialect/__fixtures__/illustration`
 - `scripts/tests/illustration-iso.test.mjs`
 - `scripts/tests/illustration-viewer.test.mjs`
+
+### DG-226 — Export and visual gate: server-side PDF and thumbnails, measured rules
+
+Completed 2026-11-24. Roadmap item: [DG-226](/Roadmap/completed/DG-226-export-and-visual-gate/item.md).
+
+**Shipped:** Server-side story PDF of any route and thumbnails through the render service, one render job per person, https-only service address and origins except private hosts (8ad5c9d7, 39f89e5a, 19d9c06c; combined proof on 0363770c green 2026-11-24 (gate --full 1120 s, gate --db, image:render, smoke:render))
+
+**Planned vs delivered:** Live timing and the pilot PDF review moved to DG-123 (c682acc6)
+
+**Known gaps:** MCP access follows in DG-335
+
+**Where the code lives:**
+
+- `server/managed/`
+- `infra/azure/`
 
 ### DG-416 — Dark diagram canvas and presentation density
 

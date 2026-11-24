@@ -2,7 +2,7 @@
 
 ## 2026-11-24
 
-* **F6 done: the render service's address and its allowed origins require https, except a host private to the network** (owner decision 2026-11-24; [finding](../../../docs/findings/2026-11-23-render-grant-security-review.md)):
+* **F6 done: the render service's address and its allowed origins require https, except a host private to the network** (owner decision 2026-11-24; [finding](../../../../docs/findings/2026-11-23-render-grant-security-review.md)):
   * Plain `http:` passes only for a single-label name (compose's `http://render:8090`, the smoke test's `render-fixture`), `localhost` and `*.localhost`, a name under the private-use `.internal` domain, a loopback or private IPv4 address (127/8, 10/8, 172.16/12, 192.168/16), and IPv6 loopback or unique-local (fc00::/7). Everything else must be `https:`.
   * Web server: a plain-http `ATLAS_RENDER_SERVICE_URL` on any other host makes the render settings `invalid` (`config-invalid`; every render feature answers 503 `render-unavailable`), in `renderServiceConfigFrom` (`server/managed/render-service-client.mjs`).
   * Render service: such an origin in `ATLAS_RENDER_ALLOWED_ORIGINS` refuses the whole list, and the service does not start (exit 2), in `parseAllowedOrigins` (`render-service/service.mjs`). The two images share no module, so each holds `privateNetworkHost`; `scripts/tests/render-transport.test.mjs` holds them equal.
@@ -15,14 +15,15 @@
   * Milestone 4: without `render` the print page opens the print dialog and its PDF has one page per sheet (`scripts/tests/story-print-browser.mjs`).
   * Milestone 5: see 2026-11-07 (map, history and compare); the `::scene` part draws its scene from the same service (`src/managed/figures/story-part.tsx`). The render cache hit rate is in the ops log (`cacheHits`, `server/managed/story-exports.mjs`, `server/managed/render-jobs.mjs`).
   * The item stays active: the F6 https requirement waits for the owner (open decision 2026-11-24).
-* **Render review follow-ups F2, F8 and the F6 comment** ([finding](../../../docs/findings/2026-11-23-render-grant-security-review.md)):
+* **Render review follow-ups F2, F8 and the F6 comment** ([finding](../../../../docs/findings/2026-11-23-render-grant-security-review.md)):
   * F2: one render job per person at a time, taken in the export service (`server/managed/story-exports.mjs`, `RENDER_JOBS_PER_PERSON` 1) where a job starts, not on every request: the history panel asks two thumbnails at once (`THUMBNAIL_LIMIT`), so a per-request slot of one would fail its second picture, and kept or shared routes need no slot. A person's next jobs wait in order (at most `RENDER_JOBS_WAITING_PER_PERSON` 4; one more is 429 `capacity-exceeded`, retryable), take their grant only once they start, and leave the queue when the caller aborts. It covers the PDF, thumbnails and `story` verb `render` alike. Contract text: `docs/managed-platform-contract.md`, "Story PDF and thumbnails". Unit test `F2: one person runs one render job at a time…` (`scripts/tests/managed-story-exports.test.mjs`) fails without the slot (both of a person's jobs reach the service).
   * F8: the service takes the web server's token rule, 32 to 512 visible ASCII characters (`SERVICE_TOKEN` in `render-service/service.mjs`, also in `start.mjs`). Unit test in `scripts/tests/render-service.test.mjs` fails without it (a 513-character token was accepted).
   * F6: the `start.mjs` comment now names the web server's public https origin. Requiring https is not done: the self-hosted compose edition reaches the service as `http://render:8090` inside its network, and several tests use http, so the owner decides whether compose needs a certificate or an in-network exception (open decision 2026-11-24).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-06. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-11-23
 
-* **Follow-ups from the render security review** ([finding](../../../docs/findings/2026-11-23-render-grant-security-review.md), owner decision 2026-11-23 under DG-382). Three small fixes belong to this item's service code; none holds the deployment:
+* **Follow-ups from the render security review** ([finding](../../../../docs/findings/2026-11-23-render-grant-security-review.md), owner decision 2026-11-23 under DG-382). Three small fixes belong to this item's service code; none holds the deployment:
   * F2: take a per-person limiter slot on the signed-in story PDF and thumbnail routes, as the personal-API-key path already does.
   * F6: require https for `ATLAS_RENDER_SERVICE_URL` and `ATLAS_RENDER_ALLOWED_ORIGINS`, and correct the "private origin" comment in `render-service/start.mjs` to the web server's public https origin.
   * F8: apply the client's token rule (32 to 512 visible ASCII characters) in the service too.

@@ -15,7 +15,6 @@
 * [Diagram tool set for the shared toolbar shell](DG-164-diagram-tool-set-for/) - Browse diagram tool set for the shared toolbar shell.
 * [Embeds and parts: diagram modes, document parts, presentation parts](DG-224-embeds-and-parts-diagram/) - Browse embeds and parts: diagram modes, document parts, presentation parts.
 * [Editors: source, split and slides views; sorter; slot editing; box drag](DG-225-editors-source-split-and/) - Browse editors: source, split and slides views; sorter; slot editing; box drag.
-* [Export and visual gate: server-side PDF and thumbnails, measured rules](DG-226-export-and-visual-gate/) - Browse export and visual gate: server-side pdf and thumbnails, measured rules.
 * [Story MCP tools, story facade and authoring skill](DG-227-mcp-tools-spec-guide/) - Browse story mcp tools, story facade and authoring skill.
 * [Collaboration: comments on slides and areas, thumbnails in history and compare](DG-229-collaboration-comments-on-slides/) - Browse collaboration: comments on slides and areas, thumbnails in history and compare.
 * [Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes](DG-287-story-kind-and-envelope/) - Browse story kind: presentations become stories; the envelope gains scenes, sections, connections and routes.
@@ -36,7 +35,6 @@
 * [Build and preview illustrations through hosted MCP](DG-306-atlas-hosted-illustration-builder/) - Browse build and preview illustrations through hosted mcp.
 * [Cross-client authoring evaluation and release evidence](DG-307-atlas-authoring-evaluation/) - Browse cross-client authoring evaluation and release evidence.
 * [Announcement emails to all Atlas users](DG-312-announcement-emails/) - Browse announcement emails to all atlas users.
-* [MCP picture upload](DG-313-mcp-picture-upload/) - Browse mcp picture upload.
 * [Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording](DG-32-present-mode-v2/) - Browse present mode v2: full-screen, presenter window with speaker notes, story links, per-step png/svg, webm recording.
 * [Theme and design seams: schemas, kinds, slots, migrations, routes](DG-320-design-theme-seams/) - Browse theme and design seams: schemas, kinds, slots, migrations, routes.
 * [Diagrams and illustrations read their theme](DG-324-diagrams-illustrations-read-theme/) - Browse diagrams and illustrations read their theme.
@@ -52,7 +50,6 @@
 * [MCP first-class client experience](DG-343-mcp-first-class-client/) - Browse mcp first-class client experience.
 * [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
-* [Edit Slides: scene keys, notes that keep their size, a resizable story panel](DG-381-edit-slides-keys-notes-panel/) - Browse edit slides: scene keys, notes that keep their size, a resizable story panel.
 * [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.
 * [MCP: the story flow without a reconnect, approval prompts a person can read](DG-383-mcp-story-in-core-readable-approvals/) - Browse mcp: the story flow without a reconnect, approval prompts a person can read.
 * [File import in the app through a convert service](DG-388-file-import-convert-service/) - Browse file import in the app through a convert service.

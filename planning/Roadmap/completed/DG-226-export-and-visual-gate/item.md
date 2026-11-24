@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Export and visual gate: server-side PDF and thumbnails, measured rules"
 description: "PDF of the pilot reviewed by the owner; fixture runner includes the measured rules; render cache hit rate visible in the ops log."
 tags: ["roadmap", "DG-226"]
-timestamp: "2026-11-24T08:35:48Z"
-status: "active"
+timestamp: "2026-11-24T09:49:52Z"
+status: "done"
 depends_on: ["DG-223"]
 effort: "M (3 days)"
-priority: "P1"
 mcp: "follow-up DG-335"
+priority: "P1"
 ---
 
 # Export and visual gate: server-side PDF and thumbnails, measured rules
@@ -45,7 +45,7 @@ Realises the PDF handout (P1, P23, P24) and the server-side Playwright pass for 
 
 ## Brief for the orchestrator (binding, owner 2026-10-24)
 
-Every item reads the same four documents first: [concept](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
+Every item reads the same four documents first: [concept](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
 
 - **The spike is evidence, not implementation.** `.review/presentations/spike/` uses the old
   colour-named tokens and hand-placed geometry. The template contract and the manifest are the
@@ -119,4 +119,3 @@ are not exported in the first release"):
 - **MCP:** unchanged. The story PDF (`createStoryPdf`) stays in the contract's `exports` exclusion
   (owner decision 2026-11-12, DG-343): exported files are made and downloaded in the browser, and
   an MCP client reads the source instead. The new `route` field adds no MCP tool.
-

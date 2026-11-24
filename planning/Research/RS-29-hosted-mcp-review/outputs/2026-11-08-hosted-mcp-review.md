@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Hosted MCP review: findings, capability gap and parity workflow"
 description: "Read-only review of the hosted MCP server at commit 92062634d: ten ranked findings with evidence (surface size and first-call cost, Markdown bodies absent from the search index, kind filter applied after paging, the slowest call recommended first, three failures behind one error code, DB chattiness, thin descriptions, 114 of 218 contract operations unreachable, no skill delivered to users, no process hook), 14 days of production telemetry, stories readiness, two surface-shape options, and the nine process hooks that keep MCP part of every feature."
 tags: ["research", "output", "RS-29"]
-timestamp: "2026-11-08T00:41:20Z"
+timestamp: "2026-11-24T09:49:37Z"
 status: "review"
 ---
 
@@ -209,6 +209,6 @@ Not done: any live MCP call; any test or gate run; a round-trip check of the v2 
 - Contract and documentation: `schema/managed-api.v1.json` (`x-managed-mcp`, 127 tools, 218 operationIds), `docs/managed-mcp.md`, `docs/managed-storage.md`, `mcp/README.md`, `mcp/authoring-package.json`, `mcp/skills/*/SKILL.md`, `src/settings/mcp-tab.tsx`.
 - Tests: `scripts/tests/managed-mcp.test.mjs`, `scripts/tests/managed-mcp-dialect.test.mjs`, `scripts/tests/managed-contract.test.mjs`, `scripts/tests/managed-mcp-shared-arrangement.test.mjs`, `scripts/tests/mcp-guidance.test.mjs`, `scripts/tests/atlas-skill-routing.test.mjs`, `scripts/integration/managed-mcp-call-cost.test.mjs`, `scripts/integration/managed-facts-reads.test.mjs`, `scripts/gate-plan.mjs`.
 - Instruction package: `.claude/CLAUDE.md`, `.claude/rules/local-api-and-mcp.md`, `.claude/rules/managed-server.md`, `.claude/rules/platform-plan.md`, `.claude/rules/one-hosted-ui.md`, `.claude/agents/wp-reviewer.md`, `.claude/skills/next-wp/SKILL.md`, `.claude/skills/atlas-change/SKILL.md`, `.claude/okf/templates/roadmap-item.md.tmpl`, `.claude/okf/okf.py`, `.claude/commands/complete-roadmap.md`.
-- Planning bundle: [DG-227](../../../Roadmap/DG-227-mcp-tools-spec-guide/item.md), [DG-313](../../../Roadmap/DG-313-mcp-picture-upload/item.md), `planning/Roadmap/plans/current.md`, `planning/Roadmap/plans/execution-guidance.md`, [DC-08](../../../Docu/DC-08-managed-platform/doc.md), completed items DG-82, DG-112, DG-144, DG-211, DG-245, DG-314, run logs `planning/runs/2026-10-24-2.md` and `planning/runs/2026-11-01.md`, `PRODUCT.md`.
+- Planning bundle: [DG-227](../../../Roadmap/DG-227-mcp-tools-spec-guide/item.md), [DG-313](../../../Roadmap/completed/DG-313-mcp-picture-upload/item.md), `planning/Roadmap/plans/current.md`, `planning/Roadmap/plans/execution-guidance.md`, [DC-08](../../../Docu/DC-08-managed-platform/doc.md), completed items DG-82, DG-112, DG-144, DG-211, DG-245, DG-314, run logs `planning/runs/2026-10-24-2.md` and `planning/runs/2026-11-01.md`, `PRODUCT.md`.
 - Production telemetry: Azure Log Analytics, 14 days to 2026-11-07, events `mcp-call` joined to `request-complete` on `requestId` (counts, p50 latency per tool, error share, unknown-method count); release lineage from `git log` release-note commits (release 1.261103.140001 carries commit 4133b601).
 - Git history: `git log --since=2026-09-01` over `server/managed/mcp/`, `server/managed/routes/`, `src/`, `mcp/skills/`; tool counts at 7c49b9312 (2026-10-04) and at HEAD.

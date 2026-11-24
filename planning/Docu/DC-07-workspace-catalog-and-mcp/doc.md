@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-11-24T04:35:28Z"
+timestamp: "2026-11-24T09:49:37Z"
 status: "current"
 ---
 
@@ -322,6 +322,20 @@ Completed 2026-11-02. Roadmap item: [DG-299](/Roadmap/completed/DG-299-catalog-t
 
 - `server/managed/area-slots.mjs, server/managed/catalog-services.mjs, server/managed/catalog-publisher.mjs, server/managed/catalog-documents.mjs, server/managed/migrations/064-catalog-area.sql`
 - `src/catalog/catalog-access.ts, src/catalog/use-catalog-editable.ts, src/explorer/explorer-catalog.ts, src/explorer/catalog-new-items.tsx`
+
+### DG-313 — MCP picture upload
+
+Completed 2026-11-24. Roadmap item: [DG-313](/Roadmap/completed/DG-313-mcp-picture-upload/item.md).
+
+**Shipped:** An MCP client uploads a picture with image_create and is told how it reaches a story, a document and a document's Media; bytes-route refusals proven, download security-reviewed (5431a2bf; combined proof on 0363770c green 2026-11-24 (gate --full 1120 s, gate --db, image:render, smoke:render))
+
+**Planned vs delivered:** Delivered with the document case covered by a walk step instead of a separate browser harness
+
+**Known gaps:** None beyond the items it names
+
+**Where the code lives:**
+
+- `server/managed/`
 
 ### DG-330 — MCP parity workflow
 

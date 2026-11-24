@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T08:23:36Z"
+timestamp: "2026-11-24T09:50:04Z"
 status: "active"
 ---
 
@@ -45,7 +45,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
 * [DG-224-embeds-and-parts-diagram](DG-224-embeds-and-parts-diagram/item.md) — Embeds and parts: diagram modes, document parts, presentation parts · `active`
 * [DG-225-editors-source-split-and](DG-225-editors-source-split-and/item.md) — Editors: source, split and slides views; sorter; slot editing; box drag · `active`
-* [DG-226-export-and-visual-gate](DG-226-export-and-visual-gate/item.md) — Export and visual gate: server-side PDF and thumbnails, measured rules · `active`
 * [DG-227-mcp-tools-spec-guide](DG-227-mcp-tools-spec-guide/item.md) — Story MCP tools, story facade and authoring skill · `active`
 * [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `planned`
 * [DG-287-story-kind-and-envelope](DG-287-story-kind-and-envelope/item.md) — Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes · `active`
@@ -66,7 +65,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-306-atlas-hosted-illustration-builder](DG-306-atlas-hosted-illustration-builder/item.md) — Build and preview illustrations through hosted MCP · `active`
 * [DG-307-atlas-authoring-evaluation](DG-307-atlas-authoring-evaluation/item.md) — Cross-client authoring evaluation and release evidence · `active`
 * [DG-312-announcement-emails](DG-312-announcement-emails/item.md) — Announcement emails to all Atlas users · `active`
-* [DG-313-mcp-picture-upload](DG-313-mcp-picture-upload/item.md) — MCP picture upload · `active`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
 * [DG-320-design-theme-seams](DG-320-design-theme-seams/item.md) — Theme and design seams: schemas, kinds, slots, migrations, routes · `active`
 * [DG-324-diagrams-illustrations-read-theme](DG-324-diagrams-illustrations-read-theme/item.md) — Diagrams and illustrations read their theme · `active`
@@ -82,7 +80,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-343-mcp-first-class-client](DG-343-mcp-first-class-client/item.md) — MCP first-class client experience · `planned`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
-* [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `active`
 * [DG-383-mcp-story-in-core-readable-approvals](DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `active`
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `active`
@@ -259,6 +256,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-221-registry-entry-source-grammar](completed/DG-221-registry-entry-source-grammar/item.md) — Registry entry, source grammar, compiler and validator · `done`
 * [DG-222-brand-template-asset-manifest](completed/DG-222-brand-template-asset-manifest/item.md) — Brand template asset, manifest, class vocabulary and `.potx` importer · `done`
 * [DG-223-renderer-on-reveal-js](completed/DG-223-renderer-on-reveal-js/item.md) — Slide renderer: static renderer with Atlas stepping and the slide scene adapter · `done`
+* [DG-226-export-and-visual-gate](completed/DG-226-export-and-visual-gate/item.md) — Export and visual gate: server-side PDF and thumbnails, measured rules · `done`
 * [DG-228-kinds-starters-template-pin](completed/DG-228-kinds-starters-template-pin/item.md) — Kinds, starters, template pin and compare, migration · `done`
 * [DG-23-home](completed/DG-23-home/item.md) — Home: recents with thumbnails, folder tree + components, health tiles, start-from, search · `done`
 * [DG-231-focal-emphasis](completed/DG-231-focal-emphasis/item.md) — Focal emphasis for architecture diagrams · `done`
@@ -333,6 +331,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-31-story-engine-v2](completed/DG-31-story-engine-v2/item.md) — Story engine v2: story: in YAML, camera choreography (fit + follow-the-edge), dimming, callouts, narration, story bar, autoplay · `done`
 * [DG-310-instant-tab-switch](completed/DG-310-instant-tab-switch/item.md) — Instant tab switch for hosted documents · `done`
 * [DG-311-product-page-fits-the](completed/DG-311-product-page-fits-the/item.md) — Product page fits the shared layout; icon and asset pickers fixed · `done`
+* [DG-313-mcp-picture-upload](completed/DG-313-mcp-picture-upload/item.md) — MCP picture upload · `done`
 * [DG-314-mcp-product-facts-and](completed/DG-314-mcp-product-facts-and/item.md) — MCP product facts and catalog tools · `done`
 * [DG-315-public-edit-workflow](completed/DG-315-public-edit-workflow/item.md) — Public edit workflow: copy, suggest, approve, no publish step · `done`
 * [DG-316-line-labels-share-by-side](completed/DG-316-line-labels-share-by-side/item.md) — Equal line labels share only where the lines run together · `done`
@@ -392,6 +391,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-379-reader-changed-since-last-visit](completed/DG-379-reader-changed-since-last-visit/item.md) — Document reader: changed since your last visit · `done`
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-380-audience-connection-probe](completed/DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `done`
+* [DG-381-edit-slides-keys-notes-panel](completed/DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `done`
 * [DG-384-import-recipe-for-ai-clients](completed/DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `done`
 * [DG-385-story-map-card-details-button](completed/DG-385-story-map-card-details-button/item.md) — Story map: the card's panel button always answers · `done`
 * [DG-386-story-status-stamp](completed/DG-386-story-status-stamp/item.md) — Story status stamp: Draft on exports of an unpublished version · `done`

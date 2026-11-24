@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-24T07:12:14Z"
+timestamp: "2026-11-24T09:50:04Z"
 status: "current"
 ---
 
@@ -539,6 +539,20 @@ Completed 2026-11-23. Roadmap item: [DG-380](/Roadmap/completed/DG-380-audience-
 **Where the code lives:**
 
 - `src/story-player/present/channel.ts`
+
+### DG-381 — Edit Slides: scene keys, notes that keep their size, a resizable story panel
+
+Completed 2026-11-24. Roadmap item: [DG-381](/Roadmap/completed/DG-381-edit-slides-keys-notes-panel/item.md).
+
+**Shipped:** Edit Slides moves by scene keys and by the mouse wheel one scene per gesture, notes fill their panel, the story panel resizes (fdfe0302, 0363770c; combined proof on 0363770c green 2026-11-24 (gate --full 1120 s, gate --db, image:render, smoke:render))
+
+**Planned vs delivered:** Wheel navigation added after the first delivery
+
+**Known gaps:** None
+
+**Where the code lives:**
+
+- `src/story/`
 
 ### DG-385 — Story map: the card's panel button always answers
 

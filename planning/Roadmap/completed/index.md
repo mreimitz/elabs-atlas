@@ -139,6 +139,7 @@
 * [Registry entry, source grammar, compiler and validator](DG-221-registry-entry-source-grammar/) - Browse registry entry, source grammar, compiler and validator.
 * [Brand template asset, manifest, class vocabulary and `.potx` importer](DG-222-brand-template-asset-manifest/) - Browse brand template asset, manifest, class vocabulary and `.potx` importer.
 * [Slide renderer: static renderer with Atlas stepping and the slide scene adapter](DG-223-renderer-on-reveal-js/) - Browse slide renderer: static renderer with atlas stepping and the slide scene adapter.
+* [Export and visual gate: server-side PDF and thumbnails, measured rules](DG-226-export-and-visual-gate/) - Browse export and visual gate: server-side pdf and thumbnails, measured rules.
 * [Kinds, starters, template pin and compare, migration](DG-228-kinds-starters-template-pin/) - Browse kinds, starters, template pin and compare, migration.
 * [Home: recents with thumbnails, folder tree + components, health tiles, start-from, search](DG-23-home/) - Browse home: recents with thumbnails, folder tree + components, health tiles, start-from, search.
 * [Focal emphasis for architecture diagrams](DG-231-focal-emphasis/) - Browse focal emphasis for architecture diagrams.
@@ -213,6 +214,7 @@
 * [Story engine v2: story: in YAML, camera choreography (fit + follow-the-edge), dimming, callouts, narration, story bar, autoplay](DG-31-story-engine-v2/) - Browse story engine v2: story: in yaml, camera choreography (fit + follow-the-edge), dimming, callouts, narration, story bar, autoplay.
 * [Instant tab switch for hosted documents](DG-310-instant-tab-switch/) - Browse instant tab switch for hosted documents.
 * [Product page fits the shared layout; icon and asset pickers fixed](DG-311-product-page-fits-the/) - Browse product page fits the shared layout; icon and asset pickers fixed.
+* [MCP picture upload](DG-313-mcp-picture-upload/) - Browse mcp picture upload.
 * [MCP product facts and catalog tools](DG-314-mcp-product-facts-and/) - Browse mcp product facts and catalog tools.
 * [Public edit workflow: copy, suggest, approve, no publish step](DG-315-public-edit-workflow/) - Browse public edit workflow: copy, suggest, approve, no publish step.
 * [Equal line labels share only where the lines run together](DG-316-line-labels-share-by-side/) - Browse equal line labels share only where the lines run together.
@@ -272,6 +274,7 @@
 * [Document reader: changed since your last visit](DG-379-reader-changed-since-last-visit/) - Browse document reader: changed since your last visit.
 * [Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens](DG-38-lens-switch/) - Browse lens switch: technical | visual control, profile chip (view-only swap, apply to…), lane layout (elk partitions + control-plane band), the smooth animated lens transition (s10), box hover/⌥-click, export/present honour the lens.
 * [Audience window: the connection state is proven by the audience](DG-380-audience-connection-probe/) - Browse audience window: the connection state is proven by the audience.
+* [Edit Slides: scene keys, notes that keep their size, a resizable story panel](DG-381-edit-slides-keys-notes-panel/) - Browse edit slides: scene keys, notes that keep their size, a resizable story panel.
 * [Import recipe for AI clients](DG-384-import-recipe-for-ai-clients/) - Browse import recipe for ai clients.
 * [Story map: the card's panel button always answers](DG-385-story-map-card-details-button/) - Browse story map: the card's panel button always answers.
 * [Story status stamp: Draft on exports of an unpublished version](DG-386-story-status-stamp/) - Browse story status stamp: draft on exports of an unpublished version.

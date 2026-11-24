@@ -3,7 +3,7 @@ type: "Research Output"
 title: "User feedback of 20 November: cause and best solution per item"
 description: "The ten items of the first outside review of Atlas (a colleague building a story through Claude Desktop and the Atlas MCP), each with its cause, the options, the recommended solution with acceptance criteria and its roadmap home; what was verified in the hosted app and what was not; a proposed order and the decisions left to the owner."
 tags: ["research", "output", "RS-34"]
-timestamp: "2026-11-24T04:35:28Z"
+timestamp: "2026-11-24T09:50:04Z"
 status: "review"
 ---
 
@@ -400,7 +400,7 @@ names the milestone its decision gates.
 | Item of this paper | Roadmap item |
 | --- | --- |
 | 5 | [DG-380](../../../Roadmap/completed/DG-380-audience-connection-probe/item.md) |
-| 6 and 7 | [DG-381](../../../Roadmap/DG-381-edit-slides-keys-notes-panel/item.md) |
+| 6 and 7 | [DG-381](../../../Roadmap/completed/DG-381-edit-slides-keys-notes-panel/item.md) |
 | 4 (and the pictures of 10) | [DG-382](../../../Roadmap/DG-382-render-service-in-deployment/item.md) |
 | 2 and 3 | [DG-383](../../../Roadmap/DG-383-mcp-story-in-core-readable-approvals/item.md) |
 | 1, guidance | [DG-384](../../../Roadmap/completed/DG-384-import-recipe-for-ai-clients/item.md) |
@@ -427,11 +427,11 @@ names the milestone its decision gates.
   `rect-layer.tsx`, `slot-budget.ts`; `src/shell/sidebar-sash.tsx`;
   `src/story-studio/studio-map.tsx`, `story-studio.tsx`; `src/history/story-scene-tiles.tsx`,
   `src/history/compare/visual-tab.tsx`; `LICENSE`.
-- Roadmap: [DG-226](../../../Roadmap/DG-226-export-and-visual-gate/item.md) (owner decision
+- Roadmap: [DG-226](../../../Roadmap/completed/DG-226-export-and-visual-gate/item.md) (owner decision
   2026-11-06), [DG-343](../../../Roadmap/DG-343-mcp-first-class-client/item.md),
   [DG-365](../../../Roadmap/completed/DG-365-slide-editor-shell/item.md),
   [DG-366](../../../Roadmap/completed/DG-366-element-identity/item.md),
-  [DG-313](../../../Roadmap/DG-313-mcp-picture-upload/item.md).
+  [DG-313](../../../Roadmap/completed/DG-313-mcp-picture-upload/item.md).
 - OpenDataLoader project, "opendataloader-bench" (GitHub), results table read 2026-11-21: the
   scores, speeds and licences in section 3.1. Published by the vendor of one of the engines.
 - "READoc: A Unified Benchmark for Realistic Document Structured Extraction" (arXiv 2409.05137),

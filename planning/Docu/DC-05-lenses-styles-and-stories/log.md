@@ -8,6 +8,7 @@
 * **Increment**: Recorded DG-448 delivery in [doc.md](doc.md).
 * **Increment**: Recorded DG-449 delivery in [doc.md](doc.md).
 * **Increment**: Recorded DG-116 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-381 delivery in [doc.md](doc.md).
 
 ## 2026-11-23
 

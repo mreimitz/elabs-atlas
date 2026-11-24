@@ -21,12 +21,12 @@ The review of 2026-11-20 asks for PDF import. People without an AI client need i
 ## Milestones
 
 - [x] Bake-off: MarkItDown, OpenDataLoader and Docling over ten PDFs (a vendor whitepaper, a solution design with tables, a slide deck saved as PDF, a scanned page among them), heading tree, tables and reading order scored by hand; the owner decides the default engine from the result (Docling, owner decision 2026-11-24)
-- [ ] The convert protocol is a contract with fixtures: a file in; Markdown, pictures and a report out; a private service on the render service's pattern (no public ingress, bearer token, both variables or neither); without it every import feature answers convert-unavailable as not retryable and web readiness never depends on it
+- [x] The convert protocol is a contract with fixtures: a file in; Markdown, pictures and a report out; a private service on the render service's pattern (no public ingress, bearer token, both variables or neither); without it every import feature answers convert-unavailable as not retryable and web readiness never depends on it
 - [x] After any engine: heading ids as every save assigns them, pictures as the document's media, page furniture removed, a front matter line naming the source file, its hash, the engine and its version, and an import report (pages, tables, figures, pages the engine was unsure about); the source file is kept next to the draft (D2 of RS-34, owner decision 2026-11-24)
 - [x] In the app: "Import a file" in the New asset dialog and a file dropped on a folder make a Personal draft; the report is shown once on it; without the service the entry is shown as unavailable with one sentence
 - [x] MCP: an import by bytes or by address following the upload pattern of DG-313, documented in docs/managed-mcp.md with a contract bump
 - [x] Deployment: the image in the release task, an infrastructure module, a section in docs/deploy-to-azure.md
-- [ ] Proof: a 20-page text PDF becomes a draft whose heading tree matches the PDF's contents at the top two levels with every table present or named in the report; no request leaves the deployment during the import
+- [x] Proof: a 20-page text PDF becomes a draft whose heading tree matches the PDF's contents at the top two levels with every table present or named in the report; no request leaves the deployment during the import
 
 ## Linked research
 

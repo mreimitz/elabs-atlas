@@ -10,6 +10,8 @@ import {
   checkedConvertAnswer,
   convertRequestFor,
 } from "../server/managed/convert-service-client.mjs";
+import { importedDocument } from "../server/managed/convert-import.mjs";
+import { twentyPagePdf } from "./tests/helpers/twenty-page-pdf.mjs";
 
 /**
  * DG-388 convert service image smoke (`pnpm smoke:convert [tag]`, after `pnpm image:convert`).
@@ -24,6 +26,12 @@ import {
  * (`checkedConvertAnswer`): the protocol fixture PDF, a scanned page that only OCR can read and
  * a Word file with a heading and a table; that the logs carry neither the token nor a file name;
  * and the service's unit tests run inside the image against the installed Python.
+ *
+ * The import proof of DG-388: a 20-page text PDF (scripts/tests/helpers/twenty-page-pdf.mjs:
+ * cover, contents page, running header, page numbers, a table across two pages) converted by
+ * the service without any network and made into a draft by the web server's own import step
+ * (`importedDocument`) has the PDF's contents as its heading tree at the top two levels (order,
+ * wording and level), every table row, and neither the running header nor a page number.
  */
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -271,6 +279,56 @@ try {
   assert.equal(docx.checked.report.tables, 1);
   console.log(`docx: heading and table; ${docx.ms} ms`);
 
+  const handbook = await twentyPagePdf();
+  const long = await converted(
+    convertRequestFor({
+      fileName: "handbook.pdf",
+      mediaType: "application/pdf",
+      bytes: handbook.bytes,
+    }),
+  );
+  assert.equal(long.checked.report.pages, 20);
+  const draft = importedDocument(long.checked, {
+    fileName: "handbook.pdf",
+    assetIds: new Map(
+      long.checked.pictures.map((picture, i) => [picture.id, `asset-${i}`]),
+    ),
+  });
+  const headings = [
+    ...draft.text.matchAll(/^(#{1,6}) (.+?)(?: \{#[^}]+\})?$/gm),
+  ].map(([, marks, text]) => ({ level: marks.length, text }));
+  const numbered = headings.filter(({ text }) => /^\d+(\.\d+)* /.test(text));
+  const chapterLevel = numbered[0]?.level;
+  assert.deepEqual(
+    numbered,
+    handbook.outline.flatMap((chapter) => [
+      { level: chapterLevel, text: chapter.title },
+      ...chapter.sections.map((text) => ({ level: chapterLevel + 1, text })),
+    ]),
+    "the top two heading levels are the PDF's contents",
+  );
+  assert.deepEqual(
+    headings.slice(0, headings.indexOf(numbered[0])).map(({ text }) => text),
+    ["Operations handbook", "Contents"],
+    "only the cover's title and the contents page come before the first chapter",
+  );
+  assert.equal(headings.length, numbered.length + 2);
+  for (const { first, rows } of handbook.tables)
+    for (let row = 1; row <= rows; row += 1)
+      assert.match(
+        draft.text,
+        new RegExp(`^\\| *${first} item ${row} *\\|`, "m"),
+        `${first} row ${row} is in a table`,
+      );
+  assert.ok(
+    !draft.text.includes(handbook.header),
+    "the running header is gone",
+  );
+  assert.doesNotMatch(draft.text, /^Page \d+$/m, "page numbers are gone");
+  console.log(
+    `20-page pdf: ${numbered.length} headings as its contents, ${handbook.tables.length} tables with every row, no page furniture; ${long.ms} ms`,
+  );
+
   const unitTests = await exec(
     "docker",
     [
@@ -295,14 +353,14 @@ try {
   });
   const logText = logs.stdout + logs.stderr;
   assert.ok(!logText.includes(TOKEN), "the token is never logged");
-  for (const name of ["sample.pdf", "scan.pdf", "smoke.docx"])
+  for (const name of ["sample.pdf", "scan.pdf", "smoke.docx", "handbook.pdf"])
     assert.ok(!logText.includes(name), `${name} is never logged`);
   const outcomes = logText
     .split("\n")
     .filter((line) => line.startsWith("{"))
     .map((line) => JSON.parse(line))
     .filter((entry) => entry.event === "conversion");
-  assert.ok(outcomes.length >= 3, "every conversion is logged");
+  assert.ok(outcomes.length >= 4, "every conversion is logged");
   console.log("Convert image smoke passed.");
 } finally {
   await cleanup();

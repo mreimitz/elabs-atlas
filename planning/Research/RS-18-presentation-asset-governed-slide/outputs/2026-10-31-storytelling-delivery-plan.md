@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Storytelling delivery plan: phases, dependency graph, first usable release and gates"
 description: "Proposed delivery order for the premium interactive storytelling feature: ten new items, eight amended deck items, one investigations topic, the first usable release boundary with both Present and Explore, and the design, research and validation gates per milestone."
 tags: ["research", "output", "RS-18", "storytelling", "plan"]
-timestamp: "2026-11-18T10:43:51Z"
+timestamp: "2026-11-24T02:31:08Z"
 status: "review"
 ---
 
@@ -64,7 +64,7 @@ landed).
 | [DG-225](../../../Roadmap/DG-225-editors-source-split-and/item.md) | Amend (split) | Slide editor: source/split/slides, slot editing, box drag, layout picker, validation tab | Sorter becomes the default-route view inside DG-293's outline; the story map, routes and sections are DG-293 |
 | [DG-226](../../../Roadmap/DG-226-export-and-visual-gate/item.md) | Amend | Server-side PNG and PDF, measured rules, thumbnails | PDF covers the default route (S18, P24) with static substitutes for native scenes; thumbnails must not leak restricted parts |
 | [DG-227](../../../Roadmap/DG-227-mcp-tools-spec-guide/item.md) | Amend | Tools over the shared compiler, byte-exact operations, guide, skill | Tools renamed `story_*`; operations cover scenes, connections, sections and routes; `spec_guide kind story`; same validation and permissions as the studio |
-| [DG-228](../../../Roadmap/DG-228-kinds-starters-template-pin/item.md) | Amend | Kinds, `from: outline`, template pin/compare, migration report | Starters become narrative starters (linear deck, walkthrough with detours, demo story); create flow creates a story |
+| [DG-228](../../../Roadmap/completed/DG-228-kinds-starters-template-pin/item.md) | Amend | Kinds, `from: outline`, template pin/compare, migration report | Starters become narrative starters (linear deck, walkthrough with detours, demo story); create flow creates a story |
 | [DG-229](../../../Roadmap/DG-229-collaboration-comments-on-slides/item.md) | Amend; inside the first usable release per P27 (confirmed S24) | Comment anchors on slides and areas, history thumbnails, comment search | Anchors gain `scene:<id>` and `connection:<id>`; not needed by the nine journeys, kept in phase 5 by P27 |
 | DG-230 (in the source repository) | Amend | AI-analysis deck recreated, fidelity sheet | Also a mixed-asset branching pilot (slide, diagram, slide, demo, slide, video) walked through all nine journeys with the owner |
 

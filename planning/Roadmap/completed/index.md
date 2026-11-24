@@ -134,6 +134,7 @@
 * [Registry entry, source grammar, compiler and validator](DG-221-registry-entry-source-grammar/) - Browse registry entry, source grammar, compiler and validator.
 * [Brand template asset, manifest, class vocabulary and `.potx` importer](DG-222-brand-template-asset-manifest/) - Browse brand template asset, manifest, class vocabulary and `.potx` importer.
 * [Slide renderer: static renderer with Atlas stepping and the slide scene adapter](DG-223-renderer-on-reveal-js/) - Browse slide renderer: static renderer with atlas stepping and the slide scene adapter.
+* [Kinds, starters, template pin and compare, migration](DG-228-kinds-starters-template-pin/) - Browse kinds, starters, template pin and compare, migration.
 * [Home: recents with thumbnails, folder tree + components, health tiles, start-from, search](DG-23-home/) - Browse home: recents with thumbnails, folder tree + components, health tiles, start-from, search.
 * [Focal emphasis for architecture diagrams](DG-231-focal-emphasis/) - Browse focal emphasis for architecture diagrams.
 * [Cross-cutting bars](DG-232-cross-cutting-bars/) - Browse cross-cutting bars.

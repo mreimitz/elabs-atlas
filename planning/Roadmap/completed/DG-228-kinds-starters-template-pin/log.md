@@ -9,6 +9,7 @@
   - Harness fix: the story-template harness read the organization pack's contract sample, which the neutral pack does not ship, so every case timed out. It now uses the core samples (`tests/fixtures/presentation-contract/corporate.mjs`, `corporate-sample-versions.mjs`), answers the story's own contract read from those versions, and its stand-in client answers the Design area with 404 (empty list). The A2 "What changed" pattern admits the "Show more" control the heading row gained in DG-329; version and summary are still asserted in order.
   - Walk run: both steps passed; the run's teardown check reported the dev server's exit code 130 on stop (container removed). The change does not touch the dev harness; earlier walks in this worktree stopped cleanly.
   - The amendment's two open questions (a fourth starter; a pin for the story-level template) do not block: the item ships three starters and the story-level template follows latest, as the amendment assumes.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-11-07
 

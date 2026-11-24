@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-23T17:03:12Z"
+timestamp: "2026-11-24T02:31:08Z"
 status: "current"
 ---
 
@@ -161,6 +161,21 @@ Completed 2026-11-18. Roadmap item: [DG-223](/Roadmap/completed/DG-223-renderer-
 **Where the code lives:**
 
 - `src/story-player/slide`
+
+### DG-228 — Kinds, starters, template pin and compare, migration
+
+Completed 2026-11-24. Roadmap item: [DG-228](/Roadmap/completed/DG-228-kinds-starters-template-pin/item.md).
+
+**Shipped:** Stories are created from three narrative starters (placeholders listed as information), pin or follow their template version, compare slides under two versions, get per-slide migration diagnostics for a major template version in the inbox, and template proposals are reviewed against the chosen stories under both versions. Evidence: log entry 2026-11-24 (story-starters and story-template browser tests, six template DB suites, the hosted walk steps storyStartersWalk and designPickerWalk), landed in f0451885.
+
+**Planned vs delivered:** Presentations became Stories (DG-287) before delivery, so the item's presentation wording is delivered on the story kind; the walkthrough starter's create flow is proved by the hosted walk step storyStartersWalk added in f0451885.
+
+**Known gaps:** The amendment's open questions stay out: no fourth starter, and the story-level template follows latest (no pin), as the amendment assumes.
+
+**Where the code lives:**
+
+- `src/managed/`
+- `server/managed/story-template.mjs`
 
 ### DG-237 — Illustration archetype references and motion contract
 

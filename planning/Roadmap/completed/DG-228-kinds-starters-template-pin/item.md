@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Kinds, starters, template pin and compare, migration"
 description: "Scenes 1 and 5 recorded in the real app; migration test with a removed layout."
 tags: ["roadmap", "DG-228"]
-timestamp: "2026-11-24T01:01:57Z"
-status: "active"
+timestamp: "2026-11-24T02:31:08Z"
+status: "done"
 depends_on: ["DG-222", "DG-223", "DG-226", "DG-214"]
 effort: "M (3 days)"
-priority: "P1"
 mcp: "follow-up DG-227"
+priority: "P1"
 ---
 
 # Kinds, starters, template pin and compare, migration
@@ -46,7 +46,7 @@ Realises the shipped generic kinds and the starters in Public/Templates (P17, P3
 
 ## Brief for the orchestrator (binding, owner 2026-10-24)
 
-Every item reads the same four documents first: [concept](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
+Every item reads the same four documents first: [concept](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
 
 - **The spike is evidence, not implementation.** `.review/presentations/spike/` uses the old
   colour-named tokens and hand-placed geometry. The template contract and the manifest are the
@@ -82,7 +82,7 @@ Reasons: (1) a create flow that produces a deck and then needs a second step to 
 **New dependencies**
 
 - DG-287 (story kind and envelope) before the create flow can create a story; DG-290 for the demo starter's native scene; DG-292 for the opening-page fields the starters pre-fill. DG-222, DG-223 and DG-226 as briefed.
-- Names fixed by RS-26 study 9 ([note](../../Research/RS-26-story-platform-investigations/notes/2026-11-01-study-9-kind-migration.md)), decision: "DG-287 renames in place by one new migration (numbered at build time as the next free number after main's last one, 060 if nothing else lands first) with registry, schema, labels, refusals, template and fixtures in one commit; no compatibility alias is kept." This item uses: kinds `story` and `story-template` with the labels "Story" and "Story template"; the template modules `server/managed/story-template.mjs`, `story-templates.mjs` and `repositories/story-templates.mjs`; the template schema `schema/story-template.v1.json`; the seeded `workspace/templates/corporate.story-template.yaml`; export paths under `stories/` and `story-templates/`; and the product slot `defaults.presentation`, kept by key, accepting kind `story` and labelled "Product story" (DG-287 named task). The migration's number is the next free one when DG-287 is built, so any migration this item adds follows it.
+- Names fixed by RS-26 study 9 ([note](../../../Research/RS-26-story-platform-investigations/notes/2026-11-01-study-9-kind-migration.md)), decision: "DG-287 renames in place by one new migration (numbered at build time as the next free number after main's last one, 060 if nothing else lands first) with registry, schema, labels, refusals, template and fixtures in one commit; no compatibility alias is kept." This item uses: kinds `story` and `story-template` with the labels "Story" and "Story template"; the template modules `server/managed/story-template.mjs`, `story-templates.mjs` and `repositories/story-templates.mjs`; the template schema `schema/story-template.v1.json`; the seeded `workspace/templates/corporate.story-template.yaml`; export paths under `stories/` and `story-templates/`; and the product slot `defaults.presentation`, kept by key, accepting kind `story` and labelled "Product story" (DG-287 named task). The migration's number is the next free one when DG-287 is built, so any migration this item adds follows it.
 
 **Acceptance additions**
 

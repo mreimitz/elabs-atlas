@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Presentation asset — draft roadmap items, ready to allocate"
 description: "Research output of RS-18: ten DG item drafts for the Presentation asset (registry and compiler, brand template with .potx import, renderer on reveal.js 6, embeds, editors, export and visual gate, MCP and skill, kinds/starters/template compare, collaboration, pilot) in the roadmap item form — finding, binding design, steps with checks, acceptance, gate, out of scope — to be allocated with the engine after the RS-16 and RS-17 work (P28)."
 tags: ["research", "RS-18", "roadmap", "drafts"]
-timestamp: "2026-11-18T10:43:51Z"
+timestamp: "2026-11-24T02:31:08Z"
 status: "draft"
 ---
 
@@ -193,7 +193,7 @@ Allocated with `new-roadmap` on 2026-10-24 (DG-220 skipped: already held by the 
 - PR-5 → [DG-225](../../../Roadmap/DG-225-editors-source-split-and/item.md) Editors: source, split and slides views; sorter; slot editing; box drag
 - PR-6 → [DG-226](../../../Roadmap/DG-226-export-and-visual-gate/item.md) Export and visual gate: server-side PDF and thumbnails, measured rules
 - PR-7 → [DG-227](../../../Roadmap/DG-227-mcp-tools-spec-guide/item.md) MCP tools, `spec_guide kind presentation`, authoring skill
-- PR-8 → [DG-228](../../../Roadmap/DG-228-kinds-starters-template-pin/item.md) Kinds, starters, template pin and compare, migration
+- PR-8 → [DG-228](../../../Roadmap/completed/DG-228-kinds-starters-template-pin/item.md) Kinds, starters, template pin and compare, migration
 - PR-9 → [DG-229](../../../Roadmap/DG-229-collaboration-comments-on-slides/item.md) Collaboration: comments on slides and areas, thumbnails in history and compare
 - PR-10 → DG-230 (in the source repository) Pilot: the AI-analysis deck recreated, owner fidelity review
 

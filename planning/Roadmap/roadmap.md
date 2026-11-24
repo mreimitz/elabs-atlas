@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T03:18:55Z"
+timestamp: "2026-11-24T04:33:23Z"
 status: "active"
 ---
 
@@ -52,7 +52,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-225-editors-source-split-and](DG-225-editors-source-split-and/item.md) — Editors: source, split and slides views; sorter; slot editing; box drag · `active`
 * [DG-226-export-and-visual-gate](DG-226-export-and-visual-gate/item.md) — Export and visual gate: server-side PDF and thumbnails, measured rules · `active`
 * [DG-227-mcp-tools-spec-guide](DG-227-mcp-tools-spec-guide/item.md) — Story MCP tools, story facade and authoring skill · `active`
-* [DG-228-kinds-starters-template-pin](DG-228-kinds-starters-template-pin/item.md) — Kinds, starters, template pin and compare, migration · `active`
 * [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `planned`
 * [DG-287-story-kind-and-envelope](DG-287-story-kind-and-envelope/item.md) — Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes · `active`
 * [DG-288-story-resolver-and-session-manifest](DG-288-story-resolver-and-session-manifest/item.md) — Story resolver, references and the session manifest · `active`
@@ -271,6 +270,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-221-registry-entry-source-grammar](completed/DG-221-registry-entry-source-grammar/item.md) — Registry entry, source grammar, compiler and validator · `done`
 * [DG-222-brand-template-asset-manifest](completed/DG-222-brand-template-asset-manifest/item.md) — Brand template asset, manifest, class vocabulary and `.potx` importer · `done`
 * [DG-223-renderer-on-reveal-js](completed/DG-223-renderer-on-reveal-js/item.md) — Slide renderer: static renderer with Atlas stepping and the slide scene adapter · `done`
+* [DG-228-kinds-starters-template-pin](completed/DG-228-kinds-starters-template-pin/item.md) — Kinds, starters, template pin and compare, migration · `done`
 * [DG-23-home](completed/DG-23-home/item.md) — Home: recents with thumbnails, folder tree + components, health tiles, start-from, search · `done`
 * [DG-231-focal-emphasis](completed/DG-231-focal-emphasis/item.md) — Focal emphasis for architecture diagrams · `done`
 * [DG-232-cross-cutting-bars](completed/DG-232-cross-cutting-bars/item.md) — Cross-cutting bars · `done`

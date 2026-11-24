@@ -71,6 +71,7 @@ import type { PresenterSession } from "./presenter-session";
 import { shownScene } from "../stage/player-stage";
 import { formatClock, paceLabel } from "./timer";
 import { PRESENTER_LIMITS } from "./presenter-layout";
+import { audienceWindowFeatures } from "./audience-window-features";
 import {
   compactStyle,
   PresenterEdge,
@@ -289,7 +290,7 @@ export function PresenterView({
       window.open(
         audienceUrl,
         `${AUDIENCE_TARGET}-${session.sessionId}`,
-        "noopener",
+        audienceWindowFeatures(window.screen),
       );
   };
 

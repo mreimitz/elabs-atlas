@@ -80377,6 +80377,21 @@ async function presentWalk(origin, { admin }) {
         (await audience.evaluate(() => window.opener)) === null,
       audience.url(),
     );
+    // Owner report 2026-11-24: its own window, not a tab. A tab takes the presenter window's
+    // size; the popup takes the 16:9 size its features ask for (headless Chromium reports every
+    // window's bars as visible, so the size is the observable difference).
+    const outer = () => [window.outerWidth, window.outerHeight];
+    const [presenterSize, audienceSize] = [
+      await admin.evaluate(outer),
+      await audience.evaluate(outer),
+    ];
+    check(
+      "Open audience window opens its own 16:9 window, not a tab of the presenter's window",
+      Math.abs(audienceSize[0] / audienceSize[1] - 16 / 9) < 0.01 &&
+        (audienceSize[0] !== presenterSize[0] ||
+          audienceSize[1] !== presenterSize[1]),
+      `audience ${audienceSize.join("x")}, presenter ${presenterSize.join("x")}`,
+    );
     /** The audience window shows the presenter's scene, and none of its notes or search. */
     const follows = async (what) => {
       const scene = await view.getAttribute("data-scene");

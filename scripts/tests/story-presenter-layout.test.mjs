@@ -13,6 +13,10 @@
  * - The keys: the arrows move the story also while a native scene has the focus (its letters stay
  *   with it), `J` follows the scene's link, and keys typed in the story map stay with the map.
  *
+ * - The audience window (owner report 2026-11-24): "Open audience window" opens its own browser
+ *   window (`popup` with a 16:9 size, centred on the screen's available area, `noopener` kept),
+ *   never a tab of the presenter's window.
+ *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/story-presenter-layout.test.mjs
  */
 import assert from "node:assert/strict";
@@ -37,6 +41,9 @@ const { nextPress, NEXT_PRESS_TEXT } = await load(
 );
 const { PresenterView, PRESENTER_FLOW_HEIGHT } = await load(
   "src/story-player/present/presenter-view.tsx",
+);
+const { audienceWindowFeatures } = await load(
+  "src/story-player/present/audience-window-features.ts",
 );
 const { navigatorHeight, NAVIGATOR, STOP_BOX } = await load(
   "src/story-studio/navigator-layout.ts",
@@ -780,5 +787,99 @@ test("the presenter opens at the sizes this viewer chose; a broken or out-of-lim
   } finally {
     localStorage.removeItem(key);
     delete globalThis.localStorage;
+  }
+});
+
+// ── The audience window (owner report 2026-11-24) ──
+
+/** The window features as a map; a bare feature (`popup`, `noopener`) maps to "". */
+const featureMap = (features) =>
+  Object.fromEntries(
+    features.split(",").map((part) => {
+      const [name, value = ""] = part.split("=");
+      return [name, value];
+    }),
+  );
+
+test("Open audience window opens its own window (popup, sized, noopener), never a tab (owner report 2026-11-24)", async () => {
+  const opened = [];
+  const realOpen = window.open;
+  const realScreen = Object.getOwnPropertyDescriptor(window, "screen");
+  Object.defineProperty(window, "screen", {
+    configurable: true,
+    value: { availWidth: 1920, availHeight: 1080, availLeft: 0, availTop: 0 },
+  });
+  window.open = (...args) => {
+    opened.push(args);
+    return null;
+  };
+  const v = await view();
+  try {
+    await v.click(v.$('[data-present-control="open-audience"]'));
+    assert.equal(opened.length, 1);
+    const [url, target, features] = opened[0];
+    assert.equal(url, "/audience");
+    assert.equal(target, `atlas-story-audience-${SESSION}`);
+    const f = featureMap(features);
+    // A window.open without `popup` and a size opens a tab.
+    assert.ok("popup" in f, `no popup feature: ${features}`);
+    assert.ok("noopener" in f, `noopener dropped: ${features}`);
+    assert.deepEqual(
+      [f.width, f.height, f.left, f.top],
+      ["1536", "864", "192", "108"],
+    );
+  } finally {
+    await v.close();
+    window.open = realOpen;
+    if (realScreen) Object.defineProperty(window, "screen", realScreen);
+    else delete window.screen;
+  }
+});
+
+test("the audience window is 16:9 at 80% of the available area, centred on it, on any screen", () => {
+  const sized = (screen) => featureMap(audienceWindowFeatures(screen));
+  // A tall screen: the width decides.
+  assert.deepEqual(sized({ availWidth: 1000, availHeight: 1600 }), {
+    popup: "",
+    width: "800",
+    height: "450",
+    left: "100",
+    top: "575",
+    noopener: "",
+  });
+  // A wide screen: the height decides; a second screen to the right keeps its origin.
+  assert.deepEqual(
+    sized({
+      availWidth: 3440,
+      availHeight: 1440,
+      availLeft: 1920,
+      availTop: 25,
+    }),
+    {
+      popup: "",
+      width: "2048",
+      height: "1152",
+      left: "2616",
+      top: "169",
+      noopener: "",
+    },
+  );
+  // A tiny or broken screen still gets a usable window, never NaN.
+  for (const screen of [
+    { availWidth: 300, availHeight: 200 },
+    { availWidth: Number.NaN, availHeight: undefined },
+  ]) {
+    const f = sized(screen);
+    assert.ok(
+      Number(f.width) >= 480 && Number(f.height) >= 270,
+      JSON.stringify(f),
+    );
+    assert.ok(
+      [f.width, f.height, f.left, f.top].every((n) =>
+        Number.isFinite(Number(n)),
+      ),
+      JSON.stringify(f),
+    );
+    assert.ok("popup" in f && "noopener" in f);
   }
 });

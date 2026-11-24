@@ -10,8 +10,9 @@ import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
  * way its harness does, with the app's adapter registry and the manifest route as data source:
  *
  * - Present (DG-291), `…&present`: `createPresenterSession` and `PresenterView`. "Open audience
- *   window" opens `#story/<id>&present=audience&session=<uuid>` (`audienceHref`) on the same origin with
- *   `noopener`: the existing `present` hash part with a value, so the app's route stays Present
+ *   window" opens `#story/<id>&present=audience&session=<uuid>` (`audienceHref`) on the same origin as its own
+ *   popup window, 16:9 and centred, with `noopener` (`audience-window-features.ts`, owner report
+ *   2026-11-24: never a tab): the existing `present` hash part with a value, so the app's route stays Present
  *   (full viewport, outside the shell) and no second mode switch exists.
  * - Audience window (DG-291), `…&present=audience`: `createAudienceFollower` and
  *   `AudienceWindow` over its own manifest read (`mode=explore`, so no presenter note is ever

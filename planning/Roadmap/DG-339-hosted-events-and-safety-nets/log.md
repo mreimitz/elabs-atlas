@@ -1,5 +1,20 @@
 # Hosted events for the rest and read safety nets retired Update Log
 
+## 2026-11-24
+
+* **Milestone "Pollers retired" found built, verified and ticked**: the code already did what the milestone asks. No change was made to it here. It predates the repository import (`a7443d1c`), so no earlier landing in this log records it.
+  * `src/state/poll-cadence.ts` follows the tab's change stream (`src/managed/tab-change-stream.ts`). The inbox count, the comments, the design state and the catalog revision run on their change events while the stream is up (`wake`, with bursts coalesced), plus a 60 s fallback round. They run every 30 s while the stream is down.
+  * The navigation (`src/managed/navigation-freshness.ts`) reads nothing on a route change while the stream is up; a `document.changed` event or the 60 s fallback re-reads it. Presence has the same 60 s fallback.
+  * The route-change re-read now runs only while the stream is down. The server's examine budget is unchanged; both remain fallbacks only.
+* **Production switch**: `ATLAS_EVENT_STREAM_ENABLED` is off in production, so there the stream counts as down and the cadence stays on the 30 s stream-down timer. Background reads become stream-driven in production only once the owner switches the stream on at a release (see the "Production switch" entry of 2026-11-12). Nothing here changes that.
+* **Checks**: unit `poll-cadence`, `poll-cadence-stream`, `poll-cadence-registration`, `tab-change-stream-cadence`, `comments-store`, `managed-inbox` (with `--import ./scripts/register-css-test-loader.mjs`): 68/68.
+  * Mutation proof, run one at a time on `src/state/poll-cadence.ts` and restored after each; each mutation turned tests red:
+    * the interval ignores the stream (always 30 s): 6 fail;
+    * events wake no task: 6 fail;
+    * `STREAM_FALLBACK_POLL_MS` set to 30 s: 4 fail.
+  * The browser proof is the existing `changeStreamWalk` check "over forty idle seconds with the stream up the page issues no periodic API reads". The supervisor runs it in the combined proof on merged main, and this tick rests on that run. No separate walk ran for this entry, and none ran for the mutations.
+* **Left in this item**: the milestone "Budgets as contract" (its ten-session load test is a proof run).
+
 ## 2026-11-12
 
 * **First landing (event-time step)**: a reader is shown only change notices from after their access began. An event's effective time is its outbox sequence (commit order on the locked event clock); a new append-only table `access_marks` (migration 087, schema 87) records the clock value of each change that can widen access: tenant-wide on every policy epoch move (trigger on `policy_state`) and on every new publication (folded into the outbox statement), per person on a new session and on changed group evidence of a session or API key. `listVisible` reads the reader's newest applicable mark once per page, after every facts load, and withholds events at or below it while the cursor still advances; existing outbox rows fail closed through a migration mark. The policy evaluator, the epoch bump and the `policy_state FOR SHARE` read are unchanged; the change stream still reads only through `listVisible`; the production switch stays off.

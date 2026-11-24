@@ -163,6 +163,22 @@ test("a shown notice leaves the address without a navigation", () => {
   assert.equal(calls.length, 1);
 });
 
+test("the removed local mode shows its notice and no sign-in button (DG-113)", () => {
+  const notice = "local-mode-removed";
+  const html = renderToStaticMarkup(createElement(SignInScreen, { notice }));
+  assert.match(html, /data-notice="local-mode-removed"/);
+  assert.match(html, /data-slot="sign-in-notice"/);
+  assert.ok(html.includes(SIGN_IN_LABELS.notices[notice]));
+  assert.match(SIGN_IN_LABELS.notices[notice], /local mode[^.]*removed/);
+  assert.match(SIGN_IN_LABELS.notices[notice], /pnpm dev\b/);
+  // Nothing to sign in to: no button, no redirect hint.
+  assert.doesNotMatch(html, /<button/);
+  assert.ok(!html.includes(SIGN_IN_LABELS.hint));
+  // Only the callback hashes carry a notice; this one never comes from the address.
+  assert.equal(signInNoticeFrom("#local-mode-removed"), null);
+  assert.ok(!Object.keys(SIGN_IN_NOTICE_HASHES).includes(notice));
+});
+
 test("a refused or unavailable sign-in reads calmly, without a reason, with Try again", () => {
   for (const [notice, sentence] of [
     [
@@ -206,7 +222,7 @@ test("a refused or unavailable sign-in reads calmly, without a reason, with Try 
   );
 });
 
-test("the gate shows a notice only on the sign-in screen and never touches local mode", () => {
+test("the gate shows a notice only on the sign-in screen and refuses the removed local mode", () => {
   // The gate's own error class: one module graph with sign-in-screen.tsx.
   const { WorkspaceApiError: GateError } = signIn;
   const anonymous = new GateError(
@@ -215,7 +231,11 @@ test("the gate shows a notice only on the sign-in screen and never touches local
     "authentication-required",
   );
   const managed = { version: 2, mode: "managed" };
-  const local = { version: 1, mode: "local" };
+  const localMode = new GateError(
+    410,
+    "This server runs the removed file-based local mode.",
+    "local-mode-removed",
+  );
   // Managed anonymous: the sign-in screen, with the notice (it clears the hash once shown).
   assert.deepEqual(gateOutcome({ error: anonymous }, "refused"), {
     state: { kind: "sign-in", notice: "refused" },
@@ -234,11 +254,14 @@ test("the gate shows a notice only on the sign-in screen and never touches local
     state: { kind: "app", session: managed },
     dropNotice: false,
   });
-  // Local mode and a failed probe: the app as before, the hash left alone.
-  assert.deepEqual(gateOutcome({ session: local }, "refused"), {
-    state: { kind: "app", session: local },
-    dropNotice: false,
-  });
+  // DG-113: the removed local mode's session is the sign-in screen with its own notice,
+  // whatever the address carried; the app never opens.
+  for (const notice of [null, "refused"])
+    assert.deepEqual(gateOutcome({ error: localMode }, notice), {
+      state: { kind: "sign-in", notice: "local-mode-removed" },
+      dropNotice: false,
+    });
+  // A failed probe: the app as before, the hash left alone.
   for (const error of [
     new GateError(503, "Unavailable.", "service-unavailable"),
     new TypeError("Failed to fetch"),

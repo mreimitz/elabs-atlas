@@ -22,22 +22,22 @@ import { releaseName } from "./release/version.mjs";
 
 /**
  * `pnpm dev` (also `pnpm dev:managed`): the hosted (managed) Atlas on a developer machine, with
- * test sign-in (DG-113: the one runtime). The retiring file-based local mode (`pnpm dev:local`)
- * is not involved and does not change.
+ * test sign-in (DG-113: the one runtime). No script starts the retiring file-based local mode,
+ * and this harness does not involve it.
  *
  * - PostgreSQL 16 runs in the Docker container `devContainer` with the named volume
  *   `devVolume`, published only on 127.0.0.1:`devDatabasePort` (the active pack's local
  *   settings, server/local-settings.mjs). It is started or
  *   reused, migrated with scripts/migrate-managed.mjs, and keeps running on Ctrl+C.
  * - Development secrets (database password, cursor keyring, API key pepper) live in
- *   `~/<devStateDir>/`, outside the repository: every Vite dev server (this one and
- *   `pnpm dev:local`) serves the files below its root to anyone who can reach its port.
+ *   `~/<devStateDir>/`, outside the repository: every Vite dev server (this one included)
+ *   serves the files below its root to anyone who can reach its port.
  * - The real managed server (server/managed app and composition) listens on a random
  *   127.0.0.1 port with the development identity provider (server/managed/dev-identity.mjs),
  *   passed through the explicit `seams.identityProvider` composition seam. The hosted MCP
  *   operator switch (ATLAS_MCP_ENABLED, off on real deployments) is on, so `/mcp` can be
  *   tried locally with a personal API key.
- * - Vite serves the same frontend as `pnpm dev:local` (with hot reload), built like the managed
+ * - Vite serves the app's frontend (with hot reload), built like the managed
  *   image (`managedBuildBoundary`, no local workspace/catalog middleware or local MCP), on
  *   http://localhost:<devPort> (local settings), and proxies /api, /health, /mcp and the uploaded catalog images
  *   (/icons/custom/<file>, database content) to the managed server. The
@@ -1151,8 +1151,8 @@ function developmentSignIn(provider) {
 }
 
 /**
- * Server options of the harness's Vite. It serves the repository root like `pnpm dev:local`
- * does, so `fs.deny` keeps the harness's own directories out (they also live outside
+ * Server options of the harness's Vite. It serves the repository root like a plain Vite
+ * server does, so `fs.deny` keeps the harness's own directories out (they also live outside
  * the root), and CORS is off: the app is same-origin through the proxy, and no other
  * localhost page may read what this server returns.
  */
@@ -1210,7 +1210,7 @@ async function startVite({ provider, port, apiPort, json }) {
     root,
     configFile: false,
     envFile: false,
-    // Separate from pnpm dev:local's cache: different plugins, and both may run at once.
+    // Separate from a plain Vite server's cache: different plugins, and both may run at once.
     cacheDir: DEV_DEFAULTS.viteCacheDir,
     optimizeDeps: { include: ["@elabs-ai/components-editor/markdown"] },
     plugins: [
@@ -1269,7 +1269,7 @@ function banner({ origin, database, provider, seed, output }) {
     );
   lines.push(
     "  Ctrl+C stops the app and the API server. The database keeps running;",
-    "  `pnpm dev:managed:reset --yes` deletes it. The retiring file-based local mode is `pnpm dev:local`.",
+    "  `pnpm dev:managed:reset --yes` deletes it.",
     "",
   );
   for (const line of lines) output.write(line);

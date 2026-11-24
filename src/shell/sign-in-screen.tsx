@@ -19,6 +19,7 @@ import {
 import {
   getSession,
   isAuthenticationRequired,
+  isLocalModeRemoved,
   loginUrl,
 } from "../workspace/client";
 import type { AtlasSession } from "../workspace/client";
@@ -52,12 +53,15 @@ import {
  * callback sends the browser back to `/#signin-refused` when the person may not use Atlas
  * (suspended, not eligible, or any other refusal) and to `/#signin-unavailable` when it could
  * not decide (identity provider or directory unreachable). The hash names no reason, and
- * neither does the screen.
+ * neither does the screen. `local-mode-removed` comes from the gate itself, never from a
+ * hash: the server answered the removed local mode's version 1 session (DG-113).
  */
-export type SignInNotice = "refused" | "unavailable";
+export type SignInNotice = "refused" | "unavailable" | "local-mode-removed";
+
+type CallbackNotice = Exclude<SignInNotice, "local-mode-removed">;
 
 /** The exact hashes the sign-in callback redirects to. */
-export const SIGN_IN_NOTICE_HASHES: Readonly<Record<SignInNotice, string>> = {
+export const SIGN_IN_NOTICE_HASHES: Readonly<Record<CallbackNotice, string>> = {
   refused: "#signin-refused",
   unavailable: "#signin-unavailable",
 };
@@ -79,12 +83,14 @@ export const SIGN_IN_LABELS = {
       "Your account can’t use Atlas right now. Contact your Atlas administrator.",
     unavailable:
       "Sign-in is temporarily unavailable. Try again in a few minutes.",
+    "local-mode-removed":
+      "This server runs Atlas’s old file-based local mode, which has been removed. Start hosted Atlas with pnpm dev and open the address it prints.",
   } satisfies Record<SignInNotice, string>,
 } as const;
 
 /** The notice a hash carries: only the exact callback hashes count. */
 export function signInNoticeFrom(hash: string): SignInNotice | null {
-  for (const notice of Object.keys(SIGN_IN_NOTICE_HASHES) as SignInNotice[])
+  for (const notice of Object.keys(SIGN_IN_NOTICE_HASHES) as CallbackNotice[])
     if (hash === SIGN_IN_NOTICE_HASHES[notice]) return notice;
   return null;
 }
@@ -141,6 +147,8 @@ export function SignInScreen({
     return () => window.removeEventListener("pageshow", restore);
   }, []);
   const NoticeIcon = notice === "unavailable" ? Clock : Info;
+  // DG-113: the removed local mode has no sign-in to go to; the notice is the whole answer.
+  const canSignIn = notice !== "local-mode-removed";
   return (
     <main
       aria-labelledby="sign-in-title"
@@ -190,31 +198,35 @@ export function SignInScreen({
                   </AlertDescription>
                 </Alert>
               ) : null}
-              <Button
-                ref={button}
-                size="lg"
-                className="mt-8 w-full"
-                disabled={pending}
-                // Focus lands here on load: the notice is read with the button it explains.
-                aria-describedby={notice ? noticeId : undefined}
-                onClick={() => {
-                  setPending(true);
-                  onSignIn();
-                }}
-              >
-                {pending
-                  ? SIGN_IN_LABELS.redirecting
-                  : notice
-                    ? SIGN_IN_LABELS.tryAgain
-                    : SIGN_IN_LABELS.action}
-              </Button>
-              <div role="status" className="mt-4 min-h-6">
-                {pending ? (
-                  <Text as="p" tone="muted">
-                    {SIGN_IN_LABELS.hint}
-                  </Text>
-                ) : null}
-              </div>
+              {canSignIn ? (
+                <Button
+                  ref={button}
+                  size="lg"
+                  className="mt-8 w-full"
+                  disabled={pending}
+                  // Focus lands here on load: the notice is read with the button it explains.
+                  aria-describedby={notice ? noticeId : undefined}
+                  onClick={() => {
+                    setPending(true);
+                    onSignIn();
+                  }}
+                >
+                  {pending
+                    ? SIGN_IN_LABELS.redirecting
+                    : notice
+                      ? SIGN_IN_LABELS.tryAgain
+                      : SIGN_IN_LABELS.action}
+                </Button>
+              ) : null}
+              {canSignIn ? (
+                <div role="status" className="mt-4 min-h-6">
+                  {pending ? (
+                    <Text as="p" tone="muted">
+                      {SIGN_IN_LABELS.hint}
+                    </Text>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
             {/* The sheet's foot, ruled as the canvas title block is. */}
             <div
@@ -272,8 +284,10 @@ export type GateState =
  *   with the notice, which clears the hash once shown;
  * - a managed session (version 2) opens the app; a notice left in the address is stale (the
  *   person is signed in) and is dropped unshown;
- * - local mode (version 1), 503 and network failures open the app exactly as before: the hash
- *   is left alone (an unknown hash is Home).
+ * - a version 1 session (the removed local mode, DG-113) shows the sign-in screen with the
+ *   `local-mode-removed` notice and no sign-in button;
+ * - 503 and network failures open the app exactly as before: the hash is left alone (an
+ *   unknown hash is Home).
  */
 export function gateOutcome(
   probe: { session: AtlasSession } | { error: unknown },
@@ -284,6 +298,11 @@ export function gateOutcome(
       state: { kind: "app", session: probe.session },
       dropNotice: notice !== null && probe.session.version === 2,
     };
+  if (isLocalModeRemoved(probe.error))
+    return {
+      state: { kind: "sign-in", notice: "local-mode-removed" },
+      dropNotice: false,
+    };
   return isAuthenticationRequired(probe.error)
     ? { state: { kind: "sign-in", notice }, dropNotice: false }
     : { state: { kind: "app", session: null }, dropNotice: false };
@@ -291,8 +310,8 @@ export function gateOutcome(
 
 /**
  * Probes `/api/session` once before the app mounts. Only the managed anonymous answer
- * (401 `authentication-required`) shows the sign-in screen; local mode, 503 and network
- * failures render the app and its existing error/retry states. A parsed session is shared
+ * (401 `authentication-required`) and a version 1 session (the removed local mode) show the
+ * sign-in screen; 503 and network failures render the app and its existing error/retry states. A parsed session is shared
  * with the app through `useGateSession`. A sign-in notice (`#signin-refused`,
  * `#signin-unavailable`) is read from the address before the probe starts (see `gateOutcome`).
  */

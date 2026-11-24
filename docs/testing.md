@@ -1,6 +1,6 @@
 # Atlas verification
 
-Atlas has one runtime, the hosted server (DG-113, owner decision 2026-10-10). The gates are `pnpm check`, the PostgreSQL suites (`node scripts/test-managed-db.mjs`) and the hosted browser proof (`node scripts/tests/managed-e2e-browser.mjs`, CI job `managed-e2e`); every hosted feature has a check there. The browser flows below that start a local Vite server or need `pnpm dev:local` cover the retiring file-based local mode: run them only while its code exists, and port a flow that still matters to the hosted proof before that code is removed.
+Atlas has one runtime, the hosted server (DG-113, owner decision 2026-10-10). The gates are `pnpm check`, the PostgreSQL suites (`node scripts/test-managed-db.mjs`) and the hosted browser proof (`node scripts/tests/managed-e2e-browser.mjs`, CI job `managed-e2e`); every hosted feature has a check there. The browser flows below that start a local Vite server cover the retiring file-based local mode. Since 2026-11-24 (owner decision, DG-113) no script starts that mode and the app shows a sign-in screen saying it was removed instead of opening, so those flows no longer run; later DG-113 slices delete them or port a flow that still matters to the hosted proof.
 
 ## Layout review regression
 

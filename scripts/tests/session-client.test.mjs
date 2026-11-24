@@ -29,7 +29,9 @@ const { AccessSection, AccessPanel, SessionAccount, accountUser } = await load(
   "src/shell/access-section.tsx",
 );
 
-// Version 1: the local dev server (schema/session.v1.schema.json).
+// Version 1: the removed local dev server (schema/session.v1.schema.json); parseSession
+// refuses it (DG-113). The UI tests below still render its wording until a later slice
+// removes the local screens.
 const cap = (allowed) => ({ allowed, reason: "granted" });
 const capabilities = (allowed = true) => ({
   "workspace.read": cap(allowed),
@@ -125,9 +127,7 @@ test("every managed mock fixture matches the managed-api Session schema", () => 
   assert.equal(validSession(local()), false);
 });
 
-test("parses local v1 and managed v1 and v2 sessions", () => {
-  assert.equal(parseSession(local()).mode, "local");
-  assert.equal(parseSession(managedV1()).subject.id, "oid-1234");
+test("parses managed v2 sessions", () => {
   const fresh = parseSession(managedFresh());
   assert.equal(fresh.version, 2);
   assert.equal(fresh.subject.tenantId, TENANT_ID);
@@ -142,33 +142,15 @@ test("parses local v1 and managed v1 and v2 sessions", () => {
   );
 });
 
-test("rejects every unknown or inconsistent v1 shape", () => {
-  const bad = [null, [], "x", { ...managedV1(), version: 3 }];
-  const mutate = (fn) => {
-    const s = managedV1();
-    fn(s);
-    bad.push(s);
-  };
-  mutate((s) => (s.extra = 1));
-  mutate((s) => (s.subject.email = "a@b"));
-  mutate((s) => (s.subject = null));
-  mutate((s) => (s.subject.displayName = ""));
-  mutate((s) => (s.deploymentRole = "owner"));
-  mutate((s) => (s.deploymentRole = "employee"));
-  mutate((s) => (s.deploymentRole = null));
-  mutate((s) => (s.userAuthorizationEnforced = false));
-  mutate((s) => (s.capabilities.admin = cap(true)));
-  mutate((s) => delete s.capabilities["mcp.connect"]);
-  mutate((s) => (s.capabilities["workspace.read"].allowed = "yes"));
-  mutate((s) => (s.capabilities["workspace.read"].reason = ""));
-  mutate((s) => (s.capabilities["workspace.read"].note = "x"));
-  const l = local();
-  l.subject = managedV1().subject;
-  bad.push(l);
-  const l2 = local();
-  l2.userAuthorizationEnforced = true;
-  bad.push(l2);
-  for (const value of bad)
+test("refuses every version 1 session: the local mode is removed (DG-113)", () => {
+  const broken = managedV1();
+  broken.extra = 1;
+  for (const value of [local(), managedV1(), broken])
+    assert.throws(() => parseSession(value), {
+      code: "local-mode-removed",
+      status: 410,
+    });
+  for (const value of [null, [], "x", { ...managedV1(), version: 3 }])
     assert.throws(() => parseSession(value), { code: "session-invalid" });
 });
 
@@ -268,7 +250,11 @@ test("getSession accepts the managed v2 body and rejects a guessed one", async (
 
 const render = (session) =>
   renderToStaticMarkup(
-    createElement(AccessSection, { session: parseSession(session) }),
+    createElement(AccessSection, {
+      // A version 1 body no longer parses (DG-113); its display stays until the local
+      // screens are removed, so it renders as given.
+      session: session.version === 1 ? session : parseSession(session),
+    }),
   );
 
 test("managed v2 session renders identity, role label, listed capabilities and sign out; escapes text", () => {
@@ -340,7 +326,7 @@ const LOCAL_ONLY =
   /User and role management is planned|Planned deployment roles|Viewer|Publisher/;
 
 test("the Access tab keeps the local-only wording for local sessions", () => {
-  const html = panel(ready(local()), parseSession(local()));
+  const html = panel({ status: "ready", session: local() }, local());
   assert.match(html, /User and role management is planned/);
   assert.match(html, /Planned deployment roles/);
   // Owner decisions of 2026-10-04: Employee and Administrator; access per folder.
@@ -393,7 +379,7 @@ test("the sidebar account row shows the managed user and the organization's work
 });
 
 test("the sidebar account row keeps local wording and admits an unknown session", () => {
-  const html = account(parseSession(local()));
+  const html = account(local());
   assert.match(html, /aria-label="Local workspace Not signed in"/);
   assert.deepEqual(accountUser(null), {
     name: "Atlas workspace",

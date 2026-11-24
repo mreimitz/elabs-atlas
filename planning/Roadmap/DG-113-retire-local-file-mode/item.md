@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Retire local file mode and guard hosted parity"
 description: "Atlas has one runtime: developers and the owner run the hosted server locally with test sign-in; the file-based local mode, its separate screens and local-only APIs are removed; CI builds and drives the hosted UI on every push so no feature can work in one place and not the other."
 tags: ["roadmap", "DG-113"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-11-24T17:02:57Z"
 status: "active"
 depends_on: ["DG-109", "DG-110", "DG-111", "DG-112"]
 effort: "L (estimate; revalidate before implementation)"
@@ -54,6 +54,12 @@ Per the [areas plan](../plans/2026-10-10-personal-shared-public-areas-plan.md): 
 ## Owner decisions (2026-10-11)
 
 After trying the hosted version ("works!"): Docker is always required to run Atlas locally; no Docker-free offline mode is kept. The switch-over lands first: `pnpm dev` starts hosted Atlas, the project's MCP config and the `atlas-diagram` skill use the hosted endpoint with a personal API key, and policy, instructions and docs describe one runtime (steps 4 and 5). Removing the local code and porting or deleting its browser tests (steps 2 and 3) follows as one change after [DG-127](../completed/DG-127-sidebar-personal-shared-public/item.md) has made the hosted sidebar the one navigation; until then the local mode stays reachable as `pnpm dev:local`.
+
+## Owner decision (2026-11-24): switch the entry off first
+
+The order of steps 2 and 3 changes. Step 2 cannot start while the local mode still starts, because deleting the local tree or local Home would leave it without navigation. So slice 4 switches the entry off first: the `pnpm dev:local` script is removed, the app refuses a version 1 (local mode) session with the sign-in screen and a notice that the local mode was removed, and every doc and rule stops telling people to run it. Later slices then delete the dead local screens (the local tree and local Home among them), `/api/workspace` and its client, and the local browser scripts in `tests/`, porting a flow that still matters to the hosted proof.
+
+Still open after slice 4 (2026-11-24, paused for the weekly budget): deleting the dead local screens (the local tree, local Home and the other duplicated screens of step 2), the session v1 type and its local UI wording, `/api/workspace` with its client and the `server/*.mjs` localhost middleware, and the local browser scripts in `tests/` (porting a flow that still matters to the hosted proof); then `pnpm check` and the hosted e2e suite as step 3 requires.
 
 ## Milestones
 

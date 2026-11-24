@@ -5,7 +5,7 @@
 - Atlas is a workspace for architecture diagrams, run as one hosted server. YAML is the source of truth; users compose reusable diagrams and catalog parts, switch between technical and visual lenses, tell stories, and publish a self-contained interactive HTML view.
 - Read `PRODUCT.md` for product policy and release gates, `README.md` for current commands, and `docs/dialect-v0.md` plus `docs/dialect-v1.md` for the file format. Read the relevant roadmap item (`planning/Roadmap/DG-NN-*/item.md`) and its findings before changing a feature.
 - This checkout is a standalone Vite app. Older documents (`docs/testing.md` among them) use monorepo paths and `pnpm --filter @elabs-ai/diagram`; keep their test intent but translate them to `src/`, `server/`, `workspace/` and root `pnpm` scripts, and verify a command in `package.json` before running it.
-- Atlas has one runtime: the hosted server (owner decision 2026-10-10, DG-113). `pnpm dev` runs it locally with test sign-in and Docker PostgreSQL. The retiring file-based local mode (`pnpm dev:local`) stays only until DG-113 removes its code; no feature may work only there (`.claude/rules/one-hosted-ui.md`). Never describe a planned feature as shipped.
+- Atlas has one runtime: the hosted server (owner decision 2026-10-10, DG-113). `pnpm dev` runs it locally with test sign-in and Docker PostgreSQL. No script starts the retiring file-based local mode any more (owner decision 2026-11-24), and the app refuses its session; its code goes in later DG-113 slices, and no feature may work only there (`.claude/rules/one-hosted-ui.md`). Never describe a planned feature as shipped.
 
 ## Where documents live
 
@@ -67,7 +67,6 @@ How the gate selects work, stamps trees, narrows DB suites and queues runs: `doc
 
 ```sh
 pnpm dev                # hosted Atlas with test sign-in (Docker PostgreSQL); port: the pack's local devPort (6181 by default)
-pnpm dev:local          # retiring file-based local mode, port 5180 (until DG-113 removes it)
 pnpm gate               # changed-file checks and the unit tests they reach
 pnpm gate --status      # what holds the test queue right now
 pnpm gate --full        # the CI verify job; supervisor only

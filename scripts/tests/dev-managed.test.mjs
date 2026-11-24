@@ -1353,11 +1353,10 @@ test("package scripts and gitignore wire the harness; pnpm dev is the hosted har
   const manifest = JSON.parse(
     readFileSync(new URL("package.json", root), "utf8"),
   );
-  // DG-113 (owner decision 2026-10-10): one runtime. `pnpm dev` starts hosted Atlas; the
-  // file-based local mode stays reachable as `pnpm dev:local` until its code is removed.
+  // DG-113 (owner decision 2026-10-10): one runtime. `pnpm dev` starts hosted Atlas; no
+  // script starts the file-based local mode any more (owner decision 2026-11-24).
   assert.equal(manifest.scripts.dev, "node scripts/dev-managed.mjs");
-  // Its port is the active pack's local `localModePort` (vite.config.ts; server/local-settings.mjs).
-  assert.equal(manifest.scripts["dev:local"], "vite");
+  assert.equal(manifest.scripts["dev:local"], undefined);
   assert.equal(manifest.scripts["dev:managed"], "node scripts/dev-managed.mjs");
   assert.equal(
     manifest.scripts["dev:managed:reset"],
@@ -1370,7 +1369,7 @@ test("package scripts and gitignore wire the harness; pnpm dev is the hosted har
   const ignored = readFileSync(new URL(".gitignore", root), "utf8").split("\n");
   assert.ok(ignored.includes(`${LOCAL.devStateDir}/`));
   // The secrets live outside the repository, whose files every Vite dev server
-  // (pnpm dev:local included) serves to anyone who reaches its port.
+  // serves to anyone who reaches its port.
   assert.equal(DEV_DEFAULTS.stateDir, join(homedir(), LOCAL.devStateDir));
   assert.ok(!`${DEV_DEFAULTS.stateDir}/`.startsWith(fileURLToPath(root)));
   // The local Vite config is not the harness's: it keeps the local plugins.

@@ -158,20 +158,9 @@ export interface ManagedSession {
 /** Either session model, discriminated by `version`. */
 export type AtlasSession = LocalSession | ManagedSession;
 
-const SESSION_CAPABILITIES: SessionCapabilityName[] = [
-  "workspace.read",
-  "workspace.write",
-  "catalog.read",
-  "catalog.documentation.write",
-  "mcp.connect",
-  "role.manage",
-];
-
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-
-const ROLES = ["viewer", "author", "publisher", "admin"];
 
 /** True when `value` has exactly the listed keys (the schema forbids extras). */
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]) {
@@ -184,6 +173,28 @@ function sessionInvalid() {
     503,
     "The session service returned an invalid response.",
     "session-invalid",
+  );
+}
+
+/**
+ * DG-113 (owner decision 2026-11-24): the file-based local mode's dev server answers a
+ * version 1 session. Atlas no longer runs it; the gate shows the sign-in screen with a
+ * notice instead of opening the app.
+ */
+const LOCAL_MODE_REMOVED = "local-mode-removed";
+
+function localModeRemoved() {
+  return new WorkspaceApiError(
+    410,
+    "This server runs the removed file-based local mode.",
+    LOCAL_MODE_REMOVED,
+  );
+}
+
+/** True for a version 1 session, which `parseSession` refuses (DG-113). */
+export function isLocalModeRemoved(error: unknown): boolean {
+  return (
+    error instanceof WorkspaceApiError && error.code === LOCAL_MODE_REMOVED
   );
 }
 
@@ -203,77 +214,6 @@ function boundedString(value: unknown): value is string {
 
 function includes<T extends string>(list: readonly T[], value: unknown) {
   return typeof value === "string" && (list as readonly string[]).includes(value);
-}
-
-/** Strictly validate a version 1 (local dev server) body; see schema/session.v1.schema.json. */
-function parseLocalSession(value: Record<string, unknown>): LocalSession {
-  const invalid = sessionInvalid;
-  if (
-    !exactKeys(value, [
-      "version",
-      "mode",
-      "subject",
-      "deploymentRole",
-      "userAuthorizationEnforced",
-      "capabilities",
-    ]) ||
-    value.version !== 1
-  )
-    throw invalid();
-  if (value.mode !== "local" && value.mode !== "managed") throw invalid();
-  if (typeof value.userAuthorizationEnforced !== "boolean") throw invalid();
-  if (
-    value.deploymentRole !== null &&
-    (typeof value.deploymentRole !== "string" ||
-      !ROLES.includes(value.deploymentRole))
-  ) {
-    throw invalid();
-  }
-  if (
-    value.subject !== null &&
-    (!record(value.subject) ||
-      !exactKeys(value.subject, ["id", "displayName"]) ||
-      typeof value.subject.id !== "string" ||
-      !value.subject.id ||
-      typeof value.subject.displayName !== "string" ||
-      !value.subject.displayName)
-  ) {
-    throw invalid();
-  }
-  if (
-    value.mode === "local" &&
-    (value.subject !== null ||
-      value.deploymentRole !== null ||
-      value.userAuthorizationEnforced)
-  ) {
-    throw invalid();
-  }
-  if (
-    value.mode === "managed" &&
-    (value.subject === null ||
-      value.deploymentRole === null ||
-      !value.userAuthorizationEnforced)
-  ) {
-    throw invalid();
-  }
-  if (
-    !record(value.capabilities) ||
-    !exactKeys(value.capabilities, SESSION_CAPABILITIES)
-  )
-    throw invalid();
-  for (const name of SESSION_CAPABILITIES) {
-    const capability = value.capabilities[name];
-    if (
-      !record(capability) ||
-      !exactKeys(capability, ["allowed", "reason"]) ||
-      typeof capability.allowed !== "boolean" ||
-      typeof capability.reason !== "string" ||
-      !capability.reason
-    ) {
-      throw invalid();
-    }
-  }
-  return value as unknown as LocalSession;
 }
 
 /**
@@ -326,15 +266,15 @@ function parseManagedSession(value: Record<string, unknown>): ManagedSession {
 }
 
 /**
- * Strictly validate a GET /api/session body. The local dev server answers version 1
- * (schema/session.v1.schema.json); the managed server answers version 2
- * (`components.schemas.Session` in schema/managed-api.v1.json). Any deviation throws;
- * callers must then show an honest "could not be loaded" state, never a guessed or
- * signed-in user.
+ * Strictly validate a GET /api/session body: the managed server's version 2
+ * (`components.schemas.Session` in schema/managed-api.v1.json). A version 1 body, the
+ * removed local mode's (schema/session.v1.schema.json), throws `local-mode-removed`
+ * (DG-113); any other deviation throws `session-invalid`, and callers must then show an
+ * honest "could not be loaded" state, never a guessed or signed-in user.
  */
 export function parseSession(value: unknown): AtlasSession {
   if (!record(value)) throw sessionInvalid();
-  if (value.version === 1) return parseLocalSession(value);
+  if (value.version === 1) throw localModeRemoved();
   if (value.version === 2) return parseManagedSession(value);
   throw sessionInvalid();
 }

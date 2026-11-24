@@ -22,7 +22,7 @@ export const LOCAL_DEFAULTS = Object.freeze({
   devContainer: "elabs-dev-postgres",
   devVolume: "elabs-dev-pgdata",
   devStateDir: ".elabs-dev",
-  /** `pnpm dev:local`, `pnpm preview`, and `pnpm start:managed` without PORT. */
+  /** A plain Vite dev server (the retiring local mode), `pnpm preview`, and `pnpm start:managed` without PORT. */
   localModePort: 6180,
   previewPort: 6181,
   serverPort: 6181,

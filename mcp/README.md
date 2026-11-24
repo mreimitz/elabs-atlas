@@ -1,8 +1,8 @@
 # Atlas MCP server
 
 > **Local endpoint removed (DG-113 slice 1, 2026-11-24; owner decision 2026-10-10).** Atlas has
-> one runtime: the hosted server. The file-based local mode (`pnpm dev:local`) no longer answers
-> `/mcp`. Connect AI clients to the hosted MCP endpoint with a personal API key: run `pnpm dev`
+> one runtime: the hosted server. The file-based local mode no longer answers `/mcp`, and no
+> script starts it since 2026-11-24. Connect AI clients to the hosted MCP endpoint with a personal API key: run `pnpm dev`
 > (hosted Atlas, test sign-in), create a key in Settings → Personal → API keys and use
 > `http://localhost:6181/mcp`, as this repository's `.mcp.json` does (it reads the key from
 > `ATLAS_API_KEY`). Setup for every client and the hosted tool list:

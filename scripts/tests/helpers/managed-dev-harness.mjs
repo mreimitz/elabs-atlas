@@ -23,22 +23,27 @@ export class HarnessError extends Error {}
  * and every stderr chunk (prefixed `[stderr] `) is also appended there, so a failed run
  * keeps the server's side of it; the file is closed when the harness exits. `env` adds
  * variables for the harness's process only (the walk's loopback GitHub API, DG-308).
+ * `command` replaces `pnpm dev:managed …` with another `[file, args]` (the harness's own
+ * test runs a stub process tree through it).
  */
 export function startDevManagedHarness(
   extraArgs = [],
-  { logFile, env = {} } = {},
+  {
+    logFile,
+    env = {},
+    command = [
+      "pnpm",
+      ["dev:managed", "--ephemeral", "--port", "0", "--json", ...extraArgs],
+    ],
+  } = {},
 ) {
-  const child = spawn(
-    "pnpm",
-    ["dev:managed", "--ephemeral", "--port", "0", "--json", ...extraArgs],
-    {
-      cwd: root,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      // The harness sets the development identity flag for its own process only.
-      env: { ...process.env, ...env, ATLAS_DEV_IDENTITY: undefined },
-    },
-  );
+  const child = spawn(command[0], command[1], {
+    cwd: root,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+    // The harness sets the development identity flag for its own process only.
+    env: { ...process.env, ...env, ATLAS_DEV_IDENTITY: undefined },
+  });
   const harness = {
     child,
     events: [],
@@ -143,13 +148,22 @@ function groupAlive(pgid) {
 }
 
 /**
- * Stops the harness like Ctrl+C in a terminal (SIGINT to the whole process group), waits
- * up to 30 s, then kills the group. Afterwards removes any throwaway container the harness
- * left (label `atlas.dev=ephemeral`, named after its process). Returns the exit result.
+ * Stops the harness with one SIGINT to `dev-managed` itself (the pid of its
+ * `dev-managed-starting` event), waits up to 30 s, then kills the whole process group.
+ * Afterwards removes any throwaway container the harness left (label `atlas.dev=ephemeral`,
+ * named after its process). Returns the exit result.
+ *
+ * Not the whole group: pnpm forwards a SIGINT it receives to its child, so a group SIGINT
+ * reaches `dev-managed` twice, and under load the forwarded one can come more than a second
+ * after the first, so `dev-managed` no longer counts it as the same key press. It then skips
+ * its cleanup and exits 130, failing the walk's teardown check. Before `dev-managed` has said
+ * its pid, the group gets the SIGINT.
  */
 export async function stopDevManagedHarness(harness) {
+  const pid = harnessPid(harness);
   try {
-    process.kill(-harness.child.pid, "SIGINT");
+    if (Number.isSafeInteger(pid) && pid > 0) process.kill(pid, "SIGINT");
+    else process.kill(-harness.child.pid, "SIGINT");
   } catch {
     // Already gone.
   }
@@ -171,7 +185,6 @@ export async function stopDevManagedHarness(harness) {
       // Already gone.
     }
   }
-  const pid = harnessPid(harness);
   if (Number.isSafeInteger(pid))
     try {
       const { stdout } = await exec(

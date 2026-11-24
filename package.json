@@ -3,9 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "atlas": "scripts/atlas.mjs"
+  },
   "description": "Architecture diagrams from YAML",
   "license": "Apache-2.0",
   "scripts": {
+    "atlas": "node scripts/atlas.mjs",
     "dev": "node scripts/dev-managed.mjs",
     "dev:local": "vite",
     "dev:managed": "node scripts/dev-managed.mjs",
@@ -48,6 +52,9 @@
     "smoke:render": "node scripts/smoke-render-image.mjs",
     "image:convert": "node scripts/local-image.mjs convert",
     "smoke:convert": "node scripts/smoke-convert-image.mjs",
+    "image:builder": "node scripts/local-image.mjs builder",
+    "smoke:builder": "node scripts/smoke-builder-image.mjs",
+    "builder:parity": "node scripts/builder-parity.mjs",
     "infra:lint": "bash scripts/deploy/lint.sh",
     "local:entra": "bash infra/local-entra/start.sh",
     "local:entra:admin": "bash infra/local-entra/admin.sh",

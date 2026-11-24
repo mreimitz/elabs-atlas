@@ -8,14 +8,16 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { layeredStarterContent } from "../server/organization-pack-starters.mjs";
 import { loadOrganizationPack } from "../server/organization-pack.mjs";
 import { localSettings } from "../server/local-settings.mjs";
+import { postgresPoolOptions } from "../server/managed/postgres-options.mjs";
 import { releaseName } from "./release/version.mjs";
 
 /**
@@ -48,6 +50,11 @@ import { releaseName } from "./release/version.mjs";
  * `--ephemeral` (used by scripts/dev-managed-check.mjs) uses a throwaway container with
  * a random port and an anonymous volume plus a temporary state directory, all removed
  * on exit. `--json` prints machine-readable lifecycle lines.
+ *
+ * `--external-database` (DG-390, `atlas dev`) uses the PostgreSQL named by the
+ * environment variable ATLAS_DATABASE_URL instead of a Docker container, and runs no
+ * Docker command. The URL is never taken from the command line and never printed. The
+ * other development secrets live in the per-run temporary directory, as with --ephemeral.
  *
  * Ctrl+C stops startup at its next step, or the running servers. pnpm forwards the
  * terminal's Ctrl+C to this process, so one key press can arrive twice; a repeat within
@@ -96,6 +103,7 @@ const LABEL = "atlas.dev";
 export const PROXY_PATTERN =
   "^/(?:(?:api|health|mcp)(?:[/?]|$)|icons/custom/[^/?]+(?:\\?|$))";
 const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--verbose]
+       node scripts/dev-managed.mjs --external-database [--port <n>] [--no-seed]
        pnpm dev:managed:reset --yes
 
   --port <n>      Browser port of the app (default ${DEV_DEFAULTS.port}; 0 picks a free port)
@@ -104,6 +112,9 @@ const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] 
   --verbose       Log every API request
   --reset --yes   Delete the development database container and volume (all dev data)
   --ephemeral     Throwaway database and state, removed on exit (used by the check)
+  --external-database
+                  Use the PostgreSQL in the environment variable ATLAS_DATABASE_URL
+                  (postgresql://...); runs no Docker command, keeps nothing in ~/
   --json          Machine-readable output`;
 
 export class DevUsageError extends Error {
@@ -179,6 +190,10 @@ export function parseDevArgs(argv) {
         plain();
         options.ephemeral = true;
         break;
+      case "--external-database":
+        plain();
+        options.externalDatabase = true;
+        break;
       case "--json":
         plain();
         options.json = true;
@@ -199,6 +214,17 @@ export function parseDevArgs(argv) {
     throw new DevUsageError("--yes only confirms --reset.");
   if (options.reset && options.ephemeral)
     throw new DevUsageError("--reset and --ephemeral cannot be combined.");
+  if (options.externalDatabase) {
+    for (const [other, given] of [
+      ["--reset", options.reset],
+      ["--ephemeral", options.ephemeral],
+      ["--db-port", seen.has("--db-port")],
+    ])
+      if (given)
+        throw new DevUsageError(
+          `--external-database and ${other} cannot be combined.`,
+        );
+  }
   return options;
 }
 
@@ -358,6 +384,7 @@ export async function ensureDatabase({
   run = docker,
 }) {
   const image = DEV_DEFAULTS.image;
+  if (!options.ephemeral) refusePersistentTargetUnderTest(target);
   if (options.ephemeral) {
     const name = `atlas-dev-check-${process.pid}-${randomBytes(4).toString("hex")}`;
     await ensureImage(image, log, lifecycle.signal, run);
@@ -390,6 +417,7 @@ export async function ensureDatabase({
   const name = target.container;
   const volume = target.volume;
   let container = await inspect("container", name, run);
+  refuseInspectedPersistentUnderTest(container);
   if (container) {
     if (!ownedByHarness(container.Config?.Labels)) throw foreignContainer(name);
     const binding = container.HostConfig?.PortBindings?.["5432/tcp"];
@@ -452,7 +480,13 @@ async function withPortHint(command, port) {
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-async function waitForDatabase(connectionString, signal, timeoutMs = 90000) {
+export async function waitForDatabase(
+  connectionString,
+  signal,
+  timeoutMs = 90000,
+  refused = "The development database refused the stored password. If ~/.atlas-dev/ was deleted or replaced, run `pnpm dev:managed:reset --yes` to start with an empty database.",
+  failFast = false,
+) {
   const { default: pg } = await import("pg");
   const deadline = Date.now() + timeoutMs;
   for (;;) {
@@ -467,8 +501,17 @@ async function waitForDatabase(connectionString, signal, timeoutMs = 90000) {
       return;
     } catch (error) {
       if (error?.code === "28P01" || error?.code === "28000")
+        throw new DevError(refused);
+      // An external database that answers with any other error will not get better
+      // by waiting (a wrong database is 3D000; a pg_hba "no encryption" rejection
+      // is 28000, handled above); only its code is shown.
+      if (
+        failFast &&
+        /^[0-9A-Z]{5}$/.test(error?.code ?? "") &&
+        error.code !== "57P03"
+      )
         throw new DevError(
-          "The development database refused the stored password. If ~/.atlas-dev/ was deleted or replaced, run `pnpm dev:managed:reset --yes` to start with an empty database.",
+          `The database in ATLAS_DATABASE_URL refused the connection (SQLSTATE ${error.code}).`,
         );
     } finally {
       await client.end().catch(() => {});
@@ -570,12 +613,148 @@ export async function loadDatabaseSecrets({
 }) {
   let volumeExists = false;
   if (!ephemeral) {
+    refusePersistentTargetUnderTest({ ...target, stateDir });
     const volume = await inspect("volume", target.volume, run);
     if (volume && !ownedByHarness(volume.Labels))
       throw foreignVolume(target.volume);
     volumeExists = volume !== null;
   }
   return loadSecrets(stateDir, { volumeExists });
+}
+
+/**
+ * The database named by ATLAS_DATABASE_URL for --external-database. It is accepted
+ * only when the managed store accepts it without TLS (postgresPoolOptions with
+ * ssl: false, so exactly the rules migrateManaged and the server apply): a loopback
+ * host, a user, a database path and no query string. Messages name the rule, never
+ * the value, its password or its host.
+ */
+export function externalDatabaseUrl(env = process.env) {
+  const value =
+    typeof env.ATLAS_DATABASE_URL === "string"
+      ? env.ATLAS_DATABASE_URL.trim()
+      : "";
+  if (value === "")
+    throw new DevError(
+      "--external-database needs the environment variable ATLAS_DATABASE_URL (postgresql://user:password@127.0.0.1:port/database).",
+    );
+  try {
+    postgresPoolOptions({ connectionString: value, ssl: false });
+    return value;
+  } catch {
+    // Fall through to name the rule.
+  }
+  let url = null;
+  try {
+    url = new URL(value);
+  } catch {
+    // Not a URL.
+  }
+  // The store matches the raw prefix (case-sensitive); URL lower-cases the scheme.
+  const rule = !/^postgres(?:ql)?:\/\//.test(value)
+    ? "must start with postgresql:// or postgres:// (lower case)"
+    : !url
+      ? "must be a URL"
+      : !url.hostname
+        ? "needs a host"
+        : !url.username
+          ? "needs a user name"
+          : url.pathname.length < 2
+            ? "needs a database name (a path after the port)"
+            : url.searchParams.size
+              ? "must not have a query string (no ?sslmode=... or other parameters)"
+              : "must name a loopback host (127.0.0.1, localhost or ::1); the development server connects without TLS";
+  throw new DevError(`ATLAS_DATABASE_URL ${rule}.`);
+}
+
+const PERSISTENT_NAMES = new Set(["elabs-dev-postgres", "elabs-dev-pgdata"]);
+
+/**
+ * Tests and review runs (node --test sets NODE_TEST_CONTEXT; ATLAS_TEST and
+ * ATLAS_REVIEW_RUN mark others) must never reach Docker against the owner's persistent
+ * development database. Every entry that can do so calls this first, before any
+ * runner, and it throws for the default target and the owner's names.
+ */
+const underTest = (env) =>
+  Boolean(env.NODE_TEST_CONTEXT || env.ATLAS_TEST || env.ATLAS_REVIEW_RUN);
+const refusal = () =>
+  new DevError(
+    "refusing to touch the shared dev database (elabs-dev-postgres) from a test or review run; use a throwaway target or --ephemeral.",
+  );
+// The real path of the longest existing ancestor plus the rest, so a symlinked
+// parent directory is seen through even when the directory itself does not exist.
+const realOrResolved = (path) => {
+  let current = resolve(path);
+  const rest = [];
+  for (;;) {
+    try {
+      return join(realpathSync(current), ...rest.reverse());
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return resolve(path);
+      rest.push(basename(current));
+      current = parent;
+    }
+  }
+};
+export function refusePersistentTargetUnderTest(target, env = process.env) {
+  if (!underTest(env)) return;
+  const { container, volume, stateDir } = target ?? {};
+  const same =
+    container === DEV_DEFAULTS.container ||
+    volume === DEV_DEFAULTS.volume ||
+    PERSISTENT_NAMES.has(container) ||
+    PERSISTENT_NAMES.has(volume) ||
+    // A bare hex value can be an ID prefix of the real container or volume.
+    (typeof container === "string" && /^[0-9a-f]{12,64}$/.test(container)) ||
+    (typeof volume === "string" && /^[0-9a-f]{12,64}$/.test(volume)) ||
+    (typeof stateDir === "string" &&
+      (resolve(stateDir) === resolve(DEV_DEFAULTS.stateDir) ||
+        realOrResolved(stateDir) === realOrResolved(DEV_DEFAULTS.stateDir)));
+  if (same) throw refusal();
+}
+
+/**
+ * Defence in depth for a target that passed the name check: an inspected container
+ * that is the owner's one (by its real name or its data volume) is refused.
+ */
+export function refuseInspectedPersistentUnderTest(
+  inspected,
+  env = process.env,
+) {
+  if (!underTest(env) || !inspected) return;
+  const name = String(inspected.Name ?? "").replace(/^\//, "");
+  if (
+    PERSISTENT_NAMES.has(name) ||
+    name === DEV_DEFAULTS.container ||
+    (inspected.Mounts ?? []).some(
+      (mount) =>
+        PERSISTENT_NAMES.has(mount?.Name) ||
+        mount?.Name === DEV_DEFAULTS.volume,
+    )
+  )
+    throw refusal();
+}
+
+/**
+ * Under a test or review marker an external database must not be the development
+ * database either: its port or database name is the persistent one's.
+ */
+export function refusePersistentExternalUnderTest(
+  connectionString,
+  env = process.env,
+) {
+  if (!underTest(env)) return;
+  const url = new URL(connectionString);
+  const port = Number(url.port || 5432);
+  let database = url.pathname.slice(1);
+  try {
+    database = decodeURIComponent(database);
+  } catch {
+    // Not valid percent-encoding: compare the raw segment.
+  }
+  if (port === DEV_DEFAULTS.dbPort || database === DEV_DEFAULTS.database)
+    throw refusal();
 }
 
 /**
@@ -1067,7 +1246,9 @@ function banner({ origin, database, provider, seed, output }) {
     "Atlas hosted mode (development) is running.",
     "",
     `  App        ${origin}`,
-    `  Database   PostgreSQL 16 in Docker container ${database.container} (127.0.0.1:${database.port}${database.volume ? `, volume ${database.volume}` : ""})`,
+    database.external
+      ? "  Database   PostgreSQL from ATLAS_DATABASE_URL (not managed by this script)"
+      : `  Database   PostgreSQL 16 in Docker container ${database.container} (127.0.0.1:${database.port}${database.volume ? `, volume ${database.volume}` : ""})`,
     "",
     "  Open the app in Chrome. Safari drops the secure sign-in cookies on",
     "  http://localhost, so it cannot sign in.",
@@ -1231,7 +1412,7 @@ export async function startDevManaged(
   options,
   output = createOutput(options),
   lifecycle = createLifecycle(),
-  { target: requested = DEV_DEFAULTS } = {},
+  { target: requested = DEV_DEFAULTS, run = docker, env = process.env } = {},
 ) {
   const cleanups = { push: (cleanup) => lifecycle.add(cleanup) };
   // The check names throwaway containers after this process (see ensureDatabase).
@@ -1242,34 +1423,61 @@ export async function startDevManaged(
         "pnpm dev:managed never runs with NODE_ENV=production. Unset it and try again.",
       );
     const target = requireDevTarget(requested);
+    // DG-390: the caller's PostgreSQL; checked before anything else starts.
+    const external = options.externalDatabase ? externalDatabaseUrl(env) : null;
+    if (external) {
+      refusePersistentExternalUnderTest(external);
+      // Not inherited by the content engine build or Vite.
+      if (env === process.env) delete process.env.ATLAS_DATABASE_URL;
+    } else if (!options.ephemeral) refusePersistentTargetUnderTest(target);
     if (options.port !== 0) await requirePortFree(options.port);
-    await requireDocker(lifecycle.signal);
+    if (!external) await requireDocker(lifecycle.signal, run);
     lifecycle.check();
     // Per run, removed on exit: the API placeholder and, with --ephemeral, the secrets.
     const runDir = await mkdtemp(join(tmpdir(), RUN_DIR_PREFIX));
     cleanups.push(() => rm(runDir, { recursive: true, force: true }));
-    const stateDir = options.ephemeral ? runDir : target.stateDir;
-    const secrets = await loadDatabaseSecrets({
-      ephemeral: options.ephemeral,
-      stateDir,
-      target,
-    });
+    const stateDir = options.ephemeral || external ? runDir : target.stateDir;
+    const secrets = external
+      ? await loadSecrets(stateDir, { volumeExists: false })
+      : await loadDatabaseSecrets({
+          ephemeral: options.ephemeral,
+          stateDir,
+          target,
+          run,
+        });
     lifecycle.check();
-    output.log("Starting the development database...");
-    const database = await ensureDatabase({
-      options,
-      secrets,
-      log: output.log,
-      lifecycle,
-      target,
-    });
-    output.event("dev-managed-database", {
-      container: database.container,
-      port: database.port,
-    });
+    let database;
+    if (external) {
+      database = { container: null, port: null, external: true };
+      output.event("dev-managed-database", { external: true });
+    } else {
+      output.log("Starting the development database...");
+      database = await ensureDatabase({
+        options,
+        secrets,
+        log: output.log,
+        lifecycle,
+        target,
+        run,
+      });
+      output.event("dev-managed-database", {
+        container: database.container,
+        port: database.port,
+      });
+    }
     lifecycle.check();
-    const connectionString = `postgresql://${DEV_DEFAULTS.user}:${secrets.databasePassword}@127.0.0.1:${database.port}/${DEV_DEFAULTS.database}`;
-    await waitForDatabase(connectionString, lifecycle.signal);
+    const connectionString =
+      external ??
+      `postgresql://${DEV_DEFAULTS.user}:${secrets.databasePassword}@127.0.0.1:${database.port}/${DEV_DEFAULTS.database}`;
+    await waitForDatabase(
+      connectionString,
+      lifecycle.signal,
+      undefined,
+      external
+        ? "The database in ATLAS_DATABASE_URL refused the user or password."
+        : undefined,
+      Boolean(external),
+    );
     lifecycle.check();
     const { migrateManaged } = await import("./migrate-managed.mjs");
     let migration;
@@ -1446,7 +1654,9 @@ export async function startDevManaged(
         origin,
         apiOrigin: `http://${listenHost}:${apiPort}`,
         stateDir,
-        database: { container: database.container, port: database.port },
+        database: database.external
+          ? { external: true }
+          : { container: database.container, port: database.port },
         users: provider.users.map((u) => ({
           key: u.key,
           displayName: u.displayName,
@@ -1472,7 +1682,8 @@ export async function resetDevManaged(
   output = createOutput(options),
   { target: requested = DEV_DEFAULTS, run = docker } = {},
 ) {
-  const { container, volume } = requireDevTarget(requested);
+  const { container, volume, stateDir } = requireDevTarget(requested);
+  refusePersistentTargetUnderTest({ container, volume, stateDir });
   if (!options.yes) {
     output.write(
       `This deletes the Docker container ${container} and the volume ${volume}: every folder, diagram and session of the development database. Run again with --yes to confirm.`,
@@ -1481,6 +1692,7 @@ export async function resetDevManaged(
   }
   await requireDocker(undefined, run);
   const existing = await inspect("container", container, run);
+  refuseInspectedPersistentUnderTest(existing);
   if (existing && !ownedByHarness(existing.Config?.Labels))
     throw new DevError(
       `The container ${container} was not created by pnpm dev:managed; it was left alone.`,
@@ -1551,9 +1763,11 @@ async function main(argv) {
           if (output.json) output.event("dev-managed-stopped");
           else
             output.write(
-              options.ephemeral
-                ? "Stopped; the throwaway database was removed."
-                : "Stopped. The development database is still running; `pnpm dev:managed:reset --yes` deletes it.",
+              options.externalDatabase
+                ? "Stopped. The database in ATLAS_DATABASE_URL was not touched."
+                : options.ephemeral
+                  ? "Stopped; the throwaway database was removed."
+                  : "Stopped. The development database is still running; `pnpm dev:managed:reset --yes` deletes it.",
             );
           process.exit(0);
         },

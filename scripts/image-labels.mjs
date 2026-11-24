@@ -7,7 +7,7 @@
  * version, schema number, pack contract range or source URL.
  *
  * CLI (`pnpm image:labels`): runs `docker image inspect` on the local test images
- * (atlas, atlas-ops, atlas-render) and fails on any missing or empty label or any value that
+ * (atlas, atlas-ops, atlas-render, atlas-builder) and fails on any missing or empty label or any value that
  * does not match the release facts of HEAD. Exit 0: all present and valid. 1: a label is
  * missing or wrong. 2: nothing could be checked (docker or an image is absent); never a silent pass.
  */
@@ -15,8 +15,22 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { resolvePackId } from "../server/organization-pack.mjs";
-import { testImageTags } from "../server/local-settings.mjs";
+import { localSettings, testImageTags } from "../server/local-settings.mjs";
 import { releaseFacts } from "./release/version.mjs";
+
+/** The one pack the builder image carries, and so its org.atlas.pack label (contract A3). */
+export const BUILDER_PACK = "neutral";
+
+/**
+ * The local test image tags: the active pack's test tags (server/local-settings.mjs) plus
+ * the builder image, `<imagePrefix>-builder-test` (DG-390).
+ */
+export function localImageTags(settings = localSettings()) {
+  return Object.freeze({
+    ...testImageTags(settings),
+    builder: `${settings.imagePrefix}-builder-test`,
+  });
+}
 
 /** The A4 label keys, with the Dockerfile build argument that carries each value. */
 export const A4_LABELS = Object.freeze([
@@ -174,7 +188,7 @@ export function run({
     return result.status === 0 ? result.stdout : null;
   },
   buildFacts = localBuildLabels,
-  tags = testImageTags,
+  tags = localImageTags,
   out = console.log,
   err = console.error,
 } = {}) {
@@ -192,7 +206,7 @@ export function run({
   }
   let failed = false;
   let notRun = false;
-  for (const kind of ["managed", "ops", "render"]) {
+  for (const kind of ["managed", "ops", "render", "builder"]) {
     const tag = tags()[kind];
     const raw = inspectImage(tag);
     if (raw === null) {
@@ -215,7 +229,11 @@ export function run({
     out(`${kind} (${tag}):`);
     out(JSON.stringify(inspect?.[0]?.Config?.Labels ?? null, null, 2));
     // The images are built from HEAD; a revision from another commit is a stale image.
-    const problems = checkImageLabels(inspect, { facts, pack });
+    // The builder carries only the neutral pack, whatever pack the host resolves.
+    const problems = checkImageLabels(inspect, {
+      facts,
+      pack: kind === "builder" ? BUILDER_PACK : pack,
+    });
     if (problems.length) {
       failed = true;
       for (const p of problems) err(`FAIL ${kind}: ${p}`);

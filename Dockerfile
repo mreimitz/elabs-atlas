@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 # Pin the multi-platform Node 22 image manifest; update it deliberately with validation.
-FROM node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c AS build
+# The pack-independent sources: dependencies and the release sources, no pack. The
+# in-tree build (`build`) and the edition build tool (`builder`) both start here.
+FROM node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c AS source
 WORKDIR /app
 ENV NODE_OPTIONS=--max-old-space-size=4096
 RUN corepack enable
@@ -26,6 +28,9 @@ COPY workspace/starters/ ./workspace/starters/
 COPY workspace/examples/ ./workspace/examples/
 COPY workspace/templates/ ./workspace/templates/
 COPY public/icons/ ./public/icons/
+
+# The in-tree build: the sources plus every organization pack of the checkout.
+FROM source AS build
 # The organization packs (docs/organization-pack.md; .dockerignore keeps each pack's
 # split/ working folder out). ATLAS_PACK chooses one (--build-arg ATLAS_PACK=<id>);
 # unset or empty, the loader's default rule applies. `pnpm image:*` passes the host-resolved
@@ -51,6 +56,64 @@ COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly
 COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/
 RUN node scripts/build-managed.mjs --stage-ops /ops
+
+# atlas-builder (contract A3, DG-390): the build tool for editions, never deployed.
+# The pack-independent sources and every dependency (development ones included),
+# the neutral pack every pack layers over, the ops-build inputs (`atlas build --ops`)
+# and the `atlas` command. An edition copies its pack to /app/pack/<id>/ and runs
+# `atlas build --pack <id> --out /out/runtime` (docs/release-artifacts.md). No .git,
+# planning, docs or core tests (.dockerignore). The pack test kit of contract B4
+# (/app/test-kit/) is added by DG-392.
+FROM source AS builder
+# pnpm of the packageManager pin, readable by node and never downloaded again.
+ENV COREPACK_HOME=/usr/local/share/corepack COREPACK_ENABLE_NETWORK=0
+RUN cp -R /root/.cache/node/corepack /usr/local/share/corepack \
+  && chmod -R a+rX /usr/local/share/corepack
+COPY pack/neutral/ ./pack/neutral/
+COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/db-roles-managed.mjs ./scripts/
+COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
+COPY infra/azure/sql/ ./infra/azure/sql/
+# The atlas command and its imports; the Dockerfile names the runtime base `atlas version` prints.
+COPY Dockerfile ./
+COPY scripts/atlas.mjs scripts/pack-checks.mjs scripts/register-css-test-loader.mjs scripts/css-test-loader.mjs ./scripts/
+COPY scripts/release/version.mjs ./scripts/release/
+# `atlas dev` (scripts/dev-managed.mjs --external-database) and what it imports beyond the
+# build: local settings and the viewer plugin of its Vite. illustration-author.mjs is the
+# authoring CLI the illustration provenance table names as data (src/illustration/authoring/);
+# nothing imports it at runtime, the closure test counts the quoted path.
+COPY scripts/dev-managed.mjs scripts/illustration-author.mjs ./scripts/
+COPY server/local-settings.mjs server/viewer-plugin.mjs ./server/
+# The sources and /app itself stay root-owned; node writes only the build outputs, the
+# pack folder, the Vite caches of `atlas build` and `atlas dev`, and /out (the default
+# /runtime and /ops need root: only root may create a top-level folder).
+RUN printf '#!/bin/sh\nexec node /app/scripts/atlas.mjs "$@"\n' > /usr/local/bin/atlas \
+  && chmod 755 /usr/local/bin/atlas \
+  && mkdir -p /app/pack /app/dist /app/.managed /app/.viewer /app/node_modules/.vite /app/node_modules/.vite-atlas-managed /out \
+  && chown node:node /app/pack /app/dist /app/.managed /app/.viewer /app/node_modules/.vite /app/node_modules/.vite-atlas-managed /out
+# Contract A4 labels (DG-389), as in the ops and runtime stages; `pnpm image:builder`
+# passes org.atlas.pack=neutral, the only pack the builder carries.
+ARG ATLAS_VERSION=
+ARG ATLAS_BUILD=
+ARG ATLAS_COMMIT=
+ARG ATLAS_CREATED=
+ARG ATLAS_SOURCE=
+ARG ATLAS_SCHEMA=
+ARG ATLAS_PACK_CONTRACT=
+ARG ATLAS_PACK=
+LABEL org.opencontainers.image.version="${ATLAS_VERSION:-0.0.0-unreleased}" \
+      org.opencontainers.image.revision="${ATLAS_COMMIT:-unknown}" \
+      org.opencontainers.image.created="${ATLAS_CREATED:-1970-01-01T00:00:00Z}" \
+      org.opencontainers.image.source="${ATLAS_SOURCE:-unknown}" \
+      org.atlas.build="${ATLAS_BUILD:-unreleased}" \
+      org.atlas.pack-contract="${ATLAS_PACK_CONTRACT:-unknown}" \
+      org.atlas.schema="${ATLAS_SCHEMA:-unknown}" \
+      org.atlas.pack="${ATLAS_PACK:-unknown}"
+# `atlas version` reads these without .git; an empty value means unset.
+ENV ATLAS_VERSION=${ATLAS_VERSION} ATLAS_BUILD=${ATLAS_BUILD} ATLAS_COMMIT=${ATLAS_COMMIT}
+# The builder has no git remote either: `atlas version` prints this source.
+ENV ATLAS_SOURCE=${ATLAS_SOURCE}
+USER node
+CMD ["atlas", "--help"]
 
 # atlas-ops: the image of every Container Apps job (atlas-db-roles,
 # atlas-db-roles-init, atlas-migrate, atlas-backup, atlas-admin). Each job

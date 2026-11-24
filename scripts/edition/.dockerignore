@@ -1,0 +1,17 @@
+# The edition build context (scripts/edition/Dockerfile): deny by default, the pack only.
+# The pack exclusions mirror the core's .dockerignore (spike S1, observation 4).
+**
+!Dockerfile
+!pack/
+!pack/**
+pack/*/split
+pack/*/split/**
+pack/*/checks
+pack/*/checks/**
+pack/README.md
+**/.env*
+**/.git/**
+**/node_modules/**
+**/*credentials*
+**/*.pem
+**/*.key

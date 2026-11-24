@@ -9,3 +9,5 @@
 * **Added from DG-61 (release workflow pins)**: a run with the release workflow's SHA-pinned actions once the owner re-enables the GitHub workflows (G-AZURE and G-DEPLOYMENT section).
 
 * **Added from DG-79 and DG-61 (release commit)**: a release records the real commit, and `/release` step 3's migration diff and previous-version check resolve it (G-AZURE and G-DEPLOYMENT section).
+
+* **Added from DG-390 (builder image)**: the S1 comparison run on a second machine (reproducibility across machines), which one Mac cannot show (Other section). The registry push stays with DG-391.

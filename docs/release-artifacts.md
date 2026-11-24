@@ -1,16 +1,17 @@
 # Release artifacts
 
-Status: the release name, the release manifest and the release-note skeleton are written by scripts (DG-389). Image labels and the version route's `release` field are built by the other deliverables of the same item (DG-389), not by the scripts on this page. The builder image, the build, push and tag scripts, and the channels are **planned** and are listed under [Still planned](#still-planned). This page is the current form of contract A of the open-source distribution research (RS-35); it covers only what DG-389 builds.
+Status: the release name, the release manifest and the release-note skeleton are written by scripts (DG-389). Image labels and the version route's `release` field are built by the other deliverables of the same item (DG-389), not by the scripts on this page. The builder image and the `atlas` command are built locally (DG-390); building the builder in the registry release task, the build, push and tag scripts, and the channels are **planned** and are listed under [Still planned](#still-planned). This page is the current form of contract A of the open-source distribution research (RS-35); it covers what DG-389 and DG-390 build.
 
 ## Images
 
-| Image          | Purpose                                                                 | Built from                  |
-| -------------- | ----------------------------------------------------------------------- | --------------------------- |
-| `atlas`        | The hosted server with the neutral pack.                                | `Dockerfile`, runtime stage |
-| `atlas-ops`    | Operations commands: migrate, backup, restore, export, starter content. | `Dockerfile`, ops stage     |
-| `atlas-render` | The render service (documents and images through a browser).            | `render-service/Dockerfile` |
+| Image           | Purpose                                                                                      | Built from                  |
+| --------------- | -------------------------------------------------------------------------------------------- | --------------------------- |
+| `atlas`         | The hosted server with the neutral pack.                                                     | `Dockerfile`, runtime stage |
+| `atlas-ops`     | Operations commands: migrate, backup, restore, export, starter content.                      | `Dockerfile`, ops stage     |
+| `atlas-render`  | The render service (documents and images through a browser).                                 | `render-service/Dockerfile` |
+| `atlas-builder` | Build tool for editions: the Atlas sources, pinned dependencies and `atlas`. Never deployed. | `Dockerfile`, builder stage |
 
-A fourth image, `atlas-builder`, is planned (DG-390). Every image of one release carries the same version and commit.
+Every image of one release carries the same version and commit. The registry release task builds the first three; it does not build `atlas-builder` until DG-391, and the release manifest keeps it optional.
 
 ## Versions
 
@@ -38,7 +39,7 @@ Every image carries these labels. The values come from the release facts above.
 | `org.atlas.schema`                  | The database schema version the code supports.       |
 | `org.atlas.pack`                    | The compiled-in pack id (`neutral` for `atlas`).     |
 
-Every image of one release carries the same values, the render image included: its `org.atlas.pack` names the release's pack although it compiles in no pack (owner decision 2026-11-21: all images carry the same release facts). `pnpm image:managed`, `image:ops` and `image:render` take the values from `scripts/release/version.mjs` and the host-resolved pack; `pnpm image:labels` then reads them back with `docker image inspect` and exits 1 on a missing, empty or wrong label, and 2 when it could not run.
+Every image of one release carries the same values, the render image included: its `org.atlas.pack` names the release's pack although it compiles in no pack (owner decision 2026-11-21: all images carry the same release facts). The one exception is `atlas-builder`, whose `org.atlas.pack` is always `neutral`, the only pack it carries. `pnpm image:managed`, `image:ops`, `image:render` and `image:builder` take the values from `scripts/release/version.mjs` and the host-resolved pack; `pnpm image:labels` then reads them back from all four with `docker image inspect` and exits 1 on a missing, empty or wrong label, and 2 when it could not run (docker or one of the images absent).
 
 An image built without the build arguments carries placeholder values, so a plain local `docker build` still works. Passing the arguments in the registry release task is planned (DG-391).
 
@@ -73,9 +74,62 @@ Every release note has these fields, in this order; the skeleton writes all of t
 4. Changes: the user-facing notes.
 5. Image digests: one line per image.
 
+## The atlas command
+
+`atlas` (`scripts/atlas.mjs`, `bin` of `package.json`, `pnpm atlas`) is the one command a pack author runs. It wraps the repository's own scripts and never uses the network. Contract A3; the `atlas-builder` image ships it (DG-390).
+
+| Command                                                             | What it does                                                                                                                                                                                                        |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `atlas pack check [--pack <id>]`                                    | Loads and validates the pack as the app does (`ATLAS_PACK` or the default rule when no `--pack`), then runs the pack's own checks. Checking an Atlas range is planned (DG-392).                                     |
+| `atlas build [--pack <id>] [--out <dir>] [--ops] [--ops-out <dir>]` | The release Dockerfile's build stage: the managed build, then `--stage-runtime` (default `/runtime`), and with `--ops` `--stage-ops` (default `/ops`).                                                              |
+| `atlas dev [--pack <id>] [--port <n>] [--no-seed]`                  | Runs the app against the database named by `ATLAS_DATABASE_URL`, which is read from the environment and never from a command line. Without it: exit 2. `--pack` selects the pack as `build` does.                   |
+| `atlas version`                                                     | One JSON line: `version`, `build`, `commit`, `packContract`, `schema`, `runtimeBase`, `source`. Baked `ATLAS_VERSION`, `ATLAS_BUILD`, `ATLAS_COMMIT`, `ATLAS_SOURCE` win over git; a value neither gives is `null`. |
+
+Exit codes: 0 success, 1 a failed check or build step, 2 wrong usage (unknown command or flag, missing value; the usage text is printed). `pack check` runs the pack's checks as `pnpm test` does, so a pack whose checks read the built content engine needs `atlas build` first; when a check fails because `.managed/content-engine.mjs` is missing, the command says so. `atlas dev --port 0` picks a free port, as `pnpm dev` does. `atlas dev` passes SIGINT and SIGTERM on to the app it runs, so `docker stop` and Ctrl+C stop it cleanly (exit 0).
+
+## The builder image
+
+`atlas-builder` is the `Dockerfile`'s `builder` target (contract A3). It starts from the same pack-independent `source` stage as the in-tree build, so its sources and dependencies are exactly the ones the release build reads. It runs as `node`, and its default command prints the `atlas` usage.
+
+| Path or thing       | Content                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/app`              | The files the release build copies (the `source` stage), the neutral pack `pack/neutral/` (without its `checks/`), the operations build inputs (the operator scripts and `infra/azure/sql/`, so `atlas build --ops` works), the `atlas` command and the modules it imports, and the `Dockerfile` (the runtime base `atlas version` prints). Root-owned. No `.git`, `planning/`, `docs/` or tests of the core (`.dockerignore`). |
+| `/app/node_modules` | Installed with the frozen lockfile, development dependencies included.                                                                                                                                                                                                                                                                                                                                                          |
+| `/app/pack/<id>/`   | Empty apart from `neutral/` until an edition copies its pack there.                                                                                                                                                                                                                                                                                                                                                             |
+| Writable by `node`  | `/app/pack`, the build outputs `/app/dist`, `/app/.managed`, `/app/.viewer`, the Vite caches `/app/node_modules/.vite` and `/app/node_modules/.vite-atlas-managed` (`atlas dev`), and `/out`. `/app` itself stays root-owned: nothing writes at its top level. As `node`, stage to `/out`: `atlas build --pack <id> --out /out/runtime` (and `--ops-out /out/ops`); see the deviation below.                                    |
+| `atlas` on `PATH`   | `/usr/local/bin/atlas`, which runs `node /app/scripts/atlas.mjs`.                                                                                                                                                                                                                                                                                                                                                               |
+| Node and pnpm       | The pinned Node 22 base of every stage; pnpm of the `packageManager` pin, kept in `COREPACK_HOME=/usr/local/share/corepack` with `COREPACK_ENABLE_NETWORK=0`, so it runs without a network.                                                                                                                                                                                                                                     |
+| Release name        | `ATLAS_VERSION`, `ATLAS_BUILD` and `ATLAS_COMMIT` are baked as in the runtime image, and `ATLAS_SOURCE` too, so `atlas version` reports them and the source without `.git`.                                                                                                                                                                                                                                                     |
+
+**Deviation from contract draft A3: the output folder.** The draft says the builder "stages /runtime". Inside the builder, `atlas build` stages to `/out/runtime` (and `/out/ops`) instead. The staging step (`scripts/build-managed.mjs --stage-runtime`) deletes and recreates its output folder, and the builder runs as `node`, which cannot create a folder at the top level of `/`. The builder therefore provides a `node`-owned `/out`. The command's own default stays `/runtime`, which works as root (the release `Dockerfile`'s build stage) and in a checkout.
+
+**`atlas dev` in the builder.** It runs the app against your own PostgreSQL (the external-database mode of `scripts/dev-managed.mjs`, [managed-server.md](managed-server.md)). Use a disposable database only: it gets the managed migrations and the seeded development users. `ATLAS_DATABASE_URL` must name a loopback host, so the builder shares the database container's network instead of reaching a published port:
+
+```sh
+docker run -d --name my-pg --network none -e POSTGRES_PASSWORD -e POSTGRES_USER=atlas -e POSTGRES_DB=atlas postgres:16
+docker run --rm --network container:my-pg -e ATLAS_DATABASE_URL <edition-or-builder> atlas dev --pack <id> --port 6290
+```
+
+with `POSTGRES_PASSWORD` and `ATLAS_DATABASE_URL=postgresql://atlas:<password>@127.0.0.1:5432/atlas` set in your shell, so neither appears on a command line. The app answers on loopback only (`scripts/dev-managed.mjs` refuses anything else), inside that shared network namespace: reach it from the same namespace (`docker exec`); a published port does not reach a loopback listener. On a Linux host, `--network host` for both containers puts it on the host's own loopback instead. On Docker Desktop (macOS and Windows) a browser on the host cannot open `atlas dev` in the builder at all; for browser work run `pnpm dev` in a checkout. Stopping the builder container leaves the database untouched; remove it yourself.
+
+Not in the builder yet:
+
+- The pack test kit, `/app/test-kit/` (contract B4): DG-392.
+
+Commands:
+
+| Command               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm image:builder`  | Builds `<imagePrefix>-builder-test` (`--target builder`) with the A4 label arguments.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `pnpm smoke:builder`  | Copies the reference pack `scripts/tests/fixtures/pack-contract-2/acme/` into a throwaway image from the builder and runs, each with `--network none`: `atlas pack check --pack acme`, `atlas build --pack acme --out /out/runtime --ops --ops-out /out/ops`, `atlas version` (version and commit set, the commit equal to the revision label, the runtime base equal to the `Dockerfile`'s) and `pnpm --version`. Then `atlas dev --pack acme --port 6290` against a throwaway `postgres:16` (unique container name, no volume, no network, a random password passed only through docker's environment), with the builder in the database's network namespace: `/health/ready` and `GET /api/version` must answer 200 and `docker stop` must end it with exit 0; both containers are removed on every path. It also checks the user (`node`), the labels and the exclusions above. Exit 0 pass, 1 fail, 2 not run. |
+| `pnpm builder:parity` | The S1 comparison: builds an edition from the builder with `scripts/edition/Dockerfile` and `scripts/edition/.dockerignore` (context: those two files and `pack/acme/`) onto the pinned runtime base, builds the in-tree runtime of the same commit with `ATLAS_PACK=acme` from a temporary `git archive HEAD`, exports `/app` of both and compares every path, SHA-256 and permission bits. Exit 0 identical, 1 different or a build failed, 2 not run (docker or the builder absent, a builder not built from `HEAD`, changed tracked files, or untracked files `.dockerignore` admits, which are named). Throwaway images, containers and folders are removed on every path.                                                                                                                                                                                                                                     |
+
+`scripts/edition/` is the minimal edition build the comparison needs; the edition template of contract C ships its own copy with the edition labels.
+
 ## Still planned
 
-- `atlas-builder` image and the `atlas` command inside it (contract A3): DG-390.
+- Building `atlas-builder` in the registry release task and naming it in the manifest: DG-391.
+- The pack test kit in the builder and checking a pack's declared Atlas range: DG-392.
 - Build, push and tag scripts, the tags (`1.4`, `stable`, `rc`, `edge`, `sha-<12 hex>`), the refusal to push a fixed tag twice, and the registry task passing the build arguments (contract A2 tags and A7 step 5): DG-391.
 - The upgrade guarantee (contract A5) as a tested promise: not yet.
 

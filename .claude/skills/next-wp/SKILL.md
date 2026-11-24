@@ -138,6 +138,11 @@ rounds 2–3 the previous findings to recheck. The reviewer checks, per
   `scripts/revert-proof.mjs` checks out the head in a throwaway worktree, reverts every non-test
   change to the base, and runs the tests (`proven`, `passes-without-fix`, `fails-at-head`,
   `inconclusive`). Browser, walk and DB tests are listed, not run; the reviewer judges those.
+  A revert proof never runs a test that can reach real Docker, a database, Azure or the network:
+  reverting removes any injection seam the branch added, so the test hits the real thing (the
+  owner's dev database was recreated this way on 2026-11-24). The lead first checks what the
+  reverted tree does; such a test is proven against a stub seam only, and reviewers run with
+  `ATLAS_REVIEW_RUN=1`.
 - (d) MCP disposition honoured: the item's `mcp:` field matches the diff (see `.claude/agents/wp-reviewer.md`, check 5);
 
 Read the verdict yourself; a reviewer's `PASS` is a claim too, so spot-check its gate exit code.

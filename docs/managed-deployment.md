@@ -2,16 +2,17 @@
 
 The step-by-step setup is [Deploy Atlas to Azure](deploy-to-azure.md). Operator runbooks for offboarding, recovery and revocation are in [managed-runbooks.md](managed-runbooks.md). This is the deployment contract of the managed Atlas server: the Azure resources, every app setting and secret with its source, the database roles and their complete grants, and the release workflow with its guarantees. It describes the definitions in this repository. **Nothing has been deployed or run on Azure or GitHub yet.** What was checked, and what was not, is listed under [Evidence and limits](#evidence-and-limits).
 
-| Part                      | Files                                                                                                                                                                 |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Infrastructure (Bicep)    | `infra/azure/main.bicep`, `infra/azure/modules/*.bicep`, `infra/azure/main.parameters.example.json`                                                                   |
-| Database roles and grants | `scripts/db-roles-managed.mjs`, `infra/azure/sql/*.sql`                                                                                                               |
-| Operations image          | `Dockerfile` target `ops` (`atlas-ops`), staged by `node scripts/build-managed.mjs --stage-ops`; `pnpm image:ops`, `pnpm smoke:ops` (`scripts/smoke-ops-image.mjs`)   |
-| Release workflow          | `.github/workflows/release.yml`, `scripts/deploy/*.sh`, `scripts/deploy/release-version.mjs`                                                                          |
-| Operator script           | `scripts/deploy/start-admin-bootstrap.sh` (the first administrator)                                                                                                   |
-| Offline checks            | `pnpm infra:lint` (actionlint, shellcheck, Bicep build and lint; not part of `pnpm check`)                                                                            |
-| Tests (in `pnpm test`)    | `scripts/tests/managed-db-roles.test.mjs`, `scripts/tests/deploy-scripts.test.mjs`, `scripts/tests/deploy-infra.test.mjs`, `scripts/tests/managed-packaging.test.mjs` |
-| PostgreSQL suite          | `node scripts/test-managed-db.mjs --db-roles-only` (`scripts/integration/managed-db-roles.test.mjs`)                                                                  |
+| Part                      | Files                                                                                                                                                                                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Infrastructure (Bicep)    | `infra/azure/main.bicep`, `infra/azure/modules/*.bicep`, `infra/azure/main.parameters.example.json`                                                                                             |
+| Database roles and grants | `scripts/db-roles-managed.mjs`, `infra/azure/sql/*.sql`                                                                                                                                         |
+| Operations image          | `Dockerfile` target `ops` (`atlas-ops`), staged by `node scripts/build-managed.mjs --stage-ops`; `pnpm image:ops`, `pnpm smoke:ops` (`scripts/smoke-ops-image.mjs`)                             |
+| Builder image             | `Dockerfile` target `builder` (`atlas-builder`, never deployed; [release artifacts](release-artifacts.md#the-builder-image)); `pnpm image:builder`, `pnpm smoke:builder`, `pnpm builder:parity` |
+| Release workflow          | `.github/workflows/release.yml`, `scripts/deploy/*.sh`, `scripts/deploy/release-version.mjs`                                                                                                    |
+| Operator script           | `scripts/deploy/start-admin-bootstrap.sh` (the first administrator)                                                                                                                             |
+| Offline checks            | `pnpm infra:lint` (actionlint, shellcheck, Bicep build and lint; not part of `pnpm check`)                                                                                                      |
+| Tests (in `pnpm test`)    | `scripts/tests/managed-db-roles.test.mjs`, `scripts/tests/deploy-scripts.test.mjs`, `scripts/tests/deploy-infra.test.mjs`, `scripts/tests/managed-packaging.test.mjs`                           |
+| PostgreSQL suite          | `node scripts/test-managed-db.mjs --db-roles-only` (`scripts/integration/managed-db-roles.test.mjs`)                                                                                            |
 
 ## Owner decisions (2026-10-05)
 

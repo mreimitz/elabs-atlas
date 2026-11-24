@@ -1,0 +1,391 @@
+#!/usr/bin/env node
+/**
+ * The `atlas` command (contract A3, DG-390): `pack check`, `build`, `dev` and
+ * `version`. A thin wrapper over the scripts the repository already has; it
+ * never touches the network.
+ *
+ * Exit codes: 0 success, 1 a failed check or child process, 2 wrong usage.
+ */
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  loadOrganizationPack,
+  OrganizationPackError,
+} from "../server/organization-pack.mjs";
+import { packCheckFiles } from "./pack-checks.mjs";
+import {
+  databaseSchemaVersion,
+  packContractRange,
+  releaseName,
+  runtimeBase,
+  sourceUrl,
+} from "./release/version.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+export const USAGE = `Usage: atlas <command> [options]
+
+Commands:
+  pack check [--pack <id>]     validate the organization pack and run its checks
+  build [--pack <id>] [--out <dir>] [--ops] [--ops-out <dir>]
+                               build the managed app and stage /runtime (and /ops)
+  dev [--pack <id>] [--port <n>] [--no-seed]
+                               run the app against ATLAS_DATABASE_URL (--port 0: a free port)
+  version                      print the release facts as JSON
+  help, --help                 print this text
+
+Exit codes: 0 success, 1 a failed check, 2 wrong usage.
+`;
+
+class UsageError extends Error {}
+
+const OPTIONS = {
+  "pack check": { "--pack": "value" },
+  build: {
+    "--pack": "value",
+    "--out": "value",
+    "--ops": "flag",
+    "--ops-out": "value",
+  },
+  dev: { "--pack": "value", "--port": "value", "--no-seed": "flag" },
+  version: {},
+};
+
+/**
+ * Parse argv (without node and script). Returns `{command, options}` or
+ * `{help: true}`; throws UsageError for every wrong-usage case.
+ * @param {string[]} argv
+ */
+export function parseAtlasArgs(argv) {
+  if (argv.length === 0) throw new UsageError("No command given.");
+  const [first, ...rest] = argv;
+  if (first === "help" || first === "--help" || first === "-h")
+    return { help: true };
+  let command = first;
+  let args = rest;
+  if (first === "pack") {
+    if (rest[0] !== "check")
+      throw new UsageError(
+        rest[0] === undefined
+          ? "pack needs a subcommand (check)."
+          : `Unknown pack subcommand ${rest[0]}.`,
+      );
+    command = "pack check";
+    args = rest.slice(1);
+  }
+  const allowed = Object.hasOwn(OPTIONS, command) ? OPTIONS[command] : null;
+  if (!allowed) throw new UsageError(`Unknown command ${first}.`);
+  const options = {};
+  for (let i = 0; i < args.length; i += 1) {
+    const flag = args[i];
+    const kind = Object.hasOwn(allowed, flag) ? allowed[flag] : null;
+    if (!kind) throw new UsageError(`Unknown argument ${flag}.`);
+    if (kind === "flag") {
+      options[flag.slice(2)] = true;
+      continue;
+    }
+    const value = args[i + 1];
+    if (value === undefined || value.startsWith("--"))
+      throw new UsageError(`${flag} needs a value.`);
+    options[flag.slice(2)] = value;
+    i += 1;
+  }
+  if (command === "dev" && options.port !== undefined) {
+    if (
+      !/^\d+$/.test(options.port) ||
+      Number(options.port) < 0 ||
+      Number(options.port) > 65535
+    )
+      throw new UsageError(`--port ${options.port} is not a port number.`);
+  }
+  return { command, options };
+}
+
+const gitText = (...args) =>
+  execFileSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
+
+/**
+ * The release facts. Baked env values (ATLAS_VERSION, ATLAS_BUILD,
+ * ATLAS_COMMIT, ATLAS_SOURCE; empty means unset) win over git; a value neither gives is
+ * null. Reads no network.
+ * @param {{env?: object, git?: (...args: string[]) => string, readers?: object}} [deps]
+ */
+export function versionFacts({
+  env = process.env,
+  git = gitText,
+  readers,
+} = {}) {
+  const read = {
+    schema: () => databaseSchemaVersion(),
+    packContract: () => packContractRange(),
+    runtimeBase: () => runtimeBase(),
+    ...readers,
+  };
+  const orNull = (fn) => {
+    try {
+      return fn() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const baked = (name) => (env[name] ?? "").trim() || null;
+  const commit =
+    baked("ATLAS_COMMIT") ??
+    orNull(() => {
+      const sha = git("rev-parse", "HEAD");
+      return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+    });
+  const fromGit = commit
+    ? orNull(() => releaseName({ channel: "edge", commit }))
+    : null;
+  return {
+    version: baked("ATLAS_VERSION") ?? fromGit?.version ?? null,
+    build: baked("ATLAS_BUILD") ?? fromGit?.build ?? null,
+    commit,
+    packContract: orNull(read.packContract),
+    schema: orNull(read.schema),
+    runtimeBase: orNull(read.runtimeBase),
+    // The builder bakes ATLAS_SOURCE (it has no git remote); normalized like a remote.
+    source: orNull(() =>
+      sourceUrl(baked("ATLAS_SOURCE") ?? git("remote", "get-url", "origin")),
+    ),
+  };
+}
+
+/**
+ * Run a child; returns its exit status (1 when it could not start). With `capture`, the
+ * child's output is collected, echoed once it exits, and returned as `{status, output}`.
+ */
+export function runChild(command, args, { env, cwd = root, capture } = {}) {
+  if (!capture) {
+    const result = spawnSync(command, args, {
+      cwd,
+      env: env ?? process.env,
+      stdio: "inherit",
+    });
+    return result.status ?? 1;
+  }
+  const result = spawnSync(command, args, {
+    cwd,
+    env: env ?? process.env,
+    stdio: ["inherit", "pipe", "pipe"],
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  process.stdout.write(result.stdout ?? "");
+  process.stderr.write(result.stderr ?? "");
+  return {
+    status: result.status ?? 1,
+    output: `${result.stdout ?? ""}${result.stderr ?? ""}`,
+  };
+}
+
+/**
+ * `atlas dev`'s child: like runChild, but asynchronous, so SIGINT and SIGTERM reach it.
+ * As a container's PID 1 (`docker stop`) this process gets the signal and the child
+ * would not; it is passed on, and the child (scripts/dev-managed.mjs) stops the app and
+ * exits. A terminal's Ctrl+C reaches both; the child ignores the repeat. Resolves the
+ * child's exit status (1 when it could not start or ended by a signal).
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{env?: object, cwd?: string, spawn?: Function, signals?: {on: Function, off: Function}}} [options]
+ * @returns {Promise<number>}
+ */
+export function runForwardingSignals(
+  command,
+  args,
+  { env, cwd = root, spawn: start = spawn, signals = process } = {},
+) {
+  return new Promise((resolvePromise) => {
+    const child = start(command, args, {
+      cwd,
+      env: env ?? process.env,
+      stdio: "inherit",
+    });
+    const forward = (signal) => child.kill(signal);
+    const names = ["SIGINT", "SIGTERM"];
+    for (const name of names) signals.on(name, forward);
+    let settled = false;
+    const settle = (status) => {
+      if (settled) return;
+      settled = true;
+      for (const name of names) signals.off(name, forward);
+      resolvePromise(status);
+    };
+    child.on("error", () => settle(1));
+    child.on("exit", (code) => settle(code ?? 1));
+  });
+}
+
+/**
+ * True when failed pack checks could not import the built content engine, which only
+ * `atlas build` writes.
+ * @param {string} output
+ */
+export function missingContentEngine(output) {
+  return (
+    /ERR_MODULE_NOT_FOUND/.test(output) &&
+    /\.managed\/content-engine\.mjs/.test(output)
+  );
+}
+
+/**
+ * The steps `atlas build` runs, mirroring the release Dockerfile's build stage:
+ * `pnpm build:managed`, then `--stage-runtime`, and with --ops `--stage-ops`.
+ */
+export function buildPlan(options, env = process.env) {
+  const childEnv = { ...env };
+  if (options.pack) childEnv.ATLAS_PACK = options.pack;
+  const script = resolve(root, "scripts/build-managed.mjs");
+  const steps = [
+    { command: "node", args: [script], env: childEnv },
+    {
+      command: "node",
+      args: [script, "--stage-runtime", options.out ?? "/runtime"],
+      env: childEnv,
+    },
+  ];
+  if (options.ops)
+    steps.push({
+      command: "node",
+      args: [script, "--stage-ops", options["ops-out"] ?? "/ops"],
+      env: childEnv,
+    });
+  return steps;
+}
+
+/** The `atlas dev` child. The database URL stays in the environment, never in argv. */
+export function devPlan(options, env = process.env) {
+  const args = [
+    resolve(root, "scripts/dev-managed.mjs"),
+    "--external-database",
+  ];
+  if (options.port) args.push("--port", options.port);
+  if (options["no-seed"]) args.push("--no-seed");
+  // The pack is chosen as `build` chooses it: by ATLAS_PACK in the child's environment.
+  return {
+    command: "node",
+    args,
+    env: options.pack ? { ...env, ATLAS_PACK: options.pack } : env,
+  };
+}
+
+/**
+ * Run the command; returns the exit code (`atlas dev` with the default runner: a promise of it).
+ * @param {string[]} argv
+ * @param {{env?: object, stdout?: Function, stderr?: Function, run?: Function, runDev?: Function, packRoot?: string, git?: Function}} [deps]
+ */
+export function main(argv, deps = {}) {
+  const {
+    env = process.env,
+    stdout = (text) => process.stdout.write(text),
+    stderr = (text) => process.stderr.write(text),
+    run = runChild,
+    // `atlas dev` runs until stopped and must pass signals on; with a custom `run` and no
+    // `runDev`, dev uses `run` too.
+    runDev = deps.run ? undefined : runForwardingSignals,
+    packRoot = root,
+    git = gitText,
+  } = deps;
+  let parsed;
+  try {
+    parsed = parseAtlasArgs(argv);
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    stderr(`${error.message}\n${USAGE}`);
+    return 2;
+  }
+  if (parsed.help) {
+    stdout(USAGE);
+    return 0;
+  }
+  const { command, options } = parsed;
+  if (command === "version") {
+    stdout(`${JSON.stringify(versionFacts({ env, git }))}\n`);
+    return 0;
+  }
+  if (command === "pack check") {
+    // Checking the pack against a declared Atlas range is DG-392, not this command.
+    let id;
+    try {
+      const pack = loadOrganizationPack({
+        root: packRoot,
+        env,
+        id: options.pack,
+        log: null,
+      });
+      id = pack.id;
+    } catch (error) {
+      if (!(error instanceof OrganizationPackError)) throw error;
+      stderr(`${error.message}\n`);
+      return 1;
+    }
+    const files = packCheckFiles({ root: packRoot, id });
+    if (files.length > 0) {
+      // The same flags `pnpm test` gives the pack checks (they import CSS-bearing modules).
+      const result = run(
+        "node",
+        [
+          "--import",
+          resolve(root, "scripts/register-css-test-loader.mjs"),
+          "--test",
+          ...files,
+        ],
+        {
+          env,
+          cwd: packRoot,
+          capture: true,
+        },
+      );
+      const status = typeof result === "number" ? result : result?.status;
+      if (status !== 0) {
+        stderr(`Pack ${id}: its own checks failed.\n`);
+        if (missingContentEngine(result?.output ?? ""))
+          stderr(
+            "The checks need the built content engine (.managed/content-engine.mjs): run atlas build first.\n",
+          );
+        return 1;
+      }
+    }
+    stdout(
+      `Pack ${id}: valid; ${files.length} own check file${files.length === 1 ? "" : "s"} passed.\n`,
+    );
+    return 0;
+  }
+  if (command === "build") {
+    for (const step of buildPlan(options, env)) {
+      if (run(step.command, step.args, { env: step.env }) !== 0) {
+        stderr("Build step failed.\n");
+        return 1;
+      }
+    }
+    return 0;
+  }
+  // dev
+  if (!(env.ATLAS_DATABASE_URL ?? "").trim()) {
+    stderr(`atlas dev needs ATLAS_DATABASE_URL in the environment.\n${USAGE}`);
+    return 2;
+  }
+  const plan = devPlan(options, env);
+  const status = (runDev ?? run)(plan.command, plan.args, { env: plan.env });
+  return typeof status?.then === "function"
+    ? status.then((code) => (code === 0 ? 0 : 1))
+    : status === 0
+      ? 0
+      : 1;
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  // `atlas dev` resolves when its child exits; the other commands return at once.
+  Promise.resolve(main(process.argv.slice(2))).then((code) => {
+    process.exitCode = code;
+  });
+}

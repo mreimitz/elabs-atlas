@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-11-24T15:17:47Z"
+timestamp: "2026-11-24T16:25:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -124,6 +124,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 
 - [ ] The owner confirms outbound fetching from production is allowed, if IT approval is needed (from DG-283, check)
 - [ ] The page-error note: a design that always fails keeps the starter check retrying on every administrator Public visit, to watch in the pilot (from DG-328, check)
+- [ ] The S1 comparison across machines: `pnpm builder:parity` run on a second machine for the same pack and commit reports an identical runtime file tree, so builder output is reproducible beyond one machine's Docker cache (from DG-390)
 
 ## Linked research
 

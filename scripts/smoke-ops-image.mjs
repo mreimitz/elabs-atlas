@@ -187,7 +187,10 @@ const migrations = JSON.parse(process.env.SMOKE_MIGRATIONS);
 const serverEntries = JSON.parse(process.env.SMOKE_SERVER_ENTRIES);
 const managedFiles = JSON.parse(process.env.SMOKE_MANAGED_FILES);
 assert.notEqual(process.getuid(), 0);
-assert.deepEqual(fs.readdirSync('/app').sort(), ['.managed', 'infra', 'node_modules', 'schema', 'scripts', 'server']);
+const srcFiles = JSON.parse(process.env.SMOKE_SRC_FILES);
+assert.deepEqual(fs.readdirSync('/app').sort(), ['.managed', 'infra', 'node_modules', 'schema', 'scripts', 'server', ...(srcFiles.length ? ['src'] : [])].sort());
+// DG-321: exactly the shared src/ modules the staged server imports, nothing else under src/.
+if (srcFiles.length) assert.deepEqual(fs.readdirSync('/app/src', { recursive: true }).filter((f) => !fs.statSync('/app/src/' + f).isDirectory()).map((f) => 'src/' + f).sort(), srcFiles);
 assert.deepEqual(fs.readdirSync('/app/scripts').sort(), ops.map((f) => f.slice('scripts/'.length)).sort());
 assert.deepEqual(fs.readdirSync('/app/infra'), ['azure']);
 assert.deepEqual(fs.readdirSync('/app/infra/azure'), ['sql']);
@@ -241,7 +244,8 @@ function scan(dir) {
     assert.ok(!/(^|\\/)(\\.git|\\.claude|\\.github|\\.codex|\\.agents|\\.evidence|\\.env[^/]*|\\.npmrc|planning|workspace|catalog|__fixtures__|__tests__)(\\/|$)/.test(p), p);
     assert.ok(!/(\\.pem|\\.key|id_rsa[^/]*|credentials[^/]*|pnpm-lock\\.yaml|\\.bicep|\\.ya?ml)$/i.test(p), p);
     if (app) {
-      assert.ok(!/(^|\\/)(docs|tests?|src|public|patches|dist|deploy|integration|helpers)(\\/|$)/.test(p.slice(5)), p);
+      const staged = srcFiles.includes(p.slice(5)) || (e.isDirectory() && srcFiles.some((f) => f.startsWith(p.slice(5) + '/')));
+      if (!staged) assert.ok(!/(^|\\/)(docs|tests?|src|public|patches|dist|deploy|integration|helpers)(\\/|$)/.test(p.slice(5)), p);
       assert.ok(!/\\.(ts|tsx|test\\.mjs|spec\\.mjs|md|sh)$/.test(p), p);
     }
     if (e.isDirectory()) scan(p);
@@ -337,6 +341,9 @@ try {
           ),
           SMOKE_SQL_FILES: JSON.stringify(
             readdirSync(`${repoRoot}infra/azure/sql`).sort(),
+          ),
+          SMOKE_SRC_FILES: JSON.stringify(
+            stagedClosure.files.filter((f) => f.startsWith("src/")).sort(),
           ),
           SMOKE_SERVER_ENTRIES: JSON.stringify(
             [

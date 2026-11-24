@@ -889,9 +889,12 @@ test("Dockerfile and .dockerignore: the ops target copies exactly the ops CLIs; 
   const stages = [...dockerfile.matchAll(/^FROM (\S+) AS ([a-z-]+)$/gm)].map(
     (m) => [m[1].split("@")[0], m[2]],
   );
+  // DG-390: the pack-independent `source` stage feeds the in-tree build and the builder.
   assert.deepEqual(stages, [
-    ["node:22-bookworm-slim", "build"],
+    ["node:22-bookworm-slim", "source"],
+    ["source", "build"],
     ["build", "ops-build"],
+    ["source", "builder"],
     ["node:22-bookworm-slim", "ops"],
     ["node:22-bookworm-slim", "runtime"],
   ]);
@@ -943,8 +946,27 @@ test("Dockerfile and .dockerignore: the ops target copies exactly the ops CLIs; 
       'CMD ["node", "server/managed/start.mjs"]',
     ],
   );
-  // DG-103: the build stage receives exactly the release sources; the runtime stage is unchanged.
-  const build = section("build");
+  // DG-390: the in-tree build adds only the packs to the shared sources, then builds and stages.
+  assert.deepEqual(
+    [
+      ...section("build").matchAll(
+        /^(COPY|RUN|USER|CMD|ENV|WORKDIR|ARG) .*$/gm,
+      ),
+    ].map((m) => m[0]),
+    [
+      "COPY pack/ ./pack/",
+      "ARG ATLAS_PACK=",
+      "RUN pnpm build:managed",
+      "RUN node scripts/build-managed.mjs --stage-runtime /runtime",
+    ],
+  );
+  // DG-103: the build's source stage receives exactly the release sources; the runtime stage is unchanged.
+  const build = section("source");
+  assert.doesNotMatch(
+    build,
+    /^COPY pack\//m,
+    "the shared sources carry no pack",
+  );
   assert.match(
     build,
     /^COPY scripts\/managed-release-sources\.mjs \.\/scripts\/$/m,

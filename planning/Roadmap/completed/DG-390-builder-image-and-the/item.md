@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Builder image and the atlas command"
 description: "A fourth image, atlas-builder, holds everything needed to build an edition from a pack, behind one command: atlas pack check, atlas build, atlas dev and atlas version."
 tags: ["roadmap", "DG-390"]
-timestamp: "2026-11-21T17:16:49Z"
-status: "planned"
+timestamp: "2026-11-24T16:22:47Z"
+status: "done"
 depends_on: ["DG-389"]
 mcp: "n/a: build tooling, no hosted capability"
 ---
@@ -21,9 +21,9 @@ An edition can only stop being a fork of the source when the core ships a builde
 
 ## Milestones
 
-- [ ] atlas-builder image with the contents of contract A3 and the labels of A4
-- [ ] The atlas command with pack check, build, dev and version, running with no network
-- [ ] The S1 comparison as a script: builder-based and in-tree builds of one pack and commit have identical runtime file trees
+- [x] atlas-builder image with the contents of contract A3 and the labels of A4
+- [x] The atlas command with pack check, build, dev and version, running with no network
+- [x] The S1 comparison as a script: builder-based and in-tree builds of one pack and commit have identical runtime file trees
 
 ## Acceptance
 

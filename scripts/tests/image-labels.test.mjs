@@ -10,6 +10,7 @@ import {
   labelBuildArgs,
   labelValues,
 } from "../image-labels.mjs";
+import * as labelsModule from "../image-labels.mjs";
 import { imageBuildArgs } from "../local-image.mjs";
 import { releaseFacts } from "../release/version.mjs";
 
@@ -73,10 +74,16 @@ test("a placeholder or wrong-shaped value fails", () => {
   assert.match(problems[0], /org\.atlas\.schema.*differs from release facts/);
 });
 
-test("build arguments carry every A4 value and only the web, ops and render images take them", () => {
+test("build arguments carry every A4 value and only the web, ops, render and builder images take them", () => {
   const labels = { facts, created, pack: "neutral" };
-  const tags = { managed: "m", ops: "o", render: "r", convert: "c" };
-  for (const kind of ["managed", "ops", "render"]) {
+  const tags = {
+    managed: "m",
+    ops: "o",
+    render: "r",
+    convert: "c",
+    builder: "b",
+  };
+  for (const kind of ["managed", "ops", "render", "builder"]) {
     const args = imageBuildArgs(kind, tags, labels);
     assert.equal(args.at(-1), ".");
     for (const { label, arg } of A4_LABELS)
@@ -91,6 +98,38 @@ test("build arguments carry every A4 value and only the web, ops and render imag
     imageBuildArgs("convert", tags, labels),
     imageBuildArgs("convert", tags),
   );
+  assert.deepEqual(imageBuildArgs("builder", tags), [
+    "build",
+    "--target",
+    "builder",
+    "--tag",
+    "b",
+    ".",
+  ]);
+});
+
+test("the builder's build arguments always name the neutral pack, whatever the host resolved", () => {
+  const labels = { facts, created, pack: "acme" };
+  const tags = { managed: "m", ops: "o", render: "r", builder: "b" };
+  const builder = imageBuildArgs("builder", tags, labels);
+  assert.ok(builder.includes("ATLAS_PACK=neutral"));
+  assert.ok(!builder.includes("ATLAS_PACK=acme"));
+  for (const kind of ["managed", "ops", "render"])
+    assert.ok(imageBuildArgs(kind, tags, labels).includes("ATLAS_PACK=acme"));
+  // The caller's labels are not changed.
+  assert.equal(labels.pack, "acme");
+});
+
+test("the builder test tag follows the image prefix and the builder is labelled neutral", () => {
+  const tags = labelsModule.localImageTags({ imagePrefix: "acme" });
+  assert.deepEqual(tags, {
+    managed: "acme-internal-v1-test",
+    ops: "acme-ops-test",
+    render: "acme-render-test",
+    convert: "acme-convert-test",
+    builder: "acme-builder-test",
+  });
+  assert.equal(labelsModule.BUILDER_PACK, "neutral");
 });
 
 // Hard-coded on purpose (contract A4): the Dockerfile check must not depend on the module it checks.
@@ -105,9 +144,10 @@ const DOCKERFILE_PAIRS = [
   ["org.atlas.pack", "ATLAS_PACK"],
 ];
 
-test("the web, ops and render Dockerfiles declare each A4 argument and label with a placeholder default", async () => {
+test("the web, ops, builder and render Dockerfiles declare each A4 argument and label with a placeholder default", async () => {
   for (const [path, stage] of [
     ["Dockerfile", "ops"],
+    ["Dockerfile", "builder"],
     ["Dockerfile", "runtime"],
     ["render-service/Dockerfile", "runtime"],
   ]) {
@@ -139,7 +179,25 @@ test("the web, ops and render Dockerfiles declare each A4 argument and label wit
     web,
     /^ENV ATLAS_VERSION=\$\{ATLAS_VERSION\} ATLAS_BUILD=\$\{ATLAS_BUILD\} ATLAS_COMMIT=\$\{ATLAS_COMMIT\}$/m,
   );
+  // The runtime and the builder (`atlas version` without .git) both bake the release name.
+  assert.equal(
+    web.match(
+      /^ENV ATLAS_VERSION=\$\{ATLAS_VERSION\} ATLAS_BUILD=\$\{ATLAS_BUILD\} ATLAS_COMMIT=\$\{ATLAS_COMMIT\}$/gm,
+    ).length,
+    2,
+  );
+  // DG-390: `atlas version` in the builder names the source the label names.
+  assert.match(
+    stageSection(web, "builder"),
+    /^ENV ATLAS_SOURCE=\$\{ATLAS_SOURCE\}$/m,
+  );
 });
+
+function stageSection(text, stage) {
+  const from = text.search(new RegExp(`^FROM .* AS ${stage}$`, "m"));
+  const next = text.indexOf("\nFROM ", from + 1);
+  return text.slice(from, next === -1 ? undefined : next);
+}
 
 test("the build label uses the release manifest schema's build pattern", async () => {
   const schema = JSON.parse(
@@ -189,8 +247,55 @@ test("the epoch placeholder is not a build time", () => {
   assert.match(problems[0], /org\.opencontainers\.image\.created.*placeholder/);
 });
 
+test("run checks the builder too and expects its neutral pack label", () => {
+  const tags = () => ({ managed: "m", ops: "o", render: "r", builder: "b" });
+  const inspected = [];
+  const acme = labelValues(facts, { created, pack: "acme" });
+  const neutral = labelValues(facts, { created, pack: "neutral" });
+  const base = {
+    out: () => {},
+    tags,
+    dockerVersion: () => true,
+    buildFacts: () => ({ facts, pack: "acme" }),
+  };
+  const errors = [];
+  assert.equal(
+    run({
+      ...base,
+      err: (m) => errors.push(m),
+      inspectImage: (tag) => {
+        inspected.push(tag);
+        return JSON.stringify(inspectOf(tag === "b" ? neutral : acme));
+      },
+    }),
+    0,
+  );
+  assert.deepEqual(inspected, ["m", "o", "r", "b"]);
+  assert.deepEqual(errors, []);
+  // a builder labelled with the host pack is wrong: it carries only neutral
+  assert.equal(
+    run({
+      ...base,
+      err: (m) => errors.push(m),
+      inspectImage: () => JSON.stringify(inspectOf(acme)),
+    }),
+    1,
+  );
+  assert.ok(errors.some((m) => /^FAIL builder: org\.atlas\.pack/.test(m)));
+  // an absent builder is NOT RUN, never a pass
+  assert.equal(
+    run({
+      ...base,
+      err: () => {},
+      inspectImage: (tag) =>
+        tag === "b" ? null : JSON.stringify(inspectOf(acme)),
+    }),
+    2,
+  );
+});
+
 test("run maps the outcome to exit 0, 1 and 2 without docker", () => {
-  const tags = () => ({ managed: "m", ops: "o", render: "r" });
+  const tags = () => ({ managed: "m", ops: "o", render: "r", builder: "b" });
   const buildFacts = () => ({ facts, pack: "neutral" });
   const quiet = { out: () => {}, tags, buildFacts, dockerVersion: () => true };
   const errors = [];

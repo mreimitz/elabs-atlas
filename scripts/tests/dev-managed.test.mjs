@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { createServer as createNetServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -218,6 +227,529 @@ test("command line: defaults, ports, flags and refusals", () => {
   ])
     assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
 });
+
+test("DG-390: --external-database is a plain flag that excludes --reset, --ephemeral and --db-port", () => {
+  assert.equal(parseDevArgs(["--external-database"]).externalDatabase, true);
+  const full = parseDevArgs([
+    "--external-database",
+    "--port",
+    "0",
+    "--no-seed",
+    "--json",
+  ]);
+  assert.equal(full.externalDatabase, true);
+  assert.equal(full.port, 0);
+  assert.equal(full.seed, false);
+  assert.equal(parseDevArgs([]).externalDatabase, undefined);
+  for (const argv of [
+    ["--external-database", "--reset", "--yes"],
+    ["--external-database", "--ephemeral"],
+    ["--ephemeral", "--external-database"],
+    ["--external-database", "--db-port", "55432"],
+    ["--external-database", "--db-port=55432"],
+    ["--external-database=postgresql://u:p@h/d"],
+    ["--external-database", "--external-database"],
+  ])
+    assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
+});
+
+test("DG-390: ATLAS_DATABASE_URL must be one the store accepts without TLS, and no message repeats it", () => {
+  for (const ok of [
+    "postgresql://atlas:s3cretPassw0rd@127.0.0.1:5432/atlas",
+    "postgres://u:p@localhost/db",
+    "postgresql://u:p@[::1]:5433/db",
+  ])
+    assert.equal(
+      devManaged.externalDatabaseUrl({ ATLAS_DATABASE_URL: ok }),
+      ok,
+    );
+  for (const [bad, rule] of [
+    [undefined, /needs the environment variable ATLAS_DATABASE_URL/],
+    ["", /needs the environment variable/],
+    ["   ", /needs the environment variable/],
+    [
+      "mysql://u:s3cretPassw0rd@127.0.0.1/d",
+      /postgresql:\/\/ or postgres:\/\//,
+    ],
+    ["http://u:s3cretPassw0rd@127.0.0.1/d", /postgresql:\/\/ or postgres:\/\//],
+    ["s3cretPassw0rd", /postgresql:\/\/ or postgres:\/\//],
+    ["POSTGRESQL://u:s3cretPassw0rd@127.0.0.1/d", /lower case/],
+    ["Postgres://u:s3cretPassw0rd@127.0.0.1/d", /lower case/],
+    ["postgresql://", /needs a host|must be a URL/],
+    [
+      "postgresql://atlas:s3cretPassw0rd@db.internal:5432/atlas",
+      /loopback host/,
+    ],
+    ["postgresql://atlas:s3cretPassw0rd@10.0.0.5/atlas", /loopback host/],
+    [
+      "postgresql://atlas:s3cretPassw0rd@127.0.0.1/atlas?sslmode=disable",
+      /query string/,
+    ],
+    ["postgresql://:s3cretPassw0rd@127.0.0.1/atlas", /needs a user name/],
+    ["postgresql://127.0.0.1/atlas", /needs a user name/],
+    ["postgresql://atlas:s3cretPassw0rd@127.0.0.1", /needs a database name/],
+    ["postgresql://atlas:s3cretPassw0rd@127.0.0.1/", /needs a database name/],
+  ])
+    assert.throws(
+      () => devManaged.externalDatabaseUrl({ ATLAS_DATABASE_URL: bad }),
+      (error) => {
+        assert.ok(error instanceof DevError, String(bad));
+        assert.match(error.message, rule, String(bad));
+        assert.doesNotMatch(
+          error.message,
+          /s3cretPassw0rd|db\.internal|10\.0\.0\.5/,
+        );
+        return true;
+      },
+      String(bad),
+    );
+});
+
+/**
+ * Runs `body` with a docker on PATH that only records that it was run, and with
+ * TMPDIR in a fresh directory, so a path that escapes its fake runner cannot reach
+ * real Docker and the per-run directories can be counted.
+ */
+async function withSentinelDocker(body) {
+  const base = await mkdtemp(join(tmpdir(), "dg390-d2-"));
+  const bin = join(base, "bin");
+  const tmp = join(base, "tmp");
+  const marker = join(base, "docker-was-run");
+  await mkdir(bin);
+  await mkdir(tmp);
+  await writeFile(
+    join(bin, "docker"),
+    `#!/bin/sh\ntouch "${marker}"\nexit 1\n`,
+    { mode: 0o755 },
+  );
+  const saved = { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR };
+  process.env.PATH = bin;
+  process.env.TMPDIR = tmp;
+  try {
+    await body({ base, tmp, marker });
+  } finally {
+    process.env.PATH = saved.PATH;
+    if (saved.TMPDIR === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved.TMPDIR;
+    await rm(base, { recursive: true, force: true });
+  }
+}
+const spyRunner = () => {
+  const calls = [];
+  const run = async (args) => {
+    calls.push(args);
+    throw new DevError("a Docker runner was called");
+  };
+  return { calls, run };
+};
+const quietOutput = () => {
+  const seen = [];
+  return {
+    seen,
+    output: {
+      json: false,
+      log: (line) => seen.push(String(line)),
+      event: (name, data) => seen.push(name + JSON.stringify(data ?? {})),
+      write: (line) => seen.push(String(line)),
+      logger: {},
+    },
+  };
+};
+
+test(
+  "DG-390: a test run is refused the persistent development target before any Docker runner",
+  { timeout: 30000 },
+  async () => {
+    // First, so that a tree without the guard fails here and goes no further.
+    assert.equal(typeof devManaged.refusePersistentTargetUnderTest, "function");
+    await withSentinelDocker(async ({ marker }) => {
+      const { calls, run } = spyRunner();
+      const { output } = quietOutput();
+      const options = parseDevArgs(["--port", "0", "--no-seed"]);
+      const refused = /refusing to touch the shared dev database/;
+      const persistent = [
+        DEV_DEFAULTS,
+        { ...target, container: "elabs-dev-postgres" },
+        { ...target, volume: "elabs-dev-pgdata" },
+        { ...target, stateDir: DEV_DEFAULTS.stateDir },
+      ];
+      for (const t of persistent) {
+        await assert.rejects(
+          devManaged.startDevManaged(options, output, createLifecycle(), {
+            target: t,
+            run,
+          }),
+          refused,
+        );
+        await assert.rejects(
+          ensureDatabase({
+            options,
+            secrets,
+            log: () => {},
+            lifecycle: createLifecycle(),
+            target: t,
+            run,
+          }),
+          refused,
+        );
+        await assert.rejects(
+          loadDatabaseSecrets({
+            ephemeral: false,
+            stateDir: t.stateDir,
+            target: t,
+            run,
+          }),
+          refused,
+        );
+        for (const yes of [true, false])
+          await assert.rejects(
+            resetDevManaged({ yes }, output, { target: t, run }),
+            refused,
+          );
+      }
+      // The default target itself, with the runner defaults left in place.
+      await assert.rejects(
+        devManaged.startDevManaged(options, output, createLifecycle()),
+        refused,
+      );
+      assert.deepEqual(calls, []);
+      await assert.rejects(stat(marker), { code: "ENOENT" });
+      // A throwaway target, and the throwaway modes, pass the guard.
+      devManaged.refusePersistentTargetUnderTest(target);
+      // Outside tests and review runs (the real pnpm dev path) the guard lets it through.
+      devManaged.refusePersistentTargetUnderTest(DEV_DEFAULTS, {});
+      devManaged.refusePersistentTargetUnderTest(DEV_DEFAULTS, {
+        PATH: "/usr/bin",
+      });
+      for (const marker of [
+        "NODE_TEST_CONTEXT",
+        "ATLAS_TEST",
+        "ATLAS_REVIEW_RUN",
+      ])
+        assert.throws(
+          () =>
+            devManaged.refusePersistentTargetUnderTest(DEV_DEFAULTS, {
+              [marker]: "1",
+            }),
+          refused,
+          marker,
+        );
+    });
+  },
+);
+
+test(
+  "DG-390: external mode runs no Docker command, never prints the URL and leaves nothing behind; other modes use the runner",
+  { timeout: 30000 },
+  async () => {
+    assert.equal(typeof devManaged.externalDatabaseUrl, "function");
+    await withSentinelDocker(async ({ base, tmp, marker }) => {
+      const throwaway = {
+        container: `dg390-d2-test-${process.pid}`,
+        volume: `dg390-d2-test-${process.pid}-data`,
+        stateDir: join(base, "state"),
+      };
+      assert.match(throwaway.container, /^dg390-d2-test-/);
+      const url = "postgresql://atlas:s3cretPassw0rd@127.0.0.1:1/atlas";
+      const { calls, run } = spyRunner();
+      const { output, seen } = quietOutput();
+      const external = parseDevArgs([
+        "--external-database",
+        "--port",
+        "0",
+        "--no-seed",
+      ]);
+
+      // Refused URLs end before anything starts.
+      for (const env of [
+        {},
+        { ATLAS_DATABASE_URL: "postgresql://u:p@db.internal/d" },
+      ])
+        await assert.rejects(
+          devManaged.startDevManaged(external, output, createLifecycle(), {
+            target: throwaway,
+            run,
+            env,
+          }),
+          /ATLAS_DATABASE_URL/,
+        );
+      // A URL nothing listens on: startup reaches the database wait, then Ctrl+C ends it.
+      const lifecycle = createLifecycle();
+      const started = devManaged.startDevManaged(external, output, lifecycle, {
+        target: throwaway,
+        run,
+        env: { ATLAS_DATABASE_URL: url },
+      });
+      setTimeout(() => lifecycle.interrupt(), 600);
+      await assert.rejects(started, (error) => {
+        assert.match(error.message, /Stopped before startup completed/);
+        assert.doesNotMatch(error.message, /s3cretPassw0rd/);
+        return true;
+      });
+      assert.deepEqual(calls, []);
+      await assert.rejects(stat(marker), { code: "ENOENT" });
+      assert.doesNotMatch(seen.join("\n"), /s3cretPassw0rd|127\.0\.0\.1:1/);
+      assert.ok(seen.some((line) => line.startsWith("dev-managed-database")));
+      // The per-run directory is gone and the target's state directory was never made.
+      assert.deepEqual(await readdir(tmp), []);
+      await assert.rejects(stat(throwaway.stateDir), { code: "ENOENT" });
+
+      // The same seam is live for the Docker modes: they do call the runner.
+      await assert.rejects(
+        devManaged.startDevManaged(
+          parseDevArgs(["--port", "0", "--no-seed"]),
+          output,
+          createLifecycle(),
+          { target: throwaway, run },
+        ),
+        /a Docker runner was called/,
+      );
+      assert.equal(calls.length, 1);
+      await assert.rejects(stat(marker), { code: "ENOENT" });
+    });
+  },
+);
+
+test(
+  "DG-390: under a test marker an external URL on the development port or database is refused before anything starts",
+  { timeout: 30000 },
+  async () => {
+    assert.equal(
+      typeof devManaged.refusePersistentExternalUnderTest,
+      "function",
+    );
+    await withSentinelDocker(async ({ base, marker }) => {
+      const throwaway = {
+        container: `dg390-d2-test-${process.pid}`,
+        volume: `dg390-d2-test-${process.pid}-data`,
+        stateDir: join(base, "state"),
+      };
+      const { calls, run } = spyRunner();
+      const { output } = quietOutput();
+      const external = parseDevArgs([
+        "--external-database",
+        "--port",
+        "0",
+        "--no-seed",
+      ]);
+      for (const url of [
+        `postgresql://atlas:s3cretPassw0rd@127.0.0.1:${DEV_DEFAULTS.dbPort}/other`,
+        `postgresql://atlas:s3cretPassw0rd@localhost:${DEV_DEFAULTS.dbPort}/other`,
+        `postgresql://atlas:s3cretPassw0rd@127.0.0.1:1/${DEV_DEFAULTS.database}`,
+        `postgresql://atlas:s3cretPassw0rd@127.0.0.1:1/${DEV_DEFAULTS.database.replace("_", "%5F")}`,
+      ]) {
+        assert.throws(
+          () =>
+            devManaged.refusePersistentExternalUnderTest(url, {
+              ATLAS_TEST: "1",
+            }),
+          /refusing to touch the shared dev database/,
+        );
+        // An already interrupted lifecycle: a regressed guard ends at the
+        // lifecycle check before any socket opens, and the assertion fails.
+        const interrupted = createLifecycle();
+        interrupted.interrupt();
+        await assert.rejects(
+          devManaged.startDevManaged(external, output, interrupted, {
+            target: throwaway,
+            run,
+            env: { ATLAS_DATABASE_URL: url },
+          }),
+          (error) => {
+            assert.match(
+              error.message,
+              /refusing to touch the shared dev database/,
+            );
+            assert.doesNotMatch(error.message, /s3cretPassw0rd/);
+            return true;
+          },
+        );
+      }
+      // Invalid percent-encoding in the database name is compared raw, not thrown on.
+      devManaged.refusePersistentExternalUnderTest(
+        "postgresql://atlas:pw@127.0.0.1:1/%zz",
+        { ATLAS_TEST: "1" },
+      );
+      assert.deepEqual(calls, []);
+      await assert.rejects(stat(marker), { code: "ENOENT" });
+    });
+  },
+);
+
+test(
+  "DG-390: under a test marker hex ids, symlinked state directories and an inspected persistent container are refused with no Docker command after the inspect",
+  { timeout: 30000 },
+  async () => {
+    assert.equal(
+      typeof devManaged.refuseInspectedPersistentUnderTest,
+      "function",
+    );
+    await withSentinelDocker(async ({ base, marker }) => {
+      const refused = /refusing to touch the shared dev database/;
+      const { calls, run } = spyRunner();
+      const { output } = quietOutput();
+      const options = parseDevArgs([]);
+      const ensureWith = (t, runner) =>
+        ensureDatabase({
+          options,
+          secrets,
+          log: () => {},
+          lifecycle: createLifecycle(),
+          target: t,
+          run: runner,
+        });
+      // A bare hex value can be an ID prefix of the real container or volume.
+      for (const t of [
+        { ...target, container: "0123456789ab" },
+        { ...target, volume: "0123456789abcdef0123456789abcdef" },
+      ]) {
+        assert.throws(
+          () => devManaged.refusePersistentTargetUnderTest(t),
+          refused,
+        );
+        await assert.rejects(ensureWith(t, run), refused);
+        await assert.rejects(
+          resetDevManaged({ yes: true }, output, { target: t, run }),
+          refused,
+        );
+      }
+      // A symlinked parent of the owner's secrets directory is seen through.
+      const link = join(base, "home-link");
+      await symlink(dirname(DEV_DEFAULTS.stateDir), link);
+      const linked = {
+        ...target,
+        stateDir: join(link, basename(DEV_DEFAULTS.stateDir)),
+      };
+      assert.throws(
+        () => devManaged.refusePersistentTargetUnderTest(linked),
+        refused,
+      );
+      await assert.rejects(
+        loadDatabaseSecrets({
+          ephemeral: false,
+          stateDir: linked.stateDir,
+          target: linked,
+          run,
+        }),
+        refused,
+      );
+      assert.deepEqual(calls, []);
+      // A throwaway name that resolves to the owner's container or volume once inspected.
+      for (const inspected of [
+        { Name: "/elabs-dev-postgres", Config: { Labels: MANAGED } },
+        {
+          Name: "/alias",
+          Mounts: [{ Name: "elabs-dev-pgdata" }],
+          Config: { Labels: MANAGED },
+        },
+      ]) {
+        const seen = [];
+        const stub = async (args) => {
+          seen.push(args);
+          if (args[0] === "version") return "28.0.0";
+          if (args[0] === "container" && args[1] === "inspect")
+            return JSON.stringify([inspected]);
+          throw new DevError("a Docker command followed the inspect");
+        };
+        await assert.rejects(ensureWith(target, stub), refused);
+        await assert.rejects(
+          resetDevManaged({ yes: true }, output, { target, run: stub }),
+          (error) => {
+            assert.match(error.message, refused);
+            return true;
+          },
+        );
+        assert.ok(
+          seen.every(
+            (args) =>
+              ["version", "container", "volume"].includes(args[0]) &&
+              (args[0] === "version" || args[1] === "inspect"),
+          ),
+        );
+      }
+      await assert.rejects(stat(marker), { code: "ENOENT" });
+    });
+  },
+);
+
+test(
+  "DG-390: an external database that answers with an SQLSTATE error fails at once with only the code",
+  { timeout: 30000 },
+  async () => {
+    assert.equal(typeof devManaged.waitForDatabase, "function");
+    const fake = createNetServer((socket) => {
+      socket.once("data", () => {
+        const fields = Buffer.from(
+          'SERROR\0VERROR\0C3D000\0Mdatabase "nodb" does not exist\0\0',
+        );
+        const header = Buffer.alloc(5);
+        header.write("E");
+        header.writeInt32BE(fields.length + 4, 1);
+        socket.end(Buffer.concat([header, fields]));
+      });
+      socket.on("error", () => {});
+    });
+    await new Promise((done) => fake.listen(0, "127.0.0.1", done));
+    try {
+      const url = `postgresql://atlas:s3cretPassw0rd@127.0.0.1:${fake.address().port}/nodb`;
+      const started = Date.now();
+      await assert.rejects(
+        devManaged.waitForDatabase(url, undefined, 3000, undefined, true),
+        (error) => {
+          assert.ok(error instanceof DevError);
+          assert.match(error.message, /\(SQLSTATE 3D000\)/);
+          assert.doesNotMatch(
+            error.message,
+            /s3cretPassw0rd|nodb|127\.0\.0\.1/,
+          );
+          return true;
+        },
+      );
+      assert.ok(
+        Date.now() - started < 5000,
+        "failed at once, not after retries",
+      );
+    } finally {
+      await new Promise((done) => fake.close(done));
+    }
+  },
+);
+
+test(
+  "DG-390: external mode removes ATLAS_DATABASE_URL from the process environment once read",
+  { timeout: 30000 },
+  async () => {
+    const saved = process.env.ATLAS_DATABASE_URL;
+    try {
+      await withSentinelDocker(async ({ base, marker }) => {
+        const throwaway = {
+          container: `dg390-d2-test-${process.pid}`,
+          volume: `dg390-d2-test-${process.pid}-data`,
+          stateDir: join(base, "state"),
+        };
+        const { calls, run } = spyRunner();
+        const { output } = quietOutput();
+        process.env.ATLAS_DATABASE_URL =
+          "postgresql://atlas:s3cretPassw0rd@127.0.0.1:1/atlas";
+        const lifecycle = createLifecycle();
+        const started = devManaged.startDevManaged(
+          parseDevArgs(["--external-database", "--port", "0", "--no-seed"]),
+          output,
+          lifecycle,
+          { target: throwaway, run },
+        );
+        setTimeout(() => lifecycle.interrupt(), 600);
+        await assert.rejects(started, /Stopped before startup completed/);
+        assert.equal(process.env.ATLAS_DATABASE_URL, undefined);
+        assert.deepEqual(calls, []);
+        await assert.rejects(stat(marker), { code: "ENOENT" });
+      });
+    } finally {
+      if (saved === undefined) delete process.env.ATLAS_DATABASE_URL;
+      else process.env.ATLAS_DATABASE_URL = saved;
+    }
+  },
+);
 
 test("database target: Docker names that cannot be flags, secrets outside the repository", () => {
   assert.deepEqual(

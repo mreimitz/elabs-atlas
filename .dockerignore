@@ -26,6 +26,16 @@
 !scripts/import-managed.mjs
 !scripts/managed-output.mjs
 !scripts/migrate-managed.mjs
+# The atlas command of the builder target (contract A3, DG-390) and the modules it imports.
+!scripts/atlas.mjs
+!scripts/pack-checks.mjs
+!scripts/register-css-test-loader.mjs
+!scripts/css-test-loader.mjs
+# atlas dev in the builder (DG-390)
+!scripts/dev-managed.mjs
+!scripts/illustration-author.mjs
+!scripts/release/
+!scripts/release/version.mjs
 !infra/
 !infra/azure/
 !infra/azure/sql/
@@ -41,6 +51,9 @@
 !server/organization-pack-starters.mjs
 !server/organization-pack-decorations.mjs
 !server/tables-and-keys-erd.mjs
+# atlas dev in the builder (DG-390); never copied into the runtime image
+!server/local-settings.mjs
+!server/viewer-plugin.mjs
 !server/managed/
 !server/managed/**
 !src/

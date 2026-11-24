@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-24T15:07:23Z"
+timestamp: "2026-11-24T16:22:47Z"
 status: "current"
 ---
 
@@ -2174,6 +2174,24 @@ Completed 2026-11-24. Roadmap item: [DG-389](/Roadmap/completed/DG-389-release-v
 - `scripts/image-labels.mjs`
 - `schema/release-manifest.v1.json`
 - `docs/release-artifacts.md`
+
+### DG-390 — Builder image and the atlas command
+
+Completed 2026-11-24. Roadmap item: [DG-390](/Roadmap/completed/DG-390-builder-image-and-the/item.md).
+
+**Shipped:** pnpm dev --external-database (ATLAS_DATABASE_URL, loopback only, no Docker) and a guard refusing the shared dev database under a test runner or review run
+
+**Planned vs delivered:** Inside the builder atlas build stages to /out/runtime (node-owned), not /runtime as draft A3 says; the command default stays /runtime
+
+**Known gaps:** Pack test kit /app/test-kit (contract B4): DG-392; Registry push and multi-platform builds of atlas-builder: DG-391; S1 comparison on a second machine: DG-456; Slim builder variant measured (saves about 10-15%), not published; atlas dev in the builder is not reachable from a host browser on Docker Desktop (documented)
+
+**Where the code lives:**
+
+- `Dockerfile`
+- `scripts/atlas.mjs`
+- `scripts/dev-managed.mjs`
+- `scripts/smoke-builder-image.mjs`
+- `scripts/builder-parity.mjs`
 
 ### DG-408 — Heading ids on the remaining write paths
 

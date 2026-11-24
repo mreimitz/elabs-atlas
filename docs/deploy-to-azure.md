@@ -664,6 +664,5 @@ These are known and not yet built or not yet verified:
 - No alerts or budget yet: set an Azure budget alert and a failure alert for the `atlas-backup` and `atlas-migrate` jobs in the portal.
 - The health endpoints, sign-in and the AI assistant endpoint are not rate-limited at the network edge (gate G-AZURE); only Atlas's own per-key, per-person and per-process limits apply.
 - The security sign-off for AI assistant access (G-HOSTED-MCP) and the live check of colleague search in your tenant (G-IDENTITY) are not recorded, although both are on by default.
-- The GitHub workflow's third-party actions are pinned to major versions, not exact commits.
 - The deployment identity has Contributor on the resource group; a narrower custom role is a follow-up. Until then, whoever controls that identity could change a job or the app and so read its secrets.
 - Retention of the database backups (35 days) and of the backup repository is a placeholder until the retention decision (G-RETENTION).

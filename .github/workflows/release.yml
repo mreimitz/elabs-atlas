@@ -4,6 +4,8 @@ name: Release
 # Container Apps environment (owner decision 2026-10-05). Contract, stages and
 # guarantees: docs/managed-deployment.md.
 #
+# - Every third-party action is pinned by full commit SHA with a # vX.Y.Z
+#   comment, the same commit ci.yml uses (scripts/tests/ci-workflow.test.mjs).
 # - Only a stable release with a tag vMAJOR.MINOR.PATCH runs: `released`
 #   fires when a stable release is published and when a pre-release is
 #   promoted to stable, never for a draft or a pre-release.
@@ -86,7 +88,7 @@ jobs:
             echo "allow_older=${ALLOW_OLDER}"
             echo "push_only=${PUSH_ONLY}"
           } >>"${GITHUB_OUTPUT}"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ steps.release.outputs.tag }}
           persist-credentials: false
@@ -100,12 +102,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.resolve.outputs.commit }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: pnpm
@@ -138,7 +140,7 @@ jobs:
           fi
       - name: Save the images
         run: docker save elabs-internal-v1-test atlas-ops-release | gzip -1 >atlas-images.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: atlas-images-${{ needs.resolve.outputs.version }}
           path: atlas-images.tar.gz
@@ -158,16 +160,16 @@ jobs:
       app_image: ${{ steps.push.outputs.app_image }}
       ops_image: ${{ steps.push.outputs.ops_image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.resolve.outputs.commit }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: atlas-images-${{ needs.resolve.outputs.version }}
       - name: Load the verified images
         run: gunzip -c atlas-images.tar.gz | docker load
-      - uses: azure/login@v2
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -221,11 +223,11 @@ jobs:
       APP_IMAGE: ${{ needs.publish.outputs.app_image }}
       OPS_IMAGE: ${{ needs.publish.outputs.ops_image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.resolve.outputs.commit }}
           persist-credentials: false
-      - uses: azure/login@v2
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}

@@ -1,14 +1,15 @@
 // DG-61 — the CI workflow keeps every required gate, a read-only default token, and
-// SHA-pinned third-party actions. Parses .github/workflows/ci.yml; nothing is executed.
+// SHA-pinned third-party actions; the release workflow pins its actions the same way.
+// Parses .github/workflows/ci.yml and release.yml; nothing is executed.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
-const path = fileURLToPath(
-  new URL("../../.github/workflows/ci.yml", import.meta.url),
-);
+const workflowPath = (name) =>
+  fileURLToPath(new URL(`../../.github/workflows/${name}`, import.meta.url));
+const path = workflowPath("ci.yml");
 const workflow = parse(await readFile(path, "utf8"));
 const jobs = workflow.jobs ?? {};
 
@@ -69,17 +70,43 @@ test("the workflow token is read-only by default", () => {
   assert.deepEqual(workflow.permissions, { contents: "read" });
 });
 
-test("every action is pinned by full commit SHA", async () => {
-  const text = await readFile(path, "utf8");
+/** `[action, sha, version]` of every third-party action a workflow uses, after checking its pin. */
+async function pinnedActions(name) {
+  const text = await readFile(workflowPath(name), "utf8");
   const uses = [...text.matchAll(/^\s*-?\s*uses:\s*(\S+)(.*)$/gm)];
-  assert.ok(uses.length > 0, "no uses: lines found");
+  assert.ok(uses.length > 0, `no uses: lines found in ${name}`);
+  const pinned = [];
   for (const [, ref, rest] of uses) {
     if (ref.startsWith("./") || ref.startsWith("docker://")) continue;
     assert.match(
       ref,
       /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/,
-      `${ref} is not pinned by a 40-character commit SHA`,
+      `${name}: ${ref} is not pinned by a 40-character commit SHA`,
     );
-    assert.match(rest, /#\s*v\d+\.\d+\.\d+/, `${ref} lacks a # vX.Y.Z comment`);
+    const version = rest.match(/#\s*(v\d+\.\d+\.\d+)/)?.[1];
+    assert.ok(version, `${name}: ${ref} lacks a # vX.Y.Z comment`);
+    const [action, sha] = ref.split("@");
+    pinned.push([action, sha, version]);
   }
+  return pinned;
+}
+
+for (const name of ["ci.yml", "release.yml"]) {
+  test(`every action in ${name} is pinned by full commit SHA`, async () => {
+    await pinnedActions(name);
+  });
+}
+
+test("an action both workflows use is pinned to the same commit in both", async () => {
+  // The release runs what CI ran: one commit per action, never a drift between the two.
+  const ci = new Map(
+    (await pinnedActions("ci.yml")).map(([a, sha, v]) => [a, `${sha} ${v}`]),
+  );
+  for (const [action, sha, version] of await pinnedActions("release.yml"))
+    if (ci.has(action))
+      assert.equal(
+        `${sha} ${version}`,
+        ci.get(action),
+        `${action} differs between ci.yml and release.yml`,
+      );
 });

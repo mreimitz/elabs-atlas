@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Managed contract, corpus, browser, and migration CI gates"
 description: "Managed contract, corpus, browser, and migration CI gates"
 tags: ["roadmap","DG-61","internal-v1","azure-internal","M1","P0"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-11-24T12:00:00Z"
 status: "active"
 priority: "P0"
 release: "internal-v1"
@@ -77,9 +77,9 @@ Checked against main `8e3162e3`'s code and tests, not against this log. Still mi
 
 - Nothing keeps the previous release's engine to replay the compatibility corpus against it, so no check proves a rollback can read what the new version saved (`--engine` exists, nothing feeds it). Since 2026-11-24: `pnpm compat:corpus --previous <git-ref>` builds the given commit's engine from git and reads the current corpus through its own adapter, and `/release` step 3 runs it against the live commit; it still runs by hand, not in an automatic release check.
 - The live release path (the registry task) runs no tests on the exact commit and image it ships, and a hand-started run records `acr-run-<id>` instead of the commit.
-- `release.yml` still pins its actions by tag, not by commit SHA.
+- `release.yml` still pins its actions by tag, not by commit SHA. Closed 2026-11-24: every action in `release.yml` is pinned by full commit SHA, the same commit `ci.yml` uses, and `scripts/tests/ci-workflow.test.mjs` guards both workflows (the workflows stay disabled).
 - No failing check has ever been seen to stop a release (GitHub Actions is blocked by billing).
 
 ## Release scope (2026-10-26)
 
-This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Its live step moved to DG-456: a deliberately failing check is seen to stop a release on the live release path. The other open gaps above (previous-engine corpus replay, tests on the exact released commit and image, actions pinned by commit) stay open as later work.
+This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Its live step moved to DG-456: a deliberately failing check is seen to stop a release on the live release path. The other open gaps above (previous-engine corpus replay, tests on the exact released commit and image) stay open as later work; the action pins were closed on 2026-11-24.

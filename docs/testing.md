@@ -233,7 +233,7 @@ The current interaction is specified in [the documentation workflow report](find
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request. The workflow token is read-only (`permissions: contents: read`), and every third-party action is pinned by full commit SHA with a `# vX.Y.Z` comment. `scripts/tests/ci-workflow.test.mjs` (part of `pnpm test`) parses the file and fails if a gate below disappears, if the default permissions widen, or if an action is not SHA-pinned.
+`.github/workflows/ci.yml` runs on every push and pull request. The workflow token is read-only (`permissions: contents: read`), and every third-party action is pinned by full commit SHA with a `# vX.Y.Z` comment. `scripts/tests/ci-workflow.test.mjs` (part of `pnpm test`) parses the file and fails if a gate below disappears, if the default permissions widen, or if an action is not SHA-pinned. It checks `.github/workflows/release.yml` the same way: every action SHA-pinned with a version comment, and an action both workflows use pinned to the same commit in both.
 
 | Job             | What it runs                                                                                                                                                                     |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

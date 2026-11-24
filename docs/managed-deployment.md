@@ -408,7 +408,7 @@ A migration that adds a table or a statement fails this test until the grant fil
   Both the publish and the deploy jobs use the environment, so one credential covers them.
 
 - **Azure roles of that identity:** **AcrPush** on the registry, and **Contributor** on the resource group, which covers `az containerapp update`, the traffic changes, starting and updating jobs, joining the environment and assigning the user-assigned identities. A narrower custom role is an open item. The template creates both assignments when `deploymentPrincipalId` is set.
-- **Third-party actions** (`actions/checkout`, `actions/setup-node`, `pnpm/action-setup`, `actions/upload-artifact`, `actions/download-artifact`, `azure/login`) are pinned to major version tags, like `ci.yml`. Pinning them to verified full commit SHAs is an open item.
+- **Third-party actions** (`actions/checkout`, `actions/setup-node`, `pnpm/action-setup`, `actions/upload-artifact`, `actions/download-artifact`, `azure/login`) are pinned by full commit SHA with a `# vX.Y.Z` comment, each to the same commit `ci.yml` uses where both use it. `scripts/tests/ci-workflow.test.mjs` fails on an unpinned action or a drift between the two workflows. To update an action, resolve the new release tag to its commit (`git ls-remote --tags https://github.com/<owner>/<action>.git`) and change both workflows together.
 
 ## Entra application registration
 
@@ -460,7 +460,6 @@ Not checked, because nothing contacted Azure or GitHub:
 
 ## Open items
 
-- **SHA pinning:** pin the workflow's third-party actions to verified commit SHAs.
 - **Narrower deployer role:** replace the deployer's Contributor role with a custom role limited to the app, the jobs, the environment join and the identity assignment. Until then the deployer can change any workload's image or identity and so reach every secret a workload can read. The vault has `enabledForTemplateDeployment` off, so a template it deploys cannot read a secret through a parameter reference. The per-workload access protects against a compromised app or job, not against a compromised deployer.
 - **Missed releases:** add the missed-release reconciliation and release quarantine described in the deployment concept, or record that manual re-runs suffice.
 - **Ingress and observability:** a custom domain, the G-AZURE ingress controls, alerts, budgets and PostgreSQL diagnostics.

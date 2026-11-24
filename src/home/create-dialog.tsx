@@ -487,8 +487,15 @@ export interface DocumentCreation {
 export interface FileImportCreation {
   /** Whether this Atlas has a convert service (read once per opening of the step). */
   available(): Promise<boolean>;
-  /** Import `file` into `folder` by its type. Throws, with nothing created, when refused. */
-  create(input: { folder: string; file: File }): Promise<CreateResult>;
+  /**
+   * Import `file` into `folder` by its type; `convert`: whether this Atlas converts PDF and
+   * Office files (as `available` answered). Throws, with nothing created, when refused.
+   */
+  create(input: {
+    folder: string;
+    file: File;
+    convert: boolean;
+  }): Promise<CreateResult>;
 }
 
 /** Workspace files: the dialog as local mode has always used it. */
@@ -987,7 +994,11 @@ function CreateDialogContent({
     pendingRef.current = true;
     setError(null);
     (fromFile && documents?.files && docFile
-      ? documents.files.create({ folder, file: docFile })
+      ? documents.files.create({
+          folder,
+          file: docFile,
+          convert: fileImport === "available",
+        })
       : isStory && stories
         ? stories.create({
             name: trimmed,

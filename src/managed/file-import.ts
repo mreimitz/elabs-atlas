@@ -15,8 +15,13 @@ export const FILE_IMPORT_LABELS = {
   /** The "Start from" option of the Create dialog's Document step. */
   startFrom: "A file",
   hint: "YAML, or PDF, Word, PowerPoint or Excel converted into a private draft.",
-  /** The one sentence an Atlas without a convert service shows in place of the hint. */
-  unavailable: "File import is not set up on this Atlas.",
+  /**
+   * An Atlas without a convert service: the option's hint (it still takes YAML), and the
+   * refusal of a PDF or Office file picked there (nothing is sent).
+   */
+  yamlOnly:
+    "YAML only: converting PDF and Office files is not set up on this Atlas.",
+  unavailable: "Converting PDF and Office files is not set up on this Atlas.",
   checking: "Checking whether this Atlas imports files…",
   fileField: "File",
   fileHint: "The draft takes its title from the file.",
@@ -116,14 +121,18 @@ export async function importFilesByType(
 export interface ImportOneFileRoutes<T> {
   /** The YAML import: the file becomes a document. */
   yaml(file: File): Promise<T>;
-  /** The convert service: the file becomes a private draft. */
-  convert(file: File): Promise<T>;
+  /**
+   * The convert service: the file becomes a private draft. Null on an Atlas without one: a PDF
+   * or Office file is refused with `unavailable` and nothing is sent.
+   */
+  convert: ((file: File) => Promise<T>) | null;
 }
 
 /**
  * The Create dialog's "Start from: A file" (owner, 2026-11-24: "based on what i pick atlas will
  * handle it the right way"): one file by the same rule as "Import file…" (`importRoute`). A file
- * of another type is refused with the same sentence, and nothing is created.
+ * of another type is refused with the same sentence, and nothing is created; so is a PDF or Office
+ * file where this Atlas converts none (the owner's answer of 2026-11-24, via the supervisor).
  */
 export function importOneFileByType<T>(
   file: File,
@@ -131,7 +140,10 @@ export function importOneFileByType<T>(
 ): Promise<T> {
   const route = importRoute(file.name);
   if (route === "yaml") return routes.yaml(file);
-  if (route === "convert") return routes.convert(file);
+  if (route === "convert")
+    return routes.convert
+      ? routes.convert(file)
+      : Promise.reject(new Error(FILE_IMPORT_LABELS.unavailable));
   return Promise.reject(new Error(FILE_IMPORT_LABELS.unsupported));
 }
 

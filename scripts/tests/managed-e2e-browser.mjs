@@ -316,7 +316,8 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    hands to the hosted mode it starts; the report is shown once; the folder menu's one
  *    "Import file…" takes a YAML, a PDF and a Markdown file in one pick and routes each by type
  *    (a document, a draft that opens, a plain refusal); with the service answered
- *    unavailable the option is disabled with one sentence. Skipped with `--origin`.
+ *    unavailable the option stays choosable for YAML with one sentence and a picked PDF is
+ *    refused in the dialog, nothing sent. Skipped with `--origin`.
  * feedbackWalk (DG-308): the walk starts a fake GitHub API on 127.0.0.1 and hands it to the hosted
  *    mode it starts (`ATLAS_FEEDBACK_GITHUB_API_URL`). The administrator sets a repository and a
  *    token in Settings › Feedback (only the token's hint comes back), opens the lightbulb over
@@ -76167,7 +76168,9 @@ async function fileImportWalk(origin, { admin, adminName }) {
   );
   await shot(admin, "file-import-menu");
 
-  // c. Without a convert service: the option is disabled with its one sentence.
+  // c. Without a convert service (owner, 2026-11-24, via the supervisor): the option stays
+  // choosable for YAML, says so in one sentence, and a PDF picked there is refused in the dialog
+  // with nothing sent.
   const service = /\/api\/v1\/file-import-service$/;
   const unavailable = (route) =>
     route.fulfill({
@@ -76182,19 +76185,46 @@ async function fileImportWalk(origin, { admin, adminName }) {
     await expect(create).toBeVisible({ timeout: 30000 });
     await create.getByRole("radio", { name: "Document", exact: true }).click();
     await verify(
-      `${who}: on an Atlas without the service A file is disabled with its one sentence, and the outline stays chosen`,
+      `${who}: on an Atlas without the service A file stays choosable, YAML only, with its one sentence`,
       async () => {
         await expect(fileOption).toHaveAccessibleDescription(
-          "File import is not set up on this Atlas.",
+          "YAML only: converting PDF and Office files is not set up on this Atlas.",
           { timeout: 60000 },
         );
-        await expect(fileOption).toBeDisabled();
-        await expect(fileOption).toHaveAttribute("aria-checked", "false");
+        await expect(fileOption).toBeEnabled();
         await expect(
           startFrom.locator('[data-start-from="outline"]'),
         ).toHaveAttribute("aria-checked", "true");
       },
     );
+    await fileOption.click();
+    let sentWithout = 0;
+    const countWithout = (request) => {
+      const path = new URL(request.url()).pathname;
+      if (
+        request.method() === "POST" &&
+        (path === "/api/v1/documents" || /\/file-imports$/.test(path))
+      )
+        sentWithout += 1;
+    };
+    const convertBeforeWithout = fakeConvert.requests.length;
+    admin.on("request", countWithout);
+    await chooser.setInputFiles(pdf("Without service.pdf"));
+    await expect(submit).toBeEnabled({ timeout: 30000 });
+    await submit.click();
+    await verify(
+      `${who}: there a picked PDF is refused in the dialog in plain words, and nothing is sent`,
+      async () => {
+        await expect(create).toContainText(
+          "Converting PDF and Office files is not set up on this Atlas.",
+          { timeout: 30000 },
+        );
+        await expect(create).toBeVisible();
+        expect(sentWithout).toBe(0);
+        expect(fakeConvert.requests.length).toBe(convertBeforeWithout);
+      },
+    );
+    admin.off("request", countWithout);
     await shot(admin, "file-import-unavailable");
     await create.getByRole("button", { name: "Cancel" }).click();
   } finally {

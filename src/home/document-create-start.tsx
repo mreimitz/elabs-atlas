@@ -51,8 +51,9 @@ export const OUTLINE_OPTION = "outline";
 export const FILE_OPTION = "file";
 
 /**
- * Whether this Atlas imports files: `checking` while the server is asked, `unavailable` without
- * a convert service, `null` where the target imports no files (no option at all).
+ * Whether this Atlas converts files: `checking` while the server is asked, `unavailable` without
+ * a convert service (the option still takes YAML), `null` where the target imports no files (no
+ * option at all).
  */
 export type FileImportState = "checking" | "available" | "unavailable" | null;
 
@@ -100,8 +101,9 @@ export function documentStartOptions(
                 ? FILE_IMPORT_LABELS.hint
                 : files === "checking"
                   ? FILE_IMPORT_LABELS.checking
-                  : FILE_IMPORT_LABELS.unavailable,
-            disabled: files !== "available",
+                  : FILE_IMPORT_LABELS.yamlOnly,
+            // Only while the server is asked: without a convert service it still takes YAML.
+            disabled: files === "checking",
           },
         ];
   return [

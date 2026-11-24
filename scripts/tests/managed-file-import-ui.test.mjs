@@ -84,17 +84,18 @@ test("the file option is the Blank document's last start, and only when the targ
     [ui.FILE_IMPORT_LABELS.startFrom, ui.FILE_IMPORT_LABELS.hint],
   );
   assert.ok(!option("available").disabled);
-  assert.equal(option("unavailable").disabled, true);
-  assert.equal(option("unavailable").hint, ui.FILE_IMPORT_LABELS.unavailable);
+  // Without a convert service the option still takes YAML (owner, 2026-11-24, via the supervisor).
+  assert.ok(!option("unavailable").disabled);
+  assert.equal(option("unavailable").hint, ui.FILE_IMPORT_LABELS.yamlOnly);
   assert.equal(
     option("unavailable").hint,
-    "File import is not set up on this Atlas.",
+    "YAML only: converting PDF and Office files is not set up on this Atlas.",
   );
   assert.equal(option("checking").disabled, true);
   assert.equal(option("checking").hint, ui.FILE_IMPORT_LABELS.checking);
 });
 
-test("an unavailable file option renders disabled with its one sentence as the description, and is never the selection", () => {
+test("without a convert service the file option renders choosable, YAML only, with its one sentence as the description", () => {
   const html = renderToStaticMarkup(
     h(ui.DocumentStartFrom, {
       id: "s",
@@ -106,13 +107,31 @@ test("an unavailable file option renders disabled with its one sentence as the d
   );
   const radio = html.match(/<button[^>]*data-start-from="file"[^>]*>/)?.[0];
   assert.ok(radio, html);
-  assert.match(radio, /disabled=""/);
+  assert.doesNotMatch(radio, /disabled=""/);
   assert.match(radio, /aria-describedby="s-option-file-hint"/);
-  assert.match(radio, /aria-checked="false"/);
+  assert.match(radio, /aria-checked="true"/);
   assert.match(
     html,
-    /id="s-option-file-hint"[^>]*>File import is not set up on this Atlas\.</,
+    /id="s-option-file-hint"[^>]*>YAML only: converting PDF and Office files is not set up on this Atlas\.</,
   );
+  const outline = html.match(/<button[^>]*data-start-from="outline"[^>]*>/)[0];
+  assert.match(outline, /aria-checked="false"/);
+});
+
+test("while the server is asked the file option is disabled and never the selection", () => {
+  const html = renderToStaticMarkup(
+    h(ui.DocumentStartFrom, {
+      id: "s",
+      options: ui.documentStartOptions(ui.BLANK_CHOICE, [], [], "checking"),
+      value: ui.FILE_OPTION,
+      loading: false,
+      onChange() {},
+    }),
+  );
+  const radio = html.match(/<button[^>]*data-start-from="file"[^>]*>/)?.[0];
+  assert.ok(radio, html);
+  assert.match(radio, /disabled=""/);
+  assert.match(radio, /aria-checked="false"/);
   const outline = html.match(/<button[^>]*data-start-from="outline"[^>]*>/)[0];
   assert.match(outline, /aria-checked="true"/);
 });
@@ -250,6 +269,17 @@ test("Create's Start from: A file takes YAML too: one file goes by its type, ano
     ["yaml", "a.yml"],
     ["convert", "Q3 review.pdf"],
   ]);
+  // Without a convert service (no convert route): YAML still made, a PDF refused, nothing sent.
+  made.length = 0;
+  const yamlOnly = { yaml: routes.yaml, convert: null };
+  assert.equal(
+    await ui.importOneFileByType(file("b.yaml"), yamlOnly),
+    "doc:b.yaml",
+  );
+  await assert.rejects(ui.importOneFileByType(file("Q4.pdf"), yamlOnly), {
+    message: "Converting PDF and Office files is not set up on this Atlas.",
+  });
+  assert.deepEqual(made, [["yaml", "b.yaml"]]);
   // The option's words name YAML, and the field's picker is "Import file…"'s one list.
   assert.match(ui.FILE_IMPORT_LABELS.hint, /^YAML, or PDF/);
   assert.equal(

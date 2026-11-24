@@ -225,20 +225,23 @@ const managedDocuments: DocumentCreation = {
   files: {
     available: async () =>
       (await managedClient().fileImportService()).available,
-    async create({ folder, file }): Promise<CreateResult> {
+    async create({ folder, file, convert }): Promise<CreateResult> {
       if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
         throw new Error(
           "A document cannot be saved under Catalog; choose another folder.",
         );
-      // A YAML file goes through the YAML import, a PDF or Office file to the convert service,
-      // any other type is refused (owner, 2026-11-24).
+      // A YAML file goes through the YAML import, a PDF or Office file to the convert service
+      // (refused, nothing sent, on an Atlas without one), any other type is refused (owner,
+      // 2026-11-24).
       return importOneFileByType<CreateResult>(file, {
         yaml: async (yaml) => {
           const imported = await importYamlFileAsDocument(yaml, folder);
           if (imported === null) throw new Error(FILE_IMPORT_LABELS.cancelled);
           return imported;
         },
-        convert: (converted) => importFileAsDraft(folder, converted),
+        convert: convert
+          ? (converted) => importFileAsDraft(folder, converted)
+          : null,
       });
     },
   },

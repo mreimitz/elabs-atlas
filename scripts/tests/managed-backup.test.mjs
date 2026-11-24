@@ -21,6 +21,7 @@ import {
   BACKUP_SCOPE,
   BACKUP_DOCUMENT_IMAGES_SCOPE,
   BACKUP_MAX_TAG_BYTES,
+  BACKUP_MAX_BLOCK_BYTES,
   BACKUP_THEME_ARTWORK_SCOPE,
   allocatePersonalAreas,
   backupManifestFiles,
@@ -436,6 +437,25 @@ function fakeStore(
               .sort((a, b) => (key(a) < key(b) ? -1 : 1))
               .slice(0, values[2])
               .map(({ leak: _leak, ...r }) => ({ ...r })),
+          };
+        }
+      // Blocks (DG-165, DG-80): live blocks at their heads and the pins of
+      // the live heads (the statements' joins keep live documents only), by
+      // (document, block), one page.
+      for (const [marker, list] of [
+        ["FROM document_blocks b JOIN documents d", "live"],
+        ["FROM revision_block_pins p JOIN documents d", "pinned"],
+      ])
+        if (sql.includes(marker)) {
+          const key = (r) => `${r.document_id}/${r.block_id}`;
+          const after = values[0] === null ? null : `${values[0]}/${values[1]}`;
+          return {
+            rows: structuredClone(
+              (w.blocks?.[list] ?? [])
+                .filter((r) => after === null || key(r) > after)
+                .sort((a, b) => (key(a) < key(b) ? -1 : 1))
+                .slice(0, values[2]),
+            ),
           };
         }
       if (sql.includes("FROM shared_arrangement_folders f"))
@@ -1686,6 +1706,13 @@ test("a database without comments or marker colours keeps the manifest without a
     [...files.keys()].some((p) => p.startsWith("tags/")),
     false,
   );
+  // Nor a blocks section (DG-80): the same manifest.
+  assert.equal(Object.hasOwn(manifest, "blocks"), false);
+  assert.equal(Object.hasOwn(exported, "blockFileCount"), false);
+  assert.equal(
+    [...files.keys()].some((p) => p.startsWith("blocks/")),
+    false,
+  );
   const plan = planBackup({ tenantId: tenant, ...world() });
   assert.ok(
     files.get(BACKUP_MANIFEST_NAME).equals(
@@ -2084,6 +2111,250 @@ test("tag rows of items outside the export and the limits fail the export instea
   }, "backup-capacity-exceeded");
   // The tag file counts towards the document limit (11 documents + 1).
   await fails(() => {}, "backup-capacity-exceeded", { maxDocuments: 11 });
+});
+
+// Blocks (DG-165, DG-80): document 201 has a chart edited since the text
+// was saved (its head is revision 2, the text pins revision 1), a hero at
+// its head and pinned, a deleted table the text still pins, and a block it
+// does not reference; document 203 has one block. The pin rows of a deleted
+// document never reach the export (the statement's join), so none is here.
+function withBlocks(w) {
+  const rev = (n, yaml) => ({
+    revision_id: id(n),
+    number: n % 10,
+    definition_yaml: yaml,
+    content_hash: sha(Buffer.from(yaml, "utf8")),
+  });
+  const block = (document, blockN, kind, title, head, deleted = false) => ({
+    document_id: id(document),
+    block_id: id(blockN),
+    kind,
+    title,
+    head_revision_id: id(head),
+    deleted,
+  });
+  const chart1 = rev(601, "chart: bar\ntitle: Revenue\n"),
+    chart2 = rev(602, "chart: line\ntitle: Revenue été\n"),
+    hero = rev(611, "title: Welcome\n"),
+    table = rev(621, "columns: [a]\n"),
+    spare = rev(631, "kind: pricing\n"),
+    other = rev(641, "columns: [b]\n");
+  w.blocks = {
+    live: [
+      { ...block(201, 600, "chart", "Revenue", 602), ...chart2 },
+      { ...block(201, 610, "hero", "Welcome", 611), ...hero },
+      { ...block(201, 630, "pricing", "Plans", 631), ...spare },
+      { ...block(203, 640, "datatable", "Other", 641), ...other },
+    ],
+    pinned: [
+      { ...block(201, 600, "chart", "Revenue", 602), ...chart1 },
+      { ...block(201, 610, "hero", "Welcome", 611), ...hero },
+      {
+        ...block(201, 620, "datatable", "Old table", 621, true),
+        ...table,
+      },
+    ],
+  };
+  return w;
+}
+
+test("each live document's blocks export as one deterministic file with the revisions its text shows, listed in the manifest", async () => {
+  const run = async (w) => {
+    const files = new Map();
+    const exported = await createBackupExportServices({
+      store: fakeStore(w),
+      tenantId: tenant,
+      idFactory: () => id(500),
+    }).exportBackup({ writer: capture(files) });
+    return { files, exported };
+  };
+  const w = withBlocks(world());
+  const a = await run(w);
+  const shuffled = withBlocks(world());
+  for (const list of Object.values(shuffled.blocks)) list.reverse();
+  const b = await run(shuffled);
+  const verified = a.files.get("<verify>");
+  a.files.delete("<verify>");
+  b.files.delete("<verify>");
+  assert.deepEqual([...a.files.keys()].sort(), [...b.files.keys()].sort());
+  for (const [path, bytes] of a.files)
+    assert.ok(bytes.equals(b.files.get(path)), `${path} differs`);
+  const first = `blocks/${id(201)}.json`,
+    second = `blocks/${id(203)}.json`;
+  assert.deepEqual(
+    [...a.files.keys()].filter((p) => p.startsWith("blocks/")).sort(),
+    [first, second],
+  );
+  const revision = (n, number, yaml) => ({
+    revisionId: id(n),
+    number,
+    contentHash: sha(Buffer.from(yaml, "utf8")),
+    definitionYaml: yaml,
+  });
+  assert.deepEqual(JSON.parse(a.files.get(first)), {
+    format: "atlas-backup-blocks",
+    formatVersion: 1,
+    documentId: id(201),
+    revisionId: id(101),
+    blocks: [
+      {
+        blockId: id(600),
+        kind: "chart",
+        title: "Revenue",
+        deleted: false,
+        headRevisionId: id(602),
+        pinnedRevisionId: id(601),
+        revisions: [
+          revision(601, 1, "chart: bar\ntitle: Revenue\n"),
+          revision(602, 2, "chart: line\ntitle: Revenue été\n"),
+        ],
+      },
+      {
+        blockId: id(610),
+        kind: "hero",
+        title: "Welcome",
+        deleted: false,
+        headRevisionId: id(611),
+        pinnedRevisionId: id(611),
+        revisions: [revision(611, 1, "title: Welcome\n")],
+      },
+      {
+        blockId: id(620),
+        kind: "datatable",
+        title: "Old table",
+        deleted: true,
+        headRevisionId: id(621),
+        pinnedRevisionId: id(621),
+        revisions: [revision(621, 1, "columns: [a]\n")],
+      },
+      {
+        blockId: id(630),
+        kind: "pricing",
+        title: "Plans",
+        deleted: false,
+        headRevisionId: id(631),
+        pinnedRevisionId: null,
+        revisions: [revision(631, 1, "kind: pricing\n")],
+      },
+    ],
+  });
+  assert.equal(JSON.parse(a.files.get(second)).revisionId, id(103));
+  const manifest = JSON.parse(a.files.get(BACKUP_MANIFEST_NAME));
+  const descriptor = (path, documentId, blockCount, revisionCount) => ({
+    path,
+    documentId,
+    blockCount,
+    revisionCount,
+    contentHash: sha(a.files.get(path)),
+    byteLength: a.files.get(path).byteLength,
+  });
+  assert.deepEqual(manifest.blocks, {
+    scope: {
+      documents: "live",
+      blocks: "live-or-pinned-by-current-revision",
+      revisions: "current-and-pinned",
+      restore: "not-supported",
+    },
+    documentCount: 2,
+    blockCount: 5,
+    revisionCount: 6,
+    files: [
+      descriptor(first, id(201), 4, 5),
+      descriptor(second, id(203), 1, 1),
+    ],
+  });
+  // The manifest holds no definition or title, and the verification and the
+  // nightly commit check list exactly the same files.
+  const manifestText = a.files.get(BACKUP_MANIFEST_NAME).toString("utf8");
+  assert.equal(manifestText.includes("chart: bar"), false);
+  assert.equal(manifestText.includes("Old table"), false);
+  assert.deepEqual(
+    backupManifestFiles(manifest).sort((x, y) => (x.path < y.path ? -1 : 1)),
+    verified.documents
+      .map((d) => ({ path: d.path, contentHash: d.contentHash }))
+      .sort((x, y) => (x.path < y.path ? -1 : 1)),
+  );
+  const sum = [...a.files]
+    .filter(([p]) => p !== BACKUP_MANIFEST_NAME)
+    .reduce((n, [, bytes]) => n + bytes.byteLength, 0);
+  assert.equal(manifest.totalBytes, sum);
+  assert.equal(a.exported.totalBytes, sum);
+  assert.equal(a.exported.blockFileCount, 2);
+
+  // More blocks than one metadata page: every one is read.
+  const many = withBlocks(world());
+  many.blocks.pinned = [];
+  many.blocks.live = Array.from({ length: 1100 }, (_, n) => {
+    const yaml = `title: Block ${n}\n`;
+    return {
+      document_id: id(202),
+      block_id: id(10000 + n),
+      kind: "hero",
+      title: `Block ${n}`,
+      head_revision_id: id(20000 + n),
+      deleted: false,
+      revision_id: id(20000 + n),
+      number: 1,
+      definition_yaml: yaml,
+      content_hash: sha(Buffer.from(yaml, "utf8")),
+    };
+  });
+  const paged = await run(many);
+  assert.equal(
+    JSON.parse(paged.files.get(`blocks/${id(202)}.json`)).blocks.length,
+    1100,
+  );
+});
+
+test("a block whose text does not match its hash, a block of an unexported document and the limits fail the export instead of a partial backup", async () => {
+  const fails = async (change, expected, limits = null) => {
+    const w = withBlocks(world());
+    change(w);
+    const files = new Map();
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w),
+        tenantId: tenant,
+        idFactory: () => id(500),
+        ...(limits ? { limits } : {}),
+      }).exportBackup({ writer: capture(files) }),
+      code(expected),
+    );
+    assert.equal(files.has(BACKUP_MANIFEST_NAME), false);
+    assert.equal(
+      [...files.keys()].some((p) => p.startsWith("blocks/")),
+      false,
+    );
+  };
+  // A definition that does not match its stored hash.
+  await fails((w) => {
+    w.blocks.pinned[0].definition_yaml = "chart: pie\n";
+  }, "backup-integrity-failed");
+  // A block of a document the snapshot does not export, an unknown kind, a
+  // live block the pin calls deleted, a block whose title differs between
+  // the two reads.
+  await fails((w) => {
+    w.blocks.live[0].document_id = id(299);
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.blocks.live[0].kind = "spreadsheet";
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.blocks.pinned[1].deleted = true;
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.blocks.pinned[1].title = "Renamed";
+  }, "backup-inconsistent");
+  // More definition text than the snapshot may hold.
+  await fails((w) => {
+    const yaml = "x".repeat(BACKUP_MAX_BLOCK_BYTES);
+    Object.assign(w.blocks.live[2], {
+      definition_yaml: yaml,
+      content_hash: sha(Buffer.from(yaml, "utf8")),
+    });
+  }, "backup-capacity-exceeded");
+  // The two block files count towards the document limit (11 documents + 2).
+  await fails(() => {}, "backup-capacity-exceeded", { maxDocuments: 12 });
 });
 
 test("comment pictures, people and limits fail the export instead of a partial backup", async () => {

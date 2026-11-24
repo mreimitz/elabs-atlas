@@ -92,7 +92,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       .split(";")
       .map((s) => s.trim().replace(/\s+/g, " "))
       .filter(Boolean);
-    assert.equal(statements.length, 27);
+    assert.equal(statements.length, 30);
     for (const s of statements)
       assert.match(s, /^(?:GRANT|REVOKE) .* (?:TO|FROM) atlas_backup$/, s);
     assert.equal(
@@ -337,6 +337,79 @@ test("nightly backup of every live document as the atlas_backup role against act
       Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(48)]);
     const lakeImage = { bytes: png() };
     const goneImage = { bytes: png() };
+    // --- Document blocks (DG-165, DG-80): three blocks filed in the lake
+    // document. The saved head below pins the chart's first revision and the
+    // table; afterwards the chart is edited (its head moves on, the text
+    // still shows revision 1) and the table is deleted (the text still shows
+    // it). The pricing block is never referenced. A block the deleted
+    // document pins is not exported. ---
+    const block = {
+      chart: randomUUID(),
+      chart1: randomUUID(),
+      chart2: randomUUID(),
+      table: randomUUID(),
+      table1: randomUUID(),
+      spare: randomUUID(),
+      spare1: randomUUID(),
+      gone: randomUUID(),
+      gone1: randomUUID(),
+    };
+    const blockText = {
+      chart1: "type: bar\ntitle: Revenue\n",
+      chart2: "type: line\ntitle: Revenue \u00e9t\u00e9\n",
+      table: "columns: [region]\n",
+      spare: "plans: []\n",
+      gone: "title: Gone hero\n",
+    };
+    const fileBlock = (tx, documentId, id, revisionId, kind, title, text) =>
+      tx.documentBlocks.create({
+        id,
+        revisionId,
+        documentId,
+        kind,
+        title,
+        definitionYaml: text,
+        actorId: alice.id,
+        createdAt: "2026-11-24T08:00:00.000Z",
+      });
+    await store.transaction(async (tx) => {
+      await fileBlock(
+        tx,
+        docs.lake.id,
+        block.chart,
+        block.chart1,
+        "chart",
+        "Revenue",
+        blockText.chart1,
+      );
+      await fileBlock(
+        tx,
+        docs.lake.id,
+        block.table,
+        block.table1,
+        "datatable",
+        "Regions",
+        blockText.table,
+      );
+      await fileBlock(
+        tx,
+        docs.lake.id,
+        block.spare,
+        block.spare1,
+        "pricing",
+        "Plans",
+        blockText.spare,
+      );
+      await fileBlock(
+        tx,
+        docs.gone.id,
+        block.gone,
+        block.gone1,
+        "hero",
+        "Gone hero",
+        blockText.gone,
+      );
+    });
     // A saved head: the backup exports the current revision, not the first.
     const savedText = `${yaml("Ingest")}# saved\n`;
     const saved = await store.transaction(async (tx) => {
@@ -363,7 +436,29 @@ test("nightly backup of every live document as the atlas_backup role against act
         appended.headRevisionId,
         lakeImage.bytes,
       );
+      await tx.documentBlocks.pin(appended.headRevisionId, d.id, [
+        { blockId: block.chart, blockRevisionId: block.chart1 },
+        { blockId: block.table, blockRevisionId: block.table1 },
+      ]);
       return appended;
+    });
+    await store.transaction(async (tx) => {
+      await tx.documentBlocks.revise({
+        documentId: docs.lake.id,
+        blockId: block.chart,
+        version: "1",
+        revisionId: block.chart2,
+        definitionYaml: blockText.chart2,
+        actorId: bob.id,
+        createdAt: "2026-11-24T09:00:00.000Z",
+      });
+      await tx.documentBlocks.remove({
+        documentId: docs.lake.id,
+        blockId: block.table,
+        version: "1",
+        deletedBy: bob.id,
+        deletedAt: "2026-11-24T09:30:00.000Z",
+      });
     });
     // The deleted document's head links an image too; it is not exported.
     await store.transaction(async (tx) => {
@@ -390,6 +485,9 @@ test("nightly backup of every live document as the atlas_backup role against act
         appended.headRevisionId,
         goneImage.bytes,
       );
+      await tx.documentBlocks.pin(appended.headRevisionId, d.id, [
+        { blockId: block.gone, blockRevisionId: block.gone1 },
+      ]);
     });
     // A tombstoned document is not exported.
     const softDelete = (d, who) =>
@@ -624,6 +722,18 @@ test("nightly backup of every live document as the atlas_backup role against act
       "comment_threads.resolved_revision_id",
       "comment_threads.revision_id",
       "comment_threads.status",
+      "document_block_revisions.block_id",
+      "document_block_revisions.content_hash",
+      "document_block_revisions.definition_yaml",
+      "document_block_revisions.document_id",
+      "document_block_revisions.id",
+      "document_block_revisions.number",
+      "document_blocks.deleted_at",
+      "document_blocks.document_id",
+      "document_blocks.head_revision_id",
+      "document_blocks.id",
+      "document_blocks.kind",
+      "document_blocks.title",
       "document_tags.document_id",
       "document_tags.label",
       "document_tags.position",
@@ -660,6 +770,10 @@ test("nightly backup of every live document as the atlas_backup role against act
       "hosted_design_pieces.tenant_id",
       "revision_assets.asset_id",
       "revision_assets.revision_id",
+      "revision_block_pins.block_id",
+      "revision_block_pins.block_revision_id",
+      "revision_block_pins.document_id",
+      "revision_block_pins.revision_id",
       "revisions.actor_id",
       "revisions.content_hash",
       "revisions.document_id",
@@ -1052,6 +1166,82 @@ test("nightly backup of every live document as the atlas_backup role against act
     assert.equal(tagFile.includes("Gone tag"), false);
     assert.equal(manifestFile.includes("Customer X"), false);
     assert.equal(report.tagFileCount, 1);
+    // Blocks (DG-80): one file for the lake document, byte-checked against
+    // the manifest, which holds no definition or title. The chart at its
+    // edited head and at the revision the saved text pins, the deleted table
+    // the text still shows, the never-referenced pricing block; nothing of
+    // the deleted document's block.
+    const blockPath = `blocks/${docs.lake.id}.json`;
+    const blockFile = await commentFile(blockPath);
+    assert.deepEqual(manifest.blocks, {
+      scope: {
+        documents: "live",
+        blocks: "live-or-pinned-by-current-revision",
+        revisions: "current-and-pinned",
+        restore: "not-supported",
+      },
+      documentCount: 1,
+      blockCount: 3,
+      revisionCount: 4,
+      files: [
+        {
+          path: blockPath,
+          documentId: docs.lake.id,
+          blockCount: 3,
+          revisionCount: 4,
+          contentHash: sha(blockFile),
+          byteLength: blockFile.byteLength,
+        },
+      ],
+    });
+    const blockRevision = (revisionId, number, text) => ({
+      revisionId,
+      number,
+      contentHash: sha(Buffer.from(text, "utf8")),
+      definitionYaml: text,
+    });
+    assert.deepEqual(JSON.parse(blockFile), {
+      format: "atlas-backup-blocks",
+      formatVersion: 1,
+      documentId: docs.lake.id,
+      revisionId: saved.headRevisionId,
+      blocks: [
+        {
+          blockId: block.chart,
+          kind: "chart",
+          title: "Revenue",
+          deleted: false,
+          headRevisionId: block.chart2,
+          pinnedRevisionId: block.chart1,
+          revisions: [
+            blockRevision(block.chart1, 1, blockText.chart1),
+            blockRevision(block.chart2, 2, blockText.chart2),
+          ],
+        },
+        {
+          blockId: block.table,
+          kind: "datatable",
+          title: "Regions",
+          deleted: true,
+          headRevisionId: block.table1,
+          pinnedRevisionId: block.table1,
+          revisions: [blockRevision(block.table1, 1, blockText.table)],
+        },
+        {
+          blockId: block.spare,
+          kind: "pricing",
+          title: "Plans",
+          deleted: false,
+          headRevisionId: block.spare1,
+          pinnedRevisionId: null,
+          revisions: [blockRevision(block.spare1, 1, blockText.spare)],
+        },
+      ].sort((a, b) => (a.blockId < b.blockId ? -1 : 1)),
+    });
+    assert.equal(blockFile.includes("Gone hero"), false);
+    assert.equal(manifestFile.includes("Revenue"), false);
+    assert.equal(manifestFile.includes("type: bar"), false);
+    assert.equal(report.blockFileCount, 1);
     // Without the arrangement the manifest is exactly the one from before
     // anyone arranged anything: only the section and its bytes differ.
     {
@@ -1572,9 +1762,14 @@ test("nightly backup of every live document as the atlas_backup role against act
       // The live heads, the manifest, the comment files (the lake's thread
       // file, its picture and the people file; the secret draft's comments
       // left with the draft), Alice's and Bob's arrangement files, the
-      // image the lake's head links, the tags file (DG-319) and the
-      // tenant's one theme artwork picture (DG-328).
-      assert.equal(ls().length, pushedSecret + 1 + 3 + 2 + 1 + 1 + 1);
+      // image the lake's head links, the tags file (DG-319), the tenant's
+      // one theme artwork picture (DG-328) and the lake's blocks file
+      // (DG-80).
+      assert.equal(ls().length, pushedSecret + 1 + 3 + 2 + 1 + 1 + 1 + 1);
+      assert.deepEqual(
+        ls().filter((p) => p.startsWith("blocks/")),
+        [`blocks/${docs.lake.id}.json`],
+      );
       assert.deepEqual(
         ls().filter((p) => p.startsWith("theme-artwork/")),
         [`theme-artwork/${sha(themePicture).slice(7)}.svg`],

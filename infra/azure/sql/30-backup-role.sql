@@ -132,3 +132,12 @@ GRANT SELECT (tenant_id, revision, media_type, image_bytes) ON public.hosted_des
 -- the one-time copy of project YAML tags onto their folders ran.
 GRANT SELECT (document_id, label, position, tag_key) ON public.document_tags TO atlas_backup;
 GRANT SELECT (folder_id, label, position, tag_key) ON public.folder_tags TO atlas_backup;
+-- Document blocks (DG-165, schema 96; DG-80): a Markdown document's charts,
+-- tables, comparisons, pricing tables, diagram views and heroes, which its
+-- text only names. Each live block at its current revision and every block
+-- revision a live document's current revision pins, with the definition text
+-- and its hash, read inside the snapshot. Who created, changed or deleted a
+-- block (created_by, actor_id, deleted_by) and when are not read.
+GRANT SELECT (id, document_id, kind, title, head_revision_id, deleted_at) ON public.document_blocks TO atlas_backup;
+GRANT SELECT (id, document_id, block_id, number, definition_yaml, content_hash) ON public.document_block_revisions TO atlas_backup;
+GRANT SELECT (revision_id, document_id, block_id, block_revision_id) ON public.revision_block_pins TO atlas_backup;

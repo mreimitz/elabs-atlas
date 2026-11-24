@@ -307,6 +307,7 @@ export function buildBackupManifest({
   comments = null,
   sharedArrangements = null,
   tags = null,
+  blocks = null,
   themeArtwork = null,
 }) {
   const imageFiles = documentImages?.files ?? [];
@@ -316,6 +317,7 @@ export function buildBackupManifest({
     : [];
   const arrangementFiles = sharedArrangements?.files ?? [];
   const tagFiles = tags?.files ?? [];
+  const blockFiles = blocks?.files ?? [];
   return {
     format: BACKUP_FORMAT,
     formatVersion: BACKUP_FORMAT_VERSION,
@@ -332,6 +334,7 @@ export function buildBackupManifest({
       ...commentFiles,
       ...arrangementFiles,
       ...tagFiles,
+      ...blockFiles,
       ...artworkFiles,
     ].reduce((n, i) => n + i.byteLength, 0),
     ...(catalogSources.length
@@ -352,6 +355,8 @@ export function buildBackupManifest({
     ...(sharedArrangements ? { sharedArrangements } : {}),
     // Present only when an exported document or folder has a tag (DG-319).
     ...(tags ? { tags } : {}),
+    // Present only when a live document has a block (DG-165, DG-80).
+    ...(blocks ? { blocks } : {}),
     // Present only when the tenant holds a theme picture (DG-328).
     ...(themeArtwork ? { themeArtwork } : {}),
   };
@@ -359,8 +364,8 @@ export function buildBackupManifest({
 /**
  * Every file a parsed manifest lists besides itself, as `{path, contentHash}`:
  * the documents, the hosted catalog sources, the document images, the comment
- * files, the Shared with me arrangement files, the tag file and the theme
- * pictures. Readers
+ * files, the Shared with me arrangement files, the tag file, the block
+ * files and the theme pictures. Readers
  * that check a stored backup against its manifest use this one list.
  */
 export function backupManifestFiles(manifest) {
@@ -374,6 +379,7 @@ export function backupManifestFiles(manifest) {
       : []),
     ...(manifest?.sharedArrangements?.files ?? []),
     ...(manifest?.tags?.files ?? []),
+    ...(manifest?.blocks?.files ?? []),
     ...(manifest?.themeArtwork?.files ?? []),
   ].map((f) => ({ path: f.path, contentHash: f.contentHash }));
 }
@@ -1256,6 +1262,184 @@ export function tagsManifest(plan) {
   };
 }
 
+// Document blocks (DG-165, migration 096; DG-80): a Markdown document's
+// charts, tables, comparisons, pricing tables, diagram views and heroes are
+// stored beside its text, and its body only names them (::block{ref=...}).
+// Without them a restored text shows empty references. Per live document
+// that has blocks, one file holds every live block at its current revision
+// and every block revision the document's current version pins (a pin can
+// name an older revision, or a block deleted since, and the text shows
+// exactly that one). Each definition is checked against its stored hash.
+// Restore is out of scope here; the file is a readable record keyed by the
+// IDs the manifest uses.
+export const BACKUP_BLOCKS_ROOT = "blocks";
+export const BACKUP_BLOCKS_SCOPE = Object.freeze({
+  documents: "live",
+  blocks: "live-or-pinned-by-current-revision",
+  revisions: "current-and-pinned",
+  restore: "not-supported",
+});
+// Block definitions are retained in the snapshot, with a bounded memory
+// budget (one definition is at most 1 MiB, migration 096).
+export const BACKUP_MAX_BLOCK_BYTES = 64 * 1024 * 1024;
+const BLOCK_KIND_NAMES = new Set([
+  "chart",
+  "datatable",
+  "comparison",
+  "pricing",
+  "diagram-view",
+  "hero",
+]);
+
+/**
+ * Reads, inside the metadata snapshot, the blocks of the live documents:
+ * every live block at its head revision, and every block revision a live
+ * document's head revision pins. Bounded pages by primary key, a memory
+ * budget, and each definition checked against its content hash (a mismatch
+ * fails the run as `backup-integrity-failed`). Returns a map by document ID
+ * (sorted) of `{revisionId, blocks}`, blocks sorted by ID.
+ */
+async function readBlocks(tx, { documents }) {
+  const heads = new Map(documents.map((d) => [d.id, d.headRevisionId]));
+  let budget = 0;
+  const byDocument = new Map();
+  const blockOf = (documentId, r) => {
+    if (!heads.has(documentId) || !BLOCK_KIND_NAMES.has(r.kind))
+      throw inconsistent();
+    if (!byDocument.has(documentId)) byDocument.set(documentId, new Map());
+    const blocks = byDocument.get(documentId);
+    const blockId = asId(r.block_id);
+    if (!blocks.has(blockId))
+      blocks.set(blockId, {
+        blockId,
+        kind: r.kind,
+        title: r.title,
+        deleted: r.deleted === true,
+        headRevisionId: asId(r.head_revision_id),
+        pinnedRevisionId: null,
+        revisions: new Map(),
+      });
+    const block = blocks.get(blockId);
+    if (block.kind !== r.kind || block.title !== r.title) throw inconsistent();
+    return block;
+  };
+  const revisionOf = (block, r) => {
+    const revisionId = asId(r.revision_id);
+    if (block.revisions.has(revisionId)) return revisionId;
+    if (
+      typeof r.definition_yaml !== "string" ||
+      !r.definition_yaml.isWellFormed() ||
+      !/^sha256:[a-f0-9]{64}$/.test(r.content_hash ?? "")
+    )
+      throw inconsistent();
+    const bytes = Buffer.from(r.definition_yaml, "utf8");
+    budget += bytes.byteLength;
+    if (budget > BACKUP_MAX_BLOCK_BYTES) throw capacity();
+    if (sha256(bytes) !== r.content_hash)
+      throw new StoreError("backup-integrity-failed");
+    block.revisions.set(revisionId, {
+      revisionId,
+      number: asCount(r.number),
+      contentHash: r.content_hash,
+      definitionYaml: r.definition_yaml,
+    });
+    return revisionId;
+  };
+  const pages = async (sql, take) => {
+    for (let after = [null, null]; ;) {
+      const rows = (await tx.query(sql, [...after, BACKUP_PAGE.metadataRows]))
+        .rows;
+      for (const r of rows) take(r);
+      if (rows.length < BACKUP_PAGE.metadataRows) break;
+      after = [rows.at(-1).document_id, rows.at(-1).block_id];
+    }
+  };
+  // Every live block of a live document, at its head revision.
+  await pages(
+    "SELECT b.document_id, b.id AS block_id, b.kind, b.title, b.head_revision_id, false AS deleted, r.id AS revision_id, r.number, r.definition_yaml, r.content_hash FROM document_blocks b JOIN documents d ON d.id=b.document_id AND d.deleted_at IS NULL JOIN document_block_revisions r ON r.id=b.head_revision_id AND r.document_id=b.document_id AND r.block_id=b.id WHERE b.deleted_at IS NULL AND ($1::uuid IS NULL OR (b.document_id, b.id)>($1::uuid, $2::uuid)) ORDER BY b.document_id, b.id LIMIT $3",
+    (r) => revisionOf(blockOf(asId(r.document_id), r), r),
+  );
+  // Every block revision a live document's current revision pins.
+  await pages(
+    "SELECT p.document_id, p.block_id, b.kind, b.title, b.head_revision_id, b.deleted_at IS NOT NULL AS deleted, r.id AS revision_id, r.number, r.definition_yaml, r.content_hash FROM revision_block_pins p JOIN documents d ON d.id=p.document_id AND d.head_revision_id=p.revision_id AND d.deleted_at IS NULL JOIN document_blocks b ON b.document_id=p.document_id AND b.id=p.block_id JOIN document_block_revisions r ON r.id=p.block_revision_id AND r.document_id=p.document_id AND r.block_id=p.block_id WHERE ($1::uuid IS NULL OR (p.document_id, p.block_id)>($1::uuid, $2::uuid)) ORDER BY p.document_id, p.block_id LIMIT $3",
+    (r) => {
+      const block = blockOf(asId(r.document_id), r);
+      if (block.deleted !== (r.deleted === true)) throw inconsistent();
+      block.pinnedRevisionId = revisionOf(block, r);
+    },
+  );
+  const byIdOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return new Map(
+    [...byDocument]
+      .sort(([a], [b]) => byIdOrder(a, b))
+      .map(([documentId, blocks]) => [
+        documentId,
+        {
+          revisionId: heads.get(documentId),
+          blocks: [...blocks.values()]
+            .sort((a, b) => byIdOrder(a.blockId, b.blockId))
+            .map((b) => ({
+              ...b,
+              revisions: [...b.revisions.values()].sort(
+                (x, y) => x.number - y.number,
+              ),
+            })),
+        },
+      ]),
+  );
+}
+
+/**
+ * The block files of one backup: `blocks/<document id>.json` per live
+ * document with blocks, each with the document's current revision ID and
+ * its blocks by ID (kind, title, whether deleted, head and pinned revision
+ * IDs, and the exported revisions with their exact definition text).
+ * Deterministic: sorted, no run ID or time. Null when no live document has
+ * a block.
+ */
+export function planBlocks({ blocks }) {
+  if (!blocks || !blocks.size) return null;
+  const files = [...blocks].map(
+    ([documentId, { revisionId, blocks: list }]) => {
+      const bytes = jsonBytes({
+        format: "atlas-backup-blocks",
+        formatVersion: 1,
+        documentId,
+        revisionId,
+        blocks: list,
+      });
+      return {
+        path: `${BACKUP_BLOCKS_ROOT}/${documentId}.json`,
+        documentId,
+        blockCount: list.length,
+        revisionCount: list.reduce((n, b) => n + b.revisions.length, 0),
+        contentHash: sha256(bytes),
+        byteLength: bytes.byteLength,
+        bytes,
+      };
+    },
+  );
+  return { files };
+}
+
+/** The manifest's `blocks` section: file descriptors only, no definitions. */
+export function blocksManifest(plan) {
+  return {
+    scope: BACKUP_BLOCKS_SCOPE,
+    documentCount: plan.files.length,
+    blockCount: plan.files.reduce((n, f) => n + f.blockCount, 0),
+    revisionCount: plan.files.reduce((n, f) => n + f.revisionCount, 0),
+    files: plan.files.map((f) => ({
+      path: f.path,
+      documentId: f.documentId,
+      blockCount: f.blockCount,
+      revisionCount: f.revisionCount,
+      contentHash: f.contentHash,
+      byteLength: f.byteLength,
+    })),
+  };
+}
+
 async function readSnapshot(tx, { limits, tenantId }) {
   const schema = (
     await tx.query(
@@ -1360,6 +1544,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
     liveDocumentIds: new Set(documents.map((d) => d.id)),
     liveFolderIds: new Set(folders.keys()),
   });
+  const blocks = await readBlocks(tx, { documents });
   const wanted = new Set(comments.personIds);
   for (const a of sharedArrangements) wanted.add(a.subjectId);
   for (const d of documents) wanted.add(d.ownerId).add(d.authorId);
@@ -1467,6 +1652,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
     comments,
     sharedArrangements,
     tags,
+    blocks,
     startedAt: new Date(startedAt).toISOString(),
     sourceSchemaVersion: schema.version,
     folders,
@@ -1552,11 +1738,13 @@ export function createBackupExportServices({
       const arrangementFiles = arrangementPlan?.files ?? [];
       const tagPlan = planTags({ tags: snapshot.tags });
       const tagFiles = tagPlan?.files ?? [];
+      const blockPlan = planBlocks({ blocks: snapshot.blocks });
+      const blockFiles = blockPlan?.files ?? [];
       const artworkPlan = planThemeArtwork({
         pictures: snapshot.themeArtwork,
       });
       const artworkFiles = artworkPlan?.files ?? [];
-      // Image, comment, arrangement, tag and theme picture files count
+      // Image, comment, arrangement, tag, block and theme picture files count
       // towards the same limits, checked before any write.
       if (
         items.length +
@@ -1565,6 +1753,7 @@ export function createBackupExportServices({
           commentFiles.length +
           arrangementFiles.length +
           tagFiles.length +
+          blockFiles.length +
           artworkFiles.length >
           limits.maxDocuments ||
         [
@@ -1574,6 +1763,7 @@ export function createBackupExportServices({
           ...commentFiles,
           ...arrangementFiles,
           ...tagFiles,
+          ...blockFiles,
           ...artworkFiles,
         ].reduce((n, i) => n + i.byteLength, 0) > limits.maxTotalBytes
       )
@@ -1675,7 +1865,7 @@ export function createBackupExportServices({
         });
         totalBytes += commentPlan.people.byteLength;
       }
-      for (const file of [...arrangementFiles, ...tagFiles]) {
+      for (const file of [...arrangementFiles, ...tagFiles, ...blockFiles]) {
         await writer.writeDocument({
           path: file.path,
           bytes: file.bytes,
@@ -1737,6 +1927,7 @@ export function createBackupExportServices({
           ? sharedArrangementsManifest(arrangementPlan)
           : null,
         tags: tagPlan ? tagsManifest(tagPlan) : null,
+        blocks: blockPlan ? blocksManifest(blockPlan) : null,
         themeArtwork: artworkPlan ? themeArtworkManifest(artworkPlan) : null,
       });
       const bytes = manifestBytes(manifest),
@@ -1750,6 +1941,7 @@ export function createBackupExportServices({
           ...commentFiles,
           ...arrangementFiles,
           ...tagFiles,
+          ...blockFiles,
           ...artworkFiles,
         ].map((i) => ({
           path: i.path,
@@ -1781,6 +1973,7 @@ export function createBackupExportServices({
           ? { arrangementFileCount: arrangementFiles.length }
           : {}),
         ...(tagPlan ? { tagFileCount: tagFiles.length } : {}),
+        ...(blockPlan ? { blockFileCount: blockFiles.length } : {}),
         ...(artworkPlan ? { themeArtworkCount: artworkFiles.length } : {}),
         totalBytes,
         privateDraftCount: manifest.privateDraftCount,

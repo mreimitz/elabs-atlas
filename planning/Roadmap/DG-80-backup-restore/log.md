@@ -1,5 +1,11 @@
 # DG-80 log
 
+## 2026-11-24
+
+* **Owner decisions (2026-11-24)**: (1) Proposals and publications go into the nightly git backup; grants and folder owners stay out, because the database restore carries permissions. (2) The restore tool brings chosen documents, or the whole backup, back into a running server and never overwrites: each restored document becomes a new version of its document or a new document. Rebuilding an empty server from the git backup alone is out of scope for now and stays a gap. Order of the remaining repo-side work: blocks, then proposals and publications, then the restore tool, then the restore runbook and inventory. The backup alerts stay with DG-81.
+
+* **Document blocks in the nightly backup (closes the 2026-11-22 gap for the backup, not the operator export)**: the export now reads, inside its snapshot, every live block of a live Markdown document at its current revision and every block revision that document's current revision pins (an older revision or a since-deleted block included), checks each definition against its hash, and writes `blocks/<documentId>.json` plus a `blocks` manifest section without titles or definitions; three column grants added to `infra/azure/sql/30-backup-role.sql`. Unit tests and the backup DB suite cover it; see `docs/managed-storage.md`, "Document blocks (DG-80)". No restore reads the files yet.
+
 ## 2026-11-22
 
 * **New tables outside backup and export (DG-165)**: migration 096 adds `document_blocks`, `document_block_revisions` and `revision_block_pins` (landed in `2b795e2d`). The data-handling inventory lists them, but the backup and export paths do not carry them yet, so a restored or exported document loses its Blocks. Open code gap for this item.

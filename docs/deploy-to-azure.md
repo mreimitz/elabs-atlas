@@ -588,7 +588,7 @@ az containerapp ingress traffic set -n atlas -g "$RG" --revision-weight <previou
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | One diagram was lost or damaged                  | Open it in the backup repository (it is plain YAML) and paste it into a new diagram in Atlas, or restore an earlier version from the diagram's own history in Atlas.                                                                                  |
 | The database is lost, corrupted or badly changed | Use PostgreSQL point-in-time restore to a new server for a moment before the problem (`az postgres flexible-server restore`), point the database URL secrets at the restored server, run the three database jobs, and restart the app. _(unverified)_ |
-| Many diagrams must come back from git            | Not automated yet: the import tool exists but has no Azure job. See [Open points](#open-points).                                                                                                                                                      |
+| Many diagrams must come back from git            | The restore tool brings chosen documents or a whole backup back as new versions or new documents, without overwriting anything ([runbook 8a](managed-runbooks.md#8a-documents-from-the-nightly-git-backup)). It has no Azure job yet. _(unverified)_  |
 
 Restoring through the import makes every imported diagram a shared diagram owned by the person running it, including former private drafts. Tell the owners before doing it.
 

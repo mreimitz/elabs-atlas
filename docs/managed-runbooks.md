@@ -161,7 +161,96 @@ A render service whose `ATLAS_RENDER_ALLOWED_ORIGINS` names a plain `http` origi
 
 **Not verified live.** No render service has been run on Azure from this repository; the Log Analytics query is written against the log fields in `server/managed/http.mjs` and `server/managed/error-chain.mjs`.
 
+## 8. Restoring after data loss
+
+DG-80. Four recovery paths exist; pick by what was lost. The restore inventory below says what each one brings back and what it does not. Owner decision 2026-11-24: restoring into a running server never overwrites anything, and rebuilding an empty server from the git backup alone is out of scope.
+
+| Situation                                                                       | Path                                                                                                                                   |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| One document or folder was deleted and is still in the Trash                    | The person with the right restores it from the Trash ([runbook 5](#5-audited-administrator-recovery-of-a-document)). No operator step. |
+| A document was changed badly, but its history is intact                         | Its owner restores an earlier revision from the document's own history. No operator step.                                              |
+| Documents are gone from the database or damaged, and the server otherwise works | **8a**: the restore tool brings them back from a nightly git backup as new versions or new documents.                                  |
+| The database is lost, corrupted or changed in a way the history cannot undo     | **8b**: PostgreSQL point-in-time restore into a new server, checked in isolation, access reconciled, then cut over. 8a can follow it.  |
+
+### 8a. Documents from the nightly git backup
+
+**Preconditions.** You are an Atlas administrator with a signed-in browser session. You have a database credential for the server, the identity settings (as for the import CLI) and a checkout of this repository at the release the server runs, with `pnpm install` done. The restore tool is not in the operations image (`OPS_SCRIPTS` in `scripts/build-managed.mjs`), so there is no Azure job for it: run it from a machine that reaches the private database, as the import CLI is run.
+
+**Steps.**
+
+1. Clone the backup repository (`atlas-backup-git-url`) and check out the commit to restore from: the last nightly run before the damage, or a later one after an 8b restore (step 9 there). Each commit is one nightly run; `backup_runs` names the commit of each recorded run.
+2. Preview, which writes nothing: `node scripts/restore-managed.mjs --backup <checkout> --actor <your Atlas person ID> --document <id>…` (or `--path <backup path>…`, or `--all`), with the environment described in [managed-storage.md](managed-storage.md), "Restore into a running server (DG-80)". A whole-backup preview is the usual first run; name documents afterwards when only some should come back.
+3. Read every decision. `append` adds the backed-up bytes as a new version of a live document; `create` brings back a deleted or absent one in its original owner's original folder; `skip-identical` needs nothing. For each `rejected` item the reason says why: `folder-missing` needs `--fallback-folder <folderId>` (a team folder, or the owner's own Personal area), `invalid-content-on-shared-document` needs the owner to fix the text by hand, `kind-not-restorable` has no restore path (see the inventory).
+4. Tell the owners of the documents that will change before you apply: an `append` becomes the document's current version, and a restored private draft comes back private to its owner.
+5. Apply exactly the reviewed plan: the same command with `--apply --expect-plan <plan digest from step 2>`. If anything changed since the preview, it refuses with `precondition-failed` and writes nothing; preview again. A failed item does not stop the others; the exit code is 1 when any item failed.
+6. Rerun the same command if it stopped half way: what was written is skipped (`skip-identical`, `restored-earlier`).
+
+**Expected audit record.** One `operator.restore.append` or `operator.restore.create` row per written document, with you as actor and the backed-up document and revision IDs, content hash, path, manifest hash and plan digest in `details`.
+
+**Verify.** Every applied item reports success; the restored documents open for their owners; `SELECT count(*) FROM audit WHERE action LIKE 'operator.restore.%' AND details->>'planDigest' = '<digest>'` equals the number of written items.
+
+**Not verified live.** The tool is tested against a disposable PostgreSQL only (`scripts/integration/managed-restore.test.mjs`). Whether the runtime role's grants suffice for it is not checked; the test ran as the test database's owner.
+
+### 8b. Point-in-time restore of the database
+
+Azure Database for PostgreSQL keeps automatic backups for `postgresBackupRetentionDays` (35 by default, a placeholder until G-RETENTION) and restores them only into a **new** server; the damaged server is never changed by a restore ([managed-deployment.md](managed-deployment.md#azure-resources)). Images live in the database (`asset_bytes`), so this path covers them; there is no Blob Storage.
+
+**Preconditions.** Contributor rights on the resource group (the release workflow's deployer has them), Key Vault Secrets Officer on the vault, the PostgreSQL administrator login (`atlas-db-admin-password`), and the moment `T` just before the damage, in UTC.
+
+**Steps.**
+
+1. **Stop changes.** Atlas has no maintenance mode. Take the app out of service so that no one keeps working on the damaged data (for example `az containerapp ingress disable`, or scale it to zero replicas), and record the time. A nightly backup that runs meanwhile adds a new commit; the earlier ones stay in the backup repository's history.
+2. **Keep the evidence.** Do not delete or change the damaged server. Its audit rows after `T` are what step 6 reconciles, and its data is the only copy of work saved after `T`.
+3. **Restore into isolation.** `az postgres flexible-server restore --resource-group <rg> --name <new server> --source-server psql-<p>-<u> --restore-time <T>`. Give it the delegated subnet and private DNS zone of the original (or, with an existing network, a private endpoint as in [managed-deployment.md](managed-deployment.md#azure-resources)); nothing points at it yet, so no one can reach it through Atlas.
+4. **Check the schema and its integrity.** As the PostgreSQL administrator, on the new server:
+   - `SELECT max(version) FROM schema_migrations` must equal the `SUPPORTED_SCHEMA_VERSION` of the release you will run (`server/managed/schema-version.mjs`). **Lower** (the restore point is older than the last release's migration): run `atlas-migrate` against it in step 5; migrations only add. **Higher** (the release that ran is newer than the one you would deploy): deploy that release or a newer one; never move a database back to an older schema, and never run an older release against it. The readiness probe refuses any other version, so a mismatch shows as `/health/ready` 503, not as damage.
+   - The manifest seals (migration 002) come back with the database and are mandatory: [managed-recovery-seals.md](managed-recovery-seals.md) describes what the readiness query checks.
+   - The last recorded backup: `SELECT started_at, git_commit FROM backup_runs WHERE destination = 'git' ORDER BY started_at DESC LIMIT 1`; later nightly commits may exist in the backup repository (step 9).
+5. **Credentials and roles.** The login roles and their passwords are server-level and come back as of `T`. Point the four database URL secrets (`atlas-database-url`, `atlas-migration-database-url`, `atlas-backup-database-url`, `atlas-db-admin-url`) at the new server's FQDN as new versions in Key Vault. Then run, in order: `atlas-db-roles-init` (sets each role's password to the Key Vault value again, in case one was rotated after `T`), `atlas-migrate` when step 4 said so, and `atlas-db-roles` (grants, refuses an unsupported schema version).
+6. **Reconcile access changed after `T`.** The restored database has forgotten every access decision made after `T`: suspensions, sign-outs, removed administrators, revoked API keys, removed folder access and recorded losses of eligibility are undone, and the sessions and keys they ended are live again. Before reopening:
+   - On the **damaged** server, if it is still readable, list them: `SELECT created_at, actor_id, action, resource_id FROM audit WHERE created_at > '<T>' ORDER BY created_at`, looking first at `admin.user.suspend`, `admin.user.sign-out`, `admin.role.revoke`, `admin.session.revoke`, `api-key.revoke` and changes to folder access. Repeat each change that removed access with runbook 1 (suspend, sign out, remove administrator), runbook 3 (group access) or the folder's sharing settings. `admin.user.sign-out` also ends the person's API keys.
+   - People who lost eligibility in the directory after `T` lose it again at their next re-check, but only while the server holds a directory token for them ([managed-identity.md](managed-identity.md), "Without a held token"); for anyone whose access must end now, sign them out with runbook 1.
+   - If the damaged server is not readable, there is no record of those decisions: ask the people who made them, and sign out everyone whose access is in doubt. **Gap:** a fleet-wide session revocation does not exist; replacing `ATLAS_API_KEY_PEPPER` ends every API key at once (runbook 6), there is no equivalent for sessions.
+7. **Cut over.** Start a new app revision so it reads the new secrets, re-enable ingress, and check `GET /health/ready` is 200 on the new revision.
+8. **Verify.** Sign in as an ordinary employee and as an administrator; open documents saved shortly before `T`; the next nightly backup records a `backup_runs` row on the new server.
+9. **Bring back later work.** Documents saved between `T` and the last good nightly backup are in that backup's git commit: restore them with 8a from that commit. Anything saved after that backup, and everything the backup does not carry (inventory), is lost unless it can be read from the damaged server.
+10. **Retire the old server** only after the owner agrees the restore is complete; until then it is evidence.
+
+**Expected audit record.** None from Atlas for the database restore itself (it is an Azure operation in the activity log). Step 6 writes the audit rows of each repeated change; step 9 writes `operator.restore.*` rows.
+
+**Not verified live.** No point-in-time restore has run on Azure from this repository, and no restore has been timed against the one-hour and four-hour targets; both are DG-123 (pilot acceptance). The `az` arguments for network placement of the restored server are not checked.
+
+### Restore inventory
+
+What each path brings back. "As of `T`" means the state at the restore point, including access that was removed after it.
+
+| What                                                              | Point-in-time restore (8b)                                                                                                   | Nightly git backup and restore tool (8a)                                                                                                  |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Schema version (`schema_migrations`)                              | As of `T`; must match the release (8b step 4).                                                                               | Not applicable: the tool needs a running server at the supported version and reads backup format version 1.                               |
+| Diagrams, components, Markdown documents: current text            | As of `T`.                                                                                                                   | Restored as a new version or a new document; nothing is overwritten.                                                                      |
+| Their history (earlier revisions)                                 | As of `T`.                                                                                                                   | Not restored; git history holds earlier nightly states only.                                                                              |
+| Other kinds (catalog entries, presentations, templates, profiles) | As of `T`.                                                                                                                   | In the backup, refused by the tool (`kind-not-restorable`).                                                                               |
+| Images (`asset_bytes`), blocks, comments, tags, arrangements      | As of `T`.                                                                                                                   | In the backup, not restored by the tool.                                                                                                  |
+| Publications, proposals, folder publication requests              | As of `T`.                                                                                                                   | Current ones in the backup, not restored by the tool.                                                                                     |
+| Folders and ownership                                             | As of `T`.                                                                                                                   | Folder paths and document owners are in the backup; a restored document goes to its original folder if it still exists, else a named one. |
+| Grants (folder access, administrator grants)                      | As of `T`, including grants removed after `T`: reconcile (8b step 6).                                                        | Not in the backup; a restored document has its folder's current access.                                                                   |
+| Audit rows                                                        | Up to `T`; later rows only on the damaged server.                                                                            | Not in the backup; the tool appends one row per write.                                                                                    |
+| Sessions                                                          | As of `T`, including sessions ended after `T`: reconcile (8b step 6). Stored as token hashes.                                | Not in the backup.                                                                                                                        |
+| Personal API keys                                                 | As of `T`, including keys revoked after `T`. The pepper is in Key Vault, unchanged.                                          | Not in the backup.                                                                                                                        |
+| Held directory tokens                                             | As of `T`; readable while their cursor key is still listed in `atlas-cursor-keys`.                                           | Not in the backup.                                                                                                                        |
+| Database login roles and passwords                                | As of `T` (server-level); reset with `atlas-db-roles-init` (8b step 5).                                                      | Not applicable.                                                                                                                           |
+| Key Vault secrets (cursor keys, pepper, client secret, tokens)    | Not in the database. Key Vault keeps every version, with 90-day soft delete and purge protection.                            | Not in the backup.                                                                                                                        |
+| Infrastructure (network, server settings, app, jobs)              | Not restored; re-deploy the templates in `infra/azure/` ([managed-deployment.md](managed-deployment.md#provisioning-order)). | Not applicable.                                                                                                                           |
+| Container images                                                  | In the container registry; rebuild from the release commit if lost.                                                          | Not applicable.                                                                                                                           |
+| Render and convert services                                       | Hold no data; nothing to restore.                                                                                            | Not applicable.                                                                                                                           |
+
+**Who can delete a recovery copy.** The app's credential (`atlas_runtime`) and the backup role cannot reach the automatic database backups; deleting them takes Azure rights on the server, which the deployer's Contributor role has ([managed-deployment.md](managed-deployment.md#open-items), "Narrower deployer role"). The nightly backup pushes without force, but its deploy key has write access to the backup repository; branch protection against a forced push is not set up by this repository. Neither has been checked on a live deployment.
+
+**Not verified live.** The whole inventory is read from the code and templates of this repository, not from a restored deployment.
+
 ## What these runbooks do not cover
 
 - Fleet-wide session revocation, a group-level "revoke" route, reading audit rows through Atlas, and break-glass access to content: not implemented.
+- A maintenance mode, an Azure job for the restore tool, and rebuilding an empty server from the git backup: not implemented (runbook 8).
+- Measured restore times, and a restore run by an operator other than the runbook's author: DG-123 (pilot acceptance).
 - The agreed revocation window, deleted-document retention and the real administrator group: owner decisions and live Entra checks in DG-123 (pilot acceptance) and G-IDENTITY.

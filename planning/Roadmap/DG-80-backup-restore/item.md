@@ -80,8 +80,8 @@ release: internal-v1
 
 Checked against main `8e3162e3`'s code and tests, not against this log. Still missing:
 
-- There is no restore runbook or restore inventory (schema versions, pictures, keys, grants, sessions).
-- There is no tool to bring many documents back from the git backup on Azure.
+- There is no restore runbook or restore inventory (schema versions, pictures, keys, grants, sessions). Since 2026-11-24: runbook 8 in `docs/managed-runbooks.md`, not yet followed live (DG-123).
+- There is no tool to bring many documents back from the git backup on Azure. Since 2026-11-24 the restore tool exists (`scripts/restore-managed.mjs`), but not as an Azure job: it is not in the operations image.
 - Nobody has restored the database to a test copy and timed it, and no live Azure backup run is evidenced.
 - No alert fires when a backup fails or gets old (with DG-81), and the backup leaves out permissions, proposals and publications.
 

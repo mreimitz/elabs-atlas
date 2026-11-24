@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import { chromium } from "@playwright/test";
 import {
   CHROMIUM_ARGS,
+  createRenderService,
   GRANT_HEADER,
   MAX_PNG_PAGES,
   parseJob,
@@ -633,4 +634,32 @@ test("parseJob keeps only origin + pageUrl as the target", () => {
   const withDefaults = parseJob(defaults, origins);
   assert.equal(withDefaults.width, 960);
   assert.equal(withDefaults.deadlineMs, 60_000);
+});
+
+test("the service takes the web server's token rule: 32 to 512 visible ASCII characters", () => {
+  // DG-226 F8: the web server refuses ATLAS_RENDER_SERVICE_TOKEN outside this rule
+  // (render-service-client.mjs); the service used to take any string of 32 characters or more.
+  const service = (token) =>
+    createRenderService({
+      token,
+      allowedOrigins: [ORIGIN],
+      launch: () => Promise.reject(new Error("not launched")),
+      logger: () => {},
+    });
+  for (const token of ["a".repeat(32), "~".repeat(512), "!".repeat(64)])
+    assert.equal(
+      typeof service(token).handle,
+      "function",
+      `${token.length} accepted`,
+    );
+  for (const [why, token] of [
+    ["31 characters", "a".repeat(31)],
+    ["513 characters", "a".repeat(513)],
+    ["a space", `${"a".repeat(32)} b`],
+    ["a tab", `${"a".repeat(32)}\tb`],
+    ["a newline", `${"a".repeat(32)}\n`],
+    ["non-ASCII", `${"a".repeat(32)}é`],
+    ["not a string", 1e32],
+  ])
+    assert.throws(() => service(token), /token/, why);
 });

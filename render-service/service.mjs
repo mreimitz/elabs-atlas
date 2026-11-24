@@ -92,7 +92,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GRANT_CHARS = /^[\x21-\x7e]+$/;
 /** A path-absolute reference with optional query and fragment, visible ASCII only. */
 const PAGE_URL_CHARS = /^\/[\x21-\x7e]*$/;
-const MIN_TOKEN_LENGTH = 32;
+/**
+ * The bearer token: 32 to 512 visible ASCII characters, the rule the web server applies to
+ * `ATLAS_RENDER_SERVICE_TOKEN` (server/managed/render-service-client.mjs), so a token one side
+ * takes the other does not refuse.
+ */
+export const SERVICE_TOKEN = /^[\x21-\x7e]{32,512}$/;
 
 export class RenderServiceError extends Error {
   constructor(status, code, message, { retryable = false } = {}) {
@@ -255,9 +260,9 @@ export function createRenderService({
   relaunchDelaysMs = [500, 1_000, 2_000, 5_000, 10_000, 30_000],
   maxAnswerBytes = MAX_ANSWER_BYTES,
 } = {}) {
-  if (typeof token !== "string" || token.length < MIN_TOKEN_LENGTH)
+  if (typeof token !== "string" || !SERVICE_TOKEN.test(token))
     throw new Error(
-      `The render service token must be a string of at least ${MIN_TOKEN_LENGTH} characters.`,
+      "The render service token must be 32 to 512 visible ASCII characters.",
     );
   if (typeof launch !== "function")
     throw new Error("The render service needs a browser launcher.");

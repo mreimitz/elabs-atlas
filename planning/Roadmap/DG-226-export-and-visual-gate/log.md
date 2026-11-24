@@ -1,5 +1,12 @@
 # Export and visual gate: server-side PDF and thumbnails, measured rules Update Log
 
+## 2026-11-24
+
+* **Render review follow-ups F2, F8 and the F6 comment** ([finding](../../../docs/findings/2026-11-23-render-grant-security-review.md)):
+  * F2: one render job per person at a time, taken in the export service (`server/managed/story-exports.mjs`, `RENDER_JOBS_PER_PERSON` 1) where a job starts, not on every request: the history panel asks two thumbnails at once (`THUMBNAIL_LIMIT`), so a per-request slot of one would fail its second picture, and kept or shared routes need no slot. A person's next jobs wait in order (at most `RENDER_JOBS_WAITING_PER_PERSON` 4; one more is 429 `capacity-exceeded`, retryable), take their grant only once they start, and leave the queue when the caller aborts. It covers the PDF, thumbnails and `story` verb `render` alike. Contract text: `docs/managed-platform-contract.md`, "Story PDF and thumbnails". Unit test `F2: one person runs one render job at a time…` (`scripts/tests/managed-story-exports.test.mjs`) fails without the slot (both of a person's jobs reach the service).
+  * F8: the service takes the web server's token rule, 32 to 512 visible ASCII characters (`SERVICE_TOKEN` in `render-service/service.mjs`, also in `start.mjs`). Unit test in `scripts/tests/render-service.test.mjs` fails without it (a 513-character token was accepted).
+  * F6: the `start.mjs` comment now names the web server's public https origin. Requiring https is not done: the self-hosted compose edition reaches the service as `http://render:8090` inside its network, and several tests use http, so the owner decides whether compose needs a certificate or an in-network exception (open decision 2026-11-24).
+
 ## 2026-11-23
 
 * **Follow-ups from the render security review** ([finding](../../../docs/findings/2026-11-23-render-grant-security-review.md), owner decision 2026-11-23 under DG-382). Three small fixes belong to this item's service code; none holds the deployment:

@@ -21,6 +21,8 @@ import {
   storyPdfParts,
 } from "../../server/managed/export-records.mjs";
 import {
+  RENDER_JOBS_PER_PERSON,
+  RENDER_JOBS_WAITING_PER_PERSON,
   STORY_PRINT_VIEW,
   createStoryExports,
   storyPdfFilename,
@@ -539,6 +541,109 @@ test("thumbnail: concurrent misses share one job", async () => {
   assert.equal(t.service.jobs.length, 1);
   assert.equal(open.png.toString(), "png-1-0");
   assert.equal(end.png.toString(), `png-1-${fixture.pages.length - 1}`);
+});
+
+test("F2: one person runs one render job at a time; the next four wait in turn, one more is 429", async () => {
+  // DG-226 F2: the service draws two jobs at once and answers busy beyond them, so a person
+  // repeating PDF or thumbnail requests must not hold both (security review 2026-11-23).
+  assert.equal(RENDER_JOBS_PER_PERSON, 1);
+  assert.equal(RENDER_JOBS_WAITING_PER_PERSON, 4);
+  const holds = [];
+  const running = new Map();
+  let most = 0;
+  let owner;
+  const t = setup({
+    answer: async (job) => {
+      const who = owner(job.jobId);
+      running.set(who, (running.get(who) ?? 0) + 1);
+      most = Math.max(most, running.get(who));
+      await new Promise((resolve) => holds.push(resolve));
+      running.set(who, running.get(who) - 1);
+      if (job.kind === "pdf")
+        return { pdf: PDF, pageCount: fixture.pages.length };
+      return {
+        pages: fixture.pages.map((page, index) => ({
+          index,
+          scene: page.key,
+          kind: page.kind,
+          png: Buffer.from(`png-${job.jobId}-${index}`),
+          width: job.width,
+          height: Math.round((job.width * 9) / 16),
+        })),
+      };
+    },
+  });
+  owner = (jobId) =>
+    t.grants.minted.find((grant) => grant.jobId === jobId).actor;
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const settle = async () => {
+    for (let i = 0; i < 20; i += 1) await tick();
+  };
+  const ana = person();
+  const ben = person();
+  const thumb = (actor, width) =>
+    t.exports.thumbnail({ actor, storyId: STORY, scene: "s-open", width });
+  // Ana: four thumbnail buckets and a PDF, so five jobs; Ben one thumbnail.
+  const asked = [
+    thumb(ana, 320),
+    thumb(ana, 480),
+    thumb(ana, 640),
+    thumb(ana, 960),
+    t.exports.pdf({ actor: ana, storyId: STORY, requestId: "r1" }),
+    thumb(ben, 480),
+  ];
+  await settle();
+  assert.equal(t.service.jobs.length, 2, "one job of Ana's, Ben's beside it");
+  assert.deepEqual(
+    t.service.jobs.map((job) => owner(job.jobId)),
+    [ana.id, ben.id],
+  );
+  assert.equal(t.grants.minted.length, 2, "a waiting job has no grant yet");
+  // A sixth of Ana's (one running, four waiting) is refused before any grant, retryable.
+  await assert.rejects(
+    t.exports.pdf({ actor: ana, storyId: STORY, requestId: "r2" }),
+    (error) =>
+      failsWith("capacity-exceeded", 429)(error) && error.retryable === true,
+  );
+  assert.equal(t.grants.minted.length, 2);
+  // A waiting job whose caller leaves gives its place back.
+  const leave = new AbortController();
+  // Ana's queue is full; Ben's is not: his second job waits behind his first.
+  const benPdf = t.exports.pdf({
+    actor: ben,
+    storyId: STORY,
+    requestId: "r3",
+    signal: leave.signal,
+  });
+  await settle();
+  assert.equal(t.service.jobs.length, 2);
+  leave.abort();
+  await assert.rejects(benPdf, failsWith("render-cancelled", 503));
+  // Each finished job hands the person's slot to their next, in the order asked.
+  while (holds.length) {
+    holds.shift()();
+    await settle();
+  }
+  await Promise.all(asked);
+  assert.equal(most, 1, "nobody ever had two jobs on the service");
+  assert.equal(t.service.jobs.length, 6, "the cancelled job never ran");
+  assert.deepEqual(
+    t.service.jobs.map((job) => [owner(job.jobId), job.kind, job.width]),
+    [
+      [ana.id, "png", 320],
+      [ben.id, "png", 480],
+      [ana.id, "png", 480],
+      [ana.id, "png", 640],
+      [ana.id, "png", 960],
+      [ana.id, "pdf", undefined],
+    ],
+  );
+  // Every slot was given back: Ana's next job runs at once.
+  const next = t.exports.pdf({ actor: ana, storyId: STORY, requestId: "r4" });
+  await settle();
+  assert.equal(t.service.jobs.length, 7);
+  holds.shift()();
+  await next;
 });
 
 test("story PDF parts: one per page, ids only where the scene was read", () => {

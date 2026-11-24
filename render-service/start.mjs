@@ -1,14 +1,15 @@
 import { createRequire } from "node:module";
-import { CHROMIUM_ARGS, startRenderServer } from "./service.mjs";
+import { CHROMIUM_ARGS, SERVICE_TOKEN, startRenderServer } from "./service.mjs";
 
 /**
  * Entry point of the render service container (`node render-service/start.mjs`).
  *
  * Environment:
- * - `ATLAS_RENDER_SERVICE_TOKEN` (required, at least 32 characters): the bearer the Atlas web
- *   server presents on `POST /v1/jobs`.
- * - `ATLAS_RENDER_ALLOWED_ORIGINS` (required): comma-separated http(s) origins a job may name
- *   (the web server's private origin). Any other origin is refused before the browser is used.
+ * - `ATLAS_RENDER_SERVICE_TOKEN` (required, 32 to 512 visible ASCII characters, the web
+ *   server's rule): the bearer the Atlas web server presents on `POST /v1/jobs`.
+ * - `ATLAS_RENDER_ALLOWED_ORIGINS` (required): comma-separated http(s) origins a job may name:
+ *   the web server's public https origin (`ATLAS_PUBLIC_ORIGIN`), the one it binds grants and
+ *   jobs to. Any other origin is refused before the browser is used.
  * - `ATLAS_HOST` (default 127.0.0.1; the image sets 0.0.0.0) and `PORT` (default 8090).
  *
  * The image carries only `playwright-core`; a repository checkout resolves it through
@@ -34,8 +35,10 @@ function fatal(message) {
 }
 
 const token = process.env.ATLAS_RENDER_SERVICE_TOKEN;
-if (!token || token.length < 32)
-  fatal("ATLAS_RENDER_SERVICE_TOKEN must be set (at least 32 characters).");
+if (!token || !SERVICE_TOKEN.test(token))
+  fatal(
+    "ATLAS_RENDER_SERVICE_TOKEN must be set (32 to 512 visible ASCII characters).",
+  );
 const allowedOrigins = process.env.ATLAS_RENDER_ALLOWED_ORIGINS;
 if (!allowedOrigins) fatal("ATLAS_RENDER_ALLOWED_ORIGINS must be set.");
 const port = Number(process.env.PORT ?? 8090);

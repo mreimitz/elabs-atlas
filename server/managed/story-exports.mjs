@@ -98,6 +98,17 @@ export const THUMBNAIL_CACHE_TTL_MS = 5 * 60_000;
 /** Kept route renders; each is at most 30 PNGs of at most 960 pixels wide. */
 export const THUMBNAIL_CACHE_ENTRIES = 32;
 export const THUMBNAIL_CACHE_BYTES = 64 * 1024 * 1024;
+/**
+ * DG-226 F2 (docs/findings/2026-11-23-render-grant-security-review.md): the render service runs
+ * only a few jobs at once (two by default) and answers `busy` beyond them, so one person runs at
+ * most this many jobs at a time, whatever asks for them (the PDF, a thumbnail, story (verb
+ * render)). Their next jobs wait for that slot in the order asked, at most
+ * `RENDER_JOBS_WAITING_PER_PERSON` of them; one more is 429 `capacity-exceeded` (retryable).
+ * The slot is taken before the grant is minted, so a waiting job's grant does not age. A job that
+ * shares another's run (one kept route) takes no slot of its own.
+ */
+export const RENDER_JOBS_PER_PERSON = 1;
+export const RENDER_JOBS_WAITING_PER_PERSON = 4;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A runtime scene key (render-jobs.mjs `SCENE_KEY`): URL-safe as it stands. */
@@ -197,6 +208,8 @@ export function createStoryExports({
   cacheTtlMs = THUMBNAIL_CACHE_TTL_MS,
   cacheEntries = THUMBNAIL_CACHE_ENTRIES,
   cacheBytes = THUMBNAIL_CACHE_BYTES,
+  jobsPerPerson = RENDER_JOBS_PER_PERSON,
+  waitingPerPerson = RENDER_JOBS_WAITING_PER_PERSON,
 } = {}) {
   if (typeof manifests?.manifest !== "function")
     throw new Error("Story exports require the story manifest service.");
@@ -216,6 +229,57 @@ export function createStoryExports({
   const measured = new Map();
   /** key → Promise of diagnostics, while a measure job runs. */
   const measuring = new Map();
+  /** person id → { running, waiting: [{ start, cancel }] }, while they have a job (F2). */
+  const people = new Map();
+
+  /**
+   * One of the person's job slots (`RENDER_JOBS_PER_PERSON`), waiting in turn for it; resolves to
+   * its release. A full queue is 429 `capacity-exceeded`; an aborted wait `render-cancelled`.
+   */
+  function personSlot(actor, signal) {
+    const id = actor?.id;
+    if (typeof id !== "string" || id === "")
+      throw new RenderJobError("invalid-request", 400);
+    let entry = people.get(id);
+    if (!entry) people.set(id, (entry = { running: 0, waiting: [] }));
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      // Hand the slot to the next waiting job, else give it back.
+      const next = entry.waiting.shift();
+      if (next) return next.start();
+      entry.running -= 1;
+      if (entry.running === 0) people.delete(id);
+    };
+    if (entry.running < jobsPerPerson) {
+      entry.running += 1;
+      return Promise.resolve(release);
+    }
+    if (entry.waiting.length >= waitingPerPerson)
+      throw new RenderJobError("capacity-exceeded", 429, { retryable: true });
+    if (signal?.aborted)
+      throw new RenderJobError("render-cancelled", 503, {
+        reason: "cancelled",
+      });
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        const at = entry.waiting.indexOf(waiter);
+        if (at !== -1) entry.waiting.splice(at, 1);
+        reject(
+          new RenderJobError("render-cancelled", 503, { reason: "cancelled" }),
+        );
+      };
+      const waiter = {
+        start() {
+          signal?.removeEventListener("abort", onAbort);
+          resolve(release);
+        },
+      };
+      entry.waiting.push(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+  }
 
   function requireRender() {
     if (!configured) throw unavailable();
@@ -277,6 +341,35 @@ export function createStoryExports({
 
   /** One service job for `manifest`, under its own grant, ended when the answer is in. */
   async function runJob({
+    actor,
+    manifest,
+    kind,
+    width,
+    signal,
+    view,
+    revisionId,
+    scene,
+    route,
+  }) {
+    const release = await personSlot(actor, signal);
+    try {
+      return await drawJob({
+        actor,
+        manifest,
+        kind,
+        width,
+        signal,
+        view,
+        revisionId,
+        scene,
+        route,
+      });
+    } finally {
+      release();
+    }
+  }
+
+  async function drawJob({
     actor,
     manifest,
     kind,

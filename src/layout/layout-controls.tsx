@@ -117,7 +117,8 @@ export function LayoutControls({ disabled, compact }: LayoutControlsProps) {
           <IconButton
             label={manual ? LAYOUT_LABELS.relayout : LAYOUT_LABELS.autoLayout}
             icon={<RefreshCw />}
-            variant="outline"
+            // DG-454: a bare icon, as every action in the asset bar.
+            variant="ghost"
             size="icon-sm"
             side="bottom"
             disabled={disabled}

@@ -564,9 +564,10 @@ export function ManagedDocumentBadges({ path }: { path: string }) {
       data-slot="managed-document-badges"
       className="flex items-center gap-1.5"
     >
+      {/* DG-454: a state mark is a filled badge, never a bordered one (`ui-controls.md`). */}
       {template ? (
         <Badge
-          variant="outline"
+          variant="secondary"
           title={MANAGED_FILE_LABELS.templateHint}
           data-slot="template-badge"
         >
@@ -574,10 +575,12 @@ export function ManagedDocumentBadges({ path }: { path: string }) {
           {MANAGED_FILE_LABELS.template}
         </Badge>
       ) : null}
+      {/* DG-454: a gray plate, not the accent: a story template's page has Play as its accent,
+          and making a copy is not the most likely next step of reading a template. */}
       {copyable ? (
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           disabled={copying}
           data-slot="use-template"
           onClick={() => {

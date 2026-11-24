@@ -16,3 +16,4 @@ Owner decision 2026-11-22. The UI was collecting buttons, panels and status mark
 - A new control needs a place in the design target. If the target does not show it, do not add it: ask the owner.
 - Adding a control names the control it replaces, or says why it replaces none. A view never ends an item with more controls than the target shows.
 - The same action looks the same everywhere: one icon, one name, one shortcut. Never two entries to the same action on one screen.
+- Every asset view (document, diagram, story, and any asset kind added later) draws its bar through `AssetBar` (`src/shell/asset-bar.tsx`): breadcrumb and state badges left, view switches middle, bare icon actions then More right. Never draw a bar of your own (DG-454; `scripts/tests/asset-bar.test.mjs` enforces it).

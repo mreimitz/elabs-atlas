@@ -167,9 +167,9 @@ export function StoryViewControls({ phone = false }: { phone?: boolean }) {
       {toggle ? (
         <Tooltip>
           <TooltipTrigger asChild>
+            {/* DG-454: no border at rest, as every control in the asset bar. */}
             <Toggle
               size="sm"
-              variant="outline"
               data-story-view={toggle.id}
               pressed={toggle.on}
               onPressedChange={(on) =>

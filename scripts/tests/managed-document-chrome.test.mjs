@@ -321,15 +321,18 @@ function doneButton(markup) {
   return markup.slice(start, markup.indexOf("</button>", start));
 }
 
-test("Done shows the key E while the document has no errors or warnings", () => {
+test("Done is its word alone while the document has no errors or warnings: the key E is named, never a chip (DG-454)", () => {
   for (const issues of [[], [ISSUE("info", 1)]]) {
     const done = doneButton(bar("diagram", "edit", { issues }));
     assert.ok(!done.includes("data-problems"));
-    assert.match(done, />E<\/kbd>/);
+    assert.ok(!done.includes("<kbd"));
+    assert.ok(!done.includes('data-slot="edit-problems-sign"'));
+    assert.match(done, /aria-keyshortcuts="E"/);
+    assert.match(done, />Done</);
   }
 });
 
-test("Done shows the error sign in place of its key while a diagram has errors", () => {
+test("Done shows the error sign beside its word while a diagram has errors", () => {
   const done = doneButton(
     bar("diagram", "edit", {
       issues: [ISSUE("warning", 2), ISSUE("error", 4)],

@@ -10,7 +10,9 @@
  *   Export and no Present.
  * - Reviewer finding 6: the bar's Undo and Redo show on the Story view only; the Slides view and
  *   the map draw their own pair, so one action has one entry.
- * - A diagram's bar keeps Present, its Export, Edit with its E chip, and Undo/Redo.
+ * - DG-454 (owner request 2026-11-24): a diagram's bar draws the same buttons as the story's:
+ *   Edit, Present, Export and More as bare icons in reading (the key E in Edit's tooltip, no
+ *   chip), Done as the one accent in Edit, and its Undo/Redo.
  *
  * Static rendering, no browser.
  */
@@ -465,22 +467,43 @@ test("the bar's Undo and Redo show on the Story view only (reviewer finding 6)",
   }
 });
 
-test("a diagram's bar is unchanged: Present, Export, Edit with its key, Undo and Redo", () => {
+test("a diagram's bar draws the story bar's buttons: Edit, Present, Export and More as bare icons, Done the accent (DG-454)", () => {
   const view = bar("diagram", "view");
   assert.deepEqual(actions(view), ["Edit", "Present (P)", "Export", "More"]);
+  const right = region(view, "diagram-toolbar-actions");
+  assert.doesNotMatch(right, KEY_CHIP, "no key chip");
+  assert.doesNotMatch(right, />Edit<|>Export</, "no labelled button");
+  const editTag = tagOf(view, 'data-slot="managed-document-edit"');
+  assert.match(editTag, /aria-keyshortcuts="E"/, "the key is named");
+  assert.match(editTag, /aria-label="Edit"/);
+  for (const name of ["Edit", "Present (P)", "Export", "More"])
+    assert.doesNotMatch(
+      tagOf(right, `aria-label="${name}"`),
+      new RegExp(`${BORDER.source}|bg-primary(?![-/\\w])`),
+      `${name} is a bare icon`,
+    );
+  // The same Export icon as the story's (owner walk-through 2026-10-19: not the share arrow).
+  const exportAt = right.indexOf('aria-label="Export"');
   assert.match(
-    region(view, "managed-document-edit", "document-file-menu"),
-    KEY_CHIP,
+    right.slice(exportAt, right.indexOf("</button>", exportAt)),
+    /lucide-download/,
   );
-  assert.match(tagOf(view, 'data-slot="managed-document-edit"'), BORDER);
   const edit = bar("diagram", "edit");
   assert.ok(edit.includes('aria-label="Undo"'));
   assert.ok(edit.includes('aria-label="Redo"'));
   assert.ok(actions(edit).includes("Present (P)"));
   assert.ok(actions(edit).includes("Export"));
+  const done = region(edit, "managed-document-edit", "document-file-menu");
+  assert.doesNotMatch(done, KEY_CHIP, "Done has no key chip");
   assert.match(
-    region(edit, "managed-document-edit", "document-file-menu"),
-    KEY_CHIP,
+    tagOf(edit, 'data-slot="managed-document-edit"'),
+    /bg-primary(?![-/\w])/,
+    "Done is the accent",
+  );
+  assert.equal(
+    (edit.match(/bg-primary(?![-/\w])/g) ?? []).length,
+    1,
+    "Done is the bar's one accent",
   );
   assert.doesNotMatch(
     edit,

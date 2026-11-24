@@ -58812,7 +58812,39 @@ async function storyEditorWalk(origin, { admin }) {
   await expect(admin.locator('[data-slot="explore-opening"]')).toBeVisible({
     timeout: 60000,
   });
+  // DG-454 (owner 2026-11-24): the story's bar is the one asset bar, its folder breadcrumb
+  // first, then its state. Captured in both themes.
+  for (const theme of [LIGHT, DARK]) {
+    await preferTheme(admin, theme);
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(admin.locator('[data-slot="explore-opening"]')).toBeVisible({
+      timeout: 60000,
+    });
+    await expect
+      .poll(() => appliedTheme(admin), { timeout: 10000 })
+      .toBe(theme);
+    await verify(
+      `${who} (${theme}): the story's bar is the one asset bar, with its folder breadcrumb before its state`,
+      async () => {
+        await expect(admin.locator("[data-asset-bar]")).toHaveCount(1);
+        const location = admin.locator(
+          '[data-asset-bar] [data-slot="diagram-toolbar-location"]',
+        );
+        await expect(location.locator("nav li").first()).toBeVisible();
+        await expect(
+          location.locator('[data-slot="asset-bar-state"]'),
+        ).toHaveCount(1);
+      },
+    );
+    await shot(admin, `dg454-story-bar-view-${theme}`);
+  }
+  await preferTheme(admin, LIGHT);
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  await expect(admin.locator('[data-slot="explore-opening"]')).toBeVisible({
+    timeout: 60000,
+  });
   await openDocumentEditor(admin);
+  await shot(admin, "dg454-story-bar-edit-light");
   await view("slides");
   await verify(`${who}: the slides view draws the story`, () =>
     expect(slides).toHaveAttribute("data-slide-id", "s-cover", {
@@ -96895,6 +96927,17 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
       (await appliedTheme(admin)) === theme,
       await appliedTheme(admin),
     );
+    // DG-454: the document's asset bar while reading, the same bar the diagram and story draw.
+    await verify(
+      `${who} (${theme}): the document's bar is the one asset bar, Edit a bare icon named Edit`,
+      async () => {
+        await expect(admin.locator("[data-asset-bar]")).toHaveCount(1);
+        await expect(
+          admin.locator('[data-slot="managed-document-edit"]'),
+        ).toHaveAccessibleName("Edit");
+      },
+    );
+    await shot(admin, `dg454-document-bar-view-${theme}`);
     await moreMenu(
       "Markdown, 1718",
       title,
@@ -96903,6 +96946,7 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
       { masthead: true },
     );
     await openDocumentEditor(admin);
+    await shot(admin, `dg454-document-bar-edit-${theme}`);
     for (const width of [1718, 1280, 1024]) {
       const shape = await at(width);
       const docked = shape.compare === "docked";

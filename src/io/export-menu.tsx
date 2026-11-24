@@ -25,7 +25,6 @@ import {
   FileCode,
   FileText,
   ImageDown,
-  Share,
   Download,
   Layers,
 } from "lucide-react";
@@ -630,17 +629,17 @@ function DocumentExportMenu({
       <DropdownMenu>
         <WithTooltip label={EXPORT_LABELS.export}>
           <DropdownMenuTrigger asChild>
-            {/* Owner walk-through 2026-10-19: named, with the download glyph (the share arrow
-                read as "share"). */}
+            {/* Owner walk-through 2026-10-19: the download glyph (the share arrow read as
+                "share"). DG-454: a bare icon, as the story's and the diagram's Export; its
+                name is in the tooltip. */}
             <Button
               ref={documentExportTrigger}
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon-sm"
               disabled={!source}
               aria-label={EXPORT_LABELS.export}
             >
               <Download aria-hidden="true" />
-              {EXPORT_LABELS.export}
             </Button>
           </DropdownMenuTrigger>
         </WithTooltip>
@@ -741,13 +740,15 @@ function DiagramExportMenu({ compact }: { compact: boolean }) {
           }
         >
           <DropdownMenuTrigger asChild>
+            {/* DG-454: the one Export of every asset bar, a bare download icon (owner
+                walk-through 2026-10-19: the share arrow read as "share"). */}
             <Button
-              variant="outline"
+              variant="ghost"
               size="icon-sm"
               disabled={!drawn}
               aria-label={EXPORT_LABELS.export}
             >
-              <Share aria-hidden="true" />
+              <Download aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
         </span>

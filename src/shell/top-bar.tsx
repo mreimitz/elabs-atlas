@@ -1,5 +1,6 @@
 import { ShellToolbarLocation, ShellToolbarActions } from "./shell-toolbar";
 import { isSavePending } from "./save-pending";
+import { AssetBar } from "./asset-bar";
 import { TreeBranchControls } from "../interaction/tree-branch-controls";
 import { ComponentPublicationControls } from "../components/component-workflow";
 import { HostedComponentPublication } from "../managed/component-publication";
@@ -61,7 +62,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   IconButton,
-  Kbd,
   Popover,
   PopoverAnchor,
   PopoverContent,
@@ -706,13 +706,11 @@ export function TopBar() {
   return (
     // One provider for every tooltip in the bar (`WithTooltip`); `IconButton` brings its own.
     <TooltipProvider>
-      <header
+      {/* DG-454: the one asset bar; this view fills its slots and draws no bar of its own. */}
+      <AssetBar
         ref={headerRef}
-        data-slot="diagram-toolbar"
-        inert={loading || undefined}
-        aria-busy={loading}
+        loading={loading}
         className={cn(
-          "bg-hairline-stripes h-header items-center gap-2 border-b px-4",
           // DG-422 (target-10/11): a phone's Menu and More sit near the edges; the name gets
           // the room between them.
           isMobile && "px-1",
@@ -724,63 +722,69 @@ export function TopBar() {
             : // Off centre, the free room sits either side of the centre controls.
               cn("flex", onDoc && !compact && !drilling && "justify-between"),
         )}
-      >
-        <div
-          data-slot="diagram-toolbar-location"
-          className={cn(
-            "flex min-w-0 items-center gap-2 [&>nav]:min-w-0 [&>*:not(nav)]:shrink-0",
-            (route.kind === "home" || route.kind === "catalog") &&
-              "w-full sm:w-auto",
-            ((onDoc && (compact || drilling || isMobile)) ||
-              (route.kind === "managed" && route.view === "design")) &&
-              "flex-1",
-          )}
-        >
-          {/* DG-422 (RS-32 v2 target-10/11): a phone has one bar, opened by Menu; the reader
+        locationClassName={cn(
+          (route.kind === "home" || route.kind === "catalog") &&
+            "w-full sm:w-auto",
+          ((onDoc && (compact || drilling || isMobile)) ||
+            (route.kind === "managed" && route.view === "design")) &&
+            "flex-1",
+        )}
+        viewsClassName={onDoc ? "min-w-max" : "min-w-0 flex-1"}
+        folded={drilling}
+        location={
+          <>
+            {/* DG-422 (RS-32 v2 target-10/11): a phone has one bar, opened by Menu; the reader
             keeps its back arrow there instead (target-28). */}
-          {isMobile && !readerBar ? <PhoneMenuButton /> : null}
-          {readerBar ? <ReaderBarBack model={readerBar} /> : null}
-          {route.kind === "managed" && route.view === "design" ? (
-            <ShellToolbarLocation />
-          ) : drilling && route.kind === "doc" ? (
-            <DrillBreadcrumb route={route} />
-          ) : (
-            <TitleCrumbs
-              route={route}
-              trail={trail && !compact && !readerBar && !isMobile}
-              titleOnTab={hasTabs && !readerBar && !isMobile}
-              prominent={isMobile}
-            />
-          )}
-          {readerBar ? <ReaderBarPlace model={readerBar} /> : null}
-          {managedPath !== null && !drilling ? (
-            <ManagedDocumentBadges path={managedPath} />
-          ) : null}
-          {/* DG-411: a story's save state sits beside its badges, shown the whole Edit through. */}
-          {storyBar && managedPath !== null && !drilling ? (
-            <ManagedSaveState path={managedPath} always={edit} />
-          ) : null}
-          {/* DG-411 (fix round 1): a story page opened at a named version (`&view=`) says which
+            {isMobile && !readerBar ? <PhoneMenuButton /> : null}
+            {readerBar ? <ReaderBarBack model={readerBar} /> : null}
+            {route.kind === "managed" && route.view === "design" ? (
+              <ShellToolbarLocation />
+            ) : drilling && route.kind === "doc" ? (
+              <DrillBreadcrumb route={route} />
+            ) : (
+              <TitleCrumbs
+                route={route}
+                trail={trail && !compact && !readerBar && !isMobile}
+                titleOnTab={hasTabs && !readerBar && !isMobile}
+                prominent={isMobile}
+              />
+            )}
+            {readerBar ? <ReaderBarPlace model={readerBar} /> : null}
+          </>
+        }
+        state={
+          <>
+            {managedPath !== null && !drilling ? (
+              <ManagedDocumentBadges path={managedPath} />
+            ) : null}
+            {/* DG-411: a story's save state sits beside its badges, shown the whole Edit through. */}
+            {storyBar && managedPath !== null && !drilling ? (
+              <ManagedSaveState path={managedPath} always={edit} />
+            ) : null}
+            {/* DG-411 (fix round 1): a story page opened at a named version (`&view=`) says which
             one it reads, here and only here; the story page itself draws no version line.
             Visual review 2026-11-22: the page always records its view in the address, so the
             badge shows only when that view is not the one the page opens by default (the
             publication of a published story, else the saved head); the target draws none.
             Whether the story is published is the document's own fact: a page reading the saved
             head of a published story shows no publication. */}
-          {route.kind === "story" &&
-          route.view &&
-          shownDocument &&
-          route.view !==
-            (shownDocument.document.publicationId
-              ? "publication-live"
-              : "revision-live") ? (
-            <Badge variant="secondary" data-slot="story-version">
-              {route.view.startsWith("revision")
-                ? TOP_BAR_LABELS.savedVersion
-                : TOP_BAR_LABELS.publishedVersion}
-            </Badge>
-          ) : null}
-          {/* Keep the file input and listeners mounted while drilling. */}
+            {route.kind === "story" &&
+            route.view &&
+            shownDocument &&
+            route.view !==
+              (shownDocument.document.publicationId
+                ? "publication-live"
+                : "revision-live") ? (
+              <Badge variant="secondary" data-slot="story-version">
+                {route.view.startsWith("revision")
+                  ? TOP_BAR_LABELS.savedVersion
+                  : TOP_BAR_LABELS.publishedVersion}
+              </Badge>
+            ) : null}
+          </>
+        }
+        tools={
+          /* Keep the file input and listeners mounted while drilling. */
           <div
             className={drilling ? "hidden" : "contents"}
             inert={drilling || undefined}
@@ -790,20 +794,10 @@ export function TopBar() {
               historyDisabled={lensTarget !== "technical" || lensMoving}
             />
           </div>
-        </div>
-        <div
-          className={drilling ? "hidden" : "contents"}
-          inert={drilling || undefined}
-        >
-          {/* Equal outer tracks center these controls on the canvas, independently of
-              the breadcrumb and action widths. Compact mode preserves their access in a menu. */}
-          <div
-            data-slot="diagram-view-controls"
-            className={cn(
-              "flex items-center justify-center gap-2",
-              onDoc ? "min-w-max" : "min-w-0 flex-1",
-            )}
-          >
+        }
+        views={
+          /* Compact mode preserves the view controls' access in a menu. */
+          <>
             {route.kind === "home" || route.kind === "catalog" ? (
               <BrowserToolbarControls />
             ) : null}
@@ -909,11 +903,10 @@ export function TopBar() {
             lensTarget === "technical" ? (
               <FlowAnimationControl />
             ) : null}
-          </div>
-          <div
-            data-slot="diagram-toolbar-actions"
-            className="flex min-w-max items-center justify-end gap-2 [&>*]:shrink-0"
-          >
+          </>
+        }
+        actions={
+          <>
             {route.kind === "managed" && route.view === "design" ? (
               <ShellToolbarActions />
             ) : null}
@@ -985,9 +978,6 @@ export function TopBar() {
                   slot={
                     managedPath !== null ? "managed-document-edit" : undefined
                   }
-                  accent={edit && storyBar}
-                  // DG-422: a phone's Edit is the story page's pencil on every document.
-                  icon={!edit && ((storyBar && !compact) || isMobile)}
                 />
               </>
             ) : null}
@@ -1107,15 +1097,17 @@ export function TopBar() {
                 }
               />
             )}
-          </div>
-        </div>
-        {drilling ? (
-          <>
-            <TreeBranchControls />
-            <FlowAnimationControl />
           </>
-        ) : null}
-      </header>
+        }
+        after={
+          drilling ? (
+            <>
+              <TreeBranchControls />
+              <FlowAnimationControl />
+            </>
+          ) : null
+        }
+      />
     </TooltipProvider>
   );
 }
@@ -1407,19 +1399,18 @@ function SaveState() {
 }
 
 /**
- * Edit / Done (plan §3.4): slides the editor in or out. The `Kbd` inside would
- * join the accessible name, so the button names itself and hides its visible label and key.
- * While the document has errors or warnings, Done shows their sign in place of the key, and
- * hovering it (or Down Arrow on it) lists them; choosing one reveals it in the editor (owner
- * report 2026-10-18).
+ * Edit / Done (plan §3.4): slides the editor in or out. DG-454 (owner request 2026-11-24): the
+ * same on every asset. Reading, Edit is a bare pencil, its name and the `E` key in its tooltip
+ * (DG-411 target-01). Editing, Done is the screen's one accent (`ui-controls.md`), its word
+ * alone: the key is named by `aria-keyshortcuts`, never a key chip. While the document has
+ * errors or warnings, Done shows their sign beside its word, and hovering it (or Down Arrow on
+ * it) lists them; choosing one reveals it in the editor (owner report 2026-10-18).
  */
 function EditToggle({
   edit,
   diagram,
   managedPath,
   slot,
-  accent = false,
-  icon = false,
 }: {
   edit: boolean;
   /** The open document is a diagram: its compile's issues are its problems. */
@@ -1428,13 +1419,6 @@ function EditToggle({
   managedPath: string | null;
   /** A test hook for a managed document's toggle. */
   slot?: string;
-  /**
-   * Done is the screen's one accent control (a story's page in Edit, `ui-controls.md`). It draws
-   * no key chip: the key is named by `aria-keyshortcuts` (DG-411, keys go in tooltips only).
-   */
-  accent?: boolean;
-  /** DG-411 target-01: a story's Edit in reading, a bare pencil; name and key in its tooltip. */
-  icon?: boolean;
 }) {
   const path = useDiagram((s) => s.path);
   const text = useDiagram((s) => s.text);
@@ -1468,7 +1452,7 @@ function EditToggle({
   const problemsId = useId();
   const problems = useEditProblems(path, edit, diagram);
   const issues = problems?.issues ?? [];
-  // Info alone keeps the key: only errors and warnings put a sign on Done.
+  // Info alone puts nothing on Done: only errors and warnings put a sign on it.
   const sign = issues.some((i) => i.severity === "error")
     ? SEVERITY_STATUS.error
     : issues.some((i) => i.severity === "warning")
@@ -1494,8 +1478,9 @@ function EditToggle({
       <>
         <Tooltip>
           <TooltipTrigger asChild>
+            {/* DG-454: a labelled control that is not the accent is a gray plate. */}
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               data-slot="view-only"
               aria-disabled="true"
@@ -1521,7 +1506,7 @@ function EditToggle({
     [held || editsCopy ? reasonId : null, sign ? problemsId : null]
       .filter(Boolean)
       .join(" ") || undefined;
-  if (icon && !edit)
+  if (!edit)
     return (
       <>
         <WithTooltip label={label} shortcut={TOP_BAR_LABELS.editKey}>
@@ -1545,7 +1530,7 @@ function EditToggle({
       </>
     );
   // The accent Done draws its word alone: no key chip (DG-411); a problem's sign still shows.
-  const chipless = accent && !SignIcon;
+  const chipless = !SignIcon;
   return (
     <>
       <Popover
@@ -1557,7 +1542,7 @@ function EditToggle({
       >
         <PopoverAnchor asChild>
           <Button
-            variant={accent ? "default" : "outline"}
+            variant="default"
             size="sm"
             ref={button}
             data-slot={slot}
@@ -1612,17 +1597,11 @@ function EditToggle({
                       "size-4",
                       // On the accent fill the sign takes the button's ink (amber on the
                       // accent reads at 1.39:1 in dark); its shape still names the severity.
-                      accent
-                        ? "text-current"
-                        : sign === SEVERITY_STATUS.error
-                          ? "text-destructive"
-                          : "text-warning-text",
+                      "text-current",
                       finishing && "invisible",
                     )}
                   />
-                ) : (
-                  <Kbd className={finishing ? "invisible" : undefined}>E</Kbd>
-                )}
+                ) : null}
                 {finishing ? (
                   <LoaderCircle className="absolute inset-0 m-auto size-4 animate-spin motion-reduce:animate-none" />
                 ) : null}
@@ -1765,9 +1744,11 @@ function ViewOptions({
     <div className="flex items-center gap-2">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
+          {/* DG-454: a gray plate. It keeps its label (owner decision 2026-11-01, Q6, a named
+              menu): the sliders alone would be guessed wrong, and it is not the accent. */}
           <Button
             ref={triggerRef}
-            variant="ghost"
+            variant="secondary"
             size="sm"
             data-slot="view-options"
             disabled={disabled}
@@ -1871,22 +1852,22 @@ function ViewOptions({
 /**
  * DG-284 (RS-24 §"Diagram toolbar", owner decision 2026-11-01, Q6): edit mode's one visible
  * Source toggle, showing or hiding the diagram's source beside the canvas without leaving edit
- * mode. A phone keeps its Editor/Canvas switch instead.
+ * mode. A phone keeps its Editor/Canvas switch instead. DG-454: a bare icon beside the
+ * Inspector's, its name in the tooltip; pressed, the toggle's own fill shows it is open.
  */
 function SourceToggle() {
   const open = useMode((s) => s.sourceOpen);
   return (
-    // Named by its visible text alone (no tooltip label overriding it, WCAG 2.5.3).
-    <Toggle
-      variant="outline"
-      size="sm"
-      pressed={open}
-      onPressedChange={modeActions.setSourceOpen}
-      data-slot="diagram-source-toggle"
-    >
-      <Code2 aria-hidden="true" />
-      {TOP_BAR_LABELS.source}
-    </Toggle>
+    <WithTooltip label={TOP_BAR_LABELS.source}>
+      <Toggle
+        size="sm"
+        pressed={open}
+        onPressedChange={modeActions.setSourceOpen}
+        data-slot="diagram-source-toggle"
+      >
+        <Code2 aria-hidden="true" />
+      </Toggle>
+    </WithTooltip>
   );
 }
 
@@ -2181,8 +2162,8 @@ function LensMenuItems() {
 function InspectorToggle({ open }: { open: boolean }) {
   return (
     <WithTooltip label={TOP_BAR_LABELS.inspector}>
+      {/* DG-454: no border at rest, as every icon in the asset bar. */}
       <Toggle
-        variant="outline"
         size="sm"
         pressed={open}
         onPressedChange={editActions.setInspectorOpen}

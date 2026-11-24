@@ -563,7 +563,8 @@ export function PublicationControl({
   }
   return (
     <>
-      <Badge variant="outline">
+      {/* DG-454: a state mark is a filled badge; Publish is a gray plate (`ui-controls.md`). */}
+      <Badge variant="secondary">
         {dirty || meta?.componentState !== "published" ? "Draft" : "Published"}
       </Badge>
       {canPublish ? (
@@ -571,7 +572,7 @@ export function PublicationControl({
           ref={publishButton}
           size="sm"
           aria-label={labels.buttonLabel}
-          variant="outline"
+          variant="secondary"
           onClick={() => {
             setPublished(false);
             setError("");

@@ -1,7 +1,8 @@
 import { authoringRules } from "../../authoring-guidance.mjs";
 import { facade, TOOL_ERROR_CODES } from "./facades.mjs";
-import { groupOf, TOOL_GROUPS } from "./groups.mjs";
-import { ERROR_HINTS } from "./errors.mjs";
+import { groupOf } from "./groups.mjs";
+import { ERROR_HINTS, ToolArgumentError } from "./errors.mjs";
+import { SKILL_NAMES } from "./skill-package.mjs";
 import {
   CATALOG_AUTHORING_EXAMPLE,
   HOSTED_KINDS,
@@ -51,6 +52,13 @@ export const GUIDE_TOPICS = Object.freeze([
   "collaboration",
   "errors",
 ]);
+
+/**
+ * DG-333 "Served skill" (owner decision 2026-11-24, "Assistants too"): the verbs after the
+ * topics that hand a connected assistant the Atlas skill package, the files the settings
+ * MCP tab's download holds. Offered with the skill service and the session read.
+ */
+export const GUIDE_SKILL_VERBS = Object.freeze(["skills", "skill-file"]);
 
 /** The kinds that are not diagram types, each offered with its tools. */
 export const DOCUMENT_GUIDE_KIND = "doc";
@@ -309,21 +317,7 @@ const family = (kind) =>
     : "diagram";
 
 const GROUPS =
-  "A tool outside your listed groups is out of reach until tools_enable saves its group and the client reconnects (each worked-example call names its group; toolsByGroup names every tool of every group).";
-
-/**
- * DG-333: every offered tool's name, by group in listing order, so a client
- * whose list shows only some groups still learns what tools_enable adds.
- * Names only: the descriptions arrive with tools/list once a group is on.
- */
-function toolsByGroup(tools) {
-  const byGroup = Object.fromEntries(TOOL_GROUPS.map((group) => [group, []]));
-  for (const entry of tools)
-    byGroup[entry.group ?? groupOf(entry.name) ?? "core"].push(entry.name);
-  return Object.fromEntries(
-    Object.entries(byGroup).filter(([, names]) => names.length),
-  );
-}
+  "A tool outside your listed groups is out of reach until tools_enable saves its group and the client reconnects (each worked-example call names its group; tools_enable without groups names every tool of every group).";
 
 /** Kinds a client can draft that are not diagram types. */
 const OTHER_KINDS = {
@@ -615,20 +609,9 @@ const TOPIC_SPECS = {
         kinds: { type: "array" },
         otherKinds: { type: "array" },
         sessionRules: { type: "string" },
-        toolsByGroup: {
-          type: "object",
-          additionalProperties: { type: "array", items: { type: "string" } },
-        },
         workedExample: { type: "object" },
       },
-      required: [
-        "kind",
-        "steps",
-        "kinds",
-        "sessionRules",
-        "toolsByGroup",
-        "workedExample",
-      ],
+      required: ["kind", "steps", "kinds", "sessionRules", "workedExample"],
     },
   },
   find: {
@@ -711,6 +694,8 @@ export function guideTool({
   projects = false,
   products = false,
   stories = false,
+  skills,
+  sessions,
   mapError,
   maxBodyBytes,
 }) {
@@ -746,7 +731,6 @@ export function guideTool({
       otherKinds: otherKinds(),
       sessionRules: HOSTED_RULES,
       groups: GROUPS,
-      toolsByGroup: toolsByGroup(tools),
       workedExample: workedExample(chosen, offered()),
     }),
     find: (chosen) => ({ rules: pick(FIND, chosen) }),
@@ -800,6 +784,12 @@ export function guideTool({
       ];
     }),
   );
+  if (
+    typeof skills?.manifest === "function" &&
+    typeof skills?.file === "function" &&
+    typeof sessions?.read === "function"
+  )
+    Object.assign(verbs, skillVerbs({ skills, sessions }));
   return facade({
     name: "guide",
     whenNot: "reading or saving documents.",
@@ -814,4 +804,99 @@ export function guideTool({
     mapError,
     maxBodyBytes,
   });
+}
+
+const SKILL_FILE_OUTPUT = {
+  type: "object",
+  properties: {
+    skill: { type: "string" },
+    path: { type: "string" },
+    version: { type: "string" },
+    build: { type: "string" },
+    text: { type: "string" },
+  },
+  required: ["skill", "path", "version", "build", "text"],
+};
+
+/**
+ * guide's skill verbs over the skill service (skill-service.mjs). The package is the same
+ * text for everyone; the session read is the one the browser routes take (session.read),
+ * so a person whose session is refused gets no file either.
+ */
+function skillVerbs({ skills, sessions }) {
+  const skill = {
+    type: "string",
+    enum: [...SKILL_NAMES],
+    description: "A skill guide verb skills lists.",
+  };
+  const path = {
+    type: "string",
+    minLength: 1,
+    maxLength: 200,
+    description:
+      "A file of that skill, as guide verb skills lists it (SKILL.md first).",
+  };
+  return {
+    skills: {
+      summary:
+        "The Atlas skill package for your client: each skill with its description and files (path, bytes), stamped with the tool contract version and the server's build. The same files the settings MCP tab downloads; read each with skill-file and install it in the skill's own folder, keeping the paths.",
+      hint: "read",
+      properties: {},
+      example: {},
+      errors: ["invalid-request"],
+      output: {
+        type: "object",
+        properties: {
+          version: { type: "string" },
+          build: { type: "string" },
+          skills: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                description: { type: "string" },
+                files: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      path: { type: "string" },
+                      bytes: { type: "integer" },
+                    },
+                    required: ["path", "bytes"],
+                  },
+                },
+              },
+              required: ["name", "description", "files"],
+            },
+          },
+        },
+        required: ["version", "build", "skills"],
+      },
+      run: async ({ actor }) => {
+        await sessions.read(actor);
+        return skills.manifest();
+      },
+    },
+    "skill-file": {
+      summary:
+        "One file of a skill's package, its text as the download holds it (links between files are relative inside the skill's folder).",
+      hint: "read",
+      properties: { skill, path },
+      required: ["skill", "path"],
+      example: { skill: "atlas", path: "SKILL.md" },
+      errors: ["invalid-request"],
+      output: SKILL_FILE_OUTPUT,
+      run: async ({ actor, args }) => {
+        await sessions.read(actor);
+        const file = skills.file(args.skill, args.path);
+        if (!file)
+          throw new ToolArgumentError([
+            `path ${JSON.stringify(args.path)} is not a file of skill ${args.skill}; its files: ${skills.paths(args.skill).join(", ")}.`,
+          ]);
+        return { skill: args.skill, path: args.path, ...file };
+      },
+    },
+  };
 }

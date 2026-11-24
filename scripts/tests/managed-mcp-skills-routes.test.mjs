@@ -22,6 +22,7 @@ import { managedRoute } from "../../server/managed/routes/index.mjs";
 import { mcpSkillRoutes } from "../../server/managed/routes/mcp-skills.mjs";
 import {
   createSkillService,
+  skillBundleFileName,
   skillFileName,
 } from "../../server/managed/mcp/skill-service.mjs";
 import { MCP_CONTRACT_VERSION } from "../../server/managed/mcp/authoring-capabilities.mjs";
@@ -36,6 +37,7 @@ function recording(events) {
   return {
     list: () => (events.push("list"), service.list()),
     archive: (name) => (events.push(`archive:${name}`), service.archive(name)),
+    bundle: () => (events.push("bundle"), service.bundle()),
   };
 }
 
@@ -123,6 +125,11 @@ test("both routes are mounted in the managed route table", () => {
     "mcp-skill-download",
   );
   assert.equal(managedRoute("/api/v1/mcp-skills", "POST"), undefined);
+  // Owner decision 2026-11-24 ("One button for all"): every skill in one zip.
+  assert.equal(
+    managedRoute("/api/v1/mcp-skills-bundle", "GET")?.name,
+    "mcp-skills-bundle",
+  );
 });
 
 test("the list names every skill with the contract version and the build", async (t) => {
@@ -148,6 +155,14 @@ test("the list names every skill with the contract version and the build", async
     assert.equal(skill.fileName, skillFileName(skill.name, body.version));
     assert.equal(skill.bytes, service.archive(skill.name).bytes.length);
   }
+  assert.deepEqual(body.bundle, {
+    fileName: skillBundleFileName(body.version),
+    bytes: service.bundle().bytes.length,
+  });
+  assert.equal(
+    body.bundle.fileName,
+    `atlas-skills-${MCP_CONTRACT_VERSION}.zip`,
+  );
   assert.deepEqual(events, ["authenticate", "list"]);
 });
 
@@ -180,9 +195,40 @@ test("one skill downloads as a zip attachment the browser cannot sniff or run", 
   assert.deepEqual(events, ["authenticate", "archive:atlas-diagrams"]);
 });
 
+test("every skill downloads at once as one zip attachment", async (t) => {
+  const { port, events } = await app(t);
+  const response = await call(port, "/api/v1/mcp-skills-bundle");
+  assert.equal(response.status, 200);
+  const fileName = skillBundleFileName(MCP_CONTRACT_VERSION);
+  assert.equal(response.headers["content-type"], "application/zip");
+  assert.equal(
+    response.headers["content-disposition"],
+    `attachment; filename="${fileName}"; filename*=UTF-8''${fileName}`,
+  );
+  assert.equal(response.headers["x-content-type-options"], "nosniff");
+  assert.equal(
+    response.headers["content-security-policy"],
+    "default-src 'none'; sandbox",
+  );
+  assert.equal(response.headers["cross-origin-resource-policy"], "same-origin");
+  assert.equal(response.headers["cache-control"], "no-store");
+  assert.ok(
+    response.body.equals(service.bundle().bytes),
+    "the service's bytes",
+  );
+  assert.deepEqual(events, ["authenticate", "bundle"]);
+  const query = await call(port, "/api/v1/mcp-skills-bundle?skill=atlas");
+  assert.equal(query.status, 400);
+  assert.deepEqual(events, ["authenticate", "bundle", "authenticate"]);
+});
+
 test("without a session the routes answer 401 before identity or the service", async (t) => {
   const { port, events } = await app(t);
-  for (const path of ["/api/v1/mcp-skills", "/api/v1/mcp-skills/atlas"]) {
+  for (const path of [
+    "/api/v1/mcp-skills",
+    "/api/v1/mcp-skills/atlas",
+    "/api/v1/mcp-skills-bundle",
+  ]) {
     const response = await call(port, path, null);
     assert.equal(response.status, 401, path);
     assert.equal(code(response), "authentication-required");
@@ -234,8 +280,13 @@ test("without identity or the skill service the routes answer 503", async (t) =>
     { identity: identity([]), skills: { list: service.list } },
   ]) {
     const port = await running(t, dependencies);
-    const response = await call(port, "/api/v1/mcp-skills/atlas");
-    assert.equal(response.status, 503);
-    assert.equal(code(response), "service-unavailable");
+    for (const path of [
+      "/api/v1/mcp-skills/atlas",
+      "/api/v1/mcp-skills-bundle",
+    ]) {
+      const response = await call(port, path);
+      assert.equal(response.status, 503, path);
+      assert.equal(code(response), "service-unavailable", path);
+    }
   }
 });

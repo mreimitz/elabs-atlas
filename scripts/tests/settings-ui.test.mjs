@@ -410,45 +410,52 @@ test("MCP connection: localhost help in local mode, the hosted endpoint with a k
   assert.match(managedHtml, /Personal → API keys/);
 });
 
-test("DG-333 Served skill: the MCP tab shows the skills' version and build and one download per skill", () => {
+test("DG-333 Served skill: the MCP tab shows the skills' version and build and one download for all of them", () => {
   // The sheet opens with the listing still loading.
   assert.match(
     sheet(employee, { tab: "mcp" }),
     /data-slot="hosted-mcp-skills"[\s\S]*Loading the skills…/,
   );
   const listing = ui.parseMcpSkills({
-    version: "4.8.0",
+    version: "4.9.0",
     build: "2026.11.24",
     skills: [
       {
         name: "atlas",
         description: "Start here for any Atlas work.",
-        fileName: "atlas-4.8.0.zip",
+        fileName: "atlas-4.9.0.zip",
         bytes: 1200,
       },
       {
         name: "atlas-diagrams",
         description: "Diagrams in Atlas.",
-        fileName: "atlas-diagrams-4.8.0.zip",
+        fileName: "atlas-diagrams-4.9.0.zip",
         bytes: 3400,
       },
     ],
+    bundle: { fileName: "atlas-skills-4.9.0.zip", bytes: 4800 },
   });
   const html = renderToStaticMarkup(
     h(ui.McpSkillsList, { state: { status: "ready", listing } }),
   );
-  assert.match(html, /Version 4\.8\.0, build 2026\.11\.24/);
-  assert.equal(html.match(/data-slot="hosted-mcp-skill-download"/g)?.length, 2);
-  for (const name of ["atlas", "atlas-diagrams"]) {
+  assert.match(html, /Version 4\.9\.0, build 2026\.11\.24/);
+  for (const name of ["atlas", "atlas-diagrams"])
     assert.match(html, new RegExp(`data-mcp-skill="${name}"`));
-    assert.match(html, new RegExp(`aria-label="Download the ${name} skill"`));
-  }
+  // Owner decision 2026-11-24 ("One button for all"): one download, every skill at once,
+  // a gray plate (no outline or accent control in the section), no download per skill.
+  assert.equal(html.match(/<button/g)?.length, 1);
   assert.equal(
-    ui.mcpSkillDownloadUrl("atlas-diagrams"),
-    "/api/v1/mcp-skills/atlas-diagrams",
+    html.match(/data-slot="hosted-mcp-skills-download"/g)?.length,
+    1,
   );
-  // Icon buttons only: no labelled, outline or accent control in the section.
+  assert.match(
+    html,
+    /<button class="[^"]*\bbg-secondary\b[^"]*"[^>]*data-slot="hosted-mcp-skills-download"/,
+  );
+  assert.match(html, />Download all</);
+  assert.doesNotMatch(html, /hosted-mcp-skill-download"|Download the atlas/);
   assert.doesNotMatch(html, /data-variant="(?:outline|default)"/);
+  assert.equal(ui.mcpSkillBundleUrl, "/api/v1/mcp-skills-bundle");
   assert.match(
     renderToStaticMarkup(h(ui.McpSkillsList, { state: { status: "failed" } })),
     /The skills could not be loaded/,
@@ -459,6 +466,8 @@ test("DG-333 Served skill: the MCP tab shows the skills' version and build and o
     { ...listing, version: "4.8" },
     { ...listing, skills: [{ ...listing.skills[0], name: "Atlas" }] },
     { ...listing, skills: [{ ...listing.skills[0], bytes: 0 }] },
+    { ...listing, bundle: undefined },
+    { ...listing, bundle: { ...listing.bundle, fileName: "atlas-4.9.0.zip" } },
   ])
     assert.throws(() => ui.parseMcpSkills(bad));
 });

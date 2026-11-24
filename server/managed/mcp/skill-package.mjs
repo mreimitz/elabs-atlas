@@ -1,7 +1,10 @@
 /**
  * DG-333 "Served skill": the six Atlas skills under `mcp/skills/`, served by the hosted
  * server as one zip per skill (owner decision 2026-11-24), each stamped with the tool
- * contract version and the server's release build.
+ * contract version and the server's release build. The settings tab's one download is the
+ * bundle, every skill's folder in one zip (owner decision 2026-11-24, "One button for
+ * all"); a connected assistant reads the same files through `guide` (verbs skills and
+ * skill-file, "Assistants too").
  *
  * A skill zip holds one folder, `<name>/`, with its `SKILL.md` and its references. The
  * skills link each other's files (`../atlas/references/shared-workflow.md`); a client that
@@ -175,12 +178,19 @@ const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 
 /** A zip archive (deflate, UTF-8 names) of `files` below the folder `folder/`. */
 export function zip(folder, files) {
+  return zipEntries(
+    new Map([...files].map(([path, text]) => [`${folder}/${path}`, text])),
+  );
+}
+
+/** A zip archive (deflate, UTF-8 names) of `entries`, its full entry names to text. */
+function zipEntries(entries) {
   const locals = [];
   const centrals = [];
   let offset = 0;
-  for (const path of [...files.keys()].sort()) {
-    const name = Buffer.from(`${folder}/${path}`, "utf8");
-    const data = Buffer.from(files.get(path), "utf8");
+  for (const path of [...entries.keys()].sort()) {
+    const name = Buffer.from(path, "utf8");
+    const data = Buffer.from(entries.get(path), "utf8");
     const packed = deflateRawSync(data, { level: 9 });
     const checksum = crc32(data);
     const header = (signature, central) => {
@@ -225,24 +235,46 @@ export function zip(folder, files) {
 }
 
 /**
- * The served skill set: `{version, build, skills: [{name, description, bytes, zip}]}`,
- * built once from `sources` (see readSkillSources).
+ * The served skill set: `{version, build, skills: [{name, description, files, bytes, zip}],
+ * bundle}`, built once from `sources` (see readSkillSources). `files` is the skill's package
+ * (skillFiles), `bundle` the zip of every skill's folder (skillBundle).
  */
 export function skillPackages(sources, { version, build }) {
-  return {
-    version,
-    build,
-    skills: SKILL_NAMES.map((name) => {
-      const archive = zip(name, skillFiles(sources, name, { version, build }));
-      return {
-        name,
-        description: skillDescription(sources, name),
-        bytes: archive.length,
-        zip: archive,
-      };
-    }),
-  };
+  const skills = SKILL_NAMES.map((name) => {
+    const files = skillFiles(sources, name, { version, build });
+    const archive = zip(name, files);
+    return {
+      name,
+      description: skillDescription(sources, name),
+      files,
+      bytes: archive.length,
+      zip: archive,
+    };
+  });
+  return { version, build, skills, bundle: bundleOf(skills) };
 }
+
+/**
+ * Every skill in one zip: each skill's folder `<name>/` exactly as that skill's own zip
+ * holds it (its `shared/` copies included), so each folder still installs on its own.
+ */
+export function skillBundle(sources, { version, build }) {
+  return bundleOf(
+    SKILL_NAMES.map((name) => ({
+      name,
+      files: skillFiles(sources, name, { version, build }),
+    })),
+  );
+}
+
+const bundleOf = (skills) =>
+  zipEntries(
+    new Map(
+      skills.flatMap(({ name, files }) =>
+        [...files].map(([path, text]) => [`${name}/${path}`, text]),
+      ),
+    ),
+  );
 
 /**
  * The text of server/managed/mcp/skill-sources.mjs (`pnpm mcp:reference` writes it): every

@@ -927,7 +927,7 @@ export interface ManagedClient {
   fileImportService(signal?: AbortSignal): Promise<{ available: boolean }>;
   /**
    * `GET /api/v1/mcp-skills` (DG-333 "Served skill"): the Atlas skills for an MCP client, with
-   * the tool contract version and the build; each downloads from `mcpSkillDownloadUrl`.
+   * the tool contract version and the build; all of them download at once from `mcpSkillBundleUrl`.
    */
   mcpSkills(signal?: AbortSignal): Promise<McpSkills>;
   /**

@@ -602,6 +602,7 @@ export function mcpAdapter({
   tags,
   blocks,
   fileImports,
+  skills,
   toolGroups,
 } = {}) {
   const adapters = {
@@ -681,6 +682,8 @@ export function mcpAdapter({
     (blocks !== undefined && !hasMethods(blocks, BLOCK_SERVICE_METHODS)) ||
     (fileImports !== undefined &&
       !hasMethods(fileImports, ["start", "status"])) ||
+    (skills !== undefined &&
+      !hasMethods(skills, ["manifest", "file", "paths"])) ||
     !Array.isArray(allowedOrigins) ||
     !allowedOrigins.every(validOrigin) ||
     (appOrigin !== undefined && !validOrigin(appOrigin)) ||
@@ -770,6 +773,8 @@ export function mcpAdapter({
       tags,
       blocks,
       fileImports,
+      // DG-333 "Served skill": guide's skill package verbs.
+      skills,
       toolGroups,
       appOrigin,
       clock,

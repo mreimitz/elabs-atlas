@@ -7,8 +7,9 @@
  * a placeholder where the key goes (a real key is never shown or filled in here), and a link to
  * Personal → API keys.
  * It says plainly when keys, and with them hosted connections, are not available on this server
- * yet. Last, the Atlas skills (DG-333 "Served skill"): the version and build they describe and
- * one download per skill, a zip the person adds to their client's skills.
+ * yet. Last, the Atlas skills (DG-333 "Served skill"): the version and build they describe, the
+ * six skills, and one download for all of them (owner decision 2026-11-24, "One button for all"),
+ * a zip with one folder per skill the person adds to their client's skills.
  */
 import { useEffect, useState } from "react";
 import { ArrowRight, Download, KeyRound } from "lucide-react";
@@ -18,12 +19,11 @@ import {
   Button,
   CommandChip,
   DialogSection,
-  IconButton,
   Text,
 } from "@elabs-ai/components-ui";
 import {
   MCP_SKILL_LABELS,
-  mcpSkillDownloadUrl,
+  mcpSkillBundleUrl,
   type McpSkills,
 } from "../managed/mcp-skills";
 import { managedClient } from "../managed/store";
@@ -211,10 +211,10 @@ function McpSkillsSection() {
   return <McpSkillsList state={state} />;
 }
 
-/** Starts the browser's download of one skill's zip (a same-origin attachment). */
-function downloadSkill(name: string, fileName: string) {
+/** Starts the browser's download of every skill's zip (a same-origin attachment). */
+function downloadSkills(fileName: string) {
   const link = document.createElement("a");
-  link.href = mcpSkillDownloadUrl(name);
+  link.href = mcpSkillBundleUrl;
   link.download = fileName;
   link.click();
 }
@@ -250,25 +250,24 @@ export function McpSkillsList({ state }: { state: SkillsState }) {
               <li
                 key={skill.name}
                 data-mcp-skill={skill.name}
-                className="flex items-start gap-3 py-2"
+                className="flex min-w-0 flex-col py-2"
               >
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <Text className="font-medium">{skill.name}</Text>
-                  <Text variant="meta" tone="muted" className="line-clamp-2">
-                    {skill.description}
-                  </Text>
-                </div>
-                <IconButton
-                  label={MCP_SKILL_LABELS.download(skill.name)}
-                  icon={<Download />}
-                  variant="ghost"
-                  size="icon-sm"
-                  data-slot="hosted-mcp-skill-download"
-                  onClick={() => downloadSkill(skill.name, skill.fileName)}
-                />
+                <Text className="font-medium">{skill.name}</Text>
+                <Text variant="meta" tone="muted" className="line-clamp-2">
+                  {skill.description}
+                </Text>
               </li>
             ))}
           </ul>
+          <Button
+            variant="secondary"
+            className="self-start"
+            data-slot="hosted-mcp-skills-download"
+            onClick={() => downloadSkills(state.listing.bundle.fileName)}
+          >
+            <Download aria-hidden="true" />
+            {MCP_SKILL_LABELS.download}
+          </Button>
         </>
       )}
     </DialogSection>

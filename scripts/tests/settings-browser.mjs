@@ -849,14 +849,15 @@ const auditText = (value) =>
 
 /** The skills list a hosted server answers (DG-333), checked against the contract. */
 const MCP_SKILLS = {
-  version: "4.8.0",
+  version: "4.9.0",
   build: "2026.11.24",
   skills: ["atlas", "atlas-diagrams"].map((name) => ({
     name,
     description: `Use the ${name} skill to work in Atlas over MCP.`,
-    fileName: `${name}-4.8.0.zip`,
+    fileName: `${name}-4.9.0.zip`,
     bytes: 2048,
   })),
+  bundle: { fileName: "atlas-skills-4.9.0.zip", bytes: 4096 },
 };
 
 async function mockManaged(page, data, { keysMounted = true } = {}) {
@@ -1718,18 +1719,21 @@ async function managedEmployee(browser) {
   const skills = mcpPane.locator('[data-slot="hosted-mcp-skills"]');
   await expect(
     skills.locator('[data-slot="hosted-mcp-skills-version"]'),
-  ).toHaveText("Version 4.8.0, build 2026.11.24");
+  ).toHaveText("Version 4.9.0, build 2026.11.24");
   const skillRows = await skills
     .locator("[data-mcp-skill]")
     .evaluateAll((rows) => rows.map((row) => row.dataset.mcpSkill));
-  const skillButtons = await skills
-    .getByRole("button", { name: /^Download the [a-z-]+ skill$/ })
+  // Owner decision 2026-11-24 ("One button for all"): one download for every skill.
+  const skillButtons = await skills.getByRole("button").count();
+  const downloadAll = await skills
+    .getByRole("button", { name: "Download all" })
     .count();
   check(
-    `${label}: the MCP tab lists the Atlas skills with the version and one download button each (DG-333)`,
+    `${label}: the MCP tab lists the Atlas skills with the version and one download button for all (DG-333)`,
     JSON.stringify(skillRows) === JSON.stringify(["atlas", "atlas-diagrams"]) &&
-      skillButtons === 2,
-    `${skillRows.join(",")} buttons ${skillButtons}`,
+      skillButtons === 1 &&
+      downloadAll === 1,
+    `${skillRows.join(",")} buttons ${skillButtons}, download all ${downloadAll}`,
   );
   await skills.scrollIntoViewIfNeeded();
   await shot(page, `${label}-mcp-hosted`);

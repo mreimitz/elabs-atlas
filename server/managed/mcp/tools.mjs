@@ -619,6 +619,7 @@ export function createManagedTools({
   folderPublications,
   admin,
   sessions,
+  skills,
   illustrationBuild = typeof sessions?.read === "function"
     ? createIllustrationBuildServices({
         authorize: ({ actor }) => sessions.read(actor),
@@ -3256,6 +3257,9 @@ export function createManagedTools({
       projects: Boolean(projects),
       products: Boolean(products),
       stories: Boolean(stories),
+      // DG-333 "Served skill" (owner decision 2026-11-24): the skill package verbs.
+      skills,
+      sessions,
     }),
   );
 

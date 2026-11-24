@@ -3130,7 +3130,8 @@ async function keysWalk(page, origin) {
   );
   await shot(page, "bea-api-key-listed");
   // DG-333 "Served skill": the MCP tab lists the Atlas skills with the tool contract version
-  // and the build, and one skill downloads as its own zip named after the skill and version.
+  // and the build, and one button downloads every skill at once (owner decision 2026-11-24,
+  // "One button for all"): one zip with one folder per skill.
   await dialog
     .getByRole("tab", { name: "MCP connection", exact: true })
     .click();
@@ -3155,20 +3156,20 @@ async function keysWalk(page, origin) {
   await skills.scrollIntoViewIfNeeded();
   await shot(page, "bea-mcp-skills");
   await verify(
-    "Bea: Download the atlas skill saves one zip holding the skill's folder and its version",
+    "Bea: Download all saves one zip holding every skill's folder and its version",
     async () => {
+      expect(await skills.getByRole("button").count()).toBe(1);
       const [download] = await Promise.all([
         page.waitForEvent("download", { timeout: 30000 }),
-        skills
-          .getByRole("button", { name: "Download the atlas skill" })
-          .click(),
+        skills.getByRole("button", { name: "Download all" }).click(),
       ]);
       expect(download.suggestedFilename()).toBe(
-        `atlas-${MCP_CONTRACT_VERSION}.zip`,
+        `atlas-skills-${MCP_CONTRACT_VERSION}.zip`,
       );
       const bytes = readFileSync(await download.path());
       expect(bytes.readUInt32LE(0)).toBe(0x04034b50);
-      expect(bytes.includes(Buffer.from("atlas/SKILL.md"))).toBe(true);
+      for (const name of SKILL_NAMES)
+        expect(bytes.includes(Buffer.from(`${name}/SKILL.md`))).toBe(true);
     },
   );
   await closeSettings(page, dialog);
@@ -3197,6 +3198,25 @@ async function keysWalk(page, origin) {
     listed.status === 200 &&
       JSON.stringify(names) === JSON.stringify(DOCUMENTED_TOOLS),
     `${names.length} tools`,
+  );
+  // DG-333 (owner decision 2026-11-24, "Assistants too"): the assistant fetches the same
+  // skill package through guide, every skill listed and each file readable.
+  const served = await mcp.call("guide", { verb: "skills" });
+  const skillFile = await mcp.call("guide", {
+    verb: "skill-file",
+    skill: "atlas",
+    path: "SKILL.md",
+  });
+  check(
+    "MCP: guide lists every Atlas skill and reads one skill file, at the tool contract version",
+    !served.isError &&
+      served.value.version === MCP_CONTRACT_VERSION &&
+      JSON.stringify(served.value.skills?.map((skill) => skill.name)) ===
+        JSON.stringify(SKILL_NAMES) &&
+      !skillFile.isError &&
+      skillFile.value.text?.startsWith("---\nname: atlas\n") &&
+      skillFile.value.text.includes(`version: "${MCP_CONTRACT_VERSION}"`),
+    `${served.value.skills?.length} skills, file ${skillFile.value.text?.length}`,
   );
   const tree = await mcp.call("workspace_tree");
   const folder = (name) => tree.value.folders?.find((f) => f.name === name);

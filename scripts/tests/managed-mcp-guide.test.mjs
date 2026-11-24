@@ -24,9 +24,17 @@ import { MCP_BUDGETS } from "../../server/managed/mcp/budgets.mjs";
 import { MANAGED_PROMPTS } from "../../server/managed/mcp/prompts.mjs";
 import {
   GUIDE_PLACEHOLDERS,
+  GUIDE_SKILL_VERBS,
   GUIDE_TOPICS,
   workedCalls,
 } from "../../server/managed/mcp/guide.mjs";
+import { createSkillService } from "../../server/managed/mcp/skill-service.mjs";
+import { MCP_CONTRACT_VERSION } from "../../server/managed/mcp/authoring-capabilities.mjs";
+import {
+  SKILL_NAMES,
+  skillFiles,
+} from "../../server/managed/mcp/skill-package.mjs";
+import { SKILL_SOURCES } from "../../server/managed/mcp/skill-sources.mjs";
 import managedContract from "../../schema/managed-api.v1.json" with { type: "json" };
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -67,6 +75,8 @@ const ADAPTERS = {
   tags: stub,
   // DG-165: the document_block_* tools need the block adapter.
   blocks: stub,
+  // DG-333 "Served skill": guide's skill verbs over the skill service.
+  skills: createSkillService({ build: "guide-test" }),
   flow: {
     fromDirection() {},
     placeholders() {},
@@ -79,7 +89,8 @@ const tools = createManagedTools(ADAPTERS);
 const byName = new Map(tools.map((tool) => [tool.name, tool]));
 const guide = byName.get("guide");
 const kinds = guide.inputSchema.properties.kind.enum;
-const run = (args) => guide.run({ state: {}, args });
+const actor = Object.freeze({ id: "guide-test-person" });
+const run = (args) => guide.run({ state: {}, actor, args });
 
 /** Prompt template slots; the source test checks each is used as `{{slot}}`. */
 const TEMPLATE_SLOTS = ["authoring_rules"];
@@ -120,7 +131,13 @@ const strings = (value) =>
 test("guide is a core facade with the thirteen topics, offered and in the contract", () => {
   assert.deepEqual(facadeProblems(guide), []);
   assert.equal(guide.group, "core");
-  assert.deepEqual(guide.inputSchema.properties.verb.enum, [...GUIDE_TOPICS]);
+  // DG-333 "Served skill" (owner decision 2026-11-24, "Assistants too"): after the
+  // topics, the verbs that hand out the skill package.
+  assert.deepEqual(guide.inputSchema.properties.verb.enum, [
+    ...GUIDE_TOPICS,
+    ...GUIDE_SKILL_VERBS,
+  ]);
+  assert.deepEqual(GUIDE_SKILL_VERBS, ["skills", "skill-file"]);
   assert.deepEqual(GUIDE_TOPICS, [
     "start",
     "find",
@@ -393,4 +410,95 @@ test("DG-384: guide write for documents serves the import recipe", async () => {
   assert.ok(Array.isArray(value.import?.steps), "write doc carries import");
   assert.match(value.import.steps[0], /MarkItDown/);
   assert.match(value.import.steps[4], /image_create/);
+});
+
+// DG-333 "Served skill", owner decision 2026-11-24 ("Assistants too"): a connected
+// assistant fetches the skill package through guide, file by file, as the settings
+// tab's download holds it.
+test("guide verb skills lists the skill package and skill-file reads each file", async () => {
+  const listed = await run({ verb: "skills" });
+  assert.equal(listed.version, MCP_CONTRACT_VERSION);
+  assert.equal(listed.build, "guide-test");
+  assert.deepEqual(
+    listed.skills.map((skill) => skill.name),
+    SKILL_NAMES,
+  );
+  const sources = new Map(Object.entries(SKILL_SOURCES));
+  const stamp = { version: MCP_CONTRACT_VERSION, build: "guide-test" };
+  for (const skill of listed.skills) {
+    assert.ok(skill.description.length > 40, skill.name);
+    const files = skillFiles(sources, skill.name, stamp);
+    assert.deepEqual(
+      skill.files.map((file) => file.path),
+      [...files.keys()].sort(),
+      skill.name,
+    );
+    for (const file of skill.files) {
+      assert.equal(
+        file.bytes,
+        Buffer.byteLength(files.get(file.path)),
+        file.path,
+      );
+      const read = await run({
+        verb: "skill-file",
+        skill: skill.name,
+        path: file.path,
+      });
+      assert.deepEqual(read, {
+        verb: "skill-file",
+        skill: skill.name,
+        path: file.path,
+        version: MCP_CONTRACT_VERSION,
+        build: "guide-test",
+        text: files.get(file.path),
+      });
+    }
+  }
+  const head = await run({
+    verb: "skill-file",
+    skill: "atlas",
+    path: "SKILL.md",
+  });
+  assert.match(head.text, new RegExp(`version: "${MCP_CONTRACT_VERSION}"`));
+});
+
+test("guide skill-file refuses a file the skill does not hold, naming the files", async () => {
+  await assert.rejects(
+    run({
+      verb: "skill-file",
+      skill: "atlas",
+      path: "../atlas-comments/SKILL.md",
+    }),
+    (error) => {
+      assert.equal(error.name, "ToolArgumentError");
+      assert.match(error.issues.join(" "), /SKILL\.md/);
+      return true;
+    },
+  );
+  const { validate } = compileInput(guide.inputSchema);
+  assert.equal(validate({ verb: "skill-file", skill: "atlas" }), false);
+  assert.equal(
+    validate({ verb: "skill-file", skill: "atlas-unknown", path: "SKILL.md" }),
+    false,
+  );
+  assert.equal(
+    validate({ verb: "skill-file", skill: "atlas", path: "SKILL.md" }),
+    true,
+  );
+});
+
+test("guide offers the skill verbs only with the skill service and the session read", () => {
+  const { skills, ...without } = ADAPTERS;
+  assert.ok(skills);
+  const bare = createManagedTools(without).find(
+    (tool) => tool.name === "guide",
+  );
+  assert.deepEqual(bare.inputSchema.properties.verb.enum, [...GUIDE_TOPICS]);
+  const noSession = createManagedTools({
+    ...ADAPTERS,
+    sessions: undefined,
+  }).find((tool) => tool.name === "guide");
+  assert.deepEqual(noSession.inputSchema.properties.verb.enum, [
+    ...GUIDE_TOPICS,
+  ]);
 });

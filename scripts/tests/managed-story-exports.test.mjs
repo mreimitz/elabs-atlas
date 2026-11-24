@@ -2124,7 +2124,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.15.0 (DG-388) the file import routes.
   // 1.16.0 (DG-388) the imported document's source file download.
   // 1.17.0 (DG-333) the MCP skill list and skill download.
-  assert.equal(contract.info.version, "1.17.0");
+  // 1.18.0 (DG-333) every skill at once as one zip (the bundle).
+  assert.equal(contract.info.version, "1.18.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

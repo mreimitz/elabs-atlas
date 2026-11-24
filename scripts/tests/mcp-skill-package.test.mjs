@@ -13,6 +13,7 @@ import {
   REPOSITORY_ONLY,
   SKILL_NAMES,
   readSkillSources,
+  skillBundle,
   skillFiles,
   skillPackages,
 } from "../../server/managed/mcp/skill-package.mjs";
@@ -156,4 +157,20 @@ test("a link to a file no package carries fails the build", () => {
     /atlas-comments\/SKILL\.md links a file no package carries: references\/gone\.md/,
   );
   assert.throws(() => skillFiles(sources, "atlas-unknown", stamp), /Unknown/);
+});
+
+// DG-333 "Served skill", owner decision 2026-11-24 ("One button for all"): the settings
+// tab's one download is every skill at once, one folder per skill.
+test("the bundle is one zip with every skill's folder, each as its own zip holds it", () => {
+  const bundle = skillBundle(sources, stamp);
+  const entries = unzip(bundle);
+  const expected = new Map();
+  for (const skill of served.skills)
+    for (const [name, text] of unzip(skill.zip)) expected.set(name, text);
+  assert.deepEqual([...entries.keys()].sort(), [...expected.keys()].sort());
+  for (const [name, text] of expected)
+    assert.equal(entries.get(name), text, name);
+  for (const name of SKILL_NAMES)
+    assert.ok(entries.has(`${name}/SKILL.md`), name);
+  assert.ok(bundle.equals(skillBundle(sources, stamp)), "deterministic");
 });

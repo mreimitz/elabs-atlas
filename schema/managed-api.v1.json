@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -8157,6 +8157,103 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/McpSkills"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-skills-bundle": {
+      "get": {
+        "operationId": "downloadMcpSkillBundle",
+        "summary": "download every Atlas skill at once as one zip",
+        "description": "DG-333 (owner decision 2026-11-24, \"One button for all\"). Any signed-in person: every skill listMcpSkills names, in one zip holding one folder per skill, each exactly as that skill's own zip (downloadMcpSkill) holds it, so each folder installs on its own. Deterministic: the same release gives the same bytes. No query (a query is 400); reads only, no audit.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-333",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "The zip's byte length."
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"atlas-skills-[0-9]+\\.[0-9]+\\.[0-9]+\\.zip\"; filename\\*=UTF-8''atlas-skills-[0-9]+\\.[0-9]+\\.[0-9]+\\.zip$"
+                },
+                "description": "Always an attachment named `atlas-skills-<contract version>.zip`."
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff"
+                },
+                "description": "The browser uses the stated type only."
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "const": "default-src 'none'; sandbox"
+                },
+                "description": "Opening the file directly runs nothing."
+              },
+              "Cross-Origin-Resource-Policy": {
+                "schema": {
+                  "const": "same-origin"
+                },
+                "description": "Only Atlas pages may load it."
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -25495,9 +25592,25 @@
               "required": ["name", "description", "fileName", "bytes"],
               "additionalProperties": false
             }
+          },
+          "bundle": {
+            "type": "object",
+            "description": "Every skill in one zip (downloadMcpSkillBundle), one folder per skill as each skill's own zip holds it.",
+            "properties": {
+              "fileName": {
+                "type": "string",
+                "pattern": "^atlas-skills-[0-9]+\\.[0-9]+\\.[0-9]+\\.zip$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": ["fileName", "bytes"],
+            "additionalProperties": false
           }
         },
-        "required": ["version", "build", "skills"],
+        "required": ["version", "build", "skills", "bundle"],
         "additionalProperties": false
       },
       "FileImportService": {
@@ -44361,7 +44474,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.8.0"
+      "version": "4.9.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44677,8 +44790,12 @@
       {
         "name": "guide",
         "group": "core",
-        "operations": [],
-        "actions": ["mcp.connect"]
+        "operations": [
+          "listMcpSkills",
+          "downloadMcpSkill",
+          "downloadMcpSkillBundle"
+        ],
+        "actions": ["mcp.connect", "session.read"]
       },
       {
         "name": "spec_validate",
@@ -45870,13 +45987,6 @@
           "decided": "2026-11-23",
           "decision": "Owner decision 2026-11-23 (DG-335)",
           "operations": ["getLinkInfo"]
-        },
-        {
-          "family": "skill-download",
-          "reason": "The skill files a person installs in their MCP client, downloaded from the settings MCP tab. A client already connected reads the same guidance through guide and the tool descriptions.",
-          "decided": "2026-11-24",
-          "decision": "DG-333 milestone Served skill (roadmap item text: the settings MCP tab links the skill package); no separate owner answer on the exclusion yet",
-          "operations": ["listMcpSkills", "downloadMcpSkill"]
         },
         {
           "family": "import-source-bytes",

@@ -87,6 +87,7 @@ const ADAPTERS = [
   "tags",
   "blocks",
   "fileImports",
+  "skills",
 ];
 
 function inert() {
@@ -98,9 +99,10 @@ function inert() {
 }
 
 /** The whole hosted tool registry, in its registration order. */
-export function fullRegistry() {
+export function fullRegistry(adapters = {}) {
   return createManagedTools({
     ...Object.fromEntries(ADAPTERS.map((name) => [name, inert()])),
+    ...adapters,
     appOrigin: "https://atlas.example",
   });
 }

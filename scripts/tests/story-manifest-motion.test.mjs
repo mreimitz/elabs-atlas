@@ -457,7 +457,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.15.0 (DG-388) the file import routes.
   // 1.16.0 (DG-388) the imported document's source file download.
   // 1.17.0 (DG-333) the MCP skill list and skill download.
-  assert.equal(contract.info.version, "1.17.0");
+  // 1.18.0 (DG-333) every skill at once as one zip (the bundle).
+  assert.equal(contract.info.version, "1.18.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

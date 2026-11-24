@@ -964,6 +964,13 @@ function composeWith({
           logger: (event) => logSafely(logger ?? (() => {}), event),
         });
     dependencies.identity = identityAdapter(identity, identityConfig);
+    // DG-333 "Served skill": the Atlas skills for an MCP client, stamped with the tool
+    // contract version and this release: the settings MCP tab downloads them
+    // (GET /api/v1/mcp-skills, one skill or all at once) and a connected assistant reads
+    // the same files through guide (owner decision 2026-11-24).
+    dependencies.skills = createSkillService({
+      build: releaseVersion ?? "development",
+    });
     // DG-388 convert service (protocol v1): both settings or neither. Without a
     // usable service every import feature answers 503 convert-unavailable, not
     // retryable; web readiness never waits for it (readiness.mjs probes identity,
@@ -1912,6 +1919,9 @@ function composeWith({
             typeof dependencies.fileImports?.start === "function"
               ? dependencies.fileImports
               : undefined,
+          // DG-333 "Served skill": guide's skill package verbs (owner decision
+          // 2026-11-24, "Assistants too").
+          skills: dependencies.skills,
           // DG-227: the story tools over the story-contract and manifest services.
           ...(typeof dependencies.presentationContracts?.contract ===
             "function" &&
@@ -2046,12 +2056,6 @@ function composeWith({
     dependencies.renderStatus = createRenderStatus({
       status: renderStatus,
       service: dependencies.renderService,
-    });
-  // DG-333 "Served skill": the Atlas skills a signed-in person downloads for an MCP client,
-  // stamped with the tool contract version and this release (GET /api/v1/mcp-skills).
-  if (dependencies.identity)
-    dependencies.skills = createSkillService({
-      build: releaseVersion ?? "development",
     });
   const status = Object.freeze({
     store: storeResult.status,

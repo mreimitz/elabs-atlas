@@ -20,7 +20,7 @@ export {
 export { McpSkillsList } from "../../../src/settings/mcp-tab";
 export {
   MCP_SKILL_LABELS,
-  mcpSkillDownloadUrl,
+  mcpSkillBundleUrl,
   parseMcpSkills,
 } from "../../../src/managed/mcp-skills";
 export {

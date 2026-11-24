@@ -12,7 +12,9 @@ import { attachmentDisposition } from "./file-imports.mjs";
 /**
  * DG-333 "Served skill": `GET /api/v1/mcp-skills` (`listMcpSkills`) lists the Atlas skills a
  * person installs in an MCP client, with the tool contract version and the build the server
- * runs; `GET /api/v1/mcp-skills/{skill}` (`downloadMcpSkill`) is one skill's zip. Any
+ * runs; `GET /api/v1/mcp-skills/{skill}` (`downloadMcpSkill`) is one skill's zip and
+ * `GET /api/v1/mcp-skills-bundle` (`downloadMcpSkillBundle`) every skill in one zip, the
+ * settings tab's one download (owner decision 2026-11-24, "One button for all"). Any
  * signed-in person (a skill is the same text for everyone); mounted from `routes/index.mjs`
  * over `dependencies.skills` (mcp/skill-service.mjs), 503 `service-unavailable` without it.
  */
@@ -68,7 +70,18 @@ async function downloadMcpSkill(context) {
   parseQuery(context.req.url);
   const archive = skills.archive(name);
   if (!archive) throw unknownSkill();
-  context.res.writeHead(200, {
+  sendZip(context.res, archive);
+}
+
+async function downloadMcpSkillBundle(context) {
+  const skills = await signedIn(context, "bundle");
+  parseQuery(context.req.url);
+  sendZip(context.res, skills.bundle());
+}
+
+/** A zip as an attachment the browser neither sniffs nor runs, never cached. */
+function sendZip(res, archive) {
+  res.writeHead(200, {
     "Content-Type": "application/zip",
     "Content-Length": String(archive.bytes.length),
     "Content-Disposition": attachmentDisposition(archive.fileName),
@@ -77,7 +90,7 @@ async function downloadMcpSkill(context) {
     "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "no-store",
   });
-  context.res.end(archive.bytes);
+  res.end(archive.bytes);
 }
 
 /** The skills an MCP client installs (DG-333). */
@@ -93,5 +106,11 @@ export const mcpSkillRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/mcp-skills/{skill}",
     handler: downloadMcpSkill,
+  },
+  {
+    name: "mcp-skills-bundle",
+    method: "GET",
+    path: "/api/v1/mcp-skills-bundle",
+    handler: downloadMcpSkillBundle,
   },
 ]);

@@ -154,13 +154,23 @@ test("DG-333: a tool that breaks the contract is named with what it lacks", () =
   );
 });
 
-test("DG-333: guide verb start names every hosted tool, by group", async () => {
+test("DG-333: tools_enable without groups names every hosted tool, by group", async () => {
+  // guide start no longer repeats the names (DG-343's guide-section budget);
+  // its groups text points here instead.
   const start = await byName
     .get("guide")
     .run({ state: {}, args: { verb: "start" } });
-  const listed = Object.values(start.toolsByGroup).flat();
+  assert.equal("toolsByGroup" in start, false);
+  assert.match(start.groups, /tools_enable without groups names every tool/);
+  const registry = fullRegistry({
+    toolGroups: { read: async () => ["core"], write: async () => ["core"] },
+  });
+  const answer = await registry
+    .find((tool) => tool.name === "tools_enable")
+    .run({ state: {}, actor: { id: "person" }, args: {} });
+  const listed = answer.groups.flatMap((entry) => entry.tools);
   assert.deepEqual([...listed].sort(), [...names].sort());
-  for (const [group, groupNames] of Object.entries(start.toolsByGroup))
+  for (const { group, tools: groupNames } of answer.groups)
     for (const name of groupNames)
       assert.equal(byName.get(name).group, group, name);
 });

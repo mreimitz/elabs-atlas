@@ -389,25 +389,26 @@ export function ExploreSceneView({
             ) : null}
           </header>
         )}
-        <div
-          data-story-scroll="reader"
-          className="grid min-h-0 place-items-center px-8 pt-6 pb-3 [container-type:size] max-[720px]:px-3 max-[720px]:pt-4 max-[720px]:pb-2"
-        >
+        <div data-story-scroll="reader" className="grid min-h-0">
           <h2 className="sr-only" data-explore="scene-title">
             {title}
           </h2>
+          {/* The Play view fills its row (owner 2026-11-24): no margin, frame or shadow. The scene
+              paints the story's own surround over the whole stage and keeps its ratio, centred,
+              as large as fits (a slide: `slide-adapter.ts`, with its inset and shadow off). */}
           <div
             ref={stageRef}
             data-explore="stage"
             data-keys-local={keysLocal ? "true" : "false"}
-            className="relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden rounded-lg bg-card shadow-[0_0_0_1px_var(--border)]"
+            className="relative size-full min-h-0 overflow-hidden [--story-slide-shadow:none] [--story-stage-inset:0px]"
           />
         </div>
         {told ? (
           <p
             data-explore="told"
             data-kind={told.kind}
-            className="mx-auto max-w-[76ch] px-8 pb-3.5 text-center text-body text-muted-foreground"
+            // A long explanation scrolls in its own line, never squeezing the scene off the stage.
+            className="mx-auto max-h-[30dvh] max-w-[76ch] overflow-y-auto px-8 pt-3 pb-3.5 text-center text-body text-muted-foreground"
           >
             {told.lead ? (
               <>

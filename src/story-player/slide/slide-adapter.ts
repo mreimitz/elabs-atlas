@@ -101,6 +101,14 @@ const SCENE_STYLE: CSSProperties = Object.freeze({
   width: "100%",
   height: "100%",
 });
+/**
+ * CSS custom properties a host sets on an ancestor of a presented slide: the inset between the
+ * story's surround and the slide, and the slide's shadow over the surround. Unset, the slide
+ * floats on the surround with a margin and a shadow (the audience window, the presenter's stage).
+ */
+export const STAGE_INSET_VAR = "--story-stage-inset";
+export const SLIDE_SHADOW_VAR = "--story-slide-shadow";
+
 /** The stage: a size container the slide is fitted into, centred. */
 const STAGE_STYLE: CSSProperties = Object.freeze({
   flex: "1 1 auto",
@@ -214,7 +222,9 @@ export function createSlideAdapter(
                   resolve: loaded.options?.resolve,
                 }),
                 boxSizing: "border-box",
-                padding: "clamp(12px, 2vmin, 32px)",
+                // The host may set the surround's inset and the slide's shadow (the reader's
+                // Play view sets both to nothing: the surround fills its row, owner 2026-11-24).
+                padding: `var(${STAGE_INSET_VAR}, clamp(12px, 2vmin, 32px))`,
               }
             : STAGE_STYLE,
         },
@@ -232,7 +242,7 @@ export function createSlideAdapter(
             width: `min(100cqw, calc(100cqh * ${width} / ${height}))`,
             ...(framed
               ? {
-                  boxShadow: "var(--shadow-md)",
+                  boxShadow: `var(${SLIDE_SHADOW_VAR}, var(--shadow-md))`,
                 }
               : {}),
           },

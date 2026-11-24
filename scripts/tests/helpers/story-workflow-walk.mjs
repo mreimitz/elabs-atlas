@@ -125,6 +125,108 @@ async function openAlone(page, scene, { keyboard = false } = {}) {
   }
 }
 
+/**
+ * Owner report 2026-11-24: the Play view fills its whole area. The stage spans the row between
+ * the bar and the told line edge to edge (no margin, frame or shadow), the story's own surround
+ * (the slide scene's stage, not the app background) paints all of it with no inset, and the
+ * slide keeps its 16:9 canvas, centred and as large as fits.
+ */
+async function readerStageFill(page) {
+  return page.evaluate(() => {
+    const rect = (el) => {
+      const r = el?.getBoundingClientRect();
+      return r
+        ? {
+            l: r.left,
+            t: r.top,
+            r: r.right,
+            b: r.bottom,
+            w: r.width,
+            h: r.height,
+          }
+        : null;
+    };
+    const view = document.querySelector('[data-slot="explore-scene"]');
+    const row = view?.querySelector('[data-story-scroll="reader"]');
+    const stage = view?.querySelector('[data-explore="stage"]');
+    const layer = stage?.querySelector(
+      '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])',
+    );
+    const surround = layer?.querySelector('[data-slot="slide-scene-stage"]');
+    const slide = surround?.querySelector('[aria-roledescription="slide"]');
+    const style = surround ? getComputedStyle(surround) : null;
+    return {
+      view: rect(view),
+      row: rect(row),
+      stage: rect(stage),
+      surround: rect(surround),
+      slide: rect(slide),
+      padding: style
+        ? ["Top", "Right", "Bottom", "Left"].map((side) =>
+            parseFloat(style[`padding${side}`]),
+          )
+        : null,
+      surroundColour: style?.backgroundColor ?? null,
+      slideShadow: slide ? getComputedStyle(slide).boxShadow : null,
+    };
+  });
+}
+
+function readerStageFills(m) {
+  const near = (a, b, px = 1.5) => Math.abs(a - b) <= px;
+  const same = (a, b) =>
+    Boolean(a && b) &&
+    near(a.l, b.l) &&
+    near(a.t, b.t) &&
+    near(a.r, b.r) &&
+    near(a.b, b.b);
+  if (!m.view || !m.row || !m.stage || !m.surround || !m.slide) return false;
+  const { stage, slide } = m;
+  const fitsWidth = near(slide.w, stage.w, 2);
+  const fitsHeight = near(slide.h, stage.h, 2);
+  return (
+    // The row spans the reader's width and the stage fills the row.
+    near(m.row.l, m.view.l) &&
+    near(m.row.r, m.view.r) &&
+    same(m.stage, m.row) &&
+    // The story's surround paints the whole stage, with no inset.
+    same(m.surround, m.stage) &&
+    m.padding.every((value) => value === 0) &&
+    m.surroundColour !== "rgba(0, 0, 0, 0)" &&
+    m.slideShadow === "none" &&
+    // The slide keeps its ratio, centred, as large as fits.
+    Math.abs(slide.w / slide.h - 16 / 9) <= 0.01 &&
+    (fitsWidth || fitsHeight) &&
+    slide.w <= stage.w + 1 &&
+    slide.h <= stage.h + 1 &&
+    near(slide.l - stage.l, stage.r - slide.r, 2) &&
+    near(slide.t - stage.t, stage.b - slide.b, 2)
+  );
+}
+
+async function checkReaderStageFills(page, { check, shot, size, theme }) {
+  let measured = null;
+  const ok = await expect
+    .poll(
+      async () => {
+        measured = await readerStageFill(page);
+        return readerStageFills(measured);
+      },
+      { timeout: 15000 },
+    )
+    .toBe(true)
+    .then(
+      () => true,
+      () => false,
+    );
+  check(
+    `The ${size} Play view fills its row with the story's surround; the slide keeps 16:9, centred and as large as fits (${theme}, owner 2026-11-24)`,
+    ok,
+    JSON.stringify(measured),
+  );
+  await shot(page, `story-workflow-${size}-${theme}-reader-fill`);
+}
+
 export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   const {
     api,
@@ -720,6 +822,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
           overflow <= 1,
           String(overflow),
         );
+        await checkReaderStageFills(admin, { check, shot, size, theme });
         const beforePresentation = await settledSceneHash("s-security");
         await startPresentation();
         await expect(presenter).toHaveAttribute("data-scene", "s-security", {
@@ -735,6 +838,15 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
           true,
         );
         await shot(admin, `story-workflow-${size}-reading-return`);
+      } else {
+        // The same scene in the dark theme: the surround is the story's, whatever the theme.
+        await admin.goto(`${origin}/#story/${id}/s-security`, {
+          waitUntil: "domcontentloaded",
+        });
+        await expect(
+          admin.locator('[data-slot="explore-scene"]'),
+        ).toHaveAttribute("data-scene", "s-security", { timeout: 60000 });
+        await checkReaderStageFills(admin, { check, shot, size, theme });
       }
     }
   }

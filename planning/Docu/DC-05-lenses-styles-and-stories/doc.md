@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-24T03:00:09Z"
+timestamp: "2026-11-24T03:05:56Z"
 status: "current"
 ---
 
@@ -519,6 +519,20 @@ Completed 2026-11-23. Roadmap item: [DG-380](/Roadmap/completed/DG-380-audience-
 **Where the code lives:**
 
 - `src/story-player/present/channel.ts`
+
+### DG-385 — Story map: the card's panel button always answers
+
+Completed 2026-11-24. Roadmap item: [DG-385](/Roadmap/completed/DG-385-story-map-card-details-button/item.md).
+
+**Shipped:** The story map card's panel button is named Details with the panel icon; pressing it selects the card, opens the panel on its scene tab and moves focus to the panel's heading, and pulses the panel once when it already shows that card (0a31872a)
+
+**Planned vs delivered:** No second card control opens a linked asset: the scene panel's existing Open asset is that control (owner 2026-11-23)
+
+**Known gaps:** The reviewer's own steps for the 2026-11-20 report moved to DG-123 (pilot acceptance, tracked outside this repository); on a phone the map is read-only and Details only selects the card
+
+**Where the code lives:**
+
+- `src/story-studio/`
 
 ### DG-386 — Story status stamp: Draft on exports of an unpublished version
 

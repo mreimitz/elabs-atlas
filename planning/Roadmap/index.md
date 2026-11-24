@@ -64,7 +64,6 @@
 * [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.
 * [MCP: the story flow without a reconnect, approval prompts a person can read](DG-383-mcp-story-in-core-readable-approvals/) - Browse mcp: the story flow without a reconnect, approval prompts a person can read.
 * [Import recipe for AI clients](DG-384-import-recipe-for-ai-clients/) - Browse import recipe for ai clients.
-* [Story map: the card's panel button always answers](DG-385-story-map-card-details-button/) - Browse story map: the card's panel button always answers.
 * [File import in the app through a convert service](DG-388-file-import-convert-service/) - Browse file import in the app through a convert service.
 * [Release versions, image labels and the release manifest](DG-389-release-versions-image-labels/) - Browse release versions, image labels and the release manifest.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.

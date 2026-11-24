@@ -303,15 +303,20 @@ export function devLifecycle(line) {
 
 /**
  * Where the load test runs: `--ephemeral` starts its own throwaway server and database and
- * takes the origin from it, so it cannot also name one; without it, `--origin` or the
- * default (the `pnpm dev` port of this machine). Throws on a combination it refuses.
+ * takes the origin from it, so it cannot also name one; otherwise `--origin` names a running
+ * server. There is no default: the `pnpm dev` port is the server someone works in, and a run
+ * writes into its database. Throws when neither or both are given.
  */
-export function loadTarget({ ephemeral, origin }, defaultOrigin) {
+export function loadTarget({ ephemeral, origin }) {
   if (ephemeral && origin !== undefined)
     throw new Error(
       "--ephemeral starts its own server and takes its origin from it: leave out --origin",
     );
+  if (!ephemeral && origin === undefined)
+    throw new Error(
+      "name the server: --ephemeral (a throwaway server of its own) or --origin http://localhost:<port> (a running server whose database the run writes into)",
+    );
   return ephemeral
     ? { ephemeral: true, origin: null }
-    : { ephemeral: false, origin: origin ?? defaultOrigin };
+    : { ephemeral: false, origin };
 }

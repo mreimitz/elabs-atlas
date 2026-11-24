@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
- * DG-339 / DG-62: ten concurrent signed-in sessions against a running hosted Atlas on this
- * machine (`pnpm dev`, then `pnpm load:managed`).
+ * DG-339 / DG-62: ten concurrent signed-in sessions against a hosted Atlas on this machine:
+ * its own throwaway one (`pnpm load:managed --ephemeral`) or a running one named with
+ * `--origin`. It names no default server: the dev port is where someone works, and a run
+ * writes into that server's database.
  *
  * Each session signs in through the development sign-in (the test people of
  * server/managed/dev-identity.mjs; by default the three employees who are not administrators,
@@ -35,7 +37,7 @@
  * runs against it, and stops it afterwards, also when the run fails or is interrupted, so the
  * run never writes into a database someone is working in. The summary records the commit.
  *
- * Options: --ephemeral, or --origin (http://localhost:<devPort>) --sessions (10) --minutes
+ * Options: --ephemeral or --origin http://localhost:<port> (one is required), --sessions (10) --minutes
  * (3) --users (bea,chris,dana) --p95-ms (1000) --think-ms (400, the mean pause between steps)
  * --stream-seconds (2) --json <file> --keep.
  */
@@ -60,16 +62,15 @@ import {
   summarizeRoutes,
   verdict,
 } from "./load-managed-checks.mjs";
-import { localSettings } from "../server/local-settings.mjs";
 
 const USAGE =
-  "usage: node scripts/load-managed.mjs [--ephemeral | --origin http://localhost:<devPort>] [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--json <file>] [--keep]";
+  "usage: node scripts/load-managed.mjs (--ephemeral | --origin http://localhost:<port>) [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--json <file>] [--keep]";
 
 function options(argv) {
   const { values } = parseArgs({
     args: argv,
     options: {
-      // No default here: --ephemeral refuses an explicit origin (loadTarget).
+      // No default: one of --origin and --ephemeral is required (loadTarget).
       origin: { type: "string" },
       ephemeral: { type: "boolean", default: false },
       sessions: { type: "string", default: "10" },
@@ -93,10 +94,7 @@ function options(argv) {
       throw new Error(`--${name} must be a number from ${min} to ${max}`);
     return n;
   };
-  const target = loadTarget(
-    values,
-    `http://localhost:${localSettings().devPort}`,
-  );
+  const target = loadTarget(values);
   const url = target.ephemeral ? null : new URL(target.origin);
   if (
     url &&

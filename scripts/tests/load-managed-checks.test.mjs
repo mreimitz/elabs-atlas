@@ -422,26 +422,20 @@ test("--ephemeral reads the throwaway server's origin from its ready line and ig
     assert.equal(devLifecycle(line), null, line);
 });
 
-test("--ephemeral never runs against a named origin; without it the default is this machine's dev port", () => {
-  const fallback = "http://localhost:6181";
-  assert.deepEqual(loadTarget({ ephemeral: true }, fallback), {
+test("the load test names its server: --ephemeral or --origin, never a default and never both", () => {
+  assert.deepEqual(loadTarget({ ephemeral: true }), {
     ephemeral: true,
     origin: null,
   });
   assert.throws(
-    () =>
-      loadTarget(
-        { ephemeral: true, origin: "http://localhost:6181" },
-        fallback,
-      ),
+    () => loadTarget({ ephemeral: true, origin: "http://localhost:6181" }),
     /leave out --origin/,
   );
-  assert.deepEqual(loadTarget({ ephemeral: false }, fallback), {
-    ephemeral: false,
-    origin: fallback,
-  });
+  // The bare form would have run against the dev port, where the owner's own server runs.
+  assert.throws(() => loadTarget({ ephemeral: false }), /name the server/);
+  assert.throws(() => loadTarget({}), /name the server/);
   assert.deepEqual(
-    loadTarget({ ephemeral: false, origin: "http://127.0.0.1:7000" }, fallback),
+    loadTarget({ ephemeral: false, origin: "http://127.0.0.1:7000" }),
     { ephemeral: false, origin: "http://127.0.0.1:7000" },
   );
 });

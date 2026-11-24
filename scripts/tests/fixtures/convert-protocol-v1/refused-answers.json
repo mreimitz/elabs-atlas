@@ -1,0 +1,128 @@
+[
+  {
+    "name": "another contract version",
+    "path": ["contractVersion"],
+    "value": 2
+  },
+  {
+    "name": "another job",
+    "path": ["jobId"],
+    "value": "00000000-0000-4000-8000-000000000000"
+  },
+  {
+    "name": "another file's hash",
+    "path": ["sourceSha256"],
+    "value": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+    "name": "no Markdown",
+    "path": ["markdown"],
+    "delete": true
+  },
+  {
+    "name": "Markdown not a string",
+    "path": ["markdown"],
+    "value": ["# Overview"]
+  },
+  {
+    "name": "an engine name with capitals",
+    "path": ["engine", "name"],
+    "value": "Docling"
+  },
+  {
+    "name": "no engine version",
+    "path": ["engine", "version"],
+    "delete": true
+  },
+  {
+    "name": "pictures not a list",
+    "path": ["pictures"],
+    "value": {}
+  },
+  {
+    "name": "a picture the Markdown does not reference",
+    "path": ["pictures", 1],
+    "value": {
+      "id": "figure-2",
+      "mediaType": "image/png",
+      "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGOQz98CRAwQCgAg8gUJt6retwAAAABJRU5ErkJggg==",
+      "width": 2,
+      "height": 2
+    }
+  },
+  {
+    "name": "a reference to no returned picture",
+    "path": ["markdown"],
+    "value": "# Overview\n\n![The logo](picture:figure-1)\n\n![Lost](picture:figure-9)\n"
+  },
+  {
+    "name": "a duplicated picture id",
+    "path": ["pictures", 1],
+    "value": {
+      "id": "figure-1",
+      "mediaType": "image/png",
+      "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGOQz98CRAwQCgAg8gUJt6retwAAAABJRU5ErkJggg==",
+      "width": 2,
+      "height": 2
+    }
+  },
+  {
+    "name": "a picture id with a path",
+    "path": ["pictures", 0, "id"],
+    "value": "../figure-1"
+  },
+  {
+    "name": "a picture of another media type",
+    "path": ["pictures", 0, "mediaType"],
+    "value": "image/svg+xml"
+  },
+  {
+    "name": "picture bytes that are not its media type",
+    "path": ["pictures", 0, "mediaType"],
+    "value": "image/jpeg"
+  },
+  {
+    "name": "picture content that is not base64",
+    "path": ["pictures", 0, "contentBase64"],
+    "value": "not base64!"
+  },
+  {
+    "name": "a picture of no width",
+    "path": ["pictures", 0, "width"],
+    "value": 0
+  },
+  {
+    "name": "no report",
+    "path": ["report"],
+    "delete": true
+  },
+  {
+    "name": "a negative page count",
+    "path": ["report", "pages"],
+    "value": -1
+  },
+  {
+    "name": "a fractional table count",
+    "path": ["report", "tables"],
+    "value": 1.5
+  },
+  {
+    "name": "an uncertain page past the last",
+    "path": ["report", "uncertainPages"],
+    "value": [2]
+  },
+  {
+    "name": "uncertain pages out of order",
+    "path": ["report", "pages"],
+    "value": 3,
+    "also": {
+      "path": ["report", "uncertainPages"],
+      "value": [3, 1]
+    }
+  },
+  {
+    "name": "timings not numbers",
+    "path": ["timings", "totalMs"],
+    "value": "42"
+  }
+]

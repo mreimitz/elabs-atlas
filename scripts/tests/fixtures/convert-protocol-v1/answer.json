@@ -1,0 +1,29 @@
+{
+  "contractVersion": 1,
+  "jobId": "5d1f0c3e-8a2b-4c6d-9e7f-0a1b2c3d4e5f",
+  "sourceSha256": "1497a453a1fd1620a9e9067710c629703f8c3b8d05ee2af66f8cd8935991adad",
+  "engine": {
+    "name": "fixture-engine",
+    "version": "1.0.0"
+  },
+  "markdown": "# Overview\n\nAtlas imports this page.\n\n## Scope\n\n| Part | Kept |\n| --- | --- |\n| Headings | yes |\n\n![The logo](picture:figure-1)\n",
+  "pictures": [
+    {
+      "id": "figure-1",
+      "mediaType": "image/png",
+      "contentBase64": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGOQz98CRAwQCgAg8gUJt6retwAAAABJRU5ErkJggg==",
+      "width": 2,
+      "height": 2
+    }
+  ],
+  "report": {
+    "pages": 1,
+    "tables": 1,
+    "figures": 1,
+    "uncertainPages": []
+  },
+  "timings": {
+    "totalMs": 42,
+    "parseMs": 30
+  }
+}

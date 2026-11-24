@@ -95,6 +95,19 @@ export const RENDER_SERVICE_ENVIRONMENT = Object.freeze({
   url: "ATLAS_RENDER_SERVICE_URL",
   token: "ATLAS_RENDER_SERVICE_TOKEN",
 });
+/**
+ * DG-388 convert service (protocol v1, docs/convert-protocol.md): the private
+ * service's origin (`http(s)://host[:port]`, no path; it has no public
+ * ingress) and the bearer token the web server presents to it (a deployment
+ * secret, 32 to 512 visible ASCII characters). Both or neither; composition
+ * validates them (convert-service-client.mjs). Absent or invalid, every import
+ * feature answers 503 `convert-unavailable`, not retryable; the web server's
+ * readiness never depends on them.
+ */
+export const CONVERT_SERVICE_ENVIRONMENT = Object.freeze({
+  url: "ATLAS_CONVERT_SERVICE_URL",
+  token: "ATLAS_CONVERT_SERVICE_TOKEN",
+});
 /** Every variable that selects the managed PostgreSQL store. */
 export const STORE_ENVIRONMENT = Object.freeze([
   "ATLAS_DATABASE_URL",
@@ -164,6 +177,14 @@ function servicesFrom(env) {
         token: env[RENDER_SERVICE_ENVIRONMENT.token] ?? "",
       }
     : null;
+  const convertService = Object.values(CONVERT_SERVICE_ENVIRONMENT).some(
+    (name) => present(env[name]),
+  )
+    ? {
+        url: env[CONVERT_SERVICE_ENVIRONMENT.url] ?? "",
+        token: env[CONVERT_SERVICE_ENVIRONMENT.token] ?? "",
+      }
+    : null;
   return Object.freeze({
     store,
     identity,
@@ -173,6 +194,7 @@ function servicesFrom(env) {
     eventStreamEnabled,
     feedbackGitHubApi,
     renderService,
+    convertService,
   });
 }
 

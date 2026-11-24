@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "File import in the app through a convert service"
 description: "A person imports a PDF or an Office file in Atlas and gets a Personal draft with the source's heading tree, tables and pictures, converted by an optional private service inside the deployment."
 tags: ["roadmap", "DG-388"]
-timestamp: "2026-11-24T04:35:28Z"
-status: "planned"
+timestamp: "2026-11-24T05:11:34Z"
+status: "active"
 mcp: "in-item"
 ---
 

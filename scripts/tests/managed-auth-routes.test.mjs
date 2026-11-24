@@ -1046,6 +1046,7 @@ test("environment maps to validated identity input and secrets stay non-enumerab
     eventStreamEnabled: false,
     feedbackGitHubApi: null,
     renderService: null,
+    convertService: null,
   });
 });
 

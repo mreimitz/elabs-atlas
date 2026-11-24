@@ -1,0 +1,157 @@
+[
+  {
+    "status": 400,
+    "body": {
+      "error": "bad",
+      "code": "invalid-request",
+      "retryable": false
+    },
+    "code": "convert-failed",
+    "httpStatus": 500,
+    "retryable": false
+  },
+  {
+    "status": 401,
+    "body": {
+      "error": "no",
+      "code": "unauthorized",
+      "retryable": false
+    },
+    "code": "convert-unavailable",
+    "httpStatus": 503,
+    "retryable": false,
+    "reason": "token-rejected"
+  },
+  {
+    "status": 404,
+    "body": {
+      "error": "no",
+      "code": "not-found",
+      "retryable": false
+    },
+    "code": "convert-unavailable",
+    "httpStatus": 503,
+    "retryable": false,
+    "reason": "wrong-endpoint"
+  },
+  {
+    "status": 405,
+    "body": {
+      "error": "no",
+      "code": "method-not-allowed",
+      "retryable": false
+    },
+    "code": "convert-unavailable",
+    "httpStatus": 503,
+    "retryable": false,
+    "reason": "wrong-endpoint"
+  },
+  {
+    "status": 302,
+    "body": "",
+    "code": "convert-unavailable",
+    "httpStatus": 503,
+    "retryable": false,
+    "reason": "wrong-endpoint"
+  },
+  {
+    "status": 413,
+    "body": {
+      "error": "big",
+      "code": "too-large",
+      "retryable": false
+    },
+    "code": "convert-too-large",
+    "httpStatus": 413,
+    "retryable": false
+  },
+  {
+    "status": 415,
+    "body": {
+      "error": "type",
+      "code": "unsupported",
+      "retryable": false
+    },
+    "code": "convert-unsupported",
+    "httpStatus": 415,
+    "retryable": false
+  },
+  {
+    "status": 422,
+    "body": {
+      "error": "broken",
+      "code": "unreadable",
+      "retryable": false
+    },
+    "code": "convert-failed",
+    "httpStatus": 422,
+    "retryable": false
+  },
+  {
+    "status": 422,
+    "body": {
+      "error": "locked",
+      "code": "encrypted",
+      "retryable": false
+    },
+    "code": "convert-encrypted",
+    "httpStatus": 422,
+    "retryable": false
+  },
+  {
+    "status": 422,
+    "body": {
+      "error": "empty",
+      "code": "no-content",
+      "retryable": false
+    },
+    "code": "convert-no-content",
+    "httpStatus": 422,
+    "retryable": false
+  },
+  {
+    "status": 429,
+    "body": {
+      "error": "busy",
+      "code": "busy",
+      "retryable": true
+    },
+    "code": "capacity-exceeded",
+    "httpStatus": 429,
+    "retryable": true
+  },
+  {
+    "status": 500,
+    "body": {
+      "error": "crash",
+      "code": "internal",
+      "retryable": true
+    },
+    "code": "convert-failed",
+    "httpStatus": 500,
+    "retryable": true
+  },
+  {
+    "status": 503,
+    "body": {
+      "error": "down",
+      "code": "engine-unavailable",
+      "retryable": true
+    },
+    "code": "convert-unavailable",
+    "httpStatus": 503,
+    "retryable": true,
+    "reason": "engine-unavailable"
+  },
+  {
+    "status": 504,
+    "body": {
+      "error": "slow",
+      "code": "timeout",
+      "retryable": true
+    },
+    "code": "convert-timeout",
+    "httpStatus": 503,
+    "retryable": true
+  }
+]

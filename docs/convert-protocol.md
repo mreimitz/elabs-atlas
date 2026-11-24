@@ -1,0 +1,80 @@
+# Convert service protocol v1
+
+The convert service turns one file (a PDF or an Office file) into Markdown, pictures and an import report. It is a private service on the render service's pattern: its own container, no public ingress, reached only by the Atlas web server with a bearer token. Atlas owns this protocol, so the engine behind it can change per deployment.
+
+Status: the protocol, its configuration and the web server's client exist (`server/managed/convert-service-client.mjs`). No convert service, engine, import route, app entry or MCP tool exists yet; those are later milestones of DG-388. Whether the source file is kept with the imported document is still open (decision D2 of RS-34).
+
+The shared examples are in `scripts/tests/fixtures/convert-protocol-v1/`: a one-page `sample.pdf`, the exact request the web server sends for it (`request.json`), a valid answer (`answer.json`), answers the web server refuses (`refused-answers.json`) and the error answers with what each becomes (`errors.json`). A convert service tests its answers against them with the same checker (`checkedConvertAnswer`).
+
+## Configuration
+
+| Setting                       | Value                                                                 |
+| ----------------------------- | --------------------------------------------------------------------- |
+| `ATLAS_CONVERT_SERVICE_URL`   | The service's `http(s)` origin, no path, query or credentials.        |
+| `ATLAS_CONVERT_SERVICE_TOKEN` | The bearer token both sides hold: 32 to 512 visible ASCII characters. |
+
+Both or neither. One of the two alone, or an invalid value, counts as an invalid setting, not as no setting. The composition status reports `convert: "invalid"` or `convert: "configured"`, and says nothing while neither is set. Neither value ever reaches a log or a status.
+
+Without a usable service every import feature answers **503 `convert-unavailable`, not retryable** (no `Retry-After`), with reason `not-configured` ("This deployment has no convert service") or `config-invalid` ("This deployment's convert service settings are not valid"). The web server's readiness never depends on the convert service: `/health/ready` probes identity, policy and store only, and never calls it.
+
+## Health
+
+`GET /healthz`, no credential, answers `{ ok, ready, engine: { name, version } }`. An answer without a convert service's `engine` (the render service's health answer, for one) is `convert-unavailable` with reason `wrong-endpoint`.
+
+## Conversion
+
+`POST /v1/conversions` with `Authorization: Bearer <token>`, `Content-Type: application/json`, and the body:
+
+| Field             | Value                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------- |
+| `contractVersion` | `1`                                                                                                         |
+| `jobId`           | A UUID; the answer repeats it.                                                                              |
+| `fileName`        | The file's name, not a path: 1 to 255 characters, no `/`, `\` or control characters, no outer spaces.       |
+| `mediaType`       | `application/pdf`, or the Word, PowerPoint or Excel Open XML type (`.docx`, `.pptx`, `.xlsx`).              |
+| `sha256`          | The file's SHA-256, lowercase hex; the answer repeats it as `sourceSha256`.                                 |
+| `contentBase64`   | The file, base64. At most 32 MiB of file. A PDF starts with `%PDF-`, an Office file with the zip signature. |
+| `deadlineMs`      | 1 000 to 300 000 (default 120 000). The web server waits this long plus 15 seconds, then cuts the call.     |
+
+The web server refuses a file outside these rules with `invalid-request` 400 before any call. Redirects are never followed, so the token and the file reach the configured service only.
+
+A 200 answer is JSON:
+
+| Field             | Value                                                                                                                                                                                                                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contractVersion` | `1`                                                                                                                                                                                                                                                                                     |
+| `jobId`           | The request's.                                                                                                                                                                                                                                                                          |
+| `sourceSha256`    | The request's `sha256`: proof the answer is for this file.                                                                                                                                                                                                                              |
+| `engine`          | `{ name, version }`: `name` lowercase letters, digits, `.` and `-` (at most 64); `version` printable ASCII (at most 64).                                                                                                                                                                |
+| `markdown`        | At most 8 MiB. Each picture appears as `![alt](picture:<id>)`.                                                                                                                                                                                                                          |
+| `pictures`        | At most 500 `{ id, mediaType, contentBase64, width, height }`: `id` lowercase letters, digits and `-`, unique; `image/png` or `image/jpeg`, bytes matching it; width and height 1 to 16 384. Every picture is referenced by the Markdown, and every reference names a returned picture. |
+| `report`          | `{ pages, tables, figures, uncertainPages }`: whole numbers; `pages` 0 for a format without pages; `uncertainPages` ascending, distinct, each between 1 and `pages`.                                                                                                                    |
+| `timings`         | An object of named millisecond numbers.                                                                                                                                                                                                                                                 |
+
+The whole answer is at most 128 MiB. Anything else is a defect: `convert-failed` 500, not retryable.
+
+## Errors
+
+The service answers errors as `{ error, code, retryable }`. The web server reads the body only for its `code` and never echoes its text.
+
+| Service answer                        | Import feature answers                                 | Retryable |
+| ------------------------------------- | ------------------------------------------------------ | --------- |
+| no answer (DNS, refused, reset, TLS)  | 503 `convert-unavailable`, reason `unreachable`        | yes       |
+| 401                                   | 503 `convert-unavailable`, reason `token-rejected`     | no        |
+| 404, 405 or a redirect                | 503 `convert-unavailable`, reason `wrong-endpoint`     | no        |
+| 503                                   | 503 `convert-unavailable`, reason `engine-unavailable` | yes       |
+| 504, or the web server's own deadline | 503 `convert-timeout`                                  | yes       |
+| 429                                   | 429 `capacity-exceeded`                                | yes       |
+| 413                                   | 413 `convert-too-large`                                | no        |
+| 415                                   | 415 `convert-unsupported`                              | no        |
+| 422 with code `encrypted`             | 422 `convert-encrypted`                                | no        |
+| 422 with code `no-content`            | 422 `convert-no-content`                               | no        |
+| any other 422                         | 422 `convert-failed`                                   | no        |
+| 400, or a malformed answer            | 500 `convert-failed`                                   | no        |
+| any other 5xx                         | 500 `convert-failed`                                   | yes       |
+| the caller went away                  | 503 `convert-cancelled`, reason `cancelled`            | no        |
+
+## Logging
+
+Each conversion logs `convert-service-call` with the job id, media type, file size, HTTP status, outcome and duration. The token, the file name and the file's content are never logged.
+
+Evidence: `node --test scripts/tests/managed-convert-service-client.test.mjs`.

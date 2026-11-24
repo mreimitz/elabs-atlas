@@ -147,6 +147,11 @@ import {
   createRenderServiceClient,
   renderServiceConfigFrom,
 } from "./render-service-client.mjs";
+import {
+  convertServiceConfigFrom,
+  createConvertService,
+  createConvertServiceClient,
+} from "./convert-service-client.mjs";
 import { createStoryExports } from "./story-exports.mjs";
 import { createStoryRenderImages } from "./story-render-images.mjs";
 import { renderSetupError } from "./render-jobs.mjs";
@@ -1997,6 +2002,24 @@ function composeWith({
       status: renderStatus,
       service: dependencies.renderService,
     });
+  // DG-388 convert service (protocol v1): both settings or neither. Without a
+  // usable service every import feature answers 503 convert-unavailable, not
+  // retryable; web readiness never waits for it (readiness.mjs probes identity,
+  // policy and store only), and its URL and token never reach a log. Only
+  // beside the signed-in routes that will use it (none without identity).
+  const convertConfig = convertServiceConfigFrom(services?.convertService);
+  if (dependencies.identity)
+    dependencies.convertService = createConvertService({
+      status: convertConfig.status,
+      client:
+        convertConfig.status === "configured"
+          ? createConvertServiceClient({
+              config: convertConfig,
+              logger: (event) => logSafely(logger ?? (() => {}), event),
+              clock,
+            })
+          : undefined,
+    });
   const status = Object.freeze({
     store: storeResult.status,
     identity: identityStatus,
@@ -2005,6 +2028,10 @@ function composeWith({
     mcp: mcpStatus(dependencies),
     // Reported only once a render service is configured (unchanged otherwise).
     ...(renderStatus === "unconfigured" ? {} : { render: renderStatus }),
+    // Reported only once a convert service is set (unchanged otherwise).
+    ...(convertConfig.status === "unconfigured"
+      ? {}
+      : { convert: convertConfig.status }),
   });
   logSafely(logger ?? (() => {}), {
     event: "managed-services-composed",

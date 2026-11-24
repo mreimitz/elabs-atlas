@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 import { crc32, inflateRawSync } from "node:zlib";
 import { MCP_CONTRACT_VERSION } from "../../server/managed/mcp/authoring-capabilities.mjs";
 import {
-  LOCAL_ONLY,
   REPOSITORY_ONLY,
   SKILL_NAMES,
   readSkillSources,
@@ -107,9 +106,9 @@ test("another skill is named, not linked, and shared references are copied in", 
   assert.match(entry, /\(the `atlas-stories` skill\)/);
 });
 
-test("nothing repository-only or local-only ships", () => {
-  const notServed = [...REPOSITORY_ONLY, ...LOCAL_ONLY];
-  assert.ok(notServed.length >= 3);
+test("nothing repository-only ships, and nothing names the removed local tool page", () => {
+  const notServed = [...REPOSITORY_ONLY];
+  assert.ok(notServed.length >= 2);
   for (const skill of served.skills)
     for (const [name, text] of unzip(skill.zip)) {
       for (const path of notServed)

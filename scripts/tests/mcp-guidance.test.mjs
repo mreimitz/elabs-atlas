@@ -38,13 +38,9 @@ const doc = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 const ENTRY_SKILL = doc("mcp/skills/atlas/SKILL.md");
 const SKILL = [
   ENTRY_SKILL,
-  ...[
-    "shared-workflow",
-    "diagram-workflow",
-    "local-tools",
-    "reconciliation",
-    "profiles",
-  ].map((name) => doc(`mcp/skills/atlas/references/${name}.md`)),
+  ...["shared-workflow", "diagram-workflow", "reconciliation", "profiles"].map(
+    (name) => doc(`mcp/skills/atlas/references/${name}.md`),
+  ),
 ].join("\n");
 const { markers: PACK_MARKERS } = await packBuildOptions(root);
 const KINDS_REF = doc("mcp/skills/atlas/references/kinds.md").replace(

@@ -43,16 +43,7 @@ export const REPOSITORY_ONLY = Object.freeze(
   ]),
 );
 
-/**
- * References for the retiring file-based local mode (DG-113); no hosted text links them
- * (scripts/tests/mcp-skills-hosted.test.mjs) and no hosted package carries them.
- */
-export const LOCAL_ONLY = Object.freeze(
-  new Set(["atlas/references/local-tools.md"]),
-);
-
-const NOT_SERVED = (source) =>
-  REPOSITORY_ONLY.has(source) || LOCAL_ONLY.has(source);
+const NOT_SERVED = (source) => REPOSITORY_ONLY.has(source);
 
 const LINK = /\[([^\]\n]*)\]\(([^)\s]+)\)/g;
 

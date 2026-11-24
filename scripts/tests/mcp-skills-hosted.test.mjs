@@ -1,6 +1,6 @@
 // Drift guard for the skills clients read over hosted MCP (DG-333, "Served skill"):
 // the tools, guide verbs and links they name must exist, and no local-only phrase may
-// stay in a hosted-path file. Local-mode text lives in references/local-tools.md.
+// stay in any skill file. DG-113 removed the local tool page (references/local-tools.md).
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -8,14 +8,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { GUIDE_TOPICS } from "../../server/managed/mcp/guide.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
-import {
-  LOCAL_ONLY,
-  REPOSITORY_ONLY as PACKAGE_REPOSITORY_ONLY,
-} from "../../server/managed/mcp/skill-package.mjs";
+import { REPOSITORY_ONLY as PACKAGE_REPOSITORY_ONLY } from "../../server/managed/mcp/skill-package.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const SKILLS = join(root, "mcp/skills");
-const LOCAL_TOOLS_FILE = join(SKILLS, "atlas/references/local-tools.md");
 
 const stub = {};
 // Every optional adapter, as managed-mcp-guide.test.mjs builds it.
@@ -56,8 +52,9 @@ const hosted = createManagedTools({
 const HOSTED = new Set(hosted.map((tool) => tool.name));
 
 // The retiring local mode's tool names, as its registry declared them before DG-113 removed
-// the local MCP endpoint; references/local-tools.md may still name them.
-const LOCAL = new Set([
+// the local MCP endpoint. No skill file may name one that hosted MCP lacks (their prefixes
+// join the check below, so `workspace_tree` fails it too).
+const REMOVED_LOCAL = new Set([
   "workspace_tree",
   "diagram_read",
   "diagram_write",
@@ -79,13 +76,12 @@ const LOCAL = new Set([
 
 /**
  * Reference files no hosted text links, on purpose: the repository-only ones (the repo
- * adapters under .claude/skills/ link them) and the local-mode page. The served skill
- * package (skill-package.mjs) leaves the same files out.
+ * adapters under .claude/skills/ link them). The served skill package (skill-package.mjs)
+ * leaves the same files out.
  */
 const REPOSITORY_ONLY = new Set(
   [...PACKAGE_REPOSITORY_ONLY].map((path) => `mcp/skills/${path}`),
 );
-const LOCAL_PAGES = new Set([...LOCAL_ONLY].map((path) => join(SKILLS, path)));
 
 const markdown = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -100,23 +96,22 @@ const text = new Map(files.map((file) => [file, readFileSync(file, "utf8")]));
 const rel = (file) => relative(root, file);
 
 const PREFIXES = new Set(
-  [...HOSTED, ...LOCAL].map((name) => name.split("_")[0]),
+  [...HOSTED, ...REMOVED_LOCAL].map((name) => name.split("_")[0]),
 );
 const TOOL_SHAPED = /`([a-z]+_[a-z_]*[a-z])`/g;
 
-test("every tool-shaped name in the skills is a hosted tool or an allowed local name", () => {
+test("every tool-shaped name in the skills is a hosted tool", () => {
   const bad = [];
   for (const [file, body] of text)
     for (const [, name] of body.matchAll(TOOL_SHAPED)) {
       if (!PREFIXES.has(name.split("_")[0])) continue;
       if (HOSTED.has(name)) continue;
-      if (file === LOCAL_TOOLS_FILE && LOCAL.has(name)) continue;
       bad.push(`${rel(file)}: ${name}`);
     }
   assert.deepEqual(bad, []);
 });
 
-test("hosted-path skill files hold no local-only phrase", () => {
+test("skill files hold no local-only phrase", () => {
   const PHRASES = [
     /canvas=only/,
     /`base`\s*=\s*(?:the\s*)?`?mtime/i,
@@ -124,7 +119,6 @@ test("hosted-path skill files hold no local-only phrase", () => {
   ];
   const bad = [];
   for (const [file, body] of text) {
-    if (file === LOCAL_TOOLS_FILE) continue;
     for (const phrase of PHRASES)
       if (phrase.test(body)) bad.push(`${rel(file)}: ${phrase}`);
   }
@@ -153,35 +147,26 @@ const links = (file) =>
     .filter((target) => !/^https?:/.test(target))
     .map((target) => resolve(dirname(file), target));
 
-test("every reference file is linked from a skill or a reference, or is repository-only or local-only", () => {
+test("every reference file is linked from a skill or a reference, or is repository-only", () => {
   const linked = new Set(files.flatMap(links));
   const orphans = files
     .filter((file) => rel(file).includes("/references/"))
-    .filter(
-      (file) =>
-        !linked.has(file) &&
-        !REPOSITORY_ONLY.has(rel(file)) &&
-        !LOCAL_PAGES.has(file),
-    )
+    .filter((file) => !linked.has(file) && !REPOSITORY_ONLY.has(rel(file)))
     .map(rel);
   assert.deepEqual(orphans, []);
 });
 
-test("no hosted-path file links the local-mode page (DG-333 Served skill)", () => {
-  assert.ok(LOCAL_PAGES.size > 0);
+test("the local-mode tool page is gone and nothing names it (DG-113)", () => {
+  assert.ok(files.length > 10);
+  assert.ok(!files.some((file) => file.endsWith("/references/local-tools.md")));
   const bad = files
-    .filter((file) => !LOCAL_PAGES.has(file))
-    .flatMap((file) =>
-      links(file)
-        .filter((target) => LOCAL_PAGES.has(target))
-        .map(() => rel(file)),
-    );
+    .filter((file) => text.get(file).includes("local-tools.md"))
+    .map(rel);
   assert.deepEqual(bad, []);
 });
 
-test("hosted-path files tell the person to use no harness built-in browser", () => {
+test("skill files tell the person to use no harness built-in browser", () => {
   const bad = files
-    .filter((file) => !LOCAL_PAGES.has(file))
     .filter((file) =>
       /harness's\s+\**built-in\**\s+browser/i.test(text.get(file)),
     )

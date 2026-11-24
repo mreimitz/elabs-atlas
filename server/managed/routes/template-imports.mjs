@@ -35,7 +35,7 @@ const unavailable = () =>
 const TITLE_FIELD_BYTES = 2048;
 
 /** The importer's refusal (413 or 422), else the write mapping. */
-function importError(error) {
+export function importError(error) {
   if (error?.name === "StoreError" && error.code === "invalid-upload") {
     const { status, code, message } = error.upload;
     return new TransportError(status, code, message);

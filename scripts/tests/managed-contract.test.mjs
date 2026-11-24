@@ -2791,6 +2791,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     historyTimeline: stub,
     // DG-335: the media facade (the people facade needs comments, writes and reads).
     media: stub,
+    // DG-335 E3: the media facade's stage verb needs the asset upload adapter.
+    assets: stub,
     // DG-335: the design facade (with personal, copies, reads, writes and
     // proposals).
     design: stub,
@@ -2947,8 +2949,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
       "One family at a time, as each facade ships (find, guide, story, ...); the tool groups cover the families not yet folded.",
   });
   // DG-335 added the lock, thread, inbox, history, media, people, design,
-  // comment, proposal, access, activity and trash facades, DG-227 the
-  // story facade.
+  // comment, proposal, access, activity, trash, project and product facades,
+  // DG-227 the story facade.
   assert.deepEqual(mcp.facades.offered, [
     "find",
     "guide",
@@ -2965,6 +2967,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     "access",
     "activity",
     "trash",
+    "project",
+    "product",
   ]);
   // DG-227 folded the six story tools into the story facade: the major bump.
   assert.equal(SERVER_INFO.version.split(".")[0], "4");
@@ -3149,6 +3153,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "createMediaFolder",
         "updateMediaFolder",
         "deleteMediaFolder",
+        "uploadAsset",
+        "promoteImage",
       ],
     ],
     ["people", "people", ["listCommentPeople", "searchPrincipals"]],
@@ -3249,6 +3255,47 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       "deleted-folders",
       ["listDeletedFolders", "getDeletedFolder", "restoreDeletedFolder"],
     ],
+    // DG-335 E3 (4.2.0): the last planned families, as facade verbs.
+    [
+      "media",
+      "assets",
+      [
+        "listMedia",
+        "uploadMedia",
+        "updateMediaItem",
+        "deleteMediaItem",
+        "createMediaFolder",
+        "updateMediaFolder",
+        "deleteMediaFolder",
+        "uploadAsset",
+        "promoteImage",
+      ],
+    ],
+    ...["story-template-import", "story-readiness"].map((family) => [
+      "story",
+      family,
+      [
+        "getStoryContract",
+        "getDocument",
+        "getRevision",
+        "getStoryManifest",
+        "createStory",
+        "saveRevision",
+        "getStoryReadiness",
+        "importStoryTemplate",
+      ],
+    ]),
+    [
+      "project",
+      "project-membership",
+      [
+        "listProjectUses",
+        "listApplications",
+        "setProjectContributors",
+        "setProjectOwner",
+      ],
+    ],
+    ["product", "product-from-catalog", ["createProductFromCatalog"]],
   ]) {
     assert.ok(
       !exclusions.planned.some((entry) => entry.family === family),
@@ -4779,6 +4826,6 @@ test("DG-382 render features: the contract says a deployment without a render se
   const tool = contract["x-managed-mcp"].tools.find((t) => t.name === "story");
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.1.0");
+  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0.
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.2.0");
 });

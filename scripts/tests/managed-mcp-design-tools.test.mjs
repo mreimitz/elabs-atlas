@@ -286,7 +286,7 @@ test("the four design tools are admin-group tools with their weights, limits and
     DESIGN_TOOL_KINDS["story-template"].maxLength,
     MAX_TEMPLATE_LENGTH,
   );
-  assert.equal(MCP_CONTRACT_VERSION, "4.1.0"); // DG-382 to 3.15.0, DG-386 to 3.16.0, DG-335 to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0
+  assert.equal(MCP_CONTRACT_VERSION, "4.2.0"); // DG-382 to 3.15.0, DG-386 to 3.16.0, DG-335 to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0
 });
 
 test("without the administration or copy adapter there are no design tools", () => {

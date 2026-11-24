@@ -42,20 +42,21 @@ export const ALL_TOOL_GROUPS = "all";
 export const GROUP_PURPOSES = Object.freeze({
   core: "Start here: find, read, create and write diagrams and Markdown documents, the dialect guide, validation and proposing a change.",
   documents:
-    "Folders, sharing and access, history and restore, the history timeline, compare and summary edits (history), deleted items, proposals and reviews, publications, tags, images, a document's Media folders and pictures (media), people lookup for mentions and sharing (people), the Design area, design drafts, impact reports and theme artwork (design), proposal snapshots, merge previews, reconcile and one publication (proposal), folder access previews and document owners (access), activity, view counts, Used in and your visits (activity), folders in the Trash (trash), copies and Shared with me.",
+    "Folders, sharing and access, history and restore, the history timeline, compare and summary edits (history), deleted items, proposals and reviews, publications, tags, images, a document's Media folders and pictures, staged image uploads and image promotion (media), people lookup for mentions and sharing (people), the Design area, design drafts, impact reports and theme artwork (design), proposal snapshots, merge previews, reconcile and one publication (proposal), folder access previews and document owners (access), activity, view counts, Used in and your visits (activity), folders in the Trash (trash), copies and Shared with me.",
   diagrams:
     "Move, rename and trash; rendering, layout reports, compiled specs and schemas; composing from components; illustrations.",
   catalog:
     "Catalog parts and reusable components: read, search, update, publish and replace.",
   projects:
-    "Project files: list, read, create, edit, stages, applications, follows and releases.",
-  products: "Product files: list, read, create, uses and every product edit.",
+    "Project files: list, read, create, edit, stages, applications, follows and releases; a project's uses, its applications, contributors and owner (project).",
+  products:
+    "Product files: list, read, create, uses and every product edit; a product from a catalog entry (product).",
   comments:
     "Comment threads on documents: list, read, create, reply, resolve, reopen and reattach; accept or reject suggestions, mark read and mute (thread); a document's draft lock and takeover (lock); your own inbox: list, unread count, mark read, and your notification choices (inbox); edit or delete an entry, comment pictures and the threads that concern you (comment).",
   admin:
     "Administration (administrators only): users, administrators, orphaned folders, and reading and changing themes and story templates.",
   stories:
-    "Stories: the story contract, read, create, building one from a document, write, validate and render.",
+    "Stories: the story contract, read, create, building one from a document, write, validate, render, a story's readiness and importing a PowerPoint template (story).",
 });
 
 /**

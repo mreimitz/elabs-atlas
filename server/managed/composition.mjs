@@ -1302,13 +1302,22 @@ function composeWith({
       const readinessResolution = (
         seams.createStoryResolution ?? createStoryResolution
       )(catalogConfig);
-      if (typeof readinessResolution?.inspect === "function")
+      if (typeof readinessResolution?.inspect === "function") {
         dependencies.storyReadiness = storyReadinessAdapter({
           readiness: (seams.createStoryReadiness ?? createStoryReadiness)({
             resolution: readinessResolution,
             linkInfo: dependencies.linkInfo,
           }),
         });
+        // DG-335 E3: the MCP story facade's verb readiness, the same service without
+        // link-info: Atlas makes no outside fetch on an assistant's behalf (owner decision
+        // 2026-11-23, link preview), so a story's demo framing is reported notChecked.
+        dependencies.mcpStoryReadiness = storyReadinessAdapter({
+          readiness: (seams.createStoryReadiness ?? createStoryReadiness)({
+            resolution: readinessResolution,
+          }),
+        });
+      }
       // DG-294 "Used by": the stories linking a section of a story, for a
       // person who may author it; readable consumers named, the rest counted.
       dependencies.storyConsumers = storyConsumersAdapter({
@@ -1820,17 +1829,31 @@ function composeWith({
           // routes; uploads by url through the shared picture downloader.
           media: dependencies.media,
           imageFetch,
+          // DG-335 E3: media verb stage over the same asset services as the
+          // upload route (promote uses `images` below, the promote route's).
+          assets: dependencies.assets,
+          // DG-335 E3: story verbs readiness and import-template. Readiness
+          // is its own instance without link-info: Atlas makes no outside
+          // fetch on an assistant's behalf (owner decision 2026-11-23), so
+          // demo framing is reported notChecked there.
+          mcpStoryReadiness: dependencies.mcpStoryReadiness,
+          templateImports: dependencies.templateImports,
           // DG-335: the design facade over the Design routes' services
           // (built once with the theme artwork adapter above); the Design
           // area and design drafts come from the personal and copy adapters.
           design: dependencies.design,
-          // DG-260: the project tools over the same project adapter as the routes.
+          // DG-260: the project tools over the same project adapter as the routes
+          // (DG-335 E3: and the project facade's uses, applications and people verbs).
           projects: dependencies.projects,
-          // DG-256: the product tools over the same product adapter as the routes.
+          // DG-256: the product tools over the same product adapter as the routes
+          // (DG-335 E3: and the product facade's from-catalog verb).
           products: dependencies.products,
-          // DG-313: image_create over the image asset adapter's add.
+          // DG-313: image_create over the image asset adapter's add; DG-335 E3:
+          // the media facade's verb promote over its promoteImage. Each is
+          // offered by its own method, so a service without add still promotes.
           images:
-            typeof dependencies.imageAssets?.addImage === "function"
+            typeof dependencies.imageAssets?.addImage === "function" ||
+            typeof dependencies.imageAssets?.promoteImage === "function"
               ? dependencies.imageAssets
               : undefined,
           // DG-300: the person's own Shared with me arrangement tools.

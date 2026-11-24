@@ -255,6 +255,9 @@ test("the story facade exists only with a story adapter, with its verbs' costs a
       ["write", 2, "write", 2, true],
       ["validate", 4, "read", 4, false],
       ["render", 6, "read", 6, false],
+      // DG-335 E3: getStoryReadiness and importStoryTemplate.
+      ["readiness", 3, "read", 3, false],
+      ["import-template", 6, "write", 6, true],
     ],
   );
   // Verb create is a Public-guarded create: it takes editLive.

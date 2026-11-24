@@ -126,11 +126,19 @@ export function createTemplateImportServices({ contentServices }) {
     },
     /**
      * Imports `bytes` and creates the draft template titled `title` in `folderId`.
-     * Returns `{ value: { document, report }, etag }`.
+     * Returns `{ value: { document, report }, etag }`. `revisionKind` (DG-335 E3, optional)
+     * is the first revision's kind: the hosted MCP passes "mcp"; the route passes none (edit).
      */
     async importTemplate(args) {
-      closedInput(args, ["actor", "folderId", "title", "bytes", "requestId"]);
-      const { actor, folderId, title, bytes, requestId } = args;
+      closedInput(args, [
+        "actor",
+        "folderId",
+        "title",
+        "bytes",
+        "requestId",
+        "revisionKind",
+      ]);
+      const { actor, folderId, title, bytes, requestId, revisionKind } = args;
       requireUuid(folderId);
       if (!Buffer.isBuffer(bytes)) throw new StoreError("invalid-input");
       let result;
@@ -150,6 +158,7 @@ export function createTemplateImportServices({ contentServices }) {
         title,
         manifest: result.yaml,
         requestId,
+        ...(revisionKind !== undefined ? { revisionKind } : {}),
       });
       return {
         value: { document: created.value, report: report(result) },

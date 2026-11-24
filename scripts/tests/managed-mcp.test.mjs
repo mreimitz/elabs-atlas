@@ -478,12 +478,33 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         revisionId: ID(62),
         etag: ETAG2,
       }),
+      // DG-335 E3: the project facade's uses and people.
+      projectUses: method("projectUses", page([])),
+      listApplications: method("listApplications", {
+        items: [],
+        nextCursor: null,
+      }),
+      setProjectContributors: method("setProjectContributors", {
+        value: { id: ID(2), kind: "project", name: "P", etag: ETAG2 },
+        etag: ETAG2,
+      }),
+      setProjectOwner: method("setProjectOwner", {
+        value: { id: ID(2), kind: "project", name: "P", etag: ETAG2 },
+        etag: ETAG2,
+      }),
     },
     // DG-256: the product services the product tools call.
     products: {
       ...paged,
       // DG-258: product_uses pages through the adapter's pagination.
       productUses: method("productUses", page([])),
+      // DG-335 E3: the product facade's from-catalog verb.
+      createProductFromCatalog: method("createProductFromCatalog", {
+        documentId: ID(53),
+        folderId: ID(52),
+        iconDocumentId: null,
+        icon: "catalog",
+      }),
       listProducts: method("listProducts", { tree: [] }),
       getProduct: method("getProduct", {
         value: { id: ID(2), kind: "product", name: "Q", etag: ETAG },
@@ -1336,6 +1357,13 @@ const VALID = {
   // DG-335 E2a: the activity and trash facades.
   activity: { verb: "document", documentId: ID(1) },
   trash: { verb: "folder", folderId: ID(30) },
+  // DG-335 E3: the project and product facades.
+  project: { verb: "uses", documentId: ID(2) },
+  product: {
+    verb: "from-catalog",
+    parentFolderId: ID(1),
+    catalog: "catalog/aws/s3",
+  },
   project_list: {},
   project_get: { documentId: ID(2) },
   project_create: {
@@ -1738,7 +1766,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.1.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0
+    version: "4.2.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1831,7 +1859,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.1.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0
+    version: "4.2.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0
   },
 };
 
@@ -2241,7 +2269,10 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       // DG-335: the lock, thread, inbox, history, media and design facades
       // have write verbs; DG-227: so has the story facade.
       // DG-335: so have comment, proposal, access, activity (visit) and
-      // trash (restore-folder).
+      // trash (restore-folder); E3: project (the people changes) and
+      // product (from-catalog).
+      entry.name !== "project" &&
+      entry.name !== "product" &&
       entry.name !== "comment" &&
       entry.name !== "proposal" &&
       entry.name !== "access" &&

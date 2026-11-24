@@ -23,6 +23,13 @@ tags and attributes. Logo, about, releases and gallery must be files inside the 
   withdraws an application. `project_follow` follows or unfollows.
 - `project_release_add` adds a draft release to the releases document. Publishing it is a
   proposal a person approves.
+- The `project` tool (same group) covers the rest, one `verb` per operation: `uses` (what
+  uses the project, follow `nextCursor`), `applications` (every application for its owner and
+  the folder's co-owners, otherwise only the person's own; optional `status`),
+  `set-contributors` (the complete new list of `subjects`; an empty list removes everyone) and
+  `set-owner` (`subject`). The people changes are for the owner or a co-owner of the project
+  folder (a hand-over: its owner, to a co-owner, or an administrator), take the project's `etag`
+  and only run after the person confirmed the names. In Public they need `editLive: true`.
 
 ## Products
 
@@ -38,3 +45,8 @@ sub-product; a folder without a product file is a group.
   presentation), `product_people_set`, `product_children_set` (order only; moving a folder
   makes a sub-product), `product_gallery_set`, `product_attributes_set`, `product_catalog_set`.
   Each accepts `dryRun` where its description says so.
+- The `product` tool (same group), verb `from-catalog`, makes a product from a Public catalog
+  vendor entry (`catalog`, `catalog/<vendor>/<key>`, from `find` with verb `catalog`) in
+  `parentFolderId`: name, slug, summary, help link and icon come from the entry. An answer with
+  `incomplete` still names the product it made; report what is missing rather than retrying (not
+  idempotent). In Public it needs `editLive: true`.

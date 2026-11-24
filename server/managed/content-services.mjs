@@ -636,9 +636,12 @@ export function createContentServices(config) {
     requestId,
     kind = "story-template",
     newTheme,
+    revisionKind,
   }) {
     requireUuid(folderId);
     validateRequest("RenameDocument", { title });
+    // DG-335 E3: the hosted MCP's template import stores its first revision as kind mcp.
+    const firstKind = callerKind(revisionKind);
     if (typeof manifest !== "string" || !DESIGN_CREATE_KINDS.includes(kind))
       throw new StoreError("invalid-input");
     requireSourceSize({ kind, yaml: manifest });
@@ -688,6 +691,7 @@ export function createContentServices(config) {
       requestId,
       source,
       policyMutation: false,
+      ...(firstKind ? { revisionKind: firstKind } : {}),
       // DG-327: a new theme's draft decides its section and its name again when it is written.
       ...(newTheme ? { newTheme } : {}),
     });
@@ -2014,7 +2018,9 @@ export function createContentServices(config) {
     },
     /**
      * DG-222-C: creates a brand template from an imported draft manifest; see
-     * prepareCreateTemplate. Returns `{ value, etag }` as create does.
+     * prepareCreateTemplate. Returns `{ value, etag }` as create does. `revisionKind`
+     * (DG-335 E3) is set by trusted server callers only (the hosted MCP passes "mcp"); no
+     * route forwards it.
      */
     async createTemplate(args) {
       closedInput(args, [
@@ -2023,6 +2029,7 @@ export function createContentServices(config) {
         "title",
         "manifest",
         "requestId",
+        "revisionKind",
       ]);
       return settled(args.actor, () => prepareCreateTemplate(args));
     },

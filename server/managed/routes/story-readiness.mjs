@@ -44,7 +44,7 @@ function withStoryReadiness(handler) {
   };
 }
 
-function readinessError(error) {
+export function readinessError(error) {
   if (error?.name === "StoreError" && error.code === "invalid-content")
     return new TransportError(
       422,

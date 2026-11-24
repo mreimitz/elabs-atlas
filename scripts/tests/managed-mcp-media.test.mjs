@@ -89,6 +89,9 @@ test("media follows the facade convention in group documents", async () => {
     "create-folder",
     "update-folder",
     "delete-folder",
+    // DG-335 E3: uploadAsset and promoteImage.
+    "stage",
+    "promote",
   ]);
   for (const spec of Object.values(media.facade.verbs))
     for (const code of spec.errors)
@@ -509,14 +512,15 @@ test("composition offers the facade only with its adapter; mcpAdapter fails clos
 });
 
 test("composition hands the MCP adapter the one downloader image_create's service uses", async () => {
-  // A store that is never reached: composition only builds services.
+  // A store that holds no document: composition only builds services, and the
+  // Public guard's reads of the upload's document (DG-335 E3) find nothing.
   const store = {
     ready: async () => true,
     read: async () => {
-      throw new Error("not used");
+      throw new StoreError("not-found");
     },
     transaction: async () => {
-      throw new Error("not used");
+      throw new StoreError("not-found");
     },
     close: async () => {},
   };
@@ -605,6 +609,9 @@ test("the contract lists the facade with its operations, actions and version", (
     "createMediaFolder",
     "updateMediaFolder",
     "deleteMediaFolder",
+    // DG-335 E3 (4.2.0): document assets and their promotion.
+    "uploadAsset",
+    "promoteImage",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
@@ -617,6 +624,6 @@ test("the contract lists the facade with its operations, actions and version", (
   // Reading picture bytes stays excluded.
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw);
-  assert.equal(mcp.serverInfo.version, "4.1.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0
+  assert.equal(mcp.serverInfo.version, "4.2.0"); // DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0
   assert.ok(GUIDE_TOPICS.includes("media-and-people"));
 });

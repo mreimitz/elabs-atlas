@@ -244,34 +244,48 @@ const listProductUses = withProducts(
   ),
 );
 
+/**
+ * The catalog create's answer (DG-259), shared by the route below and the MCP product
+ * facade's `from-catalog` verb (DG-335 E3): the service's `ProductFromCatalogCreated`, or,
+ * when a second or third step failed after the product exists (`error.created`), the same
+ * body with `icon: "none"` and `incomplete` `{code, message}` (the error's public form under
+ * `writeError`), so the caller learns the product. Any other failure is thrown.
+ */
+export async function createProductFromCatalogAnswer(
+  products,
+  { actor, input, requestId },
+) {
+  try {
+    return await products.createProductFromCatalog({
+      actor,
+      input,
+      requestId,
+    });
+  } catch (error) {
+    if (!error?.created) throw error;
+    const { code, message } = publicError(writeError(error));
+    return {
+      documentId: error.created.documentId,
+      folderId: error.created.folderId,
+      iconDocumentId: null,
+      icon: "none",
+      incomplete: { code, message },
+    };
+  }
+}
+
 /** The catalog create, 503 when composition offers no catalog create. */
 const createFromCatalog = (context) => {
   const products = context.dependencies?.products;
   return protectedWrite(
     { status: 201, ifMatch: "forbidden", mapError: writeError },
-    async ({ actor, body, requestId }) => {
-      try {
-        return {
-          body: await products.createProductFromCatalog({
-            actor,
-            input: body,
-            requestId,
-          }),
-        };
-      } catch (error) {
-        if (!error?.created) throw error;
-        const { code, message } = publicError(writeError(error));
-        return {
-          body: {
-            documentId: error.created.documentId,
-            folderId: error.created.folderId,
-            iconDocumentId: null,
-            icon: "none",
-            incomplete: { code, message },
-          },
-        };
-      }
-    },
+    async ({ actor, body, requestId }) => ({
+      body: await createProductFromCatalogAnswer(products, {
+        actor,
+        input: body,
+        requestId,
+      }),
+    }),
   )({
     ...context,
     dependencies: {

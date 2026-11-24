@@ -68,6 +68,7 @@ import { mediaTools } from "./media-tools.mjs";
 import { peopleTools } from "./people-tools.mjs";
 import { projectTools } from "./project-tools.mjs";
 import { productTools } from "./product-tools.mjs";
+import { projectProductTools } from "./project-product-tools.mjs";
 import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
 import { imageTools } from "./image-tools.mjs";
 import { blockTools } from "./block-tools.mjs";
@@ -552,8 +553,9 @@ const STEP_IDS_ON_SAVE =
  * diagram_write results and appBaseUrl to session_get. `references`
  * (optional, DG-144) adds the Markdown document tools (document-tools.mjs).
  * `folderPublications` (optional, DG-181) adds the folder_publish* tools.
- * `images` (optional, DG-313: the image asset adapter with `addImage`) adds
- * image_create. `copies` (optional, DG-315: routes/copies.mjs copyAdapter)
+ * `images` (optional, DG-313: the image asset adapter) adds image_create
+ * with its `addImage`; its `promoteImage` backs the media facade's verb
+ * promote (DG-335 E3). `copies` (optional, DG-315: routes/copies.mjs copyAdapter)
  * adds document_copy and lets a write to a Public document without editLive
  * save into the person's Personal copy (public-edit.mjs); without it such a
  * write is refused. `tags` (tagsAdapter, DG-319) adds tags_get, tags_set and
@@ -609,6 +611,7 @@ export function createManagedTools({
   historyTimeline,
   media,
   imageFetch,
+  assets,
   design,
   projects,
   products,
@@ -3475,7 +3478,14 @@ export function createManagedTools({
   // the people facade (mention and sharing lookups), over the same adapters
   // as their routes.
   tools.push(
-    ...mediaTools({ envelope: withEnvelope, media, fetchImage: imageFetch }),
+    ...mediaTools({
+      envelope: withEnvelope,
+      media,
+      fetchImage: imageFetch,
+      // DG-335 E3: verbs stage (the asset services) and promote (the image asset adapter).
+      assets,
+      images,
+    }),
     ...peopleTools({ envelope: withEnvelope, comments, writes, reads }),
   );
   // DG-335: the design facade (the Design area, design drafts, the impact
@@ -3540,6 +3550,11 @@ export function createManagedTools({
         addresses,
       }),
     );
+  // DG-335 E3: the project facade (uses, applications, people) and the product
+  // facade (from-catalog), over the same adapters as their routes.
+  tools.push(
+    ...projectProductTools({ envelope: withEnvelope, projects, products }),
+  );
   // DG-300: the person's own arrangement of Shared with me, over the same
   // adapter as /api/v1/shared/folders and /api/v1/shared/items/{id}/move.
   if (sharedArrangement)
@@ -3551,7 +3566,13 @@ export function createManagedTools({
       }),
     );
   // DG-313: a new Image asset from base64 data or a public https address.
-  if (images)
+  // DG-335 E3: an adapter with promoteImage but no addImage (image asset
+  // services without add) backs the media facade's verb promote alone.
+  if (
+    images &&
+    (typeof images.addImage === "function" ||
+      typeof images.promoteImage !== "function")
+  )
     tools.push(
       ...imageTools({ tool, envelope: withEnvelope, images, addresses }),
     );

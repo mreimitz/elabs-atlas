@@ -143,7 +143,7 @@ test("guide is a core facade with the thirteen topics, offered and in the contra
   ]);
   // DG-335 added the lock, thread, inbox, history, media, people, design,
   // comment, proposal, access, activity and trash facades, DG-227 the
-  // story facade.
+  // story facade; DG-335 E3 (contract 4.2.0) the project and product facades.
   assert.deepEqual(managedContract["x-managed-mcp"].facades.offered, [
     "find",
     "guide",
@@ -160,6 +160,8 @@ test("guide is a core facade with the thirteen topics, offered and in the contra
     "access",
     "activity",
     "trash",
+    "project",
+    "product",
   ]);
   assert.equal(byName.has("spec_guide"), false);
   for (const kind of ["architecture", "illustration", "doc", "story"])

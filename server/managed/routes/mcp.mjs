@@ -168,6 +168,10 @@ const PROJECT_METHODS = Object.freeze([
   "unfollowProject",
   "addProjectRelease",
 ]);
+/** DG-335 E3: the asset services' upload methods (asset-services.mjs), media verb stage. */
+const ASSET_UPLOAD_METHODS = Object.freeze(["authorizeUpload", "upload"]);
+/** DG-335 E3: the template import services (template-import-services.mjs), story verb import-template. */
+const TEMPLATE_IMPORT_METHODS = Object.freeze(["authorize", "importTemplate"]);
 /** DG-256: the product adapter's methods (routes/products.mjs). */
 const PRODUCT_METHODS = Object.freeze([
   "listProducts",
@@ -520,8 +524,16 @@ const pastWriteBound = (text) =>
  *   `sharedArrangement` (sharedArrangementAdapter, DG-300) is
  *   optional and adds shared_folders, shared_folder_create,
  *   shared_folder_update, shared_folder_delete and shared_item_move.
- *   `images` (imageAssetAdapter with `addImage`, DG-313) is optional and
- *   adds image_create. `copies` (copyAdapter with `createCopy`, DG-315) is
+ *   `images` (imageAssetAdapter, with `addImage` or `promoteImage` or both)
+ *   is optional: its `addImage` adds image_create (DG-313), its
+ *   `promoteImage` backs the media facade's verb promote (DG-335 E3). `assets` (the asset services, `authorizeUpload`
+ *   and `upload`, DG-139) is optional and backs the media facade's verb
+ *   stage (DG-335 E3). `mcpStoryReadiness` (storyReadinessAdapter over a
+ *   readiness service without link-info, DG-295) and `templateImports`
+ *   (createTemplateImportServices, DG-222-C) are optional and back the
+ *   story facade's verbs readiness and import-template (DG-335 E3); without
+ *   them those verbs answer service-unavailable. `projects` and `products`
+ *   also add the project and product facades (DG-335 E3). `copies` (copyAdapter with `createCopy`, DG-315) is
  *   optional and adds document_copy and the Personal copy a write to a
  *   Public document without editLive saves into. `tags` (tagsAdapter,
  *   DG-319) is optional and adds tags_get, tags_set and tags_suggest.
@@ -575,6 +587,7 @@ export function mcpAdapter({
   historyTimeline,
   media,
   imageFetch,
+  assets,
   design,
   projects,
   products,
@@ -582,6 +595,8 @@ export function mcpAdapter({
   images,
   copies,
   stories,
+  mcpStoryReadiness,
+  templateImports,
   tags,
   blocks,
   toolGroups,
@@ -640,6 +655,7 @@ export function mcpAdapter({
         !paged(historyTimeline))) ||
     (media !== undefined && !hasMethods(media, MEDIA_SERVICE_METHODS)) ||
     (imageFetch !== undefined && typeof imageFetch !== "function") ||
+    (assets !== undefined && !hasMethods(assets, ASSET_UPLOAD_METHODS)) ||
     (design !== undefined && !hasMethods(design, DESIGN_METHODS)) ||
     (projects !== undefined &&
       (!hasMethods(projects, PROJECT_METHODS) || !paged(projects))) ||
@@ -647,11 +663,17 @@ export function mcpAdapter({
       (!hasMethods(products, PRODUCT_METHODS) || !paged(products))) ||
     (sharedArrangement !== undefined &&
       !hasMethods(sharedArrangement, SHARED_ARRANGEMENT_ADAPTER_METHODS)) ||
-    (images !== undefined && typeof images?.addImage !== "function") ||
+    (images !== undefined &&
+      typeof images?.addImage !== "function" &&
+      typeof images?.promoteImage !== "function") ||
     (copies !== undefined && typeof copies?.createCopy !== "function") ||
     (stories !== undefined &&
       (typeof stories?.contract !== "function" ||
         typeof stories.manifest !== "function")) ||
+    (mcpStoryReadiness !== undefined &&
+      typeof mcpStoryReadiness?.check !== "function") ||
+    (templateImports !== undefined &&
+      !hasMethods(templateImports, TEMPLATE_IMPORT_METHODS)) ||
     (tags !== undefined && !hasMethods(tags, TAG_ADAPTER_METHODS)) ||
     (blocks !== undefined && !hasMethods(blocks, BLOCK_SERVICE_METHODS)) ||
     !Array.isArray(allowedOrigins) ||
@@ -688,6 +710,23 @@ export function mcpAdapter({
           ...(typeof stories.renderImages === "function"
             ? { renderImages: stories.renderImages }
             : {}),
+          // DG-335 E3 story (verb readiness): the readiness service composed for MCP without
+          // link-info, so no outside fetch runs for an assistant (demo framing is notChecked).
+          ...(mcpStoryReadiness
+            ? { readiness: (args) => mcpStoryReadiness.check(args) }
+            : {}),
+          // DG-335 E3 story (verb import-template): the template import services of the
+          // route, the new template's first revision stored with kind "mcp".
+          ...(templateImports
+            ? {
+                authorizeImport: (args) => templateImports.authorize(args),
+                importTemplate: (args) =>
+                  templateImports.importTemplate({
+                    ...args,
+                    revisionKind: "mcp",
+                  }),
+              }
+            : {}),
         })
       : undefined;
   const protocol = createMcpProtocol({
@@ -715,6 +754,7 @@ export function mcpAdapter({
       historyTimeline,
       media,
       imageFetch,
+      assets,
       design,
       projects,
       products,

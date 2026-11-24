@@ -122,9 +122,10 @@ const CREATE_TOOLS = Object.freeze({
  * Personal copy like document_write, a create in Public to the Personal top
  * like document_create. A check (`checkOnly`) is redirected like a create, but
  * nothing is created, so no proposal_submit follows; without its folder the
- * verb is told (`personalTop`) to check at the Personal top. A facade carries
- * editLive and its Public sentences in its own schema and verb summaries; its
- * other verbs run unguarded.
+ * verb is told (`personalTop`) to check at the Personal top. A `live` verb
+ * (DG-335 E3) has no copy: like LIVE_TOOLS, in Public only with editLive, by
+ * an author. A facade carries editLive and its Public sentences in its own
+ * schema and verb summaries; its other verbs run unguarded.
  */
 const FACADE_VERBS = Object.freeze({
   story: Object.freeze({
@@ -134,6 +135,28 @@ const FACADE_VERBS = Object.freeze({
     // Verb validate's folder check (a story create's dry run) follows the same
     // redirect and editLive, so it checks the create verb create would make.
     validate: { kind: "create", field: "folderId", checkOnly: true },
+    // DG-335 E3: a brand template imported into a Public folder goes to the
+    // Personal top like a story create, and next is its proposal_submit.
+    "import-template": { kind: "create", field: "folderId" },
+  }),
+  // DG-335 E3: the facade verbs whose older twin tools are live-guarded
+  // (image_create, project_set, product_create): in Public only with editLive.
+  // upload and stage change the document's Media (stage also its version and
+  // etag), and a picture has no Personal copy, like document_block_put.
+  media: Object.freeze({
+    upload: { kind: "live", documents: (args) => [args.documentId] },
+    stage: { kind: "live", documents: (args) => [args.documentId] },
+    promote: { kind: "live", folders: (args) => [args.folderId] },
+  }),
+  project: Object.freeze({
+    "set-contributors": {
+      kind: "live",
+      documents: (args) => [args.documentId],
+    },
+    "set-owner": { kind: "live", documents: (args) => [args.documentId] },
+  }),
+  product: Object.freeze({
+    "from-catalog": { kind: "live", folders: (args) => [args.parentFolderId] },
   }),
 });
 /** The guarded verbs of each facade (docs and tests). */
@@ -573,6 +596,8 @@ export function publicEditing({
           if (!spec) return await run(context);
           if (spec.kind === "save")
             return await guardedSave(tool, run, context, memo);
+          if (spec.kind === "live")
+            return await guardedLive(spec, run, context, memo);
           return await guardedCreate(
             spec.field,
             run,

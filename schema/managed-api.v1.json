@@ -43765,7 +43765,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.1.0"
+      "version": "4.2.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44504,7 +44504,9 @@
           "getRevision",
           "getStoryManifest",
           "createStory",
-          "saveRevision"
+          "saveRevision",
+          "getStoryReadiness",
+          "importStoryTemplate"
         ],
         "actions": [
           "mcp.connect",
@@ -44514,7 +44516,7 @@
           "document.create",
           "document.write"
         ],
-        "authorization": "DG-227 facade over the six story tools it replaces (contract 4.0.0, no alias) and the from-document verb. Each verb calls the same services as before, as the key's person, with the same checks. contract: getStoryContract exactly as GET /api/v1/story-contract: the highest published version of the template the caller may read, or exactly version; an unknown template, a version never published and an unreadable one are the same not-found. theme (DG-321 D2) is the template publication's EffectiveTheme, resolved over the theme and design publications the caller may read (publication.read); an unreadable theme contributes no value. sections keeps theme only when it names theme; without sections the answer equals the web route's. With documentId, the story's head is first read as getDocument and getRevision (any other kind, or a story without a template, is not-found). Writes nothing. read: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), validated against the template its front matter names as the caller reads it (getStoryContract). readable is getStoryManifest's revision-live explore view under the caller's rights: each scene and shared section the caller may not read is a placeholder, never its title or notes. Writes nothing. create: createStory exactly as POST /api/v1/stories: document.create in folderId (default the caller's Personal top), the folder's kind refusals, the shared story compiler and the reference pins a story save derives, audited as document.create; the revision kind is mcp. A folder the caller may not write, a reader's included, is the same not-found as an unknown one. In Public without editLive the story is created at the caller's Personal top (DG-315). getStoryContract only feeds the diagnostics. dryRun writes nothing. from-document: the Markdown document (kind doc) the caller may read through getDocument and getRevision of its head (any other kind, and a document the caller may not read, is not-found), the design's contract as the caller reads it (getStoryContract; the design must have the slide kind from-document), then the story built from it is created exactly as verb create creates (createStory under document.create, DG-315 in Public). It reads the document once and follows no later change. dryRun writes nothing. write: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), saved through saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the studio's save; stores via mcp. With operations, the studio's operation dispatch applies them to the text of expectedRevisionId and that text is saved by the same call, so text and operations store identical text; a refused operation refuses the call with its index and nothing is written. Checked by the shared story compiler against the template its front matter names as the caller reads it (getStoryContract). In Public, without editLive the save goes to the caller's Personal copy (the Public edit rule of document_write). validate: Dry runs only: with documentId, getDocument then saveRevision with dryRun under the head's etag and revision (document.write); with folderId, createStory with dryRun (document.create in that folder; a Public folder without editLive is checked at the caller's Personal top, where verb create would create, DG-315); nothing is saved. Without either, the text is checked alone against the template the caller may read (getStoryContract). render: First the same reads as verb read (getDocument and getRevision of the head as the caller; any other kind, and a story the caller may not read, is the same not-found verb read answers). Then getStoryManifest's revision-live view as the caller and one measure job of the private render service (DG-226) on the story's print page under a one-job render grant minted from that manifest, which lets the service's browser read only what that manifest granted, read-only, rechecking the caller's API key on every read. Answers the measured stage (L-201..L-203) of the default route's slide scenes, at most 30. Then one PNG job of the same route through the kept route renders thumbnails use (none when that render is kept), and per chosen slide an imageUrl: a link to getStoryRenderImage, valid at most 5 minutes and only for the same person, with their browser session or their personal API key (null when the render was too large to keep). The render service answers one kind per job, so measure and PNG are two jobs. An unsaved text, another revision than the head and a step other than last are invalid-request. Without a usable render service 503 render-unavailable with retryable false (none configured: \"This deployment has no render service\"; contract 3.15.0, DG-382): rely on verb validate and tell the person the slides were not seen. A busy or unreachable service is render-unavailable with retryable true. Writes nothing."
+        "authorization": "DG-227 facade over the six story tools it replaces (contract 4.0.0, no alias) and the from-document verb. Each verb calls the same services as before, as the key's person, with the same checks. contract: getStoryContract exactly as GET /api/v1/story-contract: the highest published version of the template the caller may read, or exactly version; an unknown template, a version never published and an unreadable one are the same not-found. theme (DG-321 D2) is the template publication's EffectiveTheme, resolved over the theme and design publications the caller may read (publication.read); an unreadable theme contributes no value. sections keeps theme only when it names theme; without sections the answer equals the web route's. With documentId, the story's head is first read as getDocument and getRevision (any other kind, or a story without a template, is not-found). Writes nothing. read: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), validated against the template its front matter names as the caller reads it (getStoryContract). readable is getStoryManifest's revision-live explore view under the caller's rights: each scene and shared section the caller may not read is a placeholder, never its title or notes. Writes nothing. create: createStory exactly as POST /api/v1/stories: document.create in folderId (default the caller's Personal top), the folder's kind refusals, the shared story compiler and the reference pins a story save derives, audited as document.create; the revision kind is mcp. A folder the caller may not write, a reader's included, is the same not-found as an unknown one. In Public without editLive the story is created at the caller's Personal top (DG-315). getStoryContract only feeds the diagnostics. dryRun writes nothing. from-document: the Markdown document (kind doc) the caller may read through getDocument and getRevision of its head (any other kind, and a document the caller may not read, is not-found), the design's contract as the caller reads it (getStoryContract; the design must have the slide kind from-document), then the story built from it is created exactly as verb create creates (createStory under document.create, DG-315 in Public). It reads the document once and follows no later change. dryRun writes nothing. write: A story (kind story) the caller may read through getDocument and getRevision (any other kind is not-found), saved through saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the studio's save; stores via mcp. With operations, the studio's operation dispatch applies them to the text of expectedRevisionId and that text is saved by the same call, so text and operations store identical text; a refused operation refuses the call with its index and nothing is written. Checked by the shared story compiler against the template its front matter names as the caller reads it (getStoryContract). In Public, without editLive the save goes to the caller's Personal copy (the Public edit rule of document_write). validate: Dry runs only: with documentId, getDocument then saveRevision with dryRun under the head's etag and revision (document.write); with folderId, createStory with dryRun (document.create in that folder; a Public folder without editLive is checked at the caller's Personal top, where verb create would create, DG-315); nothing is saved. Without either, the text is checked alone against the template the caller may read (getStoryContract). render: First the same reads as verb read (getDocument and getRevision of the head as the caller; any other kind, and a story the caller may not read, is the same not-found verb read answers). Then getStoryManifest's revision-live view as the caller and one measure job of the private render service (DG-226) on the story's print page under a one-job render grant minted from that manifest, which lets the service's browser read only what that manifest granted, read-only, rechecking the caller's API key on every read. Answers the measured stage (L-201..L-203) of the default route's slide scenes, at most 30. Then one PNG job of the same route through the kept route renders thumbnails use (none when that render is kept), and per chosen slide an imageUrl: a link to getStoryRenderImage, valid at most 5 minutes and only for the same person, with their browser session or their personal API key (null when the render was too large to keep). The render service answers one kind per job, so measure and PNG are two jobs. An unsaved text, another revision than the head and a step other than last are invalid-request. Without a usable render service 503 render-unavailable with retryable false (none configured: \"This deployment has no render service\"; contract 3.15.0, DG-382): rely on verb validate and tell the person the slides were not seen. A busy or unreachable service is render-unavailable with retryable true. Writes nothing. readiness (DG-335 E3): getStoryReadiness exactly as GET /api/v1/stories/{documentId}/readiness, through the same readiness service and adapter, as the key's person, with the route's views (default publication-live) and readinessError mapping (invalid content is validation-failed); a story the person may not read, another kind and an unpublished story in a publication view are the same not-found. The MCP instance of the service has no link-info: Atlas makes no outside fetch on an assistant's behalf (owner decision 2026-11-23), so a story's demo framing is always reported in notChecked. Writes nothing. import-template (DG-335 E3): importStoryTemplate through the same template import services as POST /api/v1/folders/{folderId}/template-imports, as the key's person: authorize (document.create on the folder) runs before the file is decoded, then importTemplate with the route's package bounds; the file is base64 data of at most 3 MiB decoded (the route takes 16 MiB; a larger template is imported in Atlas); the new draft template's first revision is stored with kind mcp; failures map through the route's importError (a package bound is request-too-large, an unreadable file validation-failed). A Public folder without editLive creates at the top of the Personal area, as verb create does. Without the readiness service or the template import services the verb answers service-unavailable, as the route answers 503."
       },
       {
         "name": "asset_stats",
@@ -44659,7 +44661,9 @@
           "deleteMediaItem",
           "createMediaFolder",
           "updateMediaFolder",
-          "deleteMediaFolder"
+          "deleteMediaFolder",
+          "uploadAsset",
+          "promoteImage"
         ],
         "actions": [
           "mcp.connect",
@@ -44667,7 +44671,7 @@
           "asset.write",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the DG-157 document Media: list (listMedia), upload (uploadMedia), update-item (updateMediaItem), delete-item (deleteMediaItem), create-folder (createMediaFolder), update-folder (updateMediaFolder), delete-folder (deleteMediaFolder). Each verb calls the same Media service as its route, through the same media adapter, as the key's person; the Media services decide document.read (list), asset.write (upload) and document.write (folder and picture changes) in their own transactions. An unknown or unreadable document, a reader's change and a folder or picture of another document are the same not-found as on the route; anyone but a writer lists only the pictures the current publication links. upload asks authorizeUpload before any picture is downloaded or reaches the Media service, as the route does before reading its body; it takes the picture as base64 data (at most 3 MiB decoded) or a public https url fetched by the same guarded downloader as image_create (SSRF checks, byte cap, redirect and time limits, the per-person download bucket shared with image_create), and the Media service checks it as the web upload does (type, content, maxPictureBytes). Changes take the row's etag as If-Match. list maps failures through domainError, the writes through the route's mediaError (a refused download as image_create's imageCreateError). Reading picture bytes stays excluded (raw-bytes)."
+        "authorization": "DG-335 facade over the DG-157 document Media: list (listMedia), upload (uploadMedia), update-item (updateMediaItem), delete-item (deleteMediaItem), create-folder (createMediaFolder), update-folder (updateMediaFolder), delete-folder (deleteMediaFolder). Each verb calls the same Media service as its route, through the same media adapter, as the key's person; the Media services decide document.read (list), asset.write (upload) and document.write (folder and picture changes) in their own transactions. An unknown or unreadable document, a reader's change and a folder or picture of another document are the same not-found as on the route; anyone but a writer lists only the pictures the current publication links. upload asks authorizeUpload before any picture is downloaded or reaches the Media service, as the route does before reading its body; it takes the picture as base64 data (at most 3 MiB decoded) or a public https url fetched by the same guarded downloader as image_create (SSRF checks, byte cap, redirect and time limits, the per-person download bucket shared with image_create), and the Media service checks it as the web upload does (type, content, maxPictureBytes). Changes take the row's etag as If-Match. list maps failures through domainError, the writes through the route's mediaError (a refused download as image_create's imageCreateError). E3 adds the document image operations: stage (uploadAsset) asks the same asset services' authorizeUpload before the picture is decoded and then calls their upload, as the key's person, with the document's head revision (expectedRevisionId) and etag (If-Match) as the route requires; it takes the picture as base64 data (at most 3 MiB decoded, the tool-call envelope's bound; the route's own limit is larger), the asset services check it as the web upload does, and failures map through the route's uploadError. promote (promoteImage) calls the same image asset adapter as the route, whose service decides document.write on the source document and document.create in the target folder; its idempotencyKey is the route's Idempotency-Key (generated and returned, also with errors, when omitted, so a retry with it replays), failures map through the route's writeError, and a target folder in Public needs editLive (the Public guard, as image_create). upload and stage of a document in Public also need editLive, and with it an author of the document: a picture in its Media has no Personal copy (the Public guard, as document_block_put); without editLive they answer conflict public-live-edit-required before any write. Without the asset services or the image asset adapter the verb answers service-unavailable, as its route answers 503. Reading picture bytes stays excluded (raw-bytes)."
       },
       {
         "name": "people",
@@ -44904,6 +44908,25 @@
         "authorization": "DG-314. Same service as setProductCatalog under If-Match (the etag argument); stores the revision as kind mcp, none when nothing changes or with dryRun. Only an entry of the Public catalog (ref-missing otherwise), never catalog/lucide/, and one no other Public product binds (else conflict, product-catalog-bound). The product services decide on every call: a product the key's person cannot read is not-found, one they may read but not edit forbidden."
       },
       {
+        "name": "project",
+        "group": "projects",
+        "operations": [
+          "listProjectUses",
+          "listApplications",
+          "setProjectContributors",
+          "setProjectOwner"
+        ],
+        "actions": ["mcp.connect", "document.read", "document.write"],
+        "authorization": "DG-335 facade (E3) over a project's uses and people: uses (listProjectUses), applications (listApplications), set-contributors (setProjectContributors), set-owner (setProjectOwner). Each verb calls the same project adapter method as its route, as the key's person; the project services decide on every call. A project the person cannot read is not-found; uses lists only documents the person may read, paging with the route's sealed cursors (purpose projects.uses, bound to the key); applications lists every application for the owner and the project folder's co-owners, otherwise only the person's own. set-contributors needs the owner or a co-owner of the project folder, set-owner the owner (only to a co-owner of the folder, else conflict) or an administrator; anyone else who may read the project is forbidden. Both take the project etag as If-Match (stale is precondition-failed), store the revision as kind mcp like project_set, and in Public need editLive (the Public guard, as project_set). uses maps failures through domainError, applications through writeError, the people changes through the route's projectError. Without a project adapter method the verb answers service-unavailable, as its route answers 503."
+      },
+      {
+        "name": "product",
+        "group": "products",
+        "operations": ["createProductFromCatalog"],
+        "actions": ["mcp.connect", "folder.create"],
+        "authorization": "DG-335 facade (E3): from-catalog (createProductFromCatalog). Calls the same product adapter's catalog create as the route, as the key's person, and answers as the route does (createProductFromCatalogAnswer), an incomplete create that already made the product included. The product services decide on every call, with product_create's parent rules (Public › Products needs an administrator or a co-owner of the parent, forbidden otherwise); a parent in Public also needs editLive (the Public guard, as product_create). A Public catalog entry the person may not read, or a part, is not-found, a taken slug conflict. Failures map through the route's writeError; without the catalog create the verb answers service-unavailable, as the route answers 503."
+      },
+      {
         "name": "shared_folders",
         "group": "documents",
         "operations": ["listSharedArrangementFolders"],
@@ -45089,7 +45112,9 @@
         "proposal",
         "access",
         "activity",
-        "trash"
+        "trash",
+        "project",
+        "product"
       ]
     },
     "deprecation": {
@@ -45255,41 +45280,6 @@
           "family": "story-sections",
           "workItem": "DG-294",
           "operations": ["getStoryConsumers"]
-        },
-        {
-          "family": "assets",
-          "workItem": "DG-335",
-          "operations": ["uploadAsset", "promoteImage"],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "story-template-import",
-          "workItem": "DG-335",
-          "operations": ["importStoryTemplate"],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "product-from-catalog",
-          "workItem": "DG-335",
-          "operations": ["createProductFromCatalog"],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "project-membership",
-          "workItem": "DG-335",
-          "operations": [
-            "listProjectUses",
-            "listApplications",
-            "setProjectContributors",
-            "setProjectOwner"
-          ],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
-        },
-        {
-          "family": "story-readiness",
-          "workItem": "DG-335",
-          "operations": ["getStoryReadiness"],
-          "note": "Owner decision 2026-11-11: every operation without an MCP decision goes to MCP (was unclassified)."
         }
       ],
       "unclassified": {

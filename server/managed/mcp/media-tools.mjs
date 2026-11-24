@@ -1,9 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { IMAGE_CONTENT_TYPES } from "../asset-validation.mjs";
 import { IMAGE_FETCH_LIMITS, ImageFetchError } from "../image-fetch.mjs";
 import { MAX_LINK_URL_LENGTH as IMAGE_SOURCE_URL_MAX } from "../link-info.mjs";
-import { domainError } from "../routes/domain.mjs";
+import { uploadError } from "../routes/assets.mjs";
+import { domainError, writeError } from "../routes/domain.mjs";
+import { PROMOTE_BODY_BYTES } from "../routes/image-assets.mjs";
 import { MEDIA_BODY_BYTES, mediaError } from "../routes/media.mjs";
+import { StoreError } from "../store-errors.mjs";
 import { ToolArgumentError } from "./errors.mjs";
+import { EDIT_LIVE, PUBLIC_DESCRIBED } from "./public-edit.mjs";
 import { facade } from "./facades.mjs";
 import {
   IMAGE_DATA_MAX_BYTES,
@@ -11,7 +16,13 @@ import {
   imageCreateError,
   imageSource,
 } from "./image-tools.mjs";
-import { contractSchema, etag, uuid, uuidOrNull } from "./schemas.mjs";
+import {
+  contractField,
+  contractSchema,
+  etag,
+  uuid,
+  uuidOrNull,
+} from "./schemas.mjs";
 
 /**
  * DG-335 media facade (docs/managed-mcp.md, Facade convention): a Markdown
@@ -41,6 +52,23 @@ import { contractSchema, etag, uuid, uuidOrNull } from "./schemas.mjs";
  * learns nothing and downloads nothing; the Media service then checks the
  * bytes as the web upload does (validateImageUpload, maxPictureBytes).
  * Reading a picture's bytes stays excluded (`raw-bytes`).
+ *
+ * DG-335 E3 adds the two document image operations next to the Media:
+ *
+ * - `stage` -> uploadAsset (`POST /api/v1/documents/{id}/assets`): the editor's image upload,
+ *   staged for the document's next save and filed at the top of its Media. Like the route it
+ *   asks the asset services' `authorizeUpload` before the bytes reach `upload`, takes the
+ *   document's etag as If-Match and its head as `expectedRevisionId`, and maps failures with
+ *   the route's `uploadError`. `data` is base64 under the same 3 MiB bound as `upload` (the
+ *   route's own body limit is larger; the tool-call envelope is not); the asset services check
+ *   it as the web upload (validateImageUpload, the document's closure limit).
+ * - `promote` -> promoteImage (`POST /api/v1/documents/{id}/image-assets`): an image the
+ *   document uses becomes an Image asset document, through the image asset adapter's
+ *   `promoteImage` with the route's required idempotency key (generated when omitted and
+ *   returned, also with errors, as image_create does) and its `writeError` mapping.
+ *
+ * Both answer service-unavailable when composition passes no asset services or image asset
+ * adapter, as their routes answer 503.
  */
 
 const SAMPLE_DOCUMENT = "8f14e45f-ceea-4e7a-9a5e-3b8f1c2d4e5f";
@@ -49,9 +77,11 @@ const SAMPLE_ITEM = "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d";
 const SAMPLE_ETAG = '"media-item-7a6b5c4d"';
 
 const DOCUMENT = uuid(
-  "The Markdown document's ID (kind doc) whose Media this is.",
+  "The Markdown document's ID (kind doc) whose Media this is; for stage and promote, the document the picture is for or that uses it.",
 );
-const FOLDER = uuid("The Media folder (an id from list's folders).");
+const FOLDER = uuid(
+  "update-folder, delete-folder: the Media folder (an id from list's folders). promote: the workspace folder the Image asset document is created in (a folder you may create in).",
+);
 const ITEM = uuid("The picture (an id from list's items).");
 const PARENT = uuidOrNull(
   "The Media folder that holds it (an id from list's folders), or null for the top level of the document's Media.",
@@ -61,17 +91,17 @@ const NAME = contractSchema(
   "The name shown in the Media panel: 1 to 100 characters, no control characters, no white space at either end, unique in its folder ignoring case.",
 );
 const ETAG = etag(
-  "The etag of the folder or picture exactly as list or the last change returned it (quotes included).",
+  "The etag of the folder or picture exactly as list or the last change returned it (quotes included). stage: the document's etag from your latest read.",
 );
 const DATA = {
   type: "string",
   minLength: 4,
   maxLength: IMAGE_DATA_MAX_CHARS,
-  description: `The picture file as standard base64 (no data: prefix, at most ${IMAGE_DATA_MAX_BYTES.toLocaleString("en-US")} bytes decoded), with mediaType. Exactly one of data or url.`,
+  description: `The picture file as standard base64 (no data: prefix, at most ${IMAGE_DATA_MAX_BYTES.toLocaleString("en-US")} bytes decoded), with mediaType. upload: exactly one of data or url. stage: required.`,
 };
 const MEDIA_TYPE = {
   enum: [...IMAGE_CONTENT_TYPES],
-  description: "The type of data's file. Only with data.",
+  description: "The type of data's file. Only with data (stage: required).",
 };
 const URL = {
   type: "string",
@@ -111,6 +141,9 @@ const ITEM_VIEW = {
   required: ["id", "folderId", "name", "assetId", "etag"],
 };
 
+/** upload, stage and promote: a change in Public only with editLive (public-edit.mjs). */
+const EDIT_LIVE_ARG = { type: "boolean", description: EDIT_LIVE.live };
+
 const WRITE_ERRORS = [
   "invalid-request",
   "not-found",
@@ -145,12 +178,55 @@ function changes(args, key) {
   return input;
 }
 
+/** `adapter[name]`, or the route's 503 (service-unavailable) when composition has none. */
+function method(adapter, name) {
+  if (typeof adapter?.[name] !== "function")
+    throw new StoreError("unavailable");
+  return adapter[name].bind(adapter);
+}
+
+/** Only the keys present in `args`, so an absent optional field stays absent. */
+const present = (args, ...names) =>
+  Object.fromEntries(
+    names.filter((name) => Object.hasOwn(args, name)).map((n) => [n, args[n]]),
+  );
+
+const SAMPLE_REVISION = "4d3c2b1a-0f9e-4d8c-8b7a-6e5f4d3c2b1a";
+const SAMPLE_ASSET = "9b8a7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d";
+const SAMPLE_DOCUMENT_ETAG = '"document-8f14e45f"';
+const SAMPLE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+const STAGED = {
+  type: "object",
+  properties: {
+    asset: { type: "object" },
+    etag: { type: "string" },
+  },
+  required: ["asset", "etag"],
+};
+const PROMOTED = {
+  type: "object",
+  properties: {
+    document: { type: "object" },
+    etag: { type: "string" },
+    idempotencyKey: { type: "string" },
+  },
+  required: ["document", "etag", "idempotencyKey"],
+};
+
 const asBuffer = (bytes) =>
   Buffer.isBuffer(bytes)
     ? bytes
     : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-export function mediaFacade({ media, fetchImage, maxBodyBytes }) {
+export function mediaFacade({
+  media,
+  fetchImage,
+  assets,
+  images,
+  maxBodyBytes,
+}) {
   const tool = facade({
     name: "media",
     title: "Document Media",
@@ -191,7 +267,7 @@ export function mediaFacade({ media, fetchImage, maxBodyBytes }) {
       },
       upload: {
         hint: "write",
-        summary: `Adds one picture to the document's Media in parentId (omit or null: the top level), named name (a taken name gets " (2)"). Send it as data (base64, with mediaType) or url (a public https address Atlas downloads: at most ${IMAGE_FETCH_LIMITS.maxBytes.toLocaleString("en-US")} bytes, ${IMAGE_FETCH_LIMITS.maxRedirects} redirects, ${IMAGE_FETCH_LIMITS.timeoutMs / 1000} seconds; private, local and internal addresses are refused and downloads per person are limited). The picture is checked as an upload in Atlas is and must fit limits.maxPictureBytes. Not idempotent: a retry adds another picture. Returns the MediaItem.`,
+        summary: `Adds one picture to the document's Media in parentId (omit or null: the top level), named name (a taken name gets " (2)"). Send it as data (base64, with mediaType) or url (a public https address Atlas downloads: at most ${IMAGE_FETCH_LIMITS.maxBytes.toLocaleString("en-US")} bytes, ${IMAGE_FETCH_LIMITS.maxRedirects} redirects, ${IMAGE_FETCH_LIMITS.timeoutMs / 1000} seconds; private, local and internal addresses are refused and downloads per person are limited). The picture is checked as an upload in Atlas is and must fit limits.maxPictureBytes. Not idempotent: a retry adds another picture. Returns the MediaItem.${PUBLIC_DESCRIBED.live}`,
         properties: {
           documentId: DOCUMENT,
           parentId: PARENT,
@@ -199,6 +275,7 @@ export function mediaFacade({ media, fetchImage, maxBodyBytes }) {
           data: DATA,
           mediaType: MEDIA_TYPE,
           url: URL,
+          editLive: EDIT_LIVE_ARG,
         },
         required: ["documentId", "name"],
         example: {
@@ -441,6 +518,144 @@ export function mediaFacade({ media, fetchImage, maxBodyBytes }) {
           };
         },
       },
+      stage: {
+        hint: "write",
+        summary: `Uploads one picture for a Markdown document you may change, as the editor's image upload does: it is staged for the document's next save and filed at the top of its Media (named from fileName, else "Picture"). Give expectedRevisionId (the head revisionId of your latest read) and etag (the document's etag): a stale etag is precondition-failed, a newer head conflict. data is base64 with mediaType, at most ${IMAGE_DATA_MAX_BYTES.toLocaleString("en-US")} bytes decoded, checked as an upload in Atlas is. Show it with document_write as ![alt](asset:<assetId>). Not idempotent: a retry stages another picture. Returns {asset, etag}: the staged picture and the document's new etag.${PUBLIC_DESCRIBED.live}`,
+        properties: {
+          documentId: DOCUMENT,
+          expectedRevisionId: uuid(
+            "The document's head revision ID from your latest read (its revisionId).",
+          ),
+          etag: ETAG,
+          data: DATA,
+          mediaType: MEDIA_TYPE,
+          fileName: {
+            type: "string",
+            minLength: 1,
+            maxLength: 255,
+            description:
+              'The file name the Media names the picture after (its extension dropped); omit for "Picture".',
+          },
+          editLive: EDIT_LIVE_ARG,
+        },
+        required: [
+          "documentId",
+          "expectedRevisionId",
+          "etag",
+          "data",
+          "mediaType",
+        ],
+        example: {
+          documentId: SAMPLE_DOCUMENT,
+          expectedRevisionId: SAMPLE_REVISION,
+          etag: SAMPLE_DOCUMENT_ETAG,
+          data: SAMPLE_PNG,
+          mediaType: "image/png",
+          fileName: "checkout.png",
+        },
+        errors: [
+          ...WRITE_ERRORS,
+          "request-too-large",
+          "validation-failed",
+          "media-full",
+        ],
+        output: STAGED,
+        cost: 4,
+        mapError: uploadError,
+        run: async ({ actor, args, requestId, state }) => {
+          const source = imageSource({
+            data: args.data,
+            mediaType: args.mediaType,
+          });
+          // The route's order: the asset.write decision before the bytes.
+          await method(
+            assets,
+            "authorizeUpload",
+          )({ actor, documentId: args.documentId });
+          const upload = method(assets, "upload");
+          try {
+            const { value, etag: tag } = await upload({
+              actor,
+              documentId: args.documentId,
+              expectedRevisionId: args.expectedRevisionId,
+              declaredType: args.mediaType,
+              bytes: asBuffer(source.bytes),
+              fileName: args.fileName,
+              ifMatch: args.etag,
+              requestId,
+            });
+            return { asset: value, etag: tag };
+          } catch (error) {
+            if (error?.name === "StoreError" && error.code === "invalid-upload")
+              state.hint = UPLOAD_HINT;
+            throw error;
+          }
+        },
+      },
+      promote: {
+        hint: "write",
+        summary:
+          "Makes a picture a Markdown document uses into its own Image asset document (kind image) in folderId, as Use as image asset in Atlas does: assetId is the picture as the document's text names it (asset:<assetId>, or list's assetId), title names the new document and goes into its descriptor with the optional alt, caption and credit. You must be able to change the document and create in the folder; a picture its next save would not accept and anything you may not see are the same not-found, a private copy or private draft as the source conflict. idempotencyKey (a UUID) makes a retry safe; when omitted one is generated and returned, also with errors. Returns {document, etag, idempotencyKey}." +
+          PUBLIC_DESCRIBED.live,
+        properties: {
+          documentId: DOCUMENT,
+          assetId: uuid(
+            "The picture as the document references it (asset:<assetId>).",
+          ),
+          folderId: FOLDER,
+          title: contractField("PromoteImage", "title", {
+            description: "The new Image asset document's title.",
+          }),
+          alt: contractField("PromoteImage", "alt", {
+            description: "Alternative text for the picture (optional).",
+          }),
+          caption: contractField("PromoteImage", "caption", {
+            description: "Caption shown with the picture (optional).",
+          }),
+          credit: contractField("PromoteImage", "credit", {
+            description: "Credit or source line (optional).",
+          }),
+          idempotencyKey: uuid(
+            "A UUID that makes a retry safe: the same key and arguments return the same document (optional; generated when omitted).",
+          ),
+          editLive: EDIT_LIVE_ARG,
+        },
+        required: ["documentId", "assetId", "folderId", "title"],
+        example: {
+          documentId: SAMPLE_DOCUMENT,
+          assetId: SAMPLE_ASSET,
+          folderId: SAMPLE_FOLDER,
+          title: "Checkout flow",
+          alt: "The checkout steps",
+        },
+        errors: [...WRITE_ERRORS, "request-too-large"],
+        output: PROMOTED,
+        cost: 3,
+        mapError: writeError,
+        run: async ({ actor, args, requestId, state }) => {
+          const idempotencyKey = args.idempotencyKey ?? randomUUID();
+          state.idempotencyKey = idempotencyKey;
+          const { value, etag: tag } = await method(
+            images,
+            "promoteImage",
+          )({
+            actor,
+            documentId: args.documentId,
+            input: present(
+              args,
+              "assetId",
+              "folderId",
+              "title",
+              "alt",
+              "caption",
+              "credit",
+            ),
+            idempotencyKey,
+            requestId,
+          });
+          return { document: value, etag: tag, idempotencyKey };
+        },
+      },
     },
   });
   return {
@@ -450,6 +665,9 @@ export function mediaFacade({ media, fetchImage, maxBodyBytes }) {
       ...(state?.retryAfterSeconds !== undefined
         ? { retryAfterSeconds: state.retryAfterSeconds }
         : {}),
+      ...(state?.idempotencyKey
+        ? { idempotencyKey: state.idempotencyKey }
+        : {}),
     }),
   };
 }
@@ -457,16 +675,26 @@ export function mediaFacade({ media, fetchImage, maxBodyBytes }) {
 /**
  * The media facade when composition passes the Media adapter
  * (routes/media.mjs mediaAdapter). `fetchImage` is the shared downloader of
- * image-fetch.mjs (absent: `url` is refused, data still works).
+ * image-fetch.mjs (absent: `url` is refused, data still works). `assets`
+ * (the asset services, asset-services.mjs: `authorizeUpload`, `upload`) and
+ * `images` (routes/image-assets.mjs imageAssetAdapter: `promoteImage`) back
+ * the stage and promote verbs (absent: service-unavailable).
  * `envelope(bytes)` is the tool-call envelope around the largest upload.
  */
-export function mediaTools({ envelope, media, fetchImage }) {
+export function mediaTools({ envelope, media, fetchImage, assets, images }) {
   return media
     ? [
         mediaFacade({
           media,
           fetchImage,
-          maxBodyBytes: envelope(IMAGE_DATA_MAX_CHARS + MEDIA_BODY_BYTES),
+          assets,
+          images,
+          // The largest picture (upload's and stage's bound) plus the largest
+          // JSON body of a Media or promote route.
+          maxBodyBytes: envelope(
+            IMAGE_DATA_MAX_CHARS +
+              Math.max(MEDIA_BODY_BYTES, PROMOTE_BODY_BYTES),
+          ),
         }),
       ]
     : [];

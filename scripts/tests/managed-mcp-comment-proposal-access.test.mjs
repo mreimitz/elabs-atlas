@@ -487,7 +487,7 @@ test("comment_create and comment_reply accept the uploaded pictureId", () => {
   }
 });
 
-test("the contract lists the facades, excludes link previews and pins 4.1.0", () => {
+test("the contract lists the facades, excludes link previews and pins 4.2.0", () => {
   const mcp = contract["x-managed-mcp"];
   const byId = new Map();
   for (const methods of Object.values(contract.paths))
@@ -533,5 +533,5 @@ test("the contract lists the facades, excludes link previews and pins 4.1.0", ()
   );
   assert.deepEqual(linkPreview.operations, ["getLinkInfo"]);
   assert.equal(linkPreview.decided, "2026-11-23");
-  assert.equal(mcp.serverInfo.version, "4.1.0"); // DG-335 comment, proposal and access to 4.1.0
+  assert.equal(mcp.serverInfo.version, "4.2.0"); // DG-335 comment, proposal and access to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0
 });

@@ -45,7 +45,7 @@ const unavailable = () =>
   );
 
 /** The validator's own refusal (400, 413 or 422), else the write mapping. */
-function uploadError(error) {
+export function uploadError(error) {
   if (error?.name === "StoreError" && error.code === "invalid-upload") {
     const { status, code, message } = error.upload;
     return new TransportError(status, code, message);

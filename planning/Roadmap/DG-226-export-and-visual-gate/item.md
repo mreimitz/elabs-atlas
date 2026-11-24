@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Export and visual gate: server-side PDF and thumbnails, measured rules"
 description: "PDF of the pilot reviewed by the owner; fixture runner includes the measured rules; render cache hit rate visible in the ops log."
 tags: ["roadmap", "DG-226"]
-timestamp: "2026-11-24T02:33:46Z"
+timestamp: "2026-11-24T08:35:48Z"
 status: "active"
 depends_on: ["DG-223"]
 effort: "M (3 days)"

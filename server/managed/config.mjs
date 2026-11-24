@@ -82,7 +82,8 @@ export const EVENT_STREAM_ENVIRONMENT = "ATLAS_EVENT_STREAM_ENABLED";
 export const FEEDBACK_GITHUB_API_ENVIRONMENT = "ATLAS_FEEDBACK_GITHUB_API_URL";
 /**
  * DG-226 private render service (owner decision 2026-11-06): its base URL
- * (`http(s)://host[:port]`, no path; the service has no public ingress) and
+ * (`http(s)://host[:port]`, no path; the service has no public ingress;
+ * `https` unless the host is private to the network, DG-226 F6) and
  * the bearer token the web server presents to it (a deployment secret, 32 to
  * 512 visible ASCII characters). Both or neither; composition validates them
  * (render-service-client.mjs). Absent or invalid, every render feature

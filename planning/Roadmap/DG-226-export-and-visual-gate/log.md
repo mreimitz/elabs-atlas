@@ -2,6 +2,12 @@
 
 ## 2026-11-24
 
+* **F6 done: the render service's address and its allowed origins require https, except a host private to the network** (owner decision 2026-11-24; [finding](../../../docs/findings/2026-11-23-render-grant-security-review.md)):
+  * Plain `http:` passes only for a single-label name (compose's `http://render:8090`, the smoke test's `render-fixture`), `localhost` and `*.localhost`, a name under the private-use `.internal` domain, a loopback or private IPv4 address (127/8, 10/8, 172.16/12, 192.168/16), and IPv6 loopback or unique-local (fc00::/7). Everything else must be `https:`.
+  * Web server: a plain-http `ATLAS_RENDER_SERVICE_URL` on any other host makes the render settings `invalid` (`config-invalid`; every render feature answers 503 `render-unavailable`), in `renderServiceConfigFrom` (`server/managed/render-service-client.mjs`).
+  * Render service: such an origin in `ATLAS_RENDER_ALLOWED_ORIGINS` refuses the whole list, and the service does not start (exit 2), in `parseAllowedOrigins` (`render-service/service.mjs`). The two images share no module, so each holds `privateNetworkHost`; `scripts/tests/render-transport.test.mjs` holds them equal.
+  * Azure already sets `https://atlas-render.internal.<environment domain>` and an https public origin, so nothing changes there. The runbook's `config-invalid` row names the rule.
+  * Fail without fix: with the rule off in both places, `render-transport` fails 2 of 3 (the address and the origins tests); restored, 3/3.
 * **Milestone audit** (evidence on main `39f89e5a`; nothing new was measured, the gate queue was busy):
   * Milestone 1: the render worker is the private render service (owner decision 2026-11-06), with Inter installed as a system font from the token package (`render-service/Dockerfile`). The warm PNG timing on the deployed service is a live measurement: moved to DG-123 (pilot acceptance), which lives in the source repository, so the move is handed to its owner there.
   * Milestone 2: `L-201` to `L-203` fixtures pass through `scripts/tests/presentation-fixtures.test.mjs` and the measured browser runner `scripts/tests/presentation-measured-browser.mjs`.

@@ -70,14 +70,68 @@ const isPlain = (value) =>
   Object.getPrototypeOf(value) === Object.prototype;
 
 /**
+ * DG-226 F6 (owner decision 2026-11-24): plain `http:` is accepted only for a host that is
+ * reachable inside a private network and nowhere else: a single-label name (a container
+ * network alias such as compose's `render`), `localhost` and `*.localhost`, a name under the
+ * private-use `.internal` top-level domain, a loopback or private IPv4 address (127/8, 10/8,
+ * 172.16/12, 192.168/16), and IPv6 loopback or unique-local (fc00::/7). Every other address
+ * must be `https:`, so the bearer token and the grants never cross a shared network in clear
+ * text. `hostname` is a WHATWG `URL.hostname` (already lowercased, IP literals normalized).
+ * The same rule lives in `render-service/service.mjs` (the two images share no module);
+ * `scripts/tests/render-transport.test.mjs` holds them equal.
+ */
+export function privateNetworkHost(hostname) {
+  if (typeof hostname !== "string") return false;
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[(.*)\]$/, "$1")
+    .replace(/\.$/, "");
+  if (!host) return false;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".internal")
+  )
+    return true;
+  if (host.includes(":"))
+    return host === "::1" || /^f[cd][0-9a-f]{2}:/.test(host);
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return (
+      a === 127 ||
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    );
+  }
+  return !host.includes(".");
+}
+
+/** True when `origin` (a canonical http(s) origin) is `https:`, or `http:` on a private host. */
+export function transportAllowed(origin) {
+  const url = new URL(origin);
+  return (
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && privateNetworkHost(url.hostname))
+  );
+}
+
+/**
  * The validated service settings from `config.services.renderService` (`{ url, token }`), as
  * `{ status: "unconfigured" | "invalid" | "configured", url?, token? }`; never the values in
- * a status or error.
+ * a status or error. A plain `http:` address on a host that is not private to the network
+ * (`privateNetworkHost`) is invalid (DG-226 F6).
  */
 export function renderServiceConfigFrom(input) {
   if (!input) return Object.freeze({ status: "unconfigured" });
   const url = canonicalOrigin(input.url);
-  if (!url || typeof input.token !== "string" || !TOKEN.test(input.token))
+  if (
+    !url ||
+    !transportAllowed(url) ||
+    typeof input.token !== "string" ||
+    !TOKEN.test(input.token)
+  )
     return Object.freeze({ status: "invalid" });
   const config = { status: "configured", url };
   // Non-enumerable: the token never reaches a log or a serialized status.

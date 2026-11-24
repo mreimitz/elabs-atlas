@@ -7,7 +7,8 @@ import { CHROMIUM_ARGS, SERVICE_TOKEN, startRenderServer } from "./service.mjs";
  * Environment:
  * - `ATLAS_RENDER_SERVICE_TOKEN` (required, 32 to 512 visible ASCII characters, the web
  *   server's rule): the bearer the Atlas web server presents on `POST /v1/jobs`.
- * - `ATLAS_RENDER_ALLOWED_ORIGINS` (required): comma-separated http(s) origins a job may name:
+ * - `ATLAS_RENDER_ALLOWED_ORIGINS` (required): comma-separated origins a job may name, each
+ *   `https:`, or `http:` only on a host private to the network (service.mjs, `privateNetworkHost`):
  *   the web server's public https origin (`ATLAS_PUBLIC_ORIGIN`), the one it binds grants and
  *   jobs to. Any other origin is refused before the browser is used.
  * - `ATLAS_HOST` (default 127.0.0.1; the image sets 0.0.0.0) and `PORT` (default 8090).

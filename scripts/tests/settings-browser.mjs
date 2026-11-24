@@ -880,10 +880,15 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
     data.refuse[name] = null;
     return fail(...refusal);
   };
+  // The hosted server serves the catalog (`/api/catalog/*`) and the component lifecycle
+  // (`/api/workspace/components/*`) itself; the rest of these prefixes is local mode only. The
+  // fixtures carry no catalog or components, so every one answers 404 here.
   await page.route(
     /\/api\/(workspace|catalog|components)(\/|\?|$)/,
     (route) => {
-      log.local.push(route.request().url());
+      const { pathname } = new URL(route.request().url());
+      if (!/^\/api\/(catalog|workspace\/components)(\/|$)/.test(pathname))
+        log.local.push(route.request().url());
       return route.fulfill(fail(404, "not-found"));
     },
   );
@@ -924,6 +929,22 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
       return route.fulfill(
         json(200, pageOf([data.team, data.colleague, data.colleagueSub])),
       );
+    // The caller's own arrangement folders in Shared with me: none in these fixtures.
+    if (method === "GET" && path === "/api/v1/shared/folders") {
+      const body = { items: [] };
+      assert.equal(managedValidator("SharedArrangementFolderList")(body), true);
+      return route.fulfill(json(200, body));
+    }
+    // The published library (`listLibrary`), which a folder's tree reads beside its drafts:
+    // nothing is published in these fixtures; a folder the caller cannot read is 404.
+    if (method === "GET" && path === "/api/v1/library") {
+      const folderId = url.searchParams.get("folderId");
+      if (folderId && !data.folders.some((f) => f.id === folderId))
+        return route.fulfill(fail(404, "not-found"));
+      const body = pageOf([]);
+      assert.equal(managedValidator("PublishedDocumentPage")(body), true);
+      return route.fulfill(json(200, body));
+    }
     if (method === "GET" && path === "/api/v1/folders")
       return route.fulfill(json(200, pageOf(data.folders)));
     if (
@@ -1138,7 +1159,8 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
     }
     // DG-333 "Served skill": the skills an MCP client installs.
     if (path === "/api/v1/mcp-skills" && method === "GET") {
-      assert.equal(shapeValidator("McpSkills")(MCP_SKILLS), true);
+      const validate = managedValidator("McpSkills");
+      assert.equal(validate(MCP_SKILLS), true, JSON.stringify(validate.errors));
       return route.fulfill(json(200, MCP_SKILLS));
     }
     // Administration: a non-administrator gets 404 like an unknown path.
@@ -1286,7 +1308,7 @@ async function managedEmployee(browser) {
     .count();
   check(`${label}: no workspace style toast`, toast === 0);
   check(
-    `${label}: Home made no local workspace/catalog request`,
+    `${label}: Home made no local-mode request`,
     log.local.length === 0,
     log.local.join(", "),
   );
@@ -1334,13 +1356,12 @@ async function managedEmployee(browser) {
         "Open Deployment designs (in Bea Author’s Personal) in the explorer",
     JSON.stringify(homeLabels),
   );
-  // The sidebar reads "Shared with me".
+  // The sidebar reads "Shared with me" (the area's tree button, as in every area).
   await openSidebar(page);
   check(
     `${label}: sidebar area is labelled "Shared with me"`,
-    (await page
-      .getByRole("heading", { name: "Shared with me", level: 2 })
-      .count()) >= 1,
+    (await page.locator("#managed-area-shared").innerText()).trim() ===
+      "Shared with me",
   );
   const sidebarRow = (folder) =>
     page.locator(`[data-managed-folder="${folder.id}"]`);
@@ -1359,7 +1380,7 @@ async function managedEmployee(browser) {
   check(
     `${label}: the sidebar names the root by its owner and the subfolder by its own name`,
     sidebarLabels.root === "Alice Example’s Personal" &&
-      sidebarLabels.sub === "Deployment designs in Bea Author’s Personal" &&
+      sidebarLabels.sub === "Deployment designs (in Bea Author’s Personal)" &&
       sidebarLabels.subName ===
         "Expand Deployment designs (in Bea Author’s Personal)" &&
       (await page
@@ -1520,7 +1541,7 @@ async function managedEmployee(browser) {
     JSON.stringify(storedRecents),
   );
   check(
-    `${label}: Home made no local workspace/catalog request after a diagram was opened`,
+    `${label}: Home made no local-mode request after a diagram was opened`,
     log.local.length === 0,
     log.local.join(", "),
   );
@@ -1753,7 +1774,7 @@ async function managedEmployee(browser) {
   );
   await shot(page, `${label}-manage-keys-link`);
   check(
-    `${label}: no local workspace/catalog request in managed mode`,
+    `${label}: no local-mode request in managed mode`,
     log.local.length === 0,
     log.local.join(", "),
   );
@@ -2244,7 +2265,7 @@ async function managedAdministrator(browser) {
   );
   await shot(page, `${label}-handover-done`);
   check(
-    `${label}: no local workspace/catalog request`,
+    `${label}: no local-mode request`,
     log.local.length === 0,
     log.local.join(", "),
   );
@@ -2514,7 +2535,7 @@ async function managedHomeLanding(browser) {
     await page.waitForTimeout(400);
     await shot(page, `${label}-library-personal`);
     check(
-      `${label}: no local workspace/catalog request`,
+      `${label}: no local-mode request`,
       log.local.length === 0,
       log.local.join(", "),
     );
@@ -3376,7 +3397,7 @@ async function managedFolderActions(browser) {
       );
     }
     check(
-      `${label}: no local workspace/catalog request`,
+      `${label}: no local-mode request`,
       log.local.length === 0,
       log.local.join(", "),
     );

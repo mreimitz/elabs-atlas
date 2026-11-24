@@ -13,6 +13,7 @@
  */
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   type ComponentType,
@@ -84,6 +85,9 @@ export const SETTINGS_DIALOG_CLASS =
  * pads its content by the same 1rem: the content keeps its right edge, in line with the dialog
  * header, and the scrollbar runs in that strip, never over a control or a border.
  */
+/** How long a link's anchor is kept in place while its section's content loads (see `reveal`). */
+const SETTLE_MS = 1500;
+
 export const SETTINGS_PANE_GUTTER = "-me-4 pe-4";
 
 export const SETTINGS_SHEET_LABELS = {
@@ -252,6 +256,9 @@ export function SettingsSheet({
   // Kept until the next `open`, so running `reveal` again (React re-runs a new panel's effects
   // in development) lands in the same place instead of jumping back to the top.
   const anchor = useRef<{ tab: SettingsTabId; id: string | null } | null>(null);
+  // Ends keeping a link's anchor in place (see `reveal`); null when nothing is kept.
+  const settle = useRef<(() => void) | null>(null);
+  useEffect(() => () => settle.current?.(), []);
   const adminLabel = "settings-admin-label";
 
   /**
@@ -261,6 +268,7 @@ export function SettingsSheet({
    * from an effect on `active`, which would look for the anchor too early.
    */
   const reveal = useCallback((shown: SettingsTabId) => {
+    settle.current?.();
     const scroller = pane.current;
     if (!scroller) return;
     const to = anchor.current?.tab === shown ? anchor.current.id : null;
@@ -277,9 +285,30 @@ export function SettingsSheet({
     // Measure the final position, not one mid-way through the panel's entrance slide.
     const panel = target.closest<HTMLElement>('[role="tabpanel"]');
     for (const animation of panel?.getAnimations?.() ?? []) animation.finish();
-    scroller.scrollTop +=
-      target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const land = () => {
+      scroller.scrollTop +=
+        target.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top;
+    };
+    land();
     target.focus({ preventScroll: true });
+    // The panel's sections load their data after it opens and change its height, which would
+    // leave the anchor short of where it landed. Keep it there while they settle, until the
+    // person scrolls or presses a key, or for SETTLE_MS at most.
+    if (!panel || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(land);
+    observer.observe(panel);
+    const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    const stop = () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      for (const type of events) scroller.removeEventListener(type, stop);
+      if (settle.current === stop) settle.current = null;
+    };
+    const timer = window.setTimeout(stop, SETTLE_MS);
+    for (const type of events)
+      scroller.addEventListener(type, stop, { passive: true });
+    settle.current = stop;
   }, []);
 
   const open = (next: SettingsTabId, to: string | null = null) => {

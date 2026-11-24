@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Embeds and parts: diagram modes, document parts, presentation parts"
 description: "All embed modes screenshot-tested; the reference wizard records in the browser; the fixtures' seeded assets replaced by real ones in an integration test."
 tags: ["roadmap", "DG-224"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-11-24T13:10:08Z"
 status: "active"
 depends_on: ["DG-223", "DG-139", "DG-160"]
 effort: "M (3 days)"
@@ -23,11 +23,11 @@ Realises the four diagram modes (P16), live document and presentation parts in b
 
 ## Milestones
 
-- [ ] Figure and live modes → the pilot's `s-paths` renders the fixture diagram.
-- [ ] Stepping and expand → `s-missing` shows 3 fragments; with `mode=expand` the deck gains 3 slides and `slides` lists them with derived ids.
+- [x] Figure and live modes → the pilot's `s-paths` renders the fixture diagram.
+- [x] Stepping and expand → `s-missing` shows 3 fragments; with `mode=expand` the deck gains 3 slides and `slides` lists them with derived ids.
 - [ ] Document parts and presentation parts → a document embedding `::presentation` shows thumbnails; a presentation embedding `::slide` of another renders it as a figure.
-- [ ] Reference wizard step "How it appears" (UI concept scene 3) in the existing dialog → four options with live preview.
-- [ ] Restricted/withdrawn placeholders and L-301/L-302/L-303 with real assets.
+- [x] Reference wizard step "How it appears" (UI concept scene 3) in the existing dialog → four options with live preview.
+- [x] Restricted/withdrawn placeholders and L-301/L-302/L-303 with real assets.
 
 ## Linked research
 

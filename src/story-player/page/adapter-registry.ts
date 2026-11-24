@@ -1,8 +1,8 @@
 /**
  * DG-289: the app's scene-kind registry, the one place a manifest scene type becomes its
- * adapter (`adapter.ts` contract). This is the app caller DG-224b's handoff waits for: the slide
- * adapter's `load` goes through `sources.slide`, which draws the slide's embeds when the page
- * is given DG-224b's `drawSlideEmbeds`.
+ * adapter (`adapter.ts` contract). The slide adapter's `load` goes through `sources.slide`,
+ * which draws the slide's embeds with the page's `drawEmbeds` (DG-224; the app passes
+ * `drawHostedSlideEmbeds`, src/managed/hosted-slide-embeds.ts).
  *
  * | type             | adapter                                      | reads                       |
  * | ---------------- | -------------------------------------------- | --------------------------- |

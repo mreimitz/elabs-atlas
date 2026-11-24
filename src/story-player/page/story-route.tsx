@@ -75,7 +75,7 @@ export interface StoryRouteProps {
   readonly route: Extract<Route, { kind: "story" }>;
   /** DG-291 and DG-292 pass their mode surfaces here (see `StoryPageSlots`). */
   readonly slots?: StoryPageSlots;
-  /** DG-224b's `drawSlideEmbeds`, bound to the page's figure renderer, once it lands. */
+  /** DG-224: the slides' embed drawer; the app passes `drawHostedSlideEmbeds` (hosted figures). */
   readonly drawEmbeds?: DrawSlideEmbeds;
   /** DG-291 / DG-292: the modes' own surfaces; given, they replace the story page. */
   readonly modes?: StoryModeSurfaces;

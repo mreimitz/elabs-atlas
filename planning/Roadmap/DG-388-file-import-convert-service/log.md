@@ -2,6 +2,32 @@
 
 ## 2026-11-24
 
+* **Built: the source file is kept, and heading levels are rebuilt (third milestone, ticked)**:
+  * The import keeps the uploaded file next to the draft (RS-34 D2, owner decision 2026-11-24). It is stored as one asset object holding the exact bytes, plus a `document_import_sources` record (file name, type, who imported it). Migration 100 adds the record; schema version 100. The record is immutable, and a commented runtime grant is added in `infra/azure/sql/20-runtime-grants.sql`.
+  * The file is none of the draft's pictures: no revision links it, it is not in Media and it is no upload, so the image routes answer 404 for it and copies, proposals and publications do not carry it. A save naming `asset:<its id>` is kept as an invalid draft (`ref-missing`), and no revision links the file.
+  * `GET /api/v1/documents/{documentId}/import-source` (`readImportSource`) streams it to anyone who may read the draft (`document.read` on the head revision), with its stored type and length. It goes out as an attachment (`filename` in safe ASCII plus the exact `filename*`), with `nosniff`, a sandboxing CSP and `no-store`.
+  * Refusals: no session 401; a query 400; a document that was not imported, an unknown document and one whose draft the caller may not read are the same 404. A reader of a publication only is not a reader of the draft.
+  * A file over 16 MiB is 413 `request-too-large` before any read, policy check or conversion.
+  * API contract 1.16.0. The MCP exclusion for file import now names `readImportSource` too, until the fifth milestone.
+  * No UI shows the source yet (a later item, owner decision), and the nightly backup does not carry it (`docs/managed-storage.md`, "File import sources").
+  * Heading levels: when every heading has one level, as Docling writes them, numbered headings take the level of their section number. The report counts them as `headingLevelsRebuilt` (the owner's first condition on Docling).
+* **Why ticked**: every part of the milestone is now met. Heading ids, pictures as the draft's Media (fourth milestone's route), page furniture, the front matter line, the report, and the kept source file.
+* **Checks**:
+  * Twelve unit test files, 214/214, among them the new `managed-import-source.test.mjs` 3/3, `managed-convert-import` 9/9, `managed-contract` and `managed-db-roles`.
+  * DB suite `managed-file-import` 1/1.
+  * Fail-without-fix, one at a time and restored after each:
+    * the source not stored: the DB suite fails;
+    * the head-revision read check missing: the owner's download is 404, so the DB suite fails;
+    * no 413 check, or no quote and percent escape in the file name: 2 unit tests fail;
+    * no heading level rebuild: 1 unit test fails.
+  * No `pnpm gate` (owner decision 2026-11-24).
+
+* **Owner decisions (four, asked by the supervisor, about 09:55Z)**:
+  * Where the kept source file lives (D2): stored with the draft as one asset row and a `document_import_sources` record (file name, type, hash), readable by anyone who can read the draft through one download route. No UI yet; showing it in the draft's Media is a later item. It does not travel into copies or approvals.
+  * MCP import (fifth milestone): built in this item, not left to DG-453, as designed: `file_import` (bytes or an https address, the four types, DG-313's address policy) starts a job and answers its `jobId` within the call budget; `file_import_status` answers running, done (document id and report) or failed (a code). Jobs live in a database table, so a server restart answers failed `interrupted`. Contract 4.7.0, or one above main's when it lands. DG-453's design milestone is recorded there as agreed.
+  * The image (sixth milestone) may be built and smoked locally: Docling, its PyPI packages and its Hugging Face models (about 1.7 GB) may be downloaded, kept outside the repository and never committed, and treated as untrusted data.
+  * Size: 8 vCPU and 16 GiB by default ("bigger to be safe"), as parameters of the infrastructure module, marked unmeasured in the deployment document. The measurement on the Azure size goes to DG-123 (pilot acceptance).
+
 * **Owner decisions (asked by the supervisor after the bake-off)**: the default engine is Docling, the recommendation of [docs/findings/2026-11-24-convert-engine-bake-off.md](../../../docs/findings/2026-11-24-convert-engine-bake-off.md), on its two conditions: Atlas's after-engine step rebuilds heading levels (Docling writes every heading at `##`), and CPU time and memory are measured on the Azure size before the deployment milestone sizes the service. D2 of RS-34: the uploaded source file is kept next to the draft. First milestone ticked; the third milestone now stores the source file; deployment (sixth) is unblocked.
 
 * **Bake-off run (first milestone, not ticked)**: MarkItDown 0.1.9, OpenDataLoader PDF 2.5.24 and Docling 2.152.0 over ten owner-supplied PDFs, scored by hand 0 to 2 on heading tree, tables and reading order, with times, peak memory, install sizes, licences and an OCR test: [docs/findings/2026-11-24-convert-engine-bake-off.md](../../../docs/findings/2026-11-24-convert-engine-bake-off.md). Docling 50 of 60 (flat `##` headings, about 1.7 GB install, 1.2 to 6.6 GiB per run, the only OCR), OpenDataLoader 42 (small and fast, levels from font size, no OCR), MarkItDown 17 (no headings). The set had no real scanned page; OCR was judged on a synthetic one. Not ticked: the milestone ends with "the owner decides the default engine", which stays open with D2.

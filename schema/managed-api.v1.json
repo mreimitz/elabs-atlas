@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -8189,7 +8189,7 @@
       "post": {
         "operationId": "importFile",
         "summary": "import a file",
-        "description": "DG-388. Imports one PDF, Word (.docx), PowerPoint (.pptx) or Excel (.xlsx) file into folderId as the caller's private draft (kind doc, visibility private, one revision of kind import), through the deployment's private convert service (docs/convert-protocol.md). The caller must see the folder (else 404) and be able to create a document in it (document.create; else 403 forbidden); both are decided before the body is read and a refused body is discarded unread. The body is multipart/form-data with exactly one part, file, carrying a filename; the type comes from the file name's extension (else 415 unsupported-media-type) and the content must be that type (else 422 validation-failed). The converted text gets a front matter line imported-from naming the file, its SHA-256, the engine and its version; page furniture is removed; every heading gets the id a save gives it; lines the document grammar would read as directives are escaped. Each picture is stored as one of the draft's images and filed in its Media as Picture N. The source file is not stored. 201 FileImport { documentId, revisionId, title, report }; the report is answered once and not stored. Without a usable convert service 503 convert-unavailable with no Retry-After (not retryable); a busy, unreachable or slow service is 429 capacity-exceeded, 503 convert-unavailable or 503 convert-timeout with Retry-After; a file the service refuses is 413 request-too-large, 415 unsupported-media-type, 422 convert-encrypted, 422 convert-no-content or 422 convert-failed; a picture Atlas cannot store or a draft larger than a document may hold is 422 validation-failed; a defect is 500 convert-failed. A body over 16 MiB plus framing is 413 request-too-large. If-Match and Idempotency-Key are refused (400). Audited as document.create.",
+        "description": "DG-388. Imports one PDF, Word (.docx), PowerPoint (.pptx) or Excel (.xlsx) file into folderId as the caller's private draft (kind doc, visibility private, one revision of kind import), through the deployment's private convert service (docs/convert-protocol.md). The caller must see the folder (else 404) and be able to create a document in it (document.create; else 403 forbidden); both are decided before the body is read and a refused body is discarded unread. The body is multipart/form-data with exactly one part, file, carrying a filename; the type comes from the file name's extension (else 415 unsupported-media-type) and the content must be that type (else 422 validation-failed). The converted text gets a front matter line imported-from naming the file, its SHA-256, the engine and its version; page furniture is removed; headings an engine wrote all at one level take the level of their section number (3.1 one below 3); every heading gets the id a save gives it; lines the document grammar would read as directives are escaped. Each picture is stored as one of the draft's images and filed in its Media as Picture N. The file itself is kept beside the draft, readable by whoever may read it (readImportSource) and never carried into a copy, proposal or publication; a file over 16 MiB is 413 request-too-large before it is converted. 201 FileImport { documentId, revisionId, title, report }; the report is answered once and not stored. Without a usable convert service 503 convert-unavailable with no Retry-After (not retryable); a busy, unreachable or slow service is 429 capacity-exceeded, 503 convert-unavailable or 503 convert-timeout with Retry-After; a file the service refuses is 413 request-too-large, 415 unsupported-media-type, 422 convert-encrypted, 422 convert-no-content or 422 convert-failed; a picture Atlas cannot store or a draft larger than a document may hold is 422 validation-failed; a defect is 500 convert-failed. A body over 16 MiB plus framing is 413 request-too-large. If-Match and Idempotency-Key are refused (400). Audited as document.create.",
         "security": [
           {
             "managedSession": []
@@ -8298,6 +8298,84 @@
           "503": {
             "$ref": "#/components/responses/Error503"
           }
+        }
+      }
+    },
+    "/api/v1/documents/{documentId}/import-source": {
+      "get": {
+        "operationId": "readImportSource",
+        "summary": "download an imported document's source file",
+        "description": "DG-388 (RS-34 decision D2, owner decision 2026-11-24). The exact file a document was imported from (importFile keeps it beside the draft it became), to anyone who may read the draft (document.read on the head revision; a reader of a publication only is not one). A document that was not imported, an unknown document and one whose draft the caller may not read are the same 404. The source is not one of the document's images: no revision links it, it is not in the document's Media, getAssetBytes never answers it, and a copy, a proposal or a publication of the document does not carry it. No query; reads only, no audit. The bytes stream with their stored type and length, as an attachment named as uploaded; past the person's concurrent read limit the read waits, else 429 capacity-exceeded.",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-388",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Content-Length": {
+                "schema": { "type": "integer", "minimum": 1 },
+                "description": "The file's stored byte length."
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[\\x20-\\x7e]{1,255}\"; filename\\*=UTF-8''[A-Za-z0-9%._~!-]+$"
+                },
+                "description": "Always an attachment: the uploaded name as printable ASCII (other characters, quotes, backslashes and percent signs as _) and exactly as RFC 8187 filename*."
+              },
+              "X-Content-Type-Options": {
+                "schema": { "const": "nosniff" },
+                "description": "The browser uses the stored type only."
+              },
+              "Content-Security-Policy": {
+                "schema": { "const": "default-src 'none'; sandbox" },
+                "description": "Opening the file directly runs nothing."
+              },
+              "Cross-Origin-Resource-Policy": {
+                "schema": { "const": "same-origin" },
+                "description": "Only Atlas pages may load it."
+              },
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": { "type": "string", "format": "binary" }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": { "type": "string", "format": "binary" }
+              },
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
+                "schema": { "type": "string", "format": "binary" }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
         }
       }
     },
@@ -25182,6 +25260,11 @@
                 },
                 "required": ["removed", "lines"],
                 "additionalProperties": false
+              },
+              "headingLevelsRebuilt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How many headings took the level of their section number (3.1 one below 3), because the engine wrote every heading at one level."
               }
             },
             "required": [
@@ -25192,7 +25275,8 @@
               "figures",
               "uncertainPages",
               "headings",
-              "furniture"
+              "furniture",
+              "headingLevelsRebuilt"
             ],
             "additionalProperties": false
           }
@@ -45581,7 +45665,11 @@
           "family": "file-import",
           "workItem": "DG-453",
           "note": "DG-388's MCP disposition is follow-up DG-453: an MCP call is answered within 11 seconds and a conversion takes longer, so the MCP import needs its own shape for long conversions.",
-          "operations": ["readFileImportService", "importFile"]
+          "operations": [
+            "readFileImportService",
+            "importFile",
+            "readImportSource"
+          ]
         }
       ],
       "unclassified": {

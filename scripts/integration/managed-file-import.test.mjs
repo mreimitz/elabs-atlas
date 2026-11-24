@@ -37,7 +37,10 @@ import {
  * directive-looking line escaped, the picture as `asset:<id>`, heading ids, the imported-from
  * front matter), stores each picture as a validated asset the revision links, files it in the
  * draft's Media as "Picture 1", audits `document.create`, and answers the report once. The
- * source file is never stored. A type Atlas does not import is 415 before the service is asked;
+ * source file is kept as its own asset and `document_import_sources` row (RS-34 D2): its owner
+ * downloads the exact bytes from `GET /api/v1/documents/{documentId}/import-source`; a folder
+ * reader, a stranger and an unknown document get the same 404, no image route answers it, no
+ * revision links it, and a save cannot name it as a picture. A type Atlas does not import is 415 before the service is asked;
  * a file whose bytes are not its type 422; a busy service 429 with Retry-After 30; an encrypted
  * file 422 `convert-encrypted`; a reader 403 and a stranger 404 before the upload is read; none
  * of them writes. Without a convert service the availability read says so and the import is
@@ -281,6 +284,7 @@ test("import a PDF as a private draft through a convert service, on PostgreSQL",
       "available",
       "authorize",
       "importFile",
+      "source",
     ]);
     return serve(t, {
       ...composed.dependencies,
@@ -303,7 +307,7 @@ test("import a PDF as a private draft through a convert service, on PostgreSQL",
   const counts = async () =>
     (
       await db.query(
-        "SELECT (SELECT count(*)::int FROM documents) AS documents,(SELECT count(*)::int FROM revisions) AS revisions,(SELECT count(*)::int FROM asset_objects) AS assets,(SELECT count(*)::int FROM asset_bytes) AS bytes,(SELECT count(*)::int FROM document_media_items) AS media,(SELECT count(*)::int FROM audit) AS audit",
+        "SELECT (SELECT count(*)::int FROM documents) AS documents,(SELECT count(*)::int FROM revisions) AS revisions,(SELECT count(*)::int FROM asset_objects) AS assets,(SELECT count(*)::int FROM asset_bytes) AS bytes,(SELECT count(*)::int FROM document_media_items) AS media,(SELECT count(*)::int FROM document_import_sources) AS sources,(SELECT count(*)::int FROM audit) AS audit",
       )
     ).rows[0];
   const headers = (who, extra = {}) => ({
@@ -423,15 +427,17 @@ test("import a PDF as a private draft through a convert service, on PostgreSQL",
     uncertainPages: [2],
     headings: 2,
     furniture: { removed: 2, lines: ["1", "2"] },
+    headingLevelsRebuilt: 0,
   });
 
   const after = await counts();
   assert.deepEqual(after, {
     documents: before.documents + 1,
     revisions: before.revisions + 1,
-    assets: before.assets + 1,
-    bytes: before.bytes + 1,
+    assets: before.assets + 2,
+    bytes: before.bytes + 2,
     media: before.media + 1,
+    sources: before.sources + 1,
     audit: after.audit,
   });
   assert.ok(after.audit > before.audit);
@@ -512,13 +518,158 @@ test("import a PDF as a private draft through a convert service, on PostgreSQL",
     404,
   );
 
-  // The source file is not stored anywhere: no row holds its bytes or its marker.
+  // RS-34 D2: the source file is kept, as its own asset, beside the draft.
+  const kept = (
+    await db.query(
+      "SELECT s.asset_id, s.file_name, s.media_type, s.created_by, a.content_type, a.content_hash, a.byte_length::int AS byte_length FROM document_import_sources s JOIN asset_objects a ON a.id = s.asset_id WHERE s.document_id=$1",
+      [documentId],
+    )
+  ).rows;
+  assert.equal(kept.length, 1);
+  const sourceId = kept[0].asset_id;
+  assert.deepEqual(
+    { ...kept[0], asset_id: undefined },
+    {
+      asset_id: undefined,
+      file_name: "Q3 review.pdf",
+      media_type: "application/pdf",
+      created_by: owner.actor.id,
+      content_type: "application/pdf",
+      content_hash: `sha256:${sha(PDF)}`,
+      byte_length: PDF.length,
+    },
+  );
+  // Its exact bytes are the one stored object holding the file, and nothing else holds them.
   const marker = Buffer.from(SOURCE_MARKER);
   const holding = (
     await db.query(
-      "SELECT (SELECT count(*)::int FROM asset_bytes WHERE position($1::bytea in bytes) > 0) AS bytes,(SELECT count(*)::int FROM revisions WHERE position($1::bytea in source_bytes) > 0) AS revisions,(SELECT count(*)::int FROM audit WHERE details::text LIKE '%' || $2 || '%') AS audit",
+      "SELECT (SELECT array_agg(a.id) FROM asset_bytes b JOIN asset_objects a ON a.object_key=b.object_key WHERE position($1::bytea in b.bytes) > 0) AS assets,(SELECT count(*)::int FROM revisions WHERE position($1::bytea in source_bytes) > 0) AS revisions,(SELECT count(*)::int FROM audit WHERE details::text LIKE '%' || $2 || '%') AS audit",
       [marker, SOURCE_MARKER],
     )
   ).rows[0];
-  assert.deepEqual(holding, { bytes: 0, revisions: 0, audit: 0 });
+  assert.deepEqual(holding, { assets: [sourceId], revisions: 0, audit: 0 });
+  // It is none of the draft's pictures: no revision links it and its Media does not hold it.
+  const outside = (
+    await db.query(
+      "SELECT (SELECT count(*)::int FROM revision_assets WHERE asset_id=$1) AS links,(SELECT count(*)::int FROM document_media_items WHERE asset_id=$1) AS media,(SELECT count(*)::int FROM asset_uploads WHERE asset_id=$1) AS uploads",
+      [sourceId],
+    )
+  ).rows[0];
+  assert.deepEqual(outside, { links: 0, media: 0, uploads: 0 });
+
+  // Its owner downloads the exact file, as an attachment named as uploaded.
+  const sourcePath = (id) => `/api/v1/documents/${id}/import-source`;
+  const downloaded = await call(port, sourcePath(documentId), {
+    headers: headers(owner),
+  });
+  assert.equal(downloaded.status, 200, downloaded.body);
+  assert.ok(downloaded.bytes.equals(PDF));
+  assert.equal(downloaded.headers["content-type"], "application/pdf");
+  assert.equal(downloaded.headers["content-length"], String(PDF.length));
+  assert.equal(
+    downloaded.headers["content-disposition"],
+    "attachment; filename=\"Q3 review.pdf\"; filename*=UTF-8''Q3%20review.pdf",
+  );
+  assert.equal(downloaded.headers["x-content-type-options"], "nosniff");
+  assert.equal(
+    downloaded.headers["content-security-policy"],
+    "default-src 'none'; sandbox",
+  );
+  assert.equal(downloaded.headers["cache-control"], "no-store");
+  // Anyone who may not read the draft, an unknown document and a document that was not
+  // imported get the same 404; without a session 401; a query 400.
+  const refusals = [
+    [reader, documentId],
+    [stranger, documentId],
+    [owner, randomUUID()],
+  ];
+  for (const [who, id] of refusals)
+    assertError(
+      await call(port, sourcePath(id), { headers: headers(who) }),
+      404,
+      "not-found",
+    );
+  assertError(
+    await call(port, sourcePath(documentId)),
+    401,
+    "authentication-required",
+  );
+  assertError(
+    await call(port, `${sourcePath(documentId)}?revisionId=${revisionId}`, {
+      headers: headers(owner),
+    }),
+    400,
+    "invalid-request",
+  );
+  // No image route answers it, for its owner either.
+  for (const path of [
+    `/api/v1/assets/${sourceId}/content`,
+    `/api/v1/assets/${sourceId}/content?revisionId=${revisionId}`,
+  ])
+    assertError(
+      await call(port, path, { headers: headers(owner) }),
+      404,
+      "not-found",
+    );
+  // A save cannot make it a picture of the draft: the save is kept as an invalid draft whose
+  // reference is missing, and no revision links the file.
+  const current = await call(port, `/api/v1/documents/${documentId}`, {
+    headers: headers(owner),
+  });
+  assert.equal(current.status, 200, current.body);
+  const payload = Buffer.from(
+    JSON.stringify({
+      expectedRevisionId: revisionId,
+      yaml: `# Quarterly review\n\n![Source](asset:${sourceId})\n`,
+      schemaVersion: "1",
+      summary: "Save",
+    }),
+  );
+  const named = await call(port, `/api/v1/documents/${documentId}/revisions`, {
+    method: "POST",
+    headers: headers(owner, {
+      "Content-Type": "application/json",
+      "Content-Length": String(payload.length),
+      "If-Match": current.headers.etag,
+    }),
+    body: payload,
+  });
+  assert.equal(named.status, 201, named.body);
+  const saved = JSON.parse(named.body);
+  assert.equal(saved.valid, false);
+  assert.deepEqual(
+    saved.diagnostics.map(({ code }) => code),
+    ["ref-missing"],
+  );
+  assert.equal(
+    (
+      await db.query(
+        "SELECT count(*)::int AS n FROM revision_assets WHERE asset_id=$1",
+        [sourceId],
+      )
+    ).rows[0].n,
+    0,
+  );
+  // A document that was not imported has no source: the stored row is the draft's only.
+  assert.equal(
+    (
+      await db.query(
+        "SELECT count(*)::int AS n FROM document_import_sources WHERE asset_id=$1 AND document_id<>$2",
+        [sourceId, documentId],
+      )
+    ).rows[0].n,
+    0,
+  );
+  // The row is immutable.
+  await assert.rejects(
+    db.query(
+      "UPDATE document_import_sources SET file_name='x.pdf' WHERE document_id=$1",
+      [documentId],
+    ),
+  );
+  await assert.rejects(
+    db.query("DELETE FROM document_import_sources WHERE document_id=$1", [
+      documentId,
+    ]),
+  );
 });

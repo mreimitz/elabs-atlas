@@ -1078,3 +1078,15 @@ DG-320 fixed the shape (migration `081-design-records.sql`, additive; migrations
 - **Locks.** A theme or document design approval takes an advisory lock (class `742913037`) on its kind and name, so two documents never publish one name.
 
 Grants: the runtime has `SELECT, INSERT` on `content_theme_publications` and `document_publication_designs` and `SELECT, INSERT` on `design_defaults` (DG-323 A2; `infra/azure/sql/20-runtime-grants.sql`). No `UPDATE` or `DELETE`.
+
+## File import sources (schema 100)
+
+Migration `100-document-import-sources.sql` (DG-388, RS-34 decision D2, owner decision 2026-11-24) keeps the file a person imported beside the draft it became. It changes no existing table or row.
+
+- `document_import_sources` holds one row per imported draft: the `asset_objects` row of the file's exact bytes (in `asset_bytes`, as every stored picture; `ON DELETE RESTRICT`), the file name as uploaded (1 to 255 characters, no outer spaces, no `/`, `\` or control character) and its media type (PDF, `.docx`, `.pptx` or `.xlsx`). The import writes the row, the asset and its bytes in the transaction that creates the draft (`server/managed/file-import-services.mjs`, repository `server/managed/repositories/import-sources.mjs`).
+- The source is not one of the draft's pictures: no revision links it (`revision_assets`), it is not in the draft's Media and it is not an upload a save may name, so the image routes never answer it, and a copy, a proposal or a publication does not carry it. Only `GET /api/v1/documents/{documentId}/import-source` reads it, for anyone who may read the draft (the document's head revision); a reader of a publication only is not one.
+- Rows are immutable (`immutable_record`, `immutable_truncate`) and never deleted; a deleted draft keeps its row, unreadable as the draft is.
+- The largest file kept is one stored object, 16 MiB; the import refuses a larger file (413) before it converts anything.
+- Not in the nightly backup yet: the archive carries the draft's text and pictures, not its source file. The backup role has no grant on the table.
+
+Grants: the runtime has `SELECT, INSERT` on `document_import_sources` (`infra/azure/sql/20-runtime-grants.sql`). No `UPDATE` or `DELETE`.

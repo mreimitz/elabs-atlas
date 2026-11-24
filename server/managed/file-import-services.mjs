@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { requireUuid, closedInput, FACTS_LIMITS } from "./facts.mjs";
 import {
@@ -20,6 +20,8 @@ import {
   validateImageUpload,
 } from "./asset-validation.mjs";
 import { newObjectKey } from "./byte-store.mjs";
+import { INFRASTRUCTURE } from "./source-selection.mjs";
+import { createReadSlots } from "./read-slots.mjs";
 import { fileIntoMedia } from "./asset-services.mjs";
 import { importedDocument } from "./convert-import.mjs";
 
@@ -37,9 +39,18 @@ import { importedDocument } from "./convert-import.mjs";
  *   answer becomes the draft text (convert-import.mjs `importedDocument`), and one transaction
  *   stores each picture as a validated asset, creates the document (kind `doc`, visibility
  *   `private`, one revision of kind `import` linking the pictures) and files the pictures in its
- *   Media as "Picture N". Returns `{ documentId, revisionId, title, report }`; the report is
- *   answered once and not stored. The source file itself is never stored (RS-34 decision D2 is
- *   open: until the owner decides, nothing of the upload but the draft and its pictures stays).
+ *   Media as "Picture N". The same transaction keeps the uploaded file itself (RS-34 decision
+ *   D2, owner decision 2026-11-24): its exact bytes as an asset of the file's own type and a
+ *   `document_import_sources` row naming it, the file name and the type. The source is not one
+ *   of the draft's pictures (no revision links it, it is not in its Media and no save may
+ *   reference it), so it never travels into a copy, a proposal or a publication. Returns
+ *   `{ documentId, revisionId, title, report }`; the report is answered once and not stored.
+ *   A file over `MAX_IMPORT_SOURCE_BYTES` is 413 before anything is converted.
+ * - `source({ actor, documentId, signal })`: the source file of an imported document for anyone
+ *   who may read that document, `{ fileName, mediaType, contentHash, byteLength, body,
+ *   release }`, streamed as the image routes stream (`body`, one of the person's read slots;
+ *   the caller calls `release`). No source, an unknown document and a document the actor may
+ *   not read are the same `not-found`; the bytes are read only after the decision.
  *
  * Refusals that name the file, not a defect: StoreError `invalid-upload` with `upload`
  * `{ status, code, message }` (415 a type Atlas does not import; 422 a file whose content is not
@@ -50,6 +61,8 @@ import { importedDocument } from "./convert-import.mjs";
 const DOC = "doc";
 const SCHEMA_VERSION = assetKind(DOC).schemaVersion;
 const KEYS = ["actor", "folderId", "fileName", "bytes", "requestId"];
+/** The largest file kept as an import source: one stored object (asset_bytes, migration 028). */
+export const MAX_IMPORT_SOURCE_BYTES = 16 * 1024 * 1024;
 const FAIL_CLOSED = new Set([
   "authentication-required",
   "policy-unavailable",
@@ -70,6 +83,7 @@ export const FILE_IMPORT_MESSAGES = Object.freeze({
     "The file's content is not the PDF, Word, PowerPoint or Excel file its name says.",
   picture: "A picture in the file is not one Atlas can store.",
   tooLarge: "The converted file is larger than a document may hold.",
+  sourceTooLarge: "Atlas imports files of at most 16 MiB.",
 });
 
 function refusal(status, code, message) {
@@ -88,10 +102,16 @@ export function fileImportType(fileName) {
 }
 
 export function createFileImportServices(config) {
-  const { convertService, byteStore, ...rest } = config ?? {};
+  const {
+    convertService,
+    byteStore,
+    readSlots = createReadSlots(),
+    ...rest
+  } = config ?? {};
   if (
     typeof convertService?.convert !== "function" ||
-    typeof byteStore?.put !== "function"
+    typeof byteStore?.put !== "function" ||
+    typeof byteStore?.chunks !== "function"
   )
     throw new Error("File import requires a convert service and a byte store.");
   const c = createServiceContext(rest),
@@ -167,6 +187,12 @@ export function createFileImportServices(config) {
         415,
         "unsupported-media-type",
         FILE_IMPORT_MESSAGES.unsupported,
+      );
+    if (bytes.length > MAX_IMPORT_SOURCE_BYTES)
+      throw refusal(
+        413,
+        "request-too-large",
+        FILE_IMPORT_MESSAGES.sourceTooLarge,
       );
     await authorize({ actor, folderId });
 
@@ -261,6 +287,22 @@ export function createFileImportServices(config) {
         },
         audit: commandAudit(actor, "document.create", requestId),
       });
+      // RS-34 D2: the uploaded file, kept beside the draft and linked to no revision.
+      const sourceKey = newObjectKey();
+      const sourceAsset = await tx.assets.createValidated({
+        objectKey: sourceKey,
+        contentHash: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
+        byteLength: bytes.length,
+        contentType: mediaType,
+      });
+      await byteStore.put(tx, sourceKey, bytes);
+      await tx.importSources.put({
+        documentId: d.id,
+        assetId: sourceAsset.id,
+        fileName,
+        mediaType,
+        createdBy: actor.id,
+      });
       await fileIntoMedia(tx, {
         documentId: d.id,
         revisionId: d.headRevisionId,
@@ -286,9 +328,62 @@ export function createFileImportServices(config) {
     };
   }
 
+  async function source(input) {
+    closedInput(input, ["actor", "documentId", "signal"]);
+    const { actor, documentId, signal } = input;
+    requireUuid(documentId);
+    const found = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      const resource = { kind: "document", id: documentId };
+      try {
+        // The draft is the document's head revision: whoever may read the head reads the
+        // file it came from. A reader of a publication only reads that revision, not the draft.
+        const facts = await c.load(tx, actor, state, "document.read", resource);
+        const head = facts.documents[documentId]?.headRevisionId;
+        if (!head) throw new StoreError("not-found");
+        c.decide(facts, actor, state.now, "document.read", {
+          ...resource,
+          revisionId: head,
+        });
+      } catch (error) {
+        // A refusal is the 404 of a missing source; a fact failure stays infrastructure.
+        if (
+          error instanceof StoreError &&
+          !INFRASTRUCTURE.has(error.code) &&
+          error.code !== "policy-unavailable"
+        )
+          throw new StoreError("not-found");
+        throw error;
+      }
+      const record = await tx.importSources.get(documentId);
+      if (!record) throw new StoreError("not-found");
+      return { record, asset: await tx.assets.get(record.assetId) };
+    });
+    const byteLength = Number(found.asset.byteLength);
+    if (!Number.isSafeInteger(byteLength) || byteLength < 1)
+      throw new StoreError("unavailable");
+    const release = await readSlots.acquire(actor?.id, signal);
+    async function* body() {
+      try {
+        yield* byteStore.chunks(found.asset.objectKey, byteLength);
+      } finally {
+        release();
+      }
+    }
+    return {
+      fileName: found.record.fileName,
+      mediaType: found.record.mediaType,
+      contentHash: found.asset.contentHash,
+      byteLength,
+      body: body(),
+      release,
+    };
+  }
+
   return Object.freeze({
     available: () => convertService.configured === true,
     authorize,
     importFile,
+    source,
   });
 }

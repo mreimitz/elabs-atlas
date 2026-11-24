@@ -26,6 +26,7 @@ import { feedbackRepositories } from "./feedback.mjs";
 import { announcementRepositories } from "./announcements.mjs";
 import { tagRepositories } from "./tags.mjs";
 import { themeArtworkRepositories } from "./theme-artwork.mjs";
+import { importSourceRepositories } from "./import-sources.mjs";
 export function attachRepositories(tx) {
   Object.assign(
     tx,
@@ -57,6 +58,7 @@ export function attachRepositories(tx) {
     announcementRepositories(tx),
     tagRepositories(tx),
     themeArtworkRepositories(tx),
+    importSourceRepositories(tx),
   );
   return tx;
 }

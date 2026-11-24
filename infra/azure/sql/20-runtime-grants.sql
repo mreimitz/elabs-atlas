@@ -485,6 +485,14 @@ GRANT SELECT, INSERT ON public.document_publication_designs TO atlas_runtime;
 -- The Design area's default choice (DG-329) appends further rows the same way.
 GRANT SELECT, INSERT ON public.design_defaults TO atlas_runtime;
 
+-- File import sources (DG-388, schema 100): the file a draft was imported
+-- from, written once in the import's own transaction
+-- (server/managed/file-import-services.mjs) and read by the import-source
+-- route: SELECT and INSERT only; the immutability triggers refuse every
+-- change and removal. The backup role has no access yet: the backup archive
+-- does not carry source files.
+GRANT SELECT, INSERT ON public.document_import_sources TO atlas_runtime;
+
 -- Invoker CHECK-constraint helpers of the catalog tables (schema 3); the
 -- server's bounded preflight also calls canonical_catalog_json.
 GRANT EXECUTE ON FUNCTION public.valid_catalog_descriptor(text, text) TO atlas_runtime;

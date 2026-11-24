@@ -627,6 +627,7 @@ export const KEEPS_POLICY_PLACE = Object.freeze([
   "comment_pictures",
   "comment_threads",
   "copy_origins",
+  "document_import_sources",
   "document_media_items",
   "document_search_text",
   "document_tags",

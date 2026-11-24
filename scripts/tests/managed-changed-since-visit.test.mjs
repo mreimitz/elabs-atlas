@@ -134,7 +134,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.12.0 (DG-370) added the manifest's derived link go-tos after this read,
   // 1.13.0 (DG-165) the references answer's diagram view blocks, 1.14.0 (DG-386) the stamp.
   // 1.15.0 (DG-388) the file import routes.
-  assert.equal(managedContract.info.version, "1.15.0");
+  // 1.16.0 (DG-388) the imported document's source file download.
+  assert.equal(managedContract.info.version, "1.16.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

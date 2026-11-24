@@ -57,6 +57,7 @@ function answer(report = {}) {
       uncertainPages: [3, 7],
       headings: 9,
       furniture: { removed: 11, lines: ["Page 1 of 12", "Acme confidential"] },
+      headingLevelsRebuilt: 0,
       ...report,
     },
   };
@@ -156,6 +157,8 @@ test("the strict answer guard takes the contract's FileImport and refuses anythi
     answer({ furniture: { removed: 1, lines: ["x".repeat(121)] } }),
     answer({ engine: { name: "docling" } }),
     answer({ extra: true }),
+    answer({ headingLevelsRebuilt: -1 }),
+    answer({ headingLevelsRebuilt: undefined }),
   ];
   for (const value of bad) {
     assert.throws(() => ui.parseFileImport(value), {
@@ -197,6 +200,14 @@ test("the report in plain sentences: counts, the pages to check, the lines left 
         .report,
     ),
     /Check pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 3 more: /,
+  );
+  assert.match(
+    ui.fileImportReportText(answer({ headingLevelsRebuilt: 4 }).report),
+    / 4 headings took their level from their section number\.$/,
+  );
+  assert.match(
+    ui.fileImportReportText(answer({ headingLevelsRebuilt: 1 }).report),
+    / 1 heading took its level from its section number\.$/,
   );
 });
 

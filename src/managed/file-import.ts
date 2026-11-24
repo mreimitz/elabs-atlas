@@ -56,6 +56,7 @@ export interface FileImportReport {
   uncertainPages: number[];
   headings: number;
   furniture: { removed: number; lines: string[] };
+  headingLevelsRebuilt: number;
 }
 
 export interface FileImport {
@@ -96,6 +97,7 @@ export function parseFileImport(
     "uncertainPages",
     "headings",
     "furniture",
+    "headingLevelsRebuilt",
   ]);
   const engine = shape(r.engine, `${where}.report.engine`, ["name", "version"]);
   const furniture = shape(r.furniture, `${where}.report.furniture`, [
@@ -146,6 +148,12 @@ export function parseFileImport(
           (line, w) => string(line, w, { max: 120 }),
         ),
       },
+      headingLevelsRebuilt: integer(
+        r.headingLevelsRebuilt,
+        `${where}.report.headingLevelsRebuilt`,
+        0,
+        COUNT_MAX,
+      ),
     },
   };
 }
@@ -178,6 +186,10 @@ export function fileImportReportText(report: FileImportReport): string {
   if (report.furniture.removed)
     parts.push(
       `${counted(report.furniture.removed, "line", "lines")} of page numbers, headers or footers left out.`,
+    );
+  if (report.headingLevelsRebuilt)
+    parts.push(
+      `${counted(report.headingLevelsRebuilt, "heading", "headings")} took ${report.headingLevelsRebuilt === 1 ? "its" : "their"} level from ${report.headingLevelsRebuilt === 1 ? "its" : "their"} section number.`,
     );
   return parts.join(" ");
 }

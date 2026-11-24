@@ -455,7 +455,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // (DG-370) the derived link go-tos, 1.13.0 (DG-165) the references answer's diagram view blocks,
   // 1.14.0 (DG-386) the story PDF record's stamp.
   // 1.15.0 (DG-388) the file import routes.
-  assert.equal(contract.info.version, "1.15.0");
+  // 1.16.0 (DG-388) the imported document's source file download.
+  assert.equal(contract.info.version, "1.16.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

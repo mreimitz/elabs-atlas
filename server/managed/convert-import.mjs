@@ -26,11 +26,18 @@ import { markdownTitle } from "./markdown-import-plan.mjs";
  * 3. Directive lines. A line the document grammar would read as a directive (`::name`,
  *    `:::name`, or `:::` alone, after up to 3 spaces) gets a backslash before its first colon: it
  *    is the file's text, drawn as written, never an Atlas directive.
- * 4. Pictures. Each `](picture:<id>)` becomes `](asset:<asset id>)`: the picture is one of the
+ * 4. Heading levels. When every heading outside code (`#` to `######` after up to 3 spaces) has
+ *    the same level L, as an engine that writes every heading at `##` leaves them, and at least
+ *    two of them start with a section number (`3`, `3.1`, `3.1.2`, at most 3 digits per part and
+ *    6 parts, a trailing dot allowed, then a space and text), each numbered heading takes level
+ *    L + parts - 1 (at most 6): `## 3 Scope` stays, `## 3.1 Goals` becomes `### 3.1 Goals`. An
+ *    unnumbered heading keeps L. Otherwise no level changes: an engine that writes levels keeps
+ *    them.
+ * 5. Pictures. Each `](picture:<id>)` becomes `](asset:<asset id>)`: the picture is one of the
  *    draft's media, drawn through the document's content route.
- * 5. Front matter. One line `imported-from: { file, sha256, engine, version }` (JSON strings,
+ * 6. Front matter. One line `imported-from: { file, sha256, engine, version }` (JSON strings,
  *    which YAML reads as written) in a front matter of its own, above the engine's text.
- * 6. Heading ids. Every heading gets the id a save would give it (`addMissingHeadingIds` with no
+ * 7. Heading ids. Every heading gets the id a save would give it (`addMissingHeadingIds` with no
  *    head: ` {#s-…}` after its text), so the draft's sections can be linked and commented on from
  *    its first revision; the save leaves them as they are.
  *
@@ -41,7 +48,8 @@ import { markdownTitle } from "./markdown-import-plan.mjs";
  * - `report`: the engine's `{ pages, tables, figures, uncertainPages }` with `engine`
  *   `{ name, version }`, `sourceSha256`, `headings` (how many the text has) and `furniture`
  *   `{ removed, lines }`: how many lines step 2 removed and the distinct lines themselves (at
- *   most 20, each cut to 120 characters), so the report can say what went.
+ *   most 20, each cut to 120 characters), so the report can say what went, and
+ *   `headingLevelsRebuilt`: how many headings step 4 moved to the level of their number.
  *
  * Throws a TypeError for an answer without Markdown, a missing, malformed or shared asset id, or
  * a file name that is not text. Linear in the text.
@@ -61,6 +69,10 @@ const STRUCTURE =
   /^(?:#{1,6}(?:\s|$)|\||[-+*](?:\s|$)|\d{1,9}[.)](?:\s|$)|>|!\[|:|\\:|<|[-*_](?:\s*[-*_]){2,}\s*$|={3,}\s*$)/;
 const DIRECTIVE_LINE = /^( {0,3})(::)/;
 const PICTURE_REFERENCE = /\]\(picture:([a-z0-9][a-z0-9-]{0,63})\)/g;
+/** An ATX heading: indent, marks, the space after them, text. */
+const HEADING = /^( {0,3})(#{1,6})([ \t]+)(.*)$/;
+/** A section number at the start of a heading's text: `3`, `3.1`, `3.1.2.` then a space and text. */
+const SECTION_NUMBER = /^(\d{1,3}(?:\.\d{1,3}){0,5})\.?[ \t]+\S/;
 
 /** Lines of `text` as `{ line, end }`, `end` the line ending (`\n`, `\r\n` or ""). */
 function splitLines(text) {
@@ -154,6 +166,36 @@ function furniture(lines, pages) {
   return removed;
 }
 
+/**
+ * Step 4: the levels of a flat heading list rebuilt from section numbers, in place. Returns how
+ * many headings changed level.
+ */
+function rebuildLevels(lines) {
+  const headings = [];
+  for (const l of lines) {
+    if (l.code) continue;
+    const match = HEADING.exec(l.line);
+    if (match) headings.push({ l, match });
+  }
+  if (headings.length < 2) return 0;
+  const level = headings[0].match[2].length;
+  if (headings.some((h) => h.match[2].length !== level)) return 0;
+  const numbered = [];
+  for (const h of headings) {
+    const number = SECTION_NUMBER.exec(h.match[4]);
+    if (number) numbered.push({ ...h, parts: number[1].split(".").length });
+  }
+  if (numbered.length < 2) return 0;
+  let changed = 0;
+  for (const { l, match, parts } of numbered) {
+    const to = Math.min(6, level + parts - 1);
+    if (to === level) continue;
+    l.line = `${match[1]}${"#".repeat(to)}${match[3]}${match[4]}`;
+    changed++;
+  }
+  return changed;
+}
+
 function checkedAssetIds(pictures, assetIds) {
   if (!(assetIds instanceof Map))
     throw new TypeError("assetIds must be a Map of picture id to asset id.");
@@ -206,9 +248,11 @@ export function importedDocument(
       continue;
     }
     const line = l.code ? l.line : l.line.replace(DIRECTIVE_LINE, "$1\\$2");
-    kept.push(line + l.end);
+    kept.push({ line, end: l.end, code: l.code });
   }
+  const headingLevelsRebuilt = rebuildLevels(kept);
   const body = kept
+    .map((l) => l.line + l.end)
     .join("")
     .replace(PICTURE_REFERENCE, (_, id) => `](asset:${ids.get(id)})`);
 
@@ -253,6 +297,7 @@ export function importedDocument(
         removed: removed.size,
         lines: Object.freeze(removedLines),
       }),
+      headingLevelsRebuilt,
     }),
   });
 }

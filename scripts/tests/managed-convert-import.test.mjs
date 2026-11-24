@@ -122,6 +122,7 @@ test("the fixture answer becomes a draft text: front matter line, asset pictures
     uncertainPages: [],
     headings: 2,
     furniture: { removed: 0, lines: [] },
+    headingLevelsRebuilt: 0,
   });
 });
 
@@ -304,6 +305,88 @@ test("every picture needs its own valid asset id", () => {
     () => importedDocument(answer, { assetIds: new Map() }),
     /fileName/,
   );
+});
+
+test("flat headings take their level from their section number; unnumbered ones and code stay", () => {
+  // Docling writes every heading at `##` and keeps the numbering in its text.
+  const done = importedDocument(
+    answerWith(
+      [
+        "## Solution design",
+        "",
+        "## 1 Overview",
+        "",
+        "## 1.1 Scope",
+        "",
+        "## 1.1.2. Out of scope",
+        "",
+        "```",
+        "## 2.1 not a heading",
+        "```",
+        "",
+        "## 2 Architecture",
+        "",
+        "## 2.1.1.1.1.1 Very deep",
+        "",
+        "## Appendix",
+        "",
+      ].join("\n"),
+    ),
+    { fileName: "design.pdf", assetIds: new Map(), randomId: counter() },
+  );
+  assert.deepEqual(
+    bodyOf(done.text)
+      .split("\n")
+      .filter((line) => line.startsWith("#")),
+    [
+      "## Solution design {#s-aaa}",
+      "## 1 Overview {#s-aab}",
+      "### 1.1 Scope {#s-aac}",
+      "#### 1.1.2. Out of scope {#s-aad}",
+      "## 2.1 not a heading",
+      "## 2 Architecture {#s-aae}",
+      "###### 2.1.1.1.1.1 Very deep {#s-aaf}",
+      "## Appendix {#s-aag}",
+    ],
+  );
+  assert.equal(done.report.headingLevelsRebuilt, 3);
+  assert.equal(done.report.headings, 7);
+});
+
+test("heading levels are kept when the engine wrote levels or the numbers are not an outline", () => {
+  const levels = (markdown) => {
+    const done = importedDocument(answerWith(markdown), {
+      fileName: "notes.pdf",
+      assetIds: new Map(),
+    });
+    return [
+      bodyOf(done.text)
+        .split("\n")
+        .filter((line) => line.startsWith("#"))
+        .map((line) => line.replace(/ \{#[^}]+\}$/, "")),
+      done.report.headingLevelsRebuilt,
+    ];
+  };
+  // Levels the engine wrote are its own: not every heading is at one level.
+  assert.deepEqual(levels("# 1 Overview\n\n## 1.1 Scope\n\n## 2.1 Goals\n"), [
+    ["# 1 Overview", "## 1.1 Scope", "## 2.1 Goals"],
+    0,
+  ]);
+  // Numbers of one part keep the level: "3 Reasons" stays where it was.
+  assert.deepEqual(levels("## 3 Reasons to read\n\n## 2 Ways in\n"), [
+    ["## 3 Reasons to read", "## 2 Ways in"],
+    0,
+  ]);
+  // One numbered heading is not an outline.
+  assert.deepEqual(levels("## Intro\n\n## 1.2 Scope\n"), [
+    ["## Intro", "## 1.2 Scope"],
+    0,
+  ]);
+  // A year or a number without text after it is not a section number.
+  assert.deepEqual(levels("## 2024 Report\n\n## 1.5\n\n## 3.1 Scope\n"), [
+    ["## 2024 Report", "## 1.5", "## 3.1 Scope"],
+    0,
+  ]);
 });
 
 test("the title is the first top heading, else the file name without its extension", () => {

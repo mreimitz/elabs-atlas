@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { json, logSafely } from "../http.mjs";
 import { defineRoutes, MAX_UPLOAD_BODY_BYTES } from "./table.mjs";
-import { UUID, invalid, parseQuery, writeError } from "./domain.mjs";
+import {
+  UUID,
+  domainError,
+  invalid,
+  parseQuery,
+  writeError,
+} from "./domain.mjs";
 import {
   TransportError,
   clearedSessionCookies,
@@ -17,7 +25,8 @@ import {
 
 /**
  * DG-388 milestone 4: `GET /api/v1/file-import-service` (`readFileImportService`) and
- * `POST /api/v1/folders/{folderId}/file-imports` (`importFile`). Mounted from `routes/index.mjs`
+ * `POST /api/v1/folders/{folderId}/file-imports` (`importFile`); milestone 3 (RS-34 D2):
+ * `GET /api/v1/documents/{documentId}/import-source` (`readImportSource`). Mounted from `routes/index.mjs`
  * over `dependencies.fileImports` (file-import-services.mjs); 503 `service-unavailable` until the
  * composition provides it. Nothing here evaluates policy, reads the file or logs its name.
  */
@@ -215,6 +224,78 @@ async function importFile({
   }
 }
 
+/**
+ * `Content-Disposition` for a download of `fileName`: `attachment`, an ASCII `filename` (every
+ * character outside printable ASCII, a quote, a backslash or a percent sign becomes `_`) and the
+ * exact name as RFC 8187 `filename*`. The stored name has no path separator or control character
+ * (migration 100), so neither form can carry one.
+ */
+export function attachmentDisposition(fileName) {
+  const ascii = fileName.replace(/[^\x20-\x7e]|["\\%]/gu, "_");
+  const exact = encodeURIComponent(fileName).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${exact}`;
+}
+
+/**
+ * The file a document was imported from, to anyone who may read its draft (the head revision). Session (401),
+ * identity and the import service (503), a canonical UUID and an empty query (400), then the
+ * service decides before it reads the bytes: no source, an unknown document and one the caller
+ * may not read are the same 404. The bytes stream as the image routes stream them, with their
+ * own type and length, `attachment` (never shown inline), `nosniff`, a sandboxing CSP and
+ * `no-store`.
+ */
+async function readImportSource({ req, res, params = {}, dependencies }) {
+  const cookies = managedCookies(req);
+  if (!cookies.session) throw anonymous();
+  const { identity, fileImports } = dependencies ?? {};
+  if (
+    typeof identity?.authenticate !== "function" ||
+    typeof fileImports?.source !== "function"
+  )
+    throw unavailable();
+  let file;
+  const gone = new AbortController();
+  res.once("close", () => gone.abort());
+  try {
+    const actor = await identity.authenticate({
+      sessionToken: cookies.session,
+    });
+    for (const value of Object.values(params))
+      if (!UUID.test(value)) throw invalid();
+    parseQuery(req.url);
+    file = await fileImports.source({
+      actor,
+      documentId: params.documentId,
+      signal: gone.signal,
+    });
+  } catch (error) {
+    const mapped = domainError(error);
+    if (publicError(mapped).status === 401)
+      res.setHeader("Set-Cookie", clearedSessionCookies());
+    throw mapped;
+  }
+  res.once("close", file.release);
+  res.writeHead(200, {
+    "Content-Type": file.mediaType,
+    "Content-Length": String(file.byteLength),
+    "Content-Disposition": attachmentDisposition(file.fileName),
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cache-Control": "no-store",
+  });
+  try {
+    await pipeline(Readable.from(file.body), res);
+  } catch {
+    // The client went away or a chunk read failed: the response is cut short.
+  } finally {
+    file.release();
+  }
+}
+
 /** File import through the convert service (DG-388). */
 export const fileImportRoutes = defineRoutes([
   {
@@ -230,5 +311,11 @@ export const fileImportRoutes = defineRoutes([
     upload: true,
     maxBodyBytes: MAX_UPLOAD_BODY_BYTES,
     handler: importFile,
+  },
+  {
+    name: "file-import-source-read",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}/import-source",
+    handler: readImportSource,
   },
 ]);

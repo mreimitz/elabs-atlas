@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes"
 description: "Rename the presentation kinds to story and story-template before any user content exists, and extend the governed Markdown envelope so one source describes slides and full-stage scenes (diagram, illustration, document excerpt, image, demo, video), owned and linked sections, Continue/Explore/Go-to connections and authored named routes, compiled by the shared compiler into a validated story structure with stable identities."
 tags: ["roadmap", "DG-287"]
-timestamp: "2026-11-11T09:22:26Z"
+timestamp: "2026-11-24T10:14:20Z"
 status: "active"
 depends_on: ["DG-221", "DG-222"]
 effort: "M (4–5 days)"
@@ -23,10 +23,10 @@ Owner decision S19/S20 (2026-10-31): a story can be a simple presentation but al
 
 ## Milestones
 
-- [ ] Kinds renamed to story and story-template by migration; registry, API schema, client labels, MCP refusals and the seeded corporate template follow; the DG-221/DG-222 fixtures pass unchanged apart from the kind name.
-- [ ] Envelope grammar for scenes, sections, connections and routes settled by RS-26 study 1 and documented in docs/; identities stable across edits (fixture-proven).
-- [ ] Compiler produces the story structure with a new story stage of diagnostics (ids, dangling connections, unreachable scenes, route stops outside the story, cycles) with byte-exact fixtures.
-- [ ] A slides-only source compiles to a story with exactly one default route in source order; the pilot deck is such a story.
+- [x] Kinds renamed to story and story-template by migration; registry, API schema, client labels, MCP refusals and the seeded corporate template follow; the DG-221/DG-222 fixtures pass unchanged apart from the kind name.
+- [x] Envelope grammar for scenes, sections, connections and routes settled by RS-26 study 1 and documented in docs/; identities stable across edits (fixture-proven).
+- [x] Compiler produces the story structure with a new story stage of diagnostics (ids, dangling connections, unreachable scenes, route stops outside the story, cycles) with byte-exact fixtures.
+- [x] A slides-only source compiles to a story with exactly one default route in source order; the pilot deck is such a story.
 
 ## Linked research
 
@@ -108,8 +108,8 @@ This item has almost no UI. What it exposes:
 6. A reorder of scenes, a rename of a route and a retitle of a section change no id in the compiled structure (unit test on three fixtures before and after the edit).
 7. Saving a source whose scenes lack ids adds one `id` line per scene and changes no other byte (byte-diff test, as for diagram step ids).
 8. The pilot deck compiles to a story with one route named by the compiler as default, stops equal to the counted slides in order, zero sections, zero connections beyond the implicit continues (fixture).
-9. `reference_search` with `fragments` for a story lists slides, scenes, sections and routes with their ids (database test).
-10. MCP refusals on a story mention `story_read` and `story_write` and never the word presentation (unit test).
+9. `reference_search` with `fragments` for a story lists slides, scenes, sections and routes with their ids (database test). Amended 2026-11-24: MCP 2.0.0 (DG-331) replaced `reference_search` with `find`; the check is `find` listing a story's parts, proven by a unit test over the real tool (`scripts/tests/managed-mcp-documents.test.mjs`, "DG-287 acceptance 9"), not a database test.
+10. MCP refusals on a story mention `story_read` and `story_write` and never the word presentation (unit test). Amended 2026-11-24: MCP 4.0.0 (DG-227) replaced the six `story_*` tools with the `story` facade; the refusals name its verbs read and write (`server/managed/mcp/errors.mjs`, test "DG-287: the story refusals name the story facade's verbs" in `scripts/tests/managed-mcp.test.mjs`).
 11. `pnpm gate --full` green; the schema regeneration leaves no hand edit (CI `check`).
 
 ## Verification and evidence
@@ -117,7 +117,7 @@ This item has almost no UI. What it exposes:
 - Local: fixture runner for the compiler (`tests/fixtures/presentations/`, expected JSON per fixture, new `lint/story-*` fixtures), byte-diff tests for id insertion, unit tests for the refusal texts.
 - Database: the managed DB suite that seeds templates and reads the contract route; a migration test that applies 039 then the new migration on a database holding the seeded template.
 - Browser: none required beyond the walk step.
-- Hosted: the existing `webPresentationWalk` step ([managed-e2e-browser.mjs:31875](../../../scripts/tests/managed-e2e-browser.mjs)) renamed `webStoryWalk` and extended to open the seeded story template's preview and read the "Story template" label (rule one-hosted-ui: every hosted feature adds or extends a walk step).
+- Hosted: the existing `webPresentationWalk` step ([managed-e2e-browser.mjs](../../../scripts/tests/managed-e2e-browser.mjs)) extended to open the seeded story template and read the "Story template" label (rule one-hosted-ui: every hosted feature adds or extends a walk step). Amended 2026-11-24: the step kept its name `webPresentationWalk`; the planned rename to `webStoryWalk` never happened, and no step of that name exists.
 - Production: none; nothing is user-visible beyond labels. DG-123 records nothing for this item.
 - Evidence kinds per milestone: milestone 1 database + hosted; milestones 2–4 local.
 

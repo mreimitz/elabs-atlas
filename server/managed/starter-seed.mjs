@@ -526,19 +526,20 @@ async function createStarter({
         kind: file.kind,
         yaml: file.yaml,
         schemaVersion: file.schemaVersion,
-        dependencySelections: file.wsRefs.map((ref) => ({
-          kind: "diagram",
-          reference: ref,
-          source: {
-            type: "publication",
-            publicationId: published.get(ref),
-          },
-        })),
+        dependencySelections: starterSelections(file, published),
       },
       requestId: requestId(),
     })
   ).value;
 }
+
+/** A starter's component links, each pinned to its starter's publication in `published`. */
+const starterSelections = (file, published) =>
+  file.wsRefs.map((ref) => ({
+    kind: "diagram",
+    reference: ref,
+    source: { type: "publication", publicationId: published.get(ref) },
+  }));
 
 /**
  * DG-259: how a starter product adds a catalog entry it binds and the tenant's published
@@ -671,6 +672,14 @@ async function approveStarter({
  * a starter whose unpublished head another administrator wrote saves the same text again and
  * proposes that revision. `approveStarter` has left a head with any other text alone before this
  * runs. Answers the revision to propose.
+ *
+ * With `selections` (the starter's own component links), the same text is saved again, too,
+ * when the head pins a catalog file directly that has a publication now: a starter saved while
+ * that file's conversion was registered but not yet approved pins its unpublished revision,
+ * which the submit refuses (`dependency-unpublished`, DG-129) for as long as that head stays,
+ * so every later batch answered 409. A save keeps its parent's catalog pins unless it gives its
+ * selections explicitly, so this one does: its catalog references resolve against the current
+ * Public/Catalog, the file's publication.
  */
 async function ownStarterDraft({
   store,
@@ -681,12 +690,18 @@ async function ownStarterDraft({
   text,
   schemaVersion,
   requestId,
+  selections,
 }) {
-  const found = await store.read(async (tx) => ({
-    doc: await tx.documents.get(doc.id),
-    headActorId: (await tx.revisions.get(doc.headRevisionId)).actorId,
-  }));
-  if (found.headActorId === actor.id) return doc.headRevisionId;
+  const found = await store.read(async (tx) => {
+    const head = await tx.revisions.get(doc.headRevisionId);
+    return {
+      doc: await tx.documents.get(doc.id),
+      headActorId: head.actorId,
+      repin:
+        selections !== undefined && (await catalogPublishedSince(tx, head)),
+    };
+  });
+  if (found.headActorId === actor.id && !found.repin) return doc.headRevisionId;
   await content.save({
     actor,
     documentId: doc.id,
@@ -695,6 +710,7 @@ async function ownStarterDraft({
       yaml: text,
       schemaVersion,
       summary: STARTER_SUMMARY,
+      ...(found.repin ? { dependencySelections: selections } : {}),
     },
     ifMatch: aggregateEtag({
       tenantId,
@@ -709,6 +725,19 @@ async function ownStarterDraft({
   );
 }
 
+/** Whether `revision` pins a catalog file directly whose document is published now. */
+async function catalogPublishedSince(tx, revision) {
+  for (const snapshot of revision.catalogSnapshots ?? [])
+    for (const source of snapshot.sources ?? [])
+      if (
+        (source.authority?.type ?? "direct") === "direct" &&
+        source.documentId &&
+        (await tx.documents.get(source.documentId)).publicationId
+      )
+        return true;
+  return false;
+}
+
 /**
  * What `approveStarter` needs of a run's starter `file` (`doc`, maybe from an earlier run): the
  * text the starter writes, and how the run makes that text its own.
@@ -721,6 +750,7 @@ const starterDraft = ({
   doc,
   file,
   documents,
+  published,
   requestId,
 }) => {
   const text = file.kind === "story" ? storyText(file, documents) : file.yaml;
@@ -736,6 +766,10 @@ const starterDraft = ({
         text,
         schemaVersion: file.schemaVersion,
         requestId,
+        // A story's links live in its text (`storyText`); a template has none.
+        selections: ["story", "story-template"].includes(file.kind)
+          ? undefined
+          : starterSelections(file, published),
       }),
   };
 };
@@ -1043,6 +1077,7 @@ export async function seedStarterContent({
           doc,
           file,
           documents,
+          published,
           requestId,
         }),
       });
@@ -1438,6 +1473,7 @@ export async function deliverNewStarters({
           doc,
           file,
           documents,
+          published,
           requestId,
         }),
       });

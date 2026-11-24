@@ -5342,3 +5342,109 @@ test("DG-337: a Public read checks the starter delivery in the page's own read t
   );
   assert.deepEqual(page.slice(check + 1), ["ROLLBACK"]);
 });
+
+test("a starter saved while a catalog file it pins is registered but not yet approved is published once that file is, instead of every later batch answering 409", async (t) => {
+  const items = [];
+  const refusals = [];
+  const s = await stack(t, {
+    seed: async (options, seed) => {
+      try {
+        const summary = await seed(options);
+        items.push(...summary.items);
+        return summary;
+      } catch (error) {
+        refusals.push({ code: error?.code, reference: error?.reference });
+        throw error;
+      }
+    },
+  });
+  const {
+    root,
+    pgStore,
+    db,
+    drive,
+    employee,
+    adminGroup,
+    composed,
+    identity,
+    store,
+    get,
+    PATH,
+  } = s;
+  const path = "examples/lakehouse-aws.yaml";
+  await copyFile(starterContentFile(path), join(root, path));
+  assert.equal((await composed.seedCatalog()).seeded, true);
+  const gail = await employee("Gail Admin", [groupId, adminGroup]);
+  const actor = await identity.authenticate({ sessionToken: gail.token });
+  const convertOne = () => composed.convertCatalog({ actor, budgetMs: 0 });
+  const unconverted = async () =>
+    (
+      await pgStore.read((tx) =>
+        tx.hostedCatalog.unconvertedSources({ tenantId }),
+      )
+    ).map((source) => `${source.role}:${source.vendor}`);
+  // The starter pins Snowflake's catalog file (catalog/snowflake/...).
+  for (let n = 0; (await unconverted())[0] !== "vendor:snowflake"; n++) {
+    assert.ok(n < 40, "Snowflake's catalog file is never the next to convert");
+    await convertOne();
+  }
+  // Its conversion stops between registering the catalog document and approving it, as a
+  // conversion cut short by its request does: the document is the registered holder, unpublished.
+  const holder = async () =>
+    (
+      await db.query(
+        "SELECT d.publication_id FROM catalog_registrations r JOIN documents d ON d.id = r.document_id WHERE r.role = 'vendor' AND r.vendor = 'snowflake'",
+      )
+    ).rows[0];
+  const transaction = store.transaction;
+  let cut = false;
+  store.transaction = async (fn, options) => {
+    if (cut) throw new StoreError("conflict");
+    const result = await transaction(fn, options);
+    const row = await holder();
+    if (row && row.publication_id === null) cut = true;
+    return result;
+  };
+  try {
+    await convertOne();
+  } finally {
+    store.transaction = transaction;
+  }
+  assert.ok(cut, "the conversion registered Snowflake's catalog document");
+  assert.equal((await holder()).publication_id, null);
+
+  // The starter is created in that window and pins the unpublished file: not into Public yet.
+  const first = await drive(gail);
+  assert.equal(first.at(-1).status, 409, first.at(-1).body);
+  assert.deepEqual(refusals, [
+    {
+      code: "dependency-unpublished",
+      reference: "catalog/snowflake/compute/warehouse",
+    },
+  ]);
+
+  // The next conversion finishes Snowflake's file, then the rest of the catalog.
+  for (let n = 0; (await unconverted()).length > 0; n++) {
+    assert.ok(n < 40, "the conversion never finished");
+    await convertOne();
+  }
+  assert.ok(
+    (await holder()).publication_id,
+    "Snowflake's catalog file is published",
+  );
+
+  // The next batch publishes the starter.
+  const second = await drive(gail);
+  assert.equal(
+    second.at(-1).status,
+    200,
+    `${second.at(-1).status} ${second.at(-1).body} ${JSON.stringify(refusals.slice(1))}`,
+  );
+  assert.equal(second.at(-1).json.state, "complete");
+  assert.equal(items.find((item) => item.path === path)?.result, "published");
+  assert.deepEqual((await get(gail, PATH)).json, {
+    state: "complete",
+    canAdd: false,
+  });
+  assert.equal(refusals.length, 1, JSON.stringify(refusals));
+});

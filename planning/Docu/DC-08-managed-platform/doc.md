@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-24T04:34:53Z"
+timestamp: "2026-11-24T06:16:44Z"
 status: "current"
 ---
 
@@ -1901,6 +1901,21 @@ Completed 2026-11-09. Roadmap item: [DG-336](/Roadmap/completed/DG-336-hosted-re
 
 - `server/managed/request-cost.mjs`
 - `scripts/integration/managed-statement-budget.test.mjs`
+
+### DG-338 — Hosted freshness and page loading: conditional reads, one change stream, pages in one hop
+
+Completed 2026-11-24. Roadmap item: [DG-338](/Roadmap/completed/DG-338-hosted-freshness-and-page-loading/item.md).
+
+**Shipped:** Hosted reads answer 304 from one version statement, one change stream per tab delivers document.changed and replaces the one-second poll, the remaining pollers share one 30 s cadence, product and project pages load each section in one request from a page cache
+
+**Planned vs delivered:** The change stream ships switched off in production until DG-339's event-time step (owner decision 2026-11-12); product resolve held to its measured 21 reads (deliverable D); proof: gate --full and --db all on 95c1b585 (exit 0) and productPageWalk 69/69 on the same tree
+
+**Known gaps:** Project chips are not counted by the walk; MCP excludes subscribeEvents (owner 2026-11-08)
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/`
 
 ### DG-341 — Publish big folders to Public in batches
 

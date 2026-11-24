@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Hosted freshness and page loading: conditional reads, one change stream, pages in one hop"
 description: "Revision, published-document, snapshot and design-state reads answer 304 from one version statement; one server-sent event stream per tab delivers document.changed over the existing per-reader outbox filter and replaces the one-second document poll; the remaining pollers share one 30 s cadence while the page is visible; product and project pages render each section from one request after a composed resolve, with no first-load delay; and the browser remembers answers between navigations with stale-while-revalidate."
 tags: ["roadmap", "DG-338"]
-timestamp: "2026-11-12T22:40:13Z"
-status: "active"
+timestamp: "2026-11-24T06:16:44Z"
+status: "done"
 depends_on: ["DG-337"]
 effort: "L (5 days)"
-priority: "P1"
 mcp: "excluded: subscribeEvents, contract x-managed-mcp exclusion \"events\", DG-330 (owner 2026-11-08)"
+priority: "P1"
 ---
 
 # Hosted freshness and page loading: conditional reads, one change stream, pages in one hop

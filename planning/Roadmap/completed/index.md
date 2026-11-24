@@ -73,6 +73,7 @@
 * [Media editor for pictures and embedded diagrams](DG-161-media-editor-for-pictures/) - Browse media editor for pictures and embedded diagrams.
 * [brand-ui blocks: hero, charts, data table](DG-162-brand-ui-blocks-hero/) - Browse brand-ui blocks: hero, charts, data table.
 * [Paged view with zoom in viewer and preview](DG-163-paged-view-with-zoom/) - Browse paged view with zoom in viewer and preview.
+* [Document block assets: folder, deep links and MCP](DG-165-document-block-assets-folder/) - Browse document block assets: folder, deep links and mcp.
 * [Document designs and print styles](DG-166-document-designs-print-styles/) - Browse document designs and print styles.
 * [Whitepaper blocks](DG-167-whitepaper-blocks/) - Browse whitepaper blocks.
 * [Design elements in the catalog and artwork placement](DG-168-design-elements-catalog-artwork/) - Browse design elements in the catalog and artwork placement.
@@ -226,6 +227,7 @@
 * [MCP surface shape: tool groups and facades](DG-334-mcp-surface-groups-facades/) - Browse mcp surface shape: tool groups and facades.
 * [MCP coverage for collaboration, history, media and the Design area](DG-335-mcp-collaboration-history-media/) - Browse mcp coverage for collaboration, history, media and the design area.
 * [Hosted read cost counters and statement budgets](DG-336-hosted-read-cost-counters/) - Browse hosted read cost counters and statement budgets.
+* [Hosted freshness and page loading: conditional reads, one change stream, pages in one hop](DG-338-hosted-freshness-and-page-loading/) - Browse hosted freshness and page loading: conditional reads, one change stream, pages in one hop.
 * [Publish big folders to Public in batches](DG-341-folder-publish-in-batches/) - Browse publish big folders to public in batches.
 * [Hosted writes send fewer database statements](DG-342-hosted-write-statement-budget/) - Browse hosted writes send fewer database statements.
 * [Publish approval and grant add at their write targets](DG-344-hosted-approve-write-cost/) - Browse publish approval and grant add at their write targets.
@@ -277,6 +279,7 @@
 * [Document figures walk: the figure step stays attached](DG-410-document-figures-walk-the/) - Browse document figures walk: the figure step stays attached.
 * [Story page v2: routes as rows, a Scenes tab and the control rules](DG-411-story-page-v2-routes-scenes/) - Browse story page v2: routes as rows, a scenes tab and the control rules.
 * [Story player v2: one bar, the pad and two-direction navigation](DG-412-story-player-v2-pad-navigation/) - Browse story player v2: one bar, the pad and two-direction navigation.
+* [Document blocks hardening](DG-414-document-blocks-hardening/) - Browse document blocks hardening.
 * [Diagram theme fills and outlines](DG-415-diagram-theme-fills-outlines/) - Browse diagram theme fills and outlines.
 * [Dark diagram canvas and presentation density](DG-416-dark-canvas-presentation-density/) - Browse dark diagram canvas and presentation density.
 * [Marketecture two-way arrows, layer label cells and legend](DG-417-marketecture-arrows-label-cells-legend/) - Browse marketecture two-way arrows, layer label cells and legend.

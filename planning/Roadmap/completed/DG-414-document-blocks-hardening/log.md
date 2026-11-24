@@ -1,5 +1,10 @@
 # Document blocks hardening Update Log
 
+## 2026-11-24
+
+* **Milestone "Gates" met (supervisor proof)**: `pnpm gate` by the builders at landing; the DB suites the change reaches inside `pnpm gate --db all` on `95c1b585` (exit 0, 2537 s); walk steps `documentBlocksWalk` (73 s) and `documentBlocksExplorerWalk` (29 s) inside the whole walk on `1ef8573f` (840/840 checks, exit 0); no `src/` change between `1ef8573f` and `95c1b585`. Ticked.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-03. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-11-22
 
 * **Landed (run 2026-11-22 (6))**: milestones 1 to 4 on main as one commit. The leave guard holds browser Back without the Navigation API (a capture-phase `hashchange` fallback) and the walk checks leaving by a sidebar row; a diagram-view refusal shows beside the Diagram row and clears when a diagram is chosen; `DocumentBlocksList` is deleted; MCP block refusals carry hints and the block tools have their own `editLive` text; titles count characters; adopt uses the document's `maxBlocks` and writes a `block.adopt` audit row; DB tests cover reseal, restore, a deleted block's carried pin and the hero recheck's 412. Checks: `pnpm gate` exit 0 (453 s); walk `documentBlocksWalk,documentBlocksExplorerWalk` 126/126; DB suites `managed-mcp-document-blocks`, `managed-document-block-publication` (19/19) and `managed-publish-together` (17/17). The Gates milestone stays open: the change reaches 13 DB suites, and the other 10 are the supervisor's proof run.

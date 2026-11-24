@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Whitepaper look — gap analysis and proposed items"
 description: "Research output of RS-14: what Atlas documents already match of the organization whitepaper sample, the gaps grouped by what has to be built (document designs and print styles, content blocks beyond DG-162, a design-element section of the catalog, full bleed in the page engine, templates and footnotes), the options compared where a choice exists, two spike plans, and the proposed roadmap items in delivery order."
 tags: ["research", "RS-14"]
-timestamp: "2026-10-18T15:08:20Z"
+timestamp: "2026-11-24T06:16:16Z"
 status: "draft"
 ---
 
@@ -185,4 +185,4 @@ it in separate sessions; item 4 waits for the spike.
 - [print.css](../../../../src/managed/document-export/print.css), [print-view.tsx](../../../../src/managed/document-export/print-view.tsx), [paged-layout.ts](../../../../src/managed/document-export/paged-layout.ts), [paged-view.tsx](../../../../src/managed/paged-view.tsx).
 - [document-kinds.mjs](../../../../server/managed/document-kinds.mjs): the export styles.
 - [catalog/README.md](../../../../catalog/README.md), public/icons/org-generic (in the source repository).
-- [DG-162](../../../Roadmap/completed/DG-162-brand-ui-blocks-hero/item.md), [DG-165](../../../Roadmap/DG-165-document-block-assets-folder/item.md), [DG-164](../../../Roadmap/DG-164-diagram-tool-set-for/item.md), [RS-12 concept](../../RS-12-visual-document-editor/outputs/2026-10-17-visual-editor-concept.md).
+- [DG-162](../../../Roadmap/completed/DG-162-brand-ui-blocks-hero/item.md), [DG-165](../../../Roadmap/completed/DG-165-document-block-assets-folder/item.md), [DG-164](../../../Roadmap/DG-164-diagram-tool-set-for/item.md), [RS-12 concept](../../RS-12-visual-document-editor/outputs/2026-10-17-visual-editor-concept.md).

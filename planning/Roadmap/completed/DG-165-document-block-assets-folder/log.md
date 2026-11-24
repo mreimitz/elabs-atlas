@@ -1,5 +1,10 @@
 # Document block assets: folder, deep links and MCP Update Log
 
+## 2026-11-24
+
+* **Milestone "Gates" met (supervisor proof)**: `pnpm check` and the MCP contract tests inside `pnpm gate --full` on `95c1b585` (exit 0, 929 s); the database tests inside `pnpm gate --db all` on `95c1b585` (exit 0, 2537 s); the whole walk on `1ef8573f` (840/840, exit 0) with `documentBlocksWalk` covering the deep link, editing and the document update, at 1440 and 390 px in light and dark; no `src/` change between `1ef8573f` and `95c1b585`. Ticked.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-03. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-11-22
 
 * **Part 8 landed (run 2026-11-22 (5))**: a diagram-view block now pins its `ws/` diagram on every document save under the DG-137 rules (publication first, else a head the saver may author; a view naming its own document is refused naming the block), the pin follows the document through publication, the publish-together reseal and a Public copy (`pinsRefIds`, `documentBlocks.adopt` and `rewriteViews`, so a view filed into a Public copy names the Public copy of its diagram), and the view draws its diagram through the document figure path on the block page, in the preview, the Web and Pages views and on paper. As for any pinned part, approving a document whose diagram view shows the author's unpublished draft is 409 `dependency-unpublished`; the walk now publishes the diagram and saves the document again first. Checks on the branch: `pnpm gate` green in 1238 s on `39d52d1f`; walk step `documentBlocksWalk` 85 of 85 checks in 121 s; DB suites `managed-document-block-publication`, `managed-block-view-refusal` and the block suites in the review rounds. Review: round 1 FIX, round 2 FIX, round 3 PASS (opus).

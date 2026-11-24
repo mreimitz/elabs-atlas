@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Document block assets: folder, deep links and MCP"
 description: "Every built-in block a document holds beyond plain Markdown (a chart, a pricing table, a feature comparison, a referenced and modified diagram view, and the blocks DG-162 adds) is a document-scoped asset stored in the document's own Blocks folder beside its Media folder (DG-157), referenced from the body by one directive (::block{ref=\"blk/<uuid>\"}), opened standalone through a deep link (the page URL of the asset) and read and written through MCP tools, so a person or an LLM session works on one block without loading the whole document."
 tags: ["roadmap", "DG-165", "v2", "V2", "documents", "editor"]
-timestamp: "2026-11-23T10:01:34Z"
-status: "active"
-milestone: "V2"
-release: "v2"
+timestamp: "2026-11-24T06:16:16Z"
+status: "done"
 depends_on: ["DG-158", "DG-153", "DG-157"]
 mcp: "in-item"
+milestone: "V2"
+release: "v2"
 ---
 
 # Document block assets: folder, deep links and MCP
@@ -38,7 +38,7 @@ Delivery order 3 of 8 in the visual editor track (RS-12 concept §5). Depends on
 - [x] Standalone page: the deep link opens the block alone with its own editor form and live drawing, Save and Back to document; the document's preview, viewer and PDF draw the current block
 - [x] MCP: document_block_list, document_block_get and document_block_put acting as the person, validated against the block kind's schema, documented in docs/managed-mcp.md
 - [x] Sidebar and explorer (on top of DG-153): a document row expands to Media and Blocks; selecting a block opens it standalone
-- [ ] Gates: pnpm check, the database tests, MCP contract tests, hosted browser walk steps for opening a block by deep link, editing it and seeing the document update, in both themes and on the phone
+- [x] Gates: pnpm check, the database tests, MCP contract tests, hosted browser walk steps for opening a block by deep link, editing it and seeing the document update, in both themes and on the phone
   - 2026-11-23: database tests done. The supervisor's `pnpm gate --db all` on main `2d282f25` was green (exit 0, 2,708 s). The whole walk and `pnpm check` are still to run; the supervisor runs them once the story and deck fixes land.
   - 2026-11-23: `pnpm check` done. The supervisor's `pnpm gate --full` on main `985bb31f` was green (827 s; `pnpm check` 593 s). The whole walk is still due; the supervisor runs it.
 

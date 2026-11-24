@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-11-23T07:15:50Z"
+timestamp: "2026-11-24T06:16:31Z"
 status: "current"
 ---
 
@@ -406,6 +406,21 @@ Completed 2026-10-26. Roadmap item: [DG-163](/Roadmap/completed/DG-163-paged-vie
 
 - `src/managed/paged-view.tsx`
 - `scripts/tests/managed-e2e-browser.mjs`
+
+### DG-165 — Document block assets: folder, deep links and MCP
+
+Completed 2026-11-24. Roadmap item: [DG-165](/Roadmap/completed/DG-165-document-block-assets-folder/item.md).
+
+**Shipped:** Every built-in block a document holds is a document-scoped asset in its own Blocks folder, referenced by ::block{ref="blk/<id>"}, opened standalone by deep link on a per-kind Form beside YAML, with a diagram view pinning its ws/ diagram through publication; MCP has four block tools
+
+**Planned vs delivered:** Landed in eight parts over runs 2026-11-22 (3) to (6); the Gates milestone was met by the supervisor proof: gate --full and --db all on 95c1b585 (exit 0) plus the whole walk on 1ef8573f (840/840)
+
+**Known gaps:** The non-blocking part-8 findings (pinsRefIds DB tests, rewriteViews numbering and rollback) were carried to DG-414
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/`
 
 ### DG-166 — Document designs and print styles
 
@@ -991,6 +1006,21 @@ Completed 2026-11-22. Roadmap item: [DG-410](/Roadmap/completed/DG-410-document-
 
 - `src/documentation/documentation-markdown.tsx`
 - `scripts/tests/web-heading-elements.test.mjs`
+
+### DG-414 — Document blocks hardening
+
+Completed 2026-11-24. Roadmap item: [DG-414](/Roadmap/completed/DG-414-document-blocks-hardening/item.md).
+
+**Shipped:** The block page's leave guard holds browser Back without the Navigation API, the diagram-view refusal sits beside its row and clears, MCP block refusals carry hints, and the untested block service cases have tests
+
+**Planned vs delivered:** Milestones 1 to 4 landed in run 2026-11-22 (6); Gates met by the supervisor proof: --db all on 95c1b585 (exit 0) and documentBlocksWalk plus documentBlocksExplorerWalk in the whole walk on 1ef8573f (840/840)
+
+**Known gaps:** The resealIn pinsRefIds branch stays uncovered by a DB test (judged unreachable at reseal time)
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/managed/`
 
 ### DG-436 — Twelve document-area walk steps pass on main again
 

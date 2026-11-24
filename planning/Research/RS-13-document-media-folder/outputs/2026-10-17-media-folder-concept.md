@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Document Media folder — concept"
 description: "Research output of RS-13: today's picture storage, three storage designs for a per-document Media folder compared with a recommendation, the API contract draft, the save and read rules for filed pictures, the client upload transport, dialog, paste notice and sidebar and explorer design, the owner decisions applied, and the task split for DG-157."
 tags: ["research", "RS-13"]
-timestamp: "2026-11-05T13:17:43Z"
+timestamp: "2026-11-24T06:16:16Z"
 status: "final"
 ---
 
@@ -234,5 +234,5 @@ solo and first.
 - [managed-api.v1.json](../../../../schema/managed-api.v1.json).
 - [DG-157](../../../Roadmap/completed/DG-157-document-media-and-upload-dialog/item.md),
   [DG-151](../../../Roadmap/completed/DG-151-attached-image-housekeeping/item.md),
-  [DG-165](../../../Roadmap/DG-165-document-block-assets-folder/item.md),
+  [DG-165](../../../Roadmap/completed/DG-165-document-block-assets-folder/item.md),
   [RS-12 concept](../../RS-12-visual-document-editor/outputs/2026-10-17-visual-editor-concept.md).

@@ -15,7 +15,6 @@
 * [Change notification email, daily digest and inbox fan-out limit](DG-150-change-notification-email/) - Browse change notification email, daily digest and inbox fan-out limit.
 * [Policy lock waits no longer fail requests under load](DG-152-policy-lock-wait-under-load/) - Browse policy lock waits no longer fail requests under load.
 * [Diagram tool set for the shared toolbar shell](DG-164-diagram-tool-set-for/) - Browse diagram tool set for the shared toolbar shell.
-* [Document block assets: folder, deep links and MCP](DG-165-document-block-assets-folder/) - Browse document block assets: folder, deep links and mcp.
 * [Collaboration parity, accessibility and browser proof](DG-218-collaboration-parity-proof/) - Browse collaboration parity, accessibility and browser proof.
 * [Embeds and parts: diagram modes, document parts, presentation parts](DG-224-embeds-and-parts-diagram/) - Browse embeds and parts: diagram modes, document parts, presentation parts.
 * [Editors: source, split and slides views; sorter; slot editing; box drag](DG-225-editors-source-split-and/) - Browse editors: source, split and slides views; sorter; slot editing; box drag.
@@ -50,7 +49,6 @@
 * [Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries](DG-33-live-ops-layer/) - Browse live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries.
 * [MCP served guidance and skill](DG-333-mcp-served-guidance/) - Browse mcp served guidance and skill.
 * [Hosted reads decide access once per request and read in sets](DG-337-hosted-reads-access-once-per-request/) - Browse hosted reads decide access once per request and read in sets.
-* [Hosted freshness and page loading: conditional reads, one change stream, pages in one hop](DG-338-hosted-freshness-and-page-loading/) - Browse hosted freshness and page loading: conditional reads, one change stream, pages in one hop.
 * [Hosted events for the rest and read safety nets retired](DG-339-hosted-events-and-safety-nets/) - Browse hosted events for the rest and read safety nets retired.
 * [Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance](DG-34-closure/) - Browse closure: atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance.
 * [Slides follow the corporate story design's contract](DG-340-slides-follow-design-contract/) - Browse slides follow the corporate story design's contract.
@@ -83,7 +81,6 @@
 * [Rewrite git history to remove the former organization's name before going public](DG-406-rewrite-history-former-name/) - Browse rewrite git history to remove the former organization's name before going public.
 * [Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions](DG-41-styles-page/) - Browse styles page + profile editor with live preview; folder settings; inspector diagram section; mcp style.*; completions.
 * [Flow component: compact navigator, any route on the canvas, the Flow tab](DG-413-flow-component-navigator-routes/) - Browse flow component: compact navigator, any route on the canvas, the flow tab.
-* [Document blocks hardening](DG-414-document-blocks-hardening/) - Browse document blocks hardening.
 * [Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording](DG-42-theme-bindings/) - Browse theme bindings: hero + default profiles per theme family; aws/azure/gcp theme families app-side; neutral theme owner colouring; theme menu wording.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.

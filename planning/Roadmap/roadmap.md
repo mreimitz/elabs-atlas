@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T05:11:34Z"
+timestamp: "2026-11-24T06:16:45Z"
 status: "active"
 ---
 
@@ -45,7 +45,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-150-change-notification-email](DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `planned`
 * [DG-152-policy-lock-wait-under-load](DG-152-policy-lock-wait-under-load/item.md) — Policy lock waits no longer fail requests under load · `active`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
-* [DG-165-document-block-assets-folder](DG-165-document-block-assets-folder/item.md) — Document block assets: folder, deep links and MCP · `active`
 * [DG-218-collaboration-parity-proof](DG-218-collaboration-parity-proof/item.md) — Collaboration parity, accessibility and browser proof · `active`
 * [DG-224-embeds-and-parts-diagram](DG-224-embeds-and-parts-diagram/item.md) — Embeds and parts: diagram modes, document parts, presentation parts · `active`
 * [DG-225-editors-source-split-and](DG-225-editors-source-split-and/item.md) — Editors: source, split and slides views; sorter; slot editing; box drag · `active`
@@ -80,7 +79,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `planned`
 * [DG-333-mcp-served-guidance](DG-333-mcp-served-guidance/item.md) — MCP served guidance and skill · `active`
 * [DG-337-hosted-reads-access-once-per-request](DG-337-hosted-reads-access-once-per-request/item.md) — Hosted reads decide access once per request and read in sets · `active`
-* [DG-338-hosted-freshness-and-page-loading](DG-338-hosted-freshness-and-page-loading/item.md) — Hosted freshness and page loading: conditional reads, one change stream, pages in one hop · `active`
 * [DG-339-hosted-events-and-safety-nets](DG-339-hosted-events-and-safety-nets/item.md) — Hosted events for the rest and read safety nets retired · `active`
 * [DG-34-closure](DG-34-closure/item.md) — Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance · `planned`
 * [DG-340-slides-follow-design-contract](DG-340-slides-follow-design-contract/item.md) — Slides follow the corporate story design's contract · `active`
@@ -113,7 +111,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-406-rewrite-history-former-name](DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `planned`
 * [DG-41-styles-page](DG-41-styles-page/item.md) — Styles page + profile editor with live preview; folder settings; inspector Diagram section; MCP style.*; completions · `planned`
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `active`
-* [DG-414-document-blocks-hardening](DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
@@ -198,6 +195,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-161-media-editor-for-pictures](completed/DG-161-media-editor-for-pictures/item.md) — Media editor for pictures and embedded diagrams · `done`
 * [DG-162-brand-ui-blocks-hero](completed/DG-162-brand-ui-blocks-hero/item.md) — brand-ui blocks: hero, charts, data table · `done`
 * [DG-163-paged-view-with-zoom](completed/DG-163-paged-view-with-zoom/item.md) — Paged view with zoom in viewer and preview · `done`
+* [DG-165-document-block-assets-folder](completed/DG-165-document-block-assets-folder/item.md) — Document block assets: folder, deep links and MCP · `done`
 * [DG-166-document-designs-print-styles](completed/DG-166-document-designs-print-styles/item.md) — Document designs and print styles · `done`
 * [DG-167-whitepaper-blocks](completed/DG-167-whitepaper-blocks/item.md) — Whitepaper blocks · `done`
 * [DG-168-design-elements-catalog-artwork](completed/DG-168-design-elements-catalog-artwork/item.md) — Design elements in the catalog and artwork placement · `done`
@@ -351,6 +349,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-334-mcp-surface-groups-facades](completed/DG-334-mcp-surface-groups-facades/item.md) — MCP surface shape: tool groups and facades · `done`
 * [DG-335-mcp-collaboration-history-media](completed/DG-335-mcp-collaboration-history-media/item.md) — MCP coverage for collaboration, history, media and the Design area · `done`
 * [DG-336-hosted-read-cost-counters](completed/DG-336-hosted-read-cost-counters/item.md) — Hosted read cost counters and statement budgets · `done`
+* [DG-338-hosted-freshness-and-page-loading](completed/DG-338-hosted-freshness-and-page-loading/item.md) — Hosted freshness and page loading: conditional reads, one change stream, pages in one hop · `done`
 * [DG-341-folder-publish-in-batches](completed/DG-341-folder-publish-in-batches/item.md) — Publish big folders to Public in batches · `done`
 * [DG-342-hosted-write-statement-budget](completed/DG-342-hosted-write-statement-budget/item.md) — Hosted writes send fewer database statements · `done`
 * [DG-344-hosted-approve-write-cost](completed/DG-344-hosted-approve-write-cost/item.md) — Publish approval and grant add at their write targets · `done`
@@ -402,6 +401,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-410-document-figures-walk-the](completed/DG-410-document-figures-walk-the/item.md) — Document figures walk: the figure step stays attached · `done`
 * [DG-411-story-page-v2-routes-scenes](completed/DG-411-story-page-v2-routes-scenes/item.md) — Story page v2: routes as rows, a Scenes tab and the control rules · `done`
 * [DG-412-story-player-v2-pad-navigation](completed/DG-412-story-player-v2-pad-navigation/item.md) — Story player v2: one bar, the pad and two-direction navigation · `done`
+* [DG-414-document-blocks-hardening](completed/DG-414-document-blocks-hardening/item.md) — Document blocks hardening · `done`
 * [DG-415-diagram-theme-fills-outlines](completed/DG-415-diagram-theme-fills-outlines/item.md) — Diagram theme fills and outlines · `done`
 * [DG-416-dark-canvas-presentation-density](completed/DG-416-dark-canvas-presentation-density/item.md) — Dark diagram canvas and presentation density · `done`
 * [DG-417-marketecture-arrows-label-cells-legend](completed/DG-417-marketecture-arrows-label-cells-legend/item.md) — Marketecture two-way arrows, layer label cells and legend · `done`

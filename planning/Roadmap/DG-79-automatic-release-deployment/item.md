@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Stable-release automatic deployment and application rollback"
 description: "Stable-release automatic deployment and application rollback"
 tags: ["roadmap","DG-79","internal-v1","azure-internal","M4","P0"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-11-24T19:00:00Z"
 status: "active"
 priority: "P0"
 release: "internal-v1"
@@ -89,8 +89,8 @@ release: internal-v1
 Checked against main `8e3162e3`'s code and tests, not against this log. Still missing:
 
 - The browser shows no "a new version is live" notice that waits for open saves (later work, owner decision 2026-10-26).
-- The newer-than-production guard and the one-release-at-a-time queue in `scripts/deploy/azure-release.sh` have no test.
+- ~~The newer-than-production guard and the one-release-at-a-time queue in `scripts/deploy/azure-release.sh` have no test.~~ Closed 2026-11-24: `scripts/tests/deploy-scripts.test.mjs` runs the script against the Azure CLI stand-in (see log).
 
 ## Release scope (2026-10-26)
 
-This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Forward fix only is accepted for releases that change the database, which closes that gap. Its live step moved to DG-123: a deliberately broken release without a database change returns traffic to the previous version with no saved work lost. The version notice and the untested release guard and queue stay open as later work.
+This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Forward fix only is accepted for releases that change the database, which closes that gap. Its live step moved to DG-123: a deliberately broken release without a database change returns traffic to the previous version with no saved work lost. The version notice stays open as later work; the release guard and queue have had tests since 2026-11-24.

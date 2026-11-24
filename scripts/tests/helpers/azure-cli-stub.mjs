@@ -84,6 +84,45 @@ function az() {
     process.stdout.write(`${digest}\n`);
     return;
   }
+  // The registry task that azure-release.sh runs in (`acr`): its login
+  // server and its runs, each `{runId, task, createTime, status}`. A run with
+  // `finishAfter: n` reports its status for the first n listings and
+  // "Succeeded" after, so a test can watch the queue drain; `listings`
+  // counts the listings.
+  if (
+    (args[0] === "login" && args.includes("--identity")) ||
+    command.startsWith("account set") ||
+    command.startsWith("extension add")
+  )
+    return save();
+  if (command.startsWith("acr show")) {
+    if (option("--query") !== "loginServer" || option("--output") !== "tsv")
+      refuse("acr show");
+    save();
+    process.stdout.write(`${state.acr.loginServer}\n`);
+    return;
+  }
+  if (command.startsWith("acr task show-run")) {
+    const run = state.acr.runs.find((r) => r.runId === option("--run-id"));
+    if (!run) refuse(`unknown run ${option("--run-id")}`);
+    const { finishAfter: _, ...shown } = run;
+    return print(shown);
+  }
+  if (command.startsWith("acr task list-runs")) {
+    state.acr.listings = (state.acr.listings ?? 0) + 1;
+    const listing = state.acr.listings;
+    return print(
+      state.acr.runs
+        .filter((r) => r.task === option("--name"))
+        .map(({ finishAfter, ...run }) => ({
+          ...run,
+          status:
+            finishAfter !== undefined && listing > finishAfter
+              ? "Succeeded"
+              : run.status,
+        })),
+    );
+  }
   const service = SERVICES.find(
     (name) => option("--name") === `${state.app}-${name}`,
   );

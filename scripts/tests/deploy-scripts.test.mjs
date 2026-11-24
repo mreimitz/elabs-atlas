@@ -687,6 +687,191 @@ test("azure-release.sh moves the render and convert services before the app roll
   }
 });
 
+// --- azure-release.sh: one release at a time, never an older one -----------
+
+const TASK = "atlas-release";
+const hex = (c) => `sha256:${c.repeat(64)}`;
+/**
+ * Production on release 1.0.0 (or `deployed`), the registry runs `runs`, the
+ * images run `ca2` pushed, and the jobs the release updates. `sleep` is a
+ * no-op in the harness directory, so the queue's 30 s wait costs nothing.
+ */
+function releaseHarness({ runs, deployed = "1.0.0" }) {
+  const state = production();
+  state.revisions["atlas--v1-0-0-r1-1"].version = deployed;
+  const h = harness({
+    ...state,
+    acr: { loginServer: "cr.example", runs },
+    images: { "atlas:ca2": hex("1"), "atlas-ops:ca2": hex("2") },
+    jobs: Object.fromEntries(
+      ["migrate", "db-roles", "db-roles-init", "backup", "admin"].map((j) => [
+        `atlas-${j}`,
+        {
+          image: "cr.example/atlas-ops@sha256:00",
+          result: "Succeeded",
+          executions: [],
+        },
+      ]),
+    ),
+  });
+  writeFileSync(join(h.dir, "sleep"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(h.dir, "sleep"), 0o755);
+  return {
+    ...h,
+    release: (env = {}) =>
+      h.run("azure-release.sh", [], {
+        ATLAS_ACR_NAME: "cratlas",
+        ATLAS_RUN_ID: "ca2",
+        ATLAS_SUBSCRIPTION: "sub",
+        ATLAS_RUN_COMMIT: "b".repeat(40),
+        ...env,
+      }),
+  };
+}
+const run = (runId, minute, status, extra = {}) => ({
+  runId,
+  task: TASK,
+  createTime: `2026-11-24T10:${minute}:00Z`,
+  status,
+  ...extra,
+});
+/** Nothing in production moved: no job ran or changed, no revision, same traffic. */
+function assertProductionUnchanged(h, before) {
+  const calls = azCalls(h.state());
+  for (const changing of [
+    "containerapp job",
+    "containerapp update",
+    "ingress traffic set",
+  ])
+    assert.ok(
+      !calls.some((c) => c.startsWith(changing)),
+      `no ${changing}: ${calls.join("\n")}`,
+    );
+  assert.deepEqual(h.state().traffic, before.traffic);
+  assert.deepEqual(
+    Object.keys(h.state().revisions),
+    Object.keys(before.revisions),
+  );
+}
+
+test(
+  "azure-release.sh waits for older runs of its task, ignores younger and finished ones, then releases",
+  { skip: !hasTools },
+  () => {
+    const h = releaseHarness({
+      runs: [
+        run("ca0", "00", "Failed"),
+        run("ca1", "01", "Running", { finishAfter: 2 }),
+        run("ca2", "02", "Running"),
+        run("ca3", "03", "Queued"),
+      ],
+    });
+    try {
+      const result = h.release();
+      assert.equal(result.status, 0, result.stderr);
+      // ca1 held the queue for two listings; ca0 (finished) and ca3 (younger) never did.
+      assert.equal(h.state().acr.listings, 3);
+      assert.equal(
+        result.stderr.match(/Waiting for older runs to finish: ca1\./g)?.length,
+        2,
+      );
+      const calls = azCalls(h.state());
+      const lastListing = calls.findLastIndex((c) =>
+        c.startsWith("acr task list-runs"),
+      );
+      const firstChange = calls.findIndex((c) =>
+        c.startsWith("containerapp job"),
+      );
+      assert.ok(
+        lastListing < firstChange,
+        "nothing changes before the queue is clear",
+      );
+      // The release that followed: migrations on the run's ops image, the new
+      // revision serving a version newer than 1.0.0.
+      const state = h.state();
+      assert.equal(
+        state.jobs["atlas-migrate"].executions[0].image,
+        `cr.example/atlas-ops@${hex("2")}`,
+      );
+      const [serving] = state.traffic.filter((t) => t.weight === 100);
+      const revision = state.revisions[serving.revisionName];
+      assert.match(serving.revisionName, /^atlas--v1-\d+-\d+-rca2$/);
+      assert.equal(revision.image, `cr.example/atlas@${hex("1")}`);
+      assert.match(revision.version, /^1\.\d{6}\.\d{1,6}$/);
+      assert.equal(revision.commit, "b".repeat(40));
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "azure-release.sh gives up on an older run that does not finish and leaves production alone",
+  { skip: !hasTools },
+  () => {
+    const h = releaseHarness({
+      runs: [run("ca1", "01", "Started"), run("ca2", "02", "Running")],
+    });
+    try {
+      const before = h.state();
+      const result = h.release({ ATLAS_QUEUE_TIMEOUT_SECONDS: "0" });
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /Older runs \(ca1\) are still releasing after 0 s; production is unchanged by run ca2\./,
+      );
+      assertProductionUnchanged(h, before);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "azure-release.sh refuses a release not newer than production, an unreadable production version and a run outside its task",
+  { skip: !hasTools },
+  () => {
+    const cases = [
+      {
+        deployed: "9.0.0",
+        error:
+          /is not newer than the deployed 9\.0\.0; production is unchanged\./,
+      },
+      {
+        deployed: "1.0",
+        error:
+          /Production runs release "1\.0", which is not MAJOR\.MINOR\.PATCH; release by hand\./,
+      },
+      {
+        runs: [
+          {
+            runId: "ca2",
+            createTime: "2026-11-24T10:02:00Z",
+            status: "Running",
+          },
+        ],
+        error: /Run ca2 is not a run of a registry task\./,
+      },
+    ];
+    for (const {
+      deployed,
+      runs = [run("ca2", "02", "Running")],
+      error,
+    } of cases) {
+      const h = releaseHarness({ runs, deployed });
+      try {
+        const before = h.state();
+        const result = h.release();
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stderr, error);
+        assertProductionUnchanged(h, before);
+      } finally {
+        h.close();
+      }
+    }
+  },
+);
+
 // --- Administrator bootstrap (start-admin-bootstrap.sh) ---------------------
 
 const TOKEN = "Tk_" + "x".repeat(37) + "-9Z";

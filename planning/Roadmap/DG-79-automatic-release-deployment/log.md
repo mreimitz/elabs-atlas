@@ -1,5 +1,9 @@
 # DG-79 log
 
+## 2026-11-24
+
+* **Guard and queue tested**: `scripts/tests/deploy-scripts.test.mjs` now runs `scripts/deploy/azure-release.sh` itself against the Azure CLI stand-in (`scripts/tests/helpers/azure-cli-stub.mjs`, which gains sign-in, `acr show`, `acr task show-run` and `acr task list-runs`; a run can finish after a set number of listings). Three tests: an older running run holds the release until it finishes while a finished older run and a younger queued run do not, after which the release migrates on the run's ops image and serves a newer version; an older run that never finishes ends the release at the queue timeout with production unchanged; a version not newer than production, an unreadable production version and a run outside a registry task are each refused with production unchanged (no job, no revision, same traffic). Each fails when its rule is removed from the script (guard, queue, older-only ordering). `node --test scripts/tests/deploy-scripts.test.mjs` 27/27. Local only: no GitHub or Azure run. The "new version is live" notice stays open.
+
 ## 2026-10-26
 
 * **Owner decisions**: Forward fix only is accepted for a release that changes the database: it is not undone by switching traffic back, and a fault is fixed by a newer release. The "new version available" notice is later work and does not hold the release. This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). The live rollback step moved to DG-123; the notice and the guard and queue tests stay open as later work.

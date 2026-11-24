@@ -49,7 +49,6 @@
 * [Design and theme picker, defaults, Properties › Design](DG-329-design-picker-defaults/) - Browse design and theme picker, defaults, properties › design.
 * [Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries](DG-33-live-ops-layer/) - Browse live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries.
 * [MCP served guidance and skill](DG-333-mcp-served-guidance/) - Browse mcp served guidance and skill.
-* [MCP coverage for collaboration, history, media and the Design area](DG-335-mcp-collaboration-history-media/) - Browse mcp coverage for collaboration, history, media and the design area.
 * [Hosted reads decide access once per request and read in sets](DG-337-hosted-reads-access-once-per-request/) - Browse hosted reads decide access once per request and read in sets.
 * [Hosted freshness and page loading: conditional reads, one change stream, pages in one hop](DG-338-hosted-freshness-and-page-loading/) - Browse hosted freshness and page loading: conditional reads, one change stream, pages in one hop.
 * [Hosted events for the rest and read safety nets retired](DG-339-hosted-events-and-safety-nets/) - Browse hosted events for the rest and read safety nets retired.

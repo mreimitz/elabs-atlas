@@ -224,6 +224,7 @@
 * [MCP finding and reference resolution](DG-331-mcp-find-and-references/) - Browse mcp finding and reference resolution.
 * [MCP call cost and refusal codes](DG-332-mcp-call-cost-and-refusals/) - Browse mcp call cost and refusal codes.
 * [MCP surface shape: tool groups and facades](DG-334-mcp-surface-groups-facades/) - Browse mcp surface shape: tool groups and facades.
+* [MCP coverage for collaboration, history, media and the Design area](DG-335-mcp-collaboration-history-media/) - Browse mcp coverage for collaboration, history, media and the design area.
 * [Hosted read cost counters and statement budgets](DG-336-hosted-read-cost-counters/) - Browse hosted read cost counters and statement budgets.
 * [Publish big folders to Public in batches](DG-341-folder-publish-in-batches/) - Browse publish big folders to public in batches.
 * [Hosted writes send fewer database statements](DG-342-hosted-write-statement-budget/) - Browse hosted writes send fewer database statements.

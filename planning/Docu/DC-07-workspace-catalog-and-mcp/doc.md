@@ -379,6 +379,28 @@ Completed 2026-11-12. Roadmap item: [DG-334](/Roadmap/completed/DG-334-mcp-surfa
 
 - Not recorded.
 
+### DG-335 — MCP coverage for collaboration, history, media and the Design area
+
+Completed 2026-11-24. Roadmap item: [DG-335](/Roadmap/completed/DG-335-mcp-collaboration-history-media/item.md).
+
+**Shipped:** Hosted MCP reaches every implemented operation that was planned for it: collaboration (lock, thread and inbox facades, 3.17.0), history (history facade, 3.19.0), Media and people (media and people facades, 3.20.0), the Design area (design facade, 3.21.0), comment authoring, proposal merge, publications, sharing preview, document owner, activity, watch and notification choices and the folder Trash (4.1.0), and asset staging, image promotion, story readiness and template import, project membership and product from catalog (project and product facades, 4.2.0, 152 tools). Each verb calls its route's service as the key's person with the route's permissions, refusal codes and mapper; Public writes follow the editLive guard.
+
+**Planned vs delivered:** Link preview (getLinkInfo) is excluded from MCP by owner decision 2026-11-23 instead of reaching it; MCP story readiness reports demo framing under notChecked. Picture bytes of theme artwork (getThemeArtwork) are in the raw-bytes exclusion. Over MCP the data uploads are capped at 3 MiB decoded (the browser takes more). media upload on a Public document now needs editLive (unguarded before 4.2.0).
+
+**Known gaps:** The older Media verbs update-item, delete-item, create-folder, update-folder and delete-folder still change a Public document's Media without editLive, and five E3 test carry-overs remain: DG-452. The folder restore answer reports parentId null: DG-451.
+
+**Where the code lives:**
+
+- `server/managed/mcp/collaboration-tools.mjs`
+- `server/managed/mcp/history-tools.mjs`
+- `server/managed/mcp/media-tools.mjs`
+- `server/managed/mcp/people-tools.mjs`
+- `server/managed/mcp/design-area-tools.mjs`
+- `server/managed/mcp/comment-proposal-access-tools.mjs`
+- `server/managed/mcp/activity-trash-tools.mjs`
+- `server/managed/mcp/project-product-tools.mjs`
+- `server/managed/mcp/story-tools.mjs`
+
 ### DG-35 — Atlas MCP server
 
 Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-35](../../Roadmap/completed/DG-35-mcp-server/item.md).

@@ -2,8 +2,8 @@
  * DG-361 package 4: the story page's edit tools around its route map.
  *
  * - `PageEditBar`: Undo and Redo of the page's changes (the studio's one history, so the story
- *   map's Undo takes the same steps back) and "Arrange in map", which opens the story map where
- *   cards are dragged (drag is not rebuilt on the page, owner answer 2026-11-19).
+ *   map's Undo takes the same steps back). DG-413 milestone 8: no "Arrange in map" any more; the
+ *   map is the story page's Flow tab.
  * - `RouteTools`: the chosen route's name and audience changed in place, Make main route,
  *   Duplicate, Delete (the main route cannot go; its scenes stay either way) and New route, Blank
  *   or a Copy of a route.
@@ -36,7 +36,6 @@ import {
   CornerDownRight,
   Image as ImageIcon,
   Lock,
-  Map as MapIcon,
   Pencil,
   Plus,
   Redo2,
@@ -68,7 +67,6 @@ export const PAGE_EDIT_LABELS = {
   bar: "Story page editing",
   undo: "Undo",
   redo: "Redo",
-  arrange: "Arrange in map",
   transitions: "Transitions",
   transitionsFor: (name: string) => `Story transition: ${name}`,
   storyTransition: "Story transition",
@@ -77,7 +75,6 @@ export const PAGE_EDIT_LABELS = {
   sceneTransition: "Transition into this scene",
   sceneTransitionHint:
     "Plays when a reader arrives here. A connection's own transition wins.",
-  arrangeHelp: "Open the story map to drag scenes and sections into place.",
   routeTools: (route: string) => `Edit route ${route}`,
   routeName: (title: string) => `Name of route ${title}`,
   renameRoute: "Rename",
@@ -146,7 +143,11 @@ export interface PageEditActions extends Partial<TransitionEditActions> {
   readonly canRedo: boolean;
   onUndo(): void;
   onRedo(): void;
-  onArrange(): void;
+  /**
+   * DG-413 milestone 8: unused, the bar has no "Arrange in map" any more. Optional only so that a
+   * host still passing it (`story-page-edit.tsx`) compiles; remove it with that line.
+   */
+  onArrange?(): void;
   /** False: the story has no scene a new route could start at. */
   readonly canAddRoute: boolean;
   /** Blank, or with `copyOf` a copy of that route (Duplicate is a copy of the chosen route). */
@@ -203,17 +204,6 @@ export function PageEditBar({ edit }: { edit: PageEditActions }) {
       >
         <Redo2 aria-hidden="true" />
         {PAGE_EDIT_LABELS.redo}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        data-explore-edit="arrange"
-        title={PAGE_EDIT_LABELS.arrangeHelp}
-        onClick={edit.onArrange}
-      >
-        <MapIcon aria-hidden="true" />
-        {PAGE_EDIT_LABELS.arrange}
       </Button>
       <StoryTransitionButton edit={edit} />
     </div>

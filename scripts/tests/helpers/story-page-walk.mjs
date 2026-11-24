@@ -398,9 +398,11 @@ async function readingPages(
         JSON.stringify(accents),
       );
       const controls = await controlsOf(opening);
+      // DG-413 (README "Flow tab", agreed 2026-11-24): Flow is the third tab next to Routes and
+      // Scenes, reading and editing alike (target-13).
       check(
-        `${name}: besides frames, only the two tabs and each row's Play, More, pager and detour toggles`,
-        controls.tab === 2 &&
+        `${name}: besides frames, only the three tabs (Routes, Scenes, Flow) and each row's Play, More, pager and detour toggles`,
+        controls.tab === 3 &&
           controls.play === ROUTES.length &&
           controls.more === ROUTES.length &&
           controls.other.length === 0,

@@ -77,7 +77,7 @@ export type MapDecision =
   /**
    * Refused: the reason is shown at the target and announced. `moveTo` is the stop the outline's
    * Move earlier / Move later act on for this card, or null when the card is not on the route
-   * (then "Move to…" opens the route editor, where a stop is added).
+   * (then the note offers no "Move to…": a stop is added on the Flow tab, DG-413 milestone 7).
    */
   | { kind: "refuse"; reason: string; moveTo: string | null };
 
@@ -136,7 +136,7 @@ export function slotDrop(
     }
     return {
       kind: "refuse",
-      reason: `${name} is not a stop of ${route}. Add it to the route in the route editor first.`,
+      reason: `${name} is not a stop of ${route}. Add it to the route on the Flow tab first.`,
       moveTo: null,
     };
   }
@@ -419,13 +419,16 @@ function connectionsFrom(model: StudioModel, from: string): StoryConnection[] {
   return (model.story?.connections ?? []).filter((c) => c.from === from);
 }
 
-/** A line drawn from `from`'s port (`right` continues, `bottom` explores) onto `to`. */
+/**
+ * A line drawn from `from`'s port (`right` continues, `bottom` explores) onto `to`. `link`
+ * (DG-413, the Flow tab's handle on a scene's right edge) makes a go-to: a link readers jump by.
+ */
 export function connectDrop(
   model: StudioModel,
   text: string,
   from: string,
   to: string,
-  port: "right" | "bottom",
+  port: "right" | "bottom" | "link",
   isRestricted: IsRestricted = NONE_RESTRICTED,
 ): MapDecision {
   if (from === to)
@@ -434,8 +437,9 @@ export function connectDrop(
       reason: "A stop cannot lead to itself. Drop the line on another card.",
       moveTo: null,
     };
-  const meaning = port === "right" ? "continue" : "explore";
-  const word = EDGE_NAMES[meaning];
+  const meaning =
+    port === "right" ? "continue" : port === "link" ? "goto" : "explore";
+  const word = port === "link" ? "link" : EDGE_NAMES[meaning];
   const a = nameOf(model, from, isRestricted);
   const b = nameOf(model, to, isRestricted);
   const existing = connectionsFrom(model, from).filter(
@@ -444,7 +448,7 @@ export function connectDrop(
   if (existing.some((c) => c.to === to))
     return {
       kind: "stay",
-      message: `${a} already ${meaning === "continue" ? "continues" : "explores"} to ${b}; nothing changed.`,
+      message: `${a} already ${meaning === "continue" ? "continues" : meaning === "goto" ? "links" : "explores"} to ${b}; nothing changed.`,
     };
   const main = meaning === "continue" ? existing.find((c) => c.id) : undefined;
   if (main?.id) {

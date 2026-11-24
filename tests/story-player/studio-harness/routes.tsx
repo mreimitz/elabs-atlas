@@ -1,10 +1,10 @@
 /**
- * DG-293 S5 test harness: the route editor and the connection panel mounted directly (no shell)
+ * DG-293 S5 test harness: the connection panel mounted directly (no shell)
  * over the mixed fixture story, with a page variable as the text store (`harness.text()`, every
  * write in `harness.edits`). Served by scripts/tests/story-studio-routes-browser.mjs.
  *
- * Query: `theme=light|dark`, `panel=routes|connection`, `select=<connection id>`, `phone=1` (the
- * panel fills the width, as it does in a phone sheet), `readonly=1`.
+ * Query: `theme=light|dark`, `select=<connection id>`, `phone=1` (the panel fills the width, as it
+ * does in a phone sheet), `readonly=1`. DG-413 milestone 7 removed the route editor panel.
  */
 import { harnessTheme } from "../../harness-theme";
 import "@elabs-ai/components-tokens/styles.css";
@@ -16,14 +16,12 @@ import mixedText from "../../fixtures/stories/minimal-mixed.md?raw";
 import { applyStoryOperations } from "../../../src/spec/story-ops/story-ops";
 import type { StudioContext } from "../../../src/story-studio/extensions";
 import { connectionPanel } from "../../../src/story-studio/connection-panel";
-import { routesPanel } from "../../../src/story-studio/route-editor";
 import { readStudio } from "../../../src/story-studio/studio-model";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = harnessTheme(params.get("theme"));
 const phone = params.get("phone") === "1";
-const panel =
-  params.get("panel") === "connection" ? connectionPanel : routesPanel;
+const panel = connectionPanel;
 const selection = params.get("select");
 const editable = params.get("readonly") !== "1";
 

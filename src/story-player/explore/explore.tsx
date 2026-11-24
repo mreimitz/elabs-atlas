@@ -30,6 +30,8 @@ import { routeMapModel } from "./route-map-model";
 import { ExploreOpening, type ScenePicture } from "./opening";
 import { ExploreSceneView } from "./scene-view";
 import { ExploreRouteMap } from "./route-map";
+import { StoryMapView } from "../present/presenter-story-map";
+import { WHOLE_STORY } from "./story-board-flow-model";
 import type { SaveFollowUp } from "../follow-up/follow-up-action";
 import type { PresenterStructure } from "../page/scene-sources";
 
@@ -181,6 +183,30 @@ export function ExploreMode({
           onTab={(tab) => session.setOpeningTab(tab)}
           selectedRoute={snapshot.selectedRoute}
           onSelectRoute={(routeId) => session.selectRoute(routeId)}
+          // DG-413: the Flow tab, read only. A route's line opens a scene on that route; the
+          // whole story's map opens it on the chosen route, as the route map does.
+          flow={{
+            canvas: (routeId) => {
+              const whole = routeId === WHOLE_STORY;
+              const on = whole ? snapshot.selectedRoute : routeId;
+              return (
+                <StoryMapView
+                  key={whole ? "whole" : `route:${routeId}`}
+                  slot="board-flow-map"
+                  manifest={manifest}
+                  routeId={on}
+                  flow={!whole}
+                  {...(picture ? { scenePicture: picture } : {})}
+                  {...(readStructure ? { readStructure } : {})}
+                  onOpen={(key) =>
+                    void (on
+                      ? session.enterScene(key, on)
+                      : session.enterAlone(key))
+                  }
+                />
+              );
+            },
+          }}
           visited={visited}
           resumeAt={snapshot.resumeAt}
           onRoute={(routeId) => session.openRoute(routeId)}

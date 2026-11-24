@@ -65,8 +65,6 @@ export interface StripEdit extends GridEdit {
   onAddScene(): void;
   /** One place earlier or later on every route (Alt with an arrow key). */
   onMoveBy(key: SceneKey, by: -1 | 1): void;
-  /** Opens the story map (DG-293's canvas stays reachable until the grid has parity). */
-  onArrangeInMap(): void;
 }
 
 export interface StorylineStripProps {

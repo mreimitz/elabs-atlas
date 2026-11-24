@@ -18,6 +18,28 @@ const LIGHT = PACK.manifest.theme.schemes.light;
 const DARK = PACK.manifest.theme.schemes.dark;
 
 /**
+ * DG-413 (owner decision 2026-11-24): the free story map, from the story page in Edit: the board's
+ * Flow tab, then its route chooser's "Whole story" (the same helper as `managed-e2e-browser.mjs`).
+ */
+async function openFlowWholeStory(page) {
+  const map = page.locator('[data-slot="studio-map"]');
+  const flow = page
+    .locator('[data-board-tab="flow"]')
+    .filter({ visible: true });
+  await expect(flow).toHaveCount(1, { timeout: 60000 });
+  await flow.click();
+  const chooser = page.locator("[data-flow-route]").filter({ visible: true });
+  await expect(chooser).toHaveCount(1, { timeout: 30000 });
+  await chooser.click();
+  const whole = page
+    .locator('[data-flow-route-value="__whole"]')
+    .filter({ visible: true });
+  await expect(whole).toHaveCount(1, { timeout: 15000 });
+  await whole.click();
+  await expect(map).toBeVisible({ timeout: 60000 });
+}
+
+/**
  * DG-411 (story page v2, `scripts/spikes/rs32/design/v2/`): the page shows every route as its own
  * row, one under the other (no route picker). `routeRows` reads the rows in page order, each with
  * the routes its frames play; `showTab` brings the Routes or Scenes tab to the front.
@@ -577,8 +599,8 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   await expect(
     admin.locator('[data-slot="explore-opening"] [data-board-edit="title"]'),
   ).toBeVisible({ timeout: 60000 });
-  // DG-411 (owner ruling 2026-11-22): the Map switch left the story's bar. Until DG-413's Flow
-  // tab ("Menu line until Flow"), the map opens from the bar's More line "Story map".
+  // DG-411 (owner ruling 2026-11-22): the Map switch left the story's bar. DG-413 milestone 8:
+  // the More menu's "Story map" line left too; the map is the Flow tab's "Whole story".
   await expect(
     admin
       .locator('[data-slot="story-view-controls"]')
@@ -587,17 +609,7 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
   await expect(
     admin.locator('[data-story-view="map"]').filter({ visible: true }),
   ).toHaveCount(0);
-  await admin
-    .locator('[data-slot="document-file-menu"]')
-    .filter({ visible: true })
-    .click();
-  await admin
-    .getByRole("menuitem", { name: "Story map" })
-    .and(admin.locator('[data-story-view="map"]'))
-    .click();
-  await expect(admin.locator('[data-slot="studio-map"]')).toBeVisible({
-    timeout: 60000,
-  });
+  await openFlowWholeStory(admin);
   await expectStoryTab();
   await expect
     .poll(currentHash)

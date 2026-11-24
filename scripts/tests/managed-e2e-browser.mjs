@@ -84844,31 +84844,27 @@ async function mixedStoryYaml(page, folderId, tag) {
 }
 
 /**
- * A person's way to the story map: open the story, press Edit, then edit a scene that is not a
- * slide from the board (`scene`, else the board's first such scene).
+ * A person's way to the story map: open the story, press Edit, then the story page's Flow tab and
+ * its route chooser's Whole story (DG-413, owner decision 2026-11-24). `scene` named the scene
+ * whose Edit opened the map before the Flow tab; Whole story needs none, so it is not used.
  */
 async function openStoryMap(page, origin, id, scene) {
+  void scene;
   await page.goto(`${origin}/#m/doc/${id}`, {
     waitUntil: "domcontentloaded",
   });
   await openDocumentEditor(page);
-  await showStoryMap(page, scene);
+  await showStoryMap(page);
 }
 
-/** The pencil names of scenes the slide editor opens instead of the map. */
-const SLIDE_EDITS = new Set(["Edit slide", "Edit section"]);
-
 /**
- * DG-411 (owner ruling 2026-11-22): the Map switch left the story's bar (Story / Slides / Source).
- * The map opens from the Edit board: select a scene that is not a slide, then its inspector's
- * Edit (`story-page-edit.tsx` `onEditScene` selects the scene and opens the map). `scene` names
- * the scene; without it, the board's first scene that is not a slide. A story with none (only
- * slides, or no scenes) opens the map from the bar's More line "Story map" instead (owner ruling
- * 2026-11-22, "Menu line until Flow"; temporary until DG-413's Flow tab). The surface is
- * remembered, so a map already shown is kept.
+ * DG-413 milestone 8 (owner decision 2026-11-24): the story map is the Flow tab's Whole story. The
+ * bar has no Map switch and no "Story map" line; Story shows the story page, whose board's Flow
+ * tab offers Whole story in its route chooser. `scene` is kept for the call sites that named the
+ * scene whose Edit opened the map; Whole story needs none. A map already shown is kept.
  */
 async function showStoryMap(page, scene) {
-  const map = page.locator('[data-slot="studio-map"]');
+  void scene;
   const views = page
     .locator('[data-story-view="page"]')
     .filter({ visible: true });
@@ -84877,69 +84873,38 @@ async function showStoryMap(page, scene) {
   await expect(
     page.locator('[data-story-view="map"]').filter({ visible: true }),
   ).toHaveCount(0);
-  if (await map.isVisible()) return;
+  if (await page.locator('[data-slot="studio-map"]').isVisible()) return;
   // Story (a no-op when it is shown already: the control ignores an empty choice).
   await views.first().click();
-  const board = page.locator('[data-slot="explore-opening"]');
-  const frames = board.locator("[data-board-frame][data-scene]");
-  await board.first().waitFor({ timeout: 60000 });
-  if (!scene && (await frames.count()) === 0) {
-    await showStoryMapFromMore(page);
-    return;
-  }
-  if (scene) await frames.first().waitFor({ timeout: 60000 });
-  const key =
-    scene ??
-    (await board.locator('[data-board-action="frame-edit"]').evaluateAll(
-      (pencils, slideEdits) =>
-        pencils
-          .find(
-            (pencil) => !slideEdits.includes(pencil.getAttribute("aria-label")),
-          )
-          ?.closest("[data-board-cell]")
-          ?.getAttribute("data-board-cell") ?? null,
-      [...SLIDE_EDITS],
-    ));
-  if (!key) {
-    expect(scene, "a named scene is on the board").toBeUndefined();
-    await showStoryMapFromMore(page);
-    return;
-  }
-  await frames
-    .and(page.locator(`[data-scene="${key}"]`))
-    .first()
-    .click();
-  const edit = page.locator(
-    `[data-board-action="edit-scene"][data-scene="${key}"]`,
-  );
-  await expect(edit).toBeVisible({ timeout: 30000 });
-  expect(
-    SLIDE_EDITS.has((await edit.textContent())?.trim() ?? ""),
-    `${key} opens the map, not the slide editor`,
-  ).toBe(false);
-  await edit.click();
-  await expect(map).toBeVisible({ timeout: 60000 });
+  await openFlowWholeStory(page);
 }
 
 /**
- * Owner ruling 2026-11-22, "Menu line until Flow" (temporary until DG-413's Flow tab): in Edit,
- * the bar's More menu holds one line, "Story map", that opens the old map for any story.
+ * DG-413 (owner decision 2026-11-24): the free story map, from the story page in Edit: the board's
+ * Flow tab, then its route chooser's "Whole story". Whole story renders the same studio as the old
+ * map surface, so every selector inside it stays the same.
  */
-async function showStoryMapFromMore(page) {
-  const more = page
-    .locator('[data-slot="document-file-menu"]')
+async function openFlowWholeStory(page, { phone = false } = {}) {
+  // On a phone the studio opens on its own first view, not necessarily the map.
+  const map = page.locator(
+    phone
+      ? '[data-slot="story-studio"][data-phone]'
+      : '[data-slot="studio-map"]',
+  );
+  const flow = page
+    .locator('[data-board-tab="flow"]')
     .filter({ visible: true });
-  await expect(more).toHaveCount(1);
-  await more.click();
-  const line = page
-    .getByRole("menuitem", { name: "Story map" })
+  await expect(flow).toHaveCount(1, { timeout: 60000 });
+  await flow.click();
+  const chooser = page.locator("[data-flow-route]").filter({ visible: true });
+  await expect(chooser).toHaveCount(1, { timeout: 30000 });
+  await chooser.click();
+  const whole = page
+    .locator('[data-flow-route-value="__whole"]')
     .filter({ visible: true });
-  await expect(line).toHaveCount(1);
-  await expect(line).toHaveAttribute("data-story-view", "map");
-  await line.click();
-  await expect(page.locator('[data-slot="studio-map"]')).toBeVisible({
-    timeout: 60000,
-  });
+  await expect(whole).toHaveCount(1, { timeout: 15000 });
+  await whole.click();
+  await expect(map).toBeVisible({ timeout: 60000 });
 }
 
 /**
@@ -85354,6 +85319,207 @@ async function storyPageEditWalk(origin, { admin }) {
     );
   } finally {
     admin.off("pageerror", onError);
+  }
+}
+
+/**
+ * DG-413 (RS-32 v2 README, "Flow tab"; owner decisions 2026-11-24): the story page's third tab in
+ * Edit. Flow follows Scenes; its tab row has the route chooser where Find sits (every route, then
+ * Whole story) and a bare "+"; the canvas draws the chosen route's stations, a shelf under it
+ * lists the scenes the route does not take (each one addable from the keyboard), the inspector
+ * shows the route, and Whole story is the free story map with its own panels. The story is the
+ * walkthrough fixture with one scene, `s-spare`, that no route takes and no scene links to.
+ */
+async function storyFlowTabWalk(origin, { admin }) {
+  const folderId = await personalRootId(admin);
+  const fixture = readFileSync(
+    join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+    "utf8",
+  );
+  const yaml = `${fixture.replace(
+    "\n  connections:\n",
+    '\n    - id: s-spare\n      type: slide\n      explanation: "A scene no route takes yet."\n  connections:\n    - id: cn-skip\n      from: s-value\n      to: s-next\n      meaning: goto\n      label: "Skip to the next steps"\n',
+  )}\n--- {#s-spare}\n# Spare scene\n\nNot on any route yet.\n`;
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId,
+    title: `Story flow tab ${Date.now()}`,
+    yaml,
+  });
+  check(
+    "Setup: a story with a scene no route takes, for the Flow tab",
+    created.status === 201,
+    JSON.stringify(created.body?.error ?? created.status),
+  );
+  if (created.status !== 201) return;
+  const id = created.body.id;
+  const MAIN = "rt-exec";
+  const errors = [];
+  const onError = (error) => errors.push(String(error));
+  // The dark picture (target-17) is taken on the open page: the preference follows the system
+  // scheme for this step (applied on a load), and the scheme is switched without leaving Edit.
+  const themeBefore = await keepTheme(admin);
+  await admin.emulateMedia({ colorScheme: "light" });
+  await preferTheme(admin, "system");
+  await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  await expect.poll(() => appliedTheme(admin), { timeout: 15000 }).toBe(LIGHT);
+  admin.on("pageerror", onError);
+  try {
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await openDocumentEditor(admin);
+    const opening = admin.locator('[data-slot="explore-opening"]');
+    const board = admin.locator('[data-board="edit"]');
+    await expect(board).toBeVisible({ timeout: 60000 });
+    const tabs = await opening
+      .locator("[data-board-tab]")
+      .evaluateAll((els) => els.map((el) => el.dataset.boardTab));
+    check(
+      "Edit's story page has three tabs: Routes, Scenes, then Flow",
+      tabs.join(",") === "routes,scenes,flow",
+      tabs.join(","),
+    );
+    await opening.locator('[data-board-tab="flow"]').click();
+    const view = opening.locator('[data-board-view="flow"]');
+    await expect(view).toBeVisible({ timeout: 30000 });
+    const chooser = opening.locator("[data-flow-route]");
+    await expect(chooser).toBeVisible();
+    check(
+      "Flow's tab row has the route chooser on the main route and a bare New route, and no Find, Routes' + or Play",
+      (await chooser.getAttribute("data-flow-route")) === MAIN &&
+        (await opening
+          .locator('[data-board-action="flow-new-route"]')
+          .count()) === 1 &&
+        (await opening.locator("[data-board-find]").count()) === 0 &&
+        (await opening
+          .locator('[data-board-action="tab-new-route"]')
+          .count()) === 0 &&
+        (await opening.locator('[data-board-action="flow-play"]').count()) ===
+          0,
+    );
+
+    // Choose a route: the chooser lists every route, then Whole story.
+    await chooser.click();
+    const values = await admin
+      .locator('[role="option"][data-flow-route-value]')
+      .evaluateAll((els) => els.map((el) => el.dataset.flowRouteValue));
+    check(
+      "The chooser lists every route, then Whole story",
+      values.join(",") === `${MAIN},__whole`,
+      values.join(","),
+    );
+    await admin
+      .locator(`[role="option"][data-flow-route-value="${MAIN}"]`)
+      .click();
+    await expect(chooser).toHaveAttribute("data-flow-route", MAIN);
+    const canvas = view.locator('[data-flow-canvas="route"]');
+    const station = (scene) =>
+      canvas.locator(
+        `[data-slot="studio-scene-card"][data-station][data-scene-id="${scene}"]`,
+      );
+    await expect(station("s-open")).toBeVisible({ timeout: 60000 });
+    check(
+      "The canvas draws the chosen route's stations",
+      (await station("s-open").getAttribute("data-station")) === "1",
+    );
+    await expect(admin.locator('[data-board="inspector"]')).toHaveAttribute(
+      "data-inspecting",
+      "route",
+    );
+    await expect(
+      admin.locator('[data-board="inspector"] [data-board-field="route-name"]'),
+    ).toHaveValue("Executive walkthrough");
+    await shot(admin, "story-flow-edit-route");
+    // A scene selected: the inspector shows the scene (RS-32 v2 target-15).
+    await station("s-value").click();
+    await expect(admin.locator('[data-board="inspector"]')).toHaveAttribute(
+      "data-inspecting",
+      "scene",
+      { timeout: 15000 },
+    );
+    await shot(admin, "story-flow-edit-scene");
+    // A link selected: the inspector shows the link (target-16).
+    await canvas
+      .locator('.react-flow__edge[data-id="cn-skip"] path')
+      .last()
+      .dispatchEvent("click");
+    await expect(admin.locator('[data-board="inspector"]')).toHaveAttribute(
+      "data-inspecting",
+      "link",
+      { timeout: 15000 },
+    );
+    await shot(admin, "story-flow-edit-link");
+    await admin.keyboard.press("Escape");
+    // The dark theme (target-17): the page follows the system scheme in this step.
+    await admin.emulateMedia({ colorScheme: "dark" });
+    await expect(admin.locator("html")).toHaveAttribute("data-theme", DARK, {
+      timeout: 10000,
+    });
+    await shot(admin, "story-flow-edit-dark");
+    await admin.emulateMedia({ colorScheme: "light" });
+    await expect(admin.locator("html")).toHaveAttribute("data-theme", LIGHT, {
+      timeout: 10000,
+    });
+
+    // The shelf: the scene the route does not take, named under the route's name.
+    const shelf = view.locator('[data-flow="shelf"]');
+    await expect(shelf).toBeVisible();
+    const spare = shelf.locator('[data-flow-shelf="s-spare"]');
+    check(
+      "The shelf under the canvas lists the scene the route does not take",
+      (await spare.count()) === 1 &&
+        Boolean(
+          (await shelf.textContent())?.includes("Not on Executive walkthrough"),
+        ) &&
+        (await spare.getAttribute("draggable")) === "true",
+      (await shelf.textContent()) ?? "",
+    );
+    // Without a mouse: the tile's Add to route puts the scene at the route's end.
+    await spare.locator('[data-flow-action="add-to-route"]').focus();
+    await admin.keyboard.press("Enter");
+    await expect(station("s-spare")).toBeVisible({ timeout: 30000 });
+    await expect(spare).toHaveCount(0);
+    let saved = "";
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const head = (await storyHead(admin, id)).yaml;
+      if (typeof head === "string") {
+        saved = head;
+        if (/stops: \[[^\]]*s-spare[^\]]*\]/.test(head)) break;
+      }
+      await admin.waitForTimeout(500);
+    }
+    check(
+      "Add to route on the shelf adds the scene at the route's end, saved",
+      /stops: \[[^\]]*s-next, s-spare\]/.test(saved),
+      saved.match(/stops: \[[^\]]*\]/)?.[0] ?? "",
+    );
+
+    // Whole story: the free story map with its own panels, and no board inspector beside it.
+    await chooser.click();
+    await admin
+      .locator('[role="option"][data-flow-route-value="__whole"]')
+      .click();
+    const whole = view.locator('[data-flow-canvas="whole"]');
+    await expect(
+      whole.locator('[data-slot="story-studio"] [data-slot="studio-map"]'),
+    ).toBeVisible({ timeout: 60000 });
+    await shot(admin, "story-flow-whole-story");
+    check(
+      "Whole story shows the free story map, without the board's inspector or the shelf",
+      (await admin.locator('[data-board="inspector"]').count()) === 0 &&
+        (await view.locator('[data-flow="shelf"]').count()) === 0,
+    );
+    await saveSettles(admin);
+    check(
+      "The Flow tab raises no page error",
+      errors.length === 0,
+      errors.slice(0, 3).join(" | "),
+    );
+  } finally {
+    admin.off("pageerror", onError);
+    await admin.emulateMedia({ colorScheme: null });
+    await restoreTheme(admin, themeBefore);
   }
 }
 
@@ -86052,6 +86218,8 @@ async function storyStudioMapWalk(origin, { admin }) {
   await expect(editPage).toHaveAttribute("data-layout", "storyline", {
     timeout: 60000,
   });
+  // DG-413: the map was the Flow tab's Whole story on this same page; back to its Routes tab.
+  await editPage.locator('[data-board-tab="routes"]').click();
   await expect(
     editPage
       .locator(
@@ -86063,7 +86231,7 @@ async function storyStudioMapWalk(origin, { admin }) {
     "Story page in Edit: a diagram scene's card shows the rendered diagram",
     true,
   );
-  // The map opens from that diagram scene's Edit on the board.
+  // The map opens from the Flow tab's Whole story (DG-413).
   await showStoryMap(admin, "sc-arch");
   await expect(node("s-open")).toBeVisible({ timeout: 60000 });
 
@@ -86506,45 +86674,42 @@ Thank you
  * the approval it is refused, and a Public story that stays on its last good version. Light, dark
  * and phone pictures go to the evidence folder.
  */
-/** A phone's way to the map: its bar has no room for the views, so they sit in the More menu. */
+/**
+ * A phone's way to the map: its bar has no room for the views, so they sit in the More menu.
+ * DG-413 milestone 8: that menu has no map checkbox any more; Story there shows the story page,
+ * whose Flow tab's Whole story is the map, as on a desktop.
+ */
 async function openStudioOnPhone(page, origin, id) {
   await page.goto(`${origin}/#m/doc/${id}`, {
     waitUntil: "domcontentloaded",
   });
   await openDocumentEditor(page);
   const fileMenu = page.locator('[data-slot="document-file-menu"]');
-  await fileMenu.click();
-  // The map is Story's toggle (a checkbox item in this menu, shown while Story is the view):
-  // choose Story first when the menu does not offer the map yet.
-  const mapItem = page.locator(
-    '[role="menuitemcheckbox"][data-story-view="map"]',
-  );
-  if ((await mapItem.count()) === 0) {
+  const board = page.locator('[data-slot="explore-opening"]');
+  if (!(await board.first().isVisible())) {
+    await fileMenu.click();
+    await expect(
+      page.locator('[role="menuitemcheckbox"][data-story-view="map"]'),
+      "the menu has no map checkbox (DG-413)",
+    ).toHaveCount(0);
     await page
       .locator('[role="menuitemradio"][data-story-view="page"]')
       .click();
-    await expect(fileMenu).not.toHaveAttribute("data-state", "open", {
-      timeout: 10000,
-    });
-    await fileMenu.click();
+    // DG-359: the More menu is still closing after the choice (its trigger open, its content
+    // animating out over a page that takes no pointer); the next action waits until it has closed.
+    await expect
+      .poll(
+        async () =>
+          (await fileMenu.count()) === 0 ||
+          ((await fileMenu
+            .getAttribute("data-state", { timeout: 1000 })
+            .catch(() => null)) === "closed" &&
+            (await page.locator('[role="menu"]').count()) === 0),
+        { timeout: 15000 },
+      )
+      .toBe(true);
   }
-  // The view is remembered: a click on a map already shown would hide it.
-  if ((await mapItem.getAttribute("aria-checked")) === "true")
-    await page.keyboard.press("Escape");
-  else await mapItem.click();
-  // DG-359: the More menu is still closing after the choice (its trigger open, its content
-  // animating out over a page that takes no pointer); the next action waits until it has closed.
-  await expect
-    .poll(
-      async () =>
-        (await fileMenu.count()) === 0 ||
-        ((await fileMenu
-          .getAttribute("data-state", { timeout: 1000 })
-          .catch(() => null)) === "closed" &&
-          (await page.locator('[role="menu"]').count()) === 0),
-      { timeout: 15000 },
-    )
-    .toBe(true);
+  await openFlowWholeStory(page, { phone: true });
   await expect(
     page.locator('[data-slot="story-studio"][data-phone]'),
   ).toBeVisible({ timeout: 60000 });
@@ -86676,11 +86841,8 @@ async function storyStudioWireParts(origin, { admin, reader, readerName }) {
       panel.locator('[data-slot="studio-panel-content"]:visible'),
     ).toContainText("The architecture");
     await shot(admin, `wire-scene-tab-${name}`);
-    await openTab("routes");
-    await expect(panel.locator('[data-slot="route-list"]')).toContainText(
-      "Technical",
-    );
-    await shot(admin, `wire-routes-tab-${name}`);
+    // DG-413 milestone 7: no Routes tab; routes are built on the map.
+    await expect(panel.locator('[data-tab="routes"]')).toHaveCount(0);
     await openTab("readiness");
     await panel.locator('[data-slot="readiness-check"]').first().click();
     await expect(
@@ -86693,7 +86855,7 @@ async function storyStudioWireParts(origin, { admin, reader, readerName }) {
     await shot(admin, `wire-readiness-tab-${name}`);
   }
   check(
-    "The Scene, Routes and Readiness tabs show and answer in the hosted app, light and dark",
+    "The Scene and Readiness tabs show and answer in the hosted app (no Routes tab, DG-413), light and dark",
     true,
   );
 
@@ -87955,9 +88117,11 @@ async function storyStudioWireStates(origin, { admin, reader, readerName }) {
       .evaluateAll((tabs) =>
         tabs.map((tab) => Math.round(tab.getBoundingClientRect().top)),
       );
+    // DG-413 (README "Flow tab", agreed 2026-11-24): the panel's Routes tab went; routes are built
+    // on the story page's Flow tab, so the panel has three tabs.
     record(
-      "The Story panel's four tabs stand on one row (F2)",
-      tabTops.length === 4 && new Set(tabTops).size === 1,
+      "The Story panel's three tabs stand on one row (F2; no Routes tab, DG-413)",
+      tabTops.length === 3 && new Set(tabTops).size === 1,
       tabTops.join(","),
     );
     const release = await hold(admin, "**/readiness**");
@@ -91614,6 +91778,8 @@ function walkSteps(origin) {
     admin(storyStudioMapWalk, starter),
     // DG-360: Edit opens the story page, which edits the title, description, routes and scenes.
     admin(storyPageEditWalk, starter),
+    // DG-413: the story page's Flow tab in Edit (chooser, a route's stations, the shelf, Whole story).
+    admin(storyFlowTabWalk, starter),
     // DG-361: the route map edited on the story page (stops, routes, inspector, "+").
     admin(storyRouteMapEditWalk, starter),
     // DG-363: the storyline page in Edit: route search, two route lines, the eye control with

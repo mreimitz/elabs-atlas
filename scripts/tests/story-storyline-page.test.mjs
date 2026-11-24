@@ -21,8 +21,14 @@ const { ExploreOpening } = await load("src/story-player/explore/opening.tsx");
 const { routeMapModel } = await load(
   "src/story-player/explore/route-map-model.ts",
 );
-const { LADDER_CLASSES } = await load(
+const { LADDER_CLASSES, storylineModel } = await load(
   "src/story-player/explore/storyline-model.ts",
+);
+const { PageEditBar } = await load(
+  "src/story-player/explore/page-edit-tools.tsx",
+);
+const { StorylineGrid } = await load(
+  "src/story-player/explore/storyline-grid.tsx",
 );
 const { pilotManifest, pilotInfo } = await load(
   "tests/story-player/explore-harness/pilot.ts",
@@ -98,7 +104,6 @@ function editActions(calls, overrides = {}) {
       [
         "onUndo",
         "onRedo",
-        "onArrange",
         "onNewRoute",
         "onRenameRoute",
         "onRouteAudience",
@@ -150,6 +155,55 @@ const controls = (host) =>
       'button, a[href], input, select, textarea, [role="combobox"], [tabindex="0"]',
     ),
   ].filter((el) => el.dataset.explore !== "scene");
+
+/** Renders any element in the test's theme; the same handle as `render`. */
+async function renderElement(element) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(h(ThemeProvider, { storageKey: null }, element)),
+  );
+  return {
+    q: (s) => host.querySelector(s),
+    text: () => host.textContent,
+    close: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    },
+  };
+}
+
+// DG-413 milestone 8: the map is the story page's Flow tab, so the page's edit bar loses "Arrange
+// in map" and the DG-363 grid loses "Open the story map".
+test("DG-413: the page's edit bar and the scene grid open no story map (no Arrange in map, no Open the story map)", async () => {
+  const calls = [];
+  const bar = await renderElement(h(PageEditBar, { edit: editActions(calls) }));
+  try {
+    assert.ok(bar.q('[data-explore-edit="undo"]'), "the bar renders");
+    // `ok` with a message: a failing `equal` would print the whole DOM node.
+    assert.ok(!bar.q('[data-explore-edit="arrange"]'), "no Arrange in map");
+    assert.doesNotMatch(bar.text(), /Arrange in map/);
+  } finally {
+    await bar.close();
+  }
+  const grid = await renderElement(
+    h(StorylineGrid, {
+      storyline: storylineModel(map, [], map.routes[0]?.id ?? null, null),
+      picked: null,
+      onPick: () => {},
+      edit: { onDrop: () => {}, onBulk: () => {} },
+    }),
+  );
+  try {
+    assert.ok(grid.q('[data-slot="storyline-grid"]'), "the grid renders");
+    assert.ok(!grid.q('[data-explore-edit="arrange"]'), "no map button");
+    assert.doesNotMatch(grid.text(), /Open the story map/);
+  } finally {
+    await grid.close();
+  }
+  assert.deepEqual(calls, []);
+});
 
 // DG-411 (RS-32 v2): the reading page is one row per route. The DG-363 picker, Start, comparison
 // lines and inspector are gone; what replaces each is asserted here.

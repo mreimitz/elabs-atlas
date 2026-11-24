@@ -13,8 +13,9 @@
  *   demo yet, so the operations come from `newTab`; without it the row names the fix only.
  * - Source changed (informational): "Open source" opens the linked source in a new tab, and
  *   "Preview my story" previews; nothing blocks presenting.
- * - Unreachable stop: "Fix the route" opens the Routes tab on a desktop; on a phone, where the
- *   map is read-only, it opens the outline (`showOutline`).
+ * - Unreachable stop: "Fix the route" selects the stop on the map with its Scene tab on a desktop
+ *   (DG-413 milestone 7: routes are built on the map, there is no Routes tab); on a phone, where
+ *   the map is read-only, it opens the outline (`showOutline`).
  *
  * The other classes name their fix in words: replacing, removing or asking for access is the
  * author's choice, never applied by the report.
@@ -184,7 +185,7 @@ function StudioReadiness({
           }
           if (problem.stopId && inModel(context, problem.stopId))
             context.select(problem.stopId);
-          studioActions.setPanel(context.path, "routes");
+          studioActions.setPanel(context.path, "scene");
         },
       });
     return out;

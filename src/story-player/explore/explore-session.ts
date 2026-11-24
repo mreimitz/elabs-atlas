@@ -70,8 +70,8 @@ import {
  */
 export type ExploreView = "opening" | "route" | "scene";
 
-/** The story page's tab. */
-export type OpeningTab = "routes" | "scenes";
+/** The story page's tab (DG-413: Flow, the third, draws one route or the whole story). */
+export type OpeningTab = "routes" | "scenes" | "flow";
 
 /** The URL modifier of the route map (`#story/<id>&route=<route id>`). */
 const ROUTE_PARAM = "route=";
@@ -79,6 +79,8 @@ const ROUTE_PARAM = "route=";
 const ALONE_PARAM = "alone=1";
 /** The URL modifier of the story page's Scenes tab. */
 const SCENES_TAB_PARAM = "tab=scenes";
+/** The URL modifier of the story page's Flow tab (DG-413). */
+const FLOW_TAB_PARAM = "tab=flow";
 
 export interface ExploreSessionOptions {
   readonly manifest: StoryManifest;
@@ -302,7 +304,9 @@ export function createExploreSession(
     openingTab:
       aloneOnOpen || initialParts.includes(SCENES_TAB_PARAM)
         ? "scenes"
-        : "routes",
+        : initialParts.includes(FLOW_TAB_PARAM)
+          ? "flow"
+          : "routes",
     alone: aloneOnOpen,
     manifest,
     nav,
@@ -369,7 +373,11 @@ export function createExploreSession(
     } else {
       const hash = versionedHash(
         `${DEEP_LINK_PREFIX}${manifest.story}`,
-        ...(snap.openingTab === "scenes" ? [SCENES_TAB_PARAM] : []),
+        ...(snap.openingTab === "scenes"
+          ? [SCENES_TAB_PARAM]
+          : snap.openingTab === "flow"
+            ? [FLOW_TAB_PARAM]
+            : []),
       );
       if (window.location.hash !== hash)
         window.history.replaceState(window.history.state, "", hash);

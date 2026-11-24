@@ -56,6 +56,11 @@ export interface StoryMapViewProps {
   readonly navigator?: boolean;
   /** The navigator's room from the pane's sides to its frames (`StudioMap`'s `navigatorInset`). */
   readonly navigatorInset?: number;
+  /**
+   * DG-413: draw `routeId` as the story page's Flow tab draws it (its line, read only), the same
+   * flow canvas the page edits.
+   */
+  readonly flow?: boolean;
 }
 
 /**
@@ -74,6 +79,7 @@ export function StoryMapView({
   slot = "present-story-map",
   navigator = false,
   navigatorInset,
+  flow = false,
 }: StoryMapViewProps) {
   const instance = useId();
   const path = `presenter-map:${manifest.story}:${instance}`;
@@ -170,6 +176,7 @@ export function StoryMapView({
         navigator={navigator}
         navigatorInset={navigatorInset}
         route={routeId}
+        flow={flow}
       />
     </div>
   );

@@ -2,9 +2,10 @@
  * DG-225 D1, DG-365 (RS-32 D3): a story's view controls in Edit are Story, Slides and Source,
  * in words (owner 2026-11-19; DG-411 target-06 draws the words alone). The story page and its
  * map are one view, Story; Split is a toggle shown inside Source. DG-411 (owner ruling
- * 2026-11-22): the bar no longer carries the map's toggle; the map comes back as the story
- * page's Flow tab (DG-413). Until then the compact bar's menu keeps its checkbox, and a scene
- * edited from the player still opens the map (`document-view.tsx`). The same segmented group
+ * 2026-11-22): the bar no longer carries the map's toggle; the map is the story page's Flow tab
+ * (DG-413 milestone 8, its route chooser's "Whole story"), so neither the More menu nor the
+ * compact bar's menu has a map entry any more. A scene edited from the player still opens the
+ * map (`document-view.tsx`). The same segmented group
  * as a document's layout (`document-view-controls.tsx`) over the same stored layout
  * (`editor-mode-store.ts`), named for slides; a story has no visual editor and no web or paged
  * result, so those groups are not drawn. A phone, or a row too narrow for two panes, offers
@@ -12,7 +13,6 @@
  */
 import {
   DropdownMenuCheckboxItem,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -23,7 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@elabs-ai/components-ui";
-import { Columns2, Workflow } from "lucide-react";
+import { Columns2 } from "lucide-react";
 import { useCompareDocked } from "../shell/use-workspace-layout";
 import { storyEditorActions, useStoryView } from "./store";
 import type { EditorView } from "./types";
@@ -35,7 +35,6 @@ export const STORY_VIEW_LABELS = {
   slides: "Slides",
   map: "Story map",
   page: "Story",
-  mapToggle: "Show the story map",
   splitToggle: "Show the slides beside the source",
 } as const;
 
@@ -54,13 +53,15 @@ export function viewOfBar(item: StoryBarView, current: EditorView): EditorView {
   return barView(current) === item ? current : item;
 }
 
-/** The toggle inside a bar view (Map in Story, Split in Source), or null. */
+/**
+ * The toggle inside a bar view (Split in Source), or null. DG-413 milestone 8: Story has no Map
+ * toggle; the map is the story page's Flow tab.
+ */
 export function innerToggle(
   view: EditorView,
   onePane: boolean,
-): { id: "map" | "split"; on: boolean; off: EditorView } | null {
+): { id: "split"; on: boolean; off: EditorView } | null {
   const item = barView(view);
-  if (item === "page") return { id: "map", on: view === "map", off: "page" };
   if (item === "source" && !onePane)
     return { id: "split", on: view === "split", off: "source" };
   return null;
@@ -86,12 +87,6 @@ const VIEWS: { id: StoryBarView; label: string }[] = [
 ];
 
 const TOGGLES = {
-  // DG-293: the story studio's map, inside Story.
-  map: {
-    label: STORY_VIEW_LABELS.mapToggle,
-    word: STORY_VIEW_SHORT_LABELS.map,
-    icon: Workflow,
-  },
   split: {
     label: STORY_VIEW_LABELS.splitToggle,
     word: STORY_VIEW_SHORT_LABELS.split,
@@ -100,7 +95,7 @@ const TOGGLES = {
 } as const;
 
 /** The icon of a toggle inside a bar view. */
-function ToggleGlyph({ id }: { id: "map" | "split" }) {
+function ToggleGlyph({ id }: { id: "split" }) {
   const Icon = TOGGLES[id].icon;
   return <Icon aria-hidden="true" />;
 }
@@ -131,8 +126,7 @@ export function StoryViewControls({ phone = false }: { phone?: boolean }) {
   const onePane = useOnePane(phone);
   const view = useStoryView(onePane);
   // DG-411 (owner ruling 2026-11-22): the map's switch left the bar; Split stays in Source.
-  const inner = innerToggle(view, onePane);
-  const toggle = inner?.id === "map" ? null : inner;
+  const toggle = innerToggle(view, onePane);
   return (
     <div data-slot="story-view-controls" className="flex items-center gap-2">
       <ToggleGroup
@@ -189,25 +183,6 @@ export function StoryViewControls({ phone = false }: { phone?: boolean }) {
   );
 }
 
-/**
- * TEMPORARY until DG-413's Flow tab (owner ruling 2026-11-22, "Menu line until Flow"): the old
- * story map opens from this one line in the story edit bar's More menu, for any story. The bar
- * draws no Map switch; the compact bar's options menu keeps its own single entry instead.
- */
-export const STORY_MAP_LINE = "Story map";
-
-export function StoryMapMenuItem() {
-  return (
-    <DropdownMenuItem
-      data-story-view="map"
-      onSelect={() => storyEditorActions.setView("map")}
-    >
-      <Workflow aria-hidden="true" />
-      {STORY_MAP_LINE}
-    </DropdownMenuItem>
-  );
-}
-
 /** The same choice as a radio group, for the compact bar's options menu. */
 export function StoryViewMenuItems({ phone = false }: { phone?: boolean }) {
   const onePane = useOnePane(phone);
@@ -219,7 +194,8 @@ export function StoryViewMenuItems({ phone = false }: { phone?: boolean }) {
       <DropdownMenuRadioGroup
         value={barView(view)}
         onValueChange={(value) =>
-          storyEditorActions.setView(viewOfBar(value as StoryBarView, view))
+          // As the wide bar: Story is also the way back from a remembered map (DG-413).
+          storyEditorActions.setView(barItemView(value as StoryBarView, view))
         }
       >
         {VIEWS.map(({ id, label }) => (

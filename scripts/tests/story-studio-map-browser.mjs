@@ -7,7 +7,8 @@
 //   that Undo restores the exact previous source and every card's position.
 // - Gate 5 (no regression): a drag that ends away from every slot writes a layout move only.
 // - Gate 10 (invalid drop): the reason at the target, the same words in the live region, no write,
-//   the card back in its place, and "Move to…" leading to the outline's row (or the route editor).
+//   the card back in its place, and "Move to…" leading to the outline's row (none for a card on no
+//   route: DG-413 milestone 7 builds routes on the Flow tab).
 // - Gate 3: expand a section, find its optional branch, focus it, collapse the section; the route
 //   and source are unchanged and the nested section stays expanded underneath.
 // - Connections: a line from a card's port and an edge's arrow end dragged onto another card, each
@@ -308,7 +309,7 @@ await check(
   async () => {
     const { page, errors, context } = await open({ query: "fixture=branch" });
     await fit(page);
-    // A card on no route: refused, and Move to… opens the route editor.
+    // A card on no route: refused, and its note offers no Move to… (routes are built on Flow).
     const before = await boxes(page);
     await dropOnSlot(page, "sc-appendix", 1, async () => {
       const slot = page.locator(
@@ -317,7 +318,7 @@ await check(
       assert.equal(await slot.getAttribute("data-refused"), "true");
     });
     const reason =
-      "“Appendix” is not a stop of Main. Add it to the route in the route editor first.";
+      "“Appendix” is not a stop of Main. Add it to the route on the Flow tab first.";
     const note = page.locator('[data-slot="studio-drop-note"]');
     assert.equal(
       await note.locator('[data-slot="studio-drop-reason"]').textContent(),
@@ -334,10 +335,14 @@ await check(
       before,
       "the card is back in its place",
     );
-    await note.locator('[data-slot="studio-drop-move-to"]').click();
+    assert.equal(
+      await note.locator('[data-slot="studio-drop-move-to"]').count(),
+      0,
+      "no Move to… for a card on no route",
+    );
+    await note.locator('[data-slot="studio-drop-dismiss"]').click();
     await page.waitForTimeout(300);
     assert.equal(await note.count(), 0, "the note closes");
-    await page.locator('[data-slot="studio-routes-panel"]').waitFor();
     // A section member: refused, and Move to… focuses its section's row in the outline.
     await page
       .locator('[data-id="se-core"] [data-slot="studio-section-expand"]')

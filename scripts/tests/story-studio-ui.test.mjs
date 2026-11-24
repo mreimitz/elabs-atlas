@@ -212,12 +212,20 @@ test("criterion 8: onInsert, right panel tabs, and the section badge and inputs 
   const tabs = [
     ...host.querySelectorAll('[data-slot="studio-panel"] [role="tab"]'),
   ].map((t) => [t.dataset.tab, t.textContent]);
+  // DG-413 milestone 7: no Routes tab; routes are built on the map.
   assert.deepEqual(tabs, [
     ["scene", "Scene (S2)"],
-    ["routes", STUDIO_LABELS.routesTab],
     ["validation", STUDIO_LABELS.validationTab],
     ["extra", "Extra"],
   ]);
+  // A panel the studio no longer has (a stored "routes" from before DG-413) shows the first tab,
+  // never an empty panel.
+  await act(async () => studioActions.setPanel(P, "routes"));
+  assert.equal(
+    $(host, '[data-slot="studio-panel"] [role="tab"][data-state="active"]')
+      ?.dataset.tab,
+    "scene",
+  );
   assert.ok(
     $(host, '[data-stub="scene"]'),
     "the scene tab renders the extension's panel",

@@ -387,7 +387,8 @@ await check(
         .textContent(),
       /Live app/,
     );
-    // Back to Readiness: the Unreachable stop's fix opens the route editor.
+    // Back to Readiness: the Unreachable stop's fix shows the stop on the map with its Scene tab
+    // (DG-413 milestone 7: the route editor tab is gone; routes are built on the map).
     await page.getByRole("tab", { name: "Readiness" }).click();
     await page.getByRole("button", { name: "Check readiness" }).click();
     await settled(page);
@@ -395,7 +396,8 @@ await check(
       .locator('[data-class="unreachable"]')
       .getByRole("button", { name: "Fix the route" })
       .click();
-    await page.waitForSelector('[data-tab="routes"][data-state=active]');
+    await page.waitForSelector('[data-tab="scene"][data-state=active]');
+    assert.equal(await page.locator('[data-tab="routes"]').count(), 0);
     assert.deepEqual(errors, []);
     await context.close();
   },

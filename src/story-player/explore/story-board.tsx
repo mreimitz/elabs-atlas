@@ -63,6 +63,23 @@ import {
 } from "./story-board-inspector";
 import type { StorylinePageEdit } from "./storyline-page";
 import type { PageCheck } from "./storyline-model";
+import { connectionView } from "../../story-studio/route-model";
+import type { StudioContext } from "../../story-studio/extensions";
+import { followMainLine } from "../../story-studio/map-drop";
+import { flowShelf } from "../../story-studio/flow-route";
+import {
+  FlowChooser,
+  FlowLinkInspector,
+  FlowRouteInspector,
+  FlowShelf,
+  type ShelfScene,
+} from "./story-board-flow";
+import {
+  FLOW_LABELS as F,
+  WHOLE_STORY,
+  chosenFlowRoute,
+  flowInspectorMode,
+} from "./story-board-flow-model";
 import type { OpeningTab } from "./explore-session";
 import type { ExploreOpeningProps } from "./opening";
 import { ScenePreview, type ScenePicture } from "./scene-preview";
@@ -376,10 +393,13 @@ export function StoryBoard({
   picture,
   tab: tabProp,
   onTab,
+  selectedRoute,
+  onSelectRoute,
   onStart,
   onScene,
   onDetour,
   edit,
+  flow,
 }: StoryBoardProps) {
   const rows = useMemo(() => (map ? routeRows(model, map) : []), [model, map]);
   const groups = useMemo(
@@ -388,7 +408,9 @@ export function StoryBoard({
   );
   const head = useMemo(() => boardHead(model, rows), [model, rows]);
   const [localTab, setLocalTab] = useState<OpeningTab>("routes");
-  const tab: OpeningTab = tabProp ?? localTab;
+  const askedTab: OpeningTab = tabProp ?? localTab;
+  // DG-413: without a flow canvas (harnesses, the offline viewer) the page has two tabs.
+  const tab: OpeningTab = askedTab === "flow" && !flow ? "routes" : askedTab;
   const [selection, setSelection] = useState<BoardSelection | null>(
     () => edit?.initialSelection ?? null,
   );
@@ -423,14 +445,35 @@ export function StoryBoard({
   const showFind =
     tab === "routes"
       ? rows.length > FIND_ABOVE.routes
-      : sceneCount > FIND_ABOVE.scenes;
+      : tab === "scenes"
+        ? sceneCount > FIND_ABOVE.scenes
+        : false;
   const query = tab === "routes" ? findRoutes : findScenes;
   const editing = edit !== undefined;
+
+  // DG-413, Flow tab: one route on the canvas at a time (or the whole story), chosen in the tab
+  // row. The host may keep the choice (Edit: its actions open the Flow tab on a route).
+  const [localFlowRoute, setLocalFlowRoute] = useState<string | null>(null);
+  const onFlow = tab === "flow" && flow !== undefined;
+  const flowRoute = chosenFlowRoute(
+    rows,
+    flow?.route ?? localFlowRoute,
+    selectedRoute,
+  );
+  const flowRow = rows.find((row) => row.id === flowRoute) ?? null;
+  const chooseFlowRoute = (next: string) => {
+    setLocalFlowRoute(next);
+    flow?.onRoute?.(next);
+    if (next !== WHOLE_STORY) onSelectRoute?.(next);
+  };
+  const flowStudio = edit ? (flow?.studio ?? null) : null;
+  // The route Play and `P` start on the Flow tab: the chosen one, the main one on the whole story.
+  const playRoute = onFlow ? (flowRow ?? main) : main;
 
   // P plays the main route, unless the reader is typing or holds a modifier. Not in Edit, where
   // Done is the page's accent and every Play is a gray plate.
   useEffect(() => {
-    if (!main || !onStart || editing) return;
+    if (!playRoute || !onStart || editing) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "p" && event.key !== "P") return;
       if (
@@ -445,11 +488,11 @@ export function StoryBoard({
       if (!page || !page.isConnected || page.getClientRects().length === 0)
         return;
       event.preventDefault();
-      onStart(main.id);
+      onStart(playRoute.id);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [main, onStart, editing]);
+  }, [playRoute, onStart, editing]);
 
   // Escape lets go of the selected scene (editing rule 4), unless a field or menu used it.
   useEffect(() => {
@@ -472,14 +515,14 @@ export function StoryBoard({
     });
   }, []);
 
-  const inspected = useMemo<InspectedScene | null>(() => {
-    if (!selection) return null;
-    const key = selection.key;
+  const inspect = (at: BoardSelection | null): InspectedScene | null => {
+    if (!at) return null;
+    const key = at.key;
     const scene = model.scenes.find((s) => s.key === key);
     const frame = rows.flatMap((r) => r.frames).find((f) => f.key === key);
     const card = groups.flatMap((g) => g.cards).find((c) => c.key === key);
     if (!scene && !frame && !card) return null;
-    if (selection.route && !frame) return null;
+    if (at.route && !frame) return null;
     return {
       key,
       title: scene?.title ?? null,
@@ -487,7 +530,46 @@ export function StoryBoard({
       linked: frame?.linked ?? false,
       detourOf: card?.detourOf ?? null,
     };
-  }, [selection, model, rows, groups]);
+  };
+  const inspected = useMemo<InspectedScene | null>(
+    () => inspect(selection),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inspect reads only these
+    [selection, model, rows, groups],
+  );
+
+  // DG-413: a route made on the Flow tab (its "+", a route's Duplicate) goes on the canvas.
+  const madeRoute = edit?.renameRoute ?? null;
+  const madeKnown = madeRoute !== null && rows.some((r) => r.id === madeRoute);
+  useEffect(() => {
+    if (!onFlow || !madeRoute || !madeKnown) return;
+    chooseFlowRoute(madeRoute);
+    edit?.onRenameShown?.();
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(
+          '[data-board="inspector"] [data-board-field="route-name"]',
+        )
+        ?.focus(),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per new route
+  }, [onFlow, madeRoute, madeKnown]);
+
+  const shelf = useMemo<readonly ShelfScene[]>(() => {
+    if (!flowStudio || !flowRow) return [];
+    const cards = new Map(
+      groups.flatMap((g) => g.cards).map((card) => [card.key, card]),
+    );
+    return flowShelf(flowStudio.model, flowRow.id).map((id: string) => {
+      const card = cards.get(id);
+      const scene = model.scenes.find((s) => s.key === id);
+      return {
+        key: id,
+        title: card?.title ?? scene?.title ?? id,
+        kind: card?.kind ?? null,
+        type: card?.type ?? scene?.type ?? null,
+      };
+    });
+  }, [flowStudio, flowRow, groups, model.scenes]);
 
   const onDropAt = (route: string, before: SceneKey | null) => {
     const from = drag;
@@ -702,6 +784,15 @@ export function StoryBoard({
               {L.scenes}
               <span className="sb-count">{sceneCount}</span>
             </TabsTrigger>
+            {flow ? (
+              <TabsTrigger
+                value="flow"
+                className="sb-tab"
+                data-board-tab="flow"
+              >
+                {F.flow}
+              </TabsTrigger>
+            ) : null}
           </TabsList>
           <span className="sb-spacer" />
           {edit && tab === "routes" ? (
@@ -736,6 +827,48 @@ export function StoryBoard({
               </Button>
             </Tip>
           ) : null}
+          {/* DG-413 (Flow tab): "+" makes a route and puts it on the canvas. It is the Routes
+              tab's "+", which this tab hides with that tab. */}
+          {edit && onFlow ? (
+            <Tip label={F.newRoute}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-8"
+                aria-label={F.newRoute}
+                data-board-action="flow-new-route"
+                disabled={!edit.canAddRoute}
+                onClick={() => edit.onNewRoute()}
+              >
+                <Plus aria-hidden />
+              </Button>
+            </Tip>
+          ) : null}
+          {onFlow ? (
+            <FlowChooser
+              routes={rows}
+              value={flowRoute}
+              onChange={chooseFlowRoute}
+            />
+          ) : null}
+          {/* Reading, the screen's one accent: Play the route on the canvas (the main route on
+              the whole story). The Routes tab's row Plays are not on this tab. */}
+          {onFlow && !editing && playRoute && onStart ? (
+            <Tip label={`${L.play(playRoute.title)}  P`}>
+              <Button
+                type="button"
+                size="sm"
+                aria-keyshortcuts="P"
+                data-board-action="flow-play"
+                data-route={playRoute.id}
+                onClick={() => onStart(playRoute.id)}
+              >
+                <Play aria-hidden />
+                {F.play}
+              </Button>
+            </Tip>
+          ) : null}
           {showFind ? (
             <label className="sb-find">
               <Search aria-hidden />
@@ -758,7 +891,36 @@ export function StoryBoard({
         </div>
       </Tabs>
 
-      {tab === "routes" ? (
+      {onFlow && flow ? (
+        <div className="sb-flow" data-board-view="flow">
+          <div
+            className="sb-flow-canvas"
+            data-flow-canvas={flowRoute === WHOLE_STORY ? "whole" : "route"}
+          >
+            {flow.canvas(flowRoute)}
+          </div>
+          {flowStudio && flowRow ? (
+            <FlowShelf
+              routeTitle={flowRow.title}
+              scenes={shelf}
+              {...(picture ? { picture } : {})}
+              onAdd={(key) => {
+                const title =
+                  shelf.find((scene) => scene.key === key)?.title ?? key;
+                if (
+                  flowStudio.apply(
+                    followMainLine(flowStudio.text, [
+                      { op: "addStop", route: flowRow.id, stop: key },
+                    ]),
+                    F.shelfAdd(title, flowRow.title),
+                  )
+                )
+                  flowStudio.announce(F.added(flowRow.title));
+              }}
+            />
+          ) : null}
+        </div>
+      ) : tab === "routes" ? (
         <div className="sb-board" data-board-view="routes">
           {shownRows.map((row) => (
             <RouteRowView
@@ -907,20 +1069,39 @@ export function StoryBoard({
   return (
     <TooltipProvider delayDuration={300}>
       <BoardTips />
-      {edit ? (
+      {edit && onFlow && flowRoute === WHOLE_STORY ? (
+        // DG-413 (owner decision 2026-11-24): the whole story is the free story map with its own
+        // panels; no board inspector beside it.
+        <div className="sb-edit" data-board="edit" data-flow-whole="">
+          <div className="sb-edit-main" data-story-scroll="board">
+            {page}
+          </div>
+        </div>
+      ) : edit ? (
         <div className="sb-edit" data-board="edit">
           <div className="sb-edit-main" data-story-scroll="board">
             {page}
           </div>
-          <BoardInspector
-            edit={edit}
-            rows={rows}
-            tab={tab}
-            selection={inspected ? selection : null}
-            scene={inspected}
-            onClose={() => setSelection(null)}
-            onJump={jump}
-          />
+          {onFlow && flowStudio && flowRow ? (
+            <FlowInspector
+              edit={edit}
+              rows={rows}
+              row={flowRow}
+              studio={flowStudio}
+              inspect={inspect}
+              onJump={jump}
+            />
+          ) : (
+            <BoardInspector
+              edit={edit}
+              rows={rows}
+              tab={tab}
+              selection={inspected ? selection : null}
+              scene={inspected}
+              onClose={() => setSelection(null)}
+              onJump={jump}
+            />
+          )}
         </div>
       ) : (
         // Reading scrolls the same way Edit does: the page's own scroller, which also lets a
@@ -930,6 +1111,69 @@ export function StoryBoard({
         </div>
       )}
     </TooltipProvider>
+  );
+}
+
+/**
+ * DG-413, the Flow tab's inspector in Edit: it follows the canvas's selection. Nothing (or a
+ * section, or a line that is only the route's order): the route. A scene: the board's scene
+ * inspector, with Stop / Optional / Off for this route. A link: its kind, label and ends.
+ */
+function FlowInspector({
+  edit,
+  rows,
+  row,
+  studio,
+  inspect,
+  onJump,
+}: {
+  edit: StorylinePageEdit;
+  rows: readonly RouteRow[];
+  row: RouteRow;
+  studio: StudioContext;
+  inspect(at: BoardSelection | null): InspectedScene | null;
+  onJump(routeId: string): void;
+}) {
+  const mode = flowInspectorMode(studio.model, studio.selection);
+  const close = () => studio.select(null);
+  const shared = { edit, rows, tab: "flow" as const, onClose: close, onJump };
+  if (mode === "scene" && studio.selection) {
+    const key = studio.selection as SceneKey;
+    const at: BoardSelection = {
+      route: row.frames.some((frame) => frame.key === key) ? row.id : null,
+      key,
+    };
+    const scene = inspect(at);
+    if (scene)
+      return <BoardInspector {...shared} selection={at} scene={scene} />;
+  }
+  const view =
+    mode === "link" ? connectionView(studio.model, studio.selection) : null;
+  return (
+    <BoardInspector
+      {...shared}
+      selection={null}
+      scene={null}
+      flow={
+        view
+          ? {
+              mode: "link",
+              view: (
+                <FlowLinkInspector
+                  key={view.connection.id}
+                  studio={studio}
+                  view={view}
+                  stops={row.frames.map((frame) => frame.key)}
+                  onClose={close}
+                />
+              ),
+            }
+          : {
+              mode: "route",
+              view: <FlowRouteInspector key={row.id} edit={edit} row={row} />,
+            }
+      }
+    />
   );
 }
 

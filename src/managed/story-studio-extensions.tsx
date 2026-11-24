@@ -7,8 +7,8 @@
  *   (`findStudioAssets`) and the shared sections the person may read (`story-section-library.ts`).
  * - The Scene tab: `sectionStudio` around `withConnectionPanel(scenePanel(...))`; an asset the
  *   session manifest answers with a placeholder shows as restricted, never with its content.
- * - The Routes tab (`routesPanel`), and the Readiness tab or, on a phone, its sheet behind a
- *   toolbar button (`readinessPanel`, `StudioReadinessSheet`).
+ * - The Readiness tab or, on a phone, its sheet behind a toolbar button (`readinessPanel`,
+ *   `StudioReadinessSheet`). No Routes tab: routes are built on the map (DG-413 milestone 7).
  * - The Validation tab: the shell's list under why the last save was refused and which slides are
  *   unfinished. The studio's own model is read without the template, so those two come from here.
  *
@@ -59,7 +59,6 @@ import {
   StudioReadinessSheet,
   type ReadinessPanelOptions,
 } from "../story-studio/readiness-panel";
-import { routesPanel } from "../story-studio/route-editor";
 import { scenePanel } from "../story-studio/scene-panel";
 import {
   incompleteSectionIssues,
@@ -91,7 +90,11 @@ import {
   parseWorkspaceRef,
 } from "./story-section-library";
 import { managedClient } from "./store";
-import { liveSceneThumbnails, useLiveSlides } from "./studio-scene-render";
+import {
+  liveSceneThumbnails,
+  useLiveSlides,
+  type LiveSlides,
+} from "./studio-scene-render";
 import { studioSceneThumbnail } from "./studio-scene-thumbnail";
 
 export const HOSTED_STUDIO_LABELS = {
@@ -733,14 +736,15 @@ export function HostedStudio({
       ),
     };
     return {
-      ...liveSceneThumbnails(
+      ...hostedCardExtensions({
         liveSlides,
         manifest,
-        studioThumbnails(documentId, revisionId).sceneThumbnail,
-      ),
+        thumbnails:
+          documentId && revisionId ? { documentId, revisionId } : null,
+        sceneAccess,
+        sceneIssues: flags,
+      }),
       onInsert,
-      sceneAccess,
-      sceneIssues: flags,
       outlineIssues: sectionFlags,
       panels: [
         {
@@ -756,7 +760,6 @@ export function HostedStudio({
               sectionTab.render(context)
             ),
         },
-        routesPanel,
         validation,
         readinessPanel(readiness),
       ],
@@ -853,6 +856,46 @@ export function HostedStudio({
       />
     </>
   );
+}
+
+/**
+ * What a hosted flow canvas's cards draw: the slide or diagram from the text the page holds (the
+ * thumbnail service's picture for every other scene), which scenes this person may not open, and
+ * the unfinished slides' flags. The studio and the story page's Flow tab (DG-413) build their
+ * cards from this one place.
+ */
+export function hostedCardExtensions({
+  liveSlides,
+  manifest,
+  thumbnails,
+  sceneAccess,
+  sceneIssues,
+}: {
+  liveSlides: LiveSlides | null;
+  manifest: StoryManifest | null;
+  thumbnails: { documentId: string; revisionId: string } | null;
+  /** Without it, read from the manifest (`restrictedScenesOf`). */
+  sceneAccess?: (scene: { id?: string | null }) => SceneAccess;
+  sceneIssues: Map<string, StudioIssue[]>;
+}): Required<
+  Pick<StudioExtensions, "sceneThumbnail" | "sceneAccess" | "sceneIssues">
+> {
+  const restricted = sceneAccess ? null : restrictedScenesOf(manifest);
+  return {
+    ...liveSceneThumbnails(
+      liveSlides,
+      manifest,
+      studioThumbnails(
+        thumbnails?.documentId ?? null,
+        thumbnails?.revisionId ?? null,
+      ).sceneThumbnail,
+    ),
+    sceneAccess:
+      sceneAccess ??
+      ((scene) =>
+        scene.id && restricted?.has(scene.id) ? "restricted" : "available"),
+    sceneIssues,
+  };
 }
 
 function studioThumbnails(

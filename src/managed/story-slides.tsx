@@ -100,6 +100,7 @@ export default function StorySlides({
         onSourceEdit={onSourceEdit}
         template={template}
         thumbnails={thumbnails}
+        phone={phone}
       />
     );
   // The studio needs no template to draw: it draws the story's structure, not its slides. The

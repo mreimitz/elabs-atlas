@@ -13,7 +13,12 @@ export { STUDIO_OUTLINE_LABELS } from "../../../src/story-studio/studio-outline"
 export {
   StudioMap,
   STUDIO_MAP_LABELS,
+  FLOW_MAP_LABELS,
 } from "../../../src/story-studio/studio-map";
+export {
+  FLOW_SCENE_MIME,
+  flowShelf,
+} from "../../../src/story-studio/flow-route";
 export { studioUndoToast } from "../../../src/story-studio/studio-toast";
 export {
   applyStoryOperations,

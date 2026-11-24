@@ -9,7 +9,6 @@
  * Slides and Source take back. On a phone the outline is the surface and the map pans and zooms only.
  */
 import {
-  Badge,
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbLink,
@@ -76,7 +75,6 @@ import {
   readStudio,
   restrictedIds,
   RESTRICTED_OPEN,
-  routeName,
   shownTitle,
   titleOf,
   withShownNames,
@@ -124,19 +122,19 @@ export const STUDIO_LABELS = {
   newSlideLayout: "title-content",
   added: (title: string) => `Added ${title}.`,
   sceneTab: "Stop",
-  routesTab: "Routes",
   validationTab: "Validation",
   noSelection: "Select a stop on the map or in the outline.",
-  defaultRoute: "Default",
-  stops: (n: number) => (n === 1 ? "1 stop" : `${n} stops`),
   noProblems: "No problems found.",
   stop: (n: number, of: number) => `Stop ${n} of ${of}`,
   offRoute: "Not on the default route",
   opened: (title: string) => `Opened ${title} in the slide editor.`,
 } as const;
 
-/** The shell's own right panel tabs, in order (an extension panel with one of these ids replaces it). */
-export const STUDIO_TABS = ["scene", "routes", "validation"] as const;
+/**
+ * The shell's own right panel tabs, in order (an extension panel with one of these ids replaces
+ * it). DG-413 milestone 7: no Routes tab; routes are built on the map (the story page's Flow tab).
+ */
+export const STUDIO_TABS = ["scene", "validation"] as const;
 
 export interface StoryStudioProps {
   path: string;
@@ -470,6 +468,12 @@ export function StoryStudio({
     [extensions.panels, context, restricted],
   );
   const panelOpen = state.panel !== null && !phone;
+  // A remembered or asked-for panel the studio no longer has (DG-413 removed the Routes tab)
+  // shows the first tab rather than an empty panel.
+  const shownTab =
+    state.panel !== null && tabs.some((tab) => tab.id === state.panel)
+      ? state.panel
+      : tabs[0]?.id;
   // DG-413 milestone 5: selecting a connection opens its inspector beside the map (which narrows,
   // so the inspector never covers a scene). Once per selection: closing it keeps it closed.
   const shownConnection = useRef<string | null>(null);
@@ -746,7 +750,7 @@ export function StoryStudio({
                     selectionKey={state.selection ?? undefined}
                   >
                     <Tabs
-                      value={state.panel ?? undefined}
+                      value={state.panel === null ? undefined : shownTab}
                       onValueChange={(id) => studioActions.setPanel(path, id)}
                       className="flex flex-col gap-3"
                     >
@@ -864,11 +868,6 @@ function panelsOf(
       render: (c) => <ScenePanel context={c} restricted={restricted} />,
     },
     {
-      id: "routes",
-      label: STUDIO_LABELS.routesTab,
-      render: (c) => <RoutesPanel context={c} />,
-    },
-    {
       id: "validation",
       label: STUDIO_LABELS.validationTab,
       render: (c) => <ValidationPanel context={c} restricted={restricted} />,
@@ -947,27 +946,6 @@ function ScenePanel({ context, restricted }: ShellPanelProps) {
           : STUDIO_LABELS.offRoute}
       </div>
     </div>
-  );
-}
-
-function RoutesPanel({ context }: { context: StudioContext }) {
-  const routes = context.model.story?.routes ?? [];
-  return (
-    <ul className="flex flex-col gap-2" data-slot="studio-routes-panel">
-      {routes.map((route) => (
-        <li key={route.id} className="flex items-center gap-2 text-body">
-          <span className="min-w-0 flex-1 truncate">
-            {routeName(context.model, route)}
-          </span>
-          {route.id === context.model.route?.id ? (
-            <Badge variant="secondary">{STUDIO_LABELS.defaultRoute}</Badge>
-          ) : null}
-          <span className="text-meta text-muted-foreground">
-            {STUDIO_LABELS.stops(route.stops.length)}
-          </span>
-        </li>
-      ))}
-    </ul>
   );
 }
 

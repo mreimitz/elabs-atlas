@@ -1,19 +1,20 @@
 /**
- * DG-293 S5: the route editor and the connection panel mounted in jsdom over a page text store.
+ * DG-293 S5: the route plans and the connection panel (mounted in jsdom over a page text store).
  *
- * - Criterion 11 (through the panel): a second named route that shares four scenes with the
- *   default route, essential and optional stops, set as the main path and back; the source
- *   differs only in the route list and the default flag lines.
+ * - Criterion 11 (through the route plans; DG-413 milestone 7 removed the panel's list editor):
+ *   a second named route that shares four scenes with the default route, essential and optional
+ *   stops, set as the main path and back; the source differs only in the route list and the
+ *   default flag lines.
  * - The connection panel edits a connection's kind and label; an Explore connection needs a label,
  *   said in plain words, and kind and label are written together.
  * - DG-365 (RS-32 D6): no Save. A kind clicked is written at once; kinds walked with the arrow keys
  *   are written once, on leaving the kinds or on Enter; the label on leaving it or on Enter; Escape
  *   puts the label back; going away writes a label still typed; read only writes nothing.
- * - Both panels: keyboard reachable, labelled, no ids in the text, disabled and labelled when the
- *   reader cannot edit, no duration while no scene has an estimate.
+ * - The connection panel: keyboard reachable, labelled, no ids in the text, disabled and labelled
+ *   when the reader cannot edit. Route names: never an id.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { after, afterEach, test } from "node:test";
 import { installDom } from "./helpers/story-studio-dom.mjs";
@@ -35,8 +36,20 @@ after(() => server.close());
 const { act, createElement: h, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ThemeProvider } = await import("@elabs-ai/components-tokens");
-const { RouteEditor, routesPanel } = await server.ssrLoadModule(
-  "/src/story-studio/route-editor.tsx",
+const {
+  addableStops,
+  addStopPlan,
+  mainPathPlan,
+  moveStopPlan,
+  newRoutePlan,
+  optionalPlan,
+  ROUTE_LABELS,
+  routeOnlySteps,
+  routeRows,
+  stopRows,
+} = await server.ssrLoadModule("/src/story-studio/route-model.ts");
+const { STUDIO_TABS } = await server.ssrLoadModule(
+  "/src/story-studio/story-studio.tsx",
 );
 const { ConnectionPanel, connectionPanel, withConnectionPanel } =
   await server.ssrLoadModule("/src/story-studio/connection-panel.tsx");
@@ -137,20 +150,6 @@ async function type(field, value) {
     );
   });
 }
-/** Opens a Radix Select from the keyboard and picks the option with this text. */
-async function choose(trigger, text) {
-  await act(async () => {
-    trigger.focus();
-    trigger.dispatchEvent(
-      new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    );
-  });
-  const option = [...document.querySelectorAll("[role=option]")].find(
-    (o) => o.textContent.trim() === text,
-  );
-  assert.ok(option, `an option ${text}`);
-  await click(option);
-}
 async function key(target, name) {
   await act(async () => {
     target.focus();
@@ -165,8 +164,6 @@ async function key(target, name) {
   // Radix moves the focus (and checks the radio) on a later tick.
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
 }
-const checkbox = (host, title) =>
-  $(host, `[role="checkbox"][aria-label="${title} may be skipped"]`);
 /** Leaves a control: React's onBlur listens to focusout; nothing inside takes the focus. */
 async function leave(target) {
   await act(async () => {
@@ -175,15 +172,6 @@ async function leave(target) {
     );
   });
 }
-async function submit(form) {
-  await act(async () => {
-    form.dispatchEvent(
-      new Event("submit", { bubbles: true, cancelable: true }),
-    );
-  });
-}
-const byText = (host, selector, text) =>
-  all(host, selector).find((el) => el.textContent.trim() === text);
 
 /** Lines that differ between two sources (longest common subsequence), plus the first change. */
 function lineDiff(before, after_) {
@@ -226,16 +214,37 @@ const accessibleName = (el) =>
   el.closest("label")?.textContent.trim() ||
   "";
 
-test("criterion 11: a second route sharing four scenes, optional stops, main path set and back; only the route lines change", async () => {
-  const { page, host } = await mount(RouteEditor, MIXED);
+// DG-413 milestone 7: the panel's list editor is gone (routes are built on the map). Its criterion
+// 11 tests keep every assertion about the source; their entry point is now the route plans the
+// panel ran (`route-model.ts`), each applied as one change, as the panel applied it.
+
+/** A text store driven by route plans: each plan is one apply (one Undo), then its sentence. */
+function plans(text) {
+  const page = { text, writes: [], said: [] };
+  page.model = () => readStudio(page.text);
+  page.run = (plan) => {
+    assert.ok(plan && typeof plan === "object", `a plan, not ${plan}`);
+    const result = applyStoryOperations(page.text, plan.operations);
+    assert.equal(result.ok, true, "the plan applies");
+    page.text = result.text;
+    page.writes.push(result.text);
+    page.said.push(plan.done);
+  };
+  return page;
+}
+const routeIdOf = (model, name) =>
+  routeRows(model).find((r) => r.name === name)?.id;
+const stopIdOf = (model, routeId, title) =>
+  stopRows(model, routeId).find((s) => s.title === title)?.id;
+
+test("criterion 11: a second route sharing four scenes, optional stops, main path set and back; only the route lines change", () => {
+  const page = plans(MIXED);
   assert.deepEqual(
-    all(host, "[data-route-row]").map((r) => r.getAttribute("aria-label")),
-    ["Edit Technical", "Edit Executive"],
+    routeRows(page.model()).map((r) => r.name),
+    ["Technical", "Executive"],
   );
 
-  await click($(host, '[data-slot="route-new"]'));
-  await type($(host, '[data-slot="route-new-form"] input'), "Deep dive");
-  await submit($(host, '[data-slot="route-new-form"]'));
+  page.run(newRoutePlan(page.text, page.model(), "Deep dive"));
   assert.equal(page.writes.length, 1, "creating a route is one change");
   const created = page.text;
   const diff = lineDiff(MIXED, created);
@@ -254,38 +263,41 @@ test("criterion 11: a second route sharing four scenes, optional stops, main pat
   );
   assert.equal(second.default, false);
 
-  // The new route is not the selection yet; open it, add the detail, mark it optional.
-  await click($(host, '[data-route-row][aria-label="Edit Deep dive"]'));
-  await choose(
-    $(host, '[data-slot="route-add-stop"] [role="combobox"]'),
-    "Detail: lineage",
+  // Add the detail to the new route, mark it optional.
+  const deep = routeIdOf(page.model(), "Deep dive");
+  const detail = addableStops(page.model(), deep).find(
+    (s) => s.title === "Detail: lineage",
   );
-  await click(byText(host, '[data-slot="route-add-stop"] button', "Add stop"));
+  assert.ok(detail, "the detail can be added");
+  page.run(addStopPlan(page.model(), deep, detail.id));
   let route = readStudio(page.text).story.routes.find(
     (r) => r.title === "Deep dive",
   );
   assert.equal(route.stops.length, 5);
-  const detailBox = checkbox(host, "Detail: lineage");
-  assert.ok(detailBox, "each stop has an optional switch named for it");
-  await click(detailBox);
+  assert.equal(
+    stopIdOf(page.model(), deep, "Detail: lineage"),
+    "sc-detail",
+    "each stop is named for its scene",
+  );
+  page.run(optionalPlan(page.model(), deep, "sc-detail", true));
   route = readStudio(page.text).story.routes.find(
     (r) => r.title === "Deep dive",
   );
   assert.deepEqual(route.optional, ["sc-detail"]);
   const withOptional = page.text;
-  await click(checkbox(host, "Detail: lineage"));
+  page.run(optionalPlan(page.model(), deep, "sc-detail", false));
   assert.deepEqual(
     readStudio(page.text).story.routes.find((r) => r.title === "Deep dive")
       .optional,
     [],
     "essential again",
   );
-  await click(checkbox(host, "Detail: lineage"));
+  page.run(optionalPlan(page.model(), deep, "sc-detail", true));
   assert.equal(page.text, withOptional, "optional again is byte-identical");
 
   // Main path and back.
   const before = page.text;
-  await click($(host, '[data-slot="route-make-main"]'));
+  page.run(mainPathPlan(page.model(), deep));
   const flipped = page.text;
   assert.equal(readStudio(flipped).story.defaultRoute, second.id);
   const flip = lineDiff(before, flipped);
@@ -293,8 +305,7 @@ test("criterion 11: a second route sharing four scenes, optional stops, main pat
   assert.deepEqual(flip.added, ["      default: true"]);
   assert.match(page.said.at(-1), /^Deep dive is now the default route\.$/);
 
-  await click($(host, '[data-route-row][aria-label="Edit Technical"]'));
-  await click($(host, '[data-slot="route-make-main"]'));
+  page.run(mainPathPlan(page.model(), "rt-tech"));
   assert.equal(
     page.text,
     before,
@@ -312,32 +323,35 @@ test("criterion 11: a second route sharing four scenes, optional stops, main pat
   );
 });
 
-test("criterion 11 and map round 2 M2: a default-route stop moved earlier writes a map drop's bytes, the main line follows; moving back restores the bytes", async () => {
-  const { page, host } = await mount(RouteEditor, MIXED);
-  await click($(host, '[data-route-row][aria-label="Edit Technical"]'));
+test("criterion 11 and map round 2 M2: a default-route stop moved earlier writes a map drop's bytes, the main line follows; moving back restores the bytes", () => {
+  const page = plans(MIXED);
   const start = MIXED;
-  const earlier = $(
-    host,
-    'button[aria-label="Move The live app earlier on this route"]',
-  );
-  assert.ok(earlier, "labelled with the scene title");
+  const model = page.model();
+  const demo = stopIdOf(model, "rt-tech", "The live app");
+  assert.ok(demo, "found by the scene title");
   assert.equal(
-    $(
-      host,
-      'button[aria-label="Move A minimal mixed story earlier on this route"]',
-    ).getAttribute("aria-disabled"),
-    "true",
-    "disabled at the first stop",
+    moveStopPlan(
+      model,
+      "rt-tech",
+      stopIdOf(model, "rt-tech", "A minimal mixed story"),
+      -1,
+      start,
+    ),
+    null,
+    "no earlier at the first stop",
   );
   assert.equal(
-    $(
-      host,
-      'button[aria-label="Move Thank you later on this route"]',
-    ).getAttribute("aria-disabled"),
-    "true",
-    "disabled at the last stop",
+    moveStopPlan(
+      model,
+      "rt-tech",
+      stopIdOf(model, "rt-tech", "Thank you"),
+      1,
+      start,
+    ),
+    null,
+    "no later at the last stop",
   );
-  await click(earlier);
+  page.run(moveStopPlan(model, "rt-tech", demo, -1, page.text));
   assert.equal(page.writes.length, 1, "one undo step");
   const after = readStudio(page.text).story;
   assert.deepEqual(after.routes.find((r) => r.id === "rt-tech").stops, [
@@ -347,7 +361,7 @@ test("criterion 11 and map round 2 M2: a default-route stop moved earlier writes
     "s-end",
   ]);
   // M2: the bytes a map drop of The live app into stop 2 writes (map-drop.ts slotDrop, which
-  // follows the main line), so the route editor and the map never disagree.
+  // follows the main line), so a move by plan and the map never disagree.
   const drop = slotDrop(readStudio(start), start, "sc-demo", 1);
   assert.equal(drop.kind, "propose");
   assert.equal(page.text, applyStoryOperations(start, drop.operations).text);
@@ -374,178 +388,83 @@ test("criterion 11 and map round 2 M2: a default-route stop moved earlier writes
   for (const line of [...diff.removed, ...diff.added])
     assert.match(line, /^ {6}(stops|to|label): /, line);
   assert.match(page.said.at(-1), /^Moved The live app to stop 2 of 4\.$/);
-  await click(
-    $(host, 'button[aria-label="Move The live app later on this route"]'),
-  );
+  page.run(moveStopPlan(page.model(), "rt-tech", demo, 1, page.text));
   assert.equal(page.text, start, "moving back restores the exact bytes");
 });
 
 // Regression guard (passes on the base too): the default-route fix must leave other routes
 // writing only their own stop lines.
-test("criterion 11: a stop moved on a route that is not the default changes only that route's stop lines", async () => {
-  const { page, host } = await mount(RouteEditor, MIXED);
-  await click($(host, '[data-route-row][aria-label="Edit Executive"]'));
+test("criterion 11: a stop moved on a route that is not the default changes only that route's stop lines", () => {
+  const page = plans(MIXED);
   const start = MIXED;
-  await click(
-    $(host, 'button[aria-label="Move Thank you earlier on this route"]'),
-  );
+  const exec = routeIdOf(page.model(), "Executive");
+  const end = stopIdOf(page.model(), exec, "Thank you");
+  page.run(moveStopPlan(page.model(), exec, end, -1, page.text));
   assert.equal(page.writes.length, 1, "one undo step");
   const diff = lineDiff(start, page.text);
   assert.deepEqual(diff.removed, ["      stops: [s-open, s-end]"]);
   assert.deepEqual(diff.added, ["      stops: [s-end, s-open]"]);
-  await click(
-    $(host, 'button[aria-label="Move Thank you later on this route"]'),
-  );
+  page.run(moveStopPlan(page.model(), exec, end, 1, page.text));
   assert.equal(page.text, start, "moving back restores the exact bytes");
 });
 
-test("route editor: a step between stops with no connection is marked as a route step", async () => {
-  const { host } = await mount(RouteEditor, MIXED);
+test("routes: a step between stops with no connection is a route step", () => {
   assert.equal(
-    $(host, '[data-slot="route-only-step"]'),
-    null,
+    routeOnlySteps(readStudio(MIXED), "rt-tech").size,
+    0,
     "all steps are connected",
   );
   const cut = applyStoryOperations(MIXED, [
     { op: "deleteConnection", id: "cn-demo" },
   ]);
   assert.equal(cut.ok, true);
-  const { host: cutHost } = await mount(RouteEditor, cut.text);
-  const marks = all(cutHost, '[data-slot="route-only-step"]');
-  assert.equal(marks.length, 1);
-  assert.equal(marks[0].textContent, "Route step, no connection on the map");
-  assert.equal(
-    marks[0].previousElementSibling.dataset.stop,
-    "2",
+  assert.deepEqual(
+    [...routeOnlySteps(readStudio(cut.text), "rt-tech")],
+    [1],
     "after the second stop, between the architecture and the live app",
   );
+  assert.equal(ROUTE_LABELS.routeStep, "Route step, no connection on the map");
 });
 
-test("route editor: Main for the default route, never an id, no duration, labelled and keyboard reachable", async () => {
-  const { host } = await mount(RouteEditor, MIXED);
-  assert.doesNotMatch(host.textContent, ID);
-  for (const el of all(host, "*")) {
-    for (const attr of ["aria-label", "title"])
-      assert.doesNotMatch(el.getAttribute(attr) ?? "", ID);
-  }
-  assert.doesNotMatch(
-    host.textContent,
-    /\b\d+\s?(min|minutes)\b/i,
-    "no duration",
-  );
-  assert.match(host.textContent, /Default route/);
-  const controls = all(host, "button, input");
-  assert.ok(controls.length > 5);
-  for (const el of controls) {
-    // A radio group is one tab stop; its arrow keys reach the other radios.
-    if (el.getAttribute("role") !== "radio")
-      assert.notEqual(el.getAttribute("tabindex"), "-1", "reachable by Tab");
-    assert.ok(accessibleName(el), `a name for ${el.outerHTML.slice(0, 80)}`);
-  }
+test("routes: Main for the default route, never an id", () => {
+  const rows = routeRows(readStudio(MIXED));
+  for (const row of rows) assert.doesNotMatch(row.name, ID);
+  assert.ok(rows.find((r) => r.main && r.name === "Technical"));
   // The default route without a title is called Main.
-  const { host: slidesHost } = await mount(
-    RouteEditor,
-    MIXED.replace("      title: Technical\n", ""),
+  const untitled = routeRows(
+    readStudio(MIXED.replace("      title: Technical\n", "")),
   );
-  assert.match(slidesHost.textContent, /Main/);
-  assert.doesNotMatch(slidesHost.textContent, /rt-/);
+  assert.equal(untitled.find((r) => r.main).name, "Main");
+  for (const row of untitled) assert.doesNotMatch(row.name, /rt-/);
 });
 
-test("route editor: a slides-only story says its route cannot be edited yet, a bad name is explained", async () => {
-  const { host, page } = await mount(RouteEditor, SLIDES_ONLY);
-  assert.match(host.textContent, /Create a named route/);
-  assert.equal($(host, '[data-slot="route-add-stop"]'), null);
-  await click($(host, '[data-slot="route-new"]'));
-  await submit($(host, '[data-slot="route-new-form"]'));
-  assert.match($(host, '[role="alert"]').textContent, /Give the route a name/);
-  assert.equal(page.writes.length, 0);
+test("routes: a slides-only story's route is made by the compiler; a missing name is explained", () => {
+  const model = readStudio(SLIDES_ONLY);
+  assert.ok(routeRows(model).every((r) => r.implicit));
+  assert.match(newRoutePlan(SLIDES_ONLY, model, ""), /Give the route a name/);
 });
 
-test("route editor: a duplicate name is refused in words", async () => {
-  const { host, page } = await mount(RouteEditor, MIXED);
-  await click($(host, '[data-slot="route-new"]'));
-  await type($(host, '[data-slot="route-new-form"] input'), "executive");
-  await submit($(host, '[data-slot="route-new-form"]'));
-  assert.match($(host, '[role="alert"]').textContent, /already has this name/);
-  assert.equal(page.writes.length, 0);
+test("routes: a duplicate name is refused in words", () => {
+  assert.match(
+    newRoutePlan(MIXED, readStudio(MIXED), "executive"),
+    /already has this name/,
+  );
 });
 
-test("route editor: read-only disables every control and says so", async () => {
-  const { host } = await mount(RouteEditor, MIXED, { editable: false });
-  assert.match(host.textContent, /view this story but not change it/);
-  assert.equal($(host, '[data-slot="route-new"]'), null);
-  assert.equal($(host, '[data-slot="route-make-main"]'), null);
-  const boxes = all(host, '[role="checkbox"]');
-  assert.ok(boxes.length > 0);
-  const before = host.innerHTML;
-  for (const box of boxes) {
-    assert.equal(box.getAttribute("aria-disabled"), "true");
-    assert.equal(
-      box.disabled,
-      false,
-      "locked, not natively disabled: focusable",
-    );
-    await click(box);
-  }
+test("DG-413 milestone 7: the studio has no Routes panel; the list editor is gone", () => {
   assert.equal(
-    host.innerHTML,
-    before,
-    "a click on a locked control does nothing",
-  );
-  for (const move of all(host, '[data-slot^="route-move-"]'))
-    assert.equal(move.getAttribute("aria-disabled"), "true");
-});
-
-test("route editor: the optional switch keeps one fixed label whatever its state", async () => {
-  const { host } = await mount(RouteEditor, MIXED);
-  assert.doesNotMatch(host.textContent, /Essential/);
-  const box = checkbox(host, "Detail: lineage");
-  assert.equal(box, null, "the default route has no such stop");
-  const labels = all(host, '[data-slot="route-stop-list"] label').map((l) =>
-    l.textContent.trim(),
-  );
-  assert.ok(labels.length > 0);
-  assert.ok(labels.every((l) => l === "Optional"));
-  await click(all(host, '[role="checkbox"]')[0]);
-  assert.ok(
-    all(host, '[data-slot="route-stop-list"] label').every(
-      (l) => l.textContent.trim() === "Optional",
+    existsSync(
+      new URL("../../src/story-studio/route-editor.tsx", import.meta.url),
     ),
+    false,
+    "the route editor panel is deleted",
   );
-});
-
-test("route editor: focus stays on the moved row's control after a move to an end", async () => {
-  const { host } = await mount(RouteEditor, MIXED);
-  await click($(host, '[data-route-row][aria-label="Edit Technical"]'));
-  // "The live app" is stop 3 of 4: moving it later puts it last.
-  const later = () =>
-    $(host, 'button[aria-label="Move The live app later on this route"]');
-  await act(async () => later().focus());
-  // A browser drops the focus of a node that is taken out of the document to be moved; jsdom
-  // does not, so emulate it.
-  const insertBefore = window.Node.prototype.insertBefore;
-  const appendChild = window.Node.prototype.appendChild;
-  const drop = (node) => {
-    if (node.contains(document.activeElement)) document.activeElement.blur();
-  };
-  window.Node.prototype.insertBefore = function (node, ref) {
-    drop(node);
-    return insertBefore.call(this, node, ref);
-  };
-  window.Node.prototype.appendChild = function (node) {
-    drop(node);
-    return appendChild.call(this, node);
-  };
-  try {
-    await click(later());
-  } finally {
-    window.Node.prototype.insertBefore = insertBefore;
-    window.Node.prototype.appendChild = appendChild;
-  }
-  assert.ok(
-    document.activeElement === later(),
-    "the moved row's control keeps the focus",
+  assert.ok(!STUDIO_TABS.includes("routes"), "the shell has no Routes tab");
+  const hosted = readFileSync(
+    new URL("../../src/managed/story-studio-extensions.tsx", import.meta.url),
+    "utf8",
   );
+  assert.doesNotMatch(hosted, /routesPanel|route-editor/, "none registered");
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -766,8 +685,7 @@ test("DG-365: Escape in the label puts its text back and writes nothing; going a
   assert.equal(ro.page.writes.length, 0, "read only writes nothing");
 });
 
-test("panels: ids routes and scene; the scene tab falls back to the base panel for a scene", async () => {
-  assert.equal(routesPanel.id, "routes");
+test("panels: id scene; the scene tab falls back to the base panel for a scene", async () => {
   assert.equal(connectionPanel.id, "scene");
   const base = {
     id: "scene",

@@ -20,8 +20,8 @@ The picture is the target. Build the page so that it looks like the picture.
 - `player.html`: reading and presenting, the second surface. Play on the story page opens it;
   `?mode=presenter`, `?at=4`, `?b=1`, `?r=exec`, `?theme=dark`. Keys: arrows, `S`, `Esc`, `1` to `9`
   for a detour.
-- `flow-tab.html` and `target-13` to `target-17`: the Flow tab, a **proposal awaiting the owner**
-  (see "Flow tab (proposal)" below). Not binding until the owner agrees.
+- `flow-tab.html` and `target-13` to `target-17`: the Flow tab, agreed by the owner on 2026-11-24
+  (see "Flow tab (agreed 2026-11-24)" below).
 - `target-*.png`: what it must look like (01 to 12 the story page, 20 to 28 the player). Rendered with Inter standing in for the system font, so
   letter shapes differ slightly on macOS; sizes, spacing and composition do not.
 
@@ -172,11 +172,11 @@ Presenting
 5. Nine controls besides the flow (the build has 12, seven of them bordered, in six bordered
    panels with three splitters).
 
-## Flow tab (proposal, awaiting the owner)
+## Flow tab (agreed 2026-11-24, binding)
 
 Drawn for DG-413 (flow component navigator), whose milestone 6 asks the owner to agree a picture of
-the Flow tab in edit before the canvas route editor and the third tab are built. Nothing in this
-section is binding yet.
+the Flow tab in edit before the canvas route editor and the third tab are built. The owner
+agreed it on 2026-11-24; it is binding like the rest of this target.
 
 - `flow-tab.html`: the story page with the third tab selected. Built from `story-page.html` (same
   shell, tokens, scene renderers and synthetic content), so only the Flow view is new. States by
@@ -188,7 +188,7 @@ section is binding yet.
   `target-16-flow-edit-link-selected.png`: the link selected. `target-17-flow-edit-dark.png`.
   Rendered at 1440x900 with headless Chromium and its default sans font.
 
-What it proposes:
+What it shows:
 
 1. **Flow is the third tab** next to Routes and Scenes, on the same page and under the same
    header. Map, Arrange and Arrange in map go (DG-413, milestone 8).
@@ -210,15 +210,13 @@ What it proposes:
    route, transition), the selected scene (as `target-06`), or the selected link (kind
    Next / Detour / Link, label readers see, from, to, delete). The panel's list editor goes.
 
-Questions for the owner:
+Owner answers of 2026-11-24 (binding):
 
-- The **edge handle** for linking is a new control. Keep it, or link only from the scene's More
-  menu?
-- The **shelf** of scenes not on this route is a new place. Keep it, or add scenes only through
-  the "+" on the line?
-- One route at a time with a **chooser**, or every route under each other as on Routes?
-- Keep the **title header** above the tabs on Flow (as drawn), or give the canvas the full height?
-- The phone is not designed for Flow; editing on a phone is already out of scope.
+- A link is made by dragging from the handle on a scene's right edge to another scene.
+- The shelf of scenes not on this route stays.
+- One route at a time, chosen with the route chooser.
+- The title header stays above the tabs on Flow.
+- The phone is not designed for Flow and stays out of scope.
 
 ## Measured values (desktop)
 
@@ -261,7 +259,7 @@ becomes one line; the two tabs share the width; the scene grid has two columns.
 Section boundaries on a route's line, moving scenes between sections, selecting several scenes,
 edit mode on a phone, an empty story, a scene the reader may not
 see, the "more" menu of a route, and resuming where a reader stopped. Each needs its own
-picture before it is built. The Flow tab (the route designer) has a proposal below; it joins this target only when the owner agrees. Comparing two routes on one line is dropped on purpose; with all
+picture before it is built. The Flow tab (the route designer) is designed below; the phone is not designed for it. Comparing two routes on one line is dropped on purpose; with all
 routes under each other it is no longer needed.
 
 ## Data the page needs

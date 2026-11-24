@@ -196,8 +196,8 @@ export async function runBuildModeWalk(origin, { admin }, deps) {
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
 
-  // The diagram scene's steps: added in the scene inspector on the map, opened from the scene's
-  // Edit on the board (DG-411: the bar has no Map switch).
+  // The diagram scene's steps: added in the scene inspector on the map, opened from the story
+  // page's Flow tab, "Whole story" (DG-413; the shared `showStoryMap` in managed-e2e-browser.mjs).
   await showStoryMap(admin, "sc-parts");
   await expect(admin.locator('[data-slot="studio-map"]')).toBeVisible({
     timeout: 60000,

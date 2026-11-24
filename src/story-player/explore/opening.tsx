@@ -47,6 +47,7 @@ import {
   type RouteEntrance,
 } from "./explore-model";
 import type { OpeningTab } from "./explore-session";
+import type { BoardFlow } from "./story-board-flow";
 import { InlineField } from "./inline-field";
 import { LineMap, type LineMapEdit } from "./line-map";
 import {
@@ -455,6 +456,11 @@ export interface ExploreOpeningProps {
   /** DG-361: the chosen route (the session's); the main route without it. */
   readonly selectedRoute?: string | null;
   onSelectRoute?(routeId: string): void;
+  /**
+   * DG-413: the story page's Flow tab (a route's line or the whole story's map, on the one flow
+   * canvas). Without it the page has two tabs (harnesses, the offline viewer).
+   */
+  readonly flow?: BoardFlow;
   /** Scenes read in this tab (S16). */
   readonly visited?: ReadonlySet<SceneKey>;
   /** Per route, where the reader left off in this tab: Start reads Continue. */
@@ -948,10 +954,13 @@ export function ExploreOpening({ layout, ...props }: ExploreOpeningProps) {
   if (layout === "storyline") {
     const { edit, ...rest } = props;
     // DG-411: reading and Edit are the v2 board (Routes and Scenes tabs; in Edit the inspector
-    // takes the title block's column). An empty story is not designed in v2 (README), so it keeps
-    // the DG-363 page's empty state (Open in studio, Play disabled as Nothing to present).
+    // takes the title block's column). An empty story is not designed in v2 (README), so reading
+    // keeps the DG-363 page's empty state (Open in studio, Play disabled as Nothing to present).
+    // DG-413 (owner decision 2026-11-24): the story map is the Flow tab's Whole story, so an empty
+    // story in Edit gets the board too, whose Flow tab is the way to its map and Add first scene.
     const storyEdit = isStorylineEdit(edit) ? edit : undefined;
-    return rest.model.empty ? (
+    const boardForEmpty = storyEdit !== undefined && rest.flow !== undefined;
+    return rest.model.empty && !boardForEmpty ? (
       <StorylinePage {...rest} {...(storyEdit ? { edit: storyEdit } : {})} />
     ) : (
       <StoryBoard {...rest} {...(storyEdit ? { edit: storyEdit } : {})} />

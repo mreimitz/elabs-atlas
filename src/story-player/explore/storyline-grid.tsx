@@ -2,12 +2,12 @@
  * DG-363 (RS-32 3.7): the storyline strip expanded to a grid of every scene, grouped by section.
  * Drag to reorder (moveStop on every shown route), Shift for a range, Ctrl or Cmd to add one, and
  * bulk actions for the selection: off the chosen route, onto it, delete. Undo replaces Discard:
- * each action is one operation list, so one Undo. The story map stays one click away until the
- * grid has the map's parity (DG-293 is not extended).
+ * each action is one operation list, so one Undo. DG-413 milestone 8: the grid no longer opens the
+ * story map; the map is the story page's Flow tab.
  */
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@elabs-ai/components-ui";
-import { EyeOff, Map as MapIcon, Plus, Trash2, X } from "lucide-react";
+import { EyeOff, Plus, Trash2, X } from "lucide-react";
 import type { SceneKey } from "../manifest";
 import { EXPLORE_LABELS } from "./explore-model";
 import { ScenePreview, type ScenePicture } from "./scene-preview";
@@ -24,7 +24,6 @@ export interface GridEdit {
   /** A scene dropped on `before` (moveStop on every shown route that stops at it). */
   onDrop(key: SceneKey, before: SceneKey | null): void;
   onBulk(action: BulkAction, keys: readonly SceneKey[]): void;
-  onArrangeInMap(): void;
 }
 
 export const GRID_LABELS = {
@@ -35,7 +34,6 @@ export const GRID_LABELS = {
   stop: "Add to this route",
   delete: "Delete",
   clear: "Clear selection",
-  map: "Open the story map",
   help: "Click to select, Shift for a range, Ctrl or Cmd to add one. Drag to reorder.",
   ungrouped: "Scenes",
 } as const;
@@ -144,17 +142,6 @@ export function StorylineGrid({
             </Button>
           </>
         ) : null}
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          data-explore-edit="arrange"
-          onClick={edit.onArrangeInMap}
-          className="ml-auto text-caption"
-        >
-          <MapIcon aria-hidden="true" />
-          {GRID_LABELS.map}
-        </Button>
       </div>
       {groups(storyline.columns).map((group) => (
         <section key={group.title} className="flex min-w-0 flex-col gap-2">

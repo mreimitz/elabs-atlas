@@ -171,7 +171,6 @@ import {
 } from "../document-editor/document-view-controls";
 import {
   StoryViewControls,
-  StoryMapMenuItem,
   StoryViewMenuItems,
   useStoryBarView,
 } from "../story-editor/view-controls";
@@ -690,15 +689,11 @@ export function TopBar() {
     <PromoteLensMenuItem />
   ) : null;
   // Owner ruling 2026-11-22: a story's Rehearse is in this More menu (not on the story page).
-  // TEMPORARY until DG-413's Flow tab (owner ruling 2026-11-22, "Menu line until Flow"): in Edit,
-  // one "Story map" line opens the old map. The compact bar has no More; its options menu keeps
-  // the map's single entry.
-  const storyMapLine = presentStoryId !== null && edit && !compact;
+  // DG-413 milestone 8: no "Story map" line any more; the map is the story page's Flow tab.
   const moreActions =
     promoteAction || presentStoryId ? (
       <>
         {promoteAction}
-        {storyMapLine ? <StoryMapMenuItem /> : null}
         {presentStoryId ? <StoryRehearseItem storyId={presentStoryId} /> : null}
         {presentStoryId ? <StoryAutoplayItem storyId={presentStoryId} /> : null}
         {readerBar ? <ReaderFollowUpItem model={readerBar} /> : null}

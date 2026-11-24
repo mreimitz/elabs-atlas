@@ -742,8 +742,8 @@ for (const [state, title] of [
         "the edge names it by its state",
       );
       assert.doesNotMatch(edgeText, /Customer brief/, "the edge panel");
-      // The Routes tab's stop rows (route-editor.tsx) are not mounted in this harness; the unit
-      // test story-studio-linked-cards covers them through stopRows.
+      // A route's stop rows (route-model.ts stopRows) are covered by the unit test
+      // story-studio-linked-cards; the studio has no Routes tab since DG-413.
       assert.deepEqual(edgeView.errors, []);
       await edgeView.context.close();
     },

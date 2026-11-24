@@ -153,7 +153,7 @@ test("gate 10: a section member and an off-route scene on a route slot are refus
   assert.equal(off.kind, "refuse");
   assert.equal(
     off.reason,
-    "“Appendix” is not a stop of Main. Add it to the route in the route editor first.",
+    "“Appendix” is not a stop of Main. Add it to the route on the Flow tab first.",
   );
   assert.equal(off.moveTo, null);
   assert.equal(stopHolding(m, "sc-demo"), "se-core");

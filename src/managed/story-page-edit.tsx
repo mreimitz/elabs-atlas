@@ -34,6 +34,11 @@ import {
   type ScenePicture,
 } from "../story-player/explore/opening";
 import type { StorylinePageEdit } from "../story-player/explore/storyline-page";
+import type { OpeningTab } from "../story-player/explore/explore-session";
+import type { BoardFlow } from "../story-player/explore/story-board-flow";
+import { WHOLE_STORY } from "../story-player/explore/story-board-flow-model";
+import { StudioMap } from "../story-studio/studio-map";
+import { studioUndoToast } from "../story-studio/studio-toast";
 import {
   NOT_A_PROBLEM,
   type PageCheck,
@@ -95,7 +100,13 @@ import { applyManagedDocumentRename } from "./rename-effects";
 import { managedClient, managedNavActions } from "./store";
 import { renameStoryInLibrary } from "./story-library-title";
 import { documentHref, findStudioAssets } from "./story-section-library";
-import { chooserLayouts, useHeadManifest } from "./story-studio-extensions";
+import {
+  chooserLayouts,
+  hostedCardExtensions,
+  HostedStudio,
+  unfinishedSlidesOf,
+  useHeadManifest,
+} from "./story-studio-extensions";
 import { liveScenePicture, useLiveSlides } from "./studio-scene-render";
 
 export const STORY_PAGE_LABELS = {
@@ -426,6 +437,7 @@ export function StoryPageEditor({
   onSourceEdit,
   template,
   thumbnails,
+  phone = false,
 }: {
   path: string;
   storyId: string;
@@ -433,6 +445,8 @@ export function StoryPageEditor({
   onSourceEdit: (text: string) => void;
   template: StoryTemplateState;
   thumbnails: { documentId: string; revisionId: string } | null;
+  /** A phone-width window: the whole story's map opens in the studio's phone layout. */
+  phone?: boolean;
 }) {
   const studio = useMemo(() => readStudio(text), [text]);
   const front = useMemo(
@@ -565,7 +579,7 @@ export function StoryPageEditor({
     },
     [apply, refuse],
   );
-  const { undo, redo } = useStudioState(path);
+  const { undo, redo, selection: studioSelection } = useStudioState(path);
 
   // "+" between columns opens the studio's chooser at that position on the route.
   const chooser = useStudioChooser();
@@ -581,7 +595,14 @@ export function StoryPageEditor({
   const contract =
     template.status === "ready" ? template.template.contract : null;
   const main = studio.route;
-  const openMap = useCallback(() => storyEditorActions.setSurface("map"), []);
+  // DG-413: the story page's own tab, and the Flow tab's route. Every place that once switched to
+  // the studio's map surface opens the Flow tab instead: a route's line, or the whole story.
+  const [tab, setTab] = useState<OpeningTab>("routes");
+  const [flowRoute, setFlowRoute] = useState<string | null>(null);
+  const openFlow = useCallback((route: string | null) => {
+    if (route) setFlowRoute(route);
+    setTab("flow");
+  }, []);
   // Owner ruling 2026-11-22 ("Reader, back to edit"): a route's Play saves the story and leaves
   // Edit as Done does, and the reader plays that route (`story-edit-play.ts`). A save that could
   // not finish keeps Edit, and nothing is asked of the reader.
@@ -783,7 +804,7 @@ export function StoryPageEditor({
       canRedo: redo.length > 0,
       onUndo: () => void studioActions.undo(path, text, onSourceEdit),
       onRedo: () => void studioActions.redo(path, text, onSourceEdit),
-      onArrange: openMap,
+      onArrange: () => openFlow(null),
       canAddRoute: Boolean(main?.stops.length),
       onNewRoute: (copyOf) => {
         const plan = copyOf
@@ -989,7 +1010,7 @@ export function StoryPageEditor({
         const scene = studio.story?.scenes.find((s) => s.id === id);
         if (scene?.type !== "slide") {
           studioActions.select(path, id, "focus");
-          openMap();
+          openFlow(WHOLE_STORY);
           return;
         }
         const index = parsePresentation(text).slides.findIndex(
@@ -1073,7 +1094,7 @@ export function StoryPageEditor({
       redo.length,
       path,
       onSourceEdit,
-      openMap,
+      openFlow,
       restricted,
       leftOf,
       inSection,
@@ -1089,6 +1110,109 @@ export function StoryPageEditor({
     ],
   );
 
+  // DG-413, the Flow tab's canvas: the one flow component, editing this text through the page's
+  // apply (one undo step each), with the studio's cards (pictures, access, unfinished flags).
+  const undoStudio = useCallback(
+    () => studioActions.undo(path, text, onSourceEdit),
+    [path, text, onSourceEdit],
+  );
+  const editScene = edit.onEditScene;
+  const flowContext = useMemo<StudioContext>(
+    () => ({
+      path,
+      text,
+      model: studio,
+      editable: true,
+      selection: studioSelection,
+      apply: (operations, label, refused) =>
+        apply(operations, label, undefined, refused),
+      propose: (operations, label, done) => {
+        const ok = apply(operations, label);
+        if (ok && done)
+          studioUndoToast({ path, message: done, undo: undoStudio });
+        return ok;
+      },
+      select: (id, how) =>
+        studioActions.select(path, id, id === null ? false : (how ?? true)),
+      // A slide opens in the slide editor; any other scene stays selected on the canvas.
+      open: (id) => {
+        const scene = studio.story?.scenes.find((s) => s.id === id);
+        if (scene?.type === "slide") editScene(id);
+        else studioActions.select(path, id, "focus");
+      },
+      announce: (message) => studioActions.announce(path, message),
+      undo: undoStudio,
+    }),
+    [path, text, studio, studioSelection, apply, undoStudio, editScene],
+  );
+  const sceneIssues = useMemo(
+    () => unfinishedSlidesOf(contract, text).flags,
+    [contract, text],
+  );
+  const flowExtensions = useMemo(
+    () => ({
+      ...hostedCardExtensions({
+        liveSlides,
+        manifest: headManifest,
+        thumbnails,
+        sceneIssues,
+      }),
+      onInsert: chooserInsert,
+    }),
+    [liveSlides, headManifest, thumbnails, sceneIssues, chooserInsert],
+  );
+  const flow = useMemo<BoardFlow>(
+    () => ({
+      route: flowRoute,
+      onRoute: setFlowRoute,
+      studio: flowContext,
+      canvas: (route) =>
+        route === WHOLE_STORY ? (
+          // Owner decision 2026-11-24: the whole story is today's free story map, with its own
+          // author layout, sections, every scene and its panels.
+          <HostedStudio
+            path={path}
+            storyId={storyId}
+            text={text}
+            onSourceEdit={onSourceEdit}
+            editable
+            phone={phone}
+            template={template}
+            thumbnails={thumbnails}
+          />
+        ) : (
+          <div data-slot="board-flow-map" className="h-full min-h-0 w-full">
+            <StudioMap
+              key={route}
+              path={path}
+              context={flowContext}
+              extensions={flowExtensions}
+              readOnly={false}
+              canInsert
+              flow
+              route={route}
+              onInsert={(at) => chooserInsert(at, flowContext)}
+              onUndo={() => void undoStudio()}
+            />
+          </div>
+        ),
+    }),
+    [
+      flowRoute,
+      flowContext,
+      flowExtensions,
+      path,
+      storyId,
+      text,
+      onSourceEdit,
+      template,
+      thumbnails,
+      phone,
+      chooserInsert,
+      undoStudio,
+    ],
+  );
+
   return (
     <>
       <ExploreOpening
@@ -1097,12 +1221,15 @@ export function StoryPageEditor({
         map={lines}
         picture={picture}
         edit={edit}
+        tab={tab}
+        onTab={setTab}
+        flow={flow}
         onStart={(routeId) => void play(routeId)}
-        onRoute={openMap}
+        onRoute={(routeId) => openFlow(routeId)}
         onScene={(key) => {
-          // The scene's card on the map, selected and brought into view.
+          // The scene on the whole story's map, selected and brought into view.
           studioActions.select(path, key, "focus");
-          openMap();
+          openFlow(WHOLE_STORY);
         }}
       />
       <StudioChooser

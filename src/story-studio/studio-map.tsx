@@ -23,6 +23,10 @@
 import {
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Skeleton,
   TooltipProvider,
   cn,
@@ -30,6 +34,9 @@ import {
 import {
   ArrowRight,
   CornerDownRight,
+  Ellipsis,
+  Minus,
+  Pencil,
   GripVertical,
   Link2,
   PenLine,
@@ -148,14 +155,29 @@ import {
   type MapDecision,
 } from "./map-drop";
 import { WithTooltip } from "../shell/with-tooltip";
+import {
+  FLOW_SCENE_MIME,
+  flowDrop,
+  flowDropTarget,
+  flowLink,
+  flowMove,
+  flowRemoveStop,
+  flowToggleOptional,
+  type FlowDropTarget,
+} from "./flow-route";
 import { deleteConnection } from "./connection-panel";
 import { connectionView } from "./route-model";
 import {
-  DETOUR_BOX,
+  FLOW,
+  FLOW_ZOOM,
   NAVIGATOR,
+  flowSlotAt,
+  flowViewport,
   navigatorGraph,
   navigatorLayout,
   navigatorViewport,
+  stopBox,
+  type StationGeometry,
   type NavigatorDetour,
   type NavigatorLayout,
   type NavigatorStop,
@@ -262,8 +284,6 @@ export const STUDIO_MAP_LABELS = {
   moveToOutline: (title: string) =>
     `${title} is selected in the outline: use Move earlier or Move later (Alt+Up, Alt+Down) to move it.`,
   moveRestrictedCard: "Move the unavailable card on the map",
-  moveToRoutes:
-    "The route editor is open: add the stop to the route there, then move it.",
   insertHere: (after: string) => `Add a stop after ${after}`,
   addFirst: "Add first stop",
   emptyTitle: "This story has no stops yet",
@@ -339,6 +359,8 @@ interface NavigatorPlaces {
   layout: NavigatorLayout;
   stops: ReadonlyMap<string, NavigatorStop>;
   detours: ReadonlyMap<string, NavigatorDetour>;
+  /** The drawing's sizes: `NAVIGATOR`, or `FLOW` for the Flow route (milestone 7). */
+  geometry: StationGeometry;
 }
 
 const MapContext = createContext<MapContextValue | null>(null);
@@ -2326,16 +2348,171 @@ function navigatorPlaceLabel(
 }
 
 /**
+ * DG-413 milestone 7: what the Flow route's stations offer while the story is edited (RS-32 v2
+ * `flow-tab.html`, target-14 to target-17): the tools on a frame, the "+" between two stations,
+ * the selection the host's inspector shows. Absent (null) on the navigator and read-only Flow.
+ */
+interface FlowEdit {
+  selection: string | null;
+  onSelect(id: string | null): void;
+  onEdit(id: string): void;
+  onRemove(id: string): void;
+  onToggleOptional(id: string): void;
+  /** The "+" between a station and the next one; null when the story takes no insertion. */
+  onInsertAfter: ((id: string) => void) | null;
+  onAdd: (() => void) | null;
+}
+
+const FlowEditContext = createContext<FlowEdit | null>(null);
+/** The Flow route's selection, read-only too (a link's arc, a station's frame). */
+const FlowSelectionContext = createContext<string | null>(null);
+
+/** The Flow canvas's words (RS-32 v2 `flow-tab.html`). */
+export const FLOW_MAP_LABELS = {
+  more: "More",
+  remove: "Remove from route",
+  optional: "Optional stop",
+  essential: "Stop",
+  insertHere: "Add a scene here",
+  insertAfter: (title: string) => `Add a scene after ${title}`,
+  add: "Add scene",
+  link: "Drag to a scene to link it",
+  zoomOut: "Zoom out",
+  zoomIn: "Zoom in",
+  fit: "Fit the route",
+  zoom: "Zoom",
+  detour: "Detour",
+  optionalKind: "optional",
+} as const;
+
+/** A frame's Edit tool, by the scene's kind ("Edit slide"), as the story page's frames say it. */
+function editSceneWords(type: StoryScene["type"] | undefined): string {
+  switch (type) {
+    case "slide":
+      return "Edit slide";
+    case "diagram":
+      return "Edit diagram";
+    case "demo":
+      return "Edit demo";
+    case "document-excerpt":
+      return "Edit excerpt";
+    case "illustration":
+      return "Edit illustration";
+    case "image":
+      return "Edit image";
+    case "video":
+      return "Edit video";
+    default:
+      return "Edit scene";
+  }
+}
+
+/** DG-413 milestone 7: a station's Edit and More tools, top right on its frame, edit only. */
+function FlowStationTools({
+  id,
+  type,
+  frameWidth,
+  routeStop,
+  optional,
+  selected,
+  edit,
+}: {
+  id: string;
+  type: StoryScene["type"] | undefined;
+  frameWidth: number;
+  /** Whether the scene is a stop of the route on its own (not drawn from a section). */
+  routeStop: boolean | null;
+  optional: boolean;
+  selected: boolean;
+  edit: FlowEdit;
+}) {
+  const label = editSceneWords(type);
+  return (
+    <div
+      data-slot="flow-station-tools"
+      className={cn(
+        "nodrag nopan absolute flex items-center gap-0.5 rounded-md bg-background/90 transition-opacity duration-fast ease-standard motion-reduce:transition-none",
+        selected
+          ? "opacity-100"
+          : "opacity-0 group-hover/station:opacity-100 focus-within:opacity-100",
+      )}
+      style={{
+        top: 6,
+        right: undefined,
+        left: frameWidth - 6 - (routeStop === null ? 28 : 58),
+      }}
+    >
+      <WithTooltip label={label}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="size-7"
+          data-flow-action="edit"
+          onClick={(event) => {
+            event.stopPropagation();
+            edit.onEdit(id);
+          }}
+        >
+          <Pencil aria-hidden />
+        </Button>
+      </WithTooltip>
+      {routeStop === null ? null : (
+        <DropdownMenu modal={false}>
+          <WithTooltip label={FLOW_MAP_LABELS.more}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-7"
+                data-flow-action="more"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <Ellipsis aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+          </WithTooltip>
+          <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuItem
+              data-flow-action="optional"
+              disabled={!routeStop}
+              onSelect={() => edit.onToggleOptional(id)}
+            >
+              {optional ? FLOW_MAP_LABELS.essential : FLOW_MAP_LABELS.optional}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              data-flow-action="remove"
+              disabled={!routeStop}
+              onSelect={() => edit.onRemove(id)}
+            >
+              {FLOW_MAP_LABELS.remove}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
+  );
+}
+
+/**
  * DG-413 milestone 1: a scene on the navigator (RS-32 v2 target-21, target-24 to target-26). A
  * stop is its thumbnail, its station on the route's line (the number; visited filled, current
  * accent) and its title; a detour is a smaller thumbnail and its title, on the dashed branch its
  * stop draws. No header row, kind tag, buttons or handles to drag from: a click goes there.
+ *
+ * Milestone 7 draws the Flow route with the same node at the Flow geometry (`FLOW`): numbered
+ * stations on a solid line, an optional stop's station hollow, a title and kind under the
+ * station, a detour's words beside it, and in edit the tools, the "+" and the link handle.
  */
 const StationNode = memo(function StationNode({
   data,
 }: NodeProps<Node<SceneNodeData>>) {
   const { card } = data;
   const { context, extensions, currentScene, slides, navigator } = useMap();
+  const edit = useContext(FlowEditContext);
+  const flowSelection = useContext(FlowSelectionContext);
+  const flow = navigator?.geometry === FLOW;
   const stop = navigator?.stops.get(card.id) ?? null;
   const scene = card.scene;
   const restricted = Boolean(
@@ -2345,14 +2522,19 @@ const StationNode = memo(function StationNode({
     ? sceneFace(context.model, slides, scene, restricted)
     : missingFace(card.id, context);
   const current = currentScene === card.id;
-  const frame = stop ? NAVIGATOR.frame : NAVIGATOR.detourFrame;
-  const { station } = NAVIGATOR;
+  const selected = flow && flowSelection === card.id;
+  const geometry = navigator?.geometry ?? NAVIGATOR;
+  const frame = stop ? geometry.frame : geometry.detourFrame;
+  const { station } = geometry;
   const layout = navigator?.layout;
   const last = layout ? layout.stops[layout.stops.length - 1] : undefined;
   const lowest = stop?.detours.length
     ? navigator?.detours.get(stop.detours[stop.detours.length - 1]!)
     : undefined;
   const stationTop = frame.height + station.gap;
+  const optional = Boolean(stop?.optional);
+  const kind = SCENE_TYPE_NAMES[scene?.type ?? "slide"];
+  const title = restricted ? STUDIO_MAP_LABELS.restricted : face.title;
   return (
     <div
       data-slot="studio-scene-card"
@@ -2361,10 +2543,12 @@ const StationNode = memo(function StationNode({
       data-scene-type={scene?.type ?? "slide"}
       data-restricted={restricted || undefined}
       data-station={stop ? stop.index + 1 : undefined}
-      data-station-state={stop?.state}
+      data-station-state={flow ? undefined : stop?.state}
+      data-optional={flow && optional ? true : undefined}
+      data-selected={selected || undefined}
       data-detour={stop ? undefined : true}
       aria-current={current ? "step" : undefined}
-      className="relative"
+      className="group/station relative"
       style={{ width: card.width, height: card.height }}
     >
       {/* The ends a link's arc is drawn between: never a port to drag from. */}
@@ -2386,17 +2570,19 @@ const StationNode = memo(function StationNode({
         <div
           aria-hidden="true"
           data-slot="studio-station-line"
-          data-visited={stop.index < layout!.currentStop || undefined}
+          data-visited={
+            (!flow && stop.index < layout!.currentStop) || undefined
+          }
           className={cn(
             "absolute h-0.5",
-            stop.index < layout!.currentStop
+            flow || stop.index < layout!.currentStop
               ? "bg-muted-foreground"
               : "bg-border",
           )}
           style={{
             left: station.inset,
             top: stationTop + station.size / 2 - 1,
-            width: NAVIGATOR.pitch,
+            width: geometry.pitch,
           }}
         />
       ) : null}
@@ -2410,8 +2596,7 @@ const StationNode = memo(function StationNode({
             top: stationTop + station.size,
             height:
               lowest.y +
-              DETOUR_BOX.height / 2 -
-              NAVIGATOR.title / 2 -
+              geometry.detourFrame.height / 2 -
               (stationTop + station.size),
           }}
         />
@@ -2423,9 +2608,9 @@ const StationNode = memo(function StationNode({
           data-slot="studio-station-tick"
           className="absolute border-t-[1.5px] border-dashed border-muted-foreground"
           style={{
-            left: station.inset - NAVIGATOR.detour.indent,
+            left: station.inset - geometry.detour.indent,
             top: frame.height / 2 - 0.75,
-            width: NAVIGATOR.detour.indent - station.inset,
+            width: geometry.detour.indent - station.inset,
           }}
         />
       )}
@@ -2434,25 +2619,58 @@ const StationNode = memo(function StationNode({
         className={cn(
           "relative flex overflow-hidden rounded-lg border bg-muted transition-[border-color,box-shadow] duration-fast ease-standard motion-reduce:transition-none",
           "in-[[data-id]:focus-visible]:outline-2 in-[[data-id]:focus-visible]:outline-offset-2 in-[[data-id]:focus-visible]:outline-ring",
-          current
-            ? "border-foreground ring-1 ring-foreground"
-            : "border-border hover:border-muted-foreground",
+          selected
+            ? "border-foreground ring-2 ring-foreground"
+            : current
+              ? "border-foreground ring-1 ring-foreground"
+              : "border-border hover:border-muted-foreground",
         )}
         style={{ width: frame.width, height: frame.height }}
       >
         <PreviewBand face={face} scene={scene} fill />
       </div>
+      {edit ? (
+        <FlowStationTools
+          id={card.id}
+          type={scene?.type}
+          frameWidth={frame.width}
+          routeStop={stop ? stop.stop === card.id : null}
+          optional={optional}
+          selected={selected}
+          edit={edit}
+        />
+      ) : null}
+      {edit ? (
+        // The handle on the frame's right edge: dropped on another scene, a link (go-to).
+        <WithTooltip label={FLOW_MAP_LABELS.link}>
+          <Handle
+            type="source"
+            id="flow-link"
+            position={Position.Right}
+            isConnectable
+            data-slot="flow-link-handle"
+            className="size-3! rounded-full! border-2! border-background! bg-muted-foreground! opacity-0 transition-opacity group-hover/station:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none"
+            style={{ left: frame.width, right: "auto", top: frame.height / 2 }}
+          />
+        </WithTooltip>
+      ) : null}
       {stop ? (
         <span
           data-slot="studio-station"
           aria-hidden="true"
           className={cn(
             "absolute flex items-center justify-center rounded-full font-semibold text-meta leading-none tabular-nums",
-            stop.state === "current"
-              ? "bg-primary text-primary-foreground ring-1 ring-foreground"
-              : stop.state === "visited"
-                ? "bg-muted-foreground text-background"
-                : "border border-border bg-background text-muted-foreground",
+            flow
+              ? selected
+                ? "bg-primary text-primary-foreground"
+                : optional
+                  ? "bg-background text-muted-foreground ring-[1.5px] ring-muted-foreground ring-inset"
+                  : "bg-foreground text-background"
+              : stop.state === "current"
+                ? "bg-primary text-primary-foreground ring-1 ring-foreground"
+                : stop.state === "visited"
+                  ? "bg-muted-foreground text-background"
+                  : "border border-border bg-background text-muted-foreground",
           )}
           style={{
             left: station.inset - station.size / 2,
@@ -2464,28 +2682,107 @@ const StationNode = memo(function StationNode({
           {stop.index + 1}
         </span>
       ) : null}
-      <div
-        data-slot="studio-scene-title"
-        className="absolute inset-x-0 truncate text-meta text-muted-foreground"
-        style={{
-          top: stop ? stationTop + station.size + 2 : frame.height + 2,
-        }}
-      >
-        {restricted ? STUDIO_MAP_LABELS.restricted : face.title}
-      </div>
+      {stop && edit?.onInsertAfter && last && stop.id !== last.id ? (
+        <WithTooltip label={FLOW_MAP_LABELS.insertHere}>
+          <button
+            type="button"
+            data-slot="flow-insert"
+            aria-label={FLOW_MAP_LABELS.insertAfter(title)}
+            className="nodrag nopan absolute flex items-center justify-center rounded-full bg-background text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/station:opacity-100 motion-reduce:transition-none"
+            style={{
+              left: station.inset + geometry.pitch / 2 - 10,
+              top: stationTop + station.size / 2 - 10,
+              width: 20,
+              height: 20,
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              edit.onInsertAfter?.(card.id);
+            }}
+          >
+            <Plus aria-hidden className="size-3.5" />
+          </button>
+        </WithTooltip>
+      ) : null}
+      {flow ? (
+        <div
+          data-slot="studio-scene-title"
+          className="absolute"
+          style={
+            stop
+              ? { top: stationTop + station.size + 6, left: 0, right: 0 }
+              : { top: 0, left: frame.width + 8, right: 0 }
+          }
+        >
+          <span className="line-clamp-2 font-medium text-foreground text-sm leading-snug">
+            {title}
+          </span>
+          <span
+            data-slot="flow-scene-kind"
+            className="block truncate text-meta text-muted-foreground"
+          >
+            {stop
+              ? `${kind}${optional ? ` · ${FLOW_MAP_LABELS.optionalKind}` : ""}`
+              : `${FLOW_MAP_LABELS.detour} · ${kind}`}
+          </span>
+        </div>
+      ) : (
+        <div
+          data-slot="studio-scene-title"
+          className="absolute inset-x-0 truncate text-meta text-muted-foreground"
+          style={{
+            top: stop ? stationTop + station.size + 2 : frame.height + 2,
+          }}
+        >
+          {title}
+        </div>
+      )}
     </div>
   );
 });
 
-/** DG-413: a link on the navigator, a dotted arc over the line with its label. */
+/** DG-413 milestone 7: the Flow route's Add scene tile, after its last station (edit only). */
+const FlowAddNode = memo(function FlowAddNode() {
+  const edit = useContext(FlowEditContext);
+  if (!edit?.onAdd) return null;
+  return (
+    <WithTooltip label={FLOW_MAP_LABELS.add}>
+      <button
+        type="button"
+        data-slot="flow-add"
+        className="nodrag nopan flex items-center justify-center rounded-lg border border-border border-dashed text-muted-foreground transition-colors hover:border-muted-foreground hover:text-foreground motion-reduce:transition-none"
+        style={{ width: FLOW.frame.width, height: FLOW.frame.height }}
+        onClick={(event) => {
+          event.stopPropagation();
+          edit.onAdd?.();
+        }}
+      >
+        <Plus aria-hidden className="size-5" />
+      </button>
+    </WithTooltip>
+  );
+});
+
+/**
+ * DG-413: a link on the navigator, a dotted arc over the line with its label. On the Flow route
+ * (milestone 7) it ends in an arrowhead, its label is a pill with the link's icon, and a click on
+ * it or the pill selects it (edit), drawn darker while selected.
+ */
 function LinkArc({
+  id,
   sourceX,
   sourceY,
   targetX,
   targetY,
   data,
 }: EdgeProps<Edge<{ label: string | null }>>) {
-  const top = Math.min(sourceY, targetY) - (NAVIGATOR.linkRoom - 14);
+  const { navigator } = useMap();
+  const edit = useContext(FlowEditContext);
+  const selection = useContext(FlowSelectionContext);
+  const geometry = navigator?.geometry ?? NAVIGATOR;
+  const flow = geometry === FLOW;
+  const selected = flow && selection === id;
+  const top = Math.min(sourceY, targetY) - (geometry.linkRoom - 14);
   const r = 6;
   const dir = targetX >= sourceX ? 1 : -1;
   const d = [
@@ -2496,17 +2793,74 @@ function LinkArc({
     `Q ${targetX} ${top} ${targetX} ${top + r}`,
     `L ${targetX} ${targetY}`,
   ].join(" ");
+  const stroke = selected ? "stroke-foreground" : "stroke-muted-foreground";
+  const pill = flow ? (
+    <>
+      <Link2 aria-hidden className="size-3" />
+      {data?.label ? <span>{data.label}</span> : null}
+    </>
+  ) : null;
   return (
     <>
       <path
         data-slot="studio-link-arc"
+        data-selected={selected || undefined}
         d={d}
-        className="fill-none stroke-muted-foreground"
-        strokeWidth={1}
+        className={cn("fill-none", stroke)}
+        strokeWidth={selected ? 1.5 : 1}
         strokeDasharray="1 3"
         strokeLinecap="round"
       />
-      {data?.label ? (
+      {flow ? (
+        <>
+          <path
+            data-slot="studio-link-arrow"
+            d={`M ${targetX - 4} ${targetY - 7} L ${targetX} ${targetY} L ${targetX + 4} ${targetY - 7}`}
+            className={cn("fill-none", stroke)}
+            strokeWidth={selected ? 1.5 : 1}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* The arc's reach for a pointer: wider than its dots. */}
+          <path
+            d={d}
+            className="react-flow__edge-interaction fill-none"
+            strokeOpacity={0}
+            strokeWidth={14}
+          />
+        </>
+      ) : null}
+      {flow ? (
+        <FlowEdgeLabel x={(sourceX + targetX) / 2} y={top}>
+          {edit ? (
+            <button
+              type="button"
+              data-slot="studio-link-label"
+              data-selected={selected || undefined}
+              tabIndex={-1}
+              className={cn(
+                "nodrag nopan pointer-events-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-meta",
+                selected
+                  ? "bg-foreground text-background"
+                  : "bg-muted text-muted-foreground hover:text-foreground",
+              )}
+              onClick={(event) => {
+                event.stopPropagation();
+                edit.onSelect(id);
+              }}
+            >
+              {pill}
+            </button>
+          ) : (
+            <span
+              data-slot="studio-link-label"
+              className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-meta text-muted-foreground"
+            >
+              {pill}
+            </span>
+          )}
+        </FlowEdgeLabel>
+      ) : data?.label ? (
         <FlowEdgeLabel x={(sourceX + targetX) / 2} y={top}>
           <span
             data-slot="studio-link-label"
@@ -2560,6 +2914,7 @@ function NavigatorView({
 const NODE_TYPES = {
   "studio-card": SceneNode,
   "studio-station": StationNode,
+  "studio-flow-add": FlowAddNode,
   "studio-frame": FrameNode,
   "studio-slot": SlotNode,
   "studio-note": NoteNode,
@@ -2899,6 +3254,14 @@ export interface StudioMapProps {
    * presenter's is `NAVIGATOR.flush`: its frames line up with the scene's left edge (target-24).
    */
   navigatorInset?: number;
+  /**
+   * DG-413 milestone 7: the Flow tab's canvas. `route` drawn as one line at the Flow geometry
+   * (numbered stations, optional stops hollow, detours open on a dashed branch, links as arcs
+   * above), on the dotted ground with its own zoom. Read-only or edited (`readOnly`); edited it
+   * builds the route (tools, "+", Add scene, drag along the line, link handle, drops of
+   * `FLOW_SCENE_MIME`). It renders no inspector: the host shows one from `context.selection`.
+   */
+  flow?: boolean;
 }
 
 /**
@@ -3088,13 +3451,15 @@ function cardUnder(event: MouseEvent | TouchEvent): string | null {
     "changedTouches" in event ? event.changedTouches[0] : (event as MouseEvent);
   if (!point) return null;
   for (const el of document.elementsFromPoint(point.clientX, point.clientY)) {
-    const node = el.closest<HTMLElement>(".react-flow__node-studio-card");
+    const node = el.closest<HTMLElement>(
+      ".react-flow__node-studio-card, .react-flow__node-studio-station",
+    );
     if (node?.dataset.id) return node.dataset.id;
   }
   return null;
 }
 
-export function StudioMap({
+function EditMap({
   path,
   context,
   extensions,
@@ -3128,6 +3493,7 @@ export function StudioMap({
       layout,
       stops: new Map(layout.stops.map((s) => [s.id, s])),
       detours: new Map(layout.detours.map((d) => [d.id, d])),
+      geometry: NAVIGATOR,
     };
   }, [navigating, model, route, currentScene]);
   const graph = useMemo(
@@ -3253,7 +3619,14 @@ export function StudioMap({
   );
   const showNote = useCallback(
     (decision: Extract<MapDecision, { kind: "refuse" }>, at: MapNote) => {
-      setNote({ ...at, reason: decision.reason, moveTo: decision.moveTo });
+      // DG-413 milestone 7: a card on no route has nowhere to move to here (routes are built on
+      // the Flow tab), so its note offers no "Move to…".
+      setNote({
+        ...at,
+        reason: decision.reason,
+        moveTo: decision.moveTo,
+        move: at.move && decision.moveTo !== null,
+      });
       studioActions.announce(path, decision.reason);
     },
     [path],
@@ -4207,16 +4580,14 @@ export function StudioMap({
   );
   /**
    * "Move to…" after a refused drop: the outline's own move path for the stop that holds the card
-   * (selected there, its row focused, Move earlier / Move later on it), or the route editor when
-   * the card is on no route.
+   * (selected there, its row focused, Move earlier / Move later on it). A card on no route gets no
+   * "Move to…" (DG-413 milestone 7: routes are built on the Flow tab); it is only selected.
    */
   const onMoveTo = useCallback(
     (target: string | null, card: string) => {
       setNote(null);
       if (target === null) {
-        studioActions.setPanel(path, "routes");
         studioActions.select(path, card);
-        studioActions.announce(path, STUDIO_MAP_LABELS.moveToRoutes);
         return;
       }
       studioActions.setOutlineOpen(path, true);
@@ -4642,6 +5013,695 @@ export function StudioMap({
       </TooltipProvider>
     </MapContext.Provider>
   );
+}
+
+/** The Add scene tile's node id: never a scene's (ids in a story have no spaces). */
+const FLOW_ADD_ID = "flow add";
+
+interface FlowZoomActions {
+  zoomIn(): void;
+  zoomOut(): void;
+  fit(): void;
+}
+
+/**
+ * DG-413 milestone 7: the Flow canvas's zoom, bottom right as the picture draws it: bare icons
+ * for zoom out and in, the zoom between them, and Fit the route (`flowViewport` down to
+ * `FLOW_ZOOM.min`). The keys + − 0 do the same from anywhere on the canvas (`actions`).
+ */
+function FlowZoom({
+  layout,
+  extra,
+  actions,
+}: {
+  layout: NavigatorLayout;
+  extra: number;
+  actions: { current: FlowZoomActions | null };
+}) {
+  const flow = useReactFlow();
+  const zoom = useStore((s) => s.transform[2]);
+  const width = useStore((s) => s.width);
+  const height = useStore((s) => s.height);
+  const zoomBy = useCallback(
+    (factor: number) =>
+      void flow.zoomTo(
+        Math.min(FLOW_ZOOM.max, Math.max(FLOW_ZOOM.min, zoom * factor)),
+        { duration: motionMs(GLIDE_RUNG) },
+      ),
+    [flow, zoom],
+  );
+  const fit = useCallback(
+    () =>
+      void flow.setViewport(
+        flowViewport(layout, width, height, FLOW_ZOOM.min, extra),
+        { duration: motionMs(GLIDE_RUNG), ease: glideEase },
+      ),
+    [flow, layout, width, height, extra],
+  );
+  useEffect(() => {
+    actions.current = {
+      zoomIn: () => zoomBy(FLOW_ZOOM.step),
+      zoomOut: () => zoomBy(1 / FLOW_ZOOM.step),
+      fit,
+    };
+  }, [actions, zoomBy, fit]);
+  const control = (
+    label: string,
+    shortcut: string,
+    which: string,
+    icon: ReactNode,
+    run: () => void,
+  ) => (
+    <WithTooltip label={label} shortcut={shortcut} side="top">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="size-7"
+        data-flow-zoom={which}
+        onClick={run}
+      >
+        {icon}
+      </Button>
+    </WithTooltip>
+  );
+  return (
+    <div
+      data-slot="flow-zoom"
+      className="nodrag nopan absolute right-3 bottom-3 z-10 flex items-center gap-0.5 rounded-md bg-background/90 text-muted-foreground"
+    >
+      {control(FLOW_MAP_LABELS.zoomOut, "−", "out", <Minus aria-hidden />, () =>
+        zoomBy(1 / FLOW_ZOOM.step),
+      )}
+      <span
+        data-slot="flow-zoom-level"
+        className="min-w-10 text-center text-meta tabular-nums"
+      >
+        {Math.round(zoom * 100)}%
+      </span>
+      {control(FLOW_MAP_LABELS.zoomIn, "+", "in", <Plus aria-hidden />, () =>
+        zoomBy(FLOW_ZOOM.step),
+      )}
+      {control(FLOW_MAP_LABELS.fit, "0", "fit", <Maximize2 aria-hidden />, fit)}
+    </div>
+  );
+}
+
+/**
+ * DG-413 milestone 7: the Flow canvas opens on its route's start at a readable zoom (the whole
+ * route when it fits, never under `FLOW_ZOOM.open`), and again when another route is drawn. It
+ * follows no current scene: the author pans.
+ */
+function FlowOpening({
+  layout,
+  extra,
+}: {
+  layout: NavigatorLayout;
+  extra: number;
+}) {
+  const flow = useReactFlow();
+  const width = useStore((s) => s.width);
+  const height = useStore((s) => s.height);
+  const placed = useRef<string | null | undefined>(undefined);
+  const latest = useRef(layout);
+  latest.current = layout;
+  const route = layout.route;
+  useEffect(() => {
+    if (width <= 0 || height <= 0 || placed.current === route) return;
+    const frame = requestAnimationFrame(() => {
+      placed.current = route;
+      void flow.setViewport(
+        flowViewport(latest.current, width, height, FLOW_ZOOM.open, extra),
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [route, width, height, flow, extra]);
+  return null;
+}
+
+/** Hands the map the canvas's screen-to-canvas conversion, for drops from outside it. */
+function FlowScreen({
+  toFlow,
+}: {
+  toFlow: {
+    current:
+      ((point: { x: number; y: number }) => { x: number; y: number }) | null;
+  };
+}) {
+  const { screenToFlowPosition } = useReactFlow();
+  useEffect(() => {
+    toFlow.current = screenToFlowPosition;
+  }, [toFlow, screenToFlowPosition]);
+  return null;
+}
+
+/**
+ * Where a dragged stop or a scene from the shelf would land: a bar between two stations, or a
+ * dashed place under a stop for a detour.
+ */
+function FlowDropIndicator({
+  layout,
+  target,
+}: {
+  layout: NavigatorLayout;
+  target: FlowDropTarget | null;
+}) {
+  if (!target) return null;
+  const gap = FLOW.pitch - FLOW.frame.width;
+  if (target.kind === "line") {
+    const n = layout.stops.length;
+    const x =
+      target.at < n
+        ? layout.stops[target.at]!.x - gap / 2
+        : n
+          ? layout.stops[n - 1]!.x + FLOW.frame.width + gap / 2
+          : 0;
+    return (
+      <ViewportPortal>
+        <div
+          data-slot="flow-drop-indicator"
+          data-kind="line"
+          data-at={target.at}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 w-0.5 rounded-full bg-primary"
+          style={{
+            transform: `translate(${x - 1}px, 0px)`,
+            height: stopBox(FLOW).height - FLOW.title,
+          }}
+        />
+      </ViewportPortal>
+    );
+  }
+  const stop = layout.stops.find((s) => s.id === target.under);
+  if (!stop) return null;
+  const y =
+    stopBox(FLOW).height +
+    FLOW.detour.gap +
+    stop.detours.length * FLOW.detour.pitch;
+  return (
+    <ViewportPortal>
+      <div
+        data-slot="flow-drop-indicator"
+        data-kind="detour"
+        data-under={target.under}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 left-0 rounded-lg border-2 border-primary border-dashed"
+        style={{
+          transform: `translate(${stop.x + FLOW.detour.indent}px, ${y}px)`,
+          width: FLOW.detourFrame.width,
+          height: FLOW.detourFrame.height,
+        }}
+      />
+    </ViewportPortal>
+  );
+}
+
+const sameTarget = (a: FlowDropTarget | null, b: FlowDropTarget | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    (a.kind === "line"
+      ? b.kind === "line" && a.at === b.at
+      : b.kind === "detour" && a.under === b.under));
+
+const NO_ISSUES: ReadonlyMap<string, readonly StudioIssue[]> = new Map();
+const NO_KEPT: ReadonlySet<string> = new Set();
+const NOTHING = () => undefined;
+
+/**
+ * DG-413 milestone 7: the Flow tab's canvas (RS-32 v2 `flow-tab.html`, target-14 to target-17).
+ * One route (`route`) drawn as a line with the navigator's layout, station node and link arcs
+ * at the Flow geometry, on the dotted ground, with its own zoom and no current scene to follow.
+ * Read-only, a click goes to `onNavigate`. Edited, a station is selected with a click (the host
+ * shows its inspector from `context.selection`), moved along the line by dragging or with the
+ * arrow keys, given tools, a "+" after it and a link handle; the shelf's scenes drop onto the
+ * line (a stop) or under a stop (a detour). Every change names its route and is one step through
+ * `context.apply` or `context.propose`; nothing writes the edit map's layout (`layoutMove`).
+ */
+function FlowMap({
+  path,
+  context,
+  extensions,
+  readOnly,
+  notice,
+  onInsert,
+  canInsert = !readOnly,
+  onNavigate,
+  parsedSlides,
+  onUndo,
+  route,
+}: StudioMapProps) {
+  const { model } = context;
+  const state = useStudioState(path);
+  const editable = !readOnly && context.editable;
+  const selection = context.selection;
+  const navigator = useMemo<NavigatorPlaces>(() => {
+    const layout = navigatorLayout(model, route, null, FLOW);
+    return {
+      layout,
+      stops: new Map(layout.stops.map((s) => [s.id, s])),
+      detours: new Map(layout.detours.map((d) => [d.id, d])),
+      geometry: FLOW,
+    };
+  }, [model, route]);
+  const { layout } = navigator;
+  const routeId = layout.route;
+  const graph = useMemo(
+    () => navigatorGraph(model, layout, FLOW),
+    [model, layout],
+  );
+  const slides = useMemo(
+    () => parsedSlides ?? parsePresentation(context.text).slides,
+    [context.text, parsedSlides],
+  );
+  const isRestricted = useCallback(
+    (id: string) => {
+      const scene = model.story?.scenes.find((s) => s.id === id);
+      return Boolean(scene && extensions.sceneAccess?.(scene) === "restricted");
+    },
+    [model, extensions],
+  );
+  const nameOf = useCallback(
+    (id: string) =>
+      isRestricted(id) ? STUDIO_MAP_LABELS.restricted : titleOf(model, id),
+    [model, isRestricted],
+  );
+  /** A decision made at once (one undoable step), refused in words, or "nothing changed". */
+  const act = useCallback(
+    (decision: MapDecision, what: "move" | "step" = "step") => {
+      if (!editable) return;
+      if (decision.kind === "refuse") {
+        studioRefusedToast(
+          { path, announce: (said) => studioActions.announce(path, said) },
+          decision.reason,
+        );
+        return;
+      }
+      if (decision.kind === "stay") {
+        studioActions.announce(path, decision.message);
+        return;
+      }
+      if (!context.apply(decision.operations, decision.label)) return;
+      studioActions.announce(path, decision.done);
+      studioUndoToast({
+        path,
+        message: decision.done,
+        undo: onUndo,
+        what,
+        ...(what === "move" ? { id: `studio-reorder:${path}` } : {}),
+      });
+    },
+    [editable, path, context, onUndo],
+  );
+  const inserts = editable && canInsert && Boolean(onInsert);
+  const lastStop = layout.stops[layout.stops.length - 1]?.id ?? null;
+  const flowEdit = useMemo<FlowEdit | null>(
+    () =>
+      editable
+        ? {
+            selection,
+            onSelect: (id) => context.select(id),
+            onEdit: (id) => context.open(id),
+            onRemove: (id) =>
+              act(
+                flowRemoveStop(model, context.text, routeId, id, isRestricted),
+              ),
+            onToggleOptional: (id) =>
+              act(
+                flowToggleOptional(
+                  model,
+                  context.text,
+                  routeId,
+                  id,
+                  isRestricted,
+                ),
+              ),
+            onInsertAfter: inserts
+              ? (id) =>
+                  onInsert?.({ after: id, route: routeId, origin: "edge" })
+              : null,
+            onAdd: inserts
+              ? () =>
+                  onInsert?.({
+                    after: lastStop,
+                    route: routeId,
+                    origin: "card",
+                  })
+              : null,
+          }
+        : null,
+    [
+      editable,
+      selection,
+      context,
+      act,
+      model,
+      routeId,
+      isRestricted,
+      inserts,
+      onInsert,
+      lastStop,
+    ],
+  );
+  const extra = inserts ? 1 : 0;
+  // A stop dragged along the line, and a scene from outside dragged over the canvas.
+  const [drag, setDrag] = useState<{ id: string; x: number } | null>(null);
+  const [dropAt, setDropAt] = useState<FlowDropTarget | null>(null);
+  const indicator: FlowDropTarget | null = drag
+    ? { kind: "line", at: flowSlotAt(layout, drag.x + FLOW.frame.width / 2) }
+    : dropAt;
+  const nodes = useMemo<Node[]>(() => {
+    const out: Node[] = graph.cards.map((card) => {
+      const stop = navigator.stops.get(card.id);
+      const held = drag?.id === card.id;
+      const place = stop
+        ? `, ${STUDIO_MAP_LABELS.station(stop.index + 1)}${stop.optional ? `, ${FLOW_MAP_LABELS.optionalKind}` : ""}`
+        : `, ${FLOW_MAP_LABELS.detour.toLowerCase()}`;
+      return {
+        id: card.id,
+        type: "studio-station",
+        position: held ? { x: drag.x, y: card.y } : { x: card.x, y: card.y },
+        ...(held ? { className: "studio-lifted" } : {}),
+        measured: { width: card.width, height: card.height },
+        data: { card },
+        selected: selection === card.id,
+        // Only a stop of the route on its own moves along it (a section's scene moves inside it).
+        draggable: editable && stop?.stop === card.id,
+        ariaLabel: `${SCENE_TYPE_NAMES[card.scene?.type ?? "slide"]}: ${nameOf(card.id)}${place}`,
+      };
+    });
+    if (inserts)
+      out.push({
+        id: FLOW_ADD_ID,
+        type: "studio-flow-add",
+        position: { x: layout.stops.length * FLOW.pitch, y: 0 },
+        measured: { width: FLOW.frame.width, height: FLOW.frame.height },
+        data: {},
+        draggable: false,
+        selectable: false,
+        focusable: false,
+      });
+    return out;
+  }, [graph, navigator, drag, selection, editable, nameOf, inserts, layout]);
+  const edges = useMemo<Edge[]>(
+    () =>
+      layout.links.map((link) => ({
+        id: link.id,
+        source: link.from,
+        target: link.to,
+        sourceHandle: "link-out",
+        targetHandle: "link-in",
+        type: "studio-link",
+        data: { label: link.label },
+        selectable: editable,
+        focusable: editable,
+        selected: selection === link.id,
+        ariaLabel: `${EDGE_NAMES.goto} from ${nameOf(link.from)} to ${nameOf(link.to)}${link.label ? `: ${link.label}` : ""}`,
+      })),
+    [layout, editable, selection, nameOf],
+  );
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    for (const change of changes)
+      if (change.type === "position" && change.position && change.dragging)
+        setDrag({ id: change.id, x: change.position.x });
+  }, []);
+  const moveStop = useCallback(
+    (id: string, at: number) =>
+      act(flowMove(model, context.text, routeId, id, at, isRestricted), "move"),
+    [act, model, context.text, routeId, isRestricted],
+  );
+  const onNodeDragStop = useCallback(
+    (_: unknown, node: Node) => {
+      setDrag(null);
+      if (!editable || !navigator.stops.has(node.id)) return;
+      moveStop(
+        node.id,
+        flowSlotAt(layout, node.position.x + FLOW.frame.width / 2),
+      );
+    },
+    [editable, navigator, layout, moveStop],
+  );
+  const onConnectEnd = useCallback<ConnectEnd>(
+    (event, connection) => {
+      if (!editable) return;
+      const from = connection.fromNode?.id;
+      if (!from || connection.fromHandle?.id !== "flow-link") return;
+      const to = connection.toNode?.id ?? cardUnder(event);
+      if (!to || !graph.cards.some((c) => c.id === to)) return;
+      act(flowLink(model, context.text, from, to, isRestricted));
+    },
+    [editable, graph, act, model, context.text, isRestricted],
+  );
+  const zoom = useRef<FlowZoomActions | null>(null);
+  const toFlow = useRef<
+    ((point: { x: number; y: number }) => { x: number; y: number }) | null
+  >(null);
+  const order = useMemo(() => layout.stops.map((s) => s.id), [layout]);
+  const onKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      target.closest(
+        'input, textarea, select, [contenteditable="true"], [role="menu"], [role="menuitem"]',
+      )
+    )
+      return;
+    const zoomKey =
+      event.key === "+" || event.key === "="
+        ? zoom.current?.zoomIn
+        : event.key === "-" || event.key === "−"
+          ? zoom.current?.zoomOut
+          : event.key === "0"
+            ? zoom.current?.fit
+            : undefined;
+    if (zoomKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      zoomKey();
+      return;
+    }
+    const focused = target.matches(".react-flow__node-studio-station")
+      ? target.getAttribute("data-id")
+      : null;
+    if (event.key === "Enter" && focused) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (editable) context.select(focused);
+      else onNavigate?.(focused);
+      return;
+    }
+    if (!editable) return;
+    if (event.key === "Escape" && selection) {
+      event.preventDefault();
+      event.stopPropagation();
+      context.select(null);
+      return;
+    }
+    if ((event.key === "Delete" || event.key === "Backspace") && selection) {
+      const link = layout.links.find((l) => l.id === selection);
+      if (!link) return;
+      event.preventDefault();
+      event.stopPropagation();
+      deleteConnection(context, { id: link.id, from: link.from });
+      return;
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const back = event.key === "ArrowLeft";
+    const stop = selection ? navigator.stops.get(selection) : undefined;
+    if (stop && selection && (!focused || focused === selection)) {
+      // A selected stop's arrows move it one place along the line, on this route.
+      event.preventDefault();
+      event.stopPropagation();
+      const at = back ? stop.index - 1 : stop.index + 2;
+      if (at >= 0 && at <= order.length) moveStop(selection, at);
+      return;
+    }
+    if (!focused) return;
+    // Otherwise the arrows move the focus along the line.
+    const i = order.indexOf(focused);
+    const next = i < 0 ? undefined : order[back ? i - 1 : i + 1];
+    event.preventDefault();
+    event.stopPropagation();
+    if (next)
+      event.currentTarget
+        .querySelector<HTMLElement>(
+          `.react-flow__node[data-id="${CSS.escape(next)}"]`,
+        )
+        ?.focus();
+  };
+  const dropTarget = (event: React.DragEvent) => {
+    const at = toFlow.current?.({ x: event.clientX, y: event.clientY });
+    return at ? flowDropTarget(layout, at) : null;
+  };
+  const view = useMemo<MapView>(
+    () => ({ collapsed: state.collapsed, focus: null }),
+    [state.collapsed],
+  );
+  const mapContext = useMemo<MapContextValue>(
+    () => ({
+      context,
+      extensions,
+      readOnly: !editable,
+      navigation: !editable && Boolean(onNavigate),
+      currentScene: undefined,
+      view,
+      issues: NO_ISSUES,
+      kept: NO_KEPT,
+      onToggle: NOTHING,
+      onFocus: NOTHING,
+      onOpen: (id) => (editable ? context.open(id) : onNavigate?.(id)),
+      onDetails: (id) => context.select(id),
+      onInsertAfter: NOTHING,
+      compact: false,
+      slides,
+      onRemoveRestricted: NOTHING,
+      onKeepRestricted: NOTHING,
+      onMoveTo: NOTHING,
+      onDismissNote: NOTHING,
+      onStartLink: NOTHING,
+      navigator,
+    }),
+    [context, extensions, editable, onNavigate, view, slides, navigator],
+  );
+  return (
+    <MapContext.Provider value={mapContext}>
+      <FlowEditContext.Provider value={flowEdit}>
+        <FlowSelectionContext.Provider value={selection}>
+          <TooltipProvider>
+            <div
+              data-slot="studio-map"
+              data-path={path}
+              data-read-only={!editable || undefined}
+              data-flow=""
+              data-route={routeId ?? undefined}
+              className="relative h-full min-h-0 w-full"
+              onKeyDownCapture={onKeyDownCapture}
+              onDragOver={(event) => {
+                if (
+                  !editable ||
+                  !event.dataTransfer?.types.includes(FLOW_SCENE_MIME)
+                )
+                  return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+                const next = dropTarget(event);
+                setDropAt((was) => (sameTarget(was, next) ? was : next));
+              }}
+              onDragLeave={(event) => {
+                if (
+                  !event.currentTarget.contains(
+                    event.relatedTarget as globalThis.Node | null,
+                  )
+                )
+                  setDropAt(null);
+              }}
+              onDrop={(event) => {
+                if (!editable) return;
+                const scene = event.dataTransfer?.getData(FLOW_SCENE_MIME);
+                if (!scene) return;
+                event.preventDefault();
+                const target = dropTarget(event);
+                setDropAt(null);
+                if (target)
+                  act(
+                    flowDrop(
+                      model,
+                      context.text,
+                      routeId,
+                      scene,
+                      target,
+                      isRestricted,
+                    ),
+                  );
+              }}
+            >
+              <CanvasShell
+                aria-label={STUDIO_MAP_LABELS.region}
+                tabIndex={-1}
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={NODE_TYPES}
+                edgeTypes={EDGE_TYPES}
+                onNodesChange={onNodesChange}
+                onNodeDragStop={onNodeDragStop}
+                onNodeClick={(event, node) => {
+                  const target = event.target as HTMLElement;
+                  if (node.type !== "studio-station") return;
+                  if (target.closest("button, a, input, [role='menuitem']"))
+                    return;
+                  if (editable) context.select(node.id);
+                  else onNavigate?.(node.id);
+                }}
+                onEdgeClick={(_, edge) => {
+                  if (editable) context.select(edge.id);
+                }}
+                // A link chosen with the keyboard (Tab to it, Enter) is selected as a click does.
+                onEdgesChange={(changes) => {
+                  if (!editable) return;
+                  for (const change of changes)
+                    if (change.type === "select" && change.selected)
+                      context.select(change.id);
+                }}
+                onPaneClick={() => {
+                  if (editable && selection) context.select(null);
+                }}
+                onConnectEnd={onConnectEnd}
+                nodesDraggable={editable}
+                nodesConnectable={editable}
+                elementsSelectable={editable}
+                // Delete is the map's own (a selected link); React Flow removes nothing.
+                deleteKeyCode={null}
+                defaultViewport={flowViewport(
+                  layout,
+                  0,
+                  0,
+                  FLOW_ZOOM.open,
+                  extra,
+                )}
+                fitView={false}
+                minZoom={FLOW_ZOOM.min}
+                maxZoom={FLOW_ZOOM.max}
+                elevateNodesOnSelect={false}
+                autoPanOnNodeFocus={false}
+                proOptions={{ hideAttribution: true }}
+                background={false}
+              >
+                <DotGround />
+                <FlowZoom layout={layout} extra={extra} actions={zoom} />
+                <FlowOpening layout={layout} extra={extra} />
+                <FlowScreen toFlow={toFlow} />
+                <FlowDropIndicator layout={layout} target={indicator} />
+              </CanvasShell>
+              {notice ? (
+                <div
+                  data-slot="studio-map-notice"
+                  className="pointer-events-none absolute inset-x-0 top-2 flex justify-center"
+                >
+                  <span
+                    data-slot="studio-map-notice-text"
+                    className="px-3 py-1 text-muted-foreground text-sm"
+                  >
+                    {notice}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          </TooltipProvider>
+        </FlowSelectionContext.Provider>
+      </FlowEditContext.Provider>
+    </MapContext.Provider>
+  );
+}
+
+/**
+ * The story's map: the edit map (cards, sections, route slots), the navigator outside edit
+ * (`navigator`), or the Flow route (`flow`, DG-413 milestone 7). Switching between the edit map
+ * and the Flow route mounts the other one afresh.
+ */
+export function StudioMap(props: StudioMapProps) {
+  return props.flow ? <FlowMap {...props} /> : <EditMap {...props} />;
 }
 
 const RECONNECT_NOOP = () => undefined;

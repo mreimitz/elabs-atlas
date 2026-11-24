@@ -569,14 +569,10 @@ test("a story page opened at a named version says which one in the bar, and only
     assert.doesNotMatch(markup, /data-slot="story-version"/);
 });
 
-test("a story's Edit More holds one Story map line until the Flow tab (owner ruling 2026-11-22)", async () => {
+test("a story's More holds no Story map line: the map is the Flow tab (DG-413 milestone 8)", async () => {
   const edit = await moreMenu("story", "edit");
-  assert.deepEqual(edit.map, { text: "Story map", icon: true, chip: false });
-  assert.equal(
-    edit.lines.filter((line) => line === "Story map").length,
-    1,
-    "one line",
-  );
+  assert.equal(edit.map, null, "edit: no map line");
+  assert.ok(!edit.lines.includes("Story map"));
   assert.equal(edit.barSwitch, 0, "the bar draws no Map switch");
   const reading = await moreMenu("story", "view");
   assert.equal(reading.map, null, "reading: no map line");

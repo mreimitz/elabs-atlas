@@ -41,6 +41,8 @@ import {
   type RouteRow,
 } from "./story-board-model";
 import type { Visibility } from "./storyline-model";
+import type { OpeningTab } from "./explore-session";
+import { FLOW_LABELS } from "./story-board-flow-model";
 
 /** A scene on a route (Routes tab), or a scene without a route (Scenes tab). */
 export interface BoardSelection {
@@ -70,7 +72,7 @@ function Tip({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** A text field that writes when it loses focus or on Enter, and gives back on Escape. */
-function CommitField({
+export function CommitField({
   value,
   label,
   placeholder,
@@ -127,7 +129,7 @@ function CommitField({
   );
 }
 
-function TransitionSelect({
+export function TransitionSelect({
   label,
   value,
   offered,
@@ -176,9 +178,14 @@ function TransitionSelect({
 export interface BoardInspectorProps {
   readonly edit: StorylinePageEdit;
   readonly rows: readonly RouteRow[];
-  readonly tab: "routes" | "scenes";
+  readonly tab: OpeningTab;
   readonly selection: BoardSelection | null;
   readonly scene: InspectedScene | null;
+  /**
+   * DG-413, Flow tab: what the inspector shows when no scene is inspected (the route, or the
+   * link selected on the canvas) and which of the two it is. Without it, the story.
+   */
+  readonly flow?: { readonly mode: "route" | "link"; readonly view: ReactNode };
   onClose(): void;
   /** The story's route list: brings that row into view. */
   onJump(routeId: string): void;
@@ -190,11 +197,23 @@ export function BoardInspector(props: BoardInspectorProps) {
     <aside
       className="sb-insp"
       data-board="inspector"
-      data-inspecting={selection && scene ? "scene" : "story"}
-      aria-label={selection && scene ? E.scene(null) : E.story}
+      data-inspecting={
+        selection && scene ? "scene" : (props.flow?.mode ?? "story")
+      }
+      aria-label={
+        selection && scene
+          ? E.scene(null)
+          : props.flow
+            ? props.flow.mode === "link"
+              ? FLOW_LABELS.link
+              : FLOW_LABELS.routeHeading
+            : E.story
+      }
     >
       {selection && scene ? (
         <SceneInspector {...props} selection={selection} scene={scene} />
+      ) : props.flow ? (
+        props.flow.view
       ) : (
         <StoryInspector {...props} />
       )}

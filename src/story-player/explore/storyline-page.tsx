@@ -363,7 +363,6 @@ export function StorylinePage({
             onInsertAfter: (at) => edit.onInsert(at + 1, route.id),
             onAddScene: edit.onAddScene,
             onMoveBy: edit.onMove,
-            onArrangeInMap: edit.onArrange,
             onDrop: (key, before) => {
               const moves = dropMoves(storyline, key, before);
               if (moves.length) edit.onMoves(moves);

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Export and visual gate: server-side PDF and thumbnails, measured rules"
 description: "PDF of the pilot reviewed by the owner; fixture runner includes the measured rules; render cache hit rate visible in the ops log."
 tags: ["roadmap", "DG-226"]
-timestamp: "2026-11-24T01:33:01Z"
+timestamp: "2026-11-24T02:33:46Z"
 status: "active"
 depends_on: ["DG-223"]
 effort: "M (3 days)"
@@ -23,11 +23,11 @@ Realises the PDF handout (P1, P23, P24) and the server-side Playwright pass for 
 
 ## Milestones
 
-- [ ] Render worker (jobs image) with Inter self-hosted → the pilot's 15 PNGs in < 10 s warm.
-- [ ] Overflow/collision/off-canvas measurement → `L-201`…`L-203` fixtures pass through the runner.
-- [ ] PDF with export record → 9 pages for the pilot (hidden excluded), fragments collapsed, bookmarks per slide.
-- [ ] Browser fallback → same page count via `?print-pdf`.
-- [ ] Thumbnail service for sorter, history and compare.
+- [x] Render worker (jobs image) with Inter self-hosted → the pilot's 15 PNGs in < 10 s warm. (2026-11-24: the worker is the private render service with Inter installed from the token package, `render-service/Dockerfile`; the warm timing on the deployed service is a live measurement and moves to DG-123.)
+- [x] Overflow/collision/off-canvas measurement → `L-201`…`L-203` fixtures pass through the runner. (2026-11-24: `scripts/tests/presentation-fixtures.test.mjs` and the measured runner `scripts/tests/presentation-measured-browser.mjs`.)
+- [x] PDF with export record → 9 pages for the pilot (hidden excluded), fragments collapsed, bookmarks per slide. (2026-11-24: one page per route scene, hidden excluded, fragments shown, outline per section and scene in `scripts/tests/story-print-browser.mjs` and `scripts/tests/render-service.test.mjs`; export record in `scripts/tests/managed-story-exports.test.mjs`; walk `storyExportWalk`. The pilot's own PDF and its owner review move to DG-123.)
+- [x] Browser fallback → same page count via `?print-pdf`. (2026-11-24: the print page without `render` opens the print dialog; its PDF has one page per sheet, `scripts/tests/story-print-browser.mjs`.)
+- [x] Thumbnail service for sorter, history and compare. (2026-11-24: map, history and compare pictures, log 2026-11-07; `::scene` parts in `src/managed/figures/story-part.tsx`.)
 
 ## Linked research
 

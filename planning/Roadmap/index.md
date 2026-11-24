@@ -59,7 +59,6 @@
 * [MCP first-class client experience](DG-343-mcp-first-class-client/) - Browse mcp first-class client experience.
 * [Open-source split: neutral backup colours in drawing files](DG-358-open-source-split-drawing-fallback/) - Browse open-source split: neutral backup colours in drawing files.
 * [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
-* [One player for reading and presenting](DG-364-one-player/) - Browse one player for reading and presenting.
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
 * [Edit Slides: scene keys, notes that keep their size, a resizable story panel](DG-381-edit-slides-keys-notes-panel/) - Browse edit slides: scene keys, notes that keep their size, a resizable story panel.
 * [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.

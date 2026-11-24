@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-24T02:31:08Z"
+timestamp: "2026-11-24T03:00:09Z"
 status: "current"
 ---
 
@@ -382,6 +382,21 @@ Completed 2026-11-22. Roadmap item: [DG-363](/Roadmap/completed/DG-363-story-pag
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-364 — One player for reading and presenting
+
+Completed 2026-11-24. Roadmap item: [DG-364](/Roadmap/completed/DG-364-one-player/item.md).
+
+**Shipped:** One Play entry opens one player: its caret menu offers Present and Rehearse, an empty story shows Play disabled; presenter view is a layout of the same session (S), with labelled controls, next build and next scene, a 16:9 live stage fitted to its pane with the whole diagram inside it, and End story in one step; Edit from a scene opens that scene in the slide editor and Done returns to it; readiness, follow-up, pointer, waiting screen and audience window keep their walk steps (commits 25d46e89, e3cdf5b5, 59307abf).
+
+**Planned vs delivered:** The reader and presenter chrome shipped as one bar above and one below the scene, then DG-412 replaced it with one top bar (icons with names and tooltips) and the pad; the labelled-controls part of the presenter milestone is met through that bar.; The diagram fit is checked in the hosted walk on one three-node diagram scene (presentDiagramWalk); the harness browser test fits a stand-in box.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/story-player/present/`
+- `src/story-player/chrome/`
 
 ### DG-365 — Slide editor shell: filmstrip, insert, placeholders, one undo
 

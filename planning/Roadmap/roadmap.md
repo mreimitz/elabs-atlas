@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T04:33:23Z"
+timestamp: "2026-11-24T04:33:40Z"
 status: "active"
 ---
 
@@ -89,7 +89,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-343-mcp-first-class-client](DG-343-mcp-first-class-client/item.md) — MCP first-class client experience · `planned`
 * [DG-358-open-source-split-drawing-fallback](DG-358-open-source-split-drawing-fallback/item.md) — Open-source split: neutral backup colours in drawing files · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
-* [DG-364-one-player](DG-364-one-player/item.md) — One player for reading and presenting · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
 * [DG-381-edit-slides-keys-notes-panel](DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `active`
@@ -382,6 +381,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-360-story-opening-redesign](completed/DG-360-story-opening-redesign/item.md) — Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover · `done`
 * [DG-362-line-level-review-diffs](completed/DG-362-line-level-review-diffs/item.md) — Line-level review diffs · `done`
 * [DG-363-story-page-storyline-strip](completed/DG-363-story-page-storyline-strip/item.md) — Story page: one storyline strip, a route picker and a scene inspector · `done`
+* [DG-364-one-player](completed/DG-364-one-player/item.md) — One player for reading and presenting · `done`
 * [DG-365-slide-editor-shell](completed/DG-365-slide-editor-shell/item.md) — Slide editor shell: filmstrip, insert, placeholders, one undo · `done`
 * [DG-366-element-identity](completed/DG-366-element-identity/item.md) — Element identity: ids on primitives, pairing and duplicate operations · `done`
 * [DG-367-motion-one-stage](completed/DG-367-motion-one-stage/item.md) — Motion in the player: one stage, transitions for every scene kind · `done`

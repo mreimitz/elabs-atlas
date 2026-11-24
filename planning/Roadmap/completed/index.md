@@ -246,6 +246,7 @@
 * [Story opening redesign: story page with Routes and Scenes tabs, route story map, editable cover](DG-360-story-opening-redesign/) - Browse story opening redesign: story page with routes and scenes tabs, route story map, editable cover.
 * [Line-level review diffs](DG-362-line-level-review-diffs/) - Browse line-level review diffs.
 * [Story page: one storyline strip, a route picker and a scene inspector](DG-363-story-page-storyline-strip/) - Browse story page: one storyline strip, a route picker and a scene inspector.
+* [One player for reading and presenting](DG-364-one-player/) - Browse one player for reading and presenting.
 * [Slide editor shell: filmstrip, insert, placeholders, one undo](DG-365-slide-editor-shell/) - Browse slide editor shell: filmstrip, insert, placeholders, one undo.
 * [Element identity: ids on primitives, pairing and duplicate operations](DG-366-element-identity/) - Browse element identity: ids on primitives, pairing and duplicate operations.
 * [Motion in the player: one stage, transitions for every scene kind](DG-367-motion-one-stage/) - Browse motion in the player: one stage, transitions for every scene kind.

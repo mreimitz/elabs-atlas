@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "One player for reading and presenting"
 description: "One Play button opens one player. Presenter view (notes, next scene, timer, audience window) is a layout of that player, switched with S; the caret next to Play offers presenter view and rehearse. Around the scene there are two bars instead of seven, and Edit from a scene opens that scene's editor."
 tags: ["roadmap", "DG-364"]
-timestamp: "2026-11-24T02:39:50Z"
-status: "active"
+timestamp: "2026-11-24T03:00:09Z"
+status: "done"
 depends_on: ["DG-363"]
 mcp: "n/a: a player layout over the existing session manifest; no new hosted capability"
 ---
@@ -33,10 +33,10 @@ The owner asked on 2026-11-21 why the page has both Start and Present. Today rea
 
 ## Contract, fixtures and scope
 
-- Binding: [rework plan](../../Research/RS-32-stories-rework/outputs/2026-11-21-stories-rework-plan.md) decision D1 and the review findings on the reader and presenter. The first
+- Binding: [rework plan](../../../Research/RS-32-stories-rework/outputs/2026-11-21-stories-rework-plan.md) decision D1 and the review findings on the reader and presenter. The first
   milestone is the owner's confirmation: D1 was proposed on 2026-11-21 and not objected to, and
-  it changes [DG-291](../DG-291-present-mode/item.md)'s two-surface design.
+  it changes [DG-291](../../DG-291-present-mode/item.md)'s two-surface design.
 - Design: `scripts/spikes/rs32/design/playing-a-scene.html` and the README beside it.
 - Keeps: the session manifest, navigation controller, presenter channel, readiness and
   follow-up as they are. This item changes layout and entry points, not the session model.
-- Depends on [DG-363](../completed/DG-363-story-page-storyline-strip/item.md) for the page's Play entry.
+- Depends on [DG-363](../DG-363-story-page-storyline-strip/item.md) for the page's Play entry.

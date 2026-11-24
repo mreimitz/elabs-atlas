@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story page: one storyline strip, a route picker and a scene inspector"
 description: "The story page fits one screen in reading and in Edit: a searchable route picker, one storyline strip (thumbnails over the chosen route and one comparison route, detours stacked under their scene, a grid for arranging), and an inspector for the picked scene with one click to its editor. A scene's number is its position on the chosen route everywhere."
 tags: ["roadmap", "DG-363"]
-timestamp: "2026-11-22T10:21:14Z"
+timestamp: "2026-11-24T03:00:10Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -46,5 +46,5 @@ Measured on 2026-11-21: the page in Edit carries 49 controls in 9 heights and 9 
   [DG-225](../../DG-225-editors-source-split-and/item.md) handed to
   [DG-293](../../DG-293-story-studio/item.md). The Map canvas of DG-293 stays reachable from the
   grid until this item's grid has parity; it is not extended.
-- Not in this item: the Play entry and the player ([DG-364](../../DG-364-one-player/item.md)); the
+- Not in this item: the Play entry and the player ([DG-364](../DG-364-one-player/item.md)); the
   slide editor ([DG-365](../DG-365-slide-editor-shell/item.md)).

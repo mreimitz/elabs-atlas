@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Autoplay for unattended screens and a remote audience"
 description: "A story can play by itself on a booth or lobby screen (a default duration, a per-scene override, loop, a pause control, switched on per session), and an audience on other devices can follow a presenter, with a phone as remote."
 tags: ["roadmap", "DG-371"]
-timestamp: "2026-11-22T10:21:22Z"
+timestamp: "2026-11-24T03:00:10Z"
 status: "planned"
 depends_on: ["DG-364", "DG-367"]
 mcp: "in-item"
@@ -34,5 +34,5 @@ Atlas has no auto-advance, and the audience window uses a BroadcastChannel, so i
 - Binding: [rework plan](../../Research/RS-32-stories-rework/outputs/2026-11-21-stories-rework-plan.md) section 3.9. No contract yet: this item starts with one (durations, loop, the
   follower's access and transport), as RS-32 did for the others. Owner decision 2026-11-21: last
   in the order.
-- Depends on [DG-364](../DG-364-one-player/item.md) and
+- Depends on [DG-364](../completed/DG-364-one-player/item.md) and
   [DG-367](../completed/DG-367-motion-one-stage/item.md).

@@ -320,3 +320,115 @@ export function loadTarget({ ephemeral, origin }) {
     ? { ephemeral: true, origin: null }
     : { ephemeral: false, origin };
 }
+
+/**
+ * DG-62: what the latency budget is. One p95 per timed route (`--p95-ms`, 1000 by default),
+ * the sub-second p95 the item proposes for routine reads and saves. It is a proposal, not a
+ * contract, until the owner names the workload sizes (document size, reference depth, history
+ * volume) it is measured on; the run's summary says so.
+ */
+export const BUDGET_STATUS =
+  "proposed, pending the owner's workload sizes (DG-62 step 1, DG-123)";
+
+/**
+ * DG-62: `--inject-delay METHOD:/api/path-prefix:ms`, a deliberate slowdown that proves the
+ * budget check fails a slow route. Every measured request whose method matches and whose path
+ * starts with the prefix waits `ms` inside its timed window before it is sent: the server is
+ * untouched, so a run with it proves the check, never the server. Returns
+ * `{ method, prefix, ms }`, or null without the option; throws on anything malformed.
+ */
+export function parseInjectDelay(text) {
+  if (text === undefined) return null;
+  const parts = String(text).split(":");
+  const ms = Number(parts.at(-1));
+  const method = parts[0];
+  const prefix = parts.slice(1, -1).join(":");
+  if (
+    parts.length < 3 ||
+    !["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method) ||
+    !prefix.startsWith("/api/") ||
+    !Number.isInteger(ms) ||
+    ms < 1 ||
+    ms > 60000
+  )
+    throw new Error(
+      "--inject-delay is METHOD:/api/path-prefix:ms, for example GET:/api/v1/personal:1500 (ms from 1 to 60000)",
+    );
+  return { method, prefix, ms };
+}
+
+/** The injected wait for one request, in ms: 0 unless `inject` matches its method and path. */
+export function injectedDelay(inject, method, path) {
+  if (!inject) return 0;
+  return inject.method === method && path.startsWith(inject.prefix)
+    ? inject.ms
+    : 0;
+}
+
+/**
+ * DG-62: the sizes the run worked on, so a result is never read as covering larger documents
+ * or more people than it had. `documents` is the recorder's map (`created` and `saves`, each
+ * with `bytes`); `sessions` and `people` are the session count and the person per session.
+ */
+export function workloadRecord({ documents, sessions, people }) {
+  const bytes = [];
+  const revisions = [];
+  for (const doc of documents.values()) {
+    const all = [doc.created, ...doc.saves];
+    revisions.push(all.length);
+    for (const r of all) if (Number.isFinite(r.bytes)) bytes.push(r.bytes);
+  }
+  return {
+    concurrentSessions: sessions,
+    distinctPeople: new Set(people).size,
+    note: "Concurrent signed-in sessions, not accounts: one person may hold several sessions, and the run says nothing about the number of eligible accounts.",
+    documents: documents.size,
+    revisionsPerDocument: revisions.length
+      ? { min: Math.min(...revisions), max: Math.max(...revisions) }
+      : null,
+    revisionsSaved: revisions.reduce((sum, n) => sum + n, 0),
+    yamlBytes: bytes.length
+      ? { min: Math.min(...bytes), max: Math.max(...bytes) }
+      : null,
+  };
+}
+
+/**
+ * DG-62: the server's own view of the run, from its `request-complete` log lines (only an
+ * `--ephemeral` run reads them). Per `METHOD route` (the server's route name, not the load
+ * test's label): request count, server time p50/p95/max, and database statements and database
+ * time per request (p95 and max), so a route whose statements grow under load or with history
+ * shows. Lines without a route or a number are skipped.
+ */
+export function summarizeServerLog(entries) {
+  const byRoute = new Map();
+  for (const e of entries) {
+    if (e?.event !== "request-complete" || typeof e.route !== "string")
+      continue;
+    if (!Number.isFinite(e.durationMs)) continue;
+    const key = `${e.method} ${e.route}`;
+    if (!byRoute.has(key)) byRoute.set(key, []);
+    byRoute.get(key).push(e);
+  }
+  const numbers = (list, field) =>
+    list.map((e) => e[field]).filter((n) => Number.isFinite(n));
+  const stat = (values, p) =>
+    values.length ? Math.round(percentile(values, p)) : null;
+  const routes = {};
+  for (const key of [...byRoute.keys()].sort()) {
+    const list = byRoute.get(key);
+    const ms = numbers(list, "durationMs");
+    const statements = numbers(list, "dbStatements");
+    const dbMs = numbers(list, "dbMs");
+    routes[key] = {
+      count: list.length,
+      p50: stat(ms, 50),
+      p95: stat(ms, 95),
+      max: stat(ms, 100),
+      dbStatementsP95: stat(statements, 95),
+      dbStatementsMax: stat(statements, 100),
+      dbMsP95: stat(dbMs, 95),
+    };
+  }
+  return routes;
+}

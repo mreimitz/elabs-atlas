@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T15:07:23Z"
+timestamp: "2026-11-24T15:13:07Z"
 status: "active"
 ---
 
@@ -104,7 +104,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-454-one-asset-bar-for](DG-454-one-asset-bar-for/item.md) — One asset bar for every asset view · `active`
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
-* [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
+* [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-64-security-hardening](DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `active`
 * [DG-78-azure-infrastructure](DG-78-azure-infrastructure/item.md) — Repeatable Azure infrastructure and isolated environments · `active`

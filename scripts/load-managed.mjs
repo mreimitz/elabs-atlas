@@ -37,34 +37,49 @@
  * runs against it, and stops it afterwards, also when the run fails or is interrupted, so the
  * run never writes into a database someone is working in. The summary records the commit.
  *
+ * DG-62: the summary also records what the result covers: the machine (`environment`), the
+ * workload (`workload`: concurrent sessions and distinct people, never accounts; documents,
+ * revisions and YAML sizes) and the budget's status (proposed until the owner names workload
+ * sizes). An `--ephemeral` run also reads the server's own request log and reports, per server
+ * route, server time and database statements per request (`serverRoutes`).
+ * `--inject-delay METHOD:/api/path-prefix:ms` slows the matching measured requests on purpose
+ * (inside the load test, before each is sent; the server is untouched) to prove that the budget
+ * check fails a slow route; such a run is marked `injectedDelay` and is never a measurement.
+ *
  * Options: --ephemeral or --origin http://localhost:<port> (one is required), --sessions (10) --minutes
  * (3) --users (bea,chris,dana) --p95-ms (1000) --think-ms (400, the mean pause between steps)
- * --stream-seconds (2) --json <file> --keep.
+ * --stream-seconds (2) --json <file> --keep --inject-delay METHOD:/api/path-prefix:ms.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import os from "node:os";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   assignPeople,
+  BUDGET_STATUS,
   devLifecycle,
   findDataLoss,
   findLeaks,
   guardedStep,
+  injectedDelay,
   listedIds,
   loadTarget,
+  parseInjectDelay,
   routeTable,
   runPhases,
   SETUP_PREFIX,
   setUpAll,
   summarizeRoutes,
+  summarizeServerLog,
   verdict,
+  workloadRecord,
 } from "./load-managed-checks.mjs";
 
 const USAGE =
-  "usage: node scripts/load-managed.mjs (--ephemeral | --origin http://localhost:<port>) [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--json <file>] [--keep]";
+  "usage: node scripts/load-managed.mjs (--ephemeral | --origin http://localhost:<port>) [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--json <file>] [--keep] [--inject-delay METHOD:/api/path-prefix:ms]";
 
 function options(argv) {
   const { values } = parseArgs({
@@ -81,6 +96,7 @@ function options(argv) {
       "stream-seconds": { type: "string", default: "2" },
       json: { type: "string" },
       keep: { type: "boolean", default: false },
+      "inject-delay": { type: "string" },
       help: { type: "boolean", default: false },
     },
   });
@@ -123,6 +139,7 @@ function options(argv) {
     streamMs: number("stream-seconds", 0.1, 30) * 1000,
     json: values.json,
     keep: values.keep,
+    inject: parseInjectDelay(values["inject-delay"]),
   };
 }
 
@@ -175,7 +192,7 @@ function recorder() {
 class SignInError extends Error {}
 
 /** One signed-in person in one browser-like session. */
-function session({ origin, run, index, person, rec }) {
+function session({ origin, run, index, person, rec, inject = null }) {
   const jar = cookieJar();
   let csrf = null;
   const label = `s${String(index + 1).padStart(2, "0")}`;
@@ -207,6 +224,9 @@ function session({ origin, run, index, person, rec }) {
     }
     if (init.body !== undefined) headers["content-type"] = "application/json";
     const started = performance.now();
+    // DG-62 --inject-delay: a deliberate slowdown inside the timed window.
+    const delay = injectedDelay(inject, init.method ?? "GET", path);
+    if (delay) await sleep(delay);
     let response;
     try {
       response = await send(path, {
@@ -349,7 +369,11 @@ function session({ origin, run, index, person, rec }) {
       rec.owners.set(id, person);
       rec.created.documents.push({ id, session: label });
       rec.documents.set(id, {
-        created: { revisionId: head, yamlHash: hash(yaml) },
+        created: {
+          revisionId: head,
+          yamlHash: hash(yaml),
+          bytes: Buffer.byteLength(yaml),
+        },
         saves: [],
         staleAccepted: 0,
       });
@@ -478,9 +502,11 @@ function session({ origin, run, index, person, rec }) {
     doc.stale = before;
     doc.head = saved.json.id;
     doc.etag = saved.headers.get("etag") ?? doc.etag;
-    rec.documents
-      .get(doc.id)
-      .saves.push({ revisionId: saved.json.id, yamlHash: hash(yaml) });
+    rec.documents.get(doc.id).saves.push({
+      revisionId: saved.json.id,
+      yamlHash: hash(yaml),
+      bytes: Buffer.byteLength(yaml),
+    });
     rec.counts.saves++;
   }
 
@@ -532,7 +558,11 @@ function session({ origin, run, index, person, rec }) {
     );
     const entry = rec.documents.get(doc.id);
     for (const { answer, yaml } of won) {
-      entry.saves.push({ revisionId: answer.json.id, yamlHash: hash(yaml) });
+      entry.saves.push({
+        revisionId: answer.json.id,
+        yamlHash: hash(yaml),
+        bytes: Buffer.byteLength(yaml),
+      });
       rec.counts.saves++;
     }
     if (!won.length) {
@@ -832,8 +862,9 @@ function commit() {
 /**
  * `--ephemeral`: starts a throwaway hosted Atlas (its own PostgreSQL container, state
  * directory and random loopback ports) in its own process group and waits for its ready line.
- * Returns `{ origin, stop }`; `stop` ends the whole group as Ctrl+C in a terminal does, and
- * kills it after 60 s. Throws when it fails, exits or is not ready within 5 minutes.
+ * Returns `{ origin, stop, serverLog }`; `stop` ends the whole group as Ctrl+C in a terminal
+ * does, and kills it after 60 s. `serverLog` collects the server's `request-complete` lines
+ * from then on (DG-62). Throws when it fails, exits or is not ready within 5 minutes.
  */
 async function startEphemeral() {
   const child = spawn(
@@ -885,6 +916,25 @@ async function startEphemeral() {
     }
   };
   const lines = createInterface({ input: child.stdout });
+  const serverLog = [];
+  lines.on("line", (line) => {
+    if (!line.includes('"request-complete"')) return;
+    try {
+      const entry = JSON.parse(line);
+      if (entry?.event === "request-complete")
+        serverLog.push({
+          event: entry.event,
+          method: entry.method,
+          route: entry.route,
+          status: entry.status,
+          durationMs: entry.durationMs,
+          dbStatements: entry.dbStatements,
+          dbMs: entry.dbMs,
+        });
+    } catch {
+      // Not JSON: a line the load test does not read.
+    }
+  });
   try {
     const origin = await new Promise((done, fail) => {
       const timer = setTimeout(
@@ -910,7 +960,7 @@ async function startEphemeral() {
         );
       });
     });
-    return { origin, stop };
+    return { origin, stop, serverLog };
   } catch (error) {
     await stop();
     throw error;
@@ -944,7 +994,11 @@ async function main() {
   process.once("SIGINT", interrupt);
   process.once("SIGTERM", interrupt);
   try {
-    return await runLoad({ ...o, origin: server.origin });
+    return await runLoad({
+      ...o,
+      origin: server.origin,
+      serverLog: server.serverLog,
+    });
   } finally {
     process.off("SIGINT", interrupt);
     process.off("SIGTERM", interrupt);
@@ -967,7 +1021,7 @@ async function runLoad(o) {
   }
   const rec = recorder();
   const sessions = people.map((person, index) =>
-    session({ origin: o.origin, run, index, person, rec }),
+    session({ origin: o.origin, run, index, person, rec, inject: o.inject }),
   );
   /** Cleans every session up, also when one cleanup fails; returns what was left behind. */
   const cleanUpAll = async (list) =>
@@ -981,6 +1035,12 @@ async function runLoad(o) {
   console.error(
     `Load run ${run}: ${o.sessions} sessions (${o.users.join(", ")}) for ${o.minutes} min against ${o.origin}`,
   );
+  if (o.inject)
+    console.error(
+      `Injected slowdown: ${o.inject.method} ${o.inject.prefix}… waits ${o.inject.ms} ms (proves the budget check; not a measurement)`,
+    );
+  // Requests made before the measured run (sign-in) are not part of the server's view.
+  const serverLogStart = o.serverLog?.length ?? 0;
   try {
     for (const s of sessions) await s.signIn();
   } catch (error) {
@@ -1082,6 +1142,25 @@ async function runLoad(o) {
     startedAt,
     durationMs,
     p95BudgetMs: o.p95Ms,
+    budgetStatus: BUDGET_STATUS,
+    injectedDelay: o.inject,
+    environment: {
+      where: "this machine, not Azure",
+      platform: `${os.platform()} ${os.release()} ${os.arch()}`,
+      cpus: os.cpus().length,
+      cpuModel: os.cpus()[0]?.model ?? null,
+      memoryGiB: Math.round(os.totalmem() / 2 ** 30),
+      node: process.version,
+      image: "a source checkout at `commit`, not a release image",
+    },
+    workload: workloadRecord({
+      documents: rec.documents,
+      sessions: o.sessions,
+      people,
+    }),
+    serverRoutes: o.serverLog
+      ? summarizeServerLog(o.serverLog.slice(serverLogStart))
+      : "not read: only an --ephemeral run reads the server's log",
     requests: rec.records.length,
     saves: rec.counts.saves,
     conflicts: rec.counts.conflicts,
@@ -1107,6 +1186,10 @@ async function runLoad(o) {
   console.log(
     `${summary.requests} requests, ${summary.saves} saves, ${summary.conflicts} conflicts, ${summary.leakProbes} leak probes, ${leaks.length} leaks, ${losses.length} data-loss findings.`,
   );
+  if (o.inject)
+    console.log(
+      `Injected slowdown on ${o.inject.method} ${o.inject.prefix}… (${o.inject.ms} ms): this run proves the budget check and is not a measurement.`,
+    );
   console.log(
     failures.length ? `FAILED:\n- ${failures.join("\n- ")}` : "PASSED",
   );

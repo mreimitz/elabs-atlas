@@ -8,19 +8,24 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assignPeople,
+  BUDGET_STATUS,
   devLifecycle,
   findDataLoss,
   findLeaks,
   guardedStep,
+  injectedDelay,
   listedIds,
   loadTarget,
+  parseInjectDelay,
   percentile,
   routeTable,
   runPhases,
   SETUP_PREFIX,
   setUpAll,
   summarizeRoutes,
+  summarizeServerLog,
   verdict,
+  workloadRecord,
 } from "../load-managed-checks.mjs";
 
 test("percentile is the nearest rank", () => {
@@ -437,5 +442,125 @@ test("the load test names its server: --ephemeral or --origin, never a default a
   assert.deepEqual(
     loadTarget({ ephemeral: false, origin: "http://127.0.0.1:7000" }),
     { ephemeral: false, origin: "http://127.0.0.1:7000" },
+  );
+});
+
+test("--inject-delay reads METHOD:/api/path-prefix:ms and refuses anything else", () => {
+  assert.equal(parseInjectDelay(undefined), null);
+  assert.deepEqual(parseInjectDelay("GET:/api/v1/personal:1500"), {
+    method: "GET",
+    prefix: "/api/v1/personal",
+    ms: 1500,
+  });
+  for (const bad of [
+    "",
+    "GET:/api/v1/personal",
+    "get:/api/v1/personal:10",
+    "GET:/v1/personal:10",
+    "GET:/api/v1/personal:0",
+    "GET:/api/v1/personal:60001",
+    "GET:/api/v1/personal:1.5",
+    "GET:/api/v1/personal:soon",
+  ])
+    assert.throws(() => parseInjectDelay(bad), /--inject-delay is METHOD/, bad);
+});
+
+test("the injected wait applies only to the matching method and path prefix", () => {
+  const inject = parseInjectDelay("GET:/api/v1/personal:1200");
+  assert.equal(injectedDelay(inject, "GET", "/api/v1/personal?limit=5"), 1200);
+  assert.equal(injectedDelay(inject, "POST", "/api/v1/personal"), 0);
+  assert.equal(injectedDelay(inject, "GET", "/api/v1/documents"), 0);
+  assert.equal(injectedDelay(null, "GET", "/api/v1/personal"), 0);
+});
+
+test("a slowdown injected on one route fails the budget on that route only", () => {
+  // The records a run would make: personal reads take 40 ms plus the injected wait.
+  const inject = parseInjectDelay("GET:/api/v1/personal:1200");
+  const records = [];
+  for (let i = 0; i < 20; i += 1) {
+    for (const [route, method, path] of [
+      ["GET personal", "GET", "/api/v1/personal"],
+      ["GET documents/{id}", "GET", "/api/v1/documents/x"],
+    ])
+      records.push({
+        route,
+        status: 200,
+        expected: true,
+        ms: 40 + injectedDelay(inject, method, path),
+      });
+  }
+  const clean = { leaks: [], losses: [], p95Ms: 1000, saves: 1, conflicts: 1 };
+  assert.deepEqual(verdict({ ...clean, routes: summarizeRoutes(records) }), [
+    "GET personal: p95 1240 ms is over 1000 ms",
+  ]);
+  const plain = records.map((r) => ({ ...r, ms: 40 }));
+  assert.deepEqual(verdict({ ...clean, routes: summarizeRoutes(plain) }), []);
+});
+
+test("the workload record counts sessions and people, never accounts, and the sizes worked on", () => {
+  const documents = new Map([
+    ["a", { created: { bytes: 50 }, saves: [{ bytes: 60 }, { bytes: 70 }] }],
+    ["b", { created: { bytes: 40 }, saves: [] }],
+  ]);
+  const w = workloadRecord({
+    documents,
+    sessions: 4,
+    people: ["bea", "chris", "bea", "chris"],
+  });
+  assert.equal(w.concurrentSessions, 4);
+  assert.equal(w.distinctPeople, 2);
+  assert.match(w.note, /not accounts/);
+  assert.equal(w.documents, 2);
+  assert.deepEqual(w.revisionsPerDocument, { min: 1, max: 3 });
+  assert.equal(w.revisionsSaved, 4);
+  assert.deepEqual(w.yamlBytes, { min: 40, max: 70 });
+  const none = workloadRecord({
+    documents: new Map(),
+    sessions: 1,
+    people: ["bea"],
+  });
+  assert.equal(none.revisionsPerDocument, null);
+  assert.equal(none.yamlBytes, null);
+  assert.match(BUDGET_STATUS, /proposed/);
+});
+
+test("the server log summary groups request-complete lines by server route", () => {
+  const line = (route, durationMs, dbStatements, dbMs, method = "GET") => ({
+    event: "request-complete",
+    method,
+    route,
+    status: 200,
+    durationMs,
+    dbStatements,
+    dbMs,
+  });
+  const routes = summarizeServerLog([
+    line("documents.get", 10, 3, 2),
+    line("documents.get", 30, 5, 4),
+    line("documents.save", 50, 9, 8, "PUT"),
+    { event: "server-started" },
+    { event: "request-complete", route: "x", durationMs: "slow" },
+    { event: "request-complete", durationMs: 5 },
+  ]);
+  assert.deepEqual(Object.keys(routes), [
+    "GET documents.get",
+    "PUT documents.save",
+  ]);
+  assert.deepEqual(routes["GET documents.get"], {
+    count: 2,
+    p50: 10,
+    p95: 30,
+    max: 30,
+    dbStatementsP95: 5,
+    dbStatementsMax: 5,
+    dbMsP95: 4,
+  });
+  assert.equal(routes["PUT documents.save"].dbStatementsMax, 9);
+  // A line without database cost still counts, with no statement figures.
+  assert.equal(
+    summarizeServerLog([
+      { event: "request-complete", method: "GET", route: "r", durationMs: 1 },
+    ])["GET r"].dbStatementsP95,
+    null,
   );
 });

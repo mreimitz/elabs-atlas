@@ -4,7 +4,7 @@ title: "Managed workload capacity and browser performance budgets"
 description: "Managed workload capacity and browser performance budgets"
 tags: ["roadmap", "DG-62", "internal-v1", "azure-internal", "M4", "P0"]
 timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-74", "DG-75", "DG-76", "DG-58"]
 effort: "M (estimate; revalidate before implementation)"
 milestone: "M4"

@@ -6,9 +6,9 @@
  * scripts/tests/fixtures/erd-scenes.mjs written back as YAML), twenty-keys.yaml and
  * twenty-names.yaml (the same with `detail: keys` / `names`) and star.yaml (a fact table and six
  * dimensions, `arrangement: star`), copies of the shipped starters/erd/star.yaml and data-model.yaml
- * (starter-star.yaml, starter-data-model.yaml) and banking.yaml, created through the merged MCP
- * path: `diagram_create(kind: erd, starter: <the pack's model-import starter>, model)` over the dev
- * server's /mcp with the pack's sample model (its starters.json, `erd.model`). Reduced motion throughout.
+ * (starter-star.yaml, starter-data-model.yaml) and banking.yaml, the pack's sample model (its
+ * starters.json, `erd.model`) through the conversion the model-import starter of `diagram_create`
+ * uses (DG-113 removed the local /mcp endpoint this went through). Reduced motion throughout.
  *
  * (a) 20 tables on the canvas in all three view modes (switched with the Detail control): every
  *     relation's painted end point sits on its entity's left or right border at its column row's
@@ -43,6 +43,7 @@ import { pathToFileURL } from "node:url";
 import { chromium } from "@playwright/test";
 import { stringify } from "yaml";
 import { twentyTables } from "../scripts/tests/fixtures/erd-scenes.mjs";
+import { erdFromTablesAndKeys } from "../server/tables-and-keys-erd.mjs";
 import {
   THEME_PREFERENCE_KEY,
   packAlias,
@@ -1284,31 +1285,9 @@ for (const theme of ["light", "dark"])
   );
 
 // ── (h) Model import and the save/open round trip ─────────────────────────────────────
-/** One MCP tool call through the dev server's local /mcp endpoint (the merged code path). */
-async function mcpTool(name, args) {
-  const response = await fetch(`${base}/mcp`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      origin: base,
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
-  const body = await response.json();
-  assert.equal(body.error, undefined, JSON.stringify(body.error));
-  assert.notEqual(body.result?.isError, true, JSON.stringify(body.result));
-  const text = body.result?.content?.[0]?.text ?? "{}";
-  return JSON.parse(text);
-}
 let banking = null;
 await check(
-  `(h) Model import through diagram_create(${MODEL_STARTER})`,
+  `(h) Model import (the ${MODEL_STARTER} starter's conversion)`,
   async () => {
     const model = JSON.parse(
       await readFile(
@@ -1316,17 +1295,16 @@ await check(
         "utf8",
       ),
     );
-    const created = await mcpTool("diagram_create", {
-      path: `${DIR}/banking.yaml`,
-      kind: "erd",
-      starter: MODEL_STARTER,
-      model,
-    });
+    // DG-113: written through the conversion diagram_create uses (it writes these bytes
+    // verbatim; scripts/tests/managed-mcp-authoring.test.mjs checks the hosted tool against it),
+    // since the local /mcp endpoint is gone.
+    const created = erdFromTablesAndKeys(model);
+    await writeFile(new URL(`${DIR}/banking.yaml`, workspace), created.text);
     banking = await readFile(new URL(`${DIR}/banking.yaml`, workspace), "utf8");
     assert.match(banking, /^kind: erd$/m);
     for (const hint of ["synthetic-key", "link-table", "data-island"])
       assert.match(banking, new RegExp(`${hint}: true`), hint);
-    return `wrote ${created.path ?? `${DIR}/banking.yaml`} (${banking.split("\n").length} lines), warnings ${JSON.stringify(created.warnings ?? [])}`;
+    return `wrote ${DIR}/banking.yaml (${banking.split("\n").length} lines)`;
   },
 );
 const hintModel = (page) =>

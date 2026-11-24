@@ -17,7 +17,7 @@
  *   GET  /api/workspace/version?path=&sha=       → the raw text at that commit
  *   GET  /api/workspace/events                   → SSE, `data: { type, path, mtime? }`
  *
- * DG-35 also mounts the MCP server at `/mcp` (`server/mcp/`; POST only, JSON-RPC).
+ * DG-113 removed the local MCP endpoint (`/mcp`); AI clients use the hosted one.
  *
  * Catalog requests use the same local guard and error shape as workspace requests.
  * Product metadata is written by the MCP fill loop or the maintainer's editor.
@@ -46,9 +46,6 @@ import * as catalog from "./catalog-fs.mjs"; // DG-24
 import { refuseNonLocal } from "./local-guard.mjs";
 import * as workspace from "./workspace-fs.mjs";
 import * as components from "./components-fs.mjs";
-import { createMcpMiddleware } from "./mcp/http.mjs";
-import { createPrompts } from "./mcp/prompts.mjs";
-import { createToolRegistry } from "./mcp/tools/index.mjs";
 import { createSpecBridge } from "./spec-bridge.mjs";
 import { LOCAL_SESSION } from "./session.mjs";
 
@@ -399,7 +396,7 @@ export function atlasWorkspace() {
       // Vite already watches its root (the app); adding ROOT makes the dependency explicit.
       server.watcher.add(workspace.ROOT);
       const events = createEvents(server.watcher);
-      // DG-24: one spec bridge for the catalog route and the MCP tools.
+      // DG-24: one spec bridge for the catalog route.
       const bridge = createSpecBridge(server);
       // DG-24: Vite watches its root, so `catalog/` is watched already.
       const unwatchCatalog = watchCatalog(server.watcher, events);
@@ -466,12 +463,7 @@ export function atlasWorkspace() {
           error: `No route ${req.method} /api/session${req.url ?? ""}.`,
         });
       });
-      // DG-35: the MCP server, on the same origin as the app (http://localhost:6180/mcp).
-      const ctx = { tools: createToolRegistry(), bridge, events };
-      ctx.prompts = createPrompts();
-      // R1 cut resources: an empty stub, so `resources/list` answers `[]` for a client that asks.
-      ctx.resources = { list: async () => [], read: async () => null };
-      server.middlewares.use("/mcp", createMcpMiddleware(ctx));
+      // DG-113: no MCP endpoint here; AI clients use the hosted endpoint (docs/managed-mcp.md).
     },
     // Workspace files are documents, not modules: a `?raw` import of one (the store's seed,
     // `src/state/diagram-store.ts`) must not hot-reload the page on every autosave. The app

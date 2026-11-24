@@ -34,7 +34,6 @@ const MIGRATED_DIALOGS = [
   "src/shell/workspace-tree.tsx",
   // wp/dg-188-c2a
   "src/home/create-dialog.tsx",
-  "src/home/connect-dialog.tsx",
   "src/managed/name-dialog.tsx",
   "src/managed/move-dialog.tsx",
   "src/managed/delete-folder.tsx",

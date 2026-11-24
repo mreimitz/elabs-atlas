@@ -1,8 +1,7 @@
 /**
- * DG-23 — what "Connect an LLM" shows. The source of these strings is `mcp/README.md` (DG-35);
- * this file uses them so Home and Settings show the README's instructions for the active origin.
- * Re-hardened 2026-09-28 against `mcp/README.md` and `mcp/prompts/*.md` (R1: only the prompts the server
- * actually serves — `write-story` arrives with DG-31, not yet). React-free.
+ * DG-23 — the MCP server name the hosted connect snippets register, and the prompts the server
+ * serves (`mcp/prompts/*.md`; tests compare them). DG-113 removed the local endpoint and its
+ * "Connect an LLM" help, which these strings used to feed. React-free.
  */
 
 import { packText } from "../themes/base-theme-data.mjs";
@@ -32,24 +31,6 @@ const ICON_PACK_LIST = `${ICON_PACKS.slice(0, -1).join(", ")} or ${ICON_PACKS.at
 
 /** The server name every snippet registers. */
 export const ATLAS_MCP_NAME = "atlas";
-
-/** The dev middleware mounts MCP on the same origin as the app, even on a non-default port. */
-export function atlasMcpConnection(origin: string) {
-  const url = `${origin}/mcp`;
-  return {
-    url,
-    claudeCodeCommand: `claude mcp add --transport http ${ATLAS_MCP_NAME} ${url}`,
-    // Claude Desktop starts a local command; mcp-remote bridges that command to HTTP.
-    claudeDesktopConfig: `{
-  "mcpServers": {
-    "${ATLAS_MCP_NAME}": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "${url}"]
-    }
-  }
-}`,
-  };
-}
 
 export interface AtlasPromptArgument {
   name: string;

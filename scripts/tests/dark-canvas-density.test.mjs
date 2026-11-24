@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
 import { baseSchemes } from "../../src/themes/base-theme-data.mjs";
+import { packAlias, THEME_FAMILY } from "../../tests/pack-values.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // The live canvas reads client stores with no server snapshot; render on the server from each
@@ -113,6 +114,34 @@ test("another canvas value is a positioned not-in-enum and invalid-style error",
       i.message.includes("Use default or dark for the canvas."),
     ),
   );
+});
+
+// DG-113: the style selection rules a save is checked against (was tests/style-mcp.mjs over
+// local /mcp). A visual profile on its own lens is valid; a technical-only name as visual, a
+// visual profile as technical, an unknown profile and an unknown key are positioned errors.
+test("style selection: a profile on the wrong lens, an unknown profile or key is a positioned invalid-style error", () => {
+  const source = 'diagram: "1"\nnodes: [{id: a}, {id: b}]\nflows: ["a -> b"]\n';
+  const styled = (style) => `${source}style: ${JSON.stringify(style)}\n`;
+  const marketecture = packAlias("styles", "marketecture");
+  assert.deepEqual(
+    codes(check(styled({ technical: "inherit", visual: marketecture }))),
+    [],
+  );
+  for (const style of [
+    { visual: "atlas-clean" },
+    { technical: marketecture },
+    { visual: "invented" },
+    { hero: THEME_FAMILY?.hero ?? "hero" },
+  ]) {
+    const styleIssues = real(check(styled(style))).filter(
+      (i) => i.code === "invalid-style",
+    );
+    assert.ok(styleIssues.length > 0, JSON.stringify(style));
+    for (const issue of styleIssues) {
+      assert.equal(issue.severity, "error", JSON.stringify(style));
+      assert.equal(issue.range?.start.line, 4, JSON.stringify(style));
+    }
+  }
 });
 
 test("canvas is not-for-kind outside architecture and marketecture, and is not read there", () => {

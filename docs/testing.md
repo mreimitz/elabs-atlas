@@ -86,12 +86,10 @@ node tests/lens-roundtrip.mjs
 node tests/layout-composition.mjs
 node tests/editor-completions.mjs
 node tests/visual-authoring.mjs
-node tests/visual-mcp.mjs
 node tests/diff-editor-lifecycle.mjs
 node tests/details-card.mjs
 node tests/component-preview.mjs
 node tests/component-motion.mjs
-node tests/component-references.mjs
 node tests/inline-expansion.mjs
 node tests/composite-interactions.mjs
 node tests/composite-ports.mjs
@@ -99,8 +97,6 @@ node tests/story-interactions.mjs
 STORY_MOTION=1 node tests/story-interactions.mjs
 node tests/story-room.mjs
 node tests/story-example.mjs
-node tests/catalog-generic.mjs
-node tests/live-view.mjs
 node tests/live-view-shell.mjs
 node scripts/check-view-mode.mjs
 node tests/lens-recovery.mjs
@@ -154,7 +150,7 @@ The diff lifecycle check stresses rapid preview closure while a normal YAML edit
 
 ## Style profiles and lens integration
 
-Run `node --test scripts/tests/style-profiles.test.mjs` for loader/cascade/config/schema and renderer contract checks. With the isolated server running, `DIAGRAM_URL=http://localhost:5444 node tests/style-mcp.mjs` proves server validation and `DIAGRAM_URL=http://localhost:5444 node tests/style-profiles.mjs` checks actual four-theme paint, read-only switching, mid-morph theme changes and config reload. The browser check temporarily replaces `workspace/atlas.config.yaml` and restores it in `finally`; use only the test checkout. Optional `STYLE_EVIDENCE` saves screenshots and JSON.
+Run `node --test scripts/tests/style-profiles.test.mjs` for loader/cascade/config/schema and renderer contract checks. `scripts/tests/dark-canvas-density.test.mjs` checks the style selection errors a save is refused for. With the isolated server running, `DIAGRAM_URL=http://localhost:5444 node tests/style-profiles.mjs` checks actual four-theme paint, read-only switching, mid-morph theme changes and config reload. The browser check temporarily replaces `workspace/atlas.config.yaml` and restores it in `finally`; use only the test checkout. Optional `STYLE_EVIDENCE` saves screenshots and JSON.
 
 ## Offline interactive publishing
 

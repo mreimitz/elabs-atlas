@@ -8,7 +8,7 @@ Read the maintained [Atlas MCP authoring instructions](../../atlas/SKILL.md) and
 
 Atlas has one runtime (DG-113): the hosted server. If the `atlas` MCP server is not connected, start hosted Atlas with `pnpm dev` (test sign-in, Docker for PostgreSQL), sign in, create a personal API key in Settings → Personal → API keys, and export it as `ATLAS_API_KEY` before starting the session; the project's `.mcp.json` connects `atlas` to `http://localhost:6181/mcp` with that key as a Bearer header. The MCP session acts as that person, with their access and nothing more. Client setup and the tool contract: docs/managed-mcp.md (`docs/managed-mcp.md#client-setup`).
 
-The file-based local MCP server (`pnpm dev:local`, `http://localhost:6180/mcp`, `mcp/README.md`) is being retired; use it only when the owner asks for local mode.
+The file-based local mode no longer serves MCP (DG-113 removed its `/mcp` endpoint); connect to hosted Atlas as above.
 
 ## Documents
 

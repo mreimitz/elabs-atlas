@@ -366,13 +366,13 @@ test("DG-194: Personal offers the editor toolbar, Top bar + bubble by default or
   }
 });
 
-test("MCP connection: localhost help in local mode, the hosted endpoint with a key otherwise", () => {
+test("MCP connection: local mode says it has no endpoint, the hosted endpoint with a key otherwise", () => {
+  // DG-113: the local MCP endpoint is gone, so local mode offers no endpoint to copy.
   const localHtml = sheet(local, { tab: "mcp" });
-  assert.match(localHtml, new RegExp(`${ORIGIN}/mcp`));
-  assert.match(
-    localHtml,
-    /The local MCP endpoint is available while pnpm dev:local is running/,
-  );
+  assert.match(localHtml, /data-slot="local-mcp-unavailable"/);
+  assert.match(localHtml, /Local mode has no MCP endpoint/);
+  assert.doesNotMatch(localHtml, new RegExp(`${ORIGIN}/mcp`));
+  assert.doesNotMatch(localHtml, /Copy server URL/);
   assert.doesNotMatch(localHtml, /Bearer/);
   const managedHtml = sheet(employee, { tab: "mcp" });
   assert.match(managedHtml, /data-slot="hosted-mcp"/);

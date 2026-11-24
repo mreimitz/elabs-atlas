@@ -8,7 +8,7 @@
  *
  * Claude Desktop is the exception to the `mcpServers` form: its `claude_desktop_config.json`
  * starts only local commands and refuses a `type: "http"` entry (owner report of 2026-10-07), so
- * it gets the `mcp-remote` bridge, as local mode's "Connect an LLM" does.
+ * it gets the `mcp-remote` bridge.
  */
 import { ATLAS_MCP_NAME } from "../home/connect-info";
 

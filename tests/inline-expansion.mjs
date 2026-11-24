@@ -1,5 +1,5 @@
 /** Expanded template copies and read-only referenced contents; original files stay byte-identical. */
-/* global process, console, window, performance, URL, localStorage, fetch */
+/* global process, console, window, performance, URL, localStorage */
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
@@ -269,63 +269,9 @@ try {
     });
     await context.close();
   }
-  let requestId = 0;
-  const tool = async (name, args) => {
-    const response = await fetch(`${base}/mcp`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: ++requestId,
-        method: "tools/call",
-        params: { name, arguments: args },
-      }),
-    });
-    const body = await response.json();
-    assert.equal(body.error, undefined);
-    return body.result;
-  };
-  const value = (result) => JSON.parse(result.content[0].text);
-  assert.equal(value(await tool("spec_validate", { text: expanded })).ok, true);
-  const authored = value(
-    await tool("spec_compile", { text: expanded }),
-  ).diagram;
-  assert.equal(
-    authored.nodes.some((node) => node.id.includes(".")),
-    false,
-  );
-  const created = await tool("diagram_create", {
-    path: `${folder}/mcp-inline.yaml`,
-    text: expanded,
-  });
-  assert.notEqual(created.isError, true, JSON.stringify(created));
-  const blocked = await tool("compose_set", {
-    path: `${folder}/mcp-inline.yaml`,
-    target: "tenant.qtdi",
-    patch: { title: "Forbidden" },
-  });
-  assert.equal(blocked.isError, true);
-  assert.match(blocked.content[0].text, /edit that file/);
-  assert.equal(
-    await readFile(new URL("mcp-inline.yaml", root), "utf8"),
-    expanded,
-  );
-  const collapsed = await tool("compose_set", {
-    path: `${folder}/mcp-inline.yaml`,
-    target: "tenant",
-    patch: { expand: false },
-  });
-  assert.notEqual(collapsed.isError, true, JSON.stringify(collapsed));
-  const invalid = value(
-    await tool("spec_validate", {
-      text: expanded.replaceAll("tenant.qtdi", "tenant.invented"),
-    }),
-  );
-  assert.equal(invalid.ok, false);
-  assert.ok(invalid.issues.some((issue) => issue.code === "unknown-endpoint"));
-  results.push({
-    mcp: "expanded validate/create, original AST compile, inner-write refusal, root toggle, invalid endpoint refusal",
-  });
+  // DG-113: the MCP part (validate, compile, the refusal of an inner target) went with the
+  // local /mcp endpoint; scripts/tests/managed-mcp-authoring.test.mjs covers the refusal on the
+  // hosted endpoint.
   assert.equal(hash(await readFile(template, "utf8")), hash(original));
   assert.equal(hash(await readFile(component, "utf8")), hash(originalChild));
   assert.deepEqual(errors, []);

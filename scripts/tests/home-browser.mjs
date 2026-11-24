@@ -218,30 +218,6 @@ try {
     await retry.waitFor({ state: "hidden" });
     await page.locator('[data-slot="home-browser"]').waitFor();
     await screenshot("retry-recovered");
-    await page
-      .getByRole("button", { name: "Connect an LLM", exact: true })
-      .click();
-    const dialog = page.getByRole("dialog");
-    await dialog
-      .getByRole("button", { name: "Copy Claude Desktop config", exact: true })
-      .click();
-    await dialog
-      .getByText("Selected — press Ctrl+C or ⌘C to copy", { exact: true })
-      .waitFor();
-    assert.match(
-      await page.evaluate(() => document.getSelection()?.toString()),
-      /mcpServers/,
-    );
-    await dialog
-      .getByText("Selected — press Ctrl+C or ⌘C to copy", { exact: true })
-      .waitFor({ state: "hidden", timeout: 6000 });
-    await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(
-      await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
-      true,
-    );
-    await screenshot("connect-phone-fallback-cleared");
-    await page.keyboard.press("Escape");
   }
   assert.deepEqual(errors, []);
   console.log(
@@ -254,7 +230,6 @@ try {
       recentCopyMarkers: true,
       foldersUsedInTabs: true,
       retryKeyboardRecovery: process.env.ATLAS_COPY_ONLY !== "1",
-      clipboardFallbackExpires: process.env.ATLAS_COPY_ONLY !== "1",
       consoleErrors: errors,
     }),
   );

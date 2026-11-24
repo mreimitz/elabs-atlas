@@ -1,47 +1,17 @@
 # Atlas MCP server
 
-> **Being retired (DG-113, owner decision 2026-10-10).** Atlas has one runtime: the hosted server.
-> Connect AI clients to the hosted MCP endpoint with a personal API key instead: run `pnpm dev`
+> **Local endpoint removed (DG-113 slice 1, 2026-11-24; owner decision 2026-10-10).** Atlas has
+> one runtime: the hosted server. The file-based local mode (`pnpm dev:local`) no longer answers
+> `/mcp`. Connect AI clients to the hosted MCP endpoint with a personal API key: run `pnpm dev`
 > (hosted Atlas, test sign-in), create a key in Settings → Personal → API keys and use
 > `http://localhost:6181/mcp`, as this repository's `.mcp.json` does (it reads the key from
-> `ATLAS_API_KEY`). Setup for every client: [docs/managed-mcp.md](../docs/managed-mcp.md#client-setup).
-> This file describes the local file-mode server, which runs only with `pnpm dev:local` until its
-> code is removed.
+> `ATLAS_API_KEY`). Setup for every client and the hosted tool list:
+> [docs/managed-mcp.md](../docs/managed-mcp.md#client-setup).
 
-Atlas's dev server is also an MCP server: an LLM session (Claude Code, Claude Desktop) reads,
-writes and validates the diagrams in `workspace/`. Atlas itself calls no model and
-holds no key. It answers only requests addressed to localhost, and only while
-`pnpm dev:local` runs (not `vite preview`).
-
-Endpoint: `http://localhost:6180/mcp`
-
-This file is the source of the connect instructions. Home and Settings use the app's current
-origin for the endpoint, so their copyable snippets also work when Vite uses another local port.
-
-## Claude Code
-
-```sh
-claude mcp add --transport http atlas http://localhost:6180/mcp
-```
-
-## Claude Desktop
-
-Add to `claude_desktop_config.json`, then restart Claude Desktop. Its config starts local
-commands, so the `mcp-remote` bridge connects it to the HTTP endpoint (npx fetches it when
-Claude Desktop starts; it is not a dependency of this repo):
-
-```json
-{
-  "mcpServers": {
-    "atlas": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "http://localhost:6180/mcp"]
-    }
-  }
-}
-```
-
-Not verified yet: no Claude Desktop session has connected this way so far.
+The rest of this file describes the local tool definitions (`server/mcp/handler.mjs`,
+`server/mcp/prompts.mjs`, `server/mcp/tools/`). No endpoint serves them any more; they stay only
+because tests and the contract inventory still compare against them, until a later DG-113 slice
+removes them. The hosted endpoint's tools are documented in `docs/managed-mcp.md`.
 
 ## Prompts
 
@@ -52,8 +22,8 @@ Not verified yet: no Claude Desktop session has connected this way so far.
 
 ## A first session
 
-1. Start Atlas on your chosen local port.
-2. Connect as above; ask for a diagram about your subject in a sentence or three (or use the
+1. Start hosted Atlas (`pnpm dev`).
+2. Connect as in `docs/managed-mcp.md`; ask for a diagram about your subject in a sentence or three (or use the
    `author-diagram` prompt). The session asks what you have not said yet: whether it is a reusable
    component or a standalone diagram, which kind fits, which starter, and where to save it.
    If the kind is unspecified, it suggests viable types from `diagram_kinds`, shows a small
@@ -190,8 +160,7 @@ relationship and the `atlas/references/` directory intact. The `atlas` entry ski
 task to the specialist; clients without explicit skill activation read the linked file.
 Existing invocations of `atlas` remain valid. Installing only `atlas/` is now incomplete.
 
-Hosted Atlas is the default; legacy local mode requires an explicit request and its separate
-reference. Discovery uses the existing connected tool schemas and `guide`; no new server
+Hosted Atlas is the only MCP endpoint; local mode serves none since DG-113. Discovery uses the existing connected tool schemas and `guide`; no new server
 capability endpoint is introduced. The illustration specialist includes a capability check:
 this skill set does not yet distribute the native build toolkit or create an MCP-only builder.
 Versioned packaging, automated drift checks and external-client evaluation remain planned.

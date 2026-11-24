@@ -1,5 +1,6 @@
 /**
- * Settings → MCP connection. Local mode keeps the localhost endpoint help (DG-23/DG-35, no key).
+ * Settings → MCP connection. Local mode has no MCP endpoint (DG-113 removed it), so it says where
+ * assistants connect instead.
  * A managed session shows the hosted endpoint (DG-82, `{origin}/mcp`, streamable HTTP) and how an
  * MCP client sends one of the person's API keys, as docs/managed-mcp.md ("Client setup")
  * describes it: a Claude Code command, a Claude Desktop configuration (the `mcp-remote` bridge,
@@ -27,13 +28,14 @@ import {
   type McpSkills,
 } from "../managed/mcp-skills";
 import { managedClient } from "../managed/store";
-import { CONNECT_LABELS, ConnectSections } from "../home/connect-dialog";
 import { apiKeysActions, useApiKeys } from "../managed/api-keys/store";
 import { CopySnippet } from "./copy-snippet";
 import { API_KEY_PLACEHOLDER, hostedMcpConnection } from "./hosted-mcp";
 
 export const MCP_LABELS = {
   title: "MCP connection",
+  localUnavailable:
+    "Local mode has no MCP endpoint. Connect AI assistants to hosted Atlas with a personal API key.",
   hostedDescription:
     "Connect an AI assistant (an MCP client) to this Atlas. It works as you, with everything you are allowed to do here.",
   serverUrl: "Server URL",
@@ -78,10 +80,9 @@ export function McpTab({
 }) {
   if (!managed)
     return (
-      <div className="flex flex-col gap-5">
-        <Text tone="muted">{CONNECT_LABELS.description}</Text>
-        <ConnectSections />
-      </div>
+      <Text tone="muted" data-slot="local-mcp-unavailable">
+        {MCP_LABELS.localUnavailable}
+      </Text>
     );
   return (
     <HostedMcpSections

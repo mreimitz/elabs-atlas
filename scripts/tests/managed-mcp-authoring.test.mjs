@@ -539,6 +539,25 @@ test("compose refusals mirror local and write nothing", async () => {
     assert.match(result.value.issues[0], message);
     assert.equal(saved.length, 0);
   }
+  // DG-113: an id inside a referenced diagram (a node drawn by `expand: true`)
+  // is that diagram's, never this one's (was tests/inline-expansion.mjs over
+  // local /mcp).
+  {
+    const referencing =
+      'diagram: "1"\ntitle: Parent # c\nnodes:\n  - id: tenant\n    ref: ws/shared/tenant\n    expand: true\n';
+    const { call, saved } = hosted({ yaml: referencing });
+    const result = await call("compose_set", {
+      ...PRE,
+      target: "tenant.qtdi",
+      patch: { title: "Forbidden" },
+    });
+    assert.equal(result.value.code, "invalid-request");
+    assert.match(
+      result.value.issues[0],
+      /^tenant\.qtdi is inside ws\/shared\/tenant; edit that diagram instead\.$/,
+    );
+    assert.equal(saved.length, 0);
+  }
   // An edit that adds an error is refused with its diagnostics.
   {
     const { call, saved } = hosted({ yaml: COMMENTED });

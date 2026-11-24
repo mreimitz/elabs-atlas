@@ -1,7 +1,8 @@
 # Legacy local tool reference
 
-Local mode only (the retiring file-based server). Hosted clients never read this page; the
-hosted mapping is in [shared workflow](shared-workflow.md), "Hosted tool mapping".
+Historical: the retiring file-based server no longer serves MCP (DG-113 removed its `/mcp`
+endpoint), so no client can call these tools. Hosted clients never read this page; the hosted
+mapping is in [shared workflow](shared-workflow.md), "Hosted tool mapping".
 
 ## Local tool mapping
 

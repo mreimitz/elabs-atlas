@@ -1,8 +1,7 @@
 /**
  * A multi-line snippet with its own named copy button. It wraps instead of scrolling, so a long
  * command or JSON block always fits the Settings pane; when the clipboard is unavailable it
- * selects its own text, so a manual copy takes one keystroke (the same fallback the local
- * "Connect an LLM" snippets use).
+ * selects its own text, so a manual copy takes one keystroke.
  */
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";

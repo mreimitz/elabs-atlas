@@ -13,7 +13,7 @@ This folder contains repository instructions for Claude Code. `CLAUDE.md` is the
 | `agents/experience-engineer.md`      | UI, rendering, interaction, and export implementation                  |
 | `agents/platform-engineer.md`        | Local API and managed platform implementation                          |
 | `skills/atlas-change/`               | Feature delivery and verification workflow                             |
-| `skills/atlas-diagram/`              | Diagram authoring through the local MCP server                         |
+| `skills/atlas-diagram/`              | Diagram authoring through the hosted MCP endpoint                      |
 | `skills/next-wp/`                    | Roadmap runner: next DG items in worktree subagents, validate, retire  |
 | `skills/repo-cleanup/`               | Read-only audit of tokens, docs and repo bloat (vendored, Biome style) |
 | `commands/quality.md`                | `/quality` — all gates, reported honestly                              |

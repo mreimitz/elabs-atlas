@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story navigation controller and the scene adapter contract"
 description: "Build the pure navigation model shared by Present and Explore (Continue, Explore with contextual return, Return, Back over actual history, Go to, Map, deep links without fabricated history, per-instance return for repeated linked sections) and the scene adapter contract (load, render, focus, local beats, pause, dispose, capture/restore, static fallback, accessible description) that every scene type implements, with session state living only in the open tab."
 tags: ["roadmap", "DG-289"]
-timestamp: "2026-11-24T10:45:29Z"
+timestamp: "2026-11-24T13:02:53Z"
 status: "active"
 depends_on: ["DG-288"]
 effort: "M (4–5 days)"

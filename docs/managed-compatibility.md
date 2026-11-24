@@ -203,6 +203,9 @@ exits non-zero on any regression, with one line per failed expectation. CI runs 
 - `--engine <path>` checks a previously built engine bundle (`content-engine.mjs`, as produced by
   `scripts/build-managed-engine.mjs`) instead of building the current source.
 - `--corpus <dir>` uses another corpus directory (used by the runner's own tests).
+- `--previous <git-ref>` checks whether that commit (the live release, before a new one goes out)
+  can read the current corpus; see "Previous version" below. It cannot be combined with
+  `--engine` or `--update`.
 - `--update` regenerates the case expectations in `corpus.json` from the engine. It refuses to run
   when `CI` is set. Review the diff: a changed expectation is an intentional compatibility break.
 
@@ -212,13 +215,29 @@ inspection result, and dry-run upgrade behavior (original text untouched, `dryRu
 `upgrade(upgrade(x)) == upgrade(x)` with no second change). It proves the engine under test still
 reads and previews everything the corpus froze. It does not prove rendering or storage behavior.
 
-Previous-binary (N-1 application) compatibility is not yet proven. It needs a retained previous
-engine artifact: the runner can consume one through `--engine`, but no release process produces or
-stores such an artifact today. Until it does, this runner only covers the current build against
-the frozen corpus.
+### Previous version (DG-61)
 
-This does not prove visual layout/rendering, editor quick-fix UI, previous application binary
-compatibility, database durability, concurrent publication, external identity, Azure readiness,
+A rollback switches the application back while the documents the new version saved stay in the
+database, so the previous version must read them. `pnpm compat:corpus --previous <git-ref>` builds
+that commit from git in a throwaway directory (`git archive`; this checkout's `node_modules` when
+the lockfile, `package.json` and `patches/` are the same, otherwise a frozen-lockfile install), runs
+its own engine build, and reads every current corpus fixture through that commit's own adapter
+(`server/managed/content-compatibility.mjs`) and engine. Nothing in the checkout is written and the
+directory is removed afterwards. It fails (exit 1) when the previous version throws, does not keep
+the exact source text, reports an error without a source location, previews an upgrade that is not
+a dry run or not idempotent, or reads a document this version reads as valid with other nodes or
+edges. A document the previous version reads as not valid while this version reads it is listed
+("shown as unreadable, text kept") and does not fail: after a rollback it would show as unreadable
+until the new version returns, and its text stays intact. Exit 2 when the ref is unknown or the
+build fails.
+
+It proves what the corpus covers, through the previous version's content engine only: not the
+previous application's database schema (a release with a migration cannot be rolled back by
+switching, `docs/managed-deployment.md`), its routes or its rendering. The release step names the
+live commit to pass (`.claude/commands/release.md`, step 3); nothing runs it automatically.
+
+This does not prove visual layout/rendering, editor quick-fix UI, the previous application's
+routes and schema, database durability, concurrent publication, external identity, Azure readiness,
 backup restore, or cloud rollout. Those need their respective integration evidence.
 
 ## Raw authoring comparison

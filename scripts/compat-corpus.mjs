@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Frozen-corpus compatibility runner (DG-60). Read-only unless --update (refused when CI is set).
+// DG-61: --previous <git-ref> reads the current corpus with that commit's own adapter and engine.
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -166,19 +167,23 @@ export function parseArgs(argv) {
     json: false,
     update: false,
     engine: null,
+    previous: null,
     corpus: defaultCorpus,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--json") options.json = true;
     else if (arg === "--update") options.update = true;
-    else if (arg === "--engine" || arg === "--corpus") {
+    else if (arg === "--engine" || arg === "--corpus" || arg === "--previous") {
       const value = argv[++i];
       if (!value) throw new Error(`${arg} needs a value`);
       if (arg === "--engine") options.engine = value;
+      else if (arg === "--previous") options.previous = value;
       else options.corpus = resolve(value);
     } else throw new Error(`Unknown argument: ${arg}`);
   }
+  if (options.previous && (options.engine || options.update))
+    throw new Error("--previous cannot be combined with --engine or --update");
   return options;
 }
 
@@ -194,6 +199,7 @@ export async function main(
     );
     return 2;
   }
+  if (options.previous) return mainPrevious(options, out);
   const engine = await loadEngine(options.engine);
   try {
     if (options.update) {
@@ -256,6 +262,59 @@ export async function main(
     return ok ? 0 : 1;
   } finally {
     await engine.__cleanup?.();
+  }
+}
+
+/**
+ * DG-61 `--previous <git-ref>`: can that version read everything the current corpus froze?
+ * Exit 1 when it would lose or change a saved document after a rollback; documents it would
+ * only show as unreadable (text kept) are listed and do not fail the run.
+ */
+async function mainPrevious(options, out) {
+  const { buildPrevious, readCorpus, runPrevious } =
+    await import("./compat-previous.mjs");
+  const built = await buildPrevious(options.previous, {
+    log: (line) => process.stderr.write(`${line}\n`),
+  });
+  try {
+    const read = (name) => readFile(join(options.corpus, name), "utf8");
+    const { ok, results } = await runPrevious({
+      dir: built.dir,
+      corpus: await readCorpus(options.corpus),
+      read,
+      dependencies: await Promise.all(dependencyDefinitions(read)),
+    });
+    const unreadable = results.filter((r) => r.unreadable).map((r) => r.file);
+    const label = `${options.previous} (${built.sha.slice(0, 8)})`;
+    if (options.json) {
+      out(
+        `${JSON.stringify(
+          {
+            ok,
+            previous: label,
+            total: results.length,
+            failed: results.filter((r) => !r.ok).length,
+            unreadable,
+            results,
+          },
+          null,
+          2,
+        )}\n`,
+      );
+    } else {
+      for (const r of results) {
+        out(
+          `${r.ok ? "PASS" : "FAIL"} ${r.file}${r.unreadable ? " (previous version shows it as unreadable, text kept)" : ""}\n`,
+        );
+        for (const f of r.failures) out(`     - ${f}\n`);
+      }
+      out(
+        `\n${ok ? "Previous version reads the corpus safely" : "ROLLBACK REGRESSION"}: ${results.filter((r) => r.ok).length}/${results.length} passed, ${unreadable.length} shown as unreadable (previous: ${label})\n`,
+      );
+    }
+    return ok ? 0 : 1;
+  } finally {
+    await built.cleanup();
   }
 }
 

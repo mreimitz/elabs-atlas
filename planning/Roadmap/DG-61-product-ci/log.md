@@ -1,5 +1,9 @@
 # DG-61 log
 
+## 2026-11-24
+
+* **Previous-version corpus check (open gap 1, local slice; base 00a40278)**: `pnpm compat:corpus --previous <git-ref>` (`scripts/compat-previous.mjs`) extracts that commit with `git archive` into a throwaway directory, reuses this checkout's `node_modules` when the lockfile, manifest and patches match (otherwise a frozen-lockfile install), builds that commit's own content engine, and reads every current corpus fixture through that commit's own adapter. It fails when the previous version throws, does not keep the exact text, reports an error without a location, previews an upgrade that is not a dry run or not idempotent, or draws a valid document with other nodes or edges; documents it cannot read (text kept) are listed, not failed. `/release` step 3 now runs it against the live commit. Evidence: `node --test scripts/tests/compat-previous.test.mjs` 5/5 and `scripts/tests/compat-corpus.test.mjs` 6/6; revert proof (the redraw rule disabled) fails one test; real runs `--previous HEAD` (same dependencies) and `--previous a7443d1c` (2026-11-14, other dependencies, install path) both 21/21, 0 unreadable, throwaway directories removed. Not done: an automatic run on the live release path, and the other open gaps (tests on the exact released commit and image, release workflow actions pinned by SHA). The live step (a failing check seen to stop a release) stays moved to pilot acceptance (DG-123, not yet in this repo).
+
 ## 2026-10-26
 
 * **Release scope**: This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). The live step (a failing check seen to stop a release) moved to DG-123; the code gaps stay open as later work.

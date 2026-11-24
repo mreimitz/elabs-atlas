@@ -75,7 +75,7 @@ release: internal-v1
 
 Checked against main `8e3162e3`'s code and tests, not against this log. Still missing:
 
-- Nothing keeps the previous release's engine to replay the compatibility corpus against it, so no check proves a rollback can read what the new version saved (`--engine` exists, nothing feeds it).
+- Nothing keeps the previous release's engine to replay the compatibility corpus against it, so no check proves a rollback can read what the new version saved (`--engine` exists, nothing feeds it). Since 2026-11-24: `pnpm compat:corpus --previous <git-ref>` builds the given commit's engine from git and reads the current corpus through its own adapter, and `/release` step 3 runs it against the live commit; it still runs by hand, not in an automatic release check.
 - The live release path (the registry task) runs no tests on the exact commit and image it ships, and a hand-started run records `acr-run-<id>` instead of the commit.
 - `release.yml` still pins its actions by tag, not by commit SHA.
 - No failing check has ever been seen to stop a release (GitHub Actions is blocked by billing).

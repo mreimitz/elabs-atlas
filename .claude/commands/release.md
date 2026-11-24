@@ -109,7 +109,10 @@ when the release has new migrations, and only from a verified mapping or the own
    any new files in `server/managed/migrations/` — they run against the live database before
    the switch. Also check that no already-applied migration (numbered at or below the live
    schema) changed: `git diff --name-status <live> origin/main -- server/managed/migrations`
-   must show only `A` lines, or the migrate job stops with `migration-checksum-drift`.
+   must show only `A` lines, or the migrate job stops with `migration-checksum-drift`. Then run
+   `pnpm compat:corpus --previous <live>` (a few minutes): exit 1 means the live version could not
+   safely read what this release saves, so switching back would break documents; stop and tell the
+   owner. Documents it lists as unreadable keep their text; mention them in plain words.
 4. Nothing new: say so and stop. Argument `status`: stop here.
 5. New migrations mean this release cannot be undone by switching back: the previous version
    requires the exact old schema (`docs/managed-deployment.md`, "Forward fix only"). Tell the

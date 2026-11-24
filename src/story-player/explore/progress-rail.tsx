@@ -12,6 +12,9 @@
  *   so the line takes none of them.
  * - On a phone only the current station is drawn, centred between the flow icon and the pad
  *   (target-28).
+ * - A route longer than the line has room for (46 stations need about 1280 px) scrolls sideways
+ *   inside the line, as a route on the story page does, and each step brings the current station
+ *   into view. Without that the stations spilled over the pad and took its clicks.
  */
 import { memo, useCallback, useEffect, useRef, type ReactElement } from "react";
 import { cn } from "@elabs-ai/components-ui/lib/cn";
@@ -42,14 +45,32 @@ export function ProgressRail({ model, onStop }: ProgressRailProps) {
   });
   const at = model.at ?? -1;
 
+  // A long route scrolls inside the line: the current station stays in view, centred when the
+  // line had to move. Only the line scrolls, never the page (no scrollIntoView).
+  const line = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const box = line.current;
+    if (!box || box.scrollWidth <= box.clientWidth) return;
+    const station = box.querySelector<HTMLElement>("[aria-current='step']");
+    if (!station) return;
+    const edge = box.getBoundingClientRect();
+    const mark = station.getBoundingClientRect();
+    if (mark.left >= edge.left && mark.right <= edge.right) return;
+    box.scrollLeft += mark.left + mark.width / 2 - (edge.left + edge.width / 2);
+  }, [at, model.route]);
+
   return (
     <nav
       aria-label={READER_LABELS.rail}
       data-explore="rail"
       data-route={model.route}
-      className="flex min-w-0 flex-1 justify-center"
+      className="flex min-w-0 flex-1 justify-center self-stretch"
     >
-      <ol className="flex w-full max-w-[760px] items-center">
+      <ol
+        ref={line}
+        data-explore="rail-line"
+        className="flex w-full max-w-[760px] min-w-0 items-center self-stretch overflow-x-auto overflow-y-hidden px-1 [scrollbar-width:thin]"
+      >
         {model.stops.map((stop, n) => {
           const id = [
             stop.key,

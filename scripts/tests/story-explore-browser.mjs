@@ -560,8 +560,27 @@ await test("detours: overview > architecture, Return restores scene and adapter 
     ["s-arch", 1],
   );
   await shot(page, "scene-with-choices-detail");
-  // Inside a detour, Down is the scene's next detour (the old second Explore).
+  // DG-442 (owner 2026-11-23, "Down goes deeper"): inside a detour whose scene has a detour of
+  // its own, Down enters that one; Up comes back to the scene it hangs from.
   await press(page, "down");
+  assert.deepEqual(
+    [(await view(page)).scene, (await view(page)).stack],
+    ["s-security", 2],
+  );
+  await press(page, "up");
+  assert.deepEqual(
+    [(await view(page)).scene, (await view(page)).stack],
+    ["s-arch", 1],
+  );
+  // Up again returns to the overview, the scene the first detour hangs from.
+  await press(page, "up");
+  assert.deepEqual(
+    [(await view(page)).scene, (await view(page)).stack],
+    ["s-overview", 0],
+  );
+  // The overview's second detour has no detour of its own; its Next goes back to the overview.
+  await detour(page, "How the engine works").click();
+  await idle(page);
   assert.deepEqual(
     [(await view(page)).scene, (await view(page)).stack],
     ["s-engine", 1],
@@ -759,9 +778,12 @@ for (const theme of ["light", "dark"])
       box.x >= 0 && box.x + box.width <= 360 && box.width >= 360 - 24,
       `the stage fills the phone width: ${JSON.stringify(box)}`,
     );
-    // Every visible control lies inside the viewport width and is at least 24 px tall.
-    const outside = await page.evaluate(() =>
-      [...document.querySelectorAll("button, a[href]")]
+    // Every visible control lies inside the viewport width and is at least 24 px, or, as WCAG
+    // 2.5.8 allows, a 24 px circle on its centre meets no other control (the spacing exception
+    // the hosted walk's storyExplorePhoneWalk applies; the route line's 20 px current station
+    // passes by it).
+    const outside = await page.evaluate(() => {
+      const controls = [...document.querySelectorAll("button, a[href]")]
         .filter(
           (el) =>
             el.getClientRects().length &&
@@ -771,15 +793,31 @@ for (const theme of ["light", "dark"])
           el: el.textContent?.trim() || el.getAttribute("aria-label"),
           r: el.getBoundingClientRect(),
         }))
+        .filter(({ r }) => r.width > 0);
+      const small = ({ r }) => r.width < 24 || r.height < 24;
+      const centre = ({ r }) => [r.left + r.width / 2, r.top + r.height / 2];
+      const toRect = ([x, y], { r }) =>
+        Math.hypot(
+          Math.max(r.left - x, 0, x - r.right),
+          Math.max(r.top - y, 0, y - r.bottom),
+        );
+      const spaced = (c) =>
+        controls.every((o) => {
+          if (o === c) return true;
+          const [x, y] = centre(c);
+          if (!small(o)) return toRect([x, y], o) >= 12;
+          const [u, v] = centre(o);
+          return Math.hypot(x - u, y - v) >= 24;
+        });
+      return controls
         .filter(
-          ({ r }) =>
-            r.width > 0 && (r.left < 0 || r.right > 360 || r.height < 24),
+          (c) => c.r.left < 0 || c.r.right > 360 || (small(c) && !spaced(c)),
         )
         .map(
           ({ el, r }) =>
-            `${el} ${Math.round(r.left)}-${Math.round(r.right)} h${Math.round(r.height)}`,
-        ),
-    );
+            `${el} ${Math.round(r.left)}-${Math.round(r.right)} ${Math.round(r.width)}x${Math.round(r.height)}`,
+        );
+    });
     assert.deepEqual(outside, []);
     await page.keyboard.press("m");
     await page.locator("[data-slot='explore-flow']").waitFor();
@@ -913,6 +951,30 @@ await test("map on a long story: the current scene, or the section holding it, i
     await idle(page);
     for (let n = 0; n < steps; n++) await press(page, "next");
     const scene = (await view(page)).scene;
+    // A route longer than the line scrolls inside it: no station lies over the pad (they took
+    // its clicks), and the current station is in view on the line.
+    const line = await page.evaluate(() => {
+      const next = document.querySelector(
+        "[data-slot='story-pad'] [data-pad='next']",
+      );
+      const r = next.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        r.left + r.width / 2,
+        r.top + r.height / 2,
+      );
+      const box = document
+        .querySelector("[data-explore='rail-line']")
+        .getBoundingClientRect();
+      const stop = document
+        .querySelector("[data-explore='rail-stop'][aria-current='step']")
+        .getBoundingClientRect();
+      return {
+        padFree: next.contains(hit),
+        stopSeen: stop.left >= box.left && stop.right <= box.right,
+      };
+    });
+    assert.ok(line.padFree, `${tag}: a station lies over the pad's Next`);
+    assert.ok(line.stopSeen, `${tag}: the current station is out of view`);
     await page.keyboard.press("m");
     await page.locator("[data-slot='explore-flow']").waitFor();
     await idle(page);

@@ -1175,7 +1175,11 @@ const RouteRowView = memo(
       target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     };
     // Tab onto a control of a frame further along (a detour toggle, in Edit its tools): the frame
-    // draws in full first and the focus moves onto the drawn control, so it is never lost.
+    // draws in full first and the focus moves onto the drawn control, so it is never lost. The
+    // drawing waits for a microtask: focus also arrives from React's own effects (coming back to
+    // the story page focuses the card of the scene just read, explore.tsx), where a synchronous
+    // flush is refused ("flushSync was called from inside a lifecycle method"); a microtask still
+    // runs before the browser paints.
     const onFocusFar = (event: React.FocusEvent<HTMLDivElement>) => {
       const target = event.target as HTMLElement;
       const cell = target.closest<HTMLElement>("[data-board-cell]");
@@ -1189,15 +1193,17 @@ const RouteRowView = memo(
       const mark = [...target.attributes].find((a) =>
         a.name.startsWith("data-board-"),
       );
-      flushSync(() => onReach(at + 2));
-      if (target.isConnected || !mark) return;
-      const selector = mark.value
-        ? `[${mark.name}="${CSS.escape(mark.value)}"]`
-        : `[${mark.name}]`;
-      strip.current
-        ?.querySelectorAll<HTMLElement>(":scope > ol > [data-board-cell]")
-        [at]?.querySelector<HTMLElement>(selector)
-        ?.focus();
+      queueMicrotask(() => {
+        flushSync(() => onReach(at + 2));
+        if (target.isConnected || !mark) return;
+        const selector = mark.value
+          ? `[${mark.name}="${CSS.escape(mark.value)}"]`
+          : `[${mark.name}]`;
+        strip.current
+          ?.querySelectorAll<HTMLElement>(":scope > ol > [data-board-cell]")
+          [at]?.querySelector<HTMLElement>(selector)
+          ?.focus();
+      });
     };
     const playLabel = L.play(row.title);
     const more = (

@@ -125,7 +125,7 @@ Per adapter, each state for light and dark, desktop (1280 px) and phone (390 px)
 - Database: the image revocation case through the managed DB suite with the existing image-asset tests.
 - Browser: Playwright on the hosted app for criteria 1–8 and 10, with a local HTTP page for the demo cases.
 - Hosted: walk step `storyScenesWalk` opens the pilot story, steps the diagram scene, activates the demo poster against the walk's local page and reads the fallback (rule one-hosted-ui).
-- Production: the demo adapter against a real outside site is a DG-123 observation (framing policies differ by site; the walk uses a local page).
+- Production: the demo adapter against a real outside site is a DG-456 observation (framing policies differ by site; the walk uses a local page).
 - Milestones map: 1 browser + hosted; 2 database + browser; 3 browser with local page; 4 browser conditional on study 7.
 
 ## Compatibility and migration
@@ -138,7 +138,7 @@ Per adapter, each state for light and dark, desktop (1280 px) and phone (390 px)
 ## Risks and assumptions
 
 - Risk: `CanvasPane` carries chrome (toolbars, lens switch) the stage must hide; study 5 measures what `presenting` and `canvasOnly` already cover before adding props.
-- Risk: outside sites refuse framing or require sign-in; the fallback is mandatory and the walk uses a local page, so production behaviour is observed, not proven (DG-123).
+- Risk: outside sites refuse framing or require sign-in; the fallback is mandatory and the walk uses a local page, so production behaviour is observed, not proven (DG-456).
 - Risk: video sources outside the origin need a CSP change; a `media-src` line is a security review item (the contract's CSP line is owned by the platform rules).
 - Assumption: one beat per walkthrough step is the right grain (premium §6: reuse existing steps rather than a second sequence); study 5 confirms.
 - Assumption: the DG-283 sandbox is the right least privilege for demos; study 7 may remove `allow-forms` for stories.

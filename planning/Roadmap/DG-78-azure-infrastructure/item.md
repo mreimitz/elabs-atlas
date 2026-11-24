@@ -81,9 +81,9 @@ Checked against main `8e3162e3`'s code and tests, not against this log. Still mi
 
 - The release identity and the release task's identity hold Contributor on the whole resource group; the narrower role is still open (`docs/managed-deployment.md`).
 - Not built here and left to DG-81: budget alerts.
-- Live steps for DG-123 when this retires: the database and Key Vault move off public endpoints once IT allows a private network; a what-if of the template against the live resource group reports no changes; the monthly cost is recorded next to the owner's budget.
+- Live steps for DG-456 when this retires: the database and Key Vault move off public endpoints once IT allows a private network; a what-if of the template against the live resource group reports no changes; the monthly cost is recorded next to the owner's budget.
 - Docs say nothing has run on Azure yet (`docs/managed-deployment.md`, `docs/deploy-to-azure.md`), which is stale.
 
 ## Release scope (2026-10-26)
 
-This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Its live steps moved to DG-123 now rather than at retirement: the database and Key Vault off public endpoints once IT allows a private network, a what-if of the template against the live resource group with no changes, and the monthly cost recorded next to the owner's budget. The narrower release role and the stale deployment docs stay open as later work.
+This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Its live steps moved to DG-456 now rather than at retirement: the database and Key Vault off public endpoints once IT allows a private network, a what-if of the template against the live resource group with no changes, and the monthly cost recorded next to the owner's budget. The narrower release role and the stale deployment docs stay open as later work.

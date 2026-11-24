@@ -111,7 +111,7 @@ After this item: the ending page of Present mode (DG-291 §"endings") shows **Re
 - Database: criteria 5, 6 in the managed DB suite (`pnpm gate --db`).
 - Browser: criteria 1, 2, 6, 7, 9 on the hosted app, desktop and phone, light and dark.
 - Hosted: walk step `storyFollowUpWalk` (present three scenes, create the follow-up, open the document, follow one deep link).
-- Production: DG-123 records one live follow-up on the owner's story if the owner asks.
+- Production: DG-456 records one live follow-up on the owner's story if the owner asks.
 - Observed: journey 8 walked with the owner and recorded in the item's log.
 
 ## Compatibility and migration

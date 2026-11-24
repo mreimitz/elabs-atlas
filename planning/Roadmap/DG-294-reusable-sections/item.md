@@ -127,7 +127,7 @@ After this item: in the source story, an editor selects a connected set of scene
 - Database: criteria 4, 6–11, 13 and the approval-path validation in the managed DB suite (`pnpm gate --db`); a fresh worktree needs the managed engine built first (`build:managed`).
 - Browser: criteria 1–5, 7, 9, 11, 12 on the hosted app, desktop and phone, light and dark.
 - Hosted: walk step `reusableSectionsWalk` (publish a section in story A, insert it in story B, map exits, present B through the instance, republish A compatibly, check B's inbox entry has no Apply action).
-- Production: none required; DG-123 records a live check if the owner asks.
+- Production: none required; DG-456 records a live check if the owner asks.
 - Observed: authoring study §12 demonstrations 2–5 and 7 performed with the owner on the real app and recorded in the item's log.
 
 ## Compatibility and migration

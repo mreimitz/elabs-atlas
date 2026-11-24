@@ -82,4 +82,4 @@ Checked against main `8e3162e3`'s code and tests, not against this log. Still mi
 
 ## Release scope (2026-10-26)
 
-This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Its live step moved to DG-123: a deliberately failing check is seen to stop a release on the live release path. The other open gaps above (previous-engine corpus replay, tests on the exact released commit and image, actions pinned by commit) stay open as later work.
+This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Its live step moved to DG-456: a deliberately failing check is seen to stop a release on the live release path. The other open gaps above (previous-engine corpus replay, tests on the exact released commit and image, actions pinned by commit) stay open as later work.

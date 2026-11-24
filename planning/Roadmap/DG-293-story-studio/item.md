@@ -139,7 +139,7 @@ An author today has a Markdown-only presentation source with no editor (the kind
 - Database: save with stale etag (409/412), read-only refusal (403), conflicting-save compare data (managed DB suite).
 - Browser: the ten review gates and criteria 11–14 against the hosted app, desktop and phone, light and dark, keyboard run recorded.
 - Hosted: walk step `storyStudioWalk` (open a story seeded from the DG-287 fixture, add a slide and a diagram scene, connect a detail, set the default route, save, reopen; creating a story from the create menu is DG-228's `storyStartersWalk`).
-- Production: none required beyond what DG-123 records for the pilot.
+- Production: none required beyond what DG-456 records for the pilot.
 - Observed: creator usability sessions as the studio design §12 asks — completion, misclicks, mistaken ownership edits, unexpected navigation, recovery success — recorded as a finding; usability targets are set after the first sessions, not invented here.
 - Not evidence: the RS-18 studio prototype (`2026-10-31-story-studio.html`) proves prototype mechanics only.
 

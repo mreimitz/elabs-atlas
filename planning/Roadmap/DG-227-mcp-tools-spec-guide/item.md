@@ -28,7 +28,7 @@ Realises Claude's authoring loop (P4, P22) with whole-source and operation write
 - [x] `_render` through PR-6 with signed URLs → measured diagnostics returned.
 - [x] Guide and prompts → examples parser-checked in a test, as the document guide.
 - [x] Story facade (amendment 2026-11-08, owner decisions RS-29; the third first facade of DG-334): one `story` tool with verbs contract, read, create, write, validate, render and from_document replaces the six `story_*` tools in the same change with a contract major bump and no alias; output schema per verb; the guide's story topic and the skills name only `story`. Check: the contract facade test lists `story` in `facades.offered`; the existing story fixtures, parity and render tests pass through the facade; from_document has its own fixture.
-- [ ] Skill → a Claude session with the tools and the skill drafts the pilot's slides 1–5 from the outline with zero errors in ≤ 2 rounds (recorded transcript as evidence). Moved to DG-123 (pilot acceptance) on 2026-11-23: it needs a live Claude client, which only the owner can run.
+- [ ] Skill → a Claude session with the tools and the skill drafts the pilot's slides 1–5 from the outline with zero errors in ≤ 2 rounds (recorded transcript as evidence). Moved to DG-456 (pilot acceptance) on 2026-11-23: it needs a live Claude client, which only the owner can run.
 
 ## Linked research
 

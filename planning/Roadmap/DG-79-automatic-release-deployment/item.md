@@ -93,4 +93,4 @@ Checked against main `8e3162e3`'s code and tests, not against this log. Still mi
 
 ## Release scope (2026-10-26)
 
-This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Forward fix only is accepted for releases that change the database, which closes that gap. Its live step moved to DG-123: a deliberately broken release without a database change returns traffic to the previous version with no saved work lost. The version notice stays open as later work; the release guard and queue have had tests since 2026-11-24.
+This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Forward fix only is accepted for releases that change the database, which closes that gap. Its live step moved to DG-456: a deliberately broken release without a database change returns traffic to the previous version with no saved work lost. The version notice stays open as later work; the release guard and queue have had tests since 2026-11-24.

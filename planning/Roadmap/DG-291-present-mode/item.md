@@ -171,7 +171,7 @@ Each for light and dark, desktop (1280 px) and phone (390 px), keyboard-only:
 - Database: criterion 6 through the managed DB suite `story-manifest` (DG-288) extended with a revocation-during-session case.
 - Browser: Playwright with two pages in one context for criteria 1–5, 7–8, 10 and 11.
 - Hosted: walk step `presentWalk` opens the pilot story in Present, opens the audience window, continues three scenes, explores and returns, and reads the audience scene id after each move (rule one-hosted-ui: every hosted feature adds a walk step).
-- Production: a presenter on a real projector with an outside demo is a DG-123 pilot observation, together with the demo framing behaviour of DG-290.
+- Production: a presenter on a real projector with an outside demo is a DG-456 pilot observation, together with the demo framing behaviour of DG-290.
 - Milestones map: 1 browser two-page; 2 browser; 3 database + browser with local page; 4 study-8 budgets plus the screenshot set.
 
 ## Compatibility and migration

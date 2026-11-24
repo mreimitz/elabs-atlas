@@ -1,0 +1,7 @@
+# Pilot acceptance: the steps only the owner or a live system can do Update Log
+
+## 2026-11-24
+
+* **Initialization**: Created roadmap item [item.md](item.md).
+
+* **Created and filled (2026-11-24, supervisor session)**: owner decision 2026-11-24 in chat: the pilot acceptance item DG-123 never existed in this bundle (it stayed in the source repository at the 2026-11-15 import; its tag is only reserved in the registry), so it is created here. Inventory of 77 steps built from every tracked mention of DG-123. Live references repointed to DG-456: `.claude/CLAUDE.md`, both copies of the next-wp skill, `plans/current.md`, `plans/execution-guidance.md`, six `docs/` pages and the text of 14 active items. Logs, retired items and research notes keep "DG-123" as written history; read it as this item.

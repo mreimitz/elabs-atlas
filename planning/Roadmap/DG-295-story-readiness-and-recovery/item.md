@@ -117,7 +117,7 @@ After this item: **Check readiness** in the studio header (DG-293), on the Explo
 - Database: criteria 1, 3, 4, 7 (revocation), 9 in the managed DB suite (`pnpm gate --db`).
 - Browser: criteria 1, 2, 5–8 on the hosted app, desktop and phone, light and dark, Present and Explore.
 - Hosted: walk step `storyReadinessWalk` (open the fixture story, run the check, read the seven classes, apply the new-tab fix, re-check, present through the revoked scene and the blocked demo).
-- Production: DG-123 records one live readiness check on a story with a real external demo URL when the owner asks.
+- Production: DG-456 records one live readiness check on a story with a real external demo URL when the owner asks.
 - Observed: journey 7 walked with the owner on the real app and recorded in the item's log.
 
 ## Compatibility and migration

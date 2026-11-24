@@ -73,7 +73,7 @@ ContainerAppConsoleLogs_CL
 | order by p95Statements desc
 ```
 
-The build and smoke commands on this page do not provision Azure resources or configure a corporate tenant. Deployment definitions are in [managed-deployment.md](managed-deployment.md) and [deploy-to-azure.md](deploy-to-azure.md). Those guides record a deployment; this page does not re-check it. Employee-platform acceptance remains DG-123.
+The build and smoke commands on this page do not provision Azure resources or configure a corporate tenant. Deployment definitions are in [managed-deployment.md](managed-deployment.md) and [deploy-to-azure.md](deploy-to-azure.md). Those guides record a deployment; this page does not re-check it. Employee-platform acceptance remains DG-456.
 
 ### Starter content: a stuck run (operator reset)
 

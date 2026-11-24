@@ -80,11 +80,11 @@ release: internal-v1
 
 Checked against main `8e3162e3`'s code and tests, not against this log. Still missing:
 
-- There is no restore runbook or restore inventory (schema versions, pictures, keys, grants, sessions). Since 2026-11-24: runbook 8 in `docs/managed-runbooks.md`, not yet followed live (DG-123).
+- There is no restore runbook or restore inventory (schema versions, pictures, keys, grants, sessions). Since 2026-11-24: runbook 8 in `docs/managed-runbooks.md`, not yet followed live (DG-456).
 - There is no tool to bring many documents back from the git backup on Azure. Since 2026-11-24 the restore tool exists (`scripts/restore-managed.mjs`), but not as an Azure job: it is not in the operations image.
 - Nobody has restored the database to a test copy and timed it, and no live Azure backup run is evidenced.
 - No alert fires when a backup fails or gets old (with DG-81), and the backup leaves out permissions, proposals and publications.
 
 ## Release scope (2026-10-26)
 
-This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Its live and owner-only steps moved to DG-123: a timed restore of the live database into a test copy against the one-hour and four-hour targets, an observed live backup run, and an operator other than the author following the restore runbook. The runbook and restore inventory, the restore tool for the git backup, the backup alerts and the missing permissions, proposals and publications in the backup stay open as later work.
+This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). Its live and owner-only steps moved to DG-456: a timed restore of the live database into a test copy against the one-hour and four-hour targets, an observed live backup run, and an operator other than the author following the restore runbook. The runbook and restore inventory, the restore tool for the git backup, the backup alerts and the missing permissions, proposals and publications in the backup stay open as later work.

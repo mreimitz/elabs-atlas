@@ -24,7 +24,7 @@ DG-143 shipped the in-app inbox only: the owner moved email per change, the dail
 
 ## Notes
 
-Settings and delivery follow decisions D23 to D25 in RS-10: email per change and the daily digest are per-person settings, off by default. Real delivery from a live mail tenant is checked in DG-123 (pilot acceptance), never faked.
+Settings and delivery follow decisions D23 to D25 in RS-10: email per change and the daily digest are per-person settings, off by default. Real delivery from a live mail tenant is checked in DG-456 (pilot acceptance), never faked.
 
 ## Milestones
 

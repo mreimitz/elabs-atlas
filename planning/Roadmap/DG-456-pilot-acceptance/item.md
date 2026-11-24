@@ -1,0 +1,128 @@
+---
+type: "Roadmap Item"
+title: "Pilot acceptance: the steps only the owner or a live system can do"
+description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
+tags: ["roadmap", "DG-456"]
+timestamp: "2026-11-24T15:17:47Z"
+status: "active"
+mcp: "n/a: an acceptance checklist, no hosted capability"
+---
+
+# Pilot acceptance: the steps only the owner or a live system can do
+
+## Goal
+
+One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost.
+
+## Why it matters
+
+Items retire as soon as their milestones are met and gates are green (owner decision 2026-10-11); their owner-only and live steps move here. The earlier pilot acceptance item (DG-123) stayed in the source repository at the 2026-11-15 import, so moved steps had nowhere to land in this bundle (owner decision 2026-11-24: create it here).
+
+## Milestones
+
+- [x] Inventory: every step that an item's log or text moved to pilot acceptance (formerly DG-123) is listed here with its source item, grouped by gate (owner review, G-AZURE, G-IDENTITY, G-DEPLOYMENT, G-OPS, production reading).
+- [x] Live instructions point here: CLAUDE.md, the next-wp skill, the plans and docs that name pilot acceptance cite this item instead of DG-123.
+- [ ] Each listed step is done by the owner or on the live server and ticked with its evidence (date, release, finding), or dropped by an owner decision with a date.
+
+## Inventory
+
+Each line is one step that an item moved to pilot acceptance (formerly named DG-123). The source tag names the item whose log, text or Docu record moved it.
+
+### Owner review and judgement
+
+- [ ] A pilot presales user confirms figure fidelity and the override note's wording on a real solution design (from DG-138)
+- [ ] The owner reviews a real customer PDF saved in Chrome and Edge, including the real print dialog and dark mode (from DG-141, DG-226)
+- [ ] The owner reviews screenshots of the corporate template's preview page (from DG-222)
+- [ ] The owner reviews the before and after look captures of the calm flow lines and the calm organization look (from DG-242, DG-244)
+- [ ] The owner confirms the corporate theme 1.0.0 colour values and the DG-323 parity screenshots, and the look of the visual editor (from DG-323, DG-328)
+- [ ] The owner reviews the board and pages of the Atlas project for design fidelity against the concept board, with screenshots (from DG-263)
+- [ ] The owner confirms that release notes come from RELEASE_NOTES, not CHANGELOG.md (from DG-263)
+- [ ] The owner answers the editing behaviours of the product page that were built as supervisor defaults (from DG-257)
+- [ ] The owner confirms the read-limit numbers (4 concurrent, 500 waiting, 60 s) for attached images (from DG-151)
+- [ ] The owner decides workload sizes for the load test, so the proposed 1000 ms p95 budget can be confirmed (from DG-62)
+- [ ] The owner decides HSTS subdomain scope, icon allowlist, media cache lifetime, `/api/version` contents and the prompt-injection stance (from DG-64)
+- [ ] The owner confirms the corporate decisions that are still open (retention, operations and the other named gates) and records each with its accountable owner (from DG-71, DG-65)
+- [ ] Three colleagues not briefed on the pilot story find the takeaway, enter a topic, return and name the next action, on desktop and phone, and the result is written as a finding (from DG-292)
+- [ ] The reviewer of 2026-11-20 gives the steps for "Inspect does not work" on the story map, and the report is reproduced or closed (from DG-385)
+- [ ] A real presenter on a projector uses an outside demo, and the demo framing against a real outside site is observed (from DG-290, DG-291)
+- [ ] A live readiness check on a story with a real external demo URL, if the owner asks (from DG-295)
+- [ ] A live follow-up on the owner's story, if the owner asks (from DG-296)
+- [ ] A live check of a shared story link, if the owner wants one (from DG-292)
+- [ ] A live check on the reusable sections, if the owner asks (from DG-294)
+- [ ] The revocation timing on the live tenant is observed once Present exists (from DG-288)
+- [ ] The owner reviews the design of the story studio (from DG-293)
+- [ ] The owner's own recording for the story pilot is made (from DG-225)
+
+### G-IDENTITY (real Entra, groups, sign-in)
+
+- [ ] Sign-in with the organization's Entra works live, including from outside the corporate network and with a session surviving a release (from DG-72)
+- [ ] An invitation sign-in works with real Entra and Microsoft Graph, and the Mail.Send consent is given once in the corporate tenant (from DG-130)
+- [ ] Offboarding takes effect within the measured and agreed revocation window, with the security and identity co-sign-off recorded (from DG-73, DG-71)
+- [ ] A real organization Entra company group is granted on a folder and seen enforced live in a second session (from DG-56, DG-73)
+- [ ] Real directory behaviour is checked: group membership removal, account deletion and guest conversion (from DG-73)
+- [ ] The real administrator group is confirmed in the live directory (from DG-80)
+- [ ] The security sign-off for the hosted MCP endpoint (G-HOSTED-MCP) is recorded (from DG-82)
+
+### G-AZURE and G-DEPLOYMENT (live server, ingress, deployed checks, releases)
+
+- [ ] The database and Key Vault move off public endpoints once IT allows a private network (from DG-78)
+- [ ] A what-if of the infrastructure template against the live resource group reports no changes (from DG-78)
+- [ ] A deliberately failing check is seen to stop a release on the live release path (from DG-61)
+- [ ] A deliberately broken release without a database change returns traffic to the previous version with no saved work lost (from DG-79)
+- [ ] The ingress rate limit in front of `/mcp` is set and checked on the deployed server (from DG-82, DG-64)
+- [ ] Every security check against a deployed environment is run (from DG-64)
+- [ ] The MCP client check runs against the deployed server (from DG-82)
+- [ ] Claude Code and Claude Desktop are checked against the new tool schemas and per-key groups on the live server (from DG-334)
+- [ ] A fresh Claude Desktop key with the Stories group ticked creates, validates and renders a story, and the approval card shows the title (from DG-383)
+- [ ] A Claude session with the tools and the skill drafts the pilot's slides 1 to 5 with zero errors in two rounds or fewer (from DG-227)
+- [ ] The live evaluation through document_validate on the deployment is run (from DG-384)
+- [ ] The hosted proof of the render service is run on the live deployment after the next release (from DG-382)
+- [ ] The warm PNG render timing on the deployed render service is measured (from DG-226)
+- [ ] The convert service size (planned 8 vCPU and 16 GiB) is measured on Azure, and its traffic is watched during a live import (from DG-388)
+- [ ] A file import works on the live Azure server (from DG-131)
+- [ ] Outbound reachability from Azure Container Apps for fetching a real public page is confirmed, with organization IT approval if needed (from DG-283)
+- [ ] A plain click on a project page's Atlas link is checked on an https deployment (from DG-283)
+- [ ] The earlier Azure address and real refusing outside sites behave the same on the deployed server (from DG-318)
+- [ ] The live check of the bell, Used in and the Updated marker is done after the next release (from DG-143)
+- [ ] Databases that applied the old migration 026 are reset, and the migration 030 checksum note on old development databases is handled (from DG-143, DG-145)
+- [ ] The live check of promote, caption, approval into Public, Used in and no promote on a private copy is done (from DG-145)
+- [ ] Migration 068 is run and checked on live Azure data (from DG-240)
+- [ ] Migration 069 and the backup export are checked on live Azure data (from DG-151)
+- [ ] Migrations 059, 060, 063, 064 and 065 are checked on real data after the next release (from DG-297, DG-298, DG-299, DG-300, DG-301)
+- [ ] The live check after release of tags and the backup export with tags is done (from DG-319)
+- [ ] A live check of the editing, the phone Preview tab and presenting at a section is done on the live server (from DG-147)
+- [ ] A live check of the hosted walk with the solid illustration and drawing checks is run (from DG-182, DG-183)
+- [ ] A live check of the Edit chart button after the next release is done (from DG-176)
+- [ ] The live release and the comparison of production search durations with the baseline are done (from DG-245)
+- [ ] The animation proof A19 is run on representative target hardware (from DG-285)
+- [ ] The corporate organization pack output is checked byte-identical against the pack, outside this checkout (from DG-358)
+- [ ] Real mail delivery through Microsoft Graph Mail.Send reaches a mailbox: a sharing email, a sharer's own mailbox, a fix notice from an administrator and an announcement with its test (from DG-133, DG-301, DG-309, DG-312, DG-150)
+- [ ] The live PDF timing and the pilot PDF with its page count are checked on the live server (from DG-226)
+
+### G-OPS (logs, alerts, backups, restore timings)
+
+- [ ] A timed restore of the live database into a test copy meets the one-hour and four-hour targets (from DG-80)
+- [ ] An operator other than the runbook's author follows the restore runbook (from DG-80)
+- [ ] A live backup run is observed (from DG-80)
+- [ ] Restore evidence for pictures on the live Azure database is recorded (from DG-74)
+- [ ] The retention periods (G-RETENTION) and the operations gate (G-OPS) are decided by the owner (from DG-65)
+- [ ] The log sink and its retention are set up and checked (from DG-64)
+- [ ] The monthly cost is recorded next to the owner's budget (from DG-78)
+
+### Production readings (measurements on the live server)
+
+- [ ] One day's production p95 of statements and dbMs per route is read with the documented query (from DG-336)
+- [ ] Production p95 of the navigation areas, document list, document read and project page is under 150 ms over one day (from DG-337)
+- [ ] Production p95 of document save is under 250 ms over one day (from DG-342)
+- [ ] The 14-day telemetry check of find holds: p50 under 1 s and no empty page with a cursor (from DG-331)
+- [ ] The 14-day live p50 of workspace_tree, component_list and diagram_write is under 3 s and the image_create error share under 2 percent (from DG-332)
+- [ ] The owner's real folder of more than 50 documents publishes on production in batches (from DG-341)
+
+### Other
+
+- [ ] The owner confirms outbound fetching from production is allowed, if IT approval is needed (from DG-283, check)
+- [ ] The page-error note: a design that always fails keeps the starter check retrying on every administrator Public visit, to watch in the pilot (from DG-328, check)
+
+## Linked research
+
+No linked research yet.

@@ -7,7 +7,7 @@ Runbooks for the audited administrator recovery and offboarding defined by DG-73
 - **Who may act.** An administrator is a member of the configured company administrator group (none is named until G-IDENTITY) or the holder of an active Atlas administrator grant. A suspended person is never an administrator. Administrators read no content without an ordinary folder grant. A non-administrator gets 404 `not-found` for every `/api/v1/admin/*` call, the same answer as for an unknown person (`server/managed/routes/admin.mjs:25-40`).
 - **How to call the routes.** The routes need the administrator's own signed-in browser session: the `__Host-atlas_session` cookie, an exact `Origin` header and the session-bound `X-CSRF-Token` from `GET /api/auth/csrf` on every unsafe request (POST, PUT, DELETE). There is no API-key or service credential for them (`docs/managed-identity.md:131`: the `/api` routes never accept a key). `Idempotency-Key` is refused. `If-Match` is required where a step says so; read the ETag from the matching GET first (a missing one is 428, a stale one 412).
 - **Where the audit record is.** Every step below appends a row to the `audit` table (`actor_id`, `action`, `resource_id`, `request_id`, `details`; `server/managed/migrations/001-foundation.sql:28`) in the same transaction as the change. Atlas has no audit-reading route or CLI today. Read the rows with SQL as a role that holds `SELECT` on `audit`: `atlas_runtime` does (`infra/azure/sql/20-runtime-grants.sql:102`), `atlas_backup` does not (`infra/azure/sql/30-backup-role.sql:13`), and no dedicated read-only audit role exists today. Connect as the PostgreSQL administrator or through a reviewed ad hoc session; that access is itself not audited by Atlas. Query example for any step: `SELECT created_at, actor_id, action, resource_id, details FROM audit WHERE action = '<action>' ORDER BY created_at DESC LIMIT 20;`
-- **Not verified live (applies to every runbook).** Nothing here has run against a real Entra tenant or on Azure. The development identity provider (`pnpm dev:managed`) and the PostgreSQL integration suites exercise the code paths. Real directory behavior (group membership removal, account deletion, guest conversion) is the DG-123 pilot acceptance item (`planning/Roadmap/DG-123-pilot-acceptance/item.md`).
+- **Not verified live (applies to every runbook).** Nothing here has run against a real Entra tenant or on Azure. The development identity provider (`pnpm dev:managed`) and the PostgreSQL integration suites exercise the code paths. Real directory behavior (group membership removal, account deletion, guest conversion) is the DG-456 pilot acceptance item (`planning/Roadmap/DG-456-pilot-acceptance/item.md`).
 
 ## 1. Offboarding an employee
 
@@ -76,7 +76,7 @@ There are two different actions, with different speeds.
 
 **Emergency revocation of one person** (do not wait for the window): runbook 1, step 1 (suspend) or step 2 (sign-out). Both take effect on the person's next request. Removing a whole group in an emergency is done in Entra; Atlas has no "revoke group" administrator route, and no operation ends every session at once: sessions are database rows, and editing them by hand is not a supported procedure.
 
-**Owner gate.** The 15-minute window and one-hour grace were decided by the Business Owner on 2026-10-03 (G-REVOCATION), but the security and identity co-sign-off is not recorded and the measured, agreed window is accepted only in the pilot acceptance item DG-123 ("offboarding within the measured revocation window"). Do not quote these numbers to employees as a guarantee until that item is closed.
+**Owner gate.** The 15-minute window and one-hour grace were decided by the Business Owner on 2026-10-03 (G-REVOCATION), but the security and identity co-sign-off is not recorded and the measured, agreed window is accepted only in the pilot acceptance item DG-456 ("offboarding within the measured revocation window"). Do not quote these numbers to employees as a guarantee until that item is closed.
 
 **Not verified live.** Revocation timing against real Entra, and the live outage grace.
 
@@ -218,7 +218,7 @@ Azure Database for PostgreSQL keeps automatic backups for `postgresBackupRetenti
 
 **Expected audit record.** None from Atlas for the database restore itself (it is an Azure operation in the activity log). Step 6 writes the audit rows of each repeated change; step 9 writes `operator.restore.*` rows.
 
-**Not verified live.** No point-in-time restore has run on Azure from this repository, and no restore has been timed against the one-hour and four-hour targets; both are DG-123 (pilot acceptance). The `az` arguments for network placement of the restored server are not checked.
+**Not verified live.** No point-in-time restore has run on Azure from this repository, and no restore has been timed against the one-hour and four-hour targets; both are DG-456 (pilot acceptance). The `az` arguments for network placement of the restored server are not checked.
 
 ### Restore inventory
 
@@ -252,5 +252,5 @@ What each path brings back. "As of `T`" means the state at the restore point, in
 
 - Fleet-wide session revocation, a group-level "revoke" route, reading audit rows through Atlas, and break-glass access to content: not implemented.
 - A maintenance mode, an Azure job for the restore tool, and rebuilding an empty server from the git backup: not implemented (runbook 8).
-- Measured restore times, and a restore run by an operator other than the runbook's author: DG-123 (pilot acceptance).
-- The agreed revocation window, deleted-document retention and the real administrator group: owner decisions and live Entra checks in DG-123 (pilot acceptance) and G-IDENTITY.
+- Measured restore times, and a restore run by an operator other than the runbook's author: DG-456 (pilot acceptance).
+- The agreed revocation window, deleted-document retention and the real administrator group: owner decisions and live Entra checks in DG-456 (pilot acceptance) and G-IDENTITY.

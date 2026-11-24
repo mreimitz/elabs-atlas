@@ -40,7 +40,7 @@ Owner decision 2026-11-03, built directly without a mock-up round. The contract 
 - [x] The test send goes to the sender alone with the "[Test] " prefix and stops after 10 an hour (unit tests and database suite).
 - [x] The Settings tab shows the composer, the preview, the test result, the confirmation with the count and the untested warning, and the history with avatars and retry (client tests and the `announcementsWalk` walk step).
 - [x] Every behaviour test fails when the code it covers is reverted.
-- [ ] A real announcement and test reach a mailbox from the live server (owner, DG-123 pilot acceptance).
+- [ ] A real announcement and test reach a mailbox from the live server (owner, DG-456 pilot acceptance).
 
 ## Milestones
 

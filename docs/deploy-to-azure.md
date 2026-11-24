@@ -474,7 +474,7 @@ It is **off by default** because it needs its own hardware: the Consumption prof
 
 Template parameters: `convertService` (default `false`), `convertImage` (the `atlas-convert` image by digest), `convertProfileType` (`D8`: 8 vCPU and 32 GiB per node), `convertCpu` (`8.0`), `convertMemory` (`16Gi`), `convertJobs` (`2`), `convertMaxReplicas` (`1`, also the most nodes of the profile).
 
-**The size is a plan, not a measurement.** 8 vCPU and 16 GiB per copy come from the engine bake-off on a laptop; the measurement on Azure belongs to pilot acceptance (DG-123, the item that collects the checks only the owner or a live system can do). The platform keeps part of each dedicated node for itself, so a full `8.0` vCPU may not fit on a `D8` node _(unverified)_. If the template run or the new revision reports that the resources do not fit, either set `convertProfileType` to `D16` or lower `convertCpu` (for example `7.0`) and `convertJobs` to `1`.
+**The size is a plan, not a measurement.** 8 vCPU and 16 GiB per copy come from the engine bake-off on a laptop; the measurement on Azure belongs to pilot acceptance (DG-456, the item that collects the checks only the owner or a live system can do). The platform keeps part of each dedicated node for itself, so a full `8.0` vCPU may not fit on a `D8` node _(unverified)_. If the template run or the new revision reports that the resources do not fit, either set `convertProfileType` to `D16` or lower `convertCpu` (for example `7.0`) and `convertJobs` to `1`.
 
 **Turning it on.**
 

@@ -109,7 +109,7 @@ size. Past batches ran 600–900 calls per agent and peaked near 900k tokens of 
   and apply the stale-reference report it prints. Never set `done` by hand. Do not leave a
   finished item `active` waiting for the owner's word (owner decision 2026-10-11).
 - **Only an owner or live step left** (live Azure or Entra evidence, the owner's own machine, a
-  corporate approval) → that step does not hold the item open. Move it into DG-123 (pilot
+  corporate approval) → that step does not hold the item open. Move it into DG-456 (pilot
   acceptance) or a new item, log the move in both, and retire the built part with the step
   named under `--gap`. Never claim the moved step as done.
 

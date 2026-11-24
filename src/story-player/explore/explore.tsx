@@ -4,8 +4,7 @@
  * The host (the hosted story page's mode slot, DG-289 page) passes the reader's manifest
  * (fetched with `mode=explore`, so without presenter notes; Explore strips any that arrive), the
  * adapter factory of the DG-290 / DG-223 scene adapters, and the story facts the manifest does
- * not carry yet (`ExploreStoryInfo`: promise, route audiences, scene estimates, route takeaways
- * and next actions). Explore draws the opening, the scene view, the map and the route endings
+ * not carry yet (`ExploreStoryInfo`: promise, route audiences and optional stops). Explore draws the opening, the scene view, the map and the route endings
  * over the DG-289 controller; it adds no navigation semantics and no compile or resolve logic.
  *
  *   const { session, unmount } = mountExplore(element, { manifest, info, adapterFor });

@@ -82938,7 +82938,9 @@ async function storyLinksWalk(origin, { admin }) {
  * DG-360 browser proof: the pilot story (tests/fixtures/stories/concept-data-to-decisions.md)
  * read with the keyboard alone. Tab reaches each control with a visible focus ring, Enter opens a
  * route's map, the Scenes tab (arrow keys), a lone scene and Start, the story keys move on, open
- * the map and return to the overview, and Back to story returns each time. No mouse event.
+ * the map and return to the overview, and Back to story returns each time. DG-292 acceptance 10:
+ * the whole main route is read by keys, with one detail entered and left, to the route's end
+ * line. No mouse event.
  */
 async function storyKeyboardWalk(origin, { admin }) {
   const created = await api(admin, "POST", "/api/v1/stories", {
@@ -83166,6 +83168,53 @@ async function storyKeyboardWalk(origin, { admin }) {
         movedTo.tabStops === 1,
       `${reached.join(", ")}; start ${resumes}, left to ${leftTo}, moved to ${movedTo.scene}, tab stops ${movedTo.tabStops}`,
     );
+
+    // DG-292 acceptance 10: the whole main route plus one detail and its return, keys only.
+    // Enter on Start, ArrowRight to each stop in turn; at the first stop with a detour,
+    // ArrowDown enters it and ArrowUp returns; the last stop shows the route's end line, which
+    // points to the story page and carries no takeaway or next action (owner 2026-11-24).
+    const detour = (manifest.body?.connections ?? []).find(
+      (c) => c.meaning === "explore" && route.stops.includes(c.from),
+    );
+    ok = await reach(
+      "start for the whole route",
+      '[data-slot="explore-opening"] [data-board-route][data-main] [data-explore="start"]',
+    );
+    await admin.keyboard.press("Enter");
+    const walked = [];
+    let detoured = false;
+    for (const [index, stop] of route.stops.entries()) {
+      if (index > 0) await admin.keyboard.press("ArrowRight");
+      await expect(admin).toHaveURL(at(stop), { timeout: 30000 });
+      walked.push(stop);
+      if (detour && !detoured && stop === detour.from) {
+        await admin.keyboard.press("ArrowDown");
+        await expect(admin).toHaveURL(at(detour.to), { timeout: 30000 });
+        walked.push(detour.to);
+        await admin.keyboard.press("ArrowUp");
+        await expect(admin).toHaveURL(at(stop), { timeout: 30000 });
+        walked.push(stop);
+        detoured = true;
+      }
+    }
+    const endLine = admin.locator(
+      '[data-slot="explore-scene"] [data-explore="told"][data-kind="end"]',
+    );
+    await expect(endLine).toBeVisible({ timeout: 30000 });
+    const endText = (await endLine.textContent())?.replace(/\s+/g, " ").trim();
+    const endLinks = await endLine.locator("a").count();
+    await shot(admin, "story-keyboard-route-end");
+    check(
+      "Keyboard: Enter on Start, then ArrowRight reads every stop of the main route, ArrowDown enters one detail and ArrowUp returns; the last stop shows the route's end line, with no takeaway or next action (DG-292)",
+      ok &&
+        detoured &&
+        endText ===
+          `End of ${route.title}. The other routes are on the story page.` &&
+        endLinks === 0,
+      `${reached.join(", ")}; walked ${walked.join(" > ")}; end "${endText}", links ${endLinks}`,
+    );
+    await admin.keyboard.press("Home");
+    await expect(opening).toBeVisible({ timeout: 30000 });
 
     check(
       "Reading the pilot story by keyboard raises no page error",

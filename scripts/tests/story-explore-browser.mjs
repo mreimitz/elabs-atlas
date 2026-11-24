@@ -398,7 +398,7 @@ await test("opening anatomy: title and description, the tabs, one row per route,
 });
 
 // 2, 8, 11. The default route with Continue only; fallbacks; the route ending.
-await test("linear path: Continue only walks the default route, fallbacks hold, ending shows takeaway and next action", async () => {
+await test("linear path: Continue only walks the default route, fallbacks hold, ending is one line to the story page", async () => {
   const { page, context, errors } = await open();
   await page.locator("[data-explore='start']").click();
   await idle(page);
@@ -473,26 +473,24 @@ await test("linear path: Continue only walks the default route, fallbacks hold, 
   );
   assert.deepEqual(errors, []);
   // DG-412 (target-23, owner ruling 2026-11-22): the route's end is one line under the last
-  // scene. The route's takeaway and next action are told in it; the unvisited topics are not
-  // listed (the line's pointer to the story page replaces that list).
+  // scene; the unvisited topics are not listed (the line's pointer to the story page replaces
+  // that list). A route carries no takeaway or next action (owner 2026-11-24).
   const ending = endLine(page);
   assert.equal(await ending.count(), 1);
   assert.equal(
-    await ending.locator("[data-explore='takeaway']").textContent(),
-    "Decisions wait on data handling, not on analysis.",
-  );
-  assert.equal(
-    await ending.locator("[data-explore='next-action']").getAttribute("href"),
-    "/help/data-review",
+    await ending
+      .locator("[data-explore='takeaway'], [data-explore='next-action'], a")
+      .count(),
+    0,
   );
   assert.match(
     await ending.textContent(),
-    /The other routes are on the story page\.$/,
+    /^End of Main story\. The other routes are on the story page\.$/,
   );
   await context.close();
 });
 
-await test("ending: the second named route ends with its own takeaway; a detail branch offers Return to its origin", async () => {
+await test("ending: the second named route ends with its own end line; a detail branch offers Return to its origin", async () => {
   const { page, context } = await open();
   await startRoute(page, "rt-tech");
   for (let n = 0; n < 6 && !(await endLine(page).count()); n++)
@@ -519,20 +517,16 @@ await test("ending: the second named route ends with its own takeaway; a detail 
     // route's second scene; the bar's "Detour from scene N." is the told line's).
     `detour from ${MAIN_ORDER.indexOf("s-overview") + 1}`,
   );
-  // DG-412 (target-23, owner ruling 2026-11-22): the second route's own takeaway and next action
-  // are told in its end line.
+  // DG-412 (target-23): the second route's end line names that route (no takeaway or next
+  // action, owner 2026-11-24).
   await page.locator("[data-explore='storyline']").click();
   await idle(page);
   await startRoute(page, "rt-tech");
   for (let n = 0; n < 6 && !(await endLine(page).count()); n++)
     await press(page, "next");
   assert.equal(
-    await endLine(page).locator("[data-explore='takeaway']").textContent(),
-    "One governed engine serves every app.",
-  );
-  assert.equal(
-    await endLine(page).locator("[data-explore='next-action']").textContent(),
-    "Read the architecture guide",
+    await endLine(page).textContent(),
+    "End of Technical deep dive. The other routes are on the story page.",
   );
   await context.close();
 });

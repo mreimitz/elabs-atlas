@@ -229,16 +229,8 @@ export const pilotInfo: ExploreStoryInfo = {
   promise:
     "In ten minutes you will see where decisions wait for data, and one change that removes the wait.",
   routes: {
-    "rt-main": {
-      audience: "business leads",
-      takeaway: "Decisions wait on data handling, not on analysis.",
-      nextAction: { label: "Book a data review", href: "/help/data-review" },
-    },
-    "rt-tech": {
-      audience: "architects",
-      takeaway: "One governed engine serves every app.",
-      nextAction: { label: "Read the architecture guide" },
-    },
+    "rt-main": { audience: "business leads" },
+    "rt-tech": { audience: "architects" },
   },
 };
 
@@ -368,10 +360,7 @@ export function stressManifest(long = false): {
     info: {
       promise: title("Forty scenes, three routes and seven shared sections"),
       routes: Object.fromEntries(
-        routes.map((r) => [
-          r.id,
-          { audience: "everyone", takeaway: title(`End of ${r.title}`) },
-        ]),
+        routes.map((r) => [r.id, { audience: "everyone" }]),
       ),
     },
   };

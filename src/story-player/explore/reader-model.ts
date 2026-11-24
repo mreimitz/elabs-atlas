@@ -22,8 +22,6 @@ import {
   readerTitle,
   routeOf,
   routeOrder,
-  safeHref,
-  type ExploreNextAction,
   type ExploreStoryInfo,
 } from "./explore-model";
 import { ROUTE_MAP_LABELS } from "./route-map-model";
@@ -313,17 +311,11 @@ export interface ToldLine {
   readonly kind: ToldKind;
   readonly lead: string | null;
   readonly text: string;
-  /**
-   * The route's end only (owner ruling 2026-11-22, target-23): the route's authored takeaway and
-   * next action, told in the same line between its lead and its text; no card of their own.
-   */
-  readonly takeaway?: string | null;
-  readonly nextAction?: ExploreNextAction | null;
 }
 
 /**
  * The one line under the scene (README "Reading" 4): a notice of the last move first, then the
- * route's end (target-23, with the route's takeaway and next action when the author wrote them),
+ * route's end (target-23; a route carries no takeaway or next action, owner 2026-11-24),
  * the detour shown (target-22), an unreadable scene's fallback, else the scene's explanation;
  * null when there is nothing to say.
  */
@@ -332,23 +324,16 @@ export function toldLine(
   nav: Navigator,
   state: NavState,
   alone: boolean,
-  info: ExploreStoryInfo = {},
 ): ToldLine | null {
   const notice = state.notice?.message?.trim();
   if (notice) return { kind: "notice", lead: null, text: notice };
   const d = alone ? null : nav.directions(state);
   if (d && d.next.kind === "end") {
     const route = positionModel(manifest, state).routeTitle;
-    const authored = (state.route && info.routes?.[state.route]) || {};
-    const action = authored.nextAction;
-    const label = action?.label.trim();
-    const href = safeHref(action?.href);
     return {
       kind: "end",
       lead: READER_LINE_LABELS.endOf(route ?? READER_LINE_LABELS.thisRoute),
       text: READER_LINE_LABELS.endRest,
-      takeaway: authored.takeaway?.trim() || null,
-      nextAction: label ? { label, ...(href ? { href } : {}) } : null,
     };
   }
   if (d && d.detour >= 0) {

@@ -1,8 +1,8 @@
 /**
  * DG-292 Explore view models (src/story-player/explore/explore-model.ts), React-free, over the
  * pilot fixture (tests/story-player/explore-harness/pilot.ts) and the DG-289 controller: the
- * opening, the route position, the map, the route ending, the live-region sentence, safe next
- * action links and the notes-free manifest. The browser test checks the same states drawn.
+ * opening, the route position, the map, the route ending, the live-region sentence and the
+ * notes-free manifest. The browser test checks the same states drawn.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -203,27 +203,15 @@ test("position: route position on the route, Optional detail off it, section con
   );
 });
 
-test("ending: only at the route's end and off any detour; takeaway, safe next action, unvisited topics", () => {
+test("ending: only at the route's end and off any detour; the unvisited topics, no takeaway or next action", () => {
   let s = nav.start();
-  assert.equal(model.endingModel(manifest, nav, s, new Set(), pilotInfo), null);
+  assert.equal(model.endingModel(manifest, nav, s, new Set()), null);
   while (nav.successor(s).kind !== "end") s = nav.next(s);
   assert.equal(s.node, "s-next");
-  const ending = model.endingModel(
-    manifest,
-    nav,
-    s,
-    new Set(["s-engine"]),
-    pilotInfo,
-  );
+  const ending = model.endingModel(manifest, nav, s, new Set(["s-engine"]));
   assert.equal(ending.routeTitle, "Main story");
-  assert.equal(
-    ending.takeaway,
-    "Decisions wait on data handling, not on analysis.",
-  );
-  assert.deepEqual(ending.nextAction, {
-    label: "Book a data review",
-    href: "/help/data-review",
-  });
+  // Owner 2026-11-24: a route carries no takeaway or next action (no file-format field).
+  assert.deepEqual(Object.keys(ending).sort(), ["routeTitle", "topics"]);
   assert.deepEqual(
     ending.topics.map((t) => t.key),
     ["s-arch", "in-gov/s-audit"],
@@ -235,37 +223,11 @@ test("ending: only at the route's end and off any detour; takeaway, safe next ac
       nav,
       { ...s, stack: nav.explore(nav.next(nav.start()), "cn-engine").stack },
       new Set(),
-      pilotInfo,
     ),
     null,
   );
   const detour = nav.explore(nav.next(nav.start()), "cn-engine");
-  assert.equal(
-    model.endingModel(manifest, nav, detour, new Set(), pilotInfo),
-    null,
-  );
-});
-
-test("safeHref allows same-origin paths and https only", () => {
-  assert.equal(model.safeHref("/help/x"), "/help/x");
-  assert.equal(
-    model.safeHref("https://example.com/a"),
-    "https://example.com/a",
-  );
-  for (const bad of [
-    "javascript:alert(1)",
-    "//evil.example",
-    // Browsers read "/\\" as "//", and drop tab and newline from a URL before parsing it.
-    "/\\evil.example",
-    "/\t/evil.example",
-    "/\n/evil.example",
-    "/x\\y",
-    "http://x.example",
-    "data:text/html,x",
-    "",
-    undefined,
-  ])
-    assert.equal(model.safeHref(bad), null, String(bad));
+  assert.equal(model.endingModel(manifest, nav, detour, new Set()), null);
 });
 
 test("placeholder panel: restricted and withdrawn read the same, title and author fallback only", () => {

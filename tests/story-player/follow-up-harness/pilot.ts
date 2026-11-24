@@ -94,9 +94,6 @@ export const followUpInfo: ExploreStoryInfo = {
   promise:
     "Where decisions wait for data, and one change that removes the wait.",
   routes: {
-    "rt-main": {
-      audience: "business leads",
-      takeaway: "Decisions wait on data handling, not on analysis.",
-    },
+    "rt-main": { audience: "business leads" },
   },
 };

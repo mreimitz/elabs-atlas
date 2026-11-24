@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Explore mode: independent exploration with orientation, explanations and endings"
 description: "Let a reader open a story alone: an opening that orients, a map that shows where they are, scene explanations in place of spoken narration, accessible navigation on desktop and phone, optional detail they can enter and leave, and endings that suggest what to read next; it consumes the same session manifest and navigation controller as Present and hides presenter notes as a mode, not as a secret."
 tags: ["roadmap", "DG-292"]
-timestamp: "2026-11-23T19:40:00Z"
+timestamp: "2026-11-24T10:30:00Z"
 status: "active"
 depends_on: ["DG-289", "DG-290", "DG-223"]
 effort: "M (4 days)"
@@ -23,10 +23,10 @@ Journey 5 and owner decision S5: independent exploration is part of the first us
 
 ## Milestones
 
-- [ ] Opening, map, explanation panel, detail entry and return, endings; keyboard-only run of the pilot story recorded.
+- [x] Opening, map, explanation panel, detail entry and return, endings; keyboard-only run of the pilot story recorded.
 - [x] Phone width: one-column stage, touch navigation, no horizontal scroll; light and dark.
 - [x] Restricted and withdrawn scenes, missing demo and video shown as fallbacks; the reader is never shown a presenter note.
-- [ ] Reader comprehension check with three colleagues on the pilot story recorded as a finding.
+- [ ] Moved to DG-123 (pilot acceptance), 2026-11-24: reader comprehension check with three colleagues on the pilot story recorded as a finding. Only the owner can run it; it does not hold this item open.
 
 ## Linked research
 
@@ -53,15 +53,15 @@ This is a coordinated correction across Explore, Studio, Present and shell navig
 
 A colleague who was not in the room receives a link to a story. Today Atlas can show them a diagram walkthrough (`story.steps`, `&step=n`) or a document, but nothing that joins slides, diagrams, demos and video into one path with an explanation per scene. They do not know what the story is about, how long it takes, where to start, where they are, or whether they have seen what matters.
 
-After this item: opening a story without `present` lands on an **opening** that states the title, a one-paragraph promise, the audience, the default route's estimated duration (sum of authored scene estimates on that route, labelled "about") and labelled entrances to the named routes and top-level sections. **Start** enters the default route at its first scene. Each scene shows the stage (the DG-290 adapter) and a **reader explanation** written by the author (P-free text per scene, distinct from presenter notes). A quiet navigation band shows the current section, progress on the current route only ("3 of 8 on this route", never a percentage of the whole graph), Back, Continue and the scene's Explore choices with their authored labels. A **map** opens the compiled story structure read-only with visited, current and available scenes marked by text and icon, not colour alone. Entering a detail pushes it; **Return** goes to the actual origin instance (DG-289 return stack). A route **ending** summarises the takeaway, lists the optional topics not visited and offers the next action authored for that route. Presenter notes are never in the Explore payload the server returns for the mode; they stay readable to the same people in Present (S15: notes are visible to everyone who can read), so hiding them here is a mode choice, not a confidentiality measure, and the UI says so in the map's help text.
+After this item: opening a story without `present` lands on an **opening** that states the title, a one-paragraph promise, the audience, the number of scenes on each route (amended 2026-11-24: stories carry no per-scene time, owner 2026-11-19) and labelled entrances to the named routes and top-level sections. **Start** enters the default route at its first scene. Each scene shows the stage (the DG-290 adapter) and a **reader explanation** written by the author (P-free text per scene, distinct from presenter notes). A quiet navigation band shows the current section, progress on the current route only ("3 of 8 on this route", never a percentage of the whole graph), Back, Continue and the scene's Explore choices with their authored labels. A **map** opens the compiled story structure read-only with visited, current and available scenes marked by text and icon, not colour alone. Entering a detail pushes it; **Return** goes to the actual origin instance (DG-289 return stack). A route **ending** is one line under the route's last scene: the end of that route, and that the other routes are on the story page (amended 2026-11-24: a route carries no takeaway or next action, and the story file format gains no field for them, owner 2026-11-24). Presenter notes are never in the Explore payload the server returns for the mode; they stay readable to the same people in Present (S15: notes are visible to everyone who can read), so hiding them here is a mode choice, not a confidentiality measure, and the UI says so in the map's help text.
 
 ## Scope
 
-- Opening screen built from the story envelope (DG-287 fields: title, promise, audience, routes, their estimates, entrances) with Start, route entrances, section entrances and an optional authored overview asset whose hotspots are mirrored by a keyboard list.
+- Opening screen built from the story envelope (DG-287 fields: title, promise, audience, routes, entrances) with Start, route entrances, section entrances and an optional authored overview asset whose hotspots are mirrored by a keyboard list.
 - Scene view: stage from the DG-290 adapter, explanation panel beside the stage on desktop and below it on phone, navigation band, Explore choices, Return, Back, Map, Go to (route stops only).
 - Map: read-only view of the compiled structure (scenes, sections collapsed by default, connections with meaning glyphs), visited and current marks, click or Enter to go.
-- Endings: per named route; detail-branch ending offers Return to the named origin and an optional next recommendation.
-- Deep links: `#story/<id>/<scene-id>[/<beat>]` (DG-289) opens that scene with its section context, no fabricated Back history, and an "Open the overview" action (concept §14, Deep link).
+- Endings: per named route, one line pointing to the story page; detail-branch ending offers Return to the named origin.
+- Deep links: `#story/<id>/<scene-id>[/<beat>]` (DG-289) opens that scene with its section context, no fabricated Back history, and the bar's back leading to the story page (amended 2026-11-24, as DG-412 built it; concept §14, Deep link).
 - Phone layout: one column, fitted stage, explanation and outline as the primary reading structure, large diagrams open an intentional full-screen viewer with a clear return; no horizontal scroll at 360 px.
 - Fallbacks: a restricted scene shows the DG-288 placeholder (status only, no title or thumbnail), a withdrawn source shows "no longer available" with the section entry, a demo that cannot be framed shows the authored fallback and Open externally, a missing video shows poster and explanation.
 - Mode switch: a person who may present sees "Present" in the story's menu; the switch keeps the current scene (same controller state).
@@ -107,27 +107,27 @@ After this item: opening a story without `present` lands on an **opening** that 
 | Keyboard | Tab reaches opening entrances, every control in the band, every Explore choice and every map node; Right/Left or Enter on Continue/Back; Escape closes map, full-screen viewer or explanation in that order; focus returns to the control that opened them. Screen reader hears the scene's accessible description (adapter contract) and route position on every change via a live region. |
 | Empty (story without scenes or with no default route) | Opening shows "This story has no route yet" with Open in studio for editors, nothing else. |
 | Populated | As described in "Resulting behaviour". |
-| Restricted (reader lacks a referenced asset) | Scene shows the placeholder "This part is restricted." (`src/managed/figures/embed-placeholder.tsx` wording), its title and thumbnail are absent from map, opening and ending, Continue still works. |
+| Restricted (reader lacks a referenced asset) | Scene shows the placeholder "Content unavailable" (amended 2026-11-24, as DG-411 and DG-288 built it), its title and thumbnail are absent from map, opening and ending, Continue still works. |
 | Failure: withdrawn source, missing media, unframeable demo | Neutral unavailable state, authored fallback when present, Open externally for demos, Continue/Return remain; the surrounding route stays usable. |
 | Failure: manifest refused (revoked during the session) | Scene is replaced at once by the restricted state (S14), no cached title or content remains visible; the reader can continue on the route. |
 | Reduced motion | No camera flights or transitions; the same navigation and focus destinations (DG-289). |
 
 ## Acceptance criteria
 
-1. Opening: for the mixed fixture story (DG-287), the opening shows title, promise, audience, "about N min" computed from the default route's authored estimates and one entrance per named route and top-level section; a story without routes shows the empty state (browser test).
+1. Opening: for the mixed fixture story (DG-287), the opening shows title, promise, audience, the scene count of each route (amended 2026-11-24: no "about N min", stories carry no per-scene time, owner 2026-11-19) and one entrance per named route and top-level section; a story without routes shows the empty state (browser test).
 2. Linear path: the default route of the pilot is walked with Continue only; no optional detail is forced (browser test; concept §14 "Linear path").
 3. Nested detail: overview → architecture → security → Return → architecture → Return → overview restores the correct scene and adapter state each time (controller unit test in DG-289 plus browser test here).
 4. Actual history: Back after a Go-to restores the actual previous scene and detour context (browser test).
-5. Deep link: `#story/<id>/<detail-scene-id>` opens the detail with section context, Back is disabled, and "Open the overview" leads to the opening (browser test).
+5. Deep link: `#story/<id>/<detail-scene-id>` opens the detail with section context, Back is disabled, and the bar's back leads to the story page (amended 2026-11-24, DG-412) (browser test).
 6. Explanations: every scene of the pilot shows its authored explanation; the Explore manifest payload contains no `notes` field for any scene (DB test on the manifest route; browser test on the DOM).
-7. Map: visited, current and available scenes are distinguished by icon and text; a restricted scene appears as "Restricted scene" without title (browser test).
-8. Endings: each named route ends with its authored takeaway and next action; a detail branch ends with Return to the named origin (browser test).
+7. Map: visited, current and available scenes are distinguished by icon and text; a restricted scene appears as "Content unavailable" without title (amended 2026-11-24, DG-411) (browser test).
+8. Endings: each named route ends with one line naming the route's end and pointing to the story page, with no takeaway or next action (amended 2026-11-24, owner: the story file format gains no field for them); a detail branch ends with Return to the named origin (browser test).
 9. Phone: at 360 × 740 the page has no horizontal scroll, every control is reachable by touch, the diagram full-screen viewer opens and closes (browser test at phone viewport, both themes).
-10. Keyboard: the whole pilot default route plus one detail and return is completed with keyboard only; a recording is attached to the item's log (browser test with keyboard events).
+10. Keyboard: the whole pilot default route plus one detail and return is completed with keyboard only; the run is recorded in the item's log by its walk log and screenshot (browser test with keyboard events; amended 2026-11-24: the hosted walk step `storyKeyboardWalk` is the recording).
 11. Fallbacks: restricted, withdrawn, unframeable demo and missing video each show the specified state and the route continues (browser test on a fixture story with every case).
 12. Revocation: revoking the reader's access to a referenced diagram during a session replaces the scene within the DG-288 revocation window and leaves no title in the map (DB test plus browser test).
 13. Timing: shell open within 55 ms (phone 60 ms), scene switch, beat, route switch and map render within 45 ms, script and layout of any one action within 5 ms (RS-26 study 8 budgets, client side), measured in the browser on the representative story.
-14. Reader comprehension: three colleagues not briefed on the story find the takeaway, enter one topic, return and name the next action on desktop and phone; the observation is written as a finding in `docs/findings/` (observed evidence, not a test).
+14. Moved to DG-123 (pilot acceptance), 2026-11-24. Reader comprehension: three colleagues not briefed on the story find the takeaway, enter one topic, return and name the next action on desktop and phone; the observation is written as a finding in `docs/findings/` (observed evidence, not a test).
 
 ## Verification and evidence
 

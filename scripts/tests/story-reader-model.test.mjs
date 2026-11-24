@@ -18,8 +18,13 @@ const load = async (path) =>
       logLevel: "error",
     })
   ).module;
-const { railModel, readerOperations, continueRouteTarget, otherRoutes } =
-  await load("src/story-player/explore/reader-model.ts");
+const {
+  railModel,
+  readerOperations,
+  continueRouteTarget,
+  otherRoutes,
+  toldLine,
+} = await load("src/story-player/explore/reader-model.ts");
 const { withoutNotes } = await load(
   "src/story-player/explore/explore-model.ts",
 );
@@ -173,4 +178,27 @@ test("ending: every other route with the scenes not seen in this tab, Start or R
     rtech.summary,
     "2 scenes you have not seen: Content unavailable and Security detail",
   );
+});
+
+test("the route's end line: its lead and the pointer to the story page, no takeaway or next action", () => {
+  // DG-292 (owner 2026-11-24): the story file format has no route takeaway or next action, so the
+  // reader tells none, even when a host hands it texts under those names.
+  let s = nav.start();
+  while (nav.successor(s).kind !== "end") s = nav.next(s);
+  const stale = {
+    routes: {
+      "rt-main": {
+        audience: "business leads",
+        takeaway: "Decisions wait on data handling, not on analysis.",
+        nextAction: { label: "Book a data review", href: "/help/data-review" },
+      },
+    },
+  };
+  for (const info of [undefined, stale]) {
+    const line = toldLine(manifest, nav, s, false, info);
+    assert.deepEqual(Object.keys(line).sort(), ["kind", "lead", "text"]);
+    assert.equal(line.kind, "end");
+    assert.match(line.lead, /^End of /);
+    assert.equal(line.text, "The other routes are on the story page.");
+  }
 });

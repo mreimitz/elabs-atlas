@@ -10,8 +10,9 @@
  *   named route and per readable top-level section; no route: the empty state.
  * - Position: "3 of 8 on this route" on a route stop; off the route (a detour, a scene reached
  *   only by Explore or Go to) "Optional detail", never a count of the whole graph (concept §9).
- * - Ending: at the end of a route, the route's takeaway and next action, and the optional topics
- *   of the route the reader has not opened.
+ * - Ending: at the end of a route, the optional topics of the route the reader has not opened.
+ *   A route carries no takeaway or next action (owner 2026-11-24: the story file format has no
+ *   field for them, and none is added).
  */
 import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
 import type {
@@ -36,16 +37,6 @@ export interface ExploreRouteInfo {
   readonly audience?: string;
   /** DG-411: the stops a presenter may skip (the envelope's route `optional`). */
   readonly optional?: readonly SceneKey[];
-  /** What the reader should remember at the end of this route. */
-  readonly takeaway?: string;
-  /** The next action the author offers at the end of this route. */
-  readonly nextAction?: ExploreNextAction;
-}
-
-export interface ExploreNextAction {
-  readonly label: string;
-  /** An `https:` address or a same-origin path; anything else is shown as text only. */
-  readonly href?: string;
 }
 
 /** DG-411: the title block's facts, read from the document record (never from the story text). */
@@ -131,8 +122,6 @@ export const EXPLORE_LABELS = {
   notVisited: "Not visited",
   overview: "Storyline",
   endOfRoute: "End of this route",
-  takeaway: "Takeaway",
-  nextAction: "Next",
   notVisitedTopics: "Detours you have not opened",
   backToOpening: "Back to Storyline",
   backToStory: "Back to story",
@@ -525,38 +514,7 @@ export interface EndingTopic {
 
 export interface EndingModel {
   readonly routeTitle: string | null;
-  readonly takeaway: string | null;
-  readonly nextAction: ExploreNextAction | null;
   readonly topics: readonly EndingTopic[];
-}
-
-/** Base for resolving an authored path; only its origin is compared, nothing is fetched. */
-const PATH_BASE = "https://atlas.invalid";
-
-/**
- * Same-origin paths and `https:` addresses only; anything else is not a link. A path is one
- * slash followed by neither a slash nor a backslash (browsers read "/\" as "//"), with no
- * backslash, whitespace or control character anywhere (browsers drop tab and newline before
- * parsing), and it must still resolve to the page's own origin.
- */
-export function safeHref(href: string | undefined): string | null {
-  const text = href?.trim() ?? "";
-  if (!text) return null;
-  if (text.startsWith("/")) {
-    // eslint-disable-next-line no-control-regex
-    if (/^\/[/\\]/.test(text) || /[\\\u0000-\u0020\u007f]/.test(text))
-      return null;
-    try {
-      return new URL(text, PATH_BASE).origin === PATH_BASE ? text : null;
-    } catch {
-      return null;
-    }
-  }
-  try {
-    return new URL(text).protocol === "https:" ? text : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The route ending, or null when Continue still leads somewhere or the reader is on a detour. */
@@ -565,12 +523,10 @@ export function endingModel(
   nav: Navigator,
   state: NavState,
   visited: ReadonlySet<SceneKey>,
-  info: ExploreStoryInfo = {},
 ): EndingModel | null {
   if (state.stack.length) return null;
   if (nav.successor(state).kind !== "end") return null;
   const route = routeOf(manifest, state.route);
-  const routeInfo = (route && info.routes?.[route.id]) || {};
   const order = routeOrder(manifest, route);
   const onRoute = new Set(order);
   const seen = new Set<SceneKey>();
@@ -589,16 +545,8 @@ export function endingModel(
       unavailable,
     });
   }
-  const action = routeInfo.nextAction;
   return {
     routeTitle: plainSlideText(route?.title ?? "") || null,
-    takeaway: routeInfo.takeaway?.trim() || null,
-    nextAction: action?.label.trim()
-      ? {
-          label: action.label.trim(),
-          href: safeHref(action.href) ?? undefined,
-        }
-      : null,
     topics,
   };
 }

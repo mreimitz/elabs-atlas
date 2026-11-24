@@ -9,8 +9,8 @@
  *   view draws the same parts in its own one bar.
  * - The stage: a 16:9 frame, as large as the room allows.
  * - Under it, one centred line of what readers are told (the explanation; on a detour where it
- *   leads from; at the route's end the route's takeaway and next action, then that the other
- *   routes are on the story page), then the scene's detours, each one click away (none inside a
+ *   leads from; at the route's end that the other routes are on the story page; a route carries
+ *   no takeaway or next action, owner 2026-11-24), then the scene's detours, each one click away (none inside a
  *   detour, none on a phone).
  * - The line below: the flow of the story (the map, `M`), the route as numbered stations with
  *   one dot per detour, and the pad (`StoryPad`) with Next as the screen's one accent control. On
@@ -120,9 +120,6 @@ export const PLAYER_LABELS = {
   flowTip: "Flow of the story",
   flowKey: "M",
 } as const;
-
-/** The full stop a sentence of the end line needs, unless the author wrote one. */
-const stop = (text: string) => (/[.!?…:]["”’)]?$/.test(text) ? "" : ".");
 
 export function ExploreSceneView({
   session,
@@ -248,8 +245,8 @@ export function ExploreSceneView({
     [manifest, state, alone, info],
   );
   const told = useMemo(
-    () => (state ? toldLine(manifest, nav, state, alone, info) : null),
-    [manifest, nav, state, alone, info],
+    () => (state ? toldLine(manifest, nav, state, alone) : null),
+    [manifest, nav, state, alone],
   );
   const detours = useMemo(
     () => (state ? detoursHere(nav, state, alone) : []),
@@ -417,36 +414,6 @@ export function ExploreSceneView({
                 <b className="font-semibold text-foreground">
                   {told.lead}
                 </b>{" "}
-              </>
-            ) : null}
-            {told.takeaway ? (
-              <>
-                <span data-explore="takeaway" className="break-words">
-                  {told.takeaway}
-                </span>
-                {stop(told.takeaway)}{" "}
-              </>
-            ) : null}
-            {told.nextAction ? (
-              <>
-                {told.nextAction.href ? (
-                  <a
-                    href={told.nextAction.href}
-                    data-explore="next-action"
-                    rel="noopener noreferrer"
-                    className="font-medium break-words text-foreground underline underline-offset-2 outline-none hover:decoration-2 focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {told.nextAction.label}
-                  </a>
-                ) : (
-                  <span
-                    data-explore="next-action"
-                    className="font-medium break-words text-foreground"
-                  >
-                    {told.nextAction.label}
-                  </span>
-                )}
-                {stop(told.nextAction.label)}{" "}
               </>
             ) : null}
             <span

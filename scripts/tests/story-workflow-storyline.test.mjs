@@ -961,24 +961,19 @@ test("DG-361, DG-412 reader: the route's stations jump, Next names its scene, on
     // No explanation: no told line.
     assert.equal(q('[data-explore="told"]'), null);
     assert.equal(q('[data-explore="route-position"]').textContent, "5 of 9");
-    // The route's end (target-23): one line, and Next is the check back to the story. Owner
-    // ruling 2026-11-22: the route's takeaway and next action are told in that same line.
+    // The route's end (target-23): one line, and Next is the check back to the story. A route
+    // carries no takeaway or next action (owner 2026-11-24): the line is its lead and the pointer.
     await act(async () => session.jump("s-next"));
     await v.settle();
     const told = q('[data-explore="told"]');
     assert.equal(told.dataset.kind, "end");
     assert.equal(
       told.textContent,
-      `End of ${mainTitle}. Decisions wait on data handling, not on analysis. Book a data review. The other routes are on the story page.`,
+      `End of ${mainTitle}. The other routes are on the story page.`,
     );
-    assert.equal(
-      told.querySelector('[data-explore="takeaway"]').textContent,
-      "Decisions wait on data handling, not on analysis.",
-    );
-    const action = told.querySelector('[data-explore="next-action"]');
-    assert.equal(action.tagName, "A");
-    assert.equal(action.getAttribute("href"), "/help/data-review");
-    assert.equal(action.textContent, "Book a data review");
+    assert.equal(told.querySelector('[data-explore="takeaway"]'), null);
+    assert.equal(told.querySelector('[data-explore="next-action"]'), null);
+    assert.equal(told.querySelector("a"), null);
     assert.equal(qa('[data-explore="told"]').length, 1, "one line, no card");
     assert.equal(q('[data-slot="explore-ending"]'), null);
     assert.equal(q('[data-explore="unvisited-topics"]'), null);

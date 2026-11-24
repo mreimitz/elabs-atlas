@@ -184,7 +184,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // (DG-386) the story PDF record's stamp.
   // 1.15.0 (DG-388) the file import routes.
   // 1.16.0 (DG-388) the imported document's source file download.
-  assert.equal(contract.info.version, "1.16.0");
+  // 1.17.0 (DG-333) the MCP skill list and skill download.
+  assert.equal(contract.info.version, "1.17.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

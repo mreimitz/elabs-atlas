@@ -94,6 +94,11 @@ const NON_ID_PARAMS = Object.freeze({
     reason:
       "A design's slug and an artwork file name (routes/catalog.mjs), not resource ids; the foundation still refuses `..` and encoded slashes.",
   },
+  "GET mcp-skill-download": {
+    params: ["skill"],
+    reason:
+      "A skill's name (routes/mcp-skills.mjs, DG-333), lowercase words joined by hyphens, checked before any service; the foundation still refuses `..` and encoded slashes.",
+  },
 });
 
 /**
@@ -145,6 +150,7 @@ const VALID_INPUT = Object.freeze({
   "GET stories-render-image": { query: "token=conformance" },
   "GET link-info": { query: "url=https%3A%2F%2Fexample.com%2F" },
   "GET theme-artwork-read": { query: `image=sha256:${"a".repeat(64)}` },
+  "GET mcp-skill-download": { params: { skill: "atlas" } },
   "PUT profile-write": { body: { displayName: "Ada" } },
   "PUT avatar-write": { body: { data: "AAAA" } },
   "PUT document-watch-set": { body: { state: "watching" } },
@@ -355,11 +361,16 @@ const PARAM = /\{([A-Za-z0-9]+)\}/g;
 const paramNames = (route) =>
   [...route.path.matchAll(PARAM)].map((match) => match[1]);
 
-/** A concrete target, every parameter a fresh canonical UUID unless given. */
-const target = (route, values = {}) =>
-  route.path.replace(PARAM, (_, name) =>
+/**
+ * A concrete target, every parameter a fresh canonical UUID unless given here
+ * or in the route's VALID_INPUT `params` (a non-id parameter's valid value).
+ */
+const target = (route, given = {}) => {
+  const values = { ...VALID_INPUT[key(route)]?.params, ...given };
+  return route.path.replace(PARAM, (_, name) =>
     Object.hasOwn(values, name) ? values[name] : randomUUID(),
   );
+};
 
 /** The route's declared valid query appended to a target (`extra` after it). */
 const withQuery = (route, path, extra) => {
@@ -447,10 +458,18 @@ test("the route table is enumerated and every exception names a mounted route", 
     assert.match(entry, /^(GET|HEAD) /, `NO_QUERY ${entry} is not a read`);
   for (const [entry, input] of Object.entries(VALID_INPUT)) {
     assert.ok(
-      ["query", "body", "headers"].some((part) => input[part] !== undefined),
-      `VALID_INPUT ${entry} gives no query, body or headers`,
+      ["query", "body", "headers", "params"].some(
+        (part) => input[part] !== undefined,
+      ),
+      `VALID_INPUT ${entry} gives no query, body, headers or params`,
     );
     const route = ROUTES.find((candidate) => key(candidate) === entry);
+    // A given parameter is a non-id one NON_ID_PARAMS declares.
+    for (const name of Object.keys(input.params ?? {}))
+      assert.ok(
+        NON_ID_PARAMS[entry]?.params.includes(name),
+        `VALID_INPUT ${entry}: {${name}} is not a declared non-id parameter`,
+      );
     if (input.body !== undefined)
       assert.ok(
         route?.maxBodyBytes,

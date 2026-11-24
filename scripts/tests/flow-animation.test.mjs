@@ -157,7 +157,7 @@ test("schema, editor completions and guide write name both keys", async () => {
   assert.deepEqual(values("animation"), ["none", "pulse", "continuous"]);
   assert.deepEqual(values("frequency"), ["slow", "medium", "fast"]);
   const guide = await import("../../server/managed/mcp/dialect-guide.mjs");
-  assert.match(guide.DIALECT_GUIDE, /\banimation, frequency\b/);
+  assert.match(guide.DIALECT_RULES.join("\n"), /\banimation, frequency\b/);
   const rules = guide.MOTION_RULES.join("\n");
   for (const pattern of [
     /none \(still\), pulse .* continuous/,

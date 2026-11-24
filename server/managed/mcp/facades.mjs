@@ -65,6 +65,14 @@ export const TOOL_ERROR_CODES = Object.freeze([
   "render-no-pages",
   "render-too-large",
   "unknown-route",
+  // DG-333: file_import's convert refusals (routes/file-imports.mjs).
+  "convert-unavailable",
+  "convert-failed",
+  "convert-unsupported",
+  "convert-encrypted",
+  "convert-too-large",
+  "convert-timeout",
+  "convert-no-content",
 ]);
 
 /** The per-verb hints and the words the description uses for them. */
@@ -113,7 +121,10 @@ const verbLine = (verb, spec) =>
  * `mapErrorFor`). `verbs`: `{[verb]: {summary, hint, properties, required,
  * example, errors, output, run, cost?, mapError?}}`, where `output` is the
  * object schema of the verb's result without `verb`, and `run({actor, args,
- * requestId, state})` gets the arguments without `verb`.
+ * requestId, state})` gets the arguments without `verb`. DG-333: `whenNot`
+ * (one sentence: when another tool fits, by name) joins the summary line;
+ * `result`, `operation` and an optional `arguments` text are the reference
+ * docs/managed-mcp.md shows (tool-reference.mjs).
  */
 export function facade({
   name,
@@ -123,6 +134,10 @@ export function facade({
   verbs,
   mapError,
   maxBodyBytes,
+  whenNot,
+  result,
+  operation,
+  arguments: argumentsText,
 }) {
   const names = Object.keys(verbs);
   const properties = {
@@ -191,13 +206,22 @@ export function facade({
     name,
     title,
     description: [
-      `${summary} Pass verb to choose the operation.`,
+      // DG-333: when not to use the tool, as every plain tool says it.
+      `${summary} Pass verb to choose the operation.${whenNot ? ` Not for: ${whenNot}` : ""}`,
       ...names.map((verb) => verbLine(verb, verbs[verb])),
     ].join("\n"),
     inputSchema,
     outputSchema,
     annotations,
     group,
+    // DG-333: the tool's reference (tool-reference.mjs); its examples and
+    // errors are the verbs'.
+    reference: {
+      whenNot,
+      result,
+      operation,
+      ...(argumentsText ? { arguments: argumentsText } : {}),
+    },
     write: hints.some((hint) => hint !== "read"),
     writeFor: (args) => verbs[verbOf(args)]?.hint !== "read",
     cost: Math.max(...costs),

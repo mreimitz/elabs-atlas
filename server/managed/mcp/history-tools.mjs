@@ -81,6 +81,10 @@ const READ_ERRORS = [
 export function historyFacade({ historyTimeline, maxBodyBytes }) {
   return facade({
     name: "history",
+    whenNot: "comparing two revisions; use history_compare.",
+    result:
+      "`list`: `{verb, items, nextCursor}` (`HistoryPage`); `compare`: `{verb, ...HistoryCompare}`; `edit-summary`: `{verb, ...HistoryEntry}`",
+    operation: "`listHistory`, `compareHistory`, `editRevisionSummary`",
     title: "Document history",
     group: "documents",
     summary:

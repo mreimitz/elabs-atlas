@@ -54,6 +54,12 @@ export function assetStatsTools({ tool, views }) {
   return [
     tool({
       name: "asset_stats",
+      whenNot: "several documents at once; use activity.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result:
+        "`AssetViews` (counts per channel, source and publication; `readers` only for an owner, folder owner or administrator)",
+      operation: "`getDocumentViews`",
+      example: { assetId: "00000000-0000-4000-8000-000000000002" },
       title: "Asset view counts",
       description:
         'How often an asset was opened in the last window days (default "30d", 1 to 365 days): {documentId, window, total, uniqueViewers, byChannel: {user, mcp}, bySource, byPublication, lastViewedAt}. The owner\'s own views of their draft are never counted. For an owner, co-owner or administrator the result also lists readers: [{name, lastViewedAt, count}]; for anyone else the key is absent. An asset you cannot read is not-found. Same numbers as GET /api/v1/documents/{documentId}/views.',
@@ -80,6 +86,17 @@ export function changedSinceVisitTools({ tool, views }) {
   return [
     tool({
       name: "document_changed_since_visit",
+      whenNot: "the revision list; use history_list.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result:
+        "`DocumentChangedSinceVisit` (`previous` `{revisionId, endedAt}` or null and `changed`, the heading ids whose sections differ, in document order; only the key's person's own browser views; records no view)",
+      operation: "`getDocumentChangedSinceVisit`",
+      arguments:
+        "**`documentId`**, `title`, `publicationId` or `revisionId` (at most one; neither: the head for an author, else the current publication)",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        publicationId: "00000000-0000-4000-8000-000000000004",
+      },
       title: "Changed since my last visit",
       description:
         "Which sections of a Markdown document changed since you last read it in Atlas: {documentId, revisionId, previous: {revisionId, endedAt} | null, changed: [headingId]}. revisionId is the version compared: the publicationId or revisionId you name (at most one), else the head when you may author the document, else its current publication. previous is your latest browser view of the document that ended more than 30 minutes before your current one began; changed lists the heading ids ({#id}) of the compared version whose section (the heading up to the next heading) differs from what you read then, in document order, a new heading included. previous is null and changed empty when there is nothing to show: another kind, no earlier view, the same version, your own draft views as the owner, or no section changed. Only your own views are read, never another reader's; this records no view. A document you cannot read is not-found. Same answer as GET /api/v1/documents/{documentId}/changed-since-visit.",

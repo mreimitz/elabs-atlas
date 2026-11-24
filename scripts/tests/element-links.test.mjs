@@ -15,7 +15,7 @@ import { parse } from "yaml";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 import { COMPOSE_EDITS } from "../../server/compose-edits.mjs";
 import {
-  DIALECT_GUIDE,
+  DIALECT_RULES,
   LINK_RULES,
 } from "../../server/managed/mcp/dialect-guide.mjs";
 
@@ -338,11 +338,9 @@ test("compose_set and compose_add_nodes write links lists (MCP)", () => {
 });
 
 test("guide write explains links in a section of its own; the key lists name the key only", async () => {
-  // The key lists of the dialect guide (DIALECT_GUIDE) name links on zones and nodes;
+  // The key lists of the dialect rules (DIALECT_RULES) name links on zones and nodes;
   // the grammar sits in guide write's links section (spec_guide's until DG-333).
-  for (const line of DIALECT_GUIDE.split("\n").filter((l) =>
-    /^- (zones|nodes) /.test(l),
-  ))
+  for (const line of DIALECT_RULES.filter((l) => /^(zones|nodes) /.test(l)))
     assert.match(line, /docs \(a URL\), links, status/);
   const rules = LINK_RULES.join("\n");
   for (const pattern of [

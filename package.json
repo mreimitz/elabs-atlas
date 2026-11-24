@@ -26,6 +26,7 @@
     "gate": "node scripts/gate.mjs",
     "theme:corporate": "node scripts/build-corporate-theme-css.mjs",
     "theme:tokens": "node scripts/build-theme-tokens.mjs && prettier --write pack/*/theme/tokens.generated.json",
+    "mcp:reference": "node --import ./scripts/register-css-test-loader.mjs scripts/generate-mcp-reference.mjs",
     "schema:build": "node scripts/build-schema.mjs && prettier --write schema/arch-diagram.v1.schema.json schema/arch-diagram.v2.schema.json schema/story-template.v1.json schema/theme.v1.json schema/document-design.v1.json",
     "dialect:upgrade": "node scripts/upgrade-workspace.mjs",
     "icons:index": "node scripts/build-icon-index.mjs",

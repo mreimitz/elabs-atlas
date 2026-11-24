@@ -847,6 +847,18 @@ const auditText = (value) =>
   typeof value === "string" &&
   ![...value].some((ch) => ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127);
 
+/** The skills list a hosted server answers (DG-333), checked against the contract. */
+const MCP_SKILLS = {
+  version: "4.8.0",
+  build: "2026.11.24",
+  skills: ["atlas", "atlas-diagrams"].map((name) => ({
+    name,
+    description: `Use the ${name} skill to work in Atlas over MCP.`,
+    fileName: `${name}-4.8.0.zip`,
+    bytes: 2048,
+  })),
+};
+
 async function mockManaged(page, data, { keysMounted = true } = {}) {
   const log = { local: [], v1: [], commands: [] };
   const etags = new Map(data.folders.map((f, n) => [f.id, `"f-${n + 1}"`]));
@@ -1122,6 +1134,11 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
         data.keyList = data.keyList.filter((k) => k.id !== id);
         return route.fulfill({ status: 204, body: "" });
       }
+    }
+    // DG-333 "Served skill": the skills an MCP client installs.
+    if (path === "/api/v1/mcp-skills" && method === "GET") {
+      assert.equal(shapeValidator("McpSkills")(MCP_SKILLS), true);
+      return route.fulfill(json(200, MCP_SKILLS));
     }
     // Administration: a non-administrator gets 404 like an unknown path.
     if (
@@ -1698,6 +1715,23 @@ async function managedEmployee(browser) {
       desktopEntry.env?.AUTH_HEADER === "Bearer <your-api-key>",
     copiedDesktop,
   );
+  const skills = mcpPane.locator('[data-slot="hosted-mcp-skills"]');
+  await expect(
+    skills.locator('[data-slot="hosted-mcp-skills-version"]'),
+  ).toHaveText("Version 4.8.0, build 2026.11.24");
+  const skillRows = await skills
+    .locator("[data-mcp-skill]")
+    .evaluateAll((rows) => rows.map((row) => row.dataset.mcpSkill));
+  const skillButtons = await skills
+    .getByRole("button", { name: /^Download the [a-z-]+ skill$/ })
+    .count();
+  check(
+    `${label}: the MCP tab lists the Atlas skills with the version and one download button each (DG-333)`,
+    JSON.stringify(skillRows) === JSON.stringify(["atlas", "atlas-diagrams"]) &&
+      skillButtons === 2,
+    `${skillRows.join(",")} buttons ${skillButtons}`,
+  );
+  await skills.scrollIntoViewIfNeeded();
   await shot(page, `${label}-mcp-hosted`);
   await dialog.getByRole("button", { name: "Manage API keys" }).click();
   await page.waitForTimeout(400);

@@ -373,6 +373,8 @@ import { IMAGE_REFUSALS } from "../../server/managed/asset-validation.mjs";
 import { BASE_LINE_ICON_SET } from "../../server/catalog-hierarchy.mjs";
 import { parseColour } from "../../src/spec/colour-contrast.mjs";
 import { DIALECT_EXAMPLE } from "../../server/managed/mcp/dialect-guide.mjs";
+import { MCP_CONTRACT_VERSION } from "../../server/managed/mcp/authoring-capabilities.mjs";
+import { SKILL_NAMES } from "../../server/managed/mcp/skill-package.mjs";
 import {
   announcementBatches,
   announcementFingerprint,
@@ -3125,6 +3127,48 @@ async function keysWalk(page, origin) {
     },
   );
   await shot(page, "bea-api-key-listed");
+  // DG-333 "Served skill": the MCP tab lists the Atlas skills with the tool contract version
+  // and the build, and one skill downloads as its own zip named after the skill and version.
+  await dialog
+    .getByRole("tab", { name: "MCP connection", exact: true })
+    .click();
+  const skills = dialog.locator('[data-slot="hosted-mcp-skills"]');
+  await verify(
+    "Bea: the MCP tab lists every Atlas skill with the tool contract version and the build",
+    async () => {
+      await expect(
+        skills.locator('[data-slot="hosted-mcp-skills-version"]'),
+      ).toHaveText(
+        new RegExp(
+          `^Version ${MCP_CONTRACT_VERSION.replaceAll(".", "\\.")}, build \\S+$`,
+        ),
+      );
+      expect(
+        await skills
+          .locator("[data-mcp-skill]")
+          .evaluateAll((rows) => rows.map((row) => row.dataset.mcpSkill)),
+      ).toEqual(SKILL_NAMES);
+    },
+  );
+  await skills.scrollIntoViewIfNeeded();
+  await shot(page, "bea-mcp-skills");
+  await verify(
+    "Bea: Download the atlas skill saves one zip holding the skill's folder and its version",
+    async () => {
+      const [download] = await Promise.all([
+        page.waitForEvent("download", { timeout: 30000 }),
+        skills
+          .getByRole("button", { name: "Download the atlas skill" })
+          .click(),
+      ]);
+      expect(download.suggestedFilename()).toBe(
+        `atlas-${MCP_CONTRACT_VERSION}.zip`,
+      );
+      const bytes = readFileSync(await download.path());
+      expect(bytes.readUInt32LE(0)).toBe(0x04034b50);
+      expect(bytes.includes(Buffer.from("atlas/SKILL.md"))).toBe(true);
+    },
+  );
   await closeSettings(page, dialog);
 
   // An MCP client session with the key, from Node (no browser, no cookie).

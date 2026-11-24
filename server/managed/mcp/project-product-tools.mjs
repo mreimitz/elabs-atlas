@@ -78,6 +78,11 @@ const PEOPLE_ERRORS = [
 export function projectFacade({ projects, maxBodyBytes }) {
   return facade({
     name: "project",
+    whenNot: "a project's own keys; use project_set.",
+    result:
+      "`uses`: `{verb, items, nextCursor}`; `applications`: `{verb, items, nextCursor: null}`; `set-contributors`, `set-owner`: `{verb, ...Project}` (the resolved project with its new etag)",
+    operation:
+      "`listProjectUses`, `listApplications`, `setProjectContributors`, `setProjectOwner`",
     title: "Project uses and people",
     group: "projects",
     summary:
@@ -241,6 +246,11 @@ export function projectFacade({ projects, maxBodyBytes }) {
 export function productFacade({ products, maxBodyBytes }) {
   return facade({
     name: "product",
+    whenNot:
+      "editing a product's file; use product_set_default or product_attributes_set.",
+    result:
+      "`from-catalog`: `{verb, documentId, folderId, iconDocumentId, icon, incomplete?}`",
+    operation: "`createProductFromCatalog`",
     title: "Products from the catalog",
     group: "products",
     summary:

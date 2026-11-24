@@ -164,6 +164,11 @@ export function componentTools({
   return [
     tool({
       name: "component_status",
+      whenNot: "all your components; use component_list.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`ComponentStatus` and `etag`",
+      operation: "`getComponentStatus`",
+      example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Component status",
       description:
         "Authoring Draft/Published status of a component and whether a stable release (publication) exists: componentState, hasPublished, catalogRef, headRevisionId, publicationId, publishedRevisionId, publishedAt, and the document etag when you may read the head. A reader of the publication sees the publication only (headRevisionId null).",
@@ -176,6 +181,21 @@ export function componentTools({
     }),
     tool({
       name: "component_create",
+      whenNot: "linking an existing component; use component_link.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "validation-failed",
+        "conflict",
+        "session-read-only",
+      ],
+      result: "`ComponentStatus` and `etag`",
+      operation: "`createDocument` (kind `component`), `getComponentStatus`",
+      example: {
+        folderId: "00000000-0000-4000-8000-000000000001",
+        catalogRef: "catalog/aws/compute/lambda",
+      },
       title: "Create component from catalog",
       description:
         "Create a draft component from a catalog item in a folder you may edit (omit folderId for the top of your Personal area), inheriting its name, icon and description, linked back by its full reference (component.catalog). Never overwrites: it is always a new document. Returns its component_status.",
@@ -212,6 +232,11 @@ export function componentTools({
     }),
     tool({
       name: "component_matches",
+      whenNot: "one component's status; use component_status.",
+      errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+      result: "`{items, nextCursor}` (`ComponentMatch`)",
+      operation: "`listComponentMatches`",
+      example: { view: "mine" },
       title: "Component catalog matches",
       description:
         "Review catalog matches for your components, one page of document_list at a time (view mine or shared-drafts, optionally one folder): each component's status with up to five ranked catalog suggestions. Suggestions change nothing.",
@@ -253,8 +278,20 @@ export function componentTools({
     }),
     tool({
       name: "component_list",
+      whenNot: "catalog entries; use catalog_read.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "invalid-cursor",
+        "timed-out",
+      ],
+      result:
+        "`{items, complete, note?}`: per component `documentId`, `reference`, `title`, `folderId`, `access`, `kind`, `description`, `catalogRef`, the `ComponentStatus` publication fields and `usableIn`",
+      operation: "`listDocuments`, `listLibrary`, `getComponentStatus`",
+      example: {},
       title: "List components",
-      description: `The reusable components this person can use (their own, shared ones and published ones, wherever they sit in Public: found by kind, never by folder), one light entry each without YAML: documentId, reference (the exact ws/ reference to write), title, folderId, access ("author" opens with diagram_read, "viewer" too but cannot change it, "reader" only with published_read), kind (the component's own diagram kind), description (shortened to ${SUMMARY_DESCRIPTION_CHARS} characters), catalogRef (the catalog entry it stands for), componentState ("draft" or "published"), hasPublished, headRevisionId, publicationId, publishedRevisionId, publishedAt, and usableIn: each diagram kind and element that may reference it and how it is drawn there ("inline": its contents are drawn inside; "expand": drawn inside when the element sets expand: true; "link": it opens on click). folderId keeps one folder; query keeps titles containing the text, ignoring case. At most limit components, by title; complete false means the list may miss some: narrow it with folderId or query. This is the cheap first step of reuse: read a plausible candidate in full (diagram_read, or published_read for reader access) before using it.`,
+      description: `The reusable components this person can use: their own, shared ones and published ones. Found by kind, never by folder (wherever they sit in Public), one light entry each without YAML: documentId, reference (the exact ws/ reference to write), title, folderId, access ("author" opens with diagram_read, "viewer" too but cannot change it, "reader" only with published_read), kind (the component's own diagram kind), description (shortened to ${SUMMARY_DESCRIPTION_CHARS} characters), catalogRef (the catalog entry it stands for), componentState ("draft" or "published"), hasPublished, headRevisionId, publicationId, publishedRevisionId, publishedAt, and usableIn: each diagram kind and element that may reference it and how it is drawn there ("inline": its contents are drawn inside; "expand": drawn inside when the element sets expand: true; "link": it opens on click). folderId keeps one folder; query keeps titles containing the text, ignoring case. At most limit components, by title; complete false means the list may miss some: narrow it with folderId or query. This is the cheap first step of reuse: read a plausible candidate in full (diagram_read, or published_read for reader access) before using it.`,
       properties: {
         folderId: uuid("Only components directly in this folder."),
         query: {
@@ -338,6 +375,25 @@ export function componentTools({
     }),
     tool({
       name: "component_link",
+      whenNot: "a new component; use component_create.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "locked",
+      ],
+      result: "`ComponentStatus` and `etag`",
+      operation: "`linkComponentCatalog`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        expectedRevisionId: "00000000-0000-4000-8000-000000000003",
+        catalogRef: "catalog/aws/compute/lambda",
+      },
       title: "Link component to catalog",
       description:
         "Link an existing component to a catalog item: writes the full reference (and the entry's icon when the component has none) as a new revision. Does not publish it. Needs the etag and headRevisionId of your latest component_status; a stale one fails with precondition-failed.",
@@ -367,6 +423,24 @@ export function componentTools({
     }),
     tool({
       name: "component_publish",
+      whenNot: "a diagram or document; use proposal_submit.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result:
+        "`ComponentStatus` with `published` and `publication` or `proposal`",
+      operation:
+        "`submitProposal`, then `approveProposal` when the person may approve",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000015",
+        expectedRevisionId: "00000000-0000-4000-8000-000000000003",
+      },
       title: "Publish component",
       description:
         "Publish the component's saved head as its stable release. Call only when the user requests publication: everyone who can read the folder then gets it. It proposes the head revision (expectedRevisionId) and, when you may approve (an owner of the component or its folder), approves it at once; otherwise the result has published false and the proposal waits for an owner. A head that is already published is returned as published. idempotencyKey (a UUID) makes a retry safe; when omitted one is generated and returned, also with errors. Does not replace catalog occurrences.",
@@ -523,6 +597,11 @@ export function componentTools({
     }),
     tool({
       name: "component_replacements",
+      whenNot: "replacing; use component_replace.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`ComponentReplacementReview` (one page, `nextCursor`)",
+      operation: "`previewComponentReplacements`",
+      example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Find component replacements",
       description:
         "Find catalog occurrences of a published component's catalog entry in the documents you may edit, to replace with the component. One call searches a bounded page of documents: while complete is false, call again with nextCursor and add that page's documents and problems; only the result with complete true (nextCursor null) has searched every document. Present the choices to the user before replacing anything. Returns {componentDocumentId, publicationId, publishedAt, source, reference, documents: [{documentId, title, kind, revisionId, occurrences: [{key, id, title, ref, blocked}]}], problems, complete, nextCursor}.",
@@ -547,6 +626,31 @@ export function componentTools({
     }),
     tool({
       name: "component_replace",
+      whenNot: "finding occurrences first; use component_replacements.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "locked",
+        "request-too-large",
+      ],
+      result: "`ComponentReplaceResult` (`{written, failed}`)",
+      operation: "`replaceComponentOccurrences`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        publicationId: "00000000-0000-4000-8000-000000000007",
+        documents: [
+          {
+            documentId: "00000000-0000-4000-8000-000000000012",
+            revisionId: "00000000-0000-4000-8000-000000000013",
+            keys: ["a:1"],
+          },
+        ],
+      },
       title: "Replace with component",
       description:
         "Replace only user-selected catalog occurrences (keys from component_replacements) with the component's reference, pinned to its current publication. Preserves IDs, edges, comments and explicit overrides. Every selected document is checked before any write; then each is saved as its own revision. Report per-document failures. A changed selection or publication is conflict: review again.",

@@ -21,7 +21,6 @@ import {
   DIAGNOSTIC_MEANINGS,
   DIALECT_ENUMS,
   DIALECT_EXAMPLE,
-  DIALECT_GUIDE,
   DIALECT_RULES,
   EXAMPLE_GLYPHS,
   EXAMPLE_ICONS,
@@ -32,7 +31,10 @@ import {
   HOSTED_KINDS,
   KIND_GUIDES,
 } from "../../server/managed/mcp/kind-guide.mjs";
-import { AUTHORING_RULES } from "../../server/authoring-guidance.mjs";
+import {
+  AUTHORING_RULES,
+  authoringRules,
+} from "../../server/authoring-guidance.mjs";
 import { instructionsFor } from "../../server/managed/mcp/protocol.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { toolError } from "../../server/managed/mcp/errors.mjs";
@@ -71,12 +73,14 @@ test("the guide's example validates without a single diagnostic", async () => {
   assert.deepEqual(result.issues, []);
 });
 
+const DIALECT_TEXT = DIALECT_RULES.join("\n");
+
 test("MCP guidance exposes protocol identity, text fallback and immutable pin retention", () => {
-  assert.match(DIALECT_GUIDE, /protocolRef/);
-  assert.match(DIALECT_GUIDE, /Explicit protocol text wins/);
-  assert.match(DIALECT_GUIDE, /catalog label is displayed/);
+  assert.match(DIALECT_TEXT, /protocolRef/);
+  assert.match(DIALECT_TEXT, /Explicit protocol text wins/);
+  assert.match(DIALECT_TEXT, /catalog label is displayed/);
   assert.match(
-    DIALECT_GUIDE,
+    DIALECT_TEXT,
     /omit dependencySelections to retain its immutable pins/,
   );
   assert.match(AUTHORING_RULES, /never supply only new references/);
@@ -115,7 +119,7 @@ test("the guide's enumerations are exactly dialect 1's", async () => {
   assert.deepEqual(schema.$defs.style.properties.tone.enum, DIALECT_ENUMS.tone);
   // Every value is written into the guide as "key (a|b|c)".
   for (const values of Object.values(DIALECT_ENUMS))
-    assert.ok(DIALECT_GUIDE.includes(`(${values.join("|")}`), values.join());
+    assert.ok(DIALECT_TEXT.includes(`(${values.join("|")}`), values.join());
 });
 
 test("every value, pack and icon the guide names is accepted without a warning", async () => {
@@ -270,12 +274,8 @@ test("the guide carries the whole dialect guide; the instructions route to it an
   assert.deepEqual(served.rules, [...DIALECT_RULES]);
   assert.equal(served.example, DIALECT_EXAMPLE);
   const text = servedText(served);
-  // Every line of the dialect guide but its two labels (the heading and
-  // "Example:") reaches the client.
-  for (const line of DIALECT_GUIDE.split("\n")
-    .slice(1)
-    .filter((entry) => entry !== "Example:"))
-    assert.ok(text.includes(line.replace(/^- /, "")), line);
+  // Every dialect rule reaches the client.
+  for (const rule of DIALECT_RULES) assert.ok(text.includes(rule), rule);
   assert.doesNotMatch(text, /docs\/|\.md\b/);
   // A router: the whole instructions stay under 8,000 characters.
   assert.ok(instructionsFor(["spec_validate", "guide"]).length < 8000);
@@ -342,7 +342,29 @@ test("all hosted kind examples validate and expose visual selection sketches", a
   assert.match(drawing, /callouts: \[\{ at: status/);
   // DG-333: the shared session rules are served by guide verb start.
   const start = await guideOf().run({ state: {}, args: { verb: "start" } });
-  assert.ok(start.sessionRules.includes(AUTHORING_RULES));
+  assert.equal(start.sessionRules, authoringRules({ hosted: true }));
+});
+
+test("DG-333: one authoring text; the hosted variant swaps the local-only lines and states each rule once", async () => {
+  const hosted = authoringRules({ hosted: true });
+  assert.equal(authoringRules(), AUTHORING_RULES);
+  // The shared reuse order and reconciliation mode reach both runtimes.
+  for (const shared of [/Mandatory reuse order/, /Reconciliation mode:/])
+    for (const text of [AUTHORING_RULES, hosted]) assert.match(text, shared);
+  // The local browser loop and preview flag give way to the hosted lines.
+  assert.match(AUTHORING_RULES, /Live browser is part of authoring/);
+  assert.doesNotMatch(hosted, /Live browser is part of authoring|&canvas=only/);
+  assert.match(hosted, /Live browser: diagram tools return canvasUrl/);
+  assert.doesNotMatch(AUTHORING_RULES, /canvasUrl|component_list/);
+  // guide verb write serves the dialect rules and the authoring rules
+  // together; each protocol rule appears once.
+  const write = await guideOf().run({ state: {}, args: { verb: "write" } });
+  const served = JSON.stringify(write);
+  for (const rule of [
+    /Explicit protocol text wins/g,
+    /usableIn (limits|restricts) node placement only/g,
+  ])
+    assert.equal(served.match(rule)?.length ?? 0, 1, String(rule));
 });
 
 test("hosted catalog authoring example validates as a new governed parts source", async () => {

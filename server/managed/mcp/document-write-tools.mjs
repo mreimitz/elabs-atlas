@@ -654,6 +654,28 @@ function documentWriteTools({
   return [
     tool({
       name: "document_write",
+      whenNot: "a diagram; use diagram_write.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "locked",
+        "request-too-large",
+      ],
+      result:
+        "`{revision, etag, headingIdsAdded, headingIdsAddedCount, headingIdsRemoved, headingIdsRemovedCount, addresses}`; a text that saves nothing `{unchanged, revisionId}`",
+      operation:
+        "`getDocument`, `getRevision`, `saveRevision`, after the editor's heading-id preparation (a lost id is never reused)",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000016",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        expectedRevisionId: "00000000-0000-4000-8000-000000000003",
+        text: "# Notes {#s-notes}\n",
+      },
       title: "Save document",
       description: `Save a new revision of a Markdown document (kind "doc"), as the Atlas editor saves it; every save stays in history. Needs the etag and head revision id (expectedRevisionId) of your latest document_read: if someone saved in between it fails with precondition-failed (stale etag) or conflict (stale expectedRevisionId), so read again and merge. text is the whole document, front matter included, at most ${DOCUMENT_TEXT_MAX_BYTES} bytes. ${headingRule} A text that is the replaced revision's after this saves nothing and returns {unchanged: true, revisionId}. ${sharedRule} reviewBasePublicationId: set it to document_read's publicationId when you may propose this revision for publication. Returns the revision (without text), the new etag and the heading id lists. dryRun: true checks the whole save and writes nothing. A diagram, component or catalog entry is refused (save it with diagram_write), and so is an Image asset.`,
       kind: "write",
@@ -694,6 +716,23 @@ function documentWriteTools({
     }),
     tool({
       name: "document_create",
+      whenNot: "a diagram; use diagram_create.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "validation-failed",
+        "conflict",
+        "session-read-only",
+        "request-too-large",
+      ],
+      result: "`{document, headingIdsAdded, headingIdsAddedCount, addresses}`",
+      operation:
+        "`createDocument`; from a template `getPublishedDocument` and `getFolder` (Public/Templates only); the content engine's blank text, outlines and title fill",
+      example: {
+        folderId: "00000000-0000-4000-8000-000000000001",
+        title: "Notes",
+      },
       title: "Create document",
       description: `Create a shared Markdown document (kind "doc") in a folder, as the Atlas Create dialog does. from (default blank) chooses the first text: {kind: "blank"} a title heading; {kind: "outline", outline} the outline of a document kind (${DOCUMENT_KIND_IDS.join(", ")}); {kind: "template", templateDocumentId} a copy of the current publication of a document in Public/Templates you may read, with {{title}} filled from title and no link back to the template (any other id is not-found; a template over ${PLACEHOLDER_TEXT_MAX_BYTES} bytes is refused with request-too-large); {kind: "text", text} your own Markdown (at most ${DOCUMENT_TEXT_MAX_BYTES} bytes). Every heading gets an id before the first revision. Placement, permission and validation are the app's: a folder that does not take documents is refused, and an invalid text is refused with validation-failed and its diagnostics. Returns the document (its headRevisionId is the first revision; read it with document_read for the etag) and headingIdsAdded. dryRun: true checks the whole create and writes nothing.`,
       kind: "write",
@@ -810,6 +849,22 @@ function documentWriteTools({
     }),
     tool({
       name: "template_fields",
+      whenNot: "free editing; use document_write.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "locked",
+      ],
+      result:
+        "`{documentId, revisionId, placeholders, placeholderCount}`; with `values` the result of `document_write`",
+      operation:
+        "`getDocument`, `getRevision`, the content engine's placeholder find and fill; with `values` `saveRevision`",
+      example: { documentId: "00000000-0000-4000-8000-000000000016" },
       title: "List or fill placeholders",
       description: `The {{name}} placeholders of a Markdown document (DG-140), or fill them. Without values: lists each placeholder of the head (or of revisionId) with its count, where it stands (line, column, in "front-matter" or "body"; at most ${OCCURRENCE_LIST_MAX} places) and the front-matter fields whose value holds it; at most ${PLACEHOLDER_LIST_MAX} placeholders. Placeholders in code are not placeholders. With values ({name: value}, at most ${FILL_MAX_NAMES} names, each value at most ${FILL_VALUE_MAX} characters) plus etag and expectedRevisionId: fills every occurrence of each name in the revision expectedRevisionId names, in the order given, exactly as the Atlas editor does (a front-matter value is quoted for its place), then saves like document_write (same heading-id rules, same refusals, unchanged text saves nothing). A value that cannot be placed without changing another front-matter value refuses the whole call, naming the placeholder, and nothing is saved. Works only on a text of at most ${PLACEHOLDER_TEXT_MAX_BYTES} bytes: a larger revision, or a fill that could grow the text past it (a value may bring in further placeholders), is refused with request-too-large and nothing is saved; fill more names in further calls.`,
       kind: "write",
@@ -924,6 +979,21 @@ function documentWriteTools({
     }),
     tool({
       name: "document_validate",
+      whenNot: "diagram YAML; use spec_validate.",
+      errors: [
+        "invalid-request",
+        "request-too-large",
+        "not-found",
+        "forbidden",
+      ],
+      result:
+        "`{valid, checked, referencesResolved, diagnosticCount, diagnostics, meanings, information, informationCount, headingIdsAdded, headingIdsAddedCount}`",
+      operation:
+        "with `documentId` `getDocument`, `getRevision` and `saveRevision` as a dry run; with `folderId` `createDocument` as a dry run",
+      example: {
+        text: "# Notes\n",
+        documentId: "00000000-0000-4000-8000-000000000016",
+      },
       title: "Check document",
       description: `Check a Markdown text without saving anything. Always: the front matter and its kind fields, directives, heading ids and budgets; unfilled {{placeholders}} are listed as information, never as errors (in a text over ${PLACEHOLDER_TEXT_MAX_BYTES} bytes they are not checked, and information says so). With documentId: also checks it exactly as a save of that document would (references as you resolve them, the shared-document rule; needs the right to save it) and lists the heading ids the save would add. With folderId instead: checks it as a create there would (placement, references). Returns {valid, checked ("text", "save" or "create"), referencesResolved, diagnosticCount, diagnostics (at most ${VALIDATE_DIAGNOSTICS}, with line and column), meanings, information, headingIdsAdded}.`,
       maxBodyBytes: MCP_BODY_BYTES,

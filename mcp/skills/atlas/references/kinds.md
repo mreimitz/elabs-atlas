@@ -20,7 +20,7 @@ a frame, zoomed to fit. A process lane never expands. Expansion stops at eight r
 Editing (hosted): any kind with `diagram_read`, a minimal text change, `spec_validate`, then
 `diagram_write` with the `etag` and `expectedRevisionId` of that read. `compose_add_nodes` and
 `compose_add_flows` (diagrams group) cover architecture only; `compose_set` with target `""`
-sets top-level keys of every kind. Local mode's write token is described in [local tools](local-tools.md).
+sets top-level keys of every kind.
 
 ### Protocol connections
 

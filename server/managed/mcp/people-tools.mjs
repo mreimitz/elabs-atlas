@@ -53,6 +53,10 @@ const READ_ERRORS = [
 export function peopleFacade({ comments, writes, reads, maxBodyBytes }) {
   return facade({
     name: "people",
+    whenNot: "listing everyone; use admin_users_list.",
+    result:
+      "`mentions`: `{verb, people, groups}`; `search`: `{verb, items, nextCursor}` (`PrincipalPage`)",
+    operation: "`listCommentPeople`, `searchPrincipals`",
     title: "People lookup",
     group: "documents",
     summary:

@@ -46,6 +46,40 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
       return ids.map((id) => ({ category: "recipe", id, versions }));
     }),
   ];
+  // DG-333: each tool's reference (tool-reference.mjs); one example input
+  // serves all three.
+  const example = {
+    input: {
+      schemaVersion: "atlas-illustration-build/1",
+      toolkitVersion: "1.0.0",
+      themeProfile: "atlas-legacy/1",
+      title: "Test",
+      source: "Test fixture",
+      parts: [{ id: "cpu", recipe: "processor", version: 1, at: [0, 0, 0] }],
+    },
+  };
+  const reference = {
+    illustration_build: {
+      whenNot: "only checking; use illustration_validate.",
+      errors: ["invalid-request", "request-too-large", "forbidden"],
+      result:
+        "Inline SVG, sidecar, normalized input and diagnostics; no saved artifact",
+      operation:
+        "Bounded builder; session authorization before and after computation",
+    },
+    illustration_validate: {
+      whenNot: "the drawing; use illustration_build.",
+      errors: ["invalid-request", "request-too-large", "forbidden"],
+      result: "Recipe validity and diagnostics",
+      operation: "Same builder authorization",
+    },
+    illustration_preview: {
+      whenNot: "saving; use diagram_create or diagram_write.",
+      errors: ["invalid-request", "request-too-large", "forbidden"],
+      result: "Inline SVG and sidecar; no retained preview or public URL",
+      operation: "Same builder authorization",
+    },
+  };
   return [
     [
       "build",
@@ -65,6 +99,8 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
   ].map(([method, title, description]) =>
     tool({
       name: "illustration_" + method,
+      ...reference["illustration_" + method],
+      example,
       title,
       description:
         description +

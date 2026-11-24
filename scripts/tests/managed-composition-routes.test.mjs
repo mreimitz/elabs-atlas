@@ -922,6 +922,27 @@ test("the hosted MCP operator switch is off unless exactly true; off, /mcp is 50
   assert.equal(on.record.lookups, 0, "no bearer, no lookup");
 });
 
+test("the composed server serves the MCP skills beside identity, stamped with its release (DG-333)", (t) => {
+  for (const [releaseVersion, build] of [
+    ["2026.11.24", "2026.11.24"],
+    [null, "development"],
+  ]) {
+    const { seams } = recordingSeams();
+    const composed = composeManagedServices({
+      services: { identity: configInput, cursorKeys },
+      seams,
+      releaseVersion,
+    });
+    t.after(() => composed.close());
+    assert.equal(composed.dependencies.skills.list().build, build);
+  }
+  const { seams } = recordingSeams();
+  const bare = composeManagedServices({ services: {}, seams });
+  t.after(() => bare.close());
+  assert.equal(bare.dependencies.identity, undefined);
+  assert.equal(bare.dependencies.skills, undefined);
+});
+
 test("the composed log reports whether the change stream is served", async (t) => {
   for (const [eventStreamEnabled, expected] of [
     [undefined, "disabled"],

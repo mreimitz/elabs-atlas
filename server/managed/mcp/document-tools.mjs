@@ -1169,6 +1169,13 @@ function readTools({
   return [
     tool({
       name: "document_read",
+      whenNot: "a diagram; use diagram_read.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result:
+        "`{source, document, etag?, revision, publicationId, markdown, references, publication?, viewUrl?}`; an Image asset `{source, document, etag, publicationId, viewUrl?}`",
+      operation:
+        "`getDocument`, `getRevision`, `revisionReferences`; a person who may read only the current publication: `getPublishedDocument`, `publicationReferences`",
+      example: { documentId: "00000000-0000-4000-8000-000000000016" },
       title: "Read document",
       description: `Read a Markdown document (kind "doc"). Returns markdown (the exact stored text, front matter included), the document (title, folder, kind, visibility, headRevisionId, publicationId), publicationId (its current publication, or null), revision (the metadata of the revision read: id), source and references: every ws/ embed directive of that revision resolved for you, each with its directive index, name, the reference as written and a status (published, draft, withdrawn, restricted, cycle, too-deep, over-budget); only published, draft and withdrawn parts carry a target (documentId, kind, title, revisionId, publicationId), and a restricted part says nothing about the item. view "live" (default) shows each part's current publication (or, for a part you may author, its head); "pinned" shows exactly the revision's own pins. source "head": you may read the document itself; the result also carries its etag, and revisionId reads that historical revision instead of the head. source "publication": you may read only its current publication (as published_read does), which the result reads instead (with publication; no etag; its references view is "live" or "approved", the pins sealed at approval, for pinned).${
         addresses("", DOCUMENT_KIND).viewUrl !== undefined
@@ -1310,6 +1317,11 @@ const SAMPLE_ID = "8f14e45f-ceea-4e7a-9a5e-3b8f1c2d4e5f";
 function findFacade({ catalog, maxBodyBytes, search, parts }) {
   return facade({
     name: "find",
+    whenNot: "listing one folder; use document_list.",
+    result:
+      "`search`: `{verb, items, nextCursor, indexed?}`; `parts`: `{verb, document, parts, truncated, notes?}`; `catalog`: `{verb, results}`",
+    operation:
+      "`search`: `searchDocuments`, `listDocuments`, `listLibrary`, `getFolder`, the catalog's `readAll`; `parts`: `getPublishedDocument`, `getDocument`, `getRevision`; `catalog`: the local mode's catalog search, over `GET /api/catalog/all?scope=mine`",
     title: "Find documents, parts and catalog entries",
     group: "core",
     summary:

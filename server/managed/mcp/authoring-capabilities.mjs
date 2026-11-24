@@ -4,7 +4,7 @@ import { HOSTED_KINDS } from "./kind-guide.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 import { inputObject } from "./schemas.mjs";
 
-export const MCP_CONTRACT_VERSION = "4.7.0";
+export const MCP_CONTRACT_VERSION = "4.8.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };
@@ -230,6 +230,12 @@ export function legacyAuthoringCapabilities(listedTools = []) {
 export function authoringCapabilitiesTool({ tool, tools }) {
   return tool({
     name: "authoring_capabilities",
+    whenNot: "a kind's rules; use guide.",
+    errors: ["invalid-request"],
+    result:
+      "Versioned implementation metadata, exact compatibility checks and limits; see [contract](authoring-capabilities.md)",
+    operation: "Static; authentication only, no permission grant",
+    example: {},
     title: "Authoring capabilities",
     description:
       "Discover this deployment's implemented authoring operations, exact compatible versions and limits before mutation. This is not a permission grant. Unknown, unavailable or mismatched requirements must stop the client before mutation. Read guide for authoring instructions.",

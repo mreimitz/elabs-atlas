@@ -410,6 +410,59 @@ test("MCP connection: localhost help in local mode, the hosted endpoint with a k
   assert.match(managedHtml, /Personal → API keys/);
 });
 
+test("DG-333 Served skill: the MCP tab shows the skills' version and build and one download per skill", () => {
+  // The sheet opens with the listing still loading.
+  assert.match(
+    sheet(employee, { tab: "mcp" }),
+    /data-slot="hosted-mcp-skills"[\s\S]*Loading the skills…/,
+  );
+  const listing = ui.parseMcpSkills({
+    version: "4.8.0",
+    build: "2026.11.24",
+    skills: [
+      {
+        name: "atlas",
+        description: "Start here for any Atlas work.",
+        fileName: "atlas-4.8.0.zip",
+        bytes: 1200,
+      },
+      {
+        name: "atlas-diagrams",
+        description: "Diagrams in Atlas.",
+        fileName: "atlas-diagrams-4.8.0.zip",
+        bytes: 3400,
+      },
+    ],
+  });
+  const html = renderToStaticMarkup(
+    h(ui.McpSkillsList, { state: { status: "ready", listing } }),
+  );
+  assert.match(html, /Version 4\.8\.0, build 2026\.11\.24/);
+  assert.equal(html.match(/data-slot="hosted-mcp-skill-download"/g)?.length, 2);
+  for (const name of ["atlas", "atlas-diagrams"]) {
+    assert.match(html, new RegExp(`data-mcp-skill="${name}"`));
+    assert.match(html, new RegExp(`aria-label="Download the ${name} skill"`));
+  }
+  assert.equal(
+    ui.mcpSkillDownloadUrl("atlas-diagrams"),
+    "/api/v1/mcp-skills/atlas-diagrams",
+  );
+  // Icon buttons only: no labelled, outline or accent control in the section.
+  assert.doesNotMatch(html, /data-variant="(?:outline|default)"/);
+  assert.match(
+    renderToStaticMarkup(h(ui.McpSkillsList, { state: { status: "failed" } })),
+    /The skills could not be loaded/,
+  );
+  // The guard refuses an answer outside the contract.
+  for (const bad of [
+    { ...listing, extra: 1 },
+    { ...listing, version: "4.8" },
+    { ...listing, skills: [{ ...listing.skills[0], name: "Atlas" }] },
+    { ...listing, skills: [{ ...listing.skills[0], bytes: 0 }] },
+  ])
+    assert.throws(() => ui.parseMcpSkills(bad));
+});
+
 test("the hosted MCP snippets carry the endpoint and a placeholder, never a key", () => {
   const c = ui.hostedMcpConnection(ORIGIN);
   assert.equal(c.url, `${ORIGIN}/mcp`);

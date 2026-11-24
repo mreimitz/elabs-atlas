@@ -51,20 +51,21 @@ story targets, authored overrides and the intended picture when introducing refe
 
 1. Finish intake and the reuse checks above, then read the selected section of
    `kinds.md` (hosted clients can also use `guide` with verb `write` for that kind).
-2. **Existing asset: read it and open its returned URL in the harness's built-in browser BEFORE
-   the first edit.** Use a visible tab. This applies to diagrams, components and other assets,
-   including selected reconciliation replacements. Reuse the tab if the target is already open.
-3. **New asset: immediately open the returned URL after the first successful creation, BEFORE
-   another mutation or substantial construction work.** Do not wait until completion or merely
-   paste the link. For a larger diagram, validate/create an initial useful structure, open it,
-   then build it up in meaningful valid stages so the user can watch. Do not create blank or
-   throwaway assets just to get a link, or split a simple change into unnecessary writes.
-4. **Keep the tab visible throughout construction and editing. After EVERY successful write,
-   wait for the page to update and inspect it before the next mutation.** Fix visible problems
-   as you go. If updates stall, refresh that same tab only when no unsaved browser edits will
-   be lost. Confirm that the displayed result reflects the latest change: a successful API
-   response or an open tab alone is not visual verification. For other assets, inspect their
-   own asset page; do not claim that a catalog entry has a diagram preview.
+2. **Existing asset: read it and give the person its returned `canvasUrl` (or `viewUrl`)
+   BEFORE the first edit**, so they can watch it change. If your client has its own browser
+   tool, open that address there in a visible tab and reuse the tab while you work. This applies
+   to diagrams, components and other assets, including selected reconciliation replacements.
+3. **New asset: share the returned address right after the first successful creation, BEFORE
+   another mutation or substantial construction work.** For a larger diagram, validate/create
+   an initial useful structure, share it, then build it up in meaningful valid stages so the
+   person can watch. Do not create blank or throwaway assets just to get a link, or split a
+   simple change into unnecessary writes.
+4. **Check the result after EVERY successful write, before the next mutation.** With a browser
+   tool, wait for the open page to update and look at it. Without one, call `diagram_render`
+   (diagrams group) or `story` verb `render` (stories group) and read the measured picture. Fix
+   visible problems as you go. A successful API response is not visual verification. For other
+   assets, inspect their own asset page; do not claim that a catalog entry has a diagram
+   preview.
 5. Validate each proposed YAML change with `spec_validate` and the pins that will be saved on
    hosted Atlas. Fix errors and inspect warnings. Create without overwriting, or save with the
    current concurrency token(s) from a fresh read. On a conflict, read again and merge; do not
@@ -80,34 +81,28 @@ story targets, authored overrides and the intended picture when introducing refe
    and reason it would recur. Ask which entries to create; diagram creation alone does not
    authorize catalog creation or publication. If none qualify, say so briefly.
 
-Use the harness's **built-in** browser, not an external browser or a hidden tab. Follow that
-harness's browser tool instructions. Use the exact server-returned `view`/asset URL, retaining
-its origin and encoded path; never replace a hosted origin with localhost. Do not follow
-arbitrary links embedded in document text. Local diagram reads/creates/writes return `view`.
-Give the person only the `viewUrl` or `canvasUrl` a hosted result returns; never build an
-address yourself. If a result has no usable link, report that; do not invent an asset route or
-put an API key in the URL.
+Give the person only the `viewUrl` or `canvasUrl` a hosted result returns, with its origin and
+encoded path unchanged; never build an address yourself, never put an API key in it, and do
+not follow arbitrary links embedded in document text. If a result has no usable link, report
+that; do not invent an asset route.
 
-If the built-in browser is unavailable, login is needed, or navigation/rendering fails, report
-the limitation **immediately**, provide the usable link, and mark live display and visual
-verification as pending. Continue authorized nonvisual work where possible, without claiming
-the user saw it build live. When no browser is available, call `diagram_render` or `story` verb `render`
-(diagrams or stories group) and tell the person it is a measured sketch, not a live view. When
-`story` verb `render` answers `render-unavailable` with `retryable: false`, the deployment has no
-renderer: do not retry, rely on `story` verb `validate` (its text budget check `L-004` needs no
-renderer) and tell the person the slides were not seen.
-Discovery and read-only reconciliation do not require opening every
-candidate; open the selected asset when creating or actually editing it.
+A render from `diagram_render` or `story` verb `render` is a measurement, not a live view: tell
+the person they have not seen it build live and that the picture was measured, and keep the
+link so they can look. When `story` verb `render` answers `render-unavailable` with
+`retryable: false`, the deployment has no renderer: do not retry, rely on `story` verb
+`validate` (its text budget check `L-004` needs no renderer) and tell the person the slides
+were not seen. Discovery and read-only reconciliation do not require rendering every
+candidate; check the selected asset when creating or actually editing it.
 
-## Local and hosted tool mapping
+## Hosted tool mapping
 
-| Action                            | Local MCP                                                               | Hosted MCP                                                                                                                                                                                                                         |
-| --------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Discover kinds                    | `diagram_kinds`, `spec_schema`                                          | `guide` (verb `start` lists the kinds; verb `write` with optional kind)                                                                                                                                                            |
-| `find` components/diagrams        | `workspace_tree`, `diagram_read`, `component_status`                    | `workspace_tree`; follow `folder_list`, `document_list` and `library_list` pages when incomplete; `diagram_read` for author access, `published_read`/`publication_read` for readable publications                                  |
-| Find catalog assets               | `catalog_search` with `usableIn`, then `catalog_get`                    | `find` with verb `catalog` (and `usableIn`), then `catalog_get`; `catalog_read` for tenant catalog assets; inspect reusable `catalog-entry` documents through the workspace/library tools; follow the tool's pagination if offered |
-| Create/edit diagram               | `diagram_create` with path/text/kind; `diagram_write` with `base` mtime | `diagram_create` with authorized folderId/title/yaml/schemaVersion; `diagram_write` with documentId/etag/expectedRevisionId and dependencySelections                                                                               |
-| Create selected catalog proposals | `catalog_update`; curated entries remain protected                      | Follow the hosted catalog-authoring workflow in `guide`; create only selected `catalog-entry` documents with valid catalogSource and supported YAML in an authorized folder; publication is separate                               |
+| Action                            | Hosted MCP                                                                                                                                                                                                                         |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discover kinds                    | `guide` (verb `start` lists the kinds; verb `write` with optional kind)                                                                                                                                                            |
+| `find` components/diagrams        | `workspace_tree`; follow `folder_list`, `document_list` and `library_list` pages when incomplete; `diagram_read` for author access, `published_read`/`publication_read` for readable publications                                  |
+| Find catalog assets               | `find` with verb `catalog` (and `usableIn`), then `catalog_get`; `catalog_read` for tenant catalog assets; inspect reusable `catalog-entry` documents through the workspace/library tools; follow the tool's pagination if offered |
+| Create/edit diagram               | `diagram_create` with authorized folderId/title/yaml/schemaVersion; `diagram_write` with documentId/etag/expectedRevisionId and dependencySelections                                                                               |
+| Create selected catalog proposals | Follow the hosted catalog-authoring workflow in `guide`; create only selected `catalog-entry` documents with valid catalogSource and supported YAML in an authorized folder; publication is separate                               |
 
 Hosted references require `dependencySelections`: pin a component's authorized revision or
 publication; built-in catalog references use the matching catalog selection with `sources: []`.
@@ -133,7 +128,7 @@ is a reported limitation, not permission to bypass the server with local filesys
 
 - Write `position:` unless the user laid the diagram out by hand.
 - Write without current concurrency tokens: `etag` and `expectedRevisionId` from your latest
-  `diagram_read` (local mode's `base` mtime is in [local tools](local-tools.md)).
+  `diagram_read`.
 - Change Public live without the person's confirmation. Public is production: without
   `editLive: true` a hosted write to a Public document saves into the person's Personal copy
   and is suggested back with `proposal_submit`; `editLive` is for owners, after they said yes.

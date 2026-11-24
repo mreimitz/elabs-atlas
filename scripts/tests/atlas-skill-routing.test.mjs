@@ -4,6 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import {
+  readSkillSources,
+  skillFiles,
+} from "../../server/managed/mcp/skill-package.mjs";
 const root = fileURLToPath(new URL("../../mcp/skills/", import.meta.url));
 const names = [
   "atlas",
@@ -51,7 +55,8 @@ test("routing and new references resolve after installing only the sibling skill
         [
           "shared-workflow",
           "diagram-workflow",
-          "local-tools",
+          "tools",
+          "ui-only",
           "profiles",
           "reconciliation",
         ].map((n) => `atlas/references/${n}.md`),
@@ -68,6 +73,41 @@ test("routing and new references resolve after installing only the sibling skill
         assert.ok(fs.existsSync(target), `${file} has missing ${match[1]}`);
       }
     }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("each served skill installs alone: its links stay inside its folder and the entry still routes by name (DG-333)", async () => {
+  const sources = await readSkillSources(root);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-served-skill-"));
+  try {
+    for (const name of names) {
+      const own = path.join(dir, name);
+      const files = skillFiles(sources, name, {
+        version: "0.0.0",
+        build: "test",
+      });
+      for (const [file, text] of files) {
+        fs.mkdirSync(path.dirname(path.join(own, file)), { recursive: true });
+        fs.writeFileSync(path.join(own, file), text);
+      }
+      let checked = 0;
+      for (const [file, text] of files)
+        for (const match of text.matchAll(/\]\(([^)]+\.md)(?:#[^)]*)?\)/g)) {
+          if (/^https?:/.test(match[1])) continue;
+          const target = path.resolve(own, path.dirname(file), match[1]);
+          assert.ok(target.startsWith(own + path.sep), `${name}/${file}`);
+          assert.ok(fs.existsSync(target), `${name}/${file}: ${match[1]}`);
+          checked += 1;
+        }
+      if (name === "atlas") assert.ok(checked > 3, "the entry links its own");
+    }
+    const entry = fs.readFileSync(path.join(dir, "atlas/SKILL.md"), "utf8");
+    for (const name of names.slice(1))
+      assert.ok(entry.includes(`the \`${name}\` skill`), name);
+    assert.match(entry, /\| Story \(branching[^\n]*the `atlas-stories` skill/);
+    assert.doesNotMatch(entry, /local-tools\.md/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -132,6 +132,33 @@ export function fileImportTools({ tool, envelope, fileImports }) {
   return [
     tool({
       name: "file_import",
+      whenNot: "Markdown text you already have; use document_create.",
+      errors: [
+        "invalid-request",
+        "forbidden",
+        "not-found",
+        "request-too-large",
+        "image-download-limited",
+        "limit-reached",
+        "convert-unavailable",
+        "convert-failed",
+        "convert-unsupported",
+        "convert-encrypted",
+        "convert-too-large",
+        "convert-timeout",
+        "convert-no-content",
+      ],
+      result:
+        '`FileImportJob` (`{jobId, state: "running", folderId, fileName, startedAt}`) with `next` and `idempotencyKey`',
+      operation:
+        "`importFile` (`POST /api/v1/folders/{folderId}/file-imports`), started as a job of the file import service",
+      arguments:
+        "**`folderId`**, `data` or `url` (exactly one), `fileName` (required with data, and with an address whose last path segment names no file), `idempotencyKey`",
+      example: {
+        folderId: "00000000-0000-4000-8000-000000000001",
+        data: "JVBERi0xLjcK",
+        fileName: "report.pdf",
+      },
       title: "Import a file",
       description: `Import a ${TYPES_TEXT} file as a new private Markdown document (kind "doc") in folderId, as the web app's import does: the text, tables and pictures become your draft, and the file itself is kept with it (downloadable by anyone who may read the draft). The import runs as a job: this answers {jobId, state:"running"} at once; call file_import_status with jobId until state is done (documentId, revisionId, title, report) or failed (error {status, code, message, retryable}). Send the file as data (standard base64, no data: prefix, at most ${FILE_DATA_MAX_BYTES.toLocaleString("en-US")} bytes decoded) with fileName, or as url: a public https address of the file on the default port, without user name or password, which Atlas downloads (at most ${FILE_FETCH_LIMITS.maxBytes.toLocaleString("en-US")} bytes, ${FILE_FETCH_LIMITS.maxRedirects} redirects and ${FILE_FETCH_LIMITS.timeoutMs / 1000} seconds; private, local and internal addresses are refused, and downloads per person are limited). fileName's extension (.pdf, .docx, .pptx, .xlsx) decides the type; with url it defaults to the address's last path segment. At most ${FILE_IMPORT_JOB_LIMITS.maxRunning} of your imports run at once. idempotencyKey (a UUID) makes a retry safe: the same key and arguments answer the same job; when omitted one is generated and returned, also with errors. A deployment that does not import files refuses with convert-unavailable before any job starts.`,
       kind: "write",
@@ -202,9 +229,14 @@ export function fileImportTools({ tool, envelope, fileImports }) {
     }),
     tool({
       name: "file_import_status",
+      whenNot: "starting an import; use file_import.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`FileImportJob` with `next`",
+      operation: "the file import service's job `status` (no HTTP route)",
+      example: { jobId: "00000000-0000-4000-8000-000000000090" },
       title: "File import status",
       description:
-        'The state of one of your file imports (file_import\'s jobId): {jobId, state, folderId, fileName, startedAt} and, once finished, finishedAt; state "done" adds documentId, revisionId, title and report (pages, tables, figures, uncertainPages, headings, furniture, headingLevelsRebuilt, engine); state "failed" adds error {status, code, message, retryable} (code "interrupted": the server restarted during the import). Only the person who started an import can read it; jobs are kept for seven days. next says what to do.',
+        'The state of one of your file imports (file_import\'s jobId). It answers {jobId, state, folderId, fileName, startedAt} and, once finished, finishedAt; state "done" adds documentId, revisionId, title and report (pages, tables, figures, uncertainPages, headings, furniture, headingLevelsRebuilt, engine); state "failed" adds error {status, code, message, retryable} (code "interrupted": the server restarted during the import). Only the person who started an import can read it; jobs are kept for seven days. next says what to do.',
       properties: {
         jobId: uuid("The jobId file_import answered."),
       },

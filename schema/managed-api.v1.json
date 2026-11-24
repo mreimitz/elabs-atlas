@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -8118,6 +8118,178 @@
           "429": { "$ref": "#/components/responses/Error429" },
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
+        }
+      }
+    },
+    "/api/v1/mcp-skills": {
+      "get": {
+        "operationId": "listMcpSkills",
+        "summary": "list the Atlas skills for an MCP client",
+        "description": "DG-333 (\"Served skill\", owner decision 2026-11-24: one zip per skill). Any signed-in person: the Atlas skills a person installs in an MCP client (Claude Code, Claude Desktop), in the order the settings MCP tab lists them, with the tool contract version they describe (the MCP serverInfo version) and the build the server runs (ATLAS_RELEASE_VERSION, `development` without one). The same for everyone; it names no tool group, key or person. No query; reads only, no audit.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-333",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSkills"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-skills/{skill}": {
+      "get": {
+        "operationId": "downloadMcpSkill",
+        "summary": "download one Atlas skill as a zip",
+        "description": "DG-333. Any signed-in person: one skill listMcpSkills names, as a zip holding one folder named after the skill: its SKILL.md (frontmatter `metadata.version` the tool contract version, `metadata.build` the build) and its references, with every file it links from another skill copied into `shared/`, so the zip installs on its own. Deterministic: the same release gives the same bytes. A name that is not lowercase words joined by hyphens is 400, a name that is not a served skill 404. No query; reads only, no audit.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-333",
+        "parameters": [
+          {
+            "name": "skill",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z]+(?:-[a-z]+)*$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "The zip's byte length."
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[a-z-]+-[0-9]+\\.[0-9]+\\.[0-9]+\\.zip\"; filename\\*=UTF-8''[a-z-]+-[0-9]+\\.[0-9]+\\.[0-9]+\\.zip$"
+                },
+                "description": "Always an attachment named `<skill>-<contract version>.zip`."
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff"
+                },
+                "description": "The browser uses the stated type only."
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "const": "default-src 'none'; sandbox"
+                },
+                "description": "Opening the file directly runs nothing."
+              },
+              "Cross-Origin-Resource-Policy": {
+                "schema": {
+                  "const": "same-origin"
+                },
+                "description": "Only Atlas pages may load it."
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
         }
       }
     },
@@ -25282,6 +25454,50 @@
           }
         },
         "required": ["documentId", "revisionId", "title", "report"],
+        "additionalProperties": false
+      },
+      "McpSkills": {
+        "type": "object",
+        "description": "DG-333: the Atlas skills for an MCP client, with the tool contract version and the build they were packed for.",
+        "properties": {
+          "version": {
+            "type": "string",
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+          },
+          "build": {
+            "type": "string",
+            "minLength": 1
+          },
+          "skills": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z]+(?:-[a-z]+)*$"
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "fileName": {
+                  "type": "string",
+                  "pattern": "^[a-z-]+-[0-9]+\\.[0-9]+\\.[0-9]+\\.zip$"
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": ["name", "description", "fileName", "bytes"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["version", "build", "skills"],
         "additionalProperties": false
       },
       "FileImportService": {
@@ -44145,7 +44361,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.7.0"
+      "version": "4.8.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -45654,6 +45870,13 @@
           "decided": "2026-11-23",
           "decision": "Owner decision 2026-11-23 (DG-335)",
           "operations": ["getLinkInfo"]
+        },
+        {
+          "family": "skill-download",
+          "reason": "The skill files a person installs in their MCP client, downloaded from the settings MCP tab. A client already connected reads the same guidance through guide and the tool descriptions.",
+          "decided": "2026-11-24",
+          "decision": "DG-333 milestone Served skill (roadmap item text: the settings MCP tab links the skill package); no separate owner answer on the exclusion yet",
+          "operations": ["listMcpSkills", "downloadMcpSkill"]
         },
         {
           "family": "import-source-bytes",

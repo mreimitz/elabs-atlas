@@ -218,6 +218,7 @@ import {
   type FolderPublicationSummary,
 } from "./folder-publications";
 import { parseStagedAsset, type StagedAsset } from "./document-assets";
+import { parseMcpSkills, type McpSkills } from "./mcp-skills";
 import {
   parseFileImport,
   parseFileImportService,
@@ -924,6 +925,11 @@ export interface ManagedClient {
    * files (it has a usable convert service).
    */
   fileImportService(signal?: AbortSignal): Promise<{ available: boolean }>;
+  /**
+   * `GET /api/v1/mcp-skills` (DG-333 "Served skill"): the Atlas skills for an MCP client, with
+   * the tool contract version and the build; each downloads from `mcpSkillDownloadUrl`.
+   */
+  mcpSkills(signal?: AbortSignal): Promise<McpSkills>;
   /**
    * `POST /api/v1/folders/{id}/file-imports` (DG-388): one PDF or Office file, converted into the
    * caller's private draft in the folder. The answer's report is given once and not stored.
@@ -2418,6 +2424,8 @@ export function createManagedClient(
     },
     fileImportService: async (signal) =>
       get(`${V1}/file-import-service`, parseFileImportService, signal),
+    mcpSkills: async (signal) =>
+      get(`${V1}/mcp-skills`, parseMcpSkills, signal),
     importFile: async (folderId, file) => {
       const form = new FormData();
       form.append("file", file, file.name);

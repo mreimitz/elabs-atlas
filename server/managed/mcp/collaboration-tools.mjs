@@ -94,6 +94,11 @@ export function lockFacade({ locks, maxBodyBytes }) {
   const only = ({ actor, args }) => ({ actor, documentId: args.documentId });
   return facade({
     name: "lock",
+    whenNot: "saving; use document_write or diagram_write.",
+    result:
+      "`get`, `acquire`, `request-takeover`, `answer`, `take-over`: `{verb, ...DocumentLock}`; `release`: `{verb, documentId, released}`",
+    operation:
+      "`getDocumentLock`, `acquireDocumentLock`, `releaseDocumentLock`, `requestDocumentLockTakeover`, `answerDocumentLockTakeover`, `takeOverDocumentLock`",
     title: "Document draft lock",
     group: "comments",
     summary:
@@ -239,6 +244,12 @@ const THREAD_ERRORS = [
 export function threadFacade({ comments, maxBodyBytes }) {
   return facade({
     name: "thread",
+    whenNot:
+      "starting or answering a thread; use comment_create or comment_reply.",
+    result:
+      "`accept`: `{verb, thread, entries, ..., revisionId}`; `reject`: `{verb, thread, entries, ...}`; `mark-read`, `mute`: `{verb, threadId, lastReadAt, muted}`",
+    operation:
+      "`acceptCommentSuggestion` (revision kind `mcp`), `rejectCommentSuggestion`, `markCommentThreadRead`, `muteCommentThread`",
     title: "Comment thread actions",
     group: "comments",
     summary:
@@ -378,6 +389,11 @@ const SETTINGS_OUTPUT = {
 export function inboxFacade({ inbox, maxBodyBytes }) {
   return facade({
     name: "inbox",
+    whenNot: "one document's threads; use comment_list.",
+    result:
+      "`list`: `{verb, items, nextCursor}` (`InboxPage`); `unread`: `{verb, unread, more}`; `mark-read`: `{verb, entryId, read}`; `mark-all-read`: `{verb, allRead}`; `watch`, `set-watch`: `{verb, state}` (`DocumentWatch`); `settings`, `set-settings`: `{verb, offEvents}` (`NotificationSettings`)",
+    operation:
+      "`listInbox`, `getInboxUnread`, `markInboxEntryRead`, `markAllInboxRead`, `getDocumentWatch`, `setDocumentWatch`, `getNotificationSettings`, `setNotificationSettings`",
     title: "Your inbox",
     group: "comments",
     summary:

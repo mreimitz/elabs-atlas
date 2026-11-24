@@ -96,6 +96,11 @@ export function activityFacade({
 }) {
   return facade({
     name: "activity",
+    whenNot: "one document's view counts; use asset_stats.",
+    result:
+      "`document`: `{verb, ...AssetActivity}`; `mine`: `{verb, ...PersonalActivity}`; `views`: `{verb, window, items}` (`AssetViewsBatch`); `used-in`: `{verb, items, nextCursor}` (`DocumentUsedIn`); `visit`: `{verb, first, changes}` (`DocumentVisit`)",
+    operation:
+      "`getDocumentActivity`, `getMyActivity`, `getViewStats`, `getDocumentUsedIn`, `visitDocument`",
     title: "Document activity, use and your visits",
     group: "documents",
     summary:
@@ -250,6 +255,11 @@ const FOLDER_RESULT = {
 export function trashFacade({ deletions, maxBodyBytes }) {
   return facade({
     name: "trash",
+    whenNot: "one deleted document; use deleted_restore.",
+    result:
+      "`folders`: `{verb, items, nextCursor}` (`DeletedFolderPage`); `folder`: `{verb, folder, etag}` (`DeletedFolderItem`); `restore-folder`: `{verb, folder, etag}` (`Folder`)",
+    operation:
+      "`listDeletedFolders`, `getDeletedFolder`, `restoreDeletedFolder`",
     title: "Folders in the Trash",
     group: "documents",
     summary:

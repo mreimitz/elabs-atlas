@@ -159,6 +159,7 @@ import { createStoryExports } from "./story-exports.mjs";
 import { createStoryRenderImages } from "./story-render-images.mjs";
 import { renderSetupError } from "./render-jobs.mjs";
 import { createRenderStatus } from "./render-status.mjs";
+import { createSkillService } from "./mcp/skill-service.mjs";
 
 /**
  * The G-RESTRICTED-ADMIN company administrator group seam (owner decisions
@@ -2045,6 +2046,12 @@ function composeWith({
     dependencies.renderStatus = createRenderStatus({
       status: renderStatus,
       service: dependencies.renderService,
+    });
+  // DG-333 "Served skill": the Atlas skills a signed-in person downloads for an MCP client,
+  // stamped with the tool contract version and this release (GET /api/v1/mcp-skills).
+  if (dependencies.identity)
+    dependencies.skills = createSkillService({
+      build: releaseVersion ?? "development",
     });
   const status = Object.freeze({
     store: storeResult.status,

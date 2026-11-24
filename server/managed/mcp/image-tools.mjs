@@ -136,8 +136,31 @@ export function imageTools({ tool, envelope, images, addresses }) {
   return [
     tool({
       name: "image_create",
+      whenNot: "a picture of one document's Media; use media.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "validation-failed",
+        "conflict",
+        "session-read-only",
+        "image-download-limited",
+        "request-too-large",
+      ],
+      result:
+        "`{documentId, kind, folderId, title, etag, ref, markdown, idempotencyKey, viewUrl?}`",
+      operation:
+        "no HTTP twin: the image asset services' `add` (the upload check, `document.create`, `image.add` audit)",
+      arguments:
+        "**`folderId`**, **`title`**, `data` with `mediaType`, or `url` (exactly one), `alt`, `caption`, `credit`, `sourceUrl`, `idempotencyKey`, `editLive`",
+      example: {
+        folderId: "00000000-0000-4000-8000-000000000001",
+        title: "Logo",
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        mediaType: "image/png",
+      },
       title: "Add a picture",
-      description: `Add a picture to Atlas as a new Image asset (kind "image") in folderId, then use it: for a product's gallery or default image, create it in the product's own folder (product_get's folderId), then call product_gallery_set or product_set_default with its documentId; in a Markdown document, insert the returned markdown with document_write; in a story, write an image scene (ref ws/<documentId>, alt) with story verb write. To file a picture in one Markdown document's Media instead, use media verb upload. Send the picture as data (standard base64 of the file, no data: prefix, at most ${IMAGE_DATA_MAX_BYTES.toLocaleString("en-US")} bytes decoded) with mediaType, or as url: a public https address of the picture file on the default port, without user name or password, which Atlas downloads (at most ${IMAGE_FETCH_LIMITS.maxBytes.toLocaleString("en-US")} bytes, ${IMAGE_FETCH_LIMITS.maxRedirects} redirects and ${IMAGE_FETCH_LIMITS.timeoutMs / 1000} seconds; private, local and internal addresses are refused, and downloads per person are limited). Only PNG, JPEG, WebP and SVG are accepted, checked as an upload in Atlas is. title, alt, caption and credit go into the picture's descriptor; sourceUrl (where it came from) is kept in the audit record only. idempotencyKey (a UUID) makes a retry safe: the same key and arguments return the same picture; when omitted one is generated and returned, also with errors. diagram_trash deletes the picture. Returns {documentId, kind, folderId, title, etag, ref (ws/<documentId>), markdown (the Markdown image that shows it), idempotencyKey} and, when configured, viewUrl.`,
+      description: `Add a picture to Atlas as a new Image asset (kind "image") in folderId. Then use it: for a product's gallery or default image, create it in the product's own folder (product_get's folderId), then call product_gallery_set or product_set_default with its documentId; in a Markdown document, insert the returned markdown with document_write; in a story, write an image scene (ref ws/<documentId>, alt) with story verb write. To file a picture in one Markdown document's Media instead, use media verb upload. Send the picture as data (standard base64 of the file, no data: prefix, at most ${IMAGE_DATA_MAX_BYTES.toLocaleString("en-US")} bytes decoded) with mediaType, or as url: a public https address of the picture file on the default port, without user name or password, which Atlas downloads (at most ${IMAGE_FETCH_LIMITS.maxBytes.toLocaleString("en-US")} bytes, ${IMAGE_FETCH_LIMITS.maxRedirects} redirects and ${IMAGE_FETCH_LIMITS.timeoutMs / 1000} seconds; private, local and internal addresses are refused, and downloads per person are limited). Only PNG, JPEG, WebP and SVG are accepted, checked as an upload in Atlas is. title, alt, caption and credit go into the picture's descriptor; sourceUrl (where it came from) is kept in the audit record only. idempotencyKey (a UUID) makes a retry safe: the same key and arguments return the same picture; when omitted one is generated and returned, also with errors. diagram_trash deletes the picture. Returns {documentId, kind, folderId, title, etag, ref (ws/<documentId>), markdown (the Markdown image that shows it), idempotencyKey} and, when configured, viewUrl.`,
       kind: "write",
       maxBodyBytes: envelope(IMAGE_CREATE_BODY_BYTES),
       mapError: imageCreateError,

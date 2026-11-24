@@ -197,14 +197,6 @@ notes:
     text: Moves to the cloud next year.
 `;
 
-/** The guide as text: the rules, then the example. */
-export const DIALECT_GUIDE = [
-  `Architecture diagram YAML (Atlas dialect "1"); use guide verb write with kind for other kinds:`,
-  ...DIALECT_RULES.map((rule) => `- ${rule}`),
-  "Example:",
-  DIALECT_EXAMPLE.trimEnd(),
-].join("\n");
-
 /**
  * One-line meanings of the diagnostic codes an author can fix. Validation
  * diagnostics carry a generic message by contract (they never echo

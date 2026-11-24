@@ -4,6 +4,7 @@ import { illustrationTools } from "./illustration-tools.mjs";
 import { authoringCapabilitiesTool } from "./authoring-capabilities.mjs";
 import { groupOf, toolsEnableTool } from "./groups.mjs";
 import { guideTool } from "./guide.mjs";
+import { withReference } from "./tool-reference.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import {
   conflict,
@@ -251,12 +252,32 @@ function tool({
   mapError = kind === "read" ? domainError : writeError,
   maxBodyBytes = READ_BODY_BYTES,
   run,
+  whenNot,
+  example,
+  errors,
+  result,
+  operation,
+  arguments: argumentsText,
   ...rest
 }) {
+  // DG-333: the tool's reference lives here, next to its code; the served
+  // description ends with it (tool-reference.mjs withReference).
+  const reference = {
+    whenNot,
+    example,
+    errors,
+    result,
+    operation,
+    ...(argumentsText ? { arguments: argumentsText } : {}),
+  };
   return {
     name,
     title,
-    description,
+    description:
+      whenNot && example && errors
+        ? withReference(description, reference)
+        : description,
+    reference,
     inputSchema: inputObject(properties, required),
     annotations: { title, ...hints(kind) },
     write: kind !== "read",
@@ -1292,6 +1313,11 @@ export function createManagedTools({
     tools.push(
       tool({
         name: "session_get",
+        whenNot: "listing documents or folders; use workspace_tree.",
+        errors: ["invalid-request"],
+        result: "Session v2 with `appBaseUrl?`",
+        operation: "`getManagedSession`",
+        example: {},
         title: "Who am I",
         description: `The Atlas session of the person this API key belongs to: display name, role and the actions they may take.${
           appOrigin
@@ -1308,8 +1334,15 @@ export function createManagedTools({
   tools.push(
     tool({
       name: "workspace_tree",
+      whenNot: "one folder's contents; use folder_get or document_list.",
+      errors: ["invalid-request", "read-budget"],
+      result:
+        "`{personalRootId, publicRootId, catalogRootId, folders, documents, complete}`",
+      operation:
+        "`getPersonalArea`, `getPublicArea`, `getCatalogArea`, `listFolders`, `listSharedFolders`, `listDocuments` (both views), `listLibrary`",
+      example: {},
       title: "Workspace tree",
-      description: `Everything this person can work with: their Personal area (no fixed folders: the person makes and nests their own, and any kind may sit in any of them or at the top), the Public area (sections Products, Assets, Projects, Templates and Examples; Products holds only products and Projects only projects, while Assets, Templates and Examples take any kind in any folders, Assets holding the former Diagrams, Documents and Components folders; administrators change it, and a co-owner of an ordinary Public folder changes that folder and everything below it), the Catalog area (its own top-level area, slot catalog-root, holding the catalog files in folders of any depth; curated like Public) and everything shared with them (team folders, colleagues' shared folders), each folder with its path, area ("personal", "public", "catalog", "shared") and fixed slot, and the documents in them. Public and Catalog folders that take proposals of new documents (proposal_submit with targetFolderId) list the document kinds they take in proposalKinds; Public/Projects lists project, but a project gets there as its whole folder (folder_publish of a Personal project folder with destinationFolderId Public/Projects), never through proposal_submit. A project folder carries profile {kind: "project", documentId, name, slug, iconDocumentId, stage, type}: read the project with project_get.${
+      description: `Everything this person can work with, as one tree. It shows their Personal area (no fixed folders: the person makes and nests their own, and any kind may sit in any of them or at the top), the Public area (sections Products, Assets, Projects, Templates and Examples; Products holds only products and Projects only projects, while Assets, Templates and Examples take any kind in any folders, Assets holding the former Diagrams, Documents and Components folders; administrators change it, and a co-owner of an ordinary Public folder changes that folder and everything below it), the Catalog area (its own top-level area, slot catalog-root, holding the catalog files in folders of any depth; curated like Public) and everything shared with them (team folders, colleagues' shared folders), each folder with its path, area ("personal", "public", "catalog", "shared") and fixed slot, and the documents in them. Public and Catalog folders that take proposals of new documents (proposal_submit with targetFolderId) list the document kinds they take in proposalKinds; Public/Projects lists project, but a project gets there as its whole folder (folder_publish of a Personal project folder with destinationFolderId Public/Projects), never through proposal_submit. A project folder carries profile {kind: "project", documentId, name, slug, iconDocumentId, stage, type}: read the project with project_get.${
         products
           ? " Public/Products (groups and product folders, nested) lists product; a product folder carries product {documentId, name, slug}: read the product with product_get and its tree with product_list."
           : ""
@@ -1318,6 +1351,11 @@ export function createManagedTools({
     }),
     tool({
       name: "personal_get",
+      whenNot: "the whole tree; use workspace_tree.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`{root, etag, children}`",
+      operation: "`getPersonalArea`",
+      example: {},
       title: "Personal area",
       description:
         "The person's own Personal area: its root folder with etag and one page of its subfolders (created on first use). List its documents with document_list and folderId.",
@@ -1326,6 +1364,11 @@ export function createManagedTools({
     }),
     tool({
       name: "public_get",
+      whenNot: "the whole tree; use workspace_tree.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`{root, etag, children}`",
+      operation: "`getPublicArea`",
+      example: {},
       title: "Public area",
       description:
         "The Public area everyone signed in can read: its root folder with etag and one page of its subfolders (the sections Products, Assets, Projects, Templates and Examples, plus any an administrator added; the Catalog is its own area, catalog_area_get). Assets, Templates and Examples take any kind in any folders (Assets holds the former Diagrams, Documents and Components folders); a product goes only below Products and a project only below Projects. Administrators change it, and the co-owners of an ordinary Public folder change that folder and everything below it; propose publishing into it with proposal_submit. not-found until an administrator has opened it.",
@@ -1336,6 +1379,11 @@ export function createManagedTools({
       ? [
           tool({
             name: "catalog_area_get",
+            whenNot: "catalog entries themselves; use catalog_read or find.",
+            errors: ["invalid-request", "not-found", "forbidden"],
+            result: "`{root, etag, children}`",
+            operation: "`getCatalogArea`",
+            example: {},
             title: "Catalog area",
             description:
               "The Catalog area everyone signed in can read (DG-299, its own area beside Public): its root folder (slot catalog-root) with etag and one page of its subfolders. It holds the catalog files (kind catalog-entry) in folders of any depth; every folder in it takes catalog entries and nothing else. Administrators change it, and the co-owners of an ordinary Catalog folder change that folder and everything below it, including the catalog files in it; propose a new catalog file into any Catalog folder with proposal_submit and targetFolderId. not-found while it does not exist.",
@@ -1346,6 +1394,11 @@ export function createManagedTools({
       : []),
     tool({
       name: "shared_list",
+      whenNot: "single items shared on their own; use shared_documents.",
+      errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+      result: "`FolderPage`",
+      operation: "`listSharedFolders`",
+      example: {},
       title: "Shared with me",
       description: `One page of the top folders shared with the person: team folders and colleagues' shared Personal folders (ownerDisplay names the colleague).${
         sharedArrangement
@@ -1366,6 +1419,11 @@ export function createManagedTools({
     }),
     tool({
       name: "folder_list",
+      whenNot: "one folder with its etag; use folder_get.",
+      errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+      result: "`FolderPage`",
+      operation: "`listFolders`",
+      example: {},
       title: "List folders",
       description:
         "One page of every folder the person can read, at any depth. parentId gives the tree (null: a top folder, or a parent they cannot see).",
@@ -1377,6 +1435,11 @@ export function createManagedTools({
     }),
     tool({
       name: "folder_get",
+      whenNot: "the documents in a folder; use document_list.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`{folder, etag}`",
+      operation: "`getFolder`",
+      example: { folderId: "00000000-0000-4000-8000-000000000001" },
       title: "Get folder",
       description: "One folder with its etag.",
       properties: { folderId: ids.folder },
@@ -1391,6 +1454,11 @@ export function createManagedTools({
     }),
     tool({
       name: "document_list",
+      whenNot: "finding by words; use find.",
+      errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+      result: "`DocumentPage`",
+      operation: "`listDocuments`",
+      example: { view: "mine" },
       title: "List documents",
       description:
         'One page of documents: view "mine" lists the person\'s private documents, "shared-drafts" the shared documents they may edit. folderId narrows the list to one folder. kind "doc" is a Markdown document (document_read reads it, document_write changes it); kind "image" is an Image asset, changed only in Atlas.',
@@ -1419,6 +1487,12 @@ export function createManagedTools({
     }),
     tool({
       name: "diagram_read",
+      whenNot: "a Markdown document; use document_read.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result:
+        "`{document, etag, revision, viewUrl?, canvasUrl?}`, or `{revision}`",
+      operation: "`getDocument`, `getRevision`",
+      example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Read diagram",
       description: `Read a diagram. Without revisionId: the document (title, folder, kind, visibility, headRevisionId, publicationId), its etag and the head revision with its exact YAML; pass etag and revision.id (as expectedRevisionId) to diagram_write.${
         appOrigin
@@ -1469,8 +1543,26 @@ export function createManagedTools({
     }),
     tool({
       name: "diagram_create",
+      whenNot: "a Markdown document; use document_create.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "validation-failed",
+        "conflict",
+        "session-read-only",
+        "request-too-large",
+      ],
+      result: "`{document, viewUrl?, canvasUrl?, converted?}`",
+      operation: "`createDocument`",
+      example: {
+        folderId: "00000000-0000-4000-8000-000000000001",
+        title: "Plan",
+        yaml: 'diagram: "1"\n',
+        schemaVersion: "1",
+      },
       title: "Create diagram",
-      description: `Create a new shared diagram in a folder the person may edit (any folder of their Personal area or a team folder); folderId may be omitted and then means the top of the Personal area; give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind, which builds the YAML from the starter diagram this Atlas ships, as local diagram_create does).${validateFirst} schemaVersion is the dialect version the YAML declares in its diagram: key ("1" or "2" today; "2" adds the root kind key). dependencySelections pins referenced diagrams and catalog entries (default none; a built-in catalog part catalog/<vendor>/<part> is {kind:"catalog", reference, sources: []}). Returns the document; diagram_read gives its etag.${addressesReturned} dryRun: true checks the whole save without creating anything.${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} kind "doc" (a Markdown document) is refused: create one with document_create.`,
+      description: `Create a new shared diagram in a folder the person may edit: any folder of their Personal area or a team folder. folderId may be omitted and then means the top of the Personal area; give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind, which builds the YAML from the starter diagram this Atlas ships, as local diagram_create does).${validateFirst} schemaVersion is the dialect version the YAML declares in its diagram: key ("1" or "2" today; "2" adds the root kind key). dependencySelections pins referenced diagrams and catalog entries (default none; a built-in catalog part catalog/<vendor>/<part> is {kind:"catalog", reference, sources: []}). Returns the document; diagram_read gives its etag.${addressesReturned} dryRun: true checks the whole save without creating anything.${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} kind "doc" (a Markdown document) is refused: create one with document_create.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       properties: {
@@ -1656,6 +1748,28 @@ export function createManagedTools({
     }),
     tool({
       name: "diagram_write",
+      whenNot: "a Markdown document; use document_write.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "locked",
+        "request-too-large",
+      ],
+      result:
+        "`{revision, etag, viewUrl?, canvasUrl?, layout?, converted?}` (revision without YAML)",
+      operation: "`saveRevision`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        expectedRevisionId: "00000000-0000-4000-8000-000000000003",
+        yaml: 'diagram: "1"\n',
+        schemaVersion: "1",
+      },
       title: "Save diagram",
       description: `Save a new revision of a diagram; every save stays in history. Needs the etag and head revision id (expectedRevisionId) of your latest diagram_read: if someone saved in between it fails with precondition-failed (stale etag) or conflict (stale expectedRevisionId), so read again and merge. Shared documents must stay valid.${validateFirst} Omitted dependencySelections retains exact current pins and snapshots newly used known unregistered catalog references; an explicit list replaces all pins. Omitted assetIds keeps current asset links. To propose this revision for publication later, see reviewBasePublicationId. Returns the revision (without YAML) and the new etag${layoutAfterSave}.${addressesReturned} dryRun: true checks the whole save without saving anything.${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} A document of kind "doc" (Markdown) is refused (write it with document_write), and so is an Image asset (kind "image").`,
       kind: "write",
@@ -1811,6 +1925,23 @@ export function createManagedTools({
     }),
     tool({
       name: "diagram_rename",
+      whenNot: "a folder; use folder_rename.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{document, etag}`",
+      operation: "`renameDocument`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        title: "Renamed",
+      },
       title: "Rename diagram",
       description:
         'Rename a diagram, component, template or Markdown document (kind "doc") under its etag, as the Rename… menu does. Only the name Atlas shows changes: the title inside its YAML or Markdown and its history stay as they are. Needs the right to save the document (anyone else: not-found). Returns the document and its new etag.',
@@ -1839,6 +1970,24 @@ export function createManagedTools({
     }),
     tool({
       name: "diagram_move",
+      whenNot: "renaming; use diagram_rename.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{preview}`, or `{document or folder, etag}`",
+      operation:
+        "`previewdocumentsMove`, `previewfoldersMove`, `movedocuments`, `movefolders`",
+      example: {
+        resourceType: "document",
+        resourceId: "00000000-0000-4000-8000-000000000002",
+        destinationFolderId: "00000000-0000-4000-8000-000000000004",
+      },
       title: "Move document or folder",
       description:
         'Move a document or folder into another folder in two steps. step "preview" (default) returns a preview: broadensAccess says more people would gain access, blockedRestrictedHistory that the move is refused, and locksOutDiagramUsers that some people who use it in their diagrams or documents will no longer be able to open them. step "commit" moves it with previewId, sourceEtag and destinationEtag from that preview; when broadensAccess is true set acknowledgeExposure: true, and when locksOutDiagramUsers is true set acknowledgeLockout: true, each only after the person agreed. Previews expire; preview again when a commit is refused. A Markdown document (kind "doc") moves like any other document.',
@@ -1939,6 +2088,22 @@ export function createManagedTools({
     }),
     tool({
       name: "diagram_trash",
+      whenNot: "a folder; use folder_delete.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{documentId, deleted, etag}`",
+      operation: "`softDeleteDocument`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+      },
       title: "Delete diagram",
       description:
         'Move a document to the deleted documents (recoverable with deleted_restore; nothing is purged). Needs its etag; returns the deleted document\'s etag for deleted_restore. Takes a Markdown document (kind "doc") too.',
@@ -1959,6 +2124,21 @@ export function createManagedTools({
     }),
     tool({
       name: "folder_create",
+      whenNot: "a Shared with me sorting folder; use shared_folder_create.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "validation-failed",
+        "conflict",
+        "session-read-only",
+      ],
+      result: "`{folder}`",
+      operation: "`createFolder`",
+      example: {
+        parentId: "00000000-0000-4000-8000-000000000001",
+        name: "Team",
+      },
       title: "Create folder",
       description:
         'Create a folder under parentId (null creates a top folder: administrators only). In the person\'s own Personal tree owners may be omitted (the person becomes the owner); elsewhere owners names at least one directory user, by directory objectId (folder_access_get shows them), never the Atlas subject ID of ownerIds. Every owner gets the "folder-owner" grant; do not grant an owner another role. accessMode "inherited" (default) keeps the parent\'s access; "restricted" starts a new boundary where only the given grants apply.',
@@ -2030,6 +2210,11 @@ export function createManagedTools({
     }),
     tool({
       name: "folder_access_get",
+      whenNot: "one document's own grants; use asset_access_get.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`{folder, etag, grants}`",
+      operation: "`listFolderGrants`",
+      example: { folderId: "00000000-0000-4000-8000-000000000001" },
       title: "Folder access",
       description:
         "Who has access to a folder: its explicit grants (principal directory identities and roles), the folder and its etag. Folder owners only (inside Public also administrators and the co-owners of a folder above it); anyone else gets not-found.",
@@ -2050,6 +2235,34 @@ export function createManagedTools({
     }),
     tool({
       name: "folder_access_set",
+      whenNot: "checking the effect first; use access.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "request-too-large",
+      ],
+      result: "`{folder, etag}`",
+      operation: "`setFolderGrants`",
+      example: {
+        folderId: "00000000-0000-4000-8000-000000000001",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        accessMode: "inherited",
+        grants: [
+          {
+            principal: {
+              type: "user",
+              tenantId: "11111111-1111-4111-8111-111111111111",
+              objectId: "00000000-0000-4000-8000-000000000009",
+            },
+            role: "folder-owner",
+          },
+        ],
+      },
       title: "Share folder",
       description:
         'Replace a folder\'s complete explicit access list (owners only; inside Public administrators and the folder\'s co-owners, and below the Public root only people with the "folder-owner" role may be listed) under its etag. Send the grants folder_access_get returned, edited; people are identified by directory objectId and tenantId (there is no name search). owners defaults to every user granted "folder-owner". An omitted grant removes that access: confirm with the person first. When narrower access would leave some people unable to open diagrams or documents that use what the folder holds, the change is refused (conflict) unless acknowledgeLockout is true: tell the person "Some people who use this in their diagrams or documents will no longer be able to open them." and send it again only after they agreed.',
@@ -2109,6 +2322,11 @@ export function createManagedTools({
     }),
     tool({
       name: "asset_access_get",
+      whenNot: "a folder's grants; use folder_access_get.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`{grants, etag}`",
+      operation: "`getDocumentAccess`",
+      example: { documentId: "00000000-0000-4000-8000-000000000001" },
       title: "Item access",
       description:
         'Who has access to one diagram or document on its own (DG-301): its own grants, which add to what its folder gives and stay with it when it moves, and the etag asset_access_set needs. Roles: "reader" opens and comments, "contributor" also edits and saves versions, "folder-owner" means Co-owner of this one item (also renames, restores and shares it on). Who may: an owner of its folder (in a Personal folder, its owner) or a Co-owner of the item; anyone else gets not-found. A private copy carries no grants, and neither does an item in Public or the Catalog: they cannot be shared on its own (conflict, with the reason).',
@@ -2125,6 +2343,23 @@ export function createManagedTools({
     }),
     tool({
       name: "asset_access_set",
+      whenNot: "a folder's grants; use folder_access_set.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{grants, etag}`",
+      operation: "`setDocumentAccess`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000001",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        grants: [],
+      },
       title: "Share one item",
       description:
         'Replace one diagram\'s or document\'s own complete grant list (at most 100) under its etag from asset_access_get: people and groups by directory objectId and tenantId, as "reader", "contributor" or "folder-owner" (Co-owner of this item only), and Everyone signed in (objectId equals tenantId) as "reader" only. The colleague gets this item and nothing else in its folder. An omitted grant removes that access: confirm with the person first. Who may: as asset_access_get. Before sharing a diagram, asset_parts_unreadable lists parts the colleague cannot see; without them those parts show as "Not available to you".',
@@ -2154,6 +2389,20 @@ export function createManagedTools({
     }),
     tool({
       name: "asset_parts_unreadable",
+      whenNot: "changing grants; use asset_access_set.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`UnreadableParts` (`{parts}`)",
+      operation: "`listDocumentUnreadableParts`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000001",
+        principals: [
+          {
+            type: "user",
+            tenantId: "00000000-0000-4000-8000-000000000002",
+            objectId: "00000000-0000-4000-8000-000000000003",
+          },
+        ],
+      },
       title: "Parts they cannot see",
       description:
         "The parts of a diagram (components, embedded diagrams, catalog entries, at any depth) that at least one of the given people or groups cannot read, each {id, kind, title, folderId, canShare}: offer to share them too (asset_access_set on each part, canShare true only). Only parts the person reads are named. A group counts as reading a part only through a grant to that group or to everyone. Who may: as asset_access_get. Changes nothing.",
@@ -2178,6 +2427,23 @@ export function createManagedTools({
     }),
     tool({
       name: "folder_rename",
+      whenNot: "a document; use diagram_rename.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{folder, etag}`",
+      operation: "`renameFolder`",
+      example: {
+        folderId: "00000000-0000-4000-8000-000000000001",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        name: "Renamed",
+      },
       title: "Rename folder",
       description:
         "Rename a folder (owners only) under its etag. The Personal root is never renamed (conflict); the person's own Personal folders are renamed like any folder they own. Returns the folder and its new etag.",
@@ -2205,6 +2471,22 @@ export function createManagedTools({
     }),
     tool({
       name: "folder_delete",
+      whenNot: "one document; use diagram_trash.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{folderId, deleted}`",
+      operation: "`deleteFolder`",
+      example: {
+        folderId: "00000000-0000-4000-8000-000000000001",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+      },
       title: "Delete folder",
       description:
         "Move a folder and everything inside it (subfolders and documents, a project or product folder too) to the Trash under its etag; owners only. Every item inside is checked: when one may not be deleted (a subfolder the person does not own, a document still used elsewhere, someone else's private draft, an open request to publish to Public), nothing moves and the conflict error names what blocks it. The Personal root and fixed area folders are never deleted. The person restores the folder with everything in it from Atlas's Trash. Confirm with the person first.",
@@ -2227,6 +2509,11 @@ export function createManagedTools({
     }),
     tool({
       name: "history_list",
+      whenNot: "the timeline with events; use history.",
+      errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+      result: "revision page without YAML, with `diagnosticCount`",
+      operation: "`listRevisions`",
+      example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Revision history",
       description:
         "One page of a document's saved revisions, newest first: metadata only (author, time, summary, validity). Read one with diagram_read and revisionId (an Image asset: history_snapshot).",
@@ -2252,6 +2539,15 @@ export function createManagedTools({
     }),
     tool({
       name: "history_compare",
+      whenNot: "only the revision list; use history_list.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`Compare`",
+      operation: "`compareRevisions`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        baseRevisionId: "00000000-0000-4000-8000-000000000003",
+        targetRevisionId: "00000000-0000-4000-8000-000000000005",
+      },
       title: "Compare revisions",
       description:
         'Exact YAML diff and structural changes between two revisions of one document. For a document of kind "doc" (Markdown): the exact text diff only (files before.md and after.md), with semanticStatus "unavailable".',
@@ -2271,6 +2567,14 @@ export function createManagedTools({
     }),
     tool({
       name: "history_snapshot",
+      whenNot: "the current publication; use published_read.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`RenderSnapshot`",
+      operation: "`getRevisionSnapshot`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        revisionId: "00000000-0000-4000-8000-000000000003",
+      },
       title: "Revision snapshot",
       description:
         'A revision\'s render snapshot: its YAML plus the exact pinned components and catalog entries it uses. A document of kind "doc" carries its Markdown in root.yaml, an Image asset (kind "image") its descriptor YAML; neither has components or catalog entries.',
@@ -2285,6 +2589,25 @@ export function createManagedTools({
     }),
     tool({
       name: "history_restore",
+      whenNot: "a deleted document; use deleted_restore.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "locked",
+      ],
+      result: "`{revision, etag}`",
+      operation: "`restoreRevision`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        revisionId: "00000000-0000-4000-8000-000000000003",
+        expectedRevisionId: "00000000-0000-4000-8000-000000000005",
+      },
       title: "Restore revision",
       description:
         'Make an old revision the new head by appending it as a new revision (later revisions stay in history; nothing is published). Needs the document etag and the current head revision id. Takes a Markdown document (kind "doc") too.',
@@ -2327,6 +2650,11 @@ export function createManagedTools({
     }),
     tool({
       name: "deleted_list",
+      whenNot: "deleted folders; use trash.",
+      errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+      result: "`DeletedDocumentPage`",
+      operation: "`listDeletedDocuments`",
+      example: {},
       title: "Deleted documents",
       description:
         "One page of deleted documents the person may restore; folderId narrows it to one folder.",
@@ -2354,6 +2682,11 @@ export function createManagedTools({
     }),
     tool({
       name: "deleted_get",
+      whenNot: "deleted folders; use trash.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`{document, etag}`",
+      operation: "`getDeletedDocument`",
+      example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Deleted document",
       description: "One deleted document with its etag (for deleted_restore).",
       properties: { documentId: ids.document },
@@ -2368,6 +2701,22 @@ export function createManagedTools({
     }),
     tool({
       name: "deleted_restore",
+      whenNot: "an old revision of a live document; use history_restore.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{document, etag}`",
+      operation: "`restoreDeletedDocument`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+      },
       title: "Restore deleted document",
       description:
         'Restore a deleted document, with the same identity, history and folder, under its etag (from diagram_trash or deleted_get). Takes a Markdown document (kind "doc") too.',
@@ -2393,6 +2742,25 @@ export function createManagedTools({
     }),
     tool({
       name: "proposal_submit",
+      whenNot: "saving a draft; use diagram_write.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{proposal}`",
+      operation: "`submitProposal`",
+      arguments:
+        "`targetDocumentId` or `targetFolderId`, **`submittedRevisionId`**, **`expectedPublicationId`**, `submittedDocumentId`, `summary`",
+      example: {
+        targetDocumentId: "00000000-0000-4000-8000-000000000002",
+        submittedRevisionId: "00000000-0000-4000-8000-000000000003",
+        expectedPublicationId: null,
+      },
       title: "Propose for publication",
       description:
         "Propose a revision for publication. A save in Public is live at once (only with editLive: true, by its owners); a change to a Public document without it is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy, as the write's next says. The revision must be one this person saved, based on the document's current publication. Before the first publication (document.publicationId null, no publishedAs) any such revision qualifies, with expectedPublicationId null. After it, first save the revision with diagram_write and reviewBasePublicationId = document.publicationId, then propose that revision with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself (submittedDocumentId defaults to it). To publish a document of your Personal area into Public as a new document, give targetFolderId instead of targetDocumentId: a Public folder that workspace_tree marks with proposalKinds containing the document's kind, with submittedDocumentId (your own document), its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, which creates the Public document; your document stays where it is and later proposes its changes to that Public document (document.publishedAs) with targetDocumentId, saved and proposed against that document's current publicationId (published_read), never its own null one. A refusal lists what did not match. A Markdown document (kind \"doc\") is proposed the same way, saved with document_write instead of diagram_write; a person approves, rejects or withdraws its proposal in Atlas, never through MCP. An Image asset (kind \"image\") is saved in Atlas, never through MCP; a revision saved there is proposed the same way.",
@@ -2494,6 +2862,11 @@ export function createManagedTools({
     }),
     tool({
       name: "proposal_list",
+      whenNot: "one proposal with its etag; use proposal_get.",
+      errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+      result: "proposal page (own proposals)",
+      operation: "`listProposals` (`view=mine`)",
+      example: {},
       title: "My proposals",
       description:
         "One page of the person's own proposals, optionally of one status.",
@@ -2531,6 +2904,11 @@ export function createManagedTools({
     }),
     tool({
       name: "proposal_get",
+      whenNot: "the snapshots to review; use proposal_review.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`{proposal, etag}`",
+      operation: "`getProposal`",
+      example: { proposalId: "00000000-0000-4000-8000-000000000006" },
       title: "Get proposal",
       description:
         "One proposal with its etag (needed for proposal_decide and proposal_approve).",
@@ -2546,6 +2924,11 @@ export function createManagedTools({
     }),
     tool({
       name: "proposal_review",
+      whenNot: "deciding; use proposal_decide or proposal_approve.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`{review, etag}`",
+      operation: "`getReview`",
+      example: { proposalId: "00000000-0000-4000-8000-000000000006" },
       title: "Review proposal",
       description:
         'Everything needed to review a proposal: the proposal, the submitted and base snapshots, their comparison and what the person may do, with the proposal etag. A proposal of a document of kind "doc" (Markdown) is refused: a person reviews it in Atlas (proposal_get shows its status).',
@@ -2566,6 +2949,23 @@ export function createManagedTools({
     }),
     tool({
       name: "proposal_decide",
+      whenNot: "approving; use proposal_approve.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{proposal, etag}`",
+      operation: "`decideProposal`",
+      example: {
+        proposalId: "00000000-0000-4000-8000-000000000006",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        decision: "withdraw",
+      },
       title: "Decide proposal",
       description:
         'Withdraw your own proposal ("withdraw"), or as a reviewer "reject" it or "request-changes", under the proposal etag. The diagram itself is not changed. A proposal of a document of kind "doc" (Markdown) is refused: a person rejects, sends back or withdraws it in Atlas.',
@@ -2597,6 +2997,24 @@ export function createManagedTools({
     }),
     tool({
       name: "proposal_approve",
+      whenNot: "rejecting or withdrawing; use proposal_decide.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`{publication, etag, idempotencyKey}`",
+      operation: "`approveProposal`",
+      example: {
+        proposalId: "00000000-0000-4000-8000-000000000006",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        submittedRevisionId: "00000000-0000-4000-8000-000000000003",
+        expectedPublicationId: null,
+      },
       title: "Approve and publish",
       description:
         "Approve a proposal and publish it (the document's owner or a folder owner may, including for their own proposal; for a proposal into a Public folder, an administrator or a co-owner of that folder); everyone with access to the folder then sees it, so confirm with the person first. A proposal into a folder (targetFolderId) creates the new document there with its first publication, owned by the person who submitted the proposal: the result's publication.documentId is that document. Approving a Personal draft into the Public area also moves the author's references to the approved copy: up to 50 documents the author may write that include the draft by a ws/ id get one new revision naming the copy instead; documents in the Public area, locked ones and ones past the bound stay as they are, and the result names none of them. Needs the proposal etag, its submittedRevisionId and expectedPublicationId. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key. A proposal of a document of kind \"doc\" (Markdown) is refused: a person approves it in Atlas.",
@@ -2654,6 +3072,11 @@ export function createManagedTools({
     }),
     tool({
       name: "publications_list",
+      whenNot: "everything published you may read; use library_list.",
+      errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+      result: "publication page",
+      operation: "`listPublications`",
+      example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Publication history",
       description:
         "One page of a document's publications, current and earlier. Pages follow publication IDs, not time: order them by number (1 is the first) or createdAt.",
@@ -2677,6 +3100,11 @@ export function createManagedTools({
     }),
     tool({
       name: "library_list",
+      whenNot: "one document's publications; use publications_list.",
+      errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+      result: "published document page",
+      operation: "`listLibrary`",
+      example: {},
       title: "Library",
       description:
         "One page of the current publications the person can read. folderId keeps the documents directly in that folder (unknown or unreadable: not-found); query keeps those whose title contains the text, ignoring case. A continuation needs the same folderId and query.",
@@ -2714,6 +3142,11 @@ export function createManagedTools({
     }),
     tool({
       name: "published_read",
+      whenNot: "an earlier publication; use publication_read.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`PublishedDocument`",
+      operation: "`getPublishedDocument`",
+      example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Read published diagram",
       description:
         'A document\'s current publication with its published YAML snapshot; works for people who may read but not edit it. A document of kind "doc" carries its published Markdown in snapshot.root.yaml.',
@@ -2724,6 +3157,11 @@ export function createManagedTools({
     }),
     tool({
       name: "publication_read",
+      whenNot: "the draft head; use diagram_read or document_read.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`PublicationSnapshot`",
+      operation: "`getPublicationSnapshot`",
+      example: { publicationId: "00000000-0000-4000-8000-000000000007" },
       title: "Read publication",
       description:
         'One publication, current or historical, with its YAML snapshot (Markdown for a document of kind "doc").',
@@ -2741,6 +3179,12 @@ export function createManagedTools({
     tools.push(
       tool({
         name: "catalog_read",
+        whenNot: "one entry by path; use catalog_get.",
+        errors: ["invalid-request", "forbidden"],
+        result: "`{entries, revision, nextOffset, complete, problemCount}`",
+        operation:
+          "`GET /api/catalog/all?scope=mine` through the same authorized catalog service",
+        example: {},
         title: "Read reusable catalog assets",
         description:
           "Inspect the accessible tenant catalog after checking components. Returns bounded entry metadata, exact catalog references and compatibility. Follow nextOffset using the returned revision; conflict means restart. Reads the catalog this person sees on the catalog page's Mine view (Public, files shared with them, their own Personal catalog files on top), never writes it. metadataTruncated flags shortened metadata; an incomplete candidate needs further evidence before reuse. The first page also lists design: the Design family's document artwork (design/<piece>), placed in documents with ::decoration and never used as a node.",
@@ -2835,6 +3279,11 @@ export function createManagedTools({
     tools.push(
       tool({
         name: "spec_validate",
+        whenNot: "Markdown; use document_validate.",
+        errors: ["invalid-request", "request-too-large"],
+        result: "`{valid, diagnosticCount, diagnostics, meanings}`",
+        operation: "`validateYaml` (contract, target-only)",
+        example: { yaml: 'diagram: "1"\n', schemaVersion: "1" },
         title: "Validate diagram YAML",
         description: `Check diagram YAML without saving anything through the save validator: {valid, diagnosticCount, diagnostics, meanings}. At most ${SPEC_DIAGNOSTICS} diagnostics, each with severity, code, stage and, when known, range (character offsets) with line and column; meanings explains their codes. schemaVersion is the version the YAML declares in its diagram: key ("1" or "2" today; "2" adds the root kind key); pass explicit dependencySelections when selecting registered sources. Omitted selections (or []) resolve known unregistered catalog entries from the current catalog. This check has no document context and does not inherit historical pins; diagram_write with omitted selections retains them and validates the combined closure. Covers documents of kind "diagram"; guide verb write describes the dialect. For a Markdown document (kind "doc") use document_validate.`,
         // Writes nothing, but takes a whole document like the save routes;
@@ -2990,6 +3439,17 @@ export function createManagedTools({
     tools.push(
       layoutTool({
         name: "layout_report",
+        whenNot: "an SVG sketch; use diagram_render.",
+        errors: [
+          "invalid-request",
+          "request-too-large",
+          "not-found",
+          "forbidden",
+        ],
+        result: "`{valid, diagnosticCount, diagnostics, meanings, report}`",
+        operation:
+          "the layout service's `report`; with `documentId` the head or `revisionId` through `getDocument` and `getRevision`",
+        example: { yaml: 'diagram: "1"\n', schemaVersion: "1" },
         title: "Layout report",
         description: `How Atlas lays out an architecture or marketecture diagram, without a browser: {valid, diagnosticCount, diagnostics, meanings, report}. Pass either documentId (optional revisionId; default the head) for a saved diagram you may edit, or yaml with schemaVersion (and dependencySelections) exactly as spec_validate takes them; direction LR or TB tries the architecture layout in that direction; detail balanced or simplified lays it out at that detail level of the technical lens. Invalid YAML returns spec_validate's diagnostics and report null. Node and label sizes are estimates (report.sizing "estimate"), so pixel values are approximate; the rules and the advisories are not. Read report.summary first, then zones[].trace (which rule decided each zone's direction and placement) and advisories[] (each with a message and, when YAML that validates today fixes it, a patch: ordered ops {op: "set" or "remove", target: a zone, node or flow id, key, value}). Loop: save with diagram_write (its result carries the summary line), call layout_report, apply one advisory's patch to the YAML, call layout_report again, and keep the change only if the report improved. Diagrams of other kinds, and diagrams above ${LAYOUT_REPORT_LIMITS.architecture} nodes, zones and flows (architecture; ${LAYOUT_REPORT_LIMITS.marketecture} for marketecture), are refused with invalid-request and a reason; so are a document of kind "doc" (Markdown: read it with document_read_flattened) and an Image asset (kind "image").`,
         field: "report",
@@ -2997,6 +3457,17 @@ export function createManagedTools({
       }),
       layoutTool({
         name: "diagram_render",
+        whenNot: "the layout rules and advisories; use layout_report.",
+        errors: [
+          "invalid-request",
+          "request-too-large",
+          "not-found",
+          "forbidden",
+        ],
+        result: "`{valid, diagnosticCount, diagnostics, meanings, sketch}`",
+        operation:
+          "the layout service's `sketch`; with `documentId` the head or `revisionId` through `getDocument` and `getRevision`",
+        example: { yaml: 'diagram: "1"\n', schemaVersion: "1" },
         title: "Layout sketch",
         description: `A layout sketch of an architecture or marketecture diagram as an SVG, without a browser: {valid, diagnosticCount, diagnostics, meanings, sketch}. It is not the app's picture: it draws the layout Atlas computes (the one layout_report describes) as plain zone frames, boxes, titles, arrows and flow labels, with estimated text sizes and no icons, colours, theme or style profile. Use it when no browser is available, to check what is where: nesting, placement, flow routes, arrowheads and label positions. Whenever a browser is available, open the diagram's canvasUrl instead; the sketch is no proof of the app's styling. Pass either documentId (optional revisionId; default the head) for a saved diagram you may edit, or yaml with schemaVersion (and dependencySelections) exactly as spec_validate takes them; direction LR or TB tries the architecture layout in that direction; detail balanced or simplified draws that detail level. sketch is {kind, direction, sizing: "estimate", format: "svg", width, height, drawn: {zones, boxes, flows, labels}, unrouted (flow ids drawn as dotted straight lines because the layout could not route them), svg}: every drawn element carries data-id, the id it draws; save svg as a .svg file to look at it. Invalid YAML returns spec_validate's diagnostics and sketch null. Diagrams of other kinds, and diagrams above ${LAYOUT_REPORT_LIMITS.architecture} nodes, zones and flows (architecture; ${LAYOUT_REPORT_LIMITS.marketecture} for marketecture), are refused with invalid-request and a reason; so are a document of kind "doc" (Markdown: read it with document_read_flattened) and an Image asset (kind "image").`,
         field: "sketch",
@@ -3013,9 +3484,14 @@ export function createManagedTools({
     tools.push(
       tool({
         name: "folder_publish_preview",
+        whenNot: "publishing; use folder_publish.",
+        errors: ["invalid-request", "not-found", "forbidden"],
+        result: "`{preview}`",
+        operation: "`previewFolderPublication`",
+        example: { folderId: "00000000-0000-4000-8000-000000000001" },
         title: "Preview folder publication",
         description:
-          'What publishing a folder of the person\'s own Personal area to Public would do, without changing anything: the Public folders it creates or keeps (folders), each document it creates, updates or keeps unchanged (items), earlier Public copies whose document left the folder (removed: they stay in Public), mode ("direct": the person may publish at once; "request": an owner of the Public folder or an administrator approves it) and blockers. Any blocker refuses publishing (for example unpublished-reference names a document that references something outside the folder that is not public yet; publish that first; publishing names a publication of this folder still publishing: continue or stop it first). destinationFolderId is the Public folder to publish into; omit it to republish into the earlier publication\'s place.',
+          'What publishing a folder of the person\'s own Personal area to Public would do, without changing anything. It answers the Public folders it creates or keeps (folders), each document it creates, updates or keeps unchanged (items), earlier Public copies whose document left the folder (removed: they stay in Public), mode ("direct": the person may publish at once; "request": an owner of the Public folder or an administrator approves it) and blockers. Any blocker refuses publishing (for example unpublished-reference names a document that references something outside the folder that is not public yet; publish that first; publishing names a publication of this folder still publishing: continue or stop it first). destinationFolderId is the Public folder to publish into; omit it to republish into the earlier publication\'s place.',
         maxBodyBytes: withEnvelope(FOLDER_PUBLICATION_BODY_BYTES),
         properties: {
           folderId: uuid("The Personal folder to publish."),
@@ -3038,6 +3514,19 @@ export function createManagedTools({
       }),
       tool({
         name: "folder_publish",
+        whenNot: "one document; use proposal_submit.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "forbidden",
+          "precondition-failed",
+          "conflict",
+          "validation-failed",
+          "session-read-only",
+        ],
+        result: "`{folderPublication, etag}`",
+        operation: "`createFolderPublication`",
+        example: { folderId: "00000000-0000-4000-8000-000000000001" },
         title: "Publish folder",
         description:
           'Publish a folder of the person\'s own Personal area to Public as a copy (folder_publish_preview first; confirm with the person, since everyone then sees it). The Personal folder stays the draft. When the preview\'s mode is "direct" it is published at once, in batches: a big folder answers status "publishing" with its progress, and folder_publication_continue publishes the rest; otherwise this files a request an owner of the Public folder or an administrator approves with folder_publication_approve. Refused (conflict) while the preview has blockers, unless leaveOut is true and every blocker names a document: those documents are then left out (they stay in Personal; a Public copy they already have stays as it was) and the rest is published. It publishes for everyone who sees the Public folder above; a person who wants only chosen people to see a first publication (the preview\'s accessChoice) publishes it from Atlas in the browser instead. Returns the folder publication and its etag.',
@@ -3076,6 +3565,11 @@ export function createManagedTools({
       }),
       tool({
         name: "folder_publication_list",
+        whenNot: "one request; use folder_publication_get.",
+        errors: ["invalid-request", "not-found", "forbidden", "invalid-cursor"],
+        result: "`{folderPublications}`",
+        operation: "`listFolderPublications`",
+        example: { role: "reviewer" },
         title: "List folder publications",
         description:
           'Folder publications: role "requester" lists the person\'s own (newest first), role "reviewer" the open requests the person may approve or reject and the publications still publishing that the person may continue. At most 50.',
@@ -3098,6 +3592,13 @@ export function createManagedTools({
       }),
       tool({
         name: "folder_publication_get",
+        whenNot: "one document's published text; use folder_publication_item.",
+        errors: ["invalid-request", "not-found", "forbidden"],
+        result: "`{folderPublication, etag}`",
+        operation: "`getFolderPublication`",
+        example: {
+          folderPublicationId: "00000000-0000-4000-8000-000000000007",
+        },
         title: "Get folder publication",
         description:
           "One folder publication (its folders, documents and progress: how many of each are published, the batches run and why the last one failed, if it did) with its etag, for the person who asked for it or may decide it.",
@@ -3114,6 +3615,14 @@ export function createManagedTools({
       }),
       tool({
         name: "folder_publication_item",
+        whenNot: "the request's progress; use folder_publication_get.",
+        errors: ["invalid-request", "not-found", "forbidden"],
+        result: "`{item}`",
+        operation: "`getFolderPublicationItem`",
+        example: {
+          folderPublicationId: "00000000-0000-4000-8000-000000000007",
+          documentId: "00000000-0000-4000-8000-000000000002",
+        },
         title: "Read folder publication item",
         description:
           "The exact text one document of a folder publication publishes (its references to documents of the same folder already name their Public copies).",
@@ -3132,6 +3641,23 @@ export function createManagedTools({
       }),
       tool({
         name: "folder_publication_decide",
+        whenNot: "approving; use folder_publication_approve.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "forbidden",
+          "precondition-failed",
+          "conflict",
+          "validation-failed",
+          "session-read-only",
+        ],
+        result: "`{folderPublication, etag}`",
+        operation: "`decideFolderPublication`",
+        example: {
+          folderPublicationId: "00000000-0000-4000-8000-000000000007",
+          etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+          decision: "withdraw",
+        },
         title: "Decide folder publication",
         description:
           'Withdraw your own folder publication request ("withdraw"), or as an approver "reject" it, under its etag: nothing is published. "stop" ends a publication still publishing (status "publishing"; its requester or an approver may): what its finished batches published stays in Public, the rest is not published, and the folder can be published again.',
@@ -3163,6 +3689,22 @@ export function createManagedTools({
       }),
       tool({
         name: "folder_publication_approve",
+        whenNot: "rejecting or withdrawing; use folder_publication_decide.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "forbidden",
+          "precondition-failed",
+          "conflict",
+          "validation-failed",
+          "session-read-only",
+        ],
+        result: "`{folderPublication, etag, idempotencyKey}`",
+        operation: "`approveFolderPublication`",
+        example: {
+          folderPublicationId: "00000000-0000-4000-8000-000000000007",
+          etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        },
         title: "Approve folder publication",
         description:
           'Approve a folder publication request and publish the folder to Public (an owner of the Public folder or an administrator may); everyone with access then sees it, so confirm with the person first. It publishes in batches: a big folder answers status "publishing" with its progress, and folder_publication_continue publishes the rest. Needs its etag. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key.',
@@ -3198,6 +3740,21 @@ export function createManagedTools({
       }),
       tool({
         name: "folder_publication_continue",
+        whenNot: "a request not yet approved; use folder_publication_approve.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "forbidden",
+          "precondition-failed",
+          "conflict",
+          "validation-failed",
+          "session-read-only",
+        ],
+        result: "`{folderPublication, etag}`",
+        operation: "`continueFolderPublication`",
+        example: {
+          folderPublicationId: "00000000-0000-4000-8000-000000000007",
+        },
         title: "Continue folder publication",
         description:
           'Publish the next batches of a folder publication whose status is "publishing" (an owner of the Public folder or an administrator may), and answer its progress; call it again until the status is "approved". Repeating it is safe: a finished or stopped publication is returned as it is. When progress.failure names a document, that batch was rolled back (the batches before it stay published): fix what it names and continue, or stop the publication with folder_publication_decide.',
@@ -3227,6 +3784,11 @@ export function createManagedTools({
     tools.push(
       adminTool({
         name: "admin_users_list",
+        whenNot: "finding people to mention or share with; use people.",
+        errors: ["invalid-request", "not-found", "invalid-cursor"],
+        result: "`AdminUserPage`",
+        operation: "`listAdminUsers`",
+        example: {},
         title: "Administration: people",
         description:
           "Administrators only (anyone else gets not-found): one page of people known to Atlas with status, eligibility, last sign-in and administrator role.",
@@ -3261,6 +3823,17 @@ export function createManagedTools({
       }),
       adminTool({
         name: "admin_user_get",
+        whenNot: "listing people; use admin_users_list.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "precondition-failed",
+          "conflict",
+          "session-read-only",
+        ],
+        result: "`{user, etag}`",
+        operation: "`getAdminUser`",
+        example: { subjectId: "00000000-0000-4000-8000-000000000008" },
         title: "Administration: person",
         description:
           "Administrators only: one person with their etag (needed to suspend, unsuspend or change the administrator role).",
@@ -3276,6 +3849,21 @@ export function createManagedTools({
       }),
       adminTool({
         name: "admin_user_suspend",
+        whenNot: "ending sessions without suspending; use admin_user_sign_out.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "precondition-failed",
+          "conflict",
+          "session-read-only",
+        ],
+        result: "`{user, etag}`",
+        operation: "`suspendUser`",
+        example: {
+          subjectId: "00000000-0000-4000-8000-000000000008",
+          etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+          reason: "Left Quark",
+        },
         title: "Administration: suspend",
         description:
           "Administrators only: suspend a person in Atlas, ending every session and API key; the reason is audited. Confirm with the person you act for first.",
@@ -3300,6 +3888,20 @@ export function createManagedTools({
       }),
       adminTool({
         name: "admin_user_unsuspend",
+        whenNot: "a person who is not suspended; use admin_user_get first.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "precondition-failed",
+          "conflict",
+          "session-read-only",
+        ],
+        result: "`{user, etag}`",
+        operation: "`unsuspendUser`",
+        example: {
+          subjectId: "00000000-0000-4000-8000-000000000008",
+          etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        },
         title: "Administration: lift suspension",
         description:
           "Administrators only: lift a suspension under the person's etag; they sign in again themselves.",
@@ -3318,6 +3920,17 @@ export function createManagedTools({
       }),
       adminTool({
         name: "admin_user_sign_out",
+        whenNot: "blocking sign-in; use admin_user_suspend.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "precondition-failed",
+          "conflict",
+          "session-read-only",
+        ],
+        result: "`SignOutResult`",
+        operation: "`signOutUser`",
+        example: { subjectId: "00000000-0000-4000-8000-000000000008" },
         title: "Administration: sign out",
         description:
           "Administrators only: end every session and API key of a person without suspending them.",
@@ -3335,6 +3948,21 @@ export function createManagedTools({
       }),
       adminTool({
         name: "admin_set_administrator",
+        whenNot: "folder ownership; use admin_recover_owner.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "precondition-failed",
+          "conflict",
+          "session-read-only",
+        ],
+        result: "`{user, etag}`",
+        operation: "`setAtlasAdministrator`",
+        example: {
+          subjectId: "00000000-0000-4000-8000-000000000008",
+          etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+          granted: true,
+        },
         title: "Administration: administrator role",
         description:
           "Administrators only: grant (true) or remove (false) a colleague's Atlas administrator role under their etag. Company-group administrators cannot be changed here.",
@@ -3362,6 +3990,11 @@ export function createManagedTools({
       }),
       adminTool({
         name: "admin_orphaned_folders",
+        whenNot: "handing a folder over; use admin_recover_owner.",
+        errors: ["invalid-request", "not-found", "invalid-cursor"],
+        result: "`OrphanedFolderPage`",
+        operation: "`listOrphanedFolders`",
+        example: {},
         title: "Administration: orphaned folders",
         description:
           "Administrators only: one page of team folders whose owners all left (or were suspended by another administrator), each with the etag for admin_recover_owner. Metadata only.",
@@ -3382,6 +4015,23 @@ export function createManagedTools({
       }),
       adminTool({
         name: "admin_recover_owner",
+        whenNot: "finding orphaned folders; use admin_orphaned_folders.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "precondition-failed",
+          "conflict",
+          "session-read-only",
+        ],
+        result: "`{recovery, etag}`",
+        operation: "`recoverOwnership`",
+        example: {
+          folderId: "00000000-0000-4000-8000-000000000001",
+          etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+          newOwnerId: "00000000-0000-4000-8000-000000000008",
+          reason: "Owner left",
+          ticketReference: "INC-1",
+        },
         title: "Administration: hand over folder",
         description:
           "Administrators only: hand an orphaned team folder to a new owner (newOwnerId: their Atlas subject ID, not yourself) under the folder etag from admin_orphaned_folders; reason and ticketReference are audited.",

@@ -2,6 +2,7 @@ import { TransportError } from "../routes/transport.mjs";
 import { copyError, COPY_BODY_BYTES } from "../routes/copies.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { contractField, uuid } from "./schemas.mjs";
+import { addToDescription } from "./tool-reference.mjs";
 
 /**
  * DG-315 (owner decisions 2026-11-05): Public is what readers see, and an
@@ -639,7 +640,7 @@ export function publicEditing({
     const { run, mapError, errorExtra } = tool;
     return {
       ...tool,
-      description: tool.description + PUBLIC_DESCRIBED[text],
+      description: addToDescription(tool, PUBLIC_DESCRIBED[text]),
       inputSchema: {
         ...tool.inputSchema,
         properties: {
@@ -699,6 +700,20 @@ export function publicEditing({
     return [
       tool({
         name: "document_copy",
+        whenNot: "editing the original; use proposal_submit after a copy.",
+        errors: [
+          "invalid-request",
+          "not-found",
+          "forbidden",
+          "validation-failed",
+          "conflict",
+          "session-read-only",
+        ],
+        result:
+          "`{document, etag, copiedFrom: {documentId, title, publicationId, revisionId}, next: {tool, targetDocumentId, submittedDocumentId, expectedPublicationId}, viewUrl?, canvasUrl?}`",
+        operation:
+          "`getPublishedDocument`, then `createPrivateCopy` (`POST /api/v1/copies`), then `getDocument`",
+        example: { documentId: "00000000-0000-4000-8000-000000000002" },
         title: "Copy into Personal",
         description:
           'Copy the current publication of a document you may read (any Public document, or a published one shared with you) into your own Personal area, as a private document only you see, linked to its source: the way to change a Public document without changing it live. folderId is a folder of your own Personal area (default its top); title defaults to "<title> (copy)". Returns the copy (document, its etag), copiedFrom and next: change the copy with diagram_write or document_write (its etag and headRevisionId; keep reviewBasePublicationId = copiedFrom.publicationId), then call proposal_submit with targetDocumentId = copiedFrom.documentId, submittedDocumentId = the copy, the revision you saved and expectedPublicationId = copiedFrom.publicationId. A document without a publication, or one you cannot read, is not-found. Not idempotent: each call makes a new copy.',

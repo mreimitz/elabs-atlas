@@ -136,6 +136,13 @@ const ENTRY_OUTPUT = {
 export function commentFacade({ comments, maxBodyBytes }) {
   return facade({
     name: "comment",
+    whenNot: "starting a thread; use comment_create.",
+    result:
+      "`edit`: `{verb, ...CommentEntry}`; `delete`: `{verb, entryId, deleted: true}`; `upload-picture`: `{verb, pictureId, contentType, byteLength}`; `mine`: `{verb, threads, truncated}`",
+    operation:
+      "`editCommentEntry`, `deleteCommentEntry`, `uploadCommentPicture`, `listMyCommentThreads`",
+    arguments:
+      "**`verb`**, `entryId`, `body`, `mentions`, `mentionGroups`, `documentId`, `title`, `data` with `mediaType`, `status`",
     title: "Comment entries and your comments",
     group: "comments",
     summary:
@@ -291,6 +298,11 @@ export function proposalFacade({ proposals, maxBodyBytes }) {
   const optional = (name) => method(proposals, name);
   return facade({
     name: "proposal",
+    whenNot: "submitting; use proposal_submit.",
+    result:
+      "`snapshot`: `{verb, proposalId, snapshot}`; `merge`: `{verb, proposalId, merge, etag}`; `reconcile`: `{verb, proposalId, reconciliation}`; `publication`: `{verb, publication}`",
+    operation:
+      "`getProposalSnapshot`, `getProposalMerge`, `reconcileProposal`, `getPublication`",
     title: "Proposal snapshots, merge and reconcile",
     group: "documents",
     summary:
@@ -461,6 +473,10 @@ function setGrantsInput(args) {
 export function accessFacade({ writes, maxBodyBytes }) {
   return facade({
     name: "access",
+    whenNot: "replacing grants; use folder_access_set.",
+    result:
+      "`preview`: `{verb, locksOutDiagramUsers}`; `owner`: `{verb, documentId, ownerId, etag}`; `set-owner`: `{verb, document, etag}`",
+    operation: "`previewFolderGrants`, `getDocumentOwner`, `setDocumentOwner`",
     title: "Access preview and document owners",
     group: "documents",
     summary:

@@ -7,18 +7,26 @@
  * a placeholder where the key goes (a real key is never shown or filled in here), and a link to
  * Personal → API keys.
  * It says plainly when keys, and with them hosted connections, are not available on this server
- * yet.
+ * yet. Last, the Atlas skills (DG-333 "Served skill"): the version and build they describe and
+ * one download per skill, a zip the person adds to their client's skills.
  */
-import { useEffect } from "react";
-import { ArrowRight, KeyRound } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowRight, Download, KeyRound } from "lucide-react";
 import {
   Alert,
   AlertDescription,
   Button,
   CommandChip,
   DialogSection,
+  IconButton,
   Text,
 } from "@elabs-ai/components-ui";
+import {
+  MCP_SKILL_LABELS,
+  mcpSkillDownloadUrl,
+  type McpSkills,
+} from "../managed/mcp-skills";
+import { managedClient } from "../managed/store";
 import { CONNECT_LABELS, ConnectSections } from "../home/connect-dialog";
 import { apiKeysActions, useApiKeys } from "../managed/api-keys/store";
 import { CopySnippet } from "./copy-snippet";
@@ -175,6 +183,94 @@ function HostedMcpSections({
       >
         <CopySnippet text={header} copyLabel={MCP_LABELS.copyHeader} />
       </DialogSection>
+      <McpSkillsSection />
     </div>
+  );
+}
+
+type SkillsState =
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "ready"; listing: McpSkills };
+
+/** Loads the skill listing once per opening of the tab. */
+function McpSkillsSection() {
+  const [state, setState] = useState<SkillsState>({ status: "loading" });
+  useEffect(() => {
+    const abort = new AbortController();
+    managedClient()
+      .mcpSkills(abort.signal)
+      .then(
+        (listing) => setState({ status: "ready", listing }),
+        () => {
+          if (!abort.signal.aborted) setState({ status: "failed" });
+        },
+      );
+    return () => abort.abort();
+  }, []);
+  return <McpSkillsList state={state} />;
+}
+
+/** Starts the browser's download of one skill's zip (a same-origin attachment). */
+function downloadSkill(name: string, fileName: string) {
+  const link = document.createElement("a");
+  link.href = mcpSkillDownloadUrl(name);
+  link.download = fileName;
+  link.click();
+}
+
+/** The skills section for one listing state; rendered on its own by the settings tests. */
+export function McpSkillsList({ state }: { state: SkillsState }) {
+  return (
+    <DialogSection
+      data-slot="hosted-mcp-skills"
+      title={MCP_SKILL_LABELS.title}
+      description={MCP_SKILL_LABELS.description}
+    >
+      {state.status === "loading" ? (
+        <Text tone="muted">{MCP_SKILL_LABELS.loading}</Text>
+      ) : state.status === "failed" ? (
+        <Text tone="muted" role="status">
+          {MCP_SKILL_LABELS.failed}
+        </Text>
+      ) : (
+        <>
+          <Text
+            variant="meta"
+            tone="muted"
+            data-slot="hosted-mcp-skills-version"
+          >
+            {MCP_SKILL_LABELS.version(
+              state.listing.version,
+              state.listing.build,
+            )}
+          </Text>
+          <ul className="flex flex-col divide-y divide-border">
+            {state.listing.skills.map((skill) => (
+              <li
+                key={skill.name}
+                data-mcp-skill={skill.name}
+                className="flex items-start gap-3 py-2"
+              >
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <Text className="font-medium">{skill.name}</Text>
+                  <Text variant="meta" tone="muted" className="line-clamp-2">
+                    {skill.description}
+                  </Text>
+                </div>
+                <IconButton
+                  label={MCP_SKILL_LABELS.download(skill.name)}
+                  icon={<Download />}
+                  variant="ghost"
+                  size="icon-sm"
+                  data-slot="hosted-mcp-skill-download"
+                  onClick={() => downloadSkill(skill.name, skill.fileName)}
+                />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </DialogSection>
   );
 }

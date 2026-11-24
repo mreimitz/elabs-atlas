@@ -41,6 +41,11 @@ export function tagTools({ tool, tags }) {
   return [
     tool({
       name: "tags_get",
+      whenNot: "tags in use everywhere; use tags_suggest.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`ItemTags` (`tags`, `editable`)",
+      operation: "`getDocumentTags`, `getFolderTags`",
+      example: { kind: "document", id: "00000000-0000-4000-8000-000000000002" },
       title: "Tags of an item",
       description: `An item's tags and whether you may change them: {tags, editable}. A document or folder you cannot read is not-found. ${TAGS_NOTE}`,
       mapError: tagError,
@@ -50,6 +55,23 @@ export function tagTools({ tool, tags }) {
     }),
     tool({
       name: "tags_set",
+      whenNot: "reading tags; use tags_get.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+      ],
+      result: "`ItemTags`",
+      operation: "`setDocumentTags`, `setFolderTags`",
+      example: {
+        kind: "folder",
+        id: "00000000-0000-4000-8000-000000000001",
+        add: ["ai"],
+      },
       title: "Change an item's tags",
       description: `Change a document's or folder's tags, as whoever may edit it (a document: whoever may save it; a folder: its owners, and for a project or product folder whoever may edit its file). Give either tags (replaces them all; [] clears them) or add and/or remove (remove matches ignoring case; add appends the tags not yet present). Saves no revision. A reader who may not edit is forbidden; an area folder or a Personal root is conflict. Returns {tags, editable}. ${TAGS_NOTE}`,
       kind: "write",
@@ -85,6 +107,11 @@ export function tagTools({ tool, tags }) {
     }),
     tool({
       name: "tags_suggest",
+      whenNot: "one item's tags; use tags_get.",
+      errors: ["invalid-request"],
+      result: "`TagSuggestions` (`tags` of `{label, uses}`, most used first)",
+      operation: "`listTagSuggestions`",
+      example: {},
       title: "Tags in use",
       description: `Tags already in use on items you may read, most used first, each {label, uses}; with query, only those containing it (ignoring case). Use it before tags_set so spellings stay consistent. ${TAGS_NOTE}`,
       mapError: tagError,

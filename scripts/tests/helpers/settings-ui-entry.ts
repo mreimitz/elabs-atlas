@@ -17,6 +17,12 @@ export {
   API_KEY_PLACEHOLDER,
   hostedMcpConnection,
 } from "../../../src/settings/hosted-mcp";
+export { McpSkillsList } from "../../../src/settings/mcp-tab";
+export {
+  MCP_SKILL_LABELS,
+  mcpSkillDownloadUrl,
+  parseMcpSkills,
+} from "../../../src/managed/mcp-skills";
 export {
   API_KEY_LABELS,
   ApiKeysSection,

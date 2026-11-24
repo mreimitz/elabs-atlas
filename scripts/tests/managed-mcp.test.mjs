@@ -8,6 +8,8 @@ import {
   CursorError,
 } from "../../server/managed/cursors.mjs";
 import { initializeResponse } from "../../server/managed/http.mjs";
+import { descriptionProblems } from "../../server/managed/mcp/tool-reference.mjs";
+import { fullRegistry } from "../generate-mcp-reference.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import {
@@ -1796,7 +1798,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.7.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0
+    version: "4.8.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1889,7 +1891,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.7.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0
+    version: "4.8.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0
   },
 };
 
@@ -2231,6 +2233,7 @@ test("mirrored header values: plain text or the canonical Base64 sentinel of UTF
 });
 
 test("tools/list matches the documented tools, arguments and hints", async (t) => {
+  const registry = new Map(fullRegistry().map((tool) => [tool.name, tool]));
   const documented = await documentedTools();
   const { mcp } = build();
   const port = await serve(t, { mcp });
@@ -2263,7 +2266,18 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
     if (facade) assert.equal(entry.outputSchema.type, "object", entry.name);
     assert.equal(schema.type, "object", entry.name);
     assert.equal(schema.additionalProperties, false, entry.name);
-    assert.ok(entry.description.length > 20, entry.name);
+    // DG-333 (from DG-330): the description contract replaces the length
+    // check: a purpose sentence, when not to use it, an input example, its
+    // errors and no name of a tool that does not exist.
+    // The served text (it varies with the deployment's options) under the
+    // registry's own reference.
+    assert.deepEqual(
+      descriptionProblems(
+        { ...registry.get(entry.name), description: entry.description },
+        [...registry.keys()],
+      ),
+      [],
+    );
     // DG-334: references only to the schema's own definitions, each of
     // which exists; no external or contract reference.
     for (const [, ref] of JSON.stringify(schema).matchAll(

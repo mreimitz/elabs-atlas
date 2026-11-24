@@ -1,10 +1,9 @@
-import { AUTHORING_RULES } from "../../authoring-guidance.mjs";
+import { authoringRules } from "../../authoring-guidance.mjs";
 import { facade, TOOL_ERROR_CODES } from "./facades.mjs";
-import { groupOf } from "./groups.mjs";
+import { groupOf, TOOL_GROUPS } from "./groups.mjs";
 import { ERROR_HINTS } from "./errors.mjs";
 import {
   CATALOG_AUTHORING_EXAMPLE,
-  HOSTED_AUTHORING_RULES,
   HOSTED_KINDS,
   KIND_GUIDES,
 } from "./kind-guide.mjs";
@@ -310,7 +309,21 @@ const family = (kind) =>
     : "diagram";
 
 const GROUPS =
-  "A tool outside your listed groups is out of reach until tools_enable saves its group and the client reconnects (each worked-example call names its group).";
+  "A tool outside your listed groups is out of reach until tools_enable saves its group and the client reconnects (each worked-example call names its group; toolsByGroup names every tool of every group).";
+
+/**
+ * DG-333: every offered tool's name, by group in listing order, so a client
+ * whose list shows only some groups still learns what tools_enable adds.
+ * Names only: the descriptions arrive with tools/list once a group is on.
+ */
+function toolsByGroup(tools) {
+  const byGroup = Object.fromEntries(TOOL_GROUPS.map((group) => [group, []]));
+  for (const entry of tools)
+    byGroup[entry.group ?? groupOf(entry.name) ?? "core"].push(entry.name);
+  return Object.fromEntries(
+    Object.entries(byGroup).filter(([, names]) => names.length),
+  );
+}
 
 /** Kinds a client can draft that are not diagram types. */
 const OTHER_KINDS = {
@@ -449,9 +462,11 @@ const PUBLISH = {
   ],
 };
 
+const HOSTED_RULES = authoringRules({ hosted: true });
+
 const REFERENCES = {
   diagram: [
-    HOSTED_AUTHORING_RULES.split("\n").find((rule) =>
+    HOSTED_RULES.split("\n").find((rule) =>
       rule.startsWith("Exact reference pins"),
     ),
     "Reuse order before any custom element: components, then products (their bound catalog entry), then catalog entries; record a short reason for each custom element.",
@@ -569,7 +584,7 @@ async function writeTopic(kind, layout) {
       example: DIALECT_EXAMPLE,
     }),
     ...(typeof layoutText === "string" ? { layout: layoutText } : {}),
-    authoringRules: `${AUTHORING_RULES}\n${HOSTED_AUTHORING_RULES}`,
+    authoringRules: HOSTED_RULES,
     catalogAuthoringExample: CATALOG_AUTHORING_EXAMPLE,
   };
 }
@@ -600,9 +615,20 @@ const TOPIC_SPECS = {
         kinds: { type: "array" },
         otherKinds: { type: "array" },
         sessionRules: { type: "string" },
+        toolsByGroup: {
+          type: "object",
+          additionalProperties: { type: "array", items: { type: "string" } },
+        },
         workedExample: { type: "object" },
       },
-      required: ["kind", "steps", "kinds", "sessionRules", "workedExample"],
+      required: [
+        "kind",
+        "steps",
+        "kinds",
+        "sessionRules",
+        "toolsByGroup",
+        "workedExample",
+      ],
     },
   },
   find: {
@@ -718,8 +744,9 @@ export function guideTool({
       steps: START_STEPS,
       kinds: HOSTED_KINDS,
       otherKinds: otherKinds(),
-      sessionRules: `${AUTHORING_RULES}\n${HOSTED_AUTHORING_RULES}`,
+      sessionRules: HOSTED_RULES,
       groups: GROUPS,
+      toolsByGroup: toolsByGroup(tools),
       workedExample: workedExample(chosen, offered()),
     }),
     find: (chosen) => ({ rules: pick(FIND, chosen) }),
@@ -775,6 +802,10 @@ export function guideTool({
   );
   return facade({
     name: "guide",
+    whenNot: "reading or saving documents.",
+    result:
+      "`{verb, kind, ...}`: the topic's guidance; see [The guide](#the-guide)",
+    operation: "none: static text (the served guidance)",
     title: "Atlas guide",
     summary:
       "Atlas's guidance, served by this server: for one kind, the rules of one step of a session. Static text, saves nothing; call start first, then write before you write.",

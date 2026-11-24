@@ -55,6 +55,81 @@ export const DESIGN_TOOL_KINDS = Object.freeze({
   }),
 });
 
+/**
+ * DG-333: each design tool's reference (tool-reference.mjs), beside the
+ * tools the loop below makes for both kinds.
+ */
+const DESIGN_REFERENCE = Object.freeze({
+  theme_read: {
+    whenNot: "story templates; use story_template_read.",
+    errors: [
+      "invalid-request",
+      "not-found",
+      "precondition-failed",
+      "conflict",
+      "session-read-only",
+    ],
+    result:
+      "`{document, etag, kind, name, version, text, revisionId, publicationId, draft}`",
+    operation: "`getDocument`, `getRevision`",
+    example: { documentId: "00000000-0000-4000-8000-000000000018" },
+  },
+  theme_write: {
+    whenNot: "story templates; use story_template_write.",
+    errors: [
+      "invalid-request",
+      "not-found",
+      "precondition-failed",
+      "conflict",
+      "session-read-only",
+      "validation-failed",
+      "locked",
+    ],
+    result:
+      "`{draft, revision, etag, name, version, diagnosticCount, diagnostics, next}` (revision without text)",
+    operation: "`getDocument`, `saveRevision`, `createDesignDraft`",
+    example: {
+      documentId: "00000000-0000-4000-8000-000000000018",
+      expectedRevision: "00000000-0000-4000-8000-000000000003",
+      text: "theme: brand\nversion: 1.1.0\n",
+    },
+  },
+  story_template_read: {
+    whenNot: "themes; use theme_read.",
+    errors: [
+      "invalid-request",
+      "not-found",
+      "precondition-failed",
+      "conflict",
+      "session-read-only",
+    ],
+    result:
+      "`{document, etag, kind, name, version, text, revisionId, publicationId, draft}`",
+    operation: "`getDocument`, `getRevision`",
+    example: { documentId: "00000000-0000-4000-8000-000000000019" },
+  },
+  story_template_write: {
+    whenNot: "themes; use theme_write.",
+    errors: [
+      "invalid-request",
+      "not-found",
+      "precondition-failed",
+      "conflict",
+      "session-read-only",
+      "validation-failed",
+      "locked",
+    ],
+    result:
+      "`{draft, revision, etag, name, version, diagnosticCount, diagnostics, next}` (revision without text)",
+    operation: "`getDocument`, `saveRevision`, `createDesignDraft`",
+    example: {
+      documentId: "00000000-0000-4000-8000-000000000019",
+      expectedRevision: "00000000-0000-4000-8000-000000000003",
+      text: "template: deck\nversion: 1.1.0\n",
+    },
+  },
+});
+
 /** The diagnostics a refused write carries, at most this many. */
 export const DESIGN_DIAGNOSTICS = 20;
 
@@ -229,6 +304,7 @@ export function designTools({
     tools.push(
       tool({
         name: names.read,
+        ...DESIGN_REFERENCE[names.read],
         title: `Read ${noun}`,
         description: `Administrators only (anyone else gets not-found, as for an unknown id): a ${noun} (kind "${kind}") with its whole YAML text: a published one in the Design area, or your own draft of one. Returns {document, etag, kind, name, version, text, revisionId, publicationId, draft}: text is the live one: the current publication's for a published ${noun} (an approved change publishes its draft's revision), else the head revision's; revisionId is the document's head (pass it to ${names.write}), publicationId the current publication (null before the first), name and version what the text declares (null unless it is a valid ${noun}), draft true for your own private draft. Give revisionId to ${names.write} as expectedRevision. Find a ${noun} with library_list (query: its title)${kind === "story-template" ? " or story (verb contract) (template: its name; the answer's documentId)" : ""}. A document of another kind is not-found.`,
         properties: { documentId: uuid(`The ${noun}'s document ID.`) },
@@ -270,6 +346,7 @@ export function designTools({
       }),
       tool({
         name: names.write,
+        ...DESIGN_REFERENCE[names.write],
         title: `Change ${noun}`,
         description: `Administrators only (anyone else gets not-found, as for an unknown id): save a new text of a ${noun} (kind "${kind}") the way Atlas does. For a published ${noun} in the Design area it makes your private draft of it in your Personal area (based on its current publication) and saves the text there; the published ${noun} does not change. For your own draft (draft: true in ${names.read}) it saves into that draft. expectedRevision is the revisionId of your latest ${names.read} of documentId: when someone saved since, it is conflict and nothing is written, so read again. The text is the whole YAML (at most ${names.maxLength.toLocaleString("en-US")} characters), checked as Atlas checks a ${noun} save first: with errors it is refused (validation-failed) with {valid: false, diagnosticCount, diagnostics} and nothing is written. Raise its version: approval refuses one not above the current. Returns {draft: {documentId, created, basePublicationId, sourceVersion, currentVersion}, revision (without text), etag, name, version, diagnosticCount, diagnostics, next}. Then propose it with proposal_submit (targetDocumentId: the published ${noun}, submittedDocumentId: draft.documentId, submittedRevisionId: revision.id, expectedPublicationId: draft.basePublicationId); a design owner or an administrator approves it in Atlas. If the draft was made but its save failed, the error carries draft: write to draft.documentId next time.`,
         kind: "write",

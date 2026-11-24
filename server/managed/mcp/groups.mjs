@@ -321,6 +321,13 @@ export function toolsEnableTool({ tool, tools, toolGroups }) {
     "Enable every group you need in one call. This endpoint cannot announce a changed list: the new groups show after the person reconnects the Atlas connection (Claude Code: /mcp, then reconnect; Claude Desktop: restart), or when the connection sends the Atlas-Tool-Groups header, which still decides instead.";
   return tool({
     name: "tools_enable",
+    whenNot: "reading or changing documents.",
+    errors: ["invalid-request", "validation-failed", "session-read-only"],
+    result:
+      "Without `groups`: `{default, current, header, groups: [{group, purpose, tools}]}`; with `groups`: saves them on the API key and answers `{saved, groups, tools, message}`; see [Tool groups](#tool-groups)",
+    operation:
+      "Authentication only; saves the key's tool groups, which shape `tools/list` and grant no permission",
+    example: { groups: ["diagrams"] },
     title: "Enable tool groups",
     kind: "write",
     description: `Choose which tool groups this API key lists. Without groups: each group with its purpose and tools, and the groups the key lists now. With groups: stores them on the key (core always stays) and names their tools. ${NEXT} Groups: ${TOOL_GROUPS.join(", ")}; "all" for every group.`,

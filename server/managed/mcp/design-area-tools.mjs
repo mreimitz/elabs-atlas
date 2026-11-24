@@ -364,6 +364,13 @@ export function designFacade({
 
   return facade({
     name: "design",
+    whenNot: "applying a design to a document; use story or document_write.",
+    result:
+      "`area`: `{verb, root, etag, children, viewer, defaults}`; `draft`: `{verb, ...DesignDraft}`; `impact`: `{verb, ...DesignImpact}`; `artwork-list`: `{verb, documentId, draft, revisionId, publicationId, pieces, sourceOnly}`; `artwork-add`, `artwork-replace`, `artwork-retire`: `{verb, documentId, slug, image?, format?, changed, revision, etag, diagnosticCount, diagnostics}`",
+    operation:
+      "`getDesignArea`, `createDesignDraft`, `getDesignImpact`, `getDocument`, `getRevision`, `getPublishedDocument`, `uploadThemeArtwork`, `saveRevision`",
+    arguments:
+      "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `newTheme`, `proposalId`, `documentId`, `expectedRevision`, `name`, `slug`, `data` with `mediaType`, `summary`",
     title: "Design area",
     group: "documents",
     summary:

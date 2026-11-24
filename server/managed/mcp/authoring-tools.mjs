@@ -243,6 +243,12 @@ export function authoringTools({
     // document, folder or catalog is read, so any API-key holder (mcp.connect) may call them.
     tool({
       name: "spec_schema",
+      whenNot: "a kind's rules and example; use guide.",
+      errors: ["invalid-request"],
+      result:
+        "the dialect JSON Schema (v1; with `kind`, that kind's v2 schema)",
+      operation: "local `spec_schema`; static, no service",
+      example: {},
       title: "Diagram dialect schema",
       description:
         "The diagram dialect's JSON Schema (v1): every key a diagram may use. Read it once " +
@@ -265,6 +271,11 @@ export function authoringTools({
     }),
     tool({
       name: "diagram_kinds",
+      whenNot: "a kind's rules; use guide.",
+      errors: ["invalid-request"],
+      result: "`{kinds: [{kind, label, drawn, bestFor, starters}]}`",
+      operation: "local `diagram_kinds`; static, no service",
+      example: {},
       title: "Diagram kinds",
       description:
         "List the diagram kinds Atlas offers, before creating a diagram. Returns { kinds: [{ " +
@@ -278,6 +289,17 @@ export function authoringTools({
     }),
     tool({
       name: "spec_compile",
+      whenNot: "only validity; use spec_validate.",
+      errors: [
+        "invalid-request",
+        "request-too-large",
+        "not-found",
+        "forbidden",
+      ],
+      result: "`{ok, issues, diagram}`",
+      operation:
+        "local `spec_compile`; the catalog through the service of `GET /api/catalog/all`",
+      example: { text: 'diagram: "1"\n' },
       title: "Compile diagram YAML",
       description:
         "The resolved model of a diagram's YAML as JSON: { ok, issues, diagram: { title, " +
@@ -309,6 +331,27 @@ export function authoringTools({
     }),
     composeTool({
       name: "compose_set",
+      whenNot: "replacing the whole YAML; use diagram_write.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "locked",
+        "request-too-large",
+      ],
+      result: "`{revision, etag, warnings, hints?}` (revision without YAML)",
+      operation: "`getDocument`, `getRevision`, `saveRevision`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        expectedRevisionId: "00000000-0000-4000-8000-000000000003",
+        target: "",
+        patch: { title: "Renamed" },
+      },
       title: "Set diagram keys",
       description:
         "Set or remove keys on one entry of a diagram's head revision, keeping every other line " +
@@ -330,6 +373,26 @@ export function authoringTools({
     }),
     composeTool({
       name: "compose_add_nodes",
+      whenNot: "flows; use compose_add_flows.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "locked",
+        "request-too-large",
+      ],
+      result: "`{revision, etag, warnings, hints?}`",
+      operation: "`getDocument`, `getRevision`, `saveRevision`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        expectedRevisionId: "00000000-0000-4000-8000-000000000003",
+        nodes: [{ id: "worker" }],
+      },
       title: "Add diagram nodes",
       description:
         "Add nodes at the end of a zone's children (into: the zone id) or of the top-level " +
@@ -357,6 +420,26 @@ export function authoringTools({
     }),
     composeTool({
       name: "compose_add_flows",
+      whenNot: "nodes; use compose_add_nodes.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "locked",
+        "request-too-large",
+      ],
+      result: "`{revision, etag, warnings}`",
+      operation: "`getDocument`, `getRevision`, `saveRevision`",
+      example: {
+        documentId: "00000000-0000-4000-8000-000000000002",
+        etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
+        expectedRevisionId: "00000000-0000-4000-8000-000000000003",
+        flows: [{ from: "a", to: "b" }],
+      },
       title: "Add diagram flows",
       description:
         "Add flows at the end of the flows list, each written in its shortest form " +
@@ -420,6 +503,11 @@ export function catalogTools({ tool, envelope, catalog }) {
   return [
     tool({
       name: "catalog_get",
+      whenNot: "searching by words; use find.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "the entry with `yaml` and `product`",
+      operation: "local `catalog_get`, over the same catalog service",
+      example: { name: "aws/compute/lambda" },
       title: "Read a catalog entry",
       description:
         `One entry by full path ("aws/compute/lambda"${catalogEntryExample}): ` +
@@ -444,6 +532,11 @@ export function catalogTools({ tool, envelope, catalog }) {
     }),
     tool({
       name: "catalog_missing",
+      whenNot: "filling an entry; use catalog_update.",
+      errors: ["invalid-request", "not-found", "forbidden"],
+      result: "`{vendor, total, missing}`",
+      operation: "local `catalog_missing`, over the same catalog service",
+      example: { vendor: "aws" },
       title: "Catalog fill worklist",
       description:
         "The fill loop's worklist: entries of one vendor that are not curated and lack a " +
@@ -477,6 +570,24 @@ export function catalogTools({ tool, envelope, catalog }) {
     }),
     tool({
       name: "catalog_update",
+      whenNot: "making a product from an entry; use product.",
+      errors: [
+        "invalid-request",
+        "not-found",
+        "forbidden",
+        "precondition-failed",
+        "conflict",
+        "validation-failed",
+        "session-read-only",
+        "request-too-large",
+      ],
+      result: "`{vendor, written, skippedCurated, docsUnverified, rejected}`",
+      operation:
+        "local `catalog_update`, under the browser's catalog write rule (`PUT /api/catalog/entry`)",
+      example: {
+        vendor: "aws",
+        entries: [{ slug: "x", name: "X", description: "An X.", docs: "" }],
+      },
       title: "Fill catalog metadata",
       description:
         `Catalog administrators, and owners of the Catalog folder holding the vendor file, only (anyone else gets forbidden). Write metadata for up to ${MAX_BATCH} entries of one vendor into the shared catalog's vendor source ` +

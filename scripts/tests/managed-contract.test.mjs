@@ -162,7 +162,12 @@ test("managed OpenAPI references, operation IDs and path identities are complete
         (item) => item.in === "path" && item.name === name,
       );
       assert.ok(parameter?.required, `${op.operationId}: required ${name}`);
-      assert.equal(parameter.schema.format, "uuid");
+      // DG-333: a skill is addressed by its name, bounded by a pattern; every other
+      // path identity is a UUID.
+      if (op.operationId === "downloadMcpSkill" && name === "skill") {
+        assert.match(parameter.schema.pattern, /^\^\[a-z\]/);
+        assert.ok(parameter.schema.maxLength > 0);
+      } else assert.equal(parameter.schema.format, "uuid");
     }
     assert.match(op["x-work-item"], /^DG-\d+$/);
     assert.ok(actions[op["x-authorization-action"]], op.operationId);
@@ -306,6 +311,8 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/folders/{folderId}/principals",
     "GET /api/v1/library",
     "GET /api/v1/link-info",
+    "GET /api/v1/mcp-skills",
+    "GET /api/v1/mcp-skills/{skill}",
     "GET /api/v1/me/api-keys",
     "GET /api/v1/me/inbox",
     "GET /api/v1/me/inbox/unread",
@@ -3061,6 +3068,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-388 milestone 5: the imported file's bytes stay a browser download (owner
       // decision 2026-11-24).
       "import-source-bytes": "2026-11-24",
+      // DG-333 "Served skill": the skill files a person installs in an MCP client.
+      "skill-download": "2026-11-24",
     },
   );
 
@@ -4836,6 +4845,6 @@ test("DG-382 render features: the contract says a deployment without a render se
   const tool = contract["x-managed-mcp"].tools.find((t) => t.name === "story");
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.7.0");
+  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0.
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.8.0");
 });

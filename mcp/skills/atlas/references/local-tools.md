@@ -1,5 +1,21 @@
 # Legacy local tool reference
 
+Local mode only (the retiring file-based server). Hosted clients never read this page; the
+hosted mapping is in [shared workflow](shared-workflow.md), "Hosted tool mapping".
+
+## Local tool mapping
+
+| Action                            | Local MCP                                                               |
+| --------------------------------- | ----------------------------------------------------------------------- |
+| Discover kinds                    | `diagram_kinds`, `spec_schema`                                          |
+| `find` components/diagrams        | `workspace_tree`, `diagram_read`, `component_status`                    |
+| Find catalog assets               | `catalog_search` with `usableIn`, then `catalog_get`                    |
+| Create/edit diagram               | `diagram_create` with path/text/kind; `diagram_write` with `base` mtime |
+| Create selected catalog proposals | `catalog_update`; curated entries remain protected                      |
+
+Local reads, creates and writes return `view`: open it in the harness's built-in browser (a
+visible tab, not an external browser) and inspect it after every write.
+
 ## Local tool reference
 
 - `workspace_tree` — folders and diagrams with title, `kind` (here: `diagram` or `component`, not

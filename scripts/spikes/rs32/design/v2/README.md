@@ -20,6 +20,8 @@ The picture is the target. Build the page so that it looks like the picture.
 - `player.html`: reading and presenting, the second surface. Play on the story page opens it;
   `?mode=presenter`, `?at=4`, `?b=1`, `?r=exec`, `?theme=dark`. Keys: arrows, `S`, `Esc`, `1` to `9`
   for a detour.
+- `flow-tab.html` and `target-13` to `target-17`: the Flow tab, a **proposal awaiting the owner**
+  (see "Flow tab (proposal)" below). Not binding until the owner agrees.
 - `target-*.png`: what it must look like (01 to 12 the story page, 20 to 28 the player). Rendered with Inter standing in for the system font, so
   letter shapes differ slightly on macOS; sizes, spacing and composition do not.
 
@@ -170,6 +172,54 @@ Presenting
 5. Nine controls besides the flow (the build has 12, seven of them bordered, in six bordered
    panels with three splitters).
 
+## Flow tab (proposal, awaiting the owner)
+
+Drawn for DG-413 (flow component navigator), whose milestone 6 asks the owner to agree a picture of
+the Flow tab in edit before the canvas route editor and the third tab are built. Nothing in this
+section is binding yet.
+
+- `flow-tab.html`: the story page with the third tab selected. Built from `story-page.html` (same
+  shell, tokens, scene renderers and synthetic content), so only the Flow view is new. States by
+  URL: `?mode=edit`, `?r=exec`, `?sel=s4`, `?sel=link:k1`, `?hover=s3`, `?z=0.7` (zoom),
+  `?sx=200` (scroll), `?theme=dark`.
+- `target-13-flow-read.png`: reading at 70 %. `target-14-flow-edit-none.png`: edit at 80 %, nothing
+  selected, hovering scene 3.
+  `target-15-flow-edit-scene-selected.png`: scene 4 selected at 100 %.
+  `target-16-flow-edit-link-selected.png`: the link selected. `target-17-flow-edit-dark.png`.
+  Rendered at 1440x900 with headless Chromium and its default sans font.
+
+What it proposes:
+
+1. **Flow is the third tab** next to Routes and Scenes, on the same page and under the same
+   header. Map, Arrange and Arrange in map go (DG-413, milestone 8).
+2. **One route on a canvas**, drawn in the story page's own line grammar: numbered stations, a
+   solid line, captions, optional stops as hollow stations, detours always open on a dashed branch
+   under their scene. The canvas fills the page below the tab row, has a dotted ground, pans, and
+   zooms (bare icons bottom right: zoom out, percentage, zoom in, fit the route).
+3. **Links** are dotted bracket arcs above the line from one scene to another, with their label on
+   the arc and an arrowhead at the target, as `target-21` shows them to readers.
+4. **Which route** the canvas draws is a field where Routes has its Find field. Reading, the
+   screen's one accent is Play for that route; editing, Done in the bar stays the accent and a bare
+   "+" makes a new route.
+5. **Building on the canvas** (DG-413, milestone 7): drag a scene along the line to move it; the
+   "+" between two stations adds one there; the dashed tile at the end adds one at the end; a
+   shelf under the canvas holds the scenes that are not on this route (drag one onto the line to
+   add it, under a scene to make it a detour); drag from the handle on a scene's right edge to
+   another scene to link them. Hover tools on a scene are the story page's (edit, more).
+6. **The inspector** shows one of three things: the route (nothing selected: name, for whom, main
+   route, transition), the selected scene (as `target-06`), or the selected link (kind
+   Next / Detour / Link, label readers see, from, to, delete). The panel's list editor goes.
+
+Questions for the owner:
+
+- The **edge handle** for linking is a new control. Keep it, or link only from the scene's More
+  menu?
+- The **shelf** of scenes not on this route is a new place. Keep it, or add scenes only through
+  the "+" on the line?
+- One route at a time with a **chooser**, or every route under each other as on Routes?
+- Keep the **title header** above the tabs on Flow (as drawn), or give the canvas the full height?
+- The phone is not designed for Flow; editing on a phone is already out of scope.
+
 ## Measured values (desktop)
 
 | Thing | Value |
@@ -211,7 +261,7 @@ becomes one line; the two tabs share the width; the scene grid has two columns.
 Section boundaries on a route's line, moving scenes between sections, selecting several scenes,
 edit mode on a phone, an empty story, a scene the reader may not
 see, the "more" menu of a route, and resuming where a reader stopped. Each needs its own
-picture before it is built. The same holds for the Flow tab (the route designer), which is not part of this target yet. Comparing two routes on one line is dropped on purpose; with all
+picture before it is built. The Flow tab (the route designer) has a proposal below; it joins this target only when the owner agrees. Comparing two routes on one line is dropped on purpose; with all
 routes under each other it is no longer needed.
 
 ## Data the page needs

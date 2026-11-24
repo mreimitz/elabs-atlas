@@ -1,5 +1,9 @@
 # Flow component: compact navigator, any route on the canvas, the Flow tab Update Log
 
+## 2026-11-24
+
+* **Picture of the Flow tab drawn for the owner** (milestone 6, proposal, not binding) on `wp/DG-413-picture` (base `f7f366f4`): `scripts/spikes/rs32/design/v2/flow-tab.html` with `target-13` to `target-17` (reading, edit with nothing selected, a scene selected, a link selected, dark) and a "Flow tab (proposal, awaiting the owner)" section in that folder's README with five questions for the owner. Milestones 7 and 8 stay unbuilt until the owner agrees the picture.
+
 ## 2026-11-23
 
 * **Status brought in line with the log** (supervisor's request): milestones 1 to 5 ticked, landed on main as `a675734f`; the item is `active`, milestones 6 to 8 wait for the owner's picture of the Flow tab in edit.

@@ -311,7 +311,8 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    with the unsaved text kept in the tab; its click asks no "Leave site?", and after signing in
  *    he is back on the document with the text restored and saved, nothing left kept.
  * fileImportWalk (DG-388): a PDF imported as a private draft from the Create dialog's "A file"
- *    and by a drop on Personal / Documents, through a fake convert service on 127.0.0.1 the walk
+ *    and by a drop on Personal / Documents; "A file" also takes a YAML file (a document through
+ *    the YAML import, which opens) and refuses a Markdown file in the dialog, sending nothing; through a fake convert service on 127.0.0.1 the walk
  *    hands to the hosted mode it starts; the report is shown once; the folder menu's one
  *    "Import file…" takes a YAML, a PDF and a Markdown file in one pick and routes each by type
  *    (a document, a draft that opens, a plain refusal); with the service answered
@@ -75882,7 +75883,7 @@ async function fileImportWalk(origin, { admin, adminName }) {
         startFrom.locator("[data-start-from]").last(),
       ).toHaveAttribute("data-start-from", "file");
       await expect(fileOption).toHaveAccessibleDescription(
-        "PDF, Word, PowerPoint or Excel, converted into a private draft.",
+        "YAML, or PDF, Word, PowerPoint or Excel converted into a private draft.",
       );
     },
   );
@@ -75900,7 +75901,10 @@ async function fileImportWalk(origin, { admin, adminName }) {
       await expect(fileOption).toHaveAttribute("aria-checked", "true");
       await expect(name).toBeDisabled();
       await expect(name).toHaveValue("");
-      await expect(chooser).toHaveAttribute("accept", ".pdf,.docx,.pptx,.xlsx");
+      await expect(chooser).toHaveAttribute(
+        "accept",
+        ".yaml,.yml,application/yaml,text/yaml,.pdf,.docx,.pptx,.xlsx",
+      );
       await expect(create.locator('[data-slot="import-file"]')).toContainText(
         "Choose a file to import.",
       );
@@ -75952,6 +75956,81 @@ async function fileImportWalk(origin, { admin, adminName }) {
       !/^[12]$/m.test(first.text),
     `${first.doc.status} ${first.doc.body?.kind} ${first.doc.body?.visibility} ${first.media.status} ${JSON.stringify(first.media.body?.items?.map((i) => i.name))} ${JSON.stringify(first.text?.slice(0, 120))}`,
   );
+
+  // a2. "A file" takes YAML too (owner, 2026-11-24: "based on what i pick atlas will handle it
+  // the right way"): a Markdown file is refused in the dialog with nothing sent, and a YAML file
+  // becomes a document through the YAML import (never the convert service), which opens.
+  const isCreate = answers("POST", (path) => path === "/api/v1/documents");
+  await homeActions(admin, origin, adminName);
+  await band.getByRole("button", { name: "New asset", exact: true }).click();
+  await expect(create).toBeVisible({ timeout: 30000 });
+  await create.getByRole("radio", { name: "Document", exact: true }).click();
+  await expect(fileOption).toBeEnabled({ timeout: 60000 });
+  await fileOption.click();
+  const convertBeforeYaml = fakeConvert.requests.length;
+  let sentForMarkdown = 0;
+  const countSent = (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() === "POST" &&
+      (path === "/api/v1/documents" || /\/file-imports$/.test(path))
+    )
+      sentForMarkdown += 1;
+  };
+  admin.on("request", countSent);
+  await chooser.setInputFiles({
+    name: "notes.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("# Notes\n"),
+  });
+  await expect(submit).toBeEnabled({ timeout: 30000 });
+  await submit.click();
+  await verify(
+    `${who}: A file refuses a Markdown file in the dialog, in plain words, and sends nothing`,
+    async () => {
+      await expect(create).toContainText(
+        "Atlas imports YAML, PDF, Word, PowerPoint and Excel files.",
+        { timeout: 30000 },
+      );
+      await expect(create).toBeVisible();
+      expect(sentForMarkdown).toBe(0);
+    },
+  );
+  admin.off("request", countSent);
+  const createdTitle = `Created ${randomUUID().slice(0, 8)}`;
+  const createdYaml = `diagram: "1"\ntitle: ${createdTitle}\n`;
+  await chooser.setInputFiles({
+    name: "created.yaml",
+    mimeType: "application/yaml",
+    buffer: Buffer.from(createdYaml),
+  });
+  await expect(submit).toBeEnabled({ timeout: 30000 });
+  const yamlCreated = await responseTo(
+    admin,
+    isCreate,
+    () => submit.click(),
+    60000,
+  );
+  const yamlCreatedBody = await yamlCreated.json().catch(() => ({}));
+  const createdHead =
+    typeof yamlCreatedBody.id === "string"
+      ? await headOf(admin, yamlCreatedBody.id)
+      : null;
+  check(
+    `${who}: A file takes a YAML file: the YAML import makes a document as written (201), the convert service is not asked`,
+    yamlCreated.status() === 201 &&
+      createdHead?.yaml === createdYaml &&
+      fakeConvert.requests.length === convertBeforeYaml,
+    `${yamlCreated.status()} ${JSON.stringify(createdHead?.yaml)} ${fakeConvert.requests.length - convertBeforeYaml} convert request(s)`,
+  );
+  await verify(
+    `${who}: the document made from the YAML file opens and the dialog closes`,
+    async () => {
+      expect(await openedDocument(admin, draftId)).toBe(yamlCreatedBody.id);
+      await expect(create).toBeHidden({ timeout: 30000 });
+    },
+  );
+  await shot(admin, "file-import-create-yaml");
 
   // b. A file dropped on the Personal Documents row becomes a draft the same way.
   await freshHome(admin, origin, adminName);
@@ -76030,7 +76109,6 @@ async function fileImportWalk(origin, { admin, adminName }) {
     `${accept} multiple=${picker.isMultiple()}`,
   );
   const yamlTitle = `Picked ${randomUUID().slice(0, 8)}`;
-  const isCreate = answers("POST", (path) => path === "/api/v1/documents");
   const yamlMade = admin.waitForResponse(isCreate, { timeout: 60000 });
   const pdfMade = admin.waitForResponse(isImport, { timeout: 60000 });
   const convertBefore = fakeConvert.requests.length;

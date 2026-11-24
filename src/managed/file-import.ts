@@ -2,9 +2,9 @@
  * DG-388 milestone 4: a PDF or Office file imported as a private draft, through the deployment's
  * convert service (`POST /api/v1/folders/{id}/file-imports`). The pure parts: the strict guards
  * of the answers, the type check by name, the report's words, and the routing of "Import file…"
- * (a YAML file to the YAML import, a PDF or Office file to the convert service). The import itself, which the
- * Create dialog's "Start from: A file" and a file dropped on a folder share, is
- * `file-import-flow.ts`.
+ * and of the Create dialog's "Start from: A file" (a YAML file to the YAML import, a PDF or Office
+ * file to the convert service). The conversion itself, which both share with a file dropped on a
+ * folder, is `file-import-flow.ts`.
  *
  * The report is answered once and not stored: it is shown once, as the import's notice, when the
  * draft opens.
@@ -14,7 +14,7 @@ import { array, boolean, integer, shape, string, uuid } from "./guards";
 export const FILE_IMPORT_LABELS = {
   /** The "Start from" option of the Create dialog's Document step. */
   startFrom: "A file",
-  hint: "PDF, Word, PowerPoint or Excel, converted into a private draft.",
+  hint: "YAML, or PDF, Word, PowerPoint or Excel converted into a private draft.",
   /** The one sentence an Atlas without a convert service shows in place of the hint. */
   unavailable: "File import is not set up on this Atlas.",
   checking: "Checking whether this Atlas imports files…",
@@ -22,7 +22,7 @@ export const FILE_IMPORT_LABELS = {
   fileHint: "The draft takes its title from the file.",
   noFile: "Choose a file to import.",
   willWrite:
-    "Atlas converts the file when you choose Create; the draft opens with its text.",
+    "Atlas imports the file when you choose Create; the new document opens.",
   unsupported: "Atlas imports YAML, PDF, Word, PowerPoint and Excel files.",
   importing: (name: string) => `Importing ${name}…`,
   imported: (title: string) => `Imported “${title}” as a private draft`,
@@ -32,6 +32,8 @@ export const FILE_IMPORT_LABELS = {
     names.length === 1
       ? `“${names[0]}” was not imported`
       : `${names.length} files were not imported`,
+  /** The YAML import's reference review was cancelled from the Create dialog. */
+  cancelled: "The import was cancelled; nothing was created.",
   notInCatalog:
     "A document cannot be saved under Catalog; choose another folder.",
 } as const;
@@ -108,6 +110,29 @@ export async function importFilesByType(
   if (groups.unsupported.length) routes.refuse(groups.unsupported);
   if (groups.yaml.length) await routes.yaml(groups.yaml);
   if (groups.convert.length) await routes.convert(groups.convert);
+}
+
+/** The handlers the Create dialog's "Start from: A file" routes its one file to. */
+export interface ImportOneFileRoutes<T> {
+  /** The YAML import: the file becomes a document. */
+  yaml(file: File): Promise<T>;
+  /** The convert service: the file becomes a private draft. */
+  convert(file: File): Promise<T>;
+}
+
+/**
+ * The Create dialog's "Start from: A file" (owner, 2026-11-24: "based on what i pick atlas will
+ * handle it the right way"): one file by the same rule as "Import file…" (`importRoute`). A file
+ * of another type is refused with the same sentence, and nothing is created.
+ */
+export function importOneFileByType<T>(
+  file: File,
+  routes: ImportOneFileRoutes<T>,
+): Promise<T> {
+  const route = importRoute(file.name);
+  if (route === "yaml") return routes.yaml(file);
+  if (route === "convert") return routes.convert(file);
+  return Promise.reject(new Error(FILE_IMPORT_LABELS.unsupported));
 }
 
 export interface FileImportReport {

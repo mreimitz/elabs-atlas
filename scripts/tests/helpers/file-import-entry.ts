@@ -12,6 +12,7 @@ export {
   IMPORT_FILE_ACCEPT,
   fileImportReportText,
   importFilesByType,
+  importOneFileByType,
   importRoute,
   importableFileName,
   parseFileImport,

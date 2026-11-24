@@ -74,7 +74,7 @@ import {
   documentStartOptions,
   type FileImportState,
 } from "./document-create-start";
-import { FILE_IMPORT_ACCEPT, FILE_IMPORT_LABELS } from "../managed/file-import";
+import { FILE_IMPORT_LABELS, IMPORT_FILE_ACCEPT } from "../managed/file-import";
 import {
   StoryPlaceholderList,
   StorySlideKind,
@@ -477,8 +477,8 @@ export interface DocumentCreation {
     text?: string;
   }): Promise<CreateResult>;
   /**
-   * DG-388: "Start from: A file" (a PDF or Office file converted into a private draft). Absent
-   * where the target imports no files.
+   * DG-388: "Start from: A file": a YAML file imported as a document, or a PDF or Office file
+   * converted into a private draft (each by its type). Absent where the target imports no files.
    */
   files?: FileImportCreation;
 }
@@ -487,7 +487,7 @@ export interface DocumentCreation {
 export interface FileImportCreation {
   /** Whether this Atlas has a convert service (read once per opening of the step). */
   available(): Promise<boolean>;
-  /** Import `file` into `folder` as a private draft. Throws, with nothing created, when refused. */
+  /** Import `file` into `folder` by its type. Throws, with nothing created, when refused. */
   create(input: { folder: string; file: File }): Promise<CreateResult>;
 }
 
@@ -1549,7 +1549,7 @@ function CreateDialogContent({
                 <Input
                   id={`${ids}-file`}
                   type="file"
-                  accept={FILE_IMPORT_ACCEPT}
+                  accept={IMPORT_FILE_ACCEPT}
                   aria-describedby={`${ids}-file-hint`}
                   onChange={(event) =>
                     setDocFile(event.currentTarget.files?.[0] ?? null)

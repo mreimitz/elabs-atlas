@@ -39,6 +39,8 @@ import {
 import type { DocumentTemplate } from "./document-kinds";
 import { newDocumentSource } from "./markdown-source";
 import { importFileAsDraft } from "./file-import-flow";
+import { FILE_IMPORT_LABELS, importOneFileByType } from "./file-import";
+import { importYamlFileAsDocument } from "./import-yaml";
 import {
   knownFolders,
   managedClient,
@@ -228,7 +230,16 @@ const managedDocuments: DocumentCreation = {
         throw new Error(
           "A document cannot be saved under Catalog; choose another folder.",
         );
-      return importFileAsDraft(folder, file);
+      // A YAML file goes through the YAML import, a PDF or Office file to the convert service,
+      // any other type is refused (owner, 2026-11-24).
+      return importOneFileByType<CreateResult>(file, {
+        yaml: async (yaml) => {
+          const imported = await importYamlFileAsDocument(yaml, folder);
+          if (imported === null) throw new Error(FILE_IMPORT_LABELS.cancelled);
+          return imported;
+        },
+        convert: (converted) => importFileAsDraft(folder, converted),
+      });
     },
   },
 };

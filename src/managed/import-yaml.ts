@@ -178,15 +178,35 @@ export async function importYamlFileIntoFolder(
     targetFolderId ?? personalDefaultFolder(managedNavStore.get());
   if (folderId === null)
     throw new Error(`${AREA_LABELS.personal} is not loaded yet.`);
+  const imported = await importYamlFileAsDocument(file, folderId);
+  if (imported === null) return null;
+  imported.open();
+  return imported.id;
+}
+
+/**
+ * The YAML part of the Create dialog's "Start from: A file": `file` becomes a document in
+ * `folderId` through the YAML import (the same review and checks). Resolves once it exists (the
+ * folder is refreshed); `open` opens it for editing. Null when the review was cancelled; a file
+ * that cannot be imported throws its reason, with nothing created.
+ */
+export async function importYamlFileAsDocument(
+  file: File,
+  folderId: string,
+): Promise<{ id: string; open: () => void } | null> {
   const outcomes = await importFiles([file], folderId);
   if (outcomes === null) return null;
   const outcome = outcomes[0]!;
   if (!("id" in outcome)) throw new Error(outcome.message);
   managedNavActions.refreshFolder(folderId);
   const path = managedPath(outcome.id);
-  openDoc(path, { mode: "edit" });
-  focusDocTab(path);
-  return outcome.id;
+  return {
+    id: outcome.id,
+    open: () => {
+      openDoc(path, { mode: "edit" });
+      focusDocTab(path);
+    },
+  };
 }
 
 /** What a folder import did: the documents it created, in the files' order, and the refusals. */

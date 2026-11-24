@@ -219,6 +219,45 @@ test("a mixed pick: each file goes to its own route, refusals first, YAML before
   assert.deepEqual(calls, []);
 });
 
+test("Create's Start from: A file takes YAML too: one file goes by its type, another type is refused and nothing is made", async () => {
+  // Owner, 2026-11-24: "based on what i pick atlas will handle it the right way".
+  const made = [];
+  const routes = {
+    yaml: async (file) => (made.push(["yaml", file.name]), `doc:${file.name}`),
+    convert: async (file) => (
+      made.push(["convert", file.name]),
+      `draft:${file.name}`
+    ),
+  };
+  const file = (name) => new File(["x"], name);
+  assert.equal(
+    await ui.importOneFileByType(file("Plan.YAML"), routes),
+    "doc:Plan.YAML",
+  );
+  assert.equal(
+    await ui.importOneFileByType(file("a.yml"), routes),
+    "doc:a.yml",
+  );
+  assert.equal(
+    await ui.importOneFileByType(file("Q3 review.pdf"), routes),
+    "draft:Q3 review.pdf",
+  );
+  await assert.rejects(ui.importOneFileByType(file("notes.md"), routes), {
+    message: "Atlas imports YAML, PDF, Word, PowerPoint and Excel files.",
+  });
+  assert.deepEqual(made, [
+    ["yaml", "Plan.YAML"],
+    ["yaml", "a.yml"],
+    ["convert", "Q3 review.pdf"],
+  ]);
+  // The option's words name YAML, and the field's picker is "Import file…"'s one list.
+  assert.match(ui.FILE_IMPORT_LABELS.hint, /^YAML, or PDF/);
+  assert.equal(
+    ui.IMPORT_FILE_ACCEPT,
+    ".yaml,.yml,application/yaml,text/yaml,.pdf,.docx,.pptx,.xlsx",
+  );
+});
+
 test("the strict answer guard takes the contract's FileImport and refuses anything else", () => {
   const validate = managedValidator("FileImport");
   assert.ok(validate(answer()), JSON.stringify(validate.errors));

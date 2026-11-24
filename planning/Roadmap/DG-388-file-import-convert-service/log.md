@@ -2,6 +2,15 @@
 
 ## 2026-11-24
 
+* **Create's "A file" takes YAML too (owner, via the supervisor, 2026-11-24: "based on what i pick atlas will handle it the right way")**: the Create dialog's "Start from: A file" routes its one file by the same rule as "Import file…" (`importOneFileByType` over `importRoute`, `src/managed/file-import.ts`).
+  * A `.yaml` or `.yml` file becomes a document in the chosen folder through the YAML import (`importYamlFileAsDocument`, `src/managed/import-yaml.ts`: the same reference review and checks), and opens; a cancelled review keeps the dialog open with "The import was cancelled; nothing was created."
+  * A PDF or Office file becomes a private draft through the convert service, as before; any other type is refused in the dialog with "Atlas imports YAML, PDF, Word, PowerPoint and Excel files." and nothing is sent.
+  * The field's picker takes "Import file…"'s one list; the option's hint reads "YAML, or PDF, Word, PowerPoint or Excel converted into a private draft." and the field's line "Atlas imports the file when you choose Create; the new document opens."
+  * The option stays disabled on an Atlas without a convert service (unchanged); the folder's "Import file…" still takes YAML there.
+  * The owner's earlier answer stands: the open document's menu gets no "Import file…" ("Folders only", 2026-11-24).
+  * MCP: no change (`diagram_create` / `document_create` take YAML, `file_import` converts).
+* **Checks**: new unit test in `scripts/tests/managed-file-import-ui.test.mjs` (one file by type, another type refused, the hint and the accept list); fail-without-fix: with `src/managed/file-import.ts` at main it fails, restored 10/10. 15 touched unit files 230/230; `tsc`, ESLint and Prettier clean. Walk `fileImportWalk` (new a2: a Markdown file refused in the dialog with nothing sent; a YAML file made a document as written, the convert service not asked, the document opens): green, 23/23 checks, nothing skipped (report 2026-11-24T12:55:18Z); screenshot checked. No `pnpm gate` (owner decision 2026-11-24).
+
 * **One "Import file…" (owner decision 2026-11-24; eighth milestone, added and ticked)**: the owner asked that the file import replace "Import YAML…" everywhere, named "Import file…", with Atlas handling each file by its type.
   * Folder menus (tree, tiles, the explorer's New group) offer "Import file…" (entry `import-file`, action `importFile`); its picker accepts `.yaml,.yml,application/yaml,text/yaml,.pdf,.docx,.pptx,.xlsx`, several at once.
   * `importFilesByType` (`src/managed/file-import.ts`) routes a pick or a drop per file: YAML to the YAML import (review, one report, nothing opens); PDF and Office to `importFilesAsDrafts` (a private draft each, the last opens; a Catalog folder still refuses them); other types refused with "“name” was not imported" / "Atlas imports YAML, PDF, Word, PowerPoint and Excel files." A dropped YAML file is now imported instead of refused.

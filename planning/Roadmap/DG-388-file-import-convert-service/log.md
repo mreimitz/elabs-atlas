@@ -2,6 +2,16 @@
 
 ## 2026-11-24
 
+* **Built: "Import a file" in the app (fourth milestone)**: `POST /api/v1/folders/{id}/file-imports` (one multipart file, 16 MiB) sends a PDF, Word, PowerPoint or Excel file to the convert service and makes a private draft in that folder; `GET /api/v1/file-import-service` says whether this Atlas imports files.
+  * The draft's text comes from `importedDocument`; each picture is filed in the draft's Media as "Picture N"; the revision kind is `import` and the audit records `document.create`.
+  * The source file is not stored (D2 of RS-34 stays open); the answer carries the report, which the app shows once as the import's notice when the draft opens, and does not keep.
+  * The Create dialog's Blank document has a last "Start from" option "A file"; a PDF or Office file dropped on a folder row imports into that folder. Without the service the option is disabled with one sentence, "File import is not set up on this Atlas.", and the route answers 503 `convert-unavailable`, not retryable.
+  * Refusals: 403 for a reader, 404 for a stranger or an unknown folder, 415 for another type, 422 `validation-failed` for bytes that are not the named type (before any convert call), 429 with Retry-After 30 when the service is busy, 422 `convert-encrypted`. A refusal writes nothing.
+  * Upload cap 16 MiB, as the template and Markdown import routes take; the protocol allows 32 MiB, so a larger cap is a later change of this route only.
+  * Contract: `FileImport` and `FileImportService` schemas, MCP capabilities 4.4.0. MCP import moved to DG-453: one import call would exceed the 11 s MCP call budget, so it needs the upload pattern with a status read.
+  * `pnpm dev` passes `ATLAS_CONVERT_SERVICE_URL` and `_TOKEN` through when set.
+* **Checks**: `node --test scripts/tests/managed-file-import-ui.test.mjs` 7/7 (3 fail with the file option always enabled and the drop accepting a row drag); DB suite `managed-file-import` 1/1 against a fake convert service (`scripts/tests/helpers/fake-convert-service.mjs`), red with the route unmounted; walk step `fileImportWalk` green (dialog, folder drop, unavailable sentence).
+
 * **Built: what Atlas does after any engine (third milestone, not ticked)**: `server/managed/convert-import.mjs` `importedDocument` turns a checked convert answer into a draft's text, title, pictures and report. It is pure; nothing calls it yet.
   * Page numbers and running headers and footers are removed, by rules that read only the text and the page count (written in `docs/convert-protocol.md`, "After the engine"). Fenced code, headings, tables, lists, quotes and pictures are never furniture.
   * Lines the document grammar would read as directives get a backslash, so a file's `::` or `:::` lines stay its text.

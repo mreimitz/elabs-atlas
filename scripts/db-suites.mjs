@@ -30,6 +30,7 @@ export const DB_SUITES = [
   "scripts/integration/hosted-design-review.test.mjs",
   "scripts/integration/hosted-theme-artwork.test.mjs",
   "scripts/integration/managed-markdown-import.test.mjs",
+  "scripts/integration/managed-file-import.test.mjs",
   "scripts/integration/managed-review-publication.test.mjs",
   "scripts/integration/managed-auth-routes.test.mjs",
   "scripts/integration/managed-read-routes.test.mjs",

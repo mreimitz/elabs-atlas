@@ -41,7 +41,15 @@ import {
   productFromEntryAllowed,
 } from "./product/product-create";
 import { offered, ownsFolder, useManagedSession } from "./session";
-import { managedClient, managedNavActions, useManagedNav } from "./store";
+import {
+  knownFolders,
+  managedClient,
+  managedNavActions,
+  managedNavStore,
+  useManagedNav,
+} from "./store";
+import { FILE_IMPORT_LABELS } from "./file-import";
+import { importDroppedFiles } from "./file-import-flow";
 
 export interface FolderActions {
   /**
@@ -77,6 +85,11 @@ export interface FolderActions {
    * after a review (`import-folder-dialog.tsx`); offered wherever `importYaml` is.
    */
   importFolder?: (folder: ManagedFolder) => void;
+  /**
+   * DG-388: PDF or Office files dropped from the computer on this folder each become a private
+   * draft there (`file-import-flow.ts`); offered wherever `newDiagram` is.
+   */
+  importFiles?: (folder: ManagedFolder, files: readonly File[]) => void;
   newFolder?: (folder: ManagedFolder) => void;
   /**
    * DG-260: a project (its folder and its project file) in this folder; offered in any folder of the
@@ -287,6 +300,19 @@ async function importInto(
 }
 
 /**
+ * DG-388: files dropped on a folder. A Catalog folder takes no document (as the Create dialog
+ * says); elsewhere each file Atlas imports becomes a private draft.
+ */
+async function dropFilesOnto(folder: ManagedFolder, files: readonly File[]) {
+  const known = knownFolders(managedNavStore.get());
+  if (nearestSlot(folder.id, known) === "catalog-root")
+    return void toast.error(FILE_IMPORT_LABELS.failed, {
+      description: FILE_IMPORT_LABELS.notInCatalog,
+    });
+  await importDroppedFiles(folder.id, files);
+}
+
+/**
  * A row was dropped on a folder: the same move preview as "Move to…" decides. Blocked history
  * is refused here; a move that widens access, or locks people out of diagrams (DG-132), opens
  * the Move dialog on that preview, where the confirmation is ticked as always; anything else
@@ -360,6 +386,9 @@ export function folderActionSets(
       : undefined,
     importYaml: offered(session, "document.create")
       ? (folder) => void importInto(folder, personalRootId)
+      : undefined,
+    importFiles: offered(session, "document.create")
+      ? (folder, files) => void dropFilesOnto(folder, files)
       : undefined,
     importFolder: offered(session, "document.create")
       ? (folder) =>

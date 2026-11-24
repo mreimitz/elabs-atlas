@@ -1308,6 +1308,19 @@ export async function startDevManaged(
         // deployment. The hosted walk sets it to its loopback fake GitHub; the composition
         // accepts nothing but the real API or a loopback http origin.
         feedbackGitHubApi: process.env.ATLAS_FEEDBACK_GITHUB_API_URL || null,
+        // DG-388: the convert service for file import, as `config.mjs` reads it on a
+        // deployment (ATLAS_CONVERT_SERVICE_URL and ATLAS_CONVERT_SERVICE_TOKEN). Unset, as
+        // in `pnpm dev`, the Create dialog's "A file" is shown as unavailable; the hosted
+        // walk sets both to its loopback fake.
+        ...(process.env.ATLAS_CONVERT_SERVICE_URL ||
+        process.env.ATLAS_CONVERT_SERVICE_TOKEN
+          ? {
+              convertService: {
+                url: process.env.ATLAS_CONVERT_SERVICE_URL ?? "",
+                token: process.env.ATLAS_CONVERT_SERVICE_TOKEN ?? "",
+              },
+            }
+          : {}),
       },
       logger: output.logger,
       seams: {

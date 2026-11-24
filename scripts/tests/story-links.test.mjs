@@ -182,7 +182,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   );
   // 1.13.0 (DG-165) added the references answer's diagram view blocks after this, 1.14.0
   // (DG-386) the story PDF record's stamp.
-  assert.equal(contract.info.version, "1.14.0");
+  // 1.15.0 (DG-388) the file import routes.
+  assert.equal(contract.info.version, "1.15.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

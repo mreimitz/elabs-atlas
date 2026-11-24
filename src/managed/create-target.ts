@@ -38,6 +38,7 @@ import {
 } from "./document-create-templates";
 import type { DocumentTemplate } from "./document-kinds";
 import { newDocumentSource } from "./markdown-source";
+import { importFileAsDraft } from "./file-import-flow";
 import {
   knownFolders,
   managedClient,
@@ -218,6 +219,17 @@ const managedDocuments: DocumentCreation = {
       documentCreateBody(name, folder, text),
     );
     return afterCreate(folder, created.id);
+  },
+  files: {
+    available: async () =>
+      (await managedClient().fileImportService()).available,
+    async create({ folder, file }): Promise<CreateResult> {
+      if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
+        throw new Error(
+          "A document cannot be saved under Catalog; choose another folder.",
+        );
+      return importFileAsDraft(folder, file);
+    },
   },
 };
 

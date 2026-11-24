@@ -19,6 +19,7 @@ import {
   type DocumentKindChoice,
   type DocumentTemplate,
 } from "../managed/document-kinds";
+import { FILE_IMPORT_LABELS } from "../managed/file-import";
 
 export const DOCUMENT_CREATE_LABELS = {
   kinds: "Document kind",
@@ -46,11 +47,21 @@ export const DOCUMENT_STEP_CHOICES: readonly DocumentKindChoice[] = [
 
 /** The outline option's id; a template option's id is the template document's. */
 export const OUTLINE_OPTION = "outline";
+/** DG-388: the option that imports a PDF or Office file instead of writing a text. */
+export const FILE_OPTION = "file";
+
+/**
+ * Whether this Atlas imports files: `checking` while the server is asked, `unavailable` without
+ * a convert service, `null` where the target imports no files (no option at all).
+ */
+export type FileImportState = "checking" | "available" | "unavailable" | null;
 
 export interface DocumentStartOption {
   id: string;
   label: string;
   hint: string;
+  /** Offered but not choosable; the hint says why in one sentence. */
+  disabled?: boolean;
 }
 
 /** The words a start must not wear alone: the kinds', and every design's. */
@@ -73,8 +84,26 @@ export function documentStartOptions(
   choice: DocumentKindChoice,
   templates: readonly DocumentTemplate[],
   designs: readonly string[] = [],
+  /** DG-388: the blank document's last start is a file, when the target imports files. */
+  files: FileImportState = null,
 ): DocumentStartOption[] {
   const taken = takenWords(designs);
+  const file: DocumentStartOption[] =
+    files === null || choice.kind !== null
+      ? []
+      : [
+          {
+            id: FILE_OPTION,
+            label: FILE_IMPORT_LABELS.startFrom,
+            hint:
+              files === "available"
+                ? FILE_IMPORT_LABELS.hint
+                : files === "checking"
+                  ? FILE_IMPORT_LABELS.checking
+                  : FILE_IMPORT_LABELS.unavailable,
+            disabled: files !== "available",
+          },
+        ];
   return [
     {
       id: OUTLINE_OPTION,
@@ -91,6 +120,7 @@ export function documentStartOptions(
         : template.title,
       hint: DOCUMENT_CREATE_LABELS.templateHint,
     })),
+    ...file,
   ];
 }
 
@@ -182,7 +212,9 @@ export function DocumentStartFrom({
   loading: boolean;
   onChange: (id: string) => void;
 }) {
-  const selected = options.some((o) => o.id === value) ? value : OUTLINE_OPTION;
+  const selected = options.some((o) => o.id === value && !o.disabled)
+    ? value
+    : OUTLINE_OPTION;
   return (
     <div className="flex flex-col gap-2">
       <Label id={`${id}-label`}>{DOCUMENT_CREATE_LABELS.startFrom}</Label>
@@ -205,16 +237,28 @@ export function DocumentStartFrom({
                 id={optionId}
                 value={option.id}
                 data-start-from={option.id}
+                disabled={option.disabled}
+                aria-describedby={`${optionId}-hint`}
                 className="mt-0.5"
               />
               <Label
                 htmlFor={optionId}
                 className="flex min-w-0 flex-col items-start gap-0 font-normal"
               >
-                <span className="text-body font-medium text-foreground">
+                <span
+                  className={
+                    option.disabled
+                      ? "text-body font-medium text-muted-foreground"
+                      : "text-body font-medium text-foreground"
+                  }
+                >
                   {option.label}
                 </span>
-                <span className="text-caption text-muted-foreground">
+                <span
+                  id={`${optionId}-hint`}
+                  data-slot="start-from-hint"
+                  className="text-caption text-muted-foreground"
+                >
                   {option.hint}
                 </span>
               </Label>

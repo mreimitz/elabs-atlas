@@ -897,18 +897,27 @@ export function platformRepositories(tx) {
       },
     },
     assets: {
+      /** `id`, when given, is the caller's fresh UUID (DG-388: an imported draft names its pictures before they are stored). */
       async createValidated({
+        id,
         objectKey,
         contentHash,
         byteLength,
         contentType,
       }) {
+        if (id !== undefined) requireUuid(id);
         tx.write();
         return row(
           (
             await tx.query(
               "INSERT INTO asset_objects(id,object_key,content_hash,byte_length,content_type,status) VALUES($1,$2,$3,$4,$5,'validated') RETURNING *",
-              [randomUUID(), objectKey, contentHash, byteLength, contentType],
+              [
+                id ?? randomUUID(),
+                objectKey,
+                contentHash,
+                byteLength,
+                contentType,
+              ],
             )
           ).rows[0],
         );

@@ -1115,6 +1115,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // claim and its audit record (gate with c.authenticate(tx)), the release
     // start's marking and the claim give-back (the reviewed exemption above).
     "feedback-services.mjs": 15,
+    // DG-388 file import: the draft, its pictures and their Media filing in one
+    // transaction that gates with c.authenticate(tx) before any repository call.
+    "file-import-services.mjs": 1,
     // DG-181 folder publications: one forwarding wrapper (withProjection);
     // create, approve and decide each gate directly with c.authenticate(tx)
     // before any repository call.

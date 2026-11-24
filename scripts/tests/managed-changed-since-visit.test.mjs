@@ -133,7 +133,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   );
   // 1.12.0 (DG-370) added the manifest's derived link go-tos after this read,
   // 1.13.0 (DG-165) the references answer's diagram view blocks, 1.14.0 (DG-386) the stamp.
-  assert.equal(managedContract.info.version, "1.14.0");
+  // 1.15.0 (DG-388) the file import routes.
+  assert.equal(managedContract.info.version, "1.15.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );
@@ -301,10 +302,11 @@ test("the MCP docs and the skill reference document the tool at contract 3.10.0"
     readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const mcp = read("docs/managed-mcp.md");
   // DG-165 moved the current contract to 3.11.0, DG-415 to 3.12.0, DG-411 to 3.13.0
-  // DG-429 to 3.14.0, DG-382 to 3.15.0, DG-386 to 3.16.0, DG-335 to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0 and DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0; 3.10.0 stays in the history.
+  // DG-429 to 3.14.0, DG-382 to 3.15.0, DG-386 to 3.16.0, DG-335 to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0 and DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0; 3.10.0 stays in the history.
   assert.ok(
-    mcp.includes("The hosted tool contract is now `4.3.0`; `4.3.0` (DG-452)"),
+    mcp.includes("The hosted tool contract is now `4.4.0`; `4.4.0` (DG-388)"),
   );
+  assert.ok(mcp.includes("`4.3.0` (DG-452) changes behaviour only"));
   assert.ok(mcp.includes("`4.2.0` (DG-335 E3, the last planned operations)"));
   assert.ok(mcp.includes("`3.21.0` (DG-335 design area) adds the `design`"));
   assert.ok(mcp.includes("`3.19.0` (DG-335 history) adds the `history`"));

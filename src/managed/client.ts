@@ -219,6 +219,11 @@ import {
 } from "./folder-publications";
 import { parseStagedAsset, type StagedAsset } from "./document-assets";
 import {
+  parseFileImport,
+  parseFileImportService,
+  type FileImport,
+} from "./file-import";
+import {
   markdownImportForm,
   parseMarkdownImport,
   type ImportUpload,
@@ -914,6 +919,16 @@ export interface ManagedClient {
     mode: "preview" | "apply",
     expectedPlanDigest?: string,
   ): Promise<MarkdownImport>;
+  /**
+   * `GET /api/v1/file-import-service` (DG-388): whether this deployment imports PDF and Office
+   * files (it has a usable convert service).
+   */
+  fileImportService(signal?: AbortSignal): Promise<{ available: boolean }>;
+  /**
+   * `POST /api/v1/folders/{id}/file-imports` (DG-388): one PDF or Office file, converted into the
+   * caller's private draft in the folder. The answer's report is given once and not stored.
+   */
+  importFile(folderId: string, file: File): Promise<FileImport>;
   listDeleted(
     query?: { folderId?: string } & ListOptions,
   ): Promise<Page<DeletedDocument>>;
@@ -2400,6 +2415,18 @@ export function createManagedClient(
         { form: markdownImportForm(upload, mode, expectedPlanDigest) },
       );
       return json(response, parseMarkdownImport);
+    },
+    fileImportService: async (signal) =>
+      get(`${V1}/file-import-service`, parseFileImportService, signal),
+    importFile: async (folderId, file) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      const response = await command(
+        "POST",
+        `${V1}/folders/${id(folderId)}/file-imports`,
+        { form },
+      );
+      return json(response, parseFileImport);
     },
     listDeleted: async ({ folderId, cursor, limit, signal } = {}) =>
       get(

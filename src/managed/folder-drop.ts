@@ -60,6 +60,15 @@ export function droppedItem(
 }
 
 /**
+ * Whether a drag carries files from outside the page (DG-388) and no in-page row: a row dragged
+ * here sets the managed drag type, which wins.
+ */
+export function droppingFiles(data: Pick<DataTransfer, "types">): boolean {
+  const types = Array.from(data.types);
+  return types.includes("Files") && !types.includes(MANAGED_DRAG_TYPE);
+}
+
+/**
  * A folder row as a drop target, like local mode's tree folders: it highlights while a row that
  * could go here is over it, and a drop hands that row to `actions.drop`. A drop onto itself, a
  * descendant or the row's current parent is ignored, as is a drag that did not start in this
@@ -78,8 +87,17 @@ export function useFolderDrop(
       folderDropAccepts(folder, item, known, group)
     );
   };
+  // DG-388: files from the computer, where this folder takes new documents.
+  const takesFiles = folder !== null && actions.importFiles !== undefined;
   const dropProps = {
     onDragOver(event: DragEvent<HTMLElement>) {
+      if (droppingFiles(event.dataTransfer)) {
+        if (!takesFiles) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setDropping(true);
+        return;
+      }
       if (!event.dataTransfer.types.includes(MANAGED_DRAG_TYPE)) return;
       if (!accepts(currentDrag())) return;
       event.preventDefault();
@@ -91,6 +109,13 @@ export function useFolderDrop(
     },
     onDrop(event: DragEvent<HTMLElement>) {
       setDropping(false);
+      if (droppingFiles(event.dataTransfer)) {
+        if (!takesFiles || !folder) return;
+        event.preventDefault();
+        const files = Array.from(event.dataTransfer.files);
+        if (files.length) actions.importFiles?.(folder, files);
+        return;
+      }
       const item = droppedItem(
         currentDrag(),
         decodeDrag(event.dataTransfer.getData(MANAGED_DRAG_TYPE)),

@@ -29,6 +29,7 @@ import { folderPublicationRoutes } from "./folder-publications.mjs";
 import { viewRoutes } from "./views.mjs";
 import { templateImportRoutes } from "./template-imports.mjs";
 import { markdownImportRoutes } from "./markdown-imports.mjs";
+import { fileImportRoutes } from "./file-imports.mjs";
 import { storyContractRoutes } from "./story-contracts.mjs";
 import { storyManifestRoutes } from "./story-manifest.mjs";
 import { storyReadinessRoutes } from "./story-readiness.mjs";
@@ -115,6 +116,8 @@ const coreRoutes = defineRoutes([
  * PowerPoint template; 503 until the composition provides `dependencies.templateImports`.
  * `markdownImportRoutes` (DG-201) preview and apply a Markdown folder import from an uploaded
  * ZIP archive; 503 until the composition provides `dependencies.markdownImports`.
+ * `fileImportRoutes` (DG-388) say whether this deployment imports files and import a PDF or
+ * Office file as a private draft; 503 until the composition provides `dependencies.fileImports`.
  * `storyContractRoutes` (DG-222-D) serve the compiler contract of a published brand
  * template; 503 until the composition provides `dependencies.presentationContracts`.
  * `storyManifestRoutes` (DG-288) resolve a story into the session manifest for the caller;
@@ -183,6 +186,7 @@ export const managedRouteFragments = Object.freeze([
   viewRoutes,
   templateImportRoutes,
   markdownImportRoutes,
+  fileImportRoutes,
   storyContractRoutes,
   storyManifestRoutes,
   storyReadinessRoutes,

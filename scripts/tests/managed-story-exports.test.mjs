@@ -2121,7 +2121,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.11.0 (DG-379) the changed-since-visit read; 1.12.0 (DG-370) the manifest's derived links;
   // 1.13.0 (DG-165) the references answer's diagram view blocks; 1.14.0 (DG-386) the story PDF
   // record's stamp.
-  assert.equal(contract.info.version, "1.14.0");
+  // 1.15.0 (DG-388) the file import routes.
+  assert.equal(contract.info.version, "1.15.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

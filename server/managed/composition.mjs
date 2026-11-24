@@ -133,6 +133,7 @@ import { createImageAssetServices } from "./image-asset-services.mjs";
 import { createImageFetch } from "./image-fetch.mjs";
 import { createTemplateImportServices } from "./template-import-services.mjs";
 import { createMarkdownImportServices } from "./markdown-import-services.mjs";
+import { createFileImportServices } from "./file-import-services.mjs";
 import { createPresentationContractServices } from "./story-contract-services.mjs";
 import { createLinkInfo } from "./link-info.mjs";
 import { createContentCompatibility } from "./content-compatibility.mjs";
@@ -929,6 +930,8 @@ function composeWith({
       Boolean(cursors.pagination),
     );
   }
+  // DG-388: the convert service's settings, read once; its status is reported below.
+  const convertConfig = convertServiceConfigFrom(services?.convertService);
   if (identityConfig && store) {
     const identity = provider
       ? provider.createIdentity({
@@ -958,6 +961,22 @@ function composeWith({
           logger: (event) => logSafely(logger ?? (() => {}), event),
         });
     dependencies.identity = identityAdapter(identity, identityConfig);
+    // DG-388 convert service (protocol v1): both settings or neither. Without a
+    // usable service every import feature answers 503 convert-unavailable, not
+    // retryable; web readiness never waits for it (readiness.mjs probes identity,
+    // policy and store only), and its URL and token never reach a log. Only
+    // beside the signed-in routes that will use it (none without identity).
+    dependencies.convertService = createConvertService({
+      status: convertConfig.status,
+      client:
+        convertConfig.status === "configured"
+          ? createConvertServiceClient({
+              config: convertConfig,
+              logger: (event) => logSafely(logger ?? (() => {}), event),
+              clock,
+            })
+          : undefined,
+    });
     // One administrator group seam for every service that decides who is an
     // administrator (see administratorEvidenceFrom).
     const administratorEvidence = administratorEvidenceFrom({
@@ -1289,6 +1308,16 @@ function composeWith({
         dependencies.markdownImports = (
           seams.createMarkdownImportServices ?? createMarkdownImportServices
         )({ ...catalogConfig, contentServices, folderServices });
+      // DG-388: a PDF or Office file imported as a private draft through the convert service;
+      // without a usable service the import answers 503 convert-unavailable and the
+      // availability read says so.
+      dependencies.fileImports = (
+        seams.createFileImportServices ?? createFileImportServices
+      )({
+        ...catalogConfig,
+        convertService: dependencies.convertService,
+        byteStore: createDatabaseByteStore({ store }),
+      });
       // DG-222-D: the compiler contract of a published brand template the
       // caller may read, by name and optional version, over the shared engine.
       dependencies.presentationContracts = (
@@ -2001,24 +2030,6 @@ function composeWith({
     dependencies.renderStatus = createRenderStatus({
       status: renderStatus,
       service: dependencies.renderService,
-    });
-  // DG-388 convert service (protocol v1): both settings or neither. Without a
-  // usable service every import feature answers 503 convert-unavailable, not
-  // retryable; web readiness never waits for it (readiness.mjs probes identity,
-  // policy and store only), and its URL and token never reach a log. Only
-  // beside the signed-in routes that will use it (none without identity).
-  const convertConfig = convertServiceConfigFrom(services?.convertService);
-  if (dependencies.identity)
-    dependencies.convertService = createConvertService({
-      status: convertConfig.status,
-      client:
-        convertConfig.status === "configured"
-          ? createConvertServiceClient({
-              config: convertConfig,
-              logger: (event) => logSafely(logger ?? (() => {}), event),
-              clock,
-            })
-          : undefined,
     });
   const status = Object.freeze({
     store: storeResult.status,

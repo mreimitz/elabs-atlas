@@ -310,6 +310,10 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    while he edits his diagram; his next change shows the sign-in screen on the same address
  *    with the unsaved text kept in the tab; its click asks no "Leave site?", and after signing in
  *    he is back on the document with the text restored and saved, nothing left kept.
+ * fileImportWalk (DG-388): a PDF imported as a private draft from the Create dialog's "A file"
+ *    and by a drop on Personal / Documents, through a fake convert service on 127.0.0.1 the walk
+ *    hands to the hosted mode it starts; the report is shown once; with the service answered
+ *    unavailable the option is disabled with one sentence. Skipped with `--origin`.
  * feedbackWalk (DG-308): the walk starts a fake GitHub API on 127.0.0.1 and hands it to the hosted
  *    mode it starts (`ATLAS_FEEDBACK_GITHUB_API_URL`). The administrator sets a repository and a
  *    token in Settings › Feedback (only the token's hint comes back), opens the lightbulb over
@@ -392,6 +396,7 @@ import {
 } from "./helpers/managed-dev-harness.mjs";
 import { pdfPageCount } from "../../render-service/service.mjs";
 import { startFakeGitHub } from "./helpers/fake-github.mjs";
+import { startFakeConvertService } from "./helpers/fake-convert-service.mjs";
 import { filesOf, OKF_FIXTURE, zipOf } from "./helpers/markdown-import-zip.mjs";
 import { selectSteps } from "./helpers/walk-steps.mjs";
 import { runStoryWorkflowWalk } from "./helpers/story-workflow-walk.mjs";
@@ -16601,6 +16606,9 @@ let environment = null;
 let browser = null;
 /** DG-308: the loopback GitHub API the started hosted mode files feedback to (none with --origin). */
 let fakeGitHub = null;
+/** DG-388: the loopback convert service the started hosted mode imports files through (none with --origin). */
+let fakeConvert = null;
+const WALK_CONVERT_TOKEN = `walk-convert-${"w".repeat(40)}`;
 /** The signal that interrupted the run, if one did. */
 let interrupted = null;
 const pages = [];
@@ -16615,6 +16623,7 @@ function finish() {
   finishing ??= (async () => {
     await browser?.close().catch(() => {});
     await fakeGitHub?.close().catch(() => {});
+    await fakeConvert?.close().catch(() => {});
     if (harness) {
       const stopped = await stopDevManagedHarness(harness);
       // Known as soon as the container exists, even if the hosted mode never became ready.
@@ -74767,6 +74776,252 @@ async function atlasLinksWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * DG-388 milestone 4: "Import a file". A PDF becomes a private draft through the walk's loopback
+ * fake convert service (`helpers/fake-convert-service.mjs`, handed to the hosted mode the walk
+ * starts as ATLAS_CONVERT_SERVICE_URL and ATLAS_CONVERT_SERVICE_TOKEN; skipped with `--origin`).
+ * In the Create dialog's Document step, Blank document's Start from lists "A file" last with its
+ * hint; choosing it empties and disables Name and asks for a file. Create sends one multipart
+ * request (201) that reaches the service once with the file's bytes; the draft opens for editing
+ * and the import's notice shows the report once. The draft is private, of kind doc, its text has
+ * the picture as an asset, page numbers left out, and its Media holds "Picture 1". A PDF dropped
+ * on the Personal Documents row of the sidebar becomes a second draft the same way. With the
+ * availability read answered "not available" (a route), the option is disabled with its one
+ * sentence and Blank's outline stays the selection.
+ */
+async function fileImportWalk(origin, { admin, adminName }) {
+  if (!fakeConvert) {
+    const skipped =
+      "file import (DG-388; runs only on the hosted mode the walk starts, with its fake convert service)";
+    report.skipped.push(skipped);
+    console.log(`SKIP ${skipped}`);
+    return;
+  }
+  const who = `${adminName}: Import a file (DG-388)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const area = await api(admin, "GET", "/api/v1/personal?limit=50");
+  const documents = area.body?.children?.items?.find(
+    (folder) => folder.slot === "personal-documents",
+  );
+  check(
+    `Setup: ${adminName} reads the Personal area and its Documents folder`,
+    area.status === 200 && Boolean(documents),
+    `${area.status} ${area.body?.code ?? ""}`,
+  );
+  const pdf = (name) => ({
+    name,
+    mimeType: "application/pdf",
+    buffer: Buffer.from(`%PDF-1.7\n% ${randomUUID()}\n%%EOF\n`),
+  });
+  const isImport = answers("POST", (path) =>
+    /^\/api\/v1\/folders\/[0-9a-f-]{36}\/file-imports$/.test(path),
+  );
+  const notice = admin
+    .locator('[data-sonner-toast][data-type="success"]')
+    .filter({ hasText: "Imported “Quarterly review” as a private draft" });
+  const REPORT =
+    "3 pages, 1 table, 1 picture and 2 headings. Check page 2: the converter was unsure there. 2 lines of page numbers, headers or footers left out.";
+  /** The draft's row, text and Media, read through the API. */
+  const draftOf = async (id) => {
+    const head = await headOf(admin, id);
+    const media = await api(admin, "GET", `/api/v1/documents/${id}/media`);
+    return {
+      doc: { status: head.statuses, body: head.document },
+      media,
+      text: head.yaml,
+    };
+  };
+
+  // a. Start from: Blank document lists "A file" last, with its hint.
+  const band = await homeActions(admin, origin, adminName);
+  await band.getByRole("button", { name: "New asset", exact: true }).click();
+  const create = admin.getByRole("dialog", { name: "Create", exact: true });
+  await expect(create).toBeVisible({ timeout: 30000 });
+  await create.getByRole("radio", { name: "Document", exact: true }).click();
+  const startFrom = create.getByRole("radiogroup", { name: "Start from" });
+  const fileOption = startFrom.locator('[data-start-from="file"]');
+  await verify(
+    `${who}: Blank document's Start from lists A file last, enabled, with its hint`,
+    async () => {
+      await expect(fileOption).toBeEnabled({ timeout: 60000 });
+      await expect(
+        startFrom.locator("[data-start-from]").last(),
+      ).toHaveAttribute("data-start-from", "file");
+      await expect(fileOption).toHaveAccessibleDescription(
+        "PDF, Word, PowerPoint or Excel, converted into a private draft.",
+      );
+    },
+  );
+  await fileOption.click();
+  const name = create.getByRole("textbox", { name: /^Name/ });
+  const chooser = create.locator(
+    '[data-slot="import-file"] input[type="file"]',
+  );
+  const submit = create.getByRole("button", {
+    name: "Create document and open",
+  });
+  await verify(
+    `${who}: A file empties and disables Name, asks for a file, and Create waits for one`,
+    async () => {
+      await expect(fileOption).toHaveAttribute("aria-checked", "true");
+      await expect(name).toBeDisabled();
+      await expect(name).toHaveValue("");
+      await expect(chooser).toHaveAttribute("accept", ".pdf,.docx,.pptx,.xlsx");
+      await expect(create.locator('[data-slot="import-file"]')).toContainText(
+        "Choose a file to import.",
+      );
+      await expect(submit).toBeDisabled();
+    },
+  );
+  await chooser.setInputFiles(pdf("Q3 review.pdf"));
+  await expect(submit).toBeEnabled({ timeout: 30000 });
+  await shot(admin, "file-import-start-from");
+  const sentBefore = fakeConvert.requests.length;
+  const made = await responseTo(admin, isImport, () => submit.click(), 60000);
+  const madeBody = await made.json().catch(() => ({}));
+  const sent = fakeConvert.requests.slice(sentBefore);
+  check(
+    `${who}: Create imports into the chosen folder (201) and the service is asked once, with the file`,
+    made.status() === 201 &&
+      /^[0-9a-f-]{36}$/.test(String(madeBody.documentId)) &&
+      madeBody.title === "Quarterly review" &&
+      sent.length === 1 &&
+      sent[0].body.fileName === "Q3 review.pdf" &&
+      sent[0].body.mediaType === "application/pdf",
+    `${made.status()} ${JSON.stringify(madeBody).slice(0, 200)} ${sent.length} request(s)`,
+  );
+  const draftId = await openedDocument(admin);
+  await verify(
+    `${who}: the draft opens for editing and the notice shows the report once`,
+    async () => {
+      expect(draftId).toBe(madeBody.documentId);
+      await expect(notice).toHaveCount(1, { timeout: 30000 });
+      await expect(notice).toContainText(REPORT);
+      await expect(
+        admin.locator('[data-slot="markdown-document-workspace"]'),
+      ).toHaveAttribute("data-mode", "edit", { timeout: 30000 });
+    },
+  );
+  await shot(admin, "file-import-report");
+  const first = await draftOf(draftId);
+  const picture = first.media.body?.items?.[0];
+  check(
+    `${who}: the draft is a private doc whose text has the picture as an asset, page numbers left out, and its Media holds Picture 1`,
+    first.doc.status === "200/200" &&
+      first.doc.body?.kind === "doc" &&
+      first.doc.body?.visibility === "private" &&
+      first.media.status === 200 &&
+      first.media.body.items.length === 1 &&
+      picture?.name === "Picture 1" &&
+      typeof first.text === "string" &&
+      first.text.includes(`![Revenue chart](asset:${picture.assetId})`) &&
+      !/^[12]$/m.test(first.text),
+    `${first.doc.status} ${first.doc.body?.kind} ${first.doc.body?.visibility} ${first.media.status} ${JSON.stringify(first.media.body?.items?.map((i) => i.name))} ${JSON.stringify(first.text?.slice(0, 120))}`,
+  );
+
+  // b. A file dropped on the Personal Documents row becomes a draft the same way.
+  await freshHome(admin, origin, adminName);
+  await openSidebar(admin);
+  const row = areaItem(admin, "personal").getByRole("button", {
+    name: "Actions for folder Documents",
+  });
+  await expect(row).toBeVisible({ timeout: 30000 });
+  const file = pdf("Dropped review.pdf");
+  const dropped = await responseTo(
+    admin,
+    isImport,
+    () =>
+      row.evaluate(
+        (element, { base64, fileName }) => {
+          const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+          const data = new DataTransfer();
+          data.items.add(
+            new File([bytes], fileName, { type: "application/pdf" }),
+          );
+          for (const type of ["dragover", "drop"])
+            element.dispatchEvent(
+              new DragEvent(type, {
+                dataTransfer: data,
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+        },
+        { base64: file.buffer.toString("base64"), fileName: file.name },
+      ),
+    60000,
+  );
+  const droppedBody = await dropped.json().catch(() => ({}));
+  check(
+    `${who}: a PDF dropped on Personal / Documents is imported there (201)`,
+    dropped.status() === 201 &&
+      new URL(dropped.url()).pathname ===
+        `/api/v1/folders/${documents.id}/file-imports` &&
+      droppedBody.documentId !== madeBody.documentId,
+    `${dropped.status()} ${dropped.url()} ${JSON.stringify(droppedBody).slice(0, 120)}`,
+  );
+  await verify(
+    `${who}: the dropped file's draft opens with its notice`,
+    async () => {
+      expect(await openedDocument(admin, draftId)).toBe(droppedBody.documentId);
+      await expect(notice).toContainText(REPORT, { timeout: 30000 });
+    },
+  );
+  const second = await draftOf(droppedBody.documentId);
+  check(
+    `${who}: the dropped draft is a private doc in Personal / Documents`,
+    second.doc.body?.visibility === "private" &&
+      second.doc.body?.kind === "doc" &&
+      second.doc.body?.folderId === documents.id,
+    `${second.doc.body?.visibility} ${second.doc.body?.kind} ${second.doc.body?.folderId}`,
+  );
+
+  // c. Without a convert service: the option is disabled with its one sentence.
+  const service = /\/api\/v1\/file-import-service$/;
+  const unavailable = (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ available: false }),
+    });
+  await admin.route(service, unavailable);
+  try {
+    const again = await homeActions(admin, origin, adminName);
+    await again.getByRole("button", { name: "New asset", exact: true }).click();
+    await expect(create).toBeVisible({ timeout: 30000 });
+    await create.getByRole("radio", { name: "Document", exact: true }).click();
+    await verify(
+      `${who}: on an Atlas without the service A file is disabled with its one sentence, and the outline stays chosen`,
+      async () => {
+        await expect(fileOption).toHaveAccessibleDescription(
+          "File import is not set up on this Atlas.",
+          { timeout: 60000 },
+        );
+        await expect(fileOption).toBeDisabled();
+        await expect(fileOption).toHaveAttribute("aria-checked", "false");
+        await expect(
+          startFrom.locator('[data-start-from="outline"]'),
+        ).toHaveAttribute("aria-checked", "true");
+      },
+    );
+    await shot(admin, "file-import-unavailable");
+    await create.getByRole("button", { name: "Cancel" }).click();
+  } finally {
+    await admin.unroute(service, unavailable);
+  }
+
+  check(
+    `${who}: no page error and no server error (5xx) during the file import walk`,
+    admin.errors.length === errorsBefore &&
+      admin.serverErrors.length === serverErrorsBefore,
+    [
+      ...admin.errors.slice(errorsBefore),
+      ...admin.serverErrors.slice(serverErrorsBefore),
+    ].join(" | "),
+  );
+}
+
+/**
  * DG-308: user feedback filed as a GitHub issue, against the walk's loopback fake GitHub
  * (`helpers/fake-github.mjs`, wired through `ATLAS_FEEDBACK_GITHUB_API_URL` into the hosted mode
  * the walk starts; with `--origin` the step is skipped, as that server files elsewhere). The
@@ -89179,6 +89434,9 @@ function walkSteps(origin) {
     // Step 21f2 (DG-201): a Markdown folder is imported, its links open, a re-import updates one;
     // DG-317: a reader (Chris) comments on a section of the imported topic.
     adminAndReader(markdownImportWalk),
+    // DG-388: a PDF imported as a private draft from Create and by a drop on a folder, its
+    // report once, and the option unavailable with one sentence (a loopback fake convert service).
+    admin(fileImportWalk),
     // Step 21n2 (DG-199): the copy table's theme names, Move to Trash, Publish… and Properties….
     admin(copyTableWalk),
     // Step 21n (DG-187): one diagram's menu reads alike on every surface; Replace content asks.
@@ -96973,9 +97231,15 @@ try {
     console.log("Starting pnpm dev:managed with a throwaway database...");
     // DG-308: feedback is filed to a fake GitHub on 127.0.0.1, never to github.com.
     fakeGitHub = await startFakeGitHub();
+    // DG-388: files are converted by a fake convert service on 127.0.0.1, never a real one.
+    fakeConvert = await startFakeConvertService({ token: WALK_CONVERT_TOKEN });
     harness = startDevManagedHarness([], {
       logFile: join(out, "server.log"),
-      env: { ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin },
+      env: {
+        ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin,
+        ATLAS_CONVERT_SERVICE_URL: fakeConvert.url,
+        ATLAS_CONVERT_SERVICE_TOKEN: WALK_CONVERT_TOKEN,
+      },
     });
     ready = await waitForHarnessEvent(
       harness,

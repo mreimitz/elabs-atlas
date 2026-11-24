@@ -68,10 +68,13 @@ import {
   DOCUMENT_CREATE_LABELS,
   DocumentChoicePicker,
   DocumentStartFrom,
+  FILE_OPTION,
   OUTLINE_OPTION,
   documentPreview,
   documentStartOptions,
+  type FileImportState,
 } from "./document-create-start";
+import { FILE_IMPORT_ACCEPT, FILE_IMPORT_LABELS } from "../managed/file-import";
 import {
   StoryPlaceholderList,
   StorySlideKind,
@@ -473,6 +476,19 @@ export interface DocumentCreation {
     folder: string;
     text?: string;
   }): Promise<CreateResult>;
+  /**
+   * DG-388: "Start from: A file" (a PDF or Office file converted into a private draft). Absent
+   * where the target imports no files.
+   */
+  files?: FileImportCreation;
+}
+
+/** What a target that imports files adds to the Document step. */
+export interface FileImportCreation {
+  /** Whether this Atlas has a convert service (read once per opening of the step). */
+  available(): Promise<boolean>;
+  /** Import `file` into `folder` as a private draft. Throws, with nothing created, when refused. */
+  create(input: { folder: string; file: File }): Promise<CreateResult>;
 }
 
 /** Workspace files: the dialog as local mode has always used it. */
@@ -690,6 +706,9 @@ function CreateDialogContent({
   const [docTemplates, setDocTemplates] = useState<DocumentTemplate[] | null>(
     null,
   );
+  // DG-388: whether a file may be the start (asked the first time the step is shown), and it.
+  const [fileImport, setFileImport] = useState<FileImportState>(null);
+  const [docFile, setDocFile] = useState<File | null>(null);
   const [loaded, setLoaded] = useState<CreateSources | null>(null);
   const [pending, setPending] = useState(false);
   const created = useRef(false);
@@ -721,6 +740,16 @@ function CreateDialogContent({
       cancelled = true;
     };
   }, [isDocument, docTemplates, documents]);
+  useEffect(() => {
+    const files = documents?.files;
+    if (!isDocument || !files || fileImport !== null) return;
+    setFileImport("checking");
+    // A failed read is an Atlas that cannot import files now: the option says so.
+    void files.available().then(
+      (available) => setFileImport(available ? "available" : "unavailable"),
+      () => setFileImport("unavailable"),
+    );
+  }, [isDocument, documents, fileImport]);
   useEffect(() => {
     if (!isStory || storySet !== null || !stories) return;
     let cancelled = false;
@@ -780,12 +809,17 @@ function CreateDialogContent({
         docChoiceEntry,
         docTemplates ?? [],
         designData?.documentDesigns.map((design) => design.label),
+        fileImport,
       ),
-    [docChoiceEntry, docTemplates, designData],
+    [docChoiceEntry, docTemplates, designData, fileImport],
   );
-  const docStartId = docOptions.some((option) => option.id === docStart)
+  const docStartId = docOptions.some(
+    (option) => option.id === docStart && !option.disabled,
+  )
     ? docStart
     : OUTLINE_OPTION;
+  // The draft's title and text come from the file: no name, no preview, a file to choose.
+  const fromFile = isDocument && docStartId === FILE_OPTION;
 
   const starters = useMemo(
     () => listStarters(kind, loaded?.sources ?? []),
@@ -807,7 +841,7 @@ function CreateDialogContent({
   const trimmed = name.trim();
   // Hosted Create makes documents and stories too: the "What are you making" choice beside Name.
   const hasMaking = Boolean(documents || stories);
-  const empty = trimmed === "";
+  const empty = trimmed === "" && !fromFile;
   const showError = empty && touched;
   const path = target.location(role, trimmed || "Untitled", folder);
   // The design a new story names: the pick, else the tenant's default, else the only one. Without
@@ -925,14 +959,16 @@ function CreateDialogContent({
       (designData !== null &&
         (isStory ? storyDesignNames : docDesignNames).length > 1 &&
         (isStory ? storyDesign : docDesign) === null));
-  const ready = loaded !== null && preview.error === null && !designBlocks;
+  const ready =
+    loaded !== null &&
+    (fromFile ? docFile !== null : preview.error === null && !designBlocks);
   // A file Atlas cannot write opens the disclosure: its reason is why Create is disabled. Starters
   // still being read are no such reason: the disclosure would open and close by itself.
   const previewReading =
     preview.error === STORY_CREATE_LABELS.readingTemplates ||
     preview.error === STORY_CREATE_LABELS.readingDesigns;
   const showPreview =
-    previewOpen || (preview.error !== null && !previewReading);
+    previewOpen || (preview.error !== null && !previewReading && !fromFile);
   // Read, and none to name: a story that cannot be saved has nothing left to fill in.
   const noStoryDesign =
     designsTarget !== undefined &&
@@ -950,29 +986,31 @@ function CreateDialogContent({
     setPending(true);
     pendingRef.current = true;
     setError(null);
-    (isStory && stories
-      ? stories.create({
-          name: trimmed,
-          folder,
-          // Exactly what the preview shows.
-          text: preview.text ?? "",
-        })
-      : isDocument && documents
-        ? documents.create({
+    (fromFile && documents?.files && docFile
+      ? documents.files.create({ folder, file: docFile })
+      : isStory && stories
+        ? stories.create({
             name: trimmed,
             folder,
             // Exactly what the preview shows.
-            text: preview.text ?? undefined,
+            text: preview.text ?? "",
           })
-        : target.create({
-            kind,
-            role,
-            name: trimmed,
-            description: description.trim(),
-            folder,
-            starter,
-            link,
-          })
+        : isDocument && documents
+          ? documents.create({
+              name: trimmed,
+              folder,
+              // Exactly what the preview shows.
+              text: preview.text ?? undefined,
+            })
+          : target.create({
+              kind,
+              role,
+              name: trimmed,
+              description: description.trim(),
+              folder,
+              starter,
+              link,
+            })
     ).then(
       (result) => {
         created.current = true;
@@ -1195,17 +1233,27 @@ function CreateDialogContent({
               "@min-[32rem]:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]:items-center @min-[32rem]:gap-x-4 @min-[32rem]:gap-y-1.5",
           )}
         >
-          <FieldRoot invalid={showError} required className="contents *:my-0">
+          <FieldRoot
+            invalid={showError}
+            required={!fromFile}
+            className="contents *:my-0"
+          >
             <FieldLabel className="@min-[32rem]:col-start-1 @min-[32rem]:row-start-1">
               {CREATE_LABELS.name}
-              <span aria-hidden="true" className="ms-0.5 text-destructive-text">
-                *
-              </span>
+              {fromFile ? null : (
+                <span
+                  aria-hidden="true"
+                  className="ms-0.5 text-destructive-text"
+                >
+                  *
+                </span>
+              )}
             </FieldLabel>
             <FieldControl>
               <Input
                 id={`${ids}-name`}
-                value={name}
+                value={fromFile ? "" : name}
+                disabled={fromFile}
                 autoComplete="off"
                 className="@min-[32rem]:col-start-1 @min-[32rem]:row-start-2"
                 onChange={(event) => {
@@ -1222,6 +1270,10 @@ function CreateDialogContent({
               >
                 {CREATE_LABELS.nameError}
               </FieldError>
+            ) : fromFile ? (
+              <FieldDescription className="min-w-0 @min-[32rem]:col-span-full @min-[32rem]:row-start-3">
+                {FILE_IMPORT_LABELS.fileHint}
+              </FieldDescription>
             ) : (
               <FieldDescription className="min-w-0 @min-[32rem]:col-span-full @min-[32rem]:row-start-3">
                 {target.nameHint}{" "}
@@ -1481,13 +1533,39 @@ function CreateDialogContent({
             </>
           )
         ) : isDocument ? (
-          <DocumentStartFrom
-            id={`${ids}-doc-start`}
-            options={docOptions}
-            value={docStartId}
-            loading={docTemplates === null}
-            onChange={setDocStart}
-          />
+          <>
+            <DocumentStartFrom
+              id={`${ids}-doc-start`}
+              options={docOptions}
+              value={docStartId}
+              loading={docTemplates === null}
+              onChange={setDocStart}
+            />
+            {fromFile ? (
+              <div className="flex flex-col gap-2" data-slot="import-file">
+                <Label htmlFor={`${ids}-file`}>
+                  {FILE_IMPORT_LABELS.fileField}
+                </Label>
+                <Input
+                  id={`${ids}-file`}
+                  type="file"
+                  accept={FILE_IMPORT_ACCEPT}
+                  aria-describedby={`${ids}-file-hint`}
+                  onChange={(event) =>
+                    setDocFile(event.currentTarget.files?.[0] ?? null)
+                  }
+                />
+                <p
+                  id={`${ids}-file-hint`}
+                  className="text-caption text-muted-foreground"
+                >
+                  {docFile
+                    ? FILE_IMPORT_LABELS.willWrite
+                    : FILE_IMPORT_LABELS.noFile}
+                </p>
+              </div>
+            ) : null}
+          </>
         ) : (
           <StarterChoice
             id={`${ids}-starter`}
@@ -1516,6 +1594,8 @@ function CreateDialogContent({
           data-slot="create-preview"
           className={cn(
             "flex flex-none flex-col gap-2",
+            // A file's text is the converter's: there is nothing to show before Create.
+            fromFile && "hidden",
             showPreview &&
               "h-64 min-[820px]:h-auto min-[820px]:min-h-36 min-[820px]:flex-1",
           )}

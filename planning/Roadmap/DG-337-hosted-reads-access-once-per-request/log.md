@@ -1,5 +1,33 @@
 # Hosted reads decide access once per request and read in sets Update Log
 
+## 2026-11-24
+
+* **Milestone "Tree and role map" verified and ticked**: built in the first landing (deliverables A to J) and the second (deliverable I, the tree in one statement), but never ticked. No code changed here.
+  * `server/managed/role-map-cache.mjs` keeps tree snapshots by (tenant, epoch) and role maps by (tenant, epoch, policy version, limits, the actor's evidence, the actor's subject). Both are bounded, with least recently used entries going first (`maxTrees` 64, `maxRoleMaps` 512).
+  * A newer epoch drops a tenant's older entries. A lower one (a restored database) drops every entry of the tenant.
+  * `computeRoleMap` decides each folder in memory with the unchanged `effectiveFolderAccess`.
+  * A tenant past `ROLE_MAP_FOLDERS` (5000) is cached as `TREE_TOO_LARGE` and keeps the ancestry walk.
+  * Administrator evidence and expired sessions are never cached.
+* **Checks**: unit `managed-role-map-cache`, `managed-role-map-probe`, `managed-role-map-store`: 19/19. The milestone's checks map to these tests:
+  * key, bound and epoch change: "the cache keys trees by tenant and epoch, bounds them, drops older epochs…" and "role maps are cached by epoch and evidence, bounded…";
+  * eviction on restore: "a lower epoch than one seen (a restored database)…";
+  * the negative test: "a revoked grant is honoured by the next transaction: its epoch reads the tree again";
+  * the fallback: "a tenant past the tree's folders, or a transaction that has written, walks as before".
+* **Mutation proof**: run on `role-map-cache.mjs`, one mutation at a time, restored after each.
+  * Four mutations turn tests red:
+    * no older-epoch drop: 4 fail;
+    * no bound: 2 fail;
+    * the tree key without the epoch: 4 fail;
+    * no restore drop: 2 fail.
+  * Two survive, and neither is a fault:
+    * Without the epoch, the role map key is still safe, because a hit is answered only for the same snapshot object and a newer epoch brings a new snapshot.
+    * Without the actor's evidence, the key is still safe, because the actor's subject in the facts is built from the actor itself (`facts.mjs`) and the policy refuses any difference between the two (`validateActor`).
+* **Still open (item stays active)**:
+  * the other milestones;
+  * GET lock stays at 15 statements (target 10) by owner choice of 2026-11-11, so "Set reads and memo" is not met as written;
+  * the hosted browser proof;
+  * production p95 in DG-123.
+
 ## 2026-11-12
 
 * **Twelfth landing (deliverable V, views and projects)**: one metadata budget per batch in the project services (list, page and resolve call `documentSetReads` once; a page with no references builds none); the per-item store's `isNarrowed` is gone; revision rows (kind "v") join `CONTENT_SQL`, so each prefetching route is one statement cheaper. Measured: projects 10 (RS-28 target met, enforced, ceiling 13), views 9 (target 9, enforced, ceiling 12), lists 9 (ceiling 12), document 7 (10), revision 7 (ceiling stays 12), revision 304 7 (10), snapshot and its 304 9 (12), lock 14 (17), project page 14 (ceiling stays 20).

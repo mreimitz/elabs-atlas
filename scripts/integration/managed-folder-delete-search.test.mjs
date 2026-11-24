@@ -544,8 +544,50 @@ test("principal search and folder deletion over the composed routes, Entra direc
       const back = await get(`/api/v1/folders/${id}`);
       assert.equal(back.status, 200, back.body);
       assert.equal(back.headers.etag, restored.headers.etag);
+      // DG-451: the restore answers with the folder a read then serves,
+      // back in its parent.
+      assert.deepEqual(restored.json, back.json);
+      assert.equal(restored.json.parentId, team.id);
       assert.equal((await state()).folders, before.folders);
       assertError(await get(`/api/v1/deleted-folders/${id}`), 404, "not-found");
+    },
+  );
+
+  await t.test(
+    "DG-451: a restricted folder restored from the Trash answers with the folder GET then serves, back in its parent",
+    async () => {
+      // A restricted folder decides its access without the folder above it,
+      // so only the visible-parent facts name that parent in the answer.
+      const created = await send("POST", "/api/v1/folders", {
+        parentId: team.id,
+        name: "Locked scratch",
+        accessMode: "restricted",
+        owners: [{ type: "user", tenantId, objectId }],
+        grants: [
+          {
+            principal: { type: "user", tenantId, objectId },
+            role: "folder-owner",
+          },
+        ],
+      });
+      assert.equal(created.status, 201, created.body);
+      const id = created.json.id;
+      const { etag } = (await get(`/api/v1/folders/${id}`)).headers;
+      assert.equal((await remove(id, etag)).status, 204);
+      const entry = await get(`/api/v1/deleted-folders/${id}`);
+      assert.equal(entry.status, 200, entry.body);
+      const restored = await send(
+        "POST",
+        `/api/v1/folders/${id}/restore-deleted`,
+        {},
+        { "If-Match": entry.headers.etag },
+      );
+      assert.equal(restored.status, 200, restored.body);
+      const back = await get(`/api/v1/folders/${id}`);
+      assert.equal(back.status, 200, back.body);
+      assert.equal(back.json.parentId, team.id);
+      assert.deepEqual(restored.json, back.json);
+      assert.equal(back.headers.etag, restored.headers.etag);
     },
   );
 

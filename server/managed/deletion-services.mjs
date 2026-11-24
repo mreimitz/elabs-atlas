@@ -11,7 +11,7 @@ import {
   projectDeletedDocumentItem,
   projectDeletedFolderItem,
 } from "./projections.mjs";
-import { authoringDto, folderDto } from "./folder-services.mjs";
+import { authoringDto, folderDto, withProfile } from "./folder-services.mjs";
 import { restoreFolderTree } from "./folder-trash.mjs";
 import { withOwner } from "./item-fields.mjs";
 import { StoreError } from "./store-errors.mjs";
@@ -485,7 +485,9 @@ export function createDeletionServices(config) {
      * (live, and the caller still a folder-owner of it), every folder
      * inside decided the same way and every document brought back
      * (`folder-trash.mjs`).
-     * Returns the Folder and its new ETag.
+     * Returns the Folder and its new ETag: the folder a read of it then
+     * serves (getFolder's visible-parent facts, its tags and profile), so
+     * the answer names the parent it is back in (DG-451).
      */
     async restoreDeletedFolder({ actor, folderId, input, ifMatch, requestId }) {
       requireUuid(folderId);
@@ -517,9 +519,15 @@ export function createDeletionServices(config) {
           if (restored.catalog) changes.catalog = true;
           const value = await tx.folders.get(folderId),
             resource = { kind: "folder", id: folderId },
-            live = await c.load(tx, actor, state, "folder.read", resource);
+            live = await c.load(tx, actor, state, "folder.read", resource, {
+              visibleParent: true,
+            });
           return {
-            value: folderDto(value, live, actor, state.now),
+            value: await withProfile(
+              tx,
+              actor,
+              folderDto(value, live, actor, state.now),
+            ),
             etag: folderEtag(folderId, value.version),
           };
         },

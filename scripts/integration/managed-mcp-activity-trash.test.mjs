@@ -957,14 +957,10 @@ test("DG-335 E2a activity, trash and notification choice facades match their rou
     validateManagedModel("Folder", restored.folder);
     const back = await send(olga, "GET", F(old.id));
     assert.equal(restored.etag, back.headers.etag);
-    // The restore answer (route and MCP share the service) leaves parentId
-    // null although the folder is back in its parent, which GET shows: a
-    // pre-existing defect of the restore response, tracked in DG-451.
-    const { parentId: restoredParent, ...restoredRest } = restored.folder;
-    const { parentId: liveParent, ...liveRest } = ok(back);
-    assert.deepEqual(restoredRest, liveRest);
-    assert.equal(liveParent, desk.id);
-    assert.ok(restoredParent === null || restoredParent === desk.id);
+    // DG-451: the restore answer (route and MCP share the service) is the
+    // folder GET then serves, its parent included.
+    assert.deepEqual(restored.folder, ok(back));
+    assert.equal(restored.folder.parentId, desk.id);
     assert.equal(
       await count("SELECT count(*)::int AS n FROM audit"),
       audits + 1,

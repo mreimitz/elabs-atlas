@@ -63838,8 +63838,20 @@ async function assetCommentsWalk(browser, origin, { ownerName }) {
   const threadsOf = async (page, id) =>
     (await apiAgain(page, "GET", `/api/v1/documents/${id}/comments?status=all`))
       .body?.threads ?? [];
-  /** The other person finds the thread in their panel, opens it, replies; the first sees it. */
-  const replyRoundTrip = async (label, from, to, threadId, reply) => {
+  /**
+   * The other person finds the thread in their panel, opens it, replies; the first sees it:
+   * within 20 seconds when the change stream announces it (`comment.changed`), or, with
+   * `fallback`, on the panel's stream-up fallback read (`STREAM_FALLBACK_POLL_MS`, 60 s, in
+   * src/state/poll-cadence.ts), for a first person the notice does not reach.
+   */
+  const replyRoundTrip = async (
+    label,
+    from,
+    to,
+    threadId,
+    reply,
+    { fallback = false } = {},
+  ) => {
     const card = panel(to).locator(`li[data-thread="${threadId}"]`);
     await verify(
       `${label}: the thread appears for the other person within 20 seconds`,
@@ -63853,8 +63865,13 @@ async function assetCommentsWalk(browser, origin, { ownerName }) {
     await field.press("Control+Enter");
     await expect(thread(to)).toContainText(reply, { timeout: 15000 });
     await verify(
-      `${label}: the reply reaches the first person within 20 seconds`,
-      () => expect(thread(from)).toContainText(reply, { timeout: 25000 }),
+      fallback
+        ? `${label}: the reply reaches the first person on the panel's next fallback read, within 60 seconds`
+        : `${label}: the reply reaches the first person within 20 seconds`,
+      () =>
+        expect(thread(from)).toContainText(reply, {
+          timeout: fallback ? 75000 : 25000,
+        }),
     );
   };
 
@@ -63917,12 +63934,17 @@ async function assetCommentsWalk(browser, origin, { ownerName }) {
     },
   );
   await showPanel(owner);
+  // Dana reads the AWS file as its Public publication only (everyone below its owners is a
+  // reader there, policy.mjs), so no `comment.changed` notice reaches her: that event goes to
+  // readers with draft access (DG-339 rule "draft", event-services.mjs). Her open panel reads
+  // the reply on its 60-second fallback instead.
   await replyRoundTrip(
     "Catalog entry",
     dana,
     owner,
     entryThread?.id,
     `Noted for the next catalog release ${stamp}`,
+    { fallback: true },
   );
   await shot(owner, "asset-comments-catalog-dark");
   // The catalog entry is shared by every run: the walk takes its thread down again. Atlas
@@ -66978,8 +67000,10 @@ async function elementLinksWalk(browser, origin, { name }) {
   })();
   check("Setup: the person's own principal", self !== null);
   const folderName = "Element links proof";
+  // In the person's own Personal area: a top-level folder needs an administrator, which the
+  // step's person is only after an earlier step's grant (the walk runs steps in any order).
   const folder = await apiAgain(page, "POST", "/api/v1/folders", {
-    parentId: null,
+    parentId: root,
     name: folderName,
     accessMode: "restricted",
     owners: [self],

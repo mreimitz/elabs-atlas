@@ -199,6 +199,38 @@ function servicesFrom(env) {
   });
 }
 
+/** The server's rule for one release metadata value (shared with the About tab's parser). */
+const RELEASE_METADATA = /^[a-zA-Z0-9._+-]{1,128}$/;
+
+function releaseMetadata(env, name) {
+  const value = env[name];
+  if (value === undefined || value === "") return null;
+  if (typeof value !== "string" || !RELEASE_METADATA.test(value))
+    throw new Error("Invalid release metadata configuration.");
+  return value;
+}
+
+/**
+ * DG-389 (contract A2): the release `GET /api/version` names, each member a string or null.
+ * The image build bakes ATLAS_VERSION (semantic version), ATLAS_BUILD (date name
+ * `1.<yymmdd>.<hhmmss>`) and ATLAS_COMMIT (40 hex) from scripts/release/version.mjs.
+ * The deploy-time ATLAS_RELEASE_VERSION and ATLAS_RELEASE_COMMIT win over the baked build
+ * and commit when set: production names a revision when it rolls it out, and announcements
+ * and feedback already key on that name. An empty value counts as unset.
+ * @returns {{version: string|null, build: string|null, commit: string|null}}
+ */
+export function releaseFromEnv(env = process.env) {
+  return Object.freeze({
+    version: releaseMetadata(env, "ATLAS_VERSION"),
+    build:
+      releaseMetadata(env, "ATLAS_RELEASE_VERSION") ??
+      releaseMetadata(env, "ATLAS_BUILD"),
+    commit:
+      releaseMetadata(env, "ATLAS_RELEASE_COMMIT") ??
+      releaseMetadata(env, "ATLAS_COMMIT"),
+  });
+}
+
 /** Environment config is deployment metadata, never identity or readiness proof. */
 export function loadManagedConfig(env = process.env) {
   const host = env.ATLAS_HOST ?? "127.0.0.1";
@@ -210,19 +242,13 @@ export function loadManagedConfig(env = process.env) {
   const distDir = env.ATLAS_DIST_DIR ?? defaultDist;
   if (typeof distDir !== "string" || !distDir || distDir.includes("\0"))
     throw new Error("Invalid ATLAS_DIST_DIR configuration.");
-  function metadata(name) {
-    const value = env[name];
-    if (value === undefined || value === "") return null;
-    if (!/^[a-zA-Z0-9._+-]{1,128}$/.test(value))
-      throw new Error("Invalid release metadata configuration.");
-    return value;
-  }
   const config = {
     host,
     port: +portText,
     distDir: resolve(distDir),
-    releaseVersion: metadata("ATLAS_RELEASE_VERSION"),
-    releaseCommit: metadata("ATLAS_RELEASE_COMMIT"),
+    releaseVersion: releaseMetadata(env, "ATLAS_RELEASE_VERSION"),
+    releaseCommit: releaseMetadata(env, "ATLAS_RELEASE_COMMIT"),
+    release: releaseFromEnv(env),
   };
   // Non-enumerable: service inputs carry secrets and must never be serialized,
   // spread into logs, or copied by accident.

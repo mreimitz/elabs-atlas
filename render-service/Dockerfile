@@ -42,6 +42,27 @@ RUN node node_modules/playwright-core/cli.js install --with-deps --only-shell ch
 COPY --from=build /stage/fonts/inter/ /usr/local/share/fonts/inter/
 RUN fc-cache -f && fc-list : family | grep -qx 'Inter'
 COPY render-service/service.mjs render-service/start.mjs ./render-service/
+# Contract A4 labels (DG-389). Every image of a release carries the same release facts, so
+# atlas-render carries the release's pack id (org.atlas.pack) although it bundles no pack.
+# `pnpm image:*` passes the real values from
+# scripts/release/version.mjs; a build without these arguments (the registry task
+# until DG-391) carries the placeholders below, never an empty label.
+ARG ATLAS_VERSION=
+ARG ATLAS_BUILD=
+ARG ATLAS_COMMIT=
+ARG ATLAS_CREATED=
+ARG ATLAS_SOURCE=
+ARG ATLAS_SCHEMA=
+ARG ATLAS_PACK_CONTRACT=
+ARG ATLAS_PACK=
+LABEL org.opencontainers.image.version="${ATLAS_VERSION:-0.0.0-unreleased}" \
+      org.opencontainers.image.revision="${ATLAS_COMMIT:-unknown}" \
+      org.opencontainers.image.created="${ATLAS_CREATED:-1970-01-01T00:00:00Z}" \
+      org.opencontainers.image.source="${ATLAS_SOURCE:-unknown}" \
+      org.atlas.build="${ATLAS_BUILD:-unreleased}" \
+      org.atlas.pack-contract="${ATLAS_PACK_CONTRACT:-unknown}" \
+      org.atlas.schema="${ATLAS_SCHEMA:-unknown}" \
+      org.atlas.pack="${ATLAS_PACK:-unknown}"
 USER node
 EXPOSE 8090
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

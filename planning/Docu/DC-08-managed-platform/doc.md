@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-24T08:22:34Z"
+timestamp: "2026-11-24T15:07:23Z"
 status: "current"
 ---
 
@@ -2156,6 +2156,24 @@ Completed 2026-11-23. Roadmap item: [DG-387](/Roadmap/completed/DG-387-compare-s
 - `src/history/story-scene-media.tsx`
 - `src/history/story-scene-tiles.tsx`
 - `src/managed/document-view.tsx`
+
+### DG-389 — Release versions, image labels and the release manifest
+
+Completed 2026-11-24. Roadmap item: [DG-389](/Roadmap/completed/DG-389-release-versions-image-labels/item.md).
+
+**Shipped:** One script (scripts/release/version.mjs) names a release: semantic version (stable from package.json, rc with -rc.N, edge 0.0.0-edge.<12 hex>), the date-name build without leading zeros as azure-release.sh makes it, schema, pack contract range, runtime base and source URL. GET /api/version adds release {version, build, commit} (API contract 1.22.0); Settings, About shows the semantic version and the build date; pnpm dev fills the values from HEAD. The atlas, atlas-ops and atlas-render images carry the eight contract A4 labels from build arguments, and pnpm image:labels reads them back with docker image inspect (exit 1 on a missing, empty or wrong label, 2 when not run). scripts/release/manifest.mjs writes the release manifest, validated against schema/release-manifest.v1.json and naming a digest for every image, and the A6 release-note skeleton. RS-35 contract A is current for these parts in docs/release-artifacts.md.
+
+**Planned vs delivered:** The manifest schema's build pattern accepts the zero-stripped date name (1.260105.30507) instead of the fixture's six fixed digits, because production compares release names as semantic versions; atlas-builder stays optional until DG-390.
+
+**Known gaps:** The registry release task (infra/azure/release-task.yaml) does not pass the label arguments yet, so a registry-built image carries placeholder labels and no ATLAS_VERSION until DG-391; builder image A3 under DG-390.
+
+**Where the code lives:**
+
+- `scripts/release/version.mjs`
+- `scripts/release/manifest.mjs`
+- `scripts/image-labels.mjs`
+- `schema/release-manifest.v1.json`
+- `docs/release-artifacts.md`
 
 ### DG-408 — Heading ids on the remaining write paths
 

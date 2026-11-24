@@ -49,7 +49,6 @@
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
 * [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.
 * [File import in the app through a convert service](DG-388-file-import-convert-service/) - Browse file import in the app through a convert service.
-* [Release versions, image labels and the release manifest](DG-389-release-versions-image-labels/) - Browse release versions, image labels and the release manifest.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
 * [Builder image and the atlas command](DG-390-builder-image-and-the/) - Browse builder image and the atlas command.
 * [Release scripts, channels and the upgrade check](DG-391-release-scripts-channels-and/) - Browse release scripts, channels and the upgrade check.

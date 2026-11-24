@@ -2127,7 +2127,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.18.0 (DG-333) every skill at once as one zip (the bundle).
   // 1.19.0 (DG-224) a story's ::slide in its references.
   // 1.20.0 (DG-343) the named rule on a refusal's error body; 1.21.0 (DG-371) a scene's and the story default's autoplay duration.
-  assert.equal(contract.info.version, "1.21.0");
+  // 1.22.0 (DG-389) the release (version, build, commit) of GET /api/version.
+  assert.equal(contract.info.version, "1.22.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

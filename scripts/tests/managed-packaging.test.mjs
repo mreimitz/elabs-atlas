@@ -927,7 +927,7 @@ test("Dockerfile and .dockerignore: the ops target copies exactly the ops CLIs; 
   assert.match(ops, /rm -rf \/var\/lib\/apt\/lists\/\*/);
   assert.match(ops, /^COPY --from=ops-build \/ops\/ \.\/$/m);
   assert.match(ops, /^USER node$/m);
-  // The runtime stage: unchanged, copying only the staged runtime tree.
+  // The runtime stage copies only the staged runtime tree; DG-389 adds the A4 build arguments, labels and version environment.
   const runtime = section("runtime");
   assert.deepEqual(
     [...runtime.matchAll(/^(COPY|RUN|USER|CMD|ENV|WORKDIR|EXPOSE) .*$/gm)].map(
@@ -937,6 +937,7 @@ test("Dockerfile and .dockerignore: the ops target copies exactly the ops CLIs; 
       "WORKDIR /app",
       "ENV NODE_ENV=production ATLAS_HOST=0.0.0.0 PORT=8080 ATLAS_DIST_DIR=/app/dist",
       "COPY --from=build /runtime/ ./",
+      "ENV ATLAS_VERSION=${ATLAS_VERSION} ATLAS_BUILD=${ATLAS_BUILD} ATLAS_COMMIT=${ATLAS_COMMIT}",
       "USER node",
       "EXPOSE 8080",
       'CMD ["node", "server/managed/start.mjs"]',

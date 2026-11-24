@@ -3,13 +3,15 @@ type: "Research Output"
 title: "Contract draft A: release artifacts"
 description: "Proposal, not a current contract: the four published images, their tags and channels, what the builder image contains, the labels every image carries, the upgrade guarantee, what a release note must state, and a release path that works with and without GitHub Actions."
 tags: ["research", "output", "RS-35"]
-timestamp: "2026-11-21T00:00:00Z"
+timestamp: "2026-11-25T01:00:00Z"
 status: "review"
 ---
 
 # Contract draft A: release artifacts
 
 Status: proposal for owner review. Nothing here is in `docs/` or `schema/`, and no release follows it yet. Fixtures: `scripts/tests/fixtures/release-artifact/`.
+
+Update 2026-11-25: DG-389 made the parts it builds current: A2 versions and the build name, A4 labels on atlas, atlas-ops and atlas-render, the manifest schema (now `schema/release-manifest.v1.json`, with `atlas-builder` optional and a build pattern without leading zeros) and the A6 note, documented in `docs/release-artifacts.md`. The builder image (A3) stays planned under DG-390; push, tags and channels under DG-391.
 
 ## Where Atlas is today
 

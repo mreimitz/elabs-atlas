@@ -24,6 +24,8 @@ import {
   requireLoopback,
   resetDevManaged,
 } from "../dev-managed.mjs";
+// A namespace import, so this file still loads where DG-389's export is missing.
+import * as devManaged from "../dev-managed.mjs";
 // The expected defaults are the active pack's local settings, so the test holds in a fork too.
 import { localSettings } from "../../server/local-settings.mjs";
 const LOCAL = localSettings();
@@ -843,4 +845,41 @@ test("package scripts and gitignore wire the harness; pnpm dev is the hosted har
   const viteConfig = readFileSync(new URL("vite.config.ts", root), "utf8");
   assert.match(viteConfig, /atlasWorkspace\(\)/);
   assert.doesNotMatch(viteConfig, /proxy|dev-managed|ATLAS_DEV/);
+});
+
+test("DG-389: pnpm dev names its run as an edge release of HEAD unless the environment already does", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const now = new Date(Date.UTC(2026, 0, 5, 3, 5, 7));
+  const head = async () => commit;
+  const env = await devManaged.devReleaseEnvironment({}, { head, now });
+  assert.deepEqual(env, {
+    ATLAS_VERSION: "0.0.0-edge.0123456789ab",
+    ATLAS_BUILD: "1.260105.30507",
+    ATLAS_COMMIT: commit,
+  });
+  // What the environment already names stays; only the missing parts are filled.
+  const other = "fedcba9876543210fedcba9876543210fedcba98";
+  assert.deepEqual(
+    await devManaged.devReleaseEnvironment(
+      { ATLAS_VERSION: "1.2.3", ATLAS_BUILD: "", ATLAS_COMMIT: other },
+      { head, now },
+    ),
+    {
+      ATLAS_VERSION: "1.2.3",
+      ATLAS_BUILD: "1.260105.30507",
+      ATLAS_COMMIT: other,
+    },
+  );
+  // No git checkout (or a commit that is not 40 hex): nothing is invented.
+  assert.deepEqual(
+    await devManaged.devReleaseEnvironment({}, { head: async () => null, now }),
+    {},
+  );
+  assert.deepEqual(
+    await devManaged.devReleaseEnvironment(
+      { ATLAS_COMMIT: "abc123" },
+      { head, now },
+    ),
+    { ATLAS_COMMIT: "abc123" },
+  );
 });

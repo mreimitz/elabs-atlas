@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { imageBuildArgs } from "../local-image.mjs";
+import { A4_LABELS } from "../image-labels.mjs";
 
 /**
  * DG-226 render service image: its build context is its own deny-by-default list, it copies
@@ -69,7 +70,13 @@ test("the render image copies only the service, playwright-core and Inter, and r
   assert.ok(
     lines.some((line) => /rm \/stage\/fonts\/inter\/\*\.woff2/.test(line)),
   );
-  assert.ok(!lines.some((line) => /ARG|SECRET|TOKEN/.test(line.split(" ")[0])));
+  // No build argument may carry a secret; the only ARGs are the contract A4 label values
+  // (scripts/image-labels.mjs), each a public build fact.
+  const a4Args = new Set(A4_LABELS.map(({ arg }) => arg));
+  for (const line of lines.filter((l) => l.startsWith("ARG "))) {
+    assert.ok(a4Args.has(line.slice(4).split("=")[0]), `unexpected ${line}`);
+  }
+  assert.ok(!lines.some((line) => /SECRET|TOKEN/.test(line.split(" ")[0])));
   const manifest = JSON.parse(await text("package.json"));
   // The tag is the active pack's local settings (`imagePrefix`; scripts/local-image.mjs).
   assert.equal(

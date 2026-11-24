@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T14:51:06Z"
+timestamp: "2026-11-24T15:07:23Z"
 status: "active"
 ---
 
@@ -79,7 +79,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `active`
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `active`
-* [DG-389-release-versions-image-labels](DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `planned`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-390-builder-image-and-the](DG-390-builder-image-and-the/item.md) — Builder image and the atlas command · `planned`
 * [DG-391-release-scripts-channels-and](DG-391-release-scripts-channels-and/item.md) — Release scripts, channels and the upgrade check · `planned`
@@ -397,6 +396,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-385-story-map-card-details-button](completed/DG-385-story-map-card-details-button/item.md) — Story map: the card's panel button always answers · `done`
 * [DG-386-story-status-stamp](completed/DG-386-story-status-stamp/item.md) — Story status stamp: Draft on exports of an unpublished version · `done`
 * [DG-387-compare-scenes-full-size](completed/DG-387-compare-scenes-full-size/item.md) — Compare versions: scenes at full size · `done`
+* [DG-389-release-versions-image-labels](completed/DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
 * [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
 * [DG-409-research-create-design-line](completed/DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `done`

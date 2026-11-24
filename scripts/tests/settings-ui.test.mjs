@@ -590,10 +590,95 @@ test("About Atlas: the running release, when it went live, and its entry marked 
   );
 });
 
+test("DG-389 About Atlas: the semantic version and the build date from GET /api/version's release", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  // Rolled out: the build is the release name, so its time shows once, as the build date.
+  const rolled = about({
+    release: {
+      version: "1.260105.30507",
+      commit,
+      release: { version: "0.1.0", build: "1.260105.30507", commit },
+    },
+  });
+  assert.match(rolled, /<dd data-slot="about-semver"[^>]*>0\.1\.0<\/dd>/);
+  assert.match(
+    rolled,
+    /<dd data-slot="about-build"><time datetime="2026-01-05T03:05:07\.000Z">/i,
+  );
+  assert.match(rolled, /<dd[^>]*>1\.260105\.30507<\/dd>/);
+  assert.doesNotMatch(rolled, /Last updated/);
+  assert.match(rolled, /<dd[^>]*>0123456<\/dd>/);
+  // An image never rolled out (no release name): still its version and build date.
+  const image = about({
+    release: {
+      version: null,
+      commit: null,
+      release: {
+        version: "0.0.0-edge.0123456789ab",
+        build: "1.261124.90000",
+        commit,
+      },
+    },
+  });
+  assert.doesNotMatch(image, /Development build/);
+  assert.match(
+    image,
+    /data-slot="about-semver"[^>]*>0\.0\.0-edge\.0123456789ab</,
+  );
+  assert.match(image, /<time datetime="2026-11-24T09:00:00\.000Z">/i);
+  assert.match(image, /<dd[^>]*>0123456<\/dd>/);
+  // pnpm dev: the release name "dev" keeps its own row and its update time.
+  const dev = about({
+    release: {
+      version: "dev",
+      commit: null,
+      release: {
+        version: "0.0.0-edge.0123456789ab",
+        build: "1.261124.90000",
+        commit,
+      },
+    },
+  });
+  assert.match(dev, /<dd[^>]*>dev<\/dd>/);
+  assert.match(dev, /Last updated/);
+  // A build that is not a date name shows as it is.
+  assert.match(
+    about({
+      release: {
+        version: null,
+        commit: null,
+        release: { version: "1.2.3", build: "nightly-7", commit: null },
+      },
+    }),
+    /data-slot="about-build"><span[^>]*>nightly-7<\/span>/,
+  );
+  // A release name that is no date, equal to the build: its note's day stays the update time.
+  const undated = about({
+    release: {
+      version: "1.0.0",
+      commit: null,
+      release: { version: "1.0.0", build: "1.0.0", commit: null },
+    },
+  });
+  assert.match(undated, /Last updated/);
+  assert.match(undated, /<time datetime="2026-10-11">/i);
+  assert.match(undated, /data-slot="about-build"><span[^>]*>1\.0\.0<\/span>/);
+});
+
 test("About Atlas: a development build has no release name, no update time, no current entry", () => {
   const html = about({ release: { version: null, commit: null } });
   assert.match(html, /Development build/);
   assert.doesNotMatch(html, /Last updated/);
+  assert.equal(
+    about({
+      release: {
+        version: null,
+        commit: null,
+        release: { version: null, build: null, commit: null },
+      },
+    }),
+    html,
+  );
   assert.deepEqual(entries(html).current, []);
 });
 
@@ -746,7 +831,12 @@ test("GET /api/version: release fields are names or null; anything else is refus
       releaseVersion: "1.261014.134039",
       releaseCommit: "c6608ace",
     }),
-    { version: "1.261014.134039", commit: "c6608ace" },
+    {
+      version: "1.261014.134039",
+      commit: "c6608ace",
+      // A server before contract 1.22.0 (mid-rollout) names no release.
+      release: { version: null, build: null, commit: null },
+    },
   );
   assert.deepEqual(
     ui.parseVersionResponse({
@@ -755,8 +845,52 @@ test("GET /api/version: release fields are names or null; anything else is refus
       releaseVersion: null,
       releaseCommit: null,
     }),
-    { version: null, commit: null },
+    {
+      version: null,
+      commit: null,
+      release: { version: null, build: null, commit: null },
+    },
   );
+  // DG-389: the semantic version, the build (date name) and the commit.
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  assert.deepEqual(
+    ui.parseVersionResponse({
+      version: 1,
+      mode: "managed",
+      releaseVersion: "1.260105.30507",
+      releaseCommit: commit,
+      release: { version: "0.1.0-rc.1", build: "1.260105.30507", commit },
+    }),
+    {
+      version: "1.260105.30507",
+      commit,
+      release: { version: "0.1.0-rc.1", build: "1.260105.30507", commit },
+    },
+  );
+  // A malformed `release` names none, but keeps the release name feedback keys on.
+  const named = {
+    version: 1,
+    releaseVersion: "1.260105.30507",
+    releaseCommit: commit,
+  };
+  for (const release of [
+    null,
+    [],
+    "0.1.0",
+    { version: "0.1.0", build: null },
+    { version: "<b>1</b>", build: null, commit: null },
+    { version: null, build: 1, commit: null },
+    { version: null, build: null, commit: "x".repeat(129) },
+  ])
+    assert.deepEqual(
+      ui.parseVersionResponse({ ...named, release }),
+      {
+        version: "1.260105.30507",
+        commit,
+        release: { version: null, build: null, commit: null },
+      },
+      JSON.stringify(release),
+    );
   for (const body of [
     null,
     "<!doctype html>",

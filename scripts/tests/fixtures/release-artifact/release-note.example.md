@@ -1,11 +1,11 @@
 # Atlas 1.4.2
 
-PROPOSAL (RS-35, contract draft A). Invented example of the required release-note fields; no such release exists.
+Invented example of the required release-note fields (docs/release-artifacts.md); no such release exists.
 
 ## Version and build
 
 - Version: 1.4.2 (stable)
-- Build: 1.270312.091500
+- Build: 1.270312.91500
 - Commit: 0123456789abcdef0123456789abcdef01234567
 
 ## Migration

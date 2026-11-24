@@ -2310,10 +2310,10 @@ async function beaWalk(browser, origin) {
   await verify(
     "Bea: About Atlas shows this server's release and the release notes, newest first",
     async () => {
-      const running = await page.evaluate(
-        async () =>
-          (await (await fetch("/api/version")).json()).releaseVersion ?? null,
+      const answer = await page.evaluate(async () =>
+        (await fetch("/api/version")).json(),
       );
+      const running = answer.releaseVersion ?? null;
       const version = dialog.locator('[data-slot="about-version"]');
       // DG-382: the render service line is for administrators only.
       await expect(
@@ -2324,6 +2324,28 @@ async function beaWalk(browser, origin) {
           ? version.getByText(running, { exact: true })
           : version.getByText("Development build", { exact: true }),
       ).toBeVisible({ timeout: 30000 });
+      // DG-389 (contract A2): the semantic version and the build date of the release
+      // `GET /api/version` names (pnpm dev names its run as an edge release of HEAD).
+      const { release } = answer;
+      expect(release?.version).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+      expect(release?.build).toMatch(/^1\.\d{1,6}\.\d{1,6}$/);
+      expect(release?.commit).toMatch(/^[0-9a-f]{40}$/);
+      await expect(version.locator('[data-slot="about-semver"]')).toHaveText(
+        release.version,
+      );
+      // The build is the date name 1.<yymmdd>.<hhmmss> (UTC, leading zeros dropped).
+      const [, day, time] = release.build.split(".");
+      const [yy, mo, dd] = day.padStart(6, "0").match(/../g);
+      const [hh, mi, ss] = time.padStart(6, "0").match(/../g);
+      await expect(
+        version.locator('[data-slot="about-build"] time'),
+      ).toHaveAttribute(
+        "datetime",
+        `20${yy}-${mo}-${dd}T${hh}:${mi}:${ss}.000Z`,
+      );
+      await expect(
+        version.locator('[data-slot="about-build"] time'),
+      ).toBeVisible();
       const notes = dialog.getByRole("list", { name: "Release notes" });
       const entries = notes.locator(":scope > li");
       expect(await entries.count()).toBeGreaterThan(1);

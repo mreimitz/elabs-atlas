@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 import { layeredStarterContent } from "../server/organization-pack-starters.mjs";
 import { loadOrganizationPack } from "../server/organization-pack.mjs";
 import { localSettings } from "../server/local-settings.mjs";
+import { releaseName } from "./release/version.mjs";
 
 /**
  * `pnpm dev` (also `pnpm dev:managed`): the hosted (managed) Atlas on a developer machine, with
@@ -1185,6 +1186,40 @@ export async function stageDevStarterContent({
   return { packId, directory };
 }
 
+/** The checkout's HEAD commit, or null outside a git checkout. */
+async function headCommit() {
+  try {
+    const { stdout } = await exec("git", ["rev-parse", "HEAD"], { cwd: root });
+    return stdout.trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * DG-389: names this run as an `edge` release of the checkout's HEAD
+ * (scripts/release/version.mjs), so Settings › About and `GET /api/version` show real
+ * values. Sets ATLAS_VERSION, ATLAS_BUILD and ATLAS_COMMIT only where `env` has none
+ * (an empty value counts as none); a commit it cannot name leaves them all as they were.
+ * @returns {Promise<Record<string, string|undefined>>} `env`, changed in place
+ */
+export async function devReleaseEnvironment(
+  env,
+  { head = headCommit, now = new Date() } = {},
+) {
+  const commit = env.ATLAS_COMMIT || (await head());
+  let name;
+  try {
+    name = releaseName({ channel: "edge", commit, now });
+  } catch {
+    return env;
+  }
+  if (!env.ATLAS_VERSION) env.ATLAS_VERSION = name.version;
+  if (!env.ATLAS_BUILD) env.ATLAS_BUILD = name.build;
+  if (!env.ATLAS_COMMIT) env.ATLAS_COMMIT = name.commit;
+  return env;
+}
+
 /**
  * Starts database, managed server and Vite. Returns `{ origin, apiPort, database }`;
  * `lifecycle.stop()` closes Vite and the managed server (and, with --ephemeral,
@@ -1370,11 +1405,16 @@ export async function startDevManaged(
     }
     lifecycle.check();
 
-    const [{ startManagedServer }, { shutdownManagedServer }] =
-      await Promise.all([
-        import("../server/managed/start.mjs"),
-        import("../server/managed/app.mjs"),
-      ]);
+    const [
+      { startManagedServer },
+      { shutdownManagedServer },
+      { releaseFromEnv },
+    ] = await Promise.all([
+      import("../server/managed/start.mjs"),
+      import("../server/managed/app.mjs"),
+      import("../server/managed/config.mjs"),
+    ]);
+    await devReleaseEnvironment(process.env);
     const server = await startManagedServer({
       config: {
         host: listenHost,
@@ -1382,6 +1422,8 @@ export async function startDevManaged(
         distDir: await writeApiPlaceholder(runDir, origin),
         releaseVersion: "dev",
         releaseCommit: null,
+        // DG-389: the image's version, build and commit, as the hosted image names them.
+        release: releaseFromEnv(process.env),
       },
       logger: output.logger,
       dependencies: composed.dependencies,

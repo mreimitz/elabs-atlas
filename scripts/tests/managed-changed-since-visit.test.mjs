@@ -139,7 +139,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.18.0 (DG-333) every skill at once as one zip (the bundle).
   // 1.19.0 (DG-224) a story's ::slide in its references.
   // 1.20.0 (DG-343) the named rule on a refusal's error body; 1.21.0 (DG-371) a scene's and the story default's autoplay duration.
-  assert.equal(managedContract.info.version, "1.21.0");
+  // 1.22.0 (DG-389) the release (version, build, commit) of GET /api/version.
+  assert.equal(managedContract.info.version, "1.22.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

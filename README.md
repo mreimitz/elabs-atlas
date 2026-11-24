@@ -73,6 +73,7 @@ An organization changes its **theme** and **seed content** and nothing else. Bot
 - File format: [YAML dialect v1](docs/dialect-v1.md) (and [v0](docs/dialect-v0.md), [v2](docs/dialect-v2.md))
 - Hosted server: [managed server](docs/managed-server.md), [platform contract](docs/managed-platform-contract.md), [storage](docs/managed-storage.md), [policy](docs/managed-policy.md)
 - AI clients: [hosted MCP](docs/managed-mcp.md) and [personal API keys](docs/managed-api-keys.md)
+- Releases: [release artifacts](docs/release-artifacts.md) (versions, image labels, release manifest and note)
 - Catalog: [managed catalog](docs/managed-catalog.md)
 
 The UI is built on the published `@elabs-ai/components-*` 6.0.0 packages; `src/compat/` and `patches/` bridge gaps in published dependencies until a release replaces them.

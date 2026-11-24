@@ -28,7 +28,8 @@ COPY workspace/templates/ ./workspace/templates/
 COPY public/icons/ ./public/icons/
 # The organization packs (docs/organization-pack.md; .dockerignore keeps each pack's
 # split/ working folder out). ATLAS_PACK chooses one (--build-arg ATLAS_PACK=<id>);
-# unset or empty, the loader's default rule applies.
+# unset or empty, the loader's default rule applies. `pnpm image:*` passes the host-resolved
+# pack id as ATLAS_PACK: it selects the bundled pack here and is the org.atlas.pack label below.
 COPY pack/ ./pack/
 ARG ATLAS_PACK=
 RUN pnpm build:managed
@@ -62,6 +63,25 @@ WORKDIR /app
 ENV NODE_ENV=production
 # Root-owned (COPY default) so the unprivileged user cannot modify it.
 COPY --from=ops-build /ops/ ./
+# Contract A4 labels (DG-389). `pnpm image:*` passes the real values from
+# scripts/release/version.mjs; a build without these arguments (the registry task
+# until DG-391) carries the placeholders below, never an empty label.
+ARG ATLAS_VERSION=
+ARG ATLAS_BUILD=
+ARG ATLAS_COMMIT=
+ARG ATLAS_CREATED=
+ARG ATLAS_SOURCE=
+ARG ATLAS_SCHEMA=
+ARG ATLAS_PACK_CONTRACT=
+ARG ATLAS_PACK=
+LABEL org.opencontainers.image.version="${ATLAS_VERSION:-0.0.0-unreleased}" \
+      org.opencontainers.image.revision="${ATLAS_COMMIT:-unknown}" \
+      org.opencontainers.image.created="${ATLAS_CREATED:-1970-01-01T00:00:00Z}" \
+      org.opencontainers.image.source="${ATLAS_SOURCE:-unknown}" \
+      org.atlas.build="${ATLAS_BUILD:-unreleased}" \
+      org.atlas.pack-contract="${ATLAS_PACK_CONTRACT:-unknown}" \
+      org.atlas.schema="${ATLAS_SCHEMA:-unknown}" \
+      org.atlas.pack="${ATLAS_PACK:-unknown}"
 USER node
 CMD ["node", "-e", "console.error('atlas-ops runs one operator CLI per job, for example: node scripts/migrate-managed.mjs');process.exit(2)"]
 
@@ -72,6 +92,28 @@ WORKDIR /app
 ENV NODE_ENV=production ATLAS_HOST=0.0.0.0 PORT=8080 ATLAS_DIST_DIR=/app/dist
 # Root-owned (COPY default) so the unprivileged runtime user cannot modify it.
 COPY --from=build /runtime/ ./
+# Contract A4 labels (DG-389). `pnpm image:*` passes the real values from
+# scripts/release/version.mjs; a build without these arguments (the registry task
+# until DG-391) carries the placeholders below, never an empty label.
+ARG ATLAS_VERSION=
+ARG ATLAS_BUILD=
+ARG ATLAS_COMMIT=
+ARG ATLAS_CREATED=
+ARG ATLAS_SOURCE=
+ARG ATLAS_SCHEMA=
+ARG ATLAS_PACK_CONTRACT=
+ARG ATLAS_PACK=
+LABEL org.opencontainers.image.version="${ATLAS_VERSION:-0.0.0-unreleased}" \
+      org.opencontainers.image.revision="${ATLAS_COMMIT:-unknown}" \
+      org.opencontainers.image.created="${ATLAS_CREATED:-1970-01-01T00:00:00Z}" \
+      org.opencontainers.image.source="${ATLAS_SOURCE:-unknown}" \
+      org.atlas.build="${ATLAS_BUILD:-unreleased}" \
+      org.atlas.pack-contract="${ATLAS_PACK_CONTRACT:-unknown}" \
+      org.atlas.schema="${ATLAS_SCHEMA:-unknown}" \
+      org.atlas.pack="${ATLAS_PACK:-unknown}"
+# The app reads these (server/managed/config.mjs); an empty value means unset, so the
+# placeholders above never become the reported version.
+ENV ATLAS_VERSION=${ATLAS_VERSION} ATLAS_BUILD=${ATLAS_BUILD} ATLAS_COMMIT=${ATLAS_COMMIT}
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

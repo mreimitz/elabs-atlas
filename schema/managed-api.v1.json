@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.21.0",
+    "version": "1.22.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -26010,9 +26010,38 @@
           "releaseCommit": {
             "type": ["string", "null"],
             "maxLength": 4096
+          },
+          "release": {
+            "description": "DG-389 (API contract 1.22.0, contract A2): the running release. `version` is the semantic version (`0.1.0`, `1.5.0-rc.1`, `0.0.0-edge.<12 hex>`), `build` the date name `1.<UTC yymmdd>.<UTC hhmmss>` without leading zeros (the deploy-time ATLAS_RELEASE_VERSION when set, else the image's ATLAS_BUILD), `commit` the full commit (ATLAS_RELEASE_COMMIT when set, else ATLAS_COMMIT). Each is null when the server was given none. `releaseVersion` and `releaseCommit` stay what announcements and feedback key on.",
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": ["string", "null"],
+                "maxLength": 128,
+                "pattern": "^[a-zA-Z0-9._+-]{1,128}$"
+              },
+              "build": {
+                "type": ["string", "null"],
+                "maxLength": 128,
+                "pattern": "^[a-zA-Z0-9._+-]{1,128}$"
+              },
+              "commit": {
+                "type": ["string", "null"],
+                "maxLength": 128,
+                "pattern": "^[a-zA-Z0-9._+-]{1,128}$"
+              }
+            },
+            "required": ["version", "build", "commit"],
+            "additionalProperties": false
           }
         },
-        "required": ["version", "mode", "releaseVersion", "releaseCommit"],
+        "required": [
+          "version",
+          "mode",
+          "releaseVersion",
+          "releaseCommit",
+          "release"
+        ],
         "additionalProperties": false
       },
       "Grant": {

@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Written by scripts/release/manifest.mjs (DG-389); contract: docs/release-artifacts.md. atlas-builder is optional until DG-390 builds it.",
+  "title": "Atlas release manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "build",
+    "commit",
+    "channel",
+    "schema",
+    "packContract",
+    "runtimeBase",
+    "migration",
+    "contractChanges",
+    "images"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "$comment": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+    },
+    "build": {
+      "description": "The date name 1.<yymmdd>.<hhmmss>, each part read as a decimal number so leading zeros drop (scripts/release/version.mjs).",
+      "type": "string",
+      "pattern": "^1\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})$"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "channel": {
+      "enum": ["edge", "rc", "stable"]
+    },
+    "schema": {
+      "description": "The database schema version the code supports.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "packContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["oldest", "current"],
+      "properties": {
+        "oldest": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "current": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "runtimeBase": {
+      "type": "string",
+      "pattern": "@sha256:[0-9a-f]{64}$"
+    },
+    "migration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["added", "previousReleaseRuns"],
+      "properties": {
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "previousReleaseRuns": {
+          "type": "boolean"
+        }
+      }
+    },
+    "contractChanges": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pack", "api", "mcp", "environment"],
+      "properties": {
+        "pack": {
+          "type": "string"
+        },
+        "api": {
+          "type": "string"
+        },
+        "mcp": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["atlas", "atlas-ops", "atlas-render"],
+      "description": "Image digests by name. atlas-builder is optional until DG-390 builds it.",
+      "properties": {
+        "atlas": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "atlas-ops": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "atlas-render": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "atlas-builder": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    }
+  }
+}

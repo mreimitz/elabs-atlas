@@ -182,6 +182,13 @@ export async function createManagedServer({
             mode: "managed",
             releaseVersion: config.releaseVersion,
             releaseCommit: config.releaseCommit,
+            // DG-389: the semantic version, the build (date name) and the commit;
+            // a configuration that names none answers nulls, never a missing member.
+            release: {
+              version: config.release?.version ?? null,
+              build: config.release?.build ?? null,
+              commit: config.release?.commit ?? null,
+            },
           });
         }
         const managed = managedRoute(path, req.method);

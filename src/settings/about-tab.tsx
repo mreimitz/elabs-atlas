@@ -9,6 +9,10 @@
  *
  * The update time is read from the release name (`releaseTime`), not stamped into the build:
  * the production bundle must stay reproducible (`pnpm check:managed-reproducible`).
+ *
+ * DG-389 (contract A2): the box also shows the semantic version and the build date of
+ * `GET /api/version`'s `release` (the build is a date name, read the same way). Announcements
+ * and feedback stay keyed on the release name (`releaseVersion`).
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { DialogSection, Text } from "@elabs-ai/components-ui";
@@ -81,7 +85,9 @@ function RenderServiceLine({
 export const ABOUT_LABELS = {
   version: "Version",
   versionHint: "The Atlas release this server runs.",
+  semanticVersion: "Version",
   release: "Release",
+  build: "Build date",
   lastUpdated: "Last updated",
   commit: "Commit",
   notRecorded: "Not recorded",
@@ -129,6 +135,18 @@ function useRunningRelease(skip: boolean): VersionState {
   return state;
 }
 
+/** A release time in the viewer's own time zone; the release name itself is UTC. */
+function ReleaseTimeValue({ at }: { at: Date }) {
+  return (
+    <time dateTime={at.toISOString()}>
+      {at.toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })}
+    </time>
+  );
+}
+
 function ReleaseFacts({
   release,
   note,
@@ -136,7 +154,11 @@ function ReleaseFacts({
   release: RunningRelease;
   note: ReleaseNote | undefined;
 }) {
-  if (!release.version)
+  // DG-389: the semantic version and the build (date name) the image was given.
+  const semver = release.release?.version ?? null;
+  const build = release.release?.build ?? null;
+  const commit = release.release?.commit ?? release.commit;
+  if (!release.version && !semver && !build)
     return (
       <div className="flex flex-col gap-1">
         <Text className="font-medium">{ABOUT_LABELS.development}</Text>
@@ -144,32 +166,62 @@ function ReleaseFacts({
       </div>
     );
   const at = releaseTime(release.version);
+  const built = releaseTime(build);
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-body">
-      <dt className="text-muted-foreground">{ABOUT_LABELS.release}</dt>
-      <dd className="font-mono tabular-nums break-all">{release.version}</dd>
-      <dt className="text-muted-foreground">{ABOUT_LABELS.lastUpdated}</dt>
-      <dd>
-        {at ? (
-          // The viewer's own time zone; the release name itself is UTC.
-          <time dateTime={at.toISOString()}>
-            {at.toLocaleString(undefined, {
-              dateStyle: "medium",
-              timeStyle: "short",
-            })}
-          </time>
-        ) : note ? (
-          <time dateTime={note.date}>{formatReleaseDay(note.date)}</time>
-        ) : (
-          ABOUT_LABELS.notRecorded
-        )}
-      </dd>
-      {release.commit ? (
+      {semver ? (
+        <>
+          <dt className="text-muted-foreground">
+            {ABOUT_LABELS.semanticVersion}
+          </dt>
+          <dd
+            data-slot="about-semver"
+            className="font-mono tabular-nums break-all"
+          >
+            {semver}
+          </dd>
+        </>
+      ) : null}
+      {release.version ? (
+        <>
+          <dt className="text-muted-foreground">{ABOUT_LABELS.release}</dt>
+          <dd className="font-mono tabular-nums break-all">
+            {release.version}
+          </dd>
+        </>
+      ) : null}
+      {build ? (
+        <>
+          <dt className="text-muted-foreground">{ABOUT_LABELS.build}</dt>
+          <dd data-slot="about-build">
+            {built ? (
+              <ReleaseTimeValue at={built} />
+            ) : (
+              <span className="font-mono tabular-nums break-all">{build}</span>
+            )}
+          </dd>
+        </>
+      ) : null}
+      {/* Rolled out, the build is the release name: its time is already the build date.
+          A name that is no date keeps its release note's day here. */}
+      {release.version && !(release.version === build && built) ? (
+        <>
+          <dt className="text-muted-foreground">{ABOUT_LABELS.lastUpdated}</dt>
+          <dd>
+            {at ? (
+              <ReleaseTimeValue at={at} />
+            ) : note ? (
+              <time dateTime={note.date}>{formatReleaseDay(note.date)}</time>
+            ) : (
+              ABOUT_LABELS.notRecorded
+            )}
+          </dd>
+        </>
+      ) : null}
+      {commit ? (
         <>
           <dt className="text-muted-foreground">{ABOUT_LABELS.commit}</dt>
-          <dd className="font-mono tabular-nums">
-            {release.commit.slice(0, 7)}
-          </dd>
+          <dd className="font-mono tabular-nums">{commit.slice(0, 7)}</dd>
         </>
       ) : null}
     </dl>

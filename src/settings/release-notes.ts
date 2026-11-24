@@ -843,29 +843,64 @@ export function currentNoteIndex(
   return notes[0] && !notes[0].version ? 0 : -1;
 }
 
+/**
+ * DG-389 (contract A2): `GET /api/version`'s `release`, the semantic version, the build (the
+ * date name `1.<yymmdd>.<hhmmss>`, UTC) and the commit; `null` where the server was given none.
+ */
+export interface ReleaseName {
+  version: string | null;
+  build: string | null;
+  commit: string | null;
+}
+
 /** What `GET /api/version` says about the running release; `null` where the server was given none. */
 export interface RunningRelease {
+  /** `releaseVersion`, the deploy-time name announcements and feedback key on. */
   version: string | null;
   commit: string | null;
+  /** DG-389: the release's semantic version, build and commit (absent from older fixtures). */
+  release?: ReleaseName;
 }
 
 /** The server's own rule for release metadata (`server/managed/config.mjs`). */
 const RELEASE_METADATA = /^[a-zA-Z0-9._+-]{1,128}$/;
 
-/** `GET /api/version`'s body as a `RunningRelease`, or `null` when it is not one. */
+/** A release metadata value: the name, `null`, or `undefined` when it is neither. */
+function metadataField(
+  body: Record<string, unknown>,
+  name: string,
+): string | null | undefined {
+  const item = body[name];
+  if (item === null) return null;
+  return typeof item === "string" && RELEASE_METADATA.test(item)
+    ? item
+    : undefined;
+}
+
+/** `GET /api/version`'s `release`, or all null when it is missing or not well formed. */
+function parseReleaseName(raw: unknown): ReleaseName {
+  const none = { version: null, build: null, commit: null };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return none;
+  const fields = raw as Record<string, unknown>;
+  const version = metadataField(fields, "version");
+  const build = metadataField(fields, "build");
+  const commit = metadataField(fields, "commit");
+  return version === undefined || build === undefined || commit === undefined
+    ? none
+    : { version, build, commit };
+}
+
+/**
+ * `GET /api/version`'s body as a `RunningRelease`, or `null` when it is not one. A `release`
+ * that is missing (a server older than contract 1.22.0, during a rollout) or not well formed
+ * names none, and never costs the release name announcements and feedback key on.
+ */
 export function parseVersionResponse(value: unknown): RunningRelease | null {
   if (!value || typeof value !== "object") return null;
   const body = value as Record<string, unknown>;
-  const field = (name: string): string | null | undefined => {
-    const item = body[name];
-    if (item === null) return null;
-    return typeof item === "string" && RELEASE_METADATA.test(item)
-      ? item
-      : undefined;
-  };
-  const version = field("releaseVersion");
-  const commit = field("releaseCommit");
+  const version = metadataField(body, "releaseVersion");
+  const commit = metadataField(body, "releaseCommit");
   if (body.version !== 1 || version === undefined || commit === undefined)
     return null;
-  return { version, commit };
+  return { version, commit, release: parseReleaseName(body.release) };
 }

@@ -2397,8 +2397,15 @@ test("errors and foundation payloads preserve precise fail-closed contract", () 
     "mode",
     "releaseVersion",
     "releaseCommit",
+    "release",
   ]);
   assert.equal(schemas.Version.properties.version.const, 1);
+  // DG-389 (contract A2): the release is always there, each member a name or null.
+  const release = schemas.Version.properties.release;
+  assert.equal(release.additionalProperties, false);
+  assert.deepEqual(release.required, ["version", "build", "commit"]);
+  for (const name of release.required)
+    assert.deepEqual(release.properties[name].type, ["string", "null"]);
   assert.equal(schemas.Live.properties.status.const, "live");
   assert.equal(schemas.Ready.properties.status.const, "ready");
   // Readiness names the hosted MCP state (the operator switch), nothing more.

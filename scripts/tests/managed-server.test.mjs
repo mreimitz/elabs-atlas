@@ -20,6 +20,8 @@ import {
   shutdownManagedServer,
 } from "../../server/managed/app.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
+// A namespace import, so this file still loads where DG-389's export is missing.
+import * as managedConfig from "../../server/managed/config.mjs";
 import { MCP_BODY_BYTES } from "../../server/managed/routes/mcp.mjs";
 import {
   waitForExit,
@@ -140,6 +142,11 @@ test("managed configuration is explicit, bounded, and does not derive readiness 
   assert.equal(config.port, 6181);
   assert.equal(config.releaseVersion, null);
   assert.equal(config.releaseCommit, null);
+  assert.deepEqual(config.release, {
+    version: null,
+    build: null,
+    commit: null,
+  });
   assert.equal(config.identity, undefined);
   assert.equal(
     loadManagedConfig({
@@ -162,6 +169,57 @@ test("managed configuration is explicit, bounded, and does not derive readiness 
   );
 });
 
+test("DG-389: the release names the image's version, build and commit; the deploy-time name and commit win", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const deployed = "fedcba9876543210fedcba9876543210fedcba98";
+  // Baked into the image only (a locally built image, never rolled out).
+  const image = {
+    ATLAS_VERSION: "0.1.0-rc.2+meta.1",
+    ATLAS_BUILD: "1.260105.30507",
+    ATLAS_COMMIT: commit,
+  };
+  const baked = loadManagedConfig(image);
+  assert.deepEqual(baked.release, {
+    version: "0.1.0-rc.2+meta.1",
+    build: "1.260105.30507",
+    commit,
+  });
+  // The announcements' and feedback's key stays the deploy-time name only.
+  assert.equal(baked.releaseVersion, null);
+  assert.equal(baked.releaseCommit, null);
+  assert.deepEqual(managedConfig.releaseFromEnv(image), baked.release);
+  // Rolled out: the release workflow's name and commit win over the image's.
+  const rolled = loadManagedConfig({
+    ...image,
+    ATLAS_RELEASE_VERSION: "1.261124.120000",
+    ATLAS_RELEASE_COMMIT: deployed,
+  });
+  assert.deepEqual(rolled.release, {
+    version: "0.1.0-rc.2+meta.1",
+    build: "1.261124.120000",
+    commit: deployed,
+  });
+  assert.equal(rolled.releaseVersion, "1.261124.120000");
+  // An empty value is unset, so the next source answers.
+  assert.deepEqual(
+    loadManagedConfig({
+      ...image,
+      ATLAS_VERSION: "",
+      ATLAS_RELEASE_VERSION: "",
+      ATLAS_RELEASE_COMMIT: "",
+    }).release,
+    { version: null, build: "1.260105.30507", commit },
+  );
+  assert.ok(Object.isFrozen(rolled.release));
+  for (const name of ["ATLAS_VERSION", "ATLAS_BUILD", "ATLAS_COMMIT"])
+    for (const value of ["1.0.0\nX-Injected: 1", "<b>1</b>", "x".repeat(129)])
+      assert.throws(
+        () => loadManagedConfig({ [name]: value }),
+        /Invalid release metadata/,
+        `${name}=${JSON.stringify(value)}`,
+      );
+});
+
 test("real server exposes liveness and release metadata while session, all local APIs, and MCP stay closed", async (t) => {
   const { port } = await running(t);
   const live = await call(port, "/health/live");
@@ -172,6 +230,7 @@ test("real server exposes liveness and release metadata while session, all local
     mode: "managed",
     releaseVersion: null,
     releaseCommit: null,
+    release: { version: null, build: null, commit: null },
   });
   for (const path of [
     "/api",
@@ -902,6 +961,9 @@ test("executable starts without Vite or adapters, reports sanitized release info
         ATLAS_DIST_DIR: distDir,
         ATLAS_RELEASE_VERSION: "1.2.3",
         ATLAS_RELEASE_COMMIT: "abc123",
+        ATLAS_VERSION: "0.1.0",
+        ATLAS_BUILD: "1.260105.30507",
+        ATLAS_COMMIT: "0123456789abcdef0123456789abcdef01234567",
         ENTRA_TENANT_ID: "configured-but-unverified",
         DATABASE_URL: "secret-unverified",
       },
@@ -923,6 +985,8 @@ test("executable starts without Vite or adapters, reports sanitized release info
     mode: "managed",
     releaseVersion: "1.2.3",
     releaseCommit: "abc123",
+    // DG-389: the deploy-time name and commit win over the image's build and commit.
+    release: { version: "0.1.0", build: "1.2.3", commit: "abc123" },
   });
   assertError(await call(port, "/health/ready"), 503, "service-unavailable");
   const exited = waitForExit(child, { output: () => logs });

@@ -699,11 +699,11 @@ test("Shared: an owned folder offers New folder… and Delete folder…; a Perso
   const html = render(h(ui.ManagedNavigation), managedSession());
   assert.match(
     html,
-    /aria-label="Actions for folder Team Platform" data-menu-items="show-in-explorer rename move new-diagram import-yaml import-folder new-folder share delete shared-move"/,
+    /aria-label="Actions for folder Team Platform" data-menu-items="show-in-explorer rename move new-diagram import-file import-folder new-folder share delete shared-move"/,
   );
   assert.match(
     html,
-    /aria-label="Actions for folder Personal" data-menu-items="show-in-explorer move new-diagram import-yaml import-folder new-folder share"/,
+    /aria-label="Actions for folder Personal" data-menu-items="show-in-explorer move new-diagram import-file import-folder new-folder share"/,
   );
   // An owned folder is draggable; a Personal root never is. On a server without the Personal
   // endpoint the person's own root is listed here but is no Shared item: no place to arrange.
@@ -728,7 +728,7 @@ test("Shared: an owned folder offers New folder… and Delete folder…; a Perso
   // The Personal area's own menu: never Move or Delete for the root.
   assert.match(
     html,
-    /aria-label="Actions for your Personal area" data-menu-items="show-in-explorer new-diagram import-yaml import-folder new-folder new-project new-product new-product-from-catalog"/,
+    /aria-label="Actions for your Personal area" data-menu-items="show-in-explorer new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog"/,
   );
   assert.doesNotMatch(html, new RegExp(`data-managed-folder="${root.id}"`));
   // A session that refuses folder management (directory-outage grace) offers no Delete;
@@ -742,7 +742,7 @@ test("Shared: an owned folder offers New folder… and Delete folder…; a Perso
   );
   assert.match(
     grace,
-    /aria-label="Actions for folder Team Platform" data-menu-items="show-in-explorer move new-diagram import-yaml import-folder access"/,
+    /aria-label="Actions for folder Team Platform" data-menu-items="show-in-explorer move new-diagram import-file import-folder access"/,
   );
   assert.doesNotMatch(
     grace,
@@ -1034,7 +1034,7 @@ test("areas list their fixed folders first, in slot order; Personal comes by nam
   assert.ok(decoyAt < at(html, 'id="managed-area-public"'));
   assert.equal(
     menuOf(html, "Examples"),
-    "rename move new-diagram import-yaml import-folder new-folder share delete shared-move",
+    "rename move new-diagram import-file import-folder new-folder share delete shared-move",
   );
   // No obsolete "Create Templates/Components folder…" actions.
   assert.doesNotMatch(html, /Create (?:Templates|Components) folder/);
@@ -1046,7 +1046,7 @@ test("fixed folders offer no Share, Rename, Move or Delete; inside Public only a
   // DG-297: Personal has no fixed children; folders named like the former fixed ones get the
   // owner's full menu, like any other Personal folder (before: only create and Access).
   const ownerMenu =
-    "rename move new-diagram import-yaml import-folder new-folder new-project new-product new-product-from-catalog share publish-folder delete";
+    "rename move new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share publish-folder delete";
   const personalMenus = [
     ...html
       .slice(0, at(html, 'id="managed-area-shared"'))
@@ -1080,11 +1080,11 @@ test("fixed folders offer no Share, Rename, Move or Delete; inside Public only a
   const admin = render(h(ui.ManagedNavigation), administrator());
   assert.equal(
     menuOf(admin, "Templates"),
-    "new-diagram import-yaml import-folder new-folder access",
+    "new-diagram import-file import-folder new-folder access",
   );
   assert.equal(
     menuOf(admin, "Architecture"),
-    "rename move new-diagram import-yaml import-folder new-folder access delete",
+    "rename move new-diagram import-file import-folder new-folder access delete",
   );
   assert.match(
     admin,
@@ -1105,7 +1105,7 @@ test("fixed folders offer no Share, Rename, Move or Delete; inside Public only a
   );
   assert.equal(
     menuOf(refused, "Templates"),
-    "new-diagram import-yaml import-folder access",
+    "new-diagram import-file import-folder access",
   );
 });
 
@@ -1113,7 +1113,7 @@ test("inside Public a co-owner manages their folder and below it, and reads ever
   const f = prepareAreas({ coOwner: true });
   const html = render(h(ui.ManagedNavigation), managedSession());
   const managed =
-    "rename move new-diagram import-yaml import-folder new-folder access delete";
+    "rename move new-diagram import-file import-folder new-folder access delete";
   assert.equal(menuOf(html, "Architecture"), managed);
   assert.equal(menuOf(html, "Deeper"), managed);
   assert.equal(menuOf(html, "Integration"), "access");
@@ -1149,7 +1149,7 @@ test("inside Public a co-owner manages their folder and below it, and reads ever
     );
 });
 
-test("Import YAML… from a folder menu: each picked file becomes a document there; a refusal does not stop the rest", async () => {
+test("Import file… from a folder menu: each picked file becomes a document there; a refusal does not stop the rest", async () => {
   const f = prepareAreas();
   const state = ui.managedNavStore.get();
   const sent = [];

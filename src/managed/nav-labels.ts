@@ -47,7 +47,7 @@ export const NAV_LABELS = {
   /** DG-153: a catalog vendor's or entry's one menu entry in the explorer. */
   openOnCatalog: "Open on the Catalog page",
   newDiagram: "New asset…",
-  importYaml: "Import YAML…",
+  importFile: "Import file…",
   newFolder: "New folder…",
   share: "Share…",
   access: "Access…",

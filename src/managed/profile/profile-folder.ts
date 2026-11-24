@@ -58,7 +58,7 @@ export function isOneItemFolder(
 /** The "New…" and import items of a folder's menu: each makes something inside the folder. */
 const CREATES_INSIDE = [
   "new-diagram",
-  "import-yaml",
+  "import-file",
   "import-folder",
   "new-folder",
   "new-project",

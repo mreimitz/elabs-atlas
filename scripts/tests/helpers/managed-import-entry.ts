@@ -1,4 +1,4 @@
-// One module graph for the hosted Import YAML test: the store it prepares is the one read.
+// One module graph for the hosted YAML import test (the YAML part of Import file…): the store it prepares is the one read.
 export {
   MANAGED_FILE_LABELS,
   documentPermissions,

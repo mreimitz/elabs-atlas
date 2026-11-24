@@ -103,7 +103,7 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    it, and its grants are Chris and Bea.
  * 9. Hosted features that local mode had (DG-109, DG-111): an administrator (Bea after step
  *    8, Alex with `--origin`) writes documentation for a catalog entry. Bea imports a YAML
- *    file through File → Import YAML (the server keeps it byte for byte); its
+ *    file through File → Import file (the server keeps it byte for byte); its
  *    catalog-referenced node opens that documentation and "View in catalog"; ⌘K lists hosted
  *    documents under "Documents" by title (never `atlas:managed:`) and opens one; Home's
  *    four collection entries open the collection pages, and a vendor under the sidebar's
@@ -157,7 +157,7 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  * 17c. Inside Public (DG-127), a person without the administrator role sees the six fixed
  *    folders in order, each offering Access… only, and their Access dialog offers no sharing;
  *    an administrator's fixed-folder menu offers its create item (New asset…, or New
- *    template… in Public/Templates), Import YAML…, Import folder…, New folder… and Access… only; New folder…
+ *    template… in Public/Templates), Import file…, Import folder…, New folder… and Access… only; New folder…
  *    there has no "Restricted folder" choice, sends the administrator as owner and shows the
  *    folder under Public/Diagrams, which its own menu then deletes. An administrator's Access… on an
  *    ordinary Public folder searches people to add as Co-owner, the only role, and keeps one
@@ -174,7 +174,7 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    selected, a click outside, a tab chosen and a document opened each close it, focus going
  *    back where it was opened from, and focus comes back inside it after a dialog. Its grid draws Home's cover cards (one height per row, covers 3:2 or wider, a
  *    folder's large glyph and item count); its New button is Home's, offering New asset…,
- *    Import YAML…, Import folder… (DG-201) and New folder…. Its list shows six columns (four under 48rem) that fit at
+ *    Import file…, Import folder… (DG-201) and New folder…. Its list shows six columns (four under 48rem) that fit at
  *    1440 and 1024, a folder's "Folder · N items" and a document's dates; the Name header and
  *    the Sort menu share one sort (folders first) that survives a reload. Its column view has a
  *    column per level, one tab stop, Right into a folder and Left out, the item menus and drops,
@@ -312,7 +312,9 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    he is back on the document with the text restored and saved, nothing left kept.
  * fileImportWalk (DG-388): a PDF imported as a private draft from the Create dialog's "A file"
  *    and by a drop on Personal / Documents, through a fake convert service on 127.0.0.1 the walk
- *    hands to the hosted mode it starts; the report is shown once; with the service answered
+ *    hands to the hosted mode it starts; the report is shown once; the folder menu's one
+ *    "Import file…" takes a YAML, a PDF and a Markdown file in one pick and routes each by type
+ *    (a document, a draft that opens, a plain refusal); with the service answered
  *    unavailable the option is disabled with one sentence. Skipped with `--origin`.
  * feedbackWalk (DG-308): the walk starts a fake GitHub API on 127.0.0.1 and hands it to the hosted
  *    mode it starts (`ATLAS_FEEDBACK_GITHUB_API_URL`). The administrator sets a repository and a
@@ -4646,7 +4648,7 @@ async function parityWalk(origin, { bea, admin, adminName }) {
   );
 
   // DG-111 step 3 (DG-187: the folder menu imports; a diagram's File menu replaces its own
-  // content instead): Import YAML… in the folder menu creates a new document from the file.
+  // content instead): Import file… in the folder menu creates a new document from the file.
   // DG-297 (d138acd5): Personal has no fixed folders, so Bea's ordinary Personal folder
   // "Diagrams" is made (by api(), see FORMER_PERSONAL_FOLDERS) before the page loads; a tree
   // read earlier would not list it. The import still goes into a folder she chose by its menu.
@@ -4660,8 +4662,8 @@ async function parityWalk(origin, { bea, admin, adminName }) {
   await bea.locator('[data-slot="document-file-menu"]').first().click();
   const publishedMenu = await openedMenuItems(bea);
   check(
-    "Bea: a read-only published diagram's File menu has no Import YAML… (DG-187) and keeps Copy link",
-    !publishedMenu.includes("Import YAML…") &&
+    "Bea: a read-only published diagram's File menu has no Import file… (DG-187) and keeps Copy link",
+    !publishedMenu.includes("Import file…") &&
       publishedMenu.some((label) => /^Copy link/.test(label)),
     publishedMenu.join("|"),
   );
@@ -4672,7 +4674,7 @@ async function parityWalk(origin, { bea, admin, adminName }) {
     .click();
   const [chooser] = await Promise.all([
     bea.waitForEvent("filechooser", { timeout: 30000 }),
-    (await menuChoice(bea, "Import YAML…")).click(),
+    (await menuChoice(bea, "Import file…")).click(),
   ]);
   const imported = await responseTo(
     bea,
@@ -4681,7 +4683,7 @@ async function parityWalk(origin, { bea, admin, adminName }) {
   );
   const importedBody = await imported.json().catch(() => ({}));
   check(
-    "Bea: Import YAML creates a hosted document from the picked file (201)",
+    "Bea: Import file creates a hosted document from the picked file (201)",
     imported.status() === 201 && typeof importedBody.id === "string",
     `${imported.status()} ${importedBody.code ?? importedBody.title ?? ""}`,
   );
@@ -8455,7 +8457,7 @@ async function publicReaderWalk(origin, { reader, readerName }) {
 
 /**
  * Step 17c (DG-127): an administrator inside Public, from the sidebar. A fixed Public folder
- * offers its create item (New asset…, or New template… in Public/Templates), Import YAML…,
+ * offers its create item (New asset…, or New template… in Public/Templates), Import file…,
  * Import folder… (DG-201), New folder… and Access… (never Share, Rename, Move or Delete) and its
  * Access dialog offers no sharing; New folder… there has no "Restricted folder" choice and
  * sends the administrator as the owner (owners and a folder-owner grant); the ordinary folder
@@ -8489,9 +8491,9 @@ async function publicCreateWalk(origin, { admin, adminName }) {
       .click();
     const fixedItems = await openedMenuItems(admin);
     check(
-      `${who}: the fixed Public/${name} folder offers ${create}, Import YAML…, Import folder…, New folder… and Access… only`,
+      `${who}: the fixed Public/${name} folder offers ${create}, Import file…, Import folder…, New folder… and Access… only`,
       afterShowInExplorer(fixedItems)?.join("|") ===
-        `${create}|Import YAML…|Import folder…|New folder…|Access…`,
+        `${create}|Import file…|Import folder…|New folder…|Access…`,
       fixedItems.join("|"),
     );
     if (name === "Assets") {
@@ -9976,9 +9978,9 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
   // DG-297 (New project…, New product… at the Personal top) and DG-259
   // 33cbd2d0 (From catalog entry… right after New product…) extend the menu.
   check(
-    `${who} (explorer): New offers New asset…, Import YAML…, Import folder…, New folder…, New project…, New product… and From catalog entry…`,
+    `${who} (explorer): New offers New asset…, Import file…, Import folder…, New folder…, New project…, New product… and From catalog entry…`,
     newMenuItems.join("|") ===
-      "New asset…|Import YAML…|Import folder…|New folder…|New project…|New product…|From catalog entry…",
+      "New asset…|Import file…|Import folder…|New folder…|New project…|New product…|From catalog entry…",
     newMenuItems.join("|"),
   );
   await admin.keyboard.press("Escape");
@@ -20838,7 +20840,7 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
 }
 
 /**
- * Step 21f (DG-131): Import YAML… in a folder menu checks references first. The shop and the
+ * Step 21f (DG-131): Import file… in a folder menu checks references first. The shop and the
  * cart go into the administrator's Personal/Diagrams folder together. The shop names an
  * unknown catalog part and the cart by its file name: the review lists only the unknown part,
  * the person picks AWS Glue, and Import creates the cart first. The shop's text differs from
@@ -20846,7 +20848,7 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
  * cart, and opening it draws the cart. Adds two diagrams to that folder.
  */
 async function folderImportWalk(origin, { admin, adminName }) {
-  const who = `${adminName}: Import YAML… with a broken reference`;
+  const who = `${adminName}: Import file… with a broken reference`;
   const area = await api(admin, "GET", "/api/v1/personal?limit=50");
   const diagrams = area.body?.children?.items?.find(
     (folder) => folder.slot === "personal-diagrams",
@@ -20863,9 +20865,9 @@ async function folderImportWalk(origin, { admin, adminName }) {
     .click();
   const items = await openedMenuItems(admin);
   check(
-    `${who}: the folder menu offers Import YAML… right under New asset…`,
-    items.includes("Import YAML…") &&
-      items.indexOf("Import YAML…") === items.indexOf("New asset…") + 1,
+    `${who}: the folder menu offers Import file… right under New asset…`,
+    items.includes("Import file…") &&
+      items.indexOf("Import file…") === items.indexOf("New asset…") + 1,
     items.join("|"),
   );
   // The bodies are read later: a body read inside the handler may finish after the toast shows.
@@ -20880,7 +20882,7 @@ async function folderImportWalk(origin, { admin, adminName }) {
   admin.on("response", collect);
   const [chooser] = await Promise.all([
     admin.waitForEvent("filechooser", { timeout: 30000 }),
-    (await menuChoice(admin, "Import YAML…")).click(),
+    (await menuChoice(admin, "Import file…")).click(),
   ]);
   await chooser.setFiles([FOLDER_IMPORT_SHOP, FOLDER_IMPORT_CART]);
   const review = admin.getByRole("dialog", { name: "Review references" });
@@ -54876,7 +54878,7 @@ async function adminTabStatesWalk(origin, { admin, adminName }) {
  * `shellDialogProof`): Settings, Create an API key with its one-time secret, Revoke key, the
  * Users row dialogs (Suspend, Sign out and revoke keys, Change role, View folders owned), the
  * Users bulk Suspend and Sign out, Publish… and Publish to Public… from the File menu of a
- * Personal diagram in a folder Chris reads, and Import YAML…'s Review references. Each dialog closes by its Cancel (or Close)
+ * Personal diagram in a folder Chris reads, and Import file…'s Review references. Each dialog closes by its Cancel (or Close)
  * unchanged, except the key, which is created and revoked again. In the light and the dark
  * theme. Chris's and Dana's rows exist (the step signs them in first). The diagram is deleted
  * again.
@@ -55141,7 +55143,7 @@ async function dialogShellWalk(origin, { admin, adminName }) {
       );
       await cancel(toPublic);
 
-      // Import YAML…'s Review references (md), cancelled: nothing is imported.
+      // Import file…'s Review references (md), cancelled: nothing is imported.
       await freshHome(admin, origin, adminName);
       await openSidebar(admin);
       await areaItem(admin, "personal")
@@ -55159,7 +55161,7 @@ async function dialogShellWalk(origin, { admin, adminName }) {
       admin.on("request", watchImports);
       const [chooser] = await Promise.all([
         admin.waitForEvent("filechooser", { timeout: 30000 }),
-        (await menuChoice(admin, "Import YAML…")).click(),
+        (await menuChoice(admin, "Import file…")).click(),
       ]);
       await chooser.setFiles([FOLDER_IMPORT_SHOP, FOLDER_IMPORT_CART]);
       const review = admin.getByRole("dialog", { name: "Review references" });
@@ -70231,10 +70233,10 @@ async function copyTableWalk(origin, { admin, adminName }) {
  * shows the same actions in the same relative order on the Home card, the Explorer row and the
  * title menu, with Copy link on each. "Replace content…" follows Export, asks before it writes,
  * and Cancel leaves the content as it was. The Personal root's right-click and "…" menus list
- * the same entries. A folder menu draws New asset…, Import YAML…, Import folder… and New
- * folder… inside one "New" submenu. A Catalog folder's menu offers no New asset… or Import YAML…. The fourth
+ * the same entries. A folder menu draws New asset…, Import file…, Import folder… and New
+ * folder… inside one "New" submenu. A Catalog folder's menu offers no New asset… or Import file…. The fourth
  * item surface, the sidebar tree row, keeps the same relative order; Copy link, Rename… and
- * Make a copy are on all four; a document's title menu keeps the order with no Import YAML…
+ * Make a copy are on all four; a document's title menu keeps the order with no Import file…
  * or Replace content…, and offers Replace from Markdown… instead (DG-201). The sidebar's and the Explorer
  * tree's menus of one folder list the same entries. Both the diagram and the document are
  * published by their owner first (a copy needs a publication). Adds one diagram to
@@ -70338,10 +70340,10 @@ async function surfaceMenusWalk(origin, { admin, adminName }) {
   const home = await homeMenu();
   const exportAt = title.findIndex((label) => /^Export/.test(label));
   check(
-    `${who}: the title menu has Replace content… right after Export and no Import YAML…`,
+    `${who}: the title menu has Replace content… right after Export and no Import file…`,
     exportAt >= 0 &&
       title[exportAt + 1] === "Replace content…" &&
-      !title.includes("Import YAML…"),
+      !title.includes("Import file…"),
     title.join("|"),
   );
   const shown = `${home.join("|")} / ${row.join("|")} / ${title.join("|")}`;
@@ -70394,7 +70396,7 @@ async function surfaceMenusWalk(origin, { admin, adminName }) {
     four,
   );
 
-  // A document's title menu: the same order, no Import YAML…, no Replace content… (a diagram's),
+  // A document's title menu: the same order, no Import file…, no Replace content… (a diagram's),
   // and Replace from Markdown… in their place (DG-201, owner decision 2026-10-24).
   const documentsFolder = area.body?.children?.items?.find(
     (folder) => folder.slot === "personal-documents",
@@ -70424,11 +70426,11 @@ async function surfaceMenusWalk(origin, { admin, adminName }) {
   const paperTitle = await openedMenuItems(admin);
   await closeMenu();
   check(
-    `${who}: a document's title menu has Copy link, Rename…, Make a copy and Replace from Markdown…, and no Import YAML… or Replace content…`,
+    `${who}: a document's title menu has Copy link, Rename…, Make a copy and Replace from Markdown…, and no Import file… or Replace content…`,
     ["Copy link", "Rename…", "Make a copy"].every((entry) =>
       paperTitle.includes(entry),
     ) &&
-      !paperTitle.includes("Import YAML…") &&
+      !paperTitle.includes("Import file…") &&
       !paperTitle.includes("Replace content…") &&
       paperTitle.includes("Replace from Markdown…"),
     paperTitle.join("|"),
@@ -70562,13 +70564,13 @@ async function surfaceMenusWalk(origin, { admin, adminName }) {
   // DG-297 (an ordinary Personal folder takes New project…, New product…)
   // and DG-259 33cbd2d0 (From catalog entry… right after New product…).
   check(
-    `${who}: a folder menu draws New asset…, Import YAML…, Import folder…, New folder…, New project…, New product… and From catalog entry… inside one New submenu`,
+    `${who}: a folder menu draws New asset…, Import file…, Import folder…, New folder…, New project…, New product… and From catalog entry… inside one New submenu`,
     triggerShown &&
       parentItems.includes("New") &&
       !parentItems.some((item) =>
         [
           "New asset…",
-          "Import YAML…",
+          "Import file…",
           "Import folder…",
           "New folder…",
           "New project…",
@@ -70577,11 +70579,11 @@ async function surfaceMenusWalk(origin, { admin, adminName }) {
         ].includes(item),
       ) &&
       subItems.join("|") ===
-        "New asset…|Import YAML…|Import folder…|New folder…|New project…|New product…|From catalog entry…",
+        "New asset…|Import file…|Import folder…|New folder…|New project…|New product…|From catalog entry…",
     `menu ${parentItems.join("|")}; New ${subItems.join("|")}`,
   );
 
-  // A Catalog folder: no New asset…, no Import YAML…. DG-299 (8cc145c7): the Catalog is its
+  // A Catalog folder: no New asset…, no Import file…. DG-299 (8cc145c7): the Catalog is its
   // own area beside Public, and its root has no "…" row (the area's header only opens and
   // closes it), so the menu checked is an ordinary folder's made in the Catalog area; a folder
   // anywhere in the Catalog tree is offered neither (folderOffers, inCatalogTree).
@@ -70619,10 +70621,10 @@ async function surfaceMenusWalk(origin, { admin, adminName }) {
   const catalogItems = await openedMenuItems(admin);
   await closeMenu();
   check(
-    `${who}: a Catalog folder's menu offers no New asset… and no Import YAML…`,
+    `${who}: a Catalog folder's menu offers no New asset… and no Import file…`,
     catalogItems.length > 0 &&
       !catalogItems.includes("New asset…") &&
-      !catalogItems.includes("Import YAML…"),
+      !catalogItems.includes("Import file…"),
     catalogItems.join("|"),
   );
   const catalogFolderGone = await api(
@@ -75964,6 +75966,85 @@ async function fileImportWalk(origin, { admin, adminName }) {
     `${second.doc.body?.visibility} ${second.doc.body?.kind} ${second.doc.body?.folderId}`,
   );
 
+  // b2. "Import file…" in the folder menu (owner requirement 2026-11-24): one picker for YAML,
+  // PDF and Office files, and each picked file goes by its own type. The YAML file becomes a
+  // document through the YAML import, the PDF a private draft that opens, and a Markdown file
+  // is refused with a plain notice; all three in one pick.
+  await freshHome(admin, origin, adminName);
+  await openSidebar(admin);
+  await expect(row).toBeVisible({ timeout: 30000 });
+  await row.click();
+  const [picker] = await Promise.all([
+    admin.waitForEvent("filechooser", { timeout: 30000 }),
+    (await menuChoice(admin, "Import file…")).click(),
+  ]);
+  const accept = await picker.element().getAttribute("accept");
+  check(
+    `${who}: the folder menu's Import file… opens one picker for YAML, PDF, Word, PowerPoint and Excel, several at once`,
+    accept === ".yaml,.yml,application/yaml,text/yaml,.pdf,.docx,.pptx,.xlsx" &&
+      picker.isMultiple(),
+    `${accept} multiple=${picker.isMultiple()}`,
+  );
+  const yamlTitle = `Picked ${randomUUID().slice(0, 8)}`;
+  const isCreate = answers("POST", (path) => path === "/api/v1/documents");
+  const yamlMade = admin.waitForResponse(isCreate, { timeout: 60000 });
+  const pdfMade = admin.waitForResponse(isImport, { timeout: 60000 });
+  const convertBefore = fakeConvert.requests.length;
+  await picker.setFiles([
+    pdf("Picked review.pdf"),
+    {
+      name: "picked.yaml",
+      mimeType: "application/yaml",
+      buffer: Buffer.from(`diagram: "1"\ntitle: ${yamlTitle}\n`),
+    },
+    {
+      name: "notes.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from("# Notes\n"),
+    },
+  ]);
+  const [yamlAnswer, pdfAnswer] = await Promise.all([yamlMade, pdfMade]);
+  const yamlBody = await yamlAnswer.json().catch(() => ({}));
+  const pdfBody = await pdfAnswer.json().catch(() => ({}));
+  const pickedSent = fakeConvert.requests.slice(convertBefore);
+  const yamlHead =
+    typeof yamlBody.id === "string" ? await headOf(admin, yamlBody.id) : null;
+  check(
+    `${who}: the picked YAML file becomes a document there through the YAML import, kept as written (201)`,
+    yamlAnswer.status() === 201 &&
+      yamlHead?.document?.folderId === documents.id &&
+      yamlHead?.yaml === `diagram: "1"\ntitle: ${yamlTitle}\n`,
+    `${yamlAnswer.status()} ${yamlHead?.document?.folderId} ${JSON.stringify(yamlHead?.yaml)}`,
+  );
+  check(
+    `${who}: the picked PDF goes to the convert service alone and becomes a draft there (201)`,
+    pdfAnswer.status() === 201 &&
+      new URL(pdfAnswer.url()).pathname ===
+        `/api/v1/folders/${documents.id}/file-imports` &&
+      pickedSent.length === 1 &&
+      pickedSent[0].body.fileName === "Picked review.pdf",
+    `${pdfAnswer.status()} ${pdfAnswer.url()} ${pickedSent.map((r) => r.body.fileName).join(",")}`,
+  );
+  await verify(
+    `${who}: the Markdown file is refused in plain words, the YAML import reports its file, and the PDF's draft opens`,
+    async () => {
+      const refused = admin
+        .locator('[data-sonner-toast][data-type="error"]')
+        .filter({ hasText: "“notes.md” was not imported" });
+      await expect(refused).toHaveCount(1, { timeout: 30000 });
+      await expect(refused).toContainText(
+        "Atlas imports YAML, PDF, Word, PowerPoint and Excel files.",
+      );
+      await expect(
+        admin.getByText("Imported 1 file into “Documents”").first(),
+      ).toBeVisible({ timeout: 30000 });
+      expect(await openedDocument(admin, droppedBody.documentId)).toBe(
+        pdfBody.documentId,
+      );
+    },
+  );
+  await shot(admin, "file-import-menu");
+
   // c. Without a convert service: the option is disabled with its one sentence.
   const service = /\/api\/v1\/file-import-service$/;
   const unavailable = (route) =>
@@ -78034,7 +78115,7 @@ async function publicEditWalk(
       );
       await expect(items).not.toHaveAttribute(
         "data-menu-items",
-        /\b(new-diagram|import-yaml|import-folder|new-folder|new-project)\b/,
+        /\b(new-diagram|import-file|import-folder|new-folder|new-project)\b/,
       );
     },
   );
@@ -78047,7 +78128,7 @@ async function publicEditWalk(
     });
     await expect(items).not.toHaveAttribute(
       "data-menu-items",
-      /\b(new-[a-z-]+|import-yaml|import-folder)\b/,
+      /\b(new-[a-z-]+|import-file|import-folder)\b/,
     );
   });
   await toggle(publicProjects?.id).click();

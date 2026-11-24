@@ -2,10 +2,10 @@
  * DG-111 step 4: hosted "Promote lens to marketecture diagram". Local mode writes the promoted
  * file next to the source, and every tile drills into it with `ref: ws/<source path>`. Hosted
  * mode gives the same action this target, which creates a NEW document through the ordinary
- * create route (`POST /documents`, as Import YAML does) and opens nothing itself:
+ * create route (`POST /documents`, as Import file does for YAML) and opens nothing itself:
  *
  * - The folder is the source's own when the source is editable for this session, otherwise
- *   Personal/Diagrams (`importTargetFolder`, the rule Import YAML uses). The folder decides the kind, as
+ *   Personal/Diagrams (`importTargetFolder`, the rule Import file uses). The folder decides the kind, as
  *   in the Create dialog.
  * - A hosted `ws/` reference resolves only through an exact dependency pin, so the create call
  *   pins the tiles' one reference to the source's current (head) revision:

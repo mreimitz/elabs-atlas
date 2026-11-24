@@ -5,7 +5,7 @@
  *   label and one icon per action; Replace content… follows Export and precedes Move to Trash;
  *   Replace from Markdown… (DG-201) is a document's only, a diagram keeping Replace content…;
  * - the folder menu's groups are the folder's own actions, the New submenu, Access, Delete; a
- *   catalog folder offers no New diagram, Import YAML or Import folder… (DG-201);
+ *   catalog folder offers no New diagram, Import file or Import folder… (DG-201);
  * - every surface only hides entries: whatever it offers, the builder's list keeps the
  *   definition's order and never holds an entry the definition does not define, and
  *   `menuOrderProblems` names a reordered list or an undefined entry;
@@ -80,7 +80,7 @@ const FOLDER_ORDER = [
   "move",
   // New submenu
   "new-diagram",
-  "import-yaml",
+  "import-file",
   "import-folder",
   "new-folder",
   "new-project",
@@ -177,7 +177,7 @@ test("one label and one icon per item action", () => {
   assert.equal(new Set(labels).size, labels.length, labels.join(", "));
 });
 
-test("Replace content… follows Export and precedes Move to Trash; no Import YAML on an item", () => {
+test("Replace content… follows Export and precedes Move to Trash; no Import file on an item", () => {
   const order = ids(ui.ITEM_ACTIONS);
   const replace = order.indexOf("replace-content");
   assert.ok(replace > order.indexOf("export"));
@@ -186,7 +186,7 @@ test("Replace content… follows Export and precedes Move to Trash; no Import YA
   assert.equal(byId.get("replace-content").label, "Replace content…");
   assert.equal(byId.get("replace-markdown").label, "Replace from Markdown…");
   assert.equal(byId.get("delete").label, "Move to Trash…");
-  assert.ok(!ui.ITEM_ACTIONS.some((entry) => /Import YAML/.test(entry.label)));
+  assert.ok(!ui.ITEM_ACTIONS.some((entry) => /Import file/.test(entry.label)));
   // A diagram's title menu offers Replace content…; a document's never does.
   const all = offerAll(ITEM_ORDER);
   assert.ok(
@@ -276,7 +276,7 @@ test("a surface cannot add an entry the item definition lacks", () => {
     { kind: "diagram" },
     {
       ...offerAll(["open", "delete"]),
-      "import-yaml": { run },
+      "import-file": { run },
       frobnicate: { run },
     },
   );
@@ -387,7 +387,7 @@ test("every folder surface only hides entries: order kept, nothing added", () =>
   assert.deepEqual(ids(entries), ["new-folder"]);
 });
 
-test("a catalog folder offers catalog actions, never New diagram or Import YAML", () => {
+test("a catalog folder offers catalog actions, never New diagram or Import file", () => {
   for (const surface of FOLDER_SURFACES) {
     const list = ids(
       ui.folderActionEntries(
@@ -397,7 +397,7 @@ test("a catalog folder offers catalog actions, never New diagram or Import YAML"
       ),
     );
     assert.ok(!list.includes("new-diagram"), surface);
-    assert.ok(!list.includes("import-yaml"), surface);
+    assert.ok(!list.includes("import-file"), surface);
     assert.ok(!list.includes("import-folder"), surface);
     assert.ok(list.includes("new-folder"), surface);
   }
@@ -436,7 +436,7 @@ test("the New menu is the New submenu alone, with the folder's own New label", (
   );
   assert.deepEqual(ids(entries), [
     "new-diagram",
-    "import-yaml",
+    "import-file",
     "import-folder",
     "new-folder",
     "new-project",
@@ -460,7 +460,7 @@ test("the New menu is the New submenu alone, with the folder's own New label", (
   );
   assert.deepEqual(ids(groups[1].entries), [
     "new-diagram",
-    "import-yaml",
+    "import-file",
     "import-folder",
     "new-folder",
     "new-project",
@@ -486,8 +486,8 @@ test("menuOrderProblems names a reordered list and an entry the definition lacks
   assert.equal(ui.menuOrderProblems("item", ["access", "rename"]).length, 1);
   assert.equal(ui.menuOrderProblems("item", ["open", "open"]).length, 1);
   assert.match(
-    ui.menuOrderProblems("item", ["open", "import-yaml"])[0],
-    /import-yaml: not defined/,
+    ui.menuOrderProblems("item", ["open", "import-file"])[0],
+    /import-file: not defined/,
   );
   assert.equal(ui.menuOrderProblems("folder", ["delete", "rename"]).length, 1);
   assert.equal(

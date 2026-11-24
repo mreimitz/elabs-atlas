@@ -140,6 +140,85 @@ test("the file type check: PDF, Word, PowerPoint and Excel by extension, any cas
   assert.equal(ui.FILE_IMPORT_ACCEPT, ".pdf,.docx,.pptx,.xlsx");
 });
 
+test("Import file… routes by extension: YAML to the YAML import, PDF and Office to the convert service, the rest refused", () => {
+  for (const name of ["a.yaml", "B.YML", "x.y.yaml", "Plan.Yaml"])
+    assert.equal(ui.importRoute(name), "yaml", name);
+  for (const name of ["a.pdf", "Plan.DOCX", "deck.pptx", "sheet.xlsx"])
+    assert.equal(ui.importRoute(name), "convert", name);
+  for (const name of [
+    ".yaml",
+    ".pdf",
+    "a.md",
+    "a.zip",
+    "a.yaml.txt",
+    "a.doc",
+    "",
+  ])
+    assert.equal(ui.importRoute(name), "unsupported", name);
+  // One picker holds both sets of types.
+  assert.deepEqual(ui.IMPORT_FILE_ACCEPT.split(","), [
+    ".yaml",
+    ".yml",
+    "application/yaml",
+    "text/yaml",
+    ".pdf",
+    ".docx",
+    ".pptx",
+    ".xlsx",
+  ]);
+  assert.equal(
+    ui.FILE_IMPORT_LABELS.unsupported,
+    "Atlas imports YAML, PDF, Word, PowerPoint and Excel files.",
+  );
+  assert.equal(
+    ui.FILE_IMPORT_LABELS.refused(["a.md"]),
+    "“a.md” was not imported",
+  );
+  assert.equal(
+    ui.FILE_IMPORT_LABELS.refused(["a.md", "b.zip"]),
+    "2 files were not imported",
+  );
+});
+
+test("a mixed pick: each file goes to its own route, refusals first, YAML before the conversions", async () => {
+  const file = (name) => ({ name });
+  const files = [
+    "one.yaml",
+    "deck.pptx",
+    "notes.md",
+    "two.yml",
+    "a.pdf",
+    "b.zip",
+  ].map(file);
+  const calls = [];
+  await ui.importFilesByType(files, {
+    yaml: async (group) => void calls.push(["yaml", group.map((f) => f.name)]),
+    convert: async (group) =>
+      void calls.push(["convert", group.map((f) => f.name)]),
+    refuse: (group) => void calls.push(["refuse", group.map((f) => f.name)]),
+  });
+  assert.deepEqual(calls, [
+    ["refuse", ["notes.md", "b.zip"]],
+    ["yaml", ["one.yaml", "two.yml"]],
+    ["convert", ["deck.pptx", "a.pdf"]],
+  ]);
+  // A route with no files is not called; an empty pick calls nothing.
+  calls.length = 0;
+  await ui.importFilesByType([file("only.yaml")], {
+    yaml: async () => void calls.push("yaml"),
+    convert: async () => void calls.push("convert"),
+    refuse: () => void calls.push("refuse"),
+  });
+  assert.deepEqual(calls, ["yaml"]);
+  calls.length = 0;
+  await ui.importFilesByType([], {
+    yaml: async () => void calls.push("yaml"),
+    convert: async () => void calls.push("convert"),
+    refuse: () => void calls.push("refuse"),
+  });
+  assert.deepEqual(calls, []);
+});
+
 test("the strict answer guard takes the contract's FileImport and refuses anything else", () => {
   const validate = managedValidator("FileImport");
   assert.ok(validate(answer()), JSON.stringify(validate.errors));

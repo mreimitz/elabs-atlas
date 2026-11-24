@@ -124,7 +124,7 @@ export interface MenuHandlers {
 
 /** DG-187: the words the two definitions add; every other label is the existing one. */
 export const ACTION_MENU_LABELS = {
-  /** Owner 2026-10-24: a diagram's Import YAML becomes this, asked before replacing. */
+  /** Owner 2026-10-24: a diagram's Import file becomes this, asked before replacing. */
   replaceContent: "Replace content…",
   /** Owner 2026-10-24: a document's counterpart of Replace content (DG-201). */
   replaceFromMarkdown: "Replace from Markdown…",
@@ -474,7 +474,7 @@ export type FolderActionId =
   | "rename"
   | "move"
   | "new-diagram"
-  | "import-yaml"
+  | "import-file"
   | "import-folder"
   | "new-folder"
   | "new-project"
@@ -547,9 +547,9 @@ export const FOLDER_ACTIONS: readonly FolderActionDefinition[] = [
   },
   // The file picker is not a dialog: focus goes back to where the menu was opened.
   {
-    id: "import-yaml",
+    id: "import-file",
     group: "new",
-    label: NAV_LABELS.importYaml,
+    label: NAV_LABELS.importFile,
     Icon: FileUp,
     dialog: false,
     notInCatalog: true,
@@ -665,7 +665,7 @@ export const FOLDER_SURFACE_HIDES: Readonly<
 
 /**
  * What the folder itself decides. `catalog`: it is a catalog folder or below one, where the
- * New submenu offers no New diagram or Import YAML. `newLabel`: New diagram's words where it
+ * New submenu offers no New diagram or Import file. `newLabel`: New diagram's words where it
  * makes something else ("New component…", "New template…").
  */
 export interface FolderActionContext {
@@ -749,7 +749,7 @@ export function menuOrderProblems(
 
 /**
  * The Personal root's own actions (the sidebar's Personal row, the explorer's Personal folder):
- * "New diagram…", "Import YAML…" and "Import folder…" start at the root itself (Personal
+ * "New diagram…", "Import file…" and "Import folder…" start at the root itself (Personal
  * has no fixed folders, DG-297); the root is never shared, renamed, moved or deleted.
  */
 export function personalRootActions(
@@ -760,11 +760,11 @@ export function personalRootActions(
   // The root resolves like any Personal folder, so New project…/New product… follow the same
   // gate (the server accepts the own Personal root as parent).
   const here = actions.within ? actions.within(root, known) : actions;
-  const { newDiagram, importYaml, importFolder } = here;
+  const { newDiagram, importFile, importFolder } = here;
   return {
     ...here,
     newDiagram: newDiagram && ((_, kind) => newDiagram(root, kind)),
-    importYaml: importYaml && (() => importYaml(root)),
+    importFile: importFile && (() => importFile(root)),
     importFolder: importFolder && (() => importFolder(root)),
     share: undefined,
     access: undefined,
@@ -801,8 +801,8 @@ function folderOffer(
       return { run: () => handlers.openFolder?.(folder) };
     case "new-diagram":
       return { run: viaDialog(() => actions.newDiagram?.(folder)) };
-    case "import-yaml":
-      return { run: () => actions.importYaml?.(folder) };
+    case "import-file":
+      return { run: () => actions.importFile?.(folder) };
     case "import-folder":
       return { run: viaDialog(() => actions.importFolder?.(folder)) };
     case "new-folder":
@@ -834,7 +834,7 @@ function folderOffer(
  * The offers for `items` on `folder` (`folderMenuItems` decides the items, `actionsForFolder`
  * the actions), for `folderActionEntries`. `known`: the loaded folders. What the folder decides
  * is carried here, so no surface can forget it: a catalog folder (or below one) is offered no
- * New diagram or Import YAML, and New diagram says "New component…" or "New template…" where
+ * New diagram or Import file, and New diagram says "New component…" or "New template…" where
  * `actions.newLabel` says so.
  */
 export function folderOffers(

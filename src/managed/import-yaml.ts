@@ -1,9 +1,10 @@
 /**
- * Hosted "Import YAML…" (DG-111 step 3). Local mode's Import turns a picked `.yaml` into a NEW
+ * The YAML part of hosted "Import file…" (DG-111 step 3; one entry for YAML, PDF and Office
+ * files since the owner requirement of 2026-11-24, routed by type in `file-import.ts`). Local mode's Import turns a picked `.yaml` into a NEW
  * file in the current folder and opens it (`importYamlFile` in `io/files.ts`). Hosted does the
  * same through the create path: a new document at the person's Personal top, opened for
  * editing. The picker and the size and UTF-8 checks (`readYamlFile`) are local mode's own. A
- * folder menu's "Import YAML…" takes several files at once into that folder and opens none of
+ * folder menu's "Import file…" takes several files at once into that folder and opens none of
  * them. DG-131: before anything is created, every reference of every file is checked
  * (`import-scan.ts`); broken ones go to one review (`import-review.tsx`), picks are written into
  * the text at the reference's own position, and files of the same import link to each other's
@@ -18,6 +19,7 @@ import { openDoc } from "../shell/mode-store";
 import { checkText } from "../spec/check-text";
 import { managedPath } from "../state/managed-path";
 import { AREA_LABELS } from "./areas";
+import { IMPORT_FILE_ACCEPT } from "./file-import";
 import type { DiagramDependencySelection } from "./client";
 import { declaredVersion } from "./editing/managed-editing";
 import { resolvePublishedReference } from "./hosted-references";
@@ -194,7 +196,7 @@ export interface FolderImport {
 }
 
 /**
- * A folder menu's "Import YAML…" (owner request 2026-10-11): every picked file becomes its own
+ * The YAML part of a folder's "Import file…" (owner request 2026-10-11): every picked file becomes its own
  * document in `folderId`. A file that fails is reported and the rest go on. Nothing opens; the
  * folder re-reads once at the end. Null when the person cancels the review.
  */
@@ -254,11 +256,11 @@ export function folderImportReport(
 }
 
 /** The platform file picker, as local mode's hidden input uses it; none when cancelled. */
-function pickFiles(multiple: boolean): Promise<File[]> {
+function pickFiles(multiple: boolean, accept = YAML_ACCEPT): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = YAML_ACCEPT;
+    input.accept = accept;
     input.multiple = multiple;
     input.onchange = () => resolve([...(input.files ?? [])]);
     input.addEventListener("cancel", () => resolve([]));
@@ -271,7 +273,10 @@ export async function pickYamlFile(): Promise<File | null> {
   return (await pickFiles(false))[0] ?? null;
 }
 
-/** Any number of picked `.yaml` files; empty when cancelled. */
-export function pickYamlFiles(): Promise<File[]> {
-  return pickFiles(true);
+/**
+ * "Import file…": any number of picked files, YAML, PDF or Office (`IMPORT_FILE_ACCEPT`); empty
+ * when cancelled. Each goes by its own type (`importFilesByType`).
+ */
+export function pickImportFiles(): Promise<File[]> {
+  return pickFiles(true, IMPORT_FILE_ACCEPT);
 }

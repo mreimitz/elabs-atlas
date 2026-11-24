@@ -29,7 +29,7 @@ export interface ManagedDocumentPermissions {
   move: boolean;
   delete: boolean;
   copy: boolean;
-  /** A new document may be created (Import YAML…; `document.create` not refused). */
+  /** A new document may be created (Import file…; `document.create` not refused). */
   create: boolean;
 }
 

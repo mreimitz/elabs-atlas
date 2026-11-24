@@ -1945,7 +1945,7 @@ test("the New menu's items are the folder menu's own entries (the shared builder
     items.map((item) => item.id),
     [
       "new-diagram",
-      "import-yaml",
+      "import-file",
       "import-folder",
       "new-folder",
       "new-project",

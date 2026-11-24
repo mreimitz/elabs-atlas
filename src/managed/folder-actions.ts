@@ -26,7 +26,7 @@ import type { FolderSlot, ManagedDocument, ManagedFolder } from "./guards";
 import {
   folderImportReport,
   importYamlFilesIntoFolder,
-  pickYamlFiles,
+  pickImportFiles,
 } from "./import-yaml";
 import {
   coOwnsPublicFolder,
@@ -48,8 +48,8 @@ import {
   managedNavStore,
   useManagedNav,
 } from "./store";
-import { FILE_IMPORT_LABELS } from "./file-import";
-import { importDroppedFiles } from "./file-import-flow";
+import { FILE_IMPORT_LABELS, importFilesByType } from "./file-import";
+import { importFilesAsDrafts } from "./file-import-flow";
 
 export interface FolderActions {
   /**
@@ -78,16 +78,19 @@ export interface FolderActions {
   ) => void;
   /** The menu item for `newDiagram` when it makes something else ("New component…"). */
   newLabel?: string;
-  /** Picked `.yaml` files become documents in this folder; offered wherever `newDiagram` is. */
-  importYaml?: (folder: ManagedFolder) => void;
+  /**
+   * "Import file…": picked files, each by its own type (YAML documents, PDF and Office drafts);
+   * offered wherever `newDiagram` is.
+   */
+  importFile?: (folder: ManagedFolder) => void;
   /**
    * DG-201: a dropped folder or a .zip of Markdown files becomes documents in this folder,
-   * after a review (`import-folder-dialog.tsx`); offered wherever `importYaml` is.
+   * after a review (`import-folder-dialog.tsx`); offered wherever `importFile` is.
    */
   importFolder?: (folder: ManagedFolder) => void;
   /**
-   * DG-388: PDF or Office files dropped from the computer on this folder each become a private
-   * draft there (`file-import-flow.ts`); offered wherever `newDiagram` is.
+   * DG-388: files dropped from the computer on this folder, routed as "Import file…" routes a
+   * pick; offered wherever `newDiagram` is.
    */
   importFiles?: (folder: ManagedFolder, files: readonly File[]) => void;
   newFolder?: (folder: ManagedFolder) => void;
@@ -281,13 +284,34 @@ export const treeFocusReturn: FocusReturn = (request) => {
   }
 };
 
-/** "Import YAML…": the picked files become documents in `folder`; the server authorizes each. */
+/**
+ * "Import file…" and files dropped on a folder (owner requirement 2026-11-24, DG-388): each file
+ * goes by its own type. YAML files become documents in `folder` through the YAML import (one
+ * review, one report, nothing opens); PDF and Office files each become a private draft there (the
+ * last one opens); any other file is refused with a plain notice. The server authorizes each.
+ */
 async function importInto(
   folder: ManagedFolder,
+  files: readonly File[],
   personalRootId: string | null,
 ) {
-  const files = await pickYamlFiles();
-  if (files.length === 0) return;
+  await importFilesByType(files, {
+    yaml: (yaml) => importYamlInto(folder, yaml, personalRootId),
+    convert: (converted) => convertInto(folder, converted),
+    refuse: (refused) =>
+      void toast.error(
+        FILE_IMPORT_LABELS.refused(refused.map((file) => file.name)),
+        { description: FILE_IMPORT_LABELS.unsupported },
+      ),
+  });
+}
+
+/** The YAML files of an import: documents in `folder`, reported in one notice. */
+async function importYamlInto(
+  folder: ManagedFolder,
+  files: File[],
+  personalRootId: string | null,
+) {
   const result = await importYamlFilesIntoFolder(files, folder.id);
   // The person cancelled the reference review: nothing was created.
   if (result === null) return;
@@ -300,16 +324,16 @@ async function importInto(
 }
 
 /**
- * DG-388: files dropped on a folder. A Catalog folder takes no document (as the Create dialog
- * says); elsewhere each file Atlas imports becomes a private draft.
+ * The PDF and Office files of an import: private drafts. A Catalog folder takes no document (as
+ * the Create dialog says).
  */
-async function dropFilesOnto(folder: ManagedFolder, files: readonly File[]) {
+async function convertInto(folder: ManagedFolder, files: File[]) {
   const known = knownFolders(managedNavStore.get());
   if (nearestSlot(folder.id, known) === "catalog-root")
     return void toast.error(FILE_IMPORT_LABELS.failed, {
       description: FILE_IMPORT_LABELS.notInCatalog,
     });
-  await importDroppedFiles(folder.id, files);
+  await importFilesAsDrafts(folder.id, files);
 }
 
 /**
@@ -384,11 +408,14 @@ export function folderActionSets(
             ...(kind ? { initial: { folder: folder.id, kind } } : {}),
           })
       : undefined,
-    importYaml: offered(session, "document.create")
-      ? (folder) => void importInto(folder, personalRootId)
+    importFile: offered(session, "document.create")
+      ? (folder) =>
+          void pickImportFiles().then((files) =>
+            importInto(folder, files, personalRootId),
+          )
       : undefined,
     importFiles: offered(session, "document.create")
-      ? (folder, files) => void dropFilesOnto(folder, files)
+      ? (folder, files) => void importInto(folder, files, personalRootId)
       : undefined,
     importFolder: offered(session, "document.create")
       ? (folder) =>
@@ -563,7 +590,7 @@ const CATALOG_SLOTS: ReadonlySet<FolderSlot> = new Set<FolderSlot>([
 /**
  * DG-187: whether `folder` is a catalog folder or below one, among the loaded folders: its
  * nearest fixed folder (or itself) is a Catalog. Its folder menu offers catalog actions, never
- * New diagram or Import YAML (`FolderActionContext.catalog`).
+ * New diagram or Import file (`FolderActionContext.catalog`).
  */
 export function inCatalogTree(
   folder: Pick<ManagedFolder, "id">,

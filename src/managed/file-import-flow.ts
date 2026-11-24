@@ -50,10 +50,11 @@ export async function importFileAsDraft(
 }
 
 /**
- * Files dropped on a folder: each one Atlas imports becomes a private draft there, one after
- * another; the last one opens. A file of another type, or a refused import, says why in a notice.
+ * The PDF and Office files of a folder's "Import file…" or drop: each becomes a private draft
+ * there, one after another; the last one opens. A file of another type, or a refused import,
+ * says why in a notice.
  */
-export async function importDroppedFiles(
+export async function importFilesAsDrafts(
   folderId: string,
   files: readonly File[],
 ): Promise<void> {

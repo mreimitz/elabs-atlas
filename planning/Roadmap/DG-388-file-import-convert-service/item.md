@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "File import in the app through a convert service"
 description: "A person imports a PDF or an Office file in Atlas and gets a Personal draft with the source's heading tree, tables and pictures, converted by an optional private service inside the deployment."
 tags: ["roadmap", "DG-388"]
-timestamp: "2026-11-24T11:09:31Z"
+timestamp: "2026-11-24T12:30:41Z"
 status: "active"
 mcp: "in-item"
 ---
@@ -27,6 +27,7 @@ The review of 2026-11-20 asks for PDF import. People without an AI client need i
 - [x] MCP: an import by bytes or by address following the upload pattern of DG-313, documented in docs/managed-mcp.md with a contract bump
 - [x] Deployment: the image in the release task, an infrastructure module, a section in docs/deploy-to-azure.md
 - [x] Proof: a 20-page text PDF becomes a draft whose heading tree matches the PDF's contents at the top two levels with every table present or named in the report; no request leaves the deployment during the import
+- [x] One "Import file…" replaces "Import YAML…" everywhere (owner decision 2026-11-24): the picker takes YAML, PDF, Word, PowerPoint and Excel files, and each picked or dropped file goes by its type: YAML through the YAML import, PDF and Office files to a private draft through the convert service, any other type refused with a plain notice; MCP: no new tool (file_import already covers the convert path)
 
 ## Linked research
 

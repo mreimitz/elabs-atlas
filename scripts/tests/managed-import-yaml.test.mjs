@@ -1,5 +1,5 @@
 /**
- * DG-111 step 3: hosted "Import YAML…". Local Import creates a NEW file from the picked
+ * DG-111 step 3: the YAML part of hosted "Import file…" (owner requirement 2026-11-24). Local Import creates a NEW file from the picked
  * `.yaml`; hosted creates a new document in Personal. The File menu offers it exactly when the
  * document is editable, and the text reaches the server byte for byte.
  */
@@ -69,7 +69,7 @@ const ids = (session, document) =>
     })
     .map((entry) => entry.id);
 
-test("the File menu offers Replace content… after Export for an editable diagram, never Import YAML", () => {
+test("the File menu offers Replace content… after Export for an editable diagram, never Import file", () => {
   const diagram = { kind: "diagram", publicationId: null };
   const writer = managedSession({
     "document.write": { allowed: true, reason: "allowed" },
@@ -81,7 +81,7 @@ test("the File menu offers Replace content… after Export for an editable diagr
   assert.ok(list.includes("replace-content"));
   assert.equal(list.indexOf("replace-content"), list.indexOf("export") + 1);
   assert.ok(!list.includes("import"));
-  assert.ok(!list.includes("import-yaml"));
+  assert.ok(!list.includes("import-file"));
   // Someone who cannot edit the diagram cannot replace its content.
   assert.ok(!ids(reader, diagram).includes("replace-content"));
   assert.ok(
@@ -197,7 +197,10 @@ test("local Import is unchanged: it still creates a workspace file", () => {
   assert.equal(typeof ui.importYamlFile, "function");
   const controls = readFileSync(`${root}/src/io/document-controls.tsx`, "utf8");
   assert.match(controls, /importYamlFile\(file, currentFolder\(\)\)/);
-  assert.match(controls, /Import YAML…/);
+  // Its entry takes the hosted name (owner requirement 2026-11-24); local mode has no
+  // convert service, so it stays YAML only.
+  assert.match(controls, /open: "Import file…"/);
+  assert.match(controls, /accept=\{YAML_ACCEPT\}/);
 });
 
 // DG-131: the reference check, the review and links between files imported together.
@@ -345,7 +348,7 @@ test("Cancel in the review creates nothing, from a folder menu and from the File
   }
 });
 
-test("the File menu's Import YAML… goes through the same review", async () => {
+test("a single YAML file imported into a folder goes through the same review", async () => {
   const sent = serverStub();
   const { shown, stop } = answerReviews((scan) => ui.initialPicks(scan.rows));
   try {

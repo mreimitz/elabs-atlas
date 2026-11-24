@@ -1,6 +1,6 @@
 /**
  * DG-16 — the top bar's document controls: Undo and Redo (the text history), and a File
- * menu with Import YAML…, Export YAML and Copy share link. A share link pasted into this tab
+ * menu with Import file… (YAML only), Export YAML and Copy share link. A share link pasted into this tab
  * (only the hash changes, so the page does not reload) replaces the text, asking first over
  * edits, like DG-13's examples. The compact top bar keeps Undo and Redo and shows the File
  * actions in its options menu (`DocumentMenuItems`).
@@ -67,7 +67,11 @@ import {
 const DOCUMENT_LABELS = {
   undo: "Undo",
   redo: "Redo",
-  open: "Import YAML…",
+  /**
+   * "Import file…", the name hosted folders use (owner requirement 2026-11-24, DG-388). Local
+   * mode has no convert service, so its picker still takes YAML only.
+   */
+  open: "Import file…",
   save: "Export YAML",
   share: "Copy share link",
   /** The toolbar's More menu: the File items (DG-284, owner decision M1). */
@@ -356,7 +360,7 @@ export function DocumentControls({
           />
         </>
       ) : null}
-      {/* The platform file picker; "Import YAML…" clicks it. */}
+      {/* The platform file picker; "Import file…" clicks it. */}
       <input
         ref={fileInput}
         type="file"
@@ -481,7 +485,7 @@ export function FileMenu({ trashPath, items, actions }: FileMenuProps) {
 }
 
 /**
- * Import YAML…, Export YAML, Copy share link, and (edit mode, a workspace file) Move to trash…:
+ * Import file…, Export YAML, Copy share link, and (edit mode, a workspace file) Move to trash…:
  * the File menu's items, in either bar.
  */
 function FileItems({ trashPath }: { trashPath: string | null }) {

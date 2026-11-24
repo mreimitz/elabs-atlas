@@ -87,12 +87,12 @@ function treeAndTile(session) {
 // added Publish folder to Public… on the Personal folders below the fixed ones.
 const PERSONAL_TREE = {
   Personal:
-    "new-diagram import-yaml import-folder new-folder new-project new-product new-product-from-catalog share move",
+    "new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share move",
   // DG-297: a former fixed-style folder is an ordinary Personal folder.
   "Personal Diagrams":
-    "new-diagram import-yaml import-folder new-folder new-project new-product new-product-from-catalog share rename move publish-folder delete",
+    "new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share rename move publish-folder delete",
   Projects:
-    "new-diagram import-yaml import-folder new-folder new-project new-product new-product-from-catalog share rename move publish-folder delete",
+    "new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share rename move publish-folder delete",
 };
 const PERSONAL_TILE = {
   Personal: "new-folder share move",
@@ -122,11 +122,11 @@ const BEFORE = {
   admin: {
     tree: {
       ...PERSONAL_TREE,
-      Public: "new-diagram import-yaml import-folder new-folder access",
+      Public: "new-diagram import-file import-folder new-folder access",
       "Public Diagrams":
-        "new-diagram import-yaml import-folder new-folder access",
+        "new-diagram import-file import-folder new-folder access",
       Architecture:
-        "new-diagram import-yaml import-folder new-folder access rename move delete",
+        "new-diagram import-file import-folder new-folder access rename move delete",
     },
     tile: {
       ...PERSONAL_TILE,
@@ -145,11 +145,11 @@ const BEFORE = {
 BEFORE.reader = {
   tree: {
     Personal:
-      "new-diagram import-yaml import-folder new-folder new-project new-product new-product-from-catalog access",
+      "new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog access",
     "Personal Diagrams":
-      "new-diagram import-yaml import-folder new-folder new-project new-product new-product-from-catalog access",
+      "new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog access",
     Projects:
-      "new-diagram import-yaml import-folder new-folder new-project new-product new-product-from-catalog access",
+      "new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog access",
     Public: "access",
     "Public Diagrams": "access",
     Architecture: "access",
@@ -215,14 +215,14 @@ test("the explorer adds Open to the tree's items, nothing else (DG-315)", () => 
   // and New product… included (DG-297: the server accepts the own Personal root as parent).
   assert.equal(
     ui.folderMenu(owner, fx.personalRoot, fx.known, sets).items.join(" "),
-    "open new-diagram import-yaml import-folder new-folder new-project new-product new-product-from-catalog",
+    "open new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog",
   );
 });
 
 test("a viewer gets no rename, move, delete, sharing or new item", () => {
   const authoring = [
     "new-diagram",
-    "import-yaml",
+    "import-file",
     "import-folder",
     "new-folder",
     "share",
@@ -514,7 +514,7 @@ test("a folder's card says its role, access mode and owners", () => {
   assert.equal(fact(own, "Area"), "Personal");
   assert.equal(fact(own, "Location"), "Personal / Projects");
   assert.equal(fact(own, "Contents"), "0 folders, 1 document");
-  // Its actions, from the same entries as its menu (never Open or Import YAML): Share as its
+  // Its actions, from the same entries as its menu (never Open or Import file): Share as its
   // button, the rest in its "…" menu.
   assert.deepEqual(detailActions(own), [
     "share",

@@ -1,8 +1,8 @@
 /**
  * DG-153 — the explorer's "New…" items for its current folder (concept RS-11 §6.4): exactly the
- * New diagram (component, template), Import YAML and New folder items the tree's menu offers
+ * New diagram (component, template), Import file and New folder items the tree's menu offers
  * for that folder, from the same `FolderActions` and the same `folderMenuItems` gating. At
- * Personal's root, New diagram and Import YAML start at the Personal root, as the Personal
+ * Personal's root, New diagram and Import file start at the Personal root, as the Personal
  * row's own menu does.
  */
 import type { ReactNode } from "react";
@@ -17,7 +17,7 @@ import { folderMenu } from "./item-context-menu";
 
 export type NewItemId =
   | "new-diagram"
-  | "import-yaml"
+  | "import-file"
   /** DG-201: a folder of Markdown files (`import-folder-dialog.tsx`). */
   | "import-folder"
   | "new-folder"

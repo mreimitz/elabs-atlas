@@ -172,7 +172,7 @@ export function tileMenuEntries(
       (id) =>
         id !== "open" &&
         id !== "new-diagram" &&
-        id !== "import-yaml" &&
+        id !== "import-file" &&
         id !== "import-folder",
     ),
     known,

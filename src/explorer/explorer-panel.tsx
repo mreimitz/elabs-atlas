@@ -470,7 +470,7 @@ function areaOf(
   return inPersonal ? AREA_LABELS.personal : AREA_LABELS.shared;
 }
 
-/** Folder actions: everything its menu offers but Open (it is open) and Import YAML. */
+/** Folder actions: everything its menu offers but Open (it is open) and Import file. */
 const FOLDER_ACTIONS = new Set([
   "new-folder",
   "new-diagram",

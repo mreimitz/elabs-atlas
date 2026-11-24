@@ -4,9 +4,9 @@
  * - each surface's entry ids pass `menuOrderProblems` (no reorder, no undefined entry);
  * - one diagram keeps the same relative order on the Home card, the Explorer row and the title
  *   menu, and offers Copy link on all four item surfaces;
- * - a document's title menu has no Import YAML / Replace content…, and Replace from Markdown…
+ * - a document's title menu has no Import file / Replace content…, and Replace from Markdown…
  *   stays held back;
- * - a catalog folder offers no New diagram or Import YAML on any folder surface;
+ * - a catalog folder offers no New diagram or Import file on any folder surface;
  * - a folder surface never shows two entries with one label (New folder / New media folder are
  *   never offered together);
  * - the Personal root's right-click and "…" menus are built from one list.
@@ -78,13 +78,13 @@ test("every folder surface's ids keep the definition order for every session and
         );
 });
 
-test("a catalog folder offers no New diagram or Import YAML on any folder surface", () => {
+test("a catalog folder offers no New diagram or Import file on any folder surface", () => {
   const admin = fx.sessions.admin;
   for (const folder of [catalogRoot, vendor])
     for (const surface of FOLDER_SURFACES) {
       const list = folderIds(admin, folder, surface, withCatalog);
       assert.ok(!list.includes("new-diagram"), `${folder.name} ${surface}`);
-      assert.ok(!list.includes("import-yaml"), `${folder.name} ${surface}`);
+      assert.ok(!list.includes("import-file"), `${folder.name} ${surface}`);
     }
   // The same session keeps them in an ordinary Public folder it may create in.
   assert.ok(
@@ -217,7 +217,7 @@ test("one diagram keeps its relative order across the Home card, the Explorer ro
   assert.deepEqual(shared(explorer, title), shared(title, explorer));
 });
 
-test("a document's title menu has Replace from Markdown…, no Import YAML or Replace content…; a diagram's follows Export", () => {
+test("a document's title menu has Replace from Markdown…, no Import file or Replace content…; a diagram's follows Export", () => {
   const owner = fx.sessions.owner;
   const entries = (kind) =>
     ids(
@@ -233,7 +233,7 @@ test("a document's title menu has Replace from Markdown…, no Import YAML or Re
       }),
     );
   const doc = entries("doc");
-  for (const id of ["import", "import-yaml", "replace-content"])
+  for (const id of ["import", "import-file", "replace-content"])
     assert.ok(!doc.includes(id), id);
   // DG-201: a document's counterpart of Replace content….
   assert.ok(doc.includes("replace-markdown"));
@@ -515,7 +515,7 @@ test("a tile menu is the shared home-tile builder's entries, and its New entries
       publishFolder: () => undefined,
       deleteFolder: () => undefined,
     },
-    items.filter((id) => !["open", "new-diagram", "import-yaml"].includes(id)),
+    items.filter((id) => !["open", "new-diagram", "import-file"].includes(id)),
     fx.known,
   );
   assert.deepEqual(ids(entries), ids(shared));
@@ -572,14 +572,14 @@ test("a folder menu draws its New group as one submenu in its place; a New-only 
   const sub = parts.filter((part) => part.submenu);
   assert.equal(sub.length, 1);
   assert.equal(sub[0].submenu.label, "New");
-  // DG-201: Import folder… follows Import YAML… in the New submenu.
+  // DG-201: Import folder… follows Import file… in the New submenu.
   assert.ok(ids(sub[0].entries).includes("import-folder"));
   assert.deepEqual(
     ids(sub[0].entries),
     ids(entries).filter((id) =>
       [
         "new-diagram",
-        "import-yaml",
+        "import-file",
         "import-folder",
         "new-folder",
         // DG-297: an ordinary Personal folder takes a project or a product folder.

@@ -29,7 +29,7 @@ const KIND_NOUNS: Readonly<Record<DocumentKind, string>> = {
 };
 
 export const MANAGED_FILE_LABELS = {
-  importYaml: "Import YAML…",
+  importFile: "Import file…",
   template: "Template",
   templateHint:
     "A starting point under Public/Templates: edits here change the template for everyone. Use this template makes your own copy.",

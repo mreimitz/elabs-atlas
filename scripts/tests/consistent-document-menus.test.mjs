@@ -545,7 +545,7 @@ test("a project folder offers no Newâ€¦ item, a product folder only New productâ
   const everything = {
     personal: true,
     newDiagram: true,
-    importYaml: true,
+    importFile: true,
     importFolder: true,
     newFolder: true,
     newProject: true,
@@ -557,7 +557,7 @@ test("a project folder offers no Newâ€¦ item, a product folder only New productâ
   };
   const CREATES = [
     "new-diagram",
-    "import-yaml",
+    "import-file",
     "import-folder",
     "new-folder",
     "new-project",

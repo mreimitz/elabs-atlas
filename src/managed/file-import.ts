@@ -1,7 +1,8 @@
 /**
  * DG-388 milestone 4: a PDF or Office file imported as a private draft, through the deployment's
  * convert service (`POST /api/v1/folders/{id}/file-imports`). The pure parts: the strict guards
- * of the answers, the type check by name and the report's words. The import itself, which the
+ * of the answers, the type check by name, the report's words, and the routing of "Import file…"
+ * (a YAML file to the YAML import, a PDF or Office file to the convert service). The import itself, which the
  * Create dialog's "Start from: A file" and a file dropped on a folder share, is
  * `file-import-flow.ts`.
  *
@@ -22,10 +23,15 @@ export const FILE_IMPORT_LABELS = {
   noFile: "Choose a file to import.",
   willWrite:
     "Atlas converts the file when you choose Create; the draft opens with its text.",
-  unsupported: "Atlas imports PDF, Word, PowerPoint and Excel files.",
+  unsupported: "Atlas imports YAML, PDF, Word, PowerPoint and Excel files.",
   importing: (name: string) => `Importing ${name}…`,
   imported: (title: string) => `Imported “${title}” as a private draft`,
   failed: "The file was not imported",
+  /** "Import file…" refused files of another type: the title over `unsupported`. */
+  refused: (names: readonly string[]) =>
+    names.length === 1
+      ? `“${names[0]}” was not imported`
+      : `${names.length} files were not imported`,
   notInCatalog:
     "A document cannot be saved under Catalog; choose another folder.",
 } as const;
@@ -41,10 +47,67 @@ export const FILE_IMPORT_ACCEPT = FILE_IMPORT_EXTENSIONS.join(",");
 
 /** Whether `name` ends in an extension the import accepts (any case). */
 export function importableFileName(name: string): boolean {
+  return endsIn(name, FILE_IMPORT_EXTENSIONS);
+}
+
+/** YAML documents: the extensions the YAML import takes (`import-yaml.ts`). */
+export const YAML_IMPORT_EXTENSIONS = [".yaml", ".yml"] as const;
+
+/**
+ * "Import file…" (owner requirement 2026-11-24, DG-388): one picker for both kinds. The YAML part
+ * is the YAML import's own accept list (`src/io/files.ts` `YAML_ACCEPT`).
+ */
+export const IMPORT_FILE_ACCEPT = [
+  ...YAML_IMPORT_EXTENSIONS,
+  "application/yaml",
+  "text/yaml",
+  ...FILE_IMPORT_EXTENSIONS,
+].join(",");
+
+/** How "Import file…" takes a file: the YAML import, the convert service, or not at all. */
+export type ImportRoute = "yaml" | "convert" | "unsupported";
+
+function endsIn(name: string, extensions: readonly string[]): boolean {
   const lower = name.toLowerCase();
-  return FILE_IMPORT_EXTENSIONS.some(
+  return extensions.some(
     (extension) => lower.endsWith(extension) && lower.length > extension.length,
   );
+}
+
+/** The route of one file, by its name's extension (any case). */
+export function importRoute(name: string): ImportRoute {
+  if (endsIn(name, YAML_IMPORT_EXTENSIONS)) return "yaml";
+  if (importableFileName(name)) return "convert";
+  return "unsupported";
+}
+
+/** The handlers "Import file…" routes to; the folder actions supply them. */
+export interface ImportFileRoutes {
+  /** Today's YAML import: one review, one report, nothing opens. */
+  yaml(files: File[]): Promise<void>;
+  /** Each file converted into a private draft; the last one opens. */
+  convert(files: File[]): Promise<void>;
+  /** Files of another type: a plain refusal, nothing created. */
+  refuse(files: File[]): void;
+}
+
+/**
+ * Splits a pick or a drop by each file's own type and hands every group to its route: refused
+ * files first (at once), then the YAML import, then the conversions, so the last draft opens last.
+ */
+export async function importFilesByType(
+  files: readonly File[],
+  routes: ImportFileRoutes,
+): Promise<void> {
+  const groups: Record<ImportRoute, File[]> = {
+    yaml: [],
+    convert: [],
+    unsupported: [],
+  };
+  for (const file of files) groups[importRoute(file.name)].push(file);
+  if (groups.unsupported.length) routes.refuse(groups.unsupported);
+  if (groups.yaml.length) await routes.yaml(groups.yaml);
+  if (groups.convert.length) await routes.convert(groups.convert);
 }
 
 export interface FileImportReport {

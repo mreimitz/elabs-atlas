@@ -20,7 +20,7 @@ import { DesignNavigation } from "../design/design-navigation";
  * - Library kinds come from the Templates section's slot, never from a folder name: "New
  *   template…" in Public/Templates. A component is a kind, not a folder (DG-298).
  * - Subfolders below the area lists load lazily (the folder index, on first expansion).
- * - Folder actions: new diagram; Import YAML… (wherever new diagram is; owner request
+ * - Folder actions: new diagram; Import file… (wherever new diagram is; owner request
  *   2026-10-11); Import folder… (DG-201, the same condition); new folder (anywhere in Personal, in the Shared folders the
  *   caller owns, and in Public for administrators); Share… (folders the caller owns outside
  *   Public; Access… for the others); Rename, Move to… and Delete folder… (folders the caller
@@ -461,7 +461,7 @@ export type MenuSurface = "tree" | "tile" | "explorer";
 export type FolderMenuItem =
   | "open"
   | "new-diagram"
-  | "import-yaml"
+  | "import-file"
   | "import-folder"
   | "new-folder"
   | "new-project"
@@ -507,7 +507,7 @@ function folderMenuOffers(
   const items: FolderMenuItem[] = [];
   if (surface === "explorer") items.push("open");
   if (actions.newDiagram) items.push("new-diagram");
-  if (actions.importYaml) items.push("import-yaml");
+  if (actions.importFile) items.push("import-file");
   if (actions.importFolder) items.push("import-folder");
   if (actions.newFolder && (owned || actions.personal))
     items.push("new-folder");
@@ -775,7 +775,7 @@ function FolderMenu({
           event.preventDefault();
         }}
       >
-        {/* Every item but Import YAML opens a dialog: it keeps focus, and this button gets it
+        {/* Every item but Import file opens a dialog: it keeps focus, and this button gets it
             back afterwards. The file picker is not a dialog: focus goes back as usual. */}
         <MenuEntryItems
           as="dropdown"
@@ -1775,7 +1775,7 @@ function ManagedLibrary({
     });
   };
 
-  // The Personal row's own "New diagram…" and "Import YAML…" start at the Personal root.
+  // The Personal row's own "New diagram…" and "Import file…" start at the Personal root.
   const personalRootOwn = personalRoot
     ? personalRootActions(personalActions, personalRoot, known)
     : null;

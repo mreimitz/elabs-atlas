@@ -1,0 +1,10 @@
+# The convert service's direct dependencies (DG-388). CPU-only torch: the image has no GPU.
+# Regenerate requirements.lock with (one lock serves amd64 and arm64; the hashes cover both):
+#   uv pip compile convert-service/requirements.in --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 --generate-hashes --only-binary :all: \
+#     --index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cpu \
+#     --index-strategy unsafe-best-match --no-header -o convert-service/requirements.lock
+# and check that the aarch64-manylinux_2_28 platform resolves to the same file.
+docling==2.152.0
+torch==2.15.0+cpu
+torchvision==0.29.1+cpu

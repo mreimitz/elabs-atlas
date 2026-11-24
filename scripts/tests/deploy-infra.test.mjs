@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
   API_KEY_ENVIRONMENT,
+  CONVERT_SERVICE_ENVIRONMENT,
   CURSOR_ENVIRONMENT,
   IDENTITY_ENVIRONMENT,
   MCP_ENVIRONMENT,
@@ -11,6 +12,7 @@ import {
   STORE_ENVIRONMENT,
 } from "../../server/managed/config.mjs";
 import { renderServiceConfigFrom } from "../../server/managed/render-service-client.mjs";
+import { convertServiceConfigFrom } from "../../server/managed/convert-service-client.mjs";
 
 /**
  * Static checks of the deployment definitions against the runtime and the
@@ -24,6 +26,8 @@ const main = read("infra/azure/main.bicep");
 const jobs = read("infra/azure/modules/jobs.bicep");
 const app = read("infra/azure/modules/app.bicep");
 const render = read("infra/azure/modules/render.bicep");
+const convert = read("infra/azure/modules/convert.bicep");
+const environmentModule = read("infra/azure/modules/environment.bicep");
 const releaseTask = read("infra/azure/release-task.yaml");
 const workflow = read(".github/workflows/release.yml");
 const rollout = read("scripts/deploy/rollout.sh");
@@ -139,6 +143,7 @@ const SECRET_ACCESS = {
     workloads: ["atlas"],
     secrets: [
       "atlas-api-key-pepper",
+      "atlas-convert-service-token",
       "atlas-cursor-keys",
       "atlas-database-url",
       "atlas-entra-client-secret",
@@ -173,6 +178,10 @@ const SECRET_ACCESS = {
   "id-<p>-render": {
     workloads: ["atlas-render"],
     secrets: ["atlas-render-service-token"],
+  },
+  "id-<p>-convert": {
+    workloads: ["atlas-convert"],
+    secrets: ["atlas-convert-service-token"],
   },
 };
 
@@ -339,7 +348,7 @@ test("render service (DG-382): internal-only Container App with one warm replica
   // Without the service nobody may read its token, so it need not exist.
   assert.match(
     main,
-    /secrets: filter\(access\.secrets, name => renderService \|\| name != secretNames\.renderServiceToken\)/,
+    /secrets: filter\(\n\s+access\.secrets,\n\s+name =>\n\s+\(renderService \|\| name != secretNames\.renderServiceToken\) && \(convertService \|\| name != secretNames\.convertServiceToken\)\n/,
   );
   assert.match(main, /access => !empty\(access\.secrets\)/);
   // No literal secret anywhere in the templates or the example parameters.
@@ -432,13 +441,196 @@ test("render service (DG-382): internal-only Container App with one warm replica
   assert.match(read("scripts/local-image.mjs"), /"render-service\/Dockerfile"/);
 });
 
+test("convert service (DG-388): internal-only Container App on its dedicated profile, off by default, Key Vault token, wired to the app, built by the release task", () => {
+  const convertModule = declaration(main, "convert").body;
+  // Off by default: its dedicated node is billed while it runs.
+  assert.match(main, /param convertService bool = false/);
+  assert.match(
+    convertModule,
+    /^module convert 'modules\/convert\.bicep' = if \(deployWorkloads && convertService\) \{/,
+  );
+  assert.match(convertModule, /environmentId: environment\.outputs\.id\n/);
+  assert.match(convertModule, /identityId: convertIdentity\.id\n/);
+  assert.match(convertModule, /image: convertImage\n/);
+  assert.match(convertModule, /cpu: convertCpu\n/);
+  assert.match(convertModule, /memory: convertMemory\n/);
+  assert.match(convertModule, /jobs: convertJobs\n/);
+  assert.match(convertModule, /maxReplicas: convertMaxReplicas\n/);
+  // The planned size (8 vCPU, 16 GiB) as parameters, on a D8 node.
+  assert.match(main, /param convertCpu string = '8\.0'/);
+  assert.match(main, /param convertMemory string = '16Gi'/);
+  assert.match(main, /param convertProfileType string = 'D8'/);
+  assert.match(main, /param convertMaxReplicas int = 1/);
+  // The dedicated profile `convert` exists only with the service, and the
+  // service runs on it (Consumption stops at 4 vCPU).
+  assert.match(convertModule, /workloadProfileName: 'convert'\n/);
+  assert.match(
+    convert,
+    /environmentId: environmentId\n\s+workloadProfileName: workloadProfileName\n/,
+  );
+  assert.match(
+    objectBlock(main, "module environment 'modules/environment.bicep' = {"),
+    /convertProfileType: convertService \? convertProfileType : ''\n\s+convertProfileMaxCount: convertMaxReplicas\n/,
+  );
+  assert.match(
+    environmentModule,
+    /empty\(convertProfileType\)\n\s+\? \[\]\n\s+: \[\n\s+\{\n\s+name: 'convert'\n\s+workloadProfileType: convertProfileType\n\s+minimumCount: 1\n\s+maximumCount: convertProfileMaxCount\n/,
+  );
+
+  assert.equal(declarations(convert).length, 1);
+  assert.equal(
+    declaration(convert, "convert").type,
+    "Microsoft.App/containerApps",
+  );
+  assert.match(convert, /external: false/);
+  assert.doesNotMatch(convert, /external: true/);
+  assert.match(convert, /allowInsecure: false/);
+  assert.match(convert, /minReplicas: 1\n/);
+  assert.match(convert, /activeRevisionsMode: 'Single'/);
+  // The port the image listens on, and every platform probe on /healthz.
+  const dockerfile = read("convert-service/Dockerfile");
+  const imagePort = dockerfile.match(/\bPORT=(\d+)\b/)[1];
+  assert.match(dockerfile, new RegExp(`^EXPOSE ${imagePort}$`, "m"));
+  assert.match(convert, new RegExp(`^var port = ${imagePort}$`, "m"));
+  assert.match(convert, /targetPort: port\n/);
+  for (const type of ["Liveness", "Readiness", "Startup"])
+    assert.match(
+      convert,
+      new RegExp(
+        `type: '${type}'\\s+httpGet: \\{\\s+path: '/healthz'\\s+port: port\\s+scheme: 'HTTP'`,
+      ),
+      type,
+    );
+  assert.equal(count(convert, /path: '/g), 3);
+  assert.match(read("convert-service/service.py"), /self\.path == "\/healthz"/);
+  // Exactly the token (a Key Vault reference through its own identity), the
+  // job count and the port: the names the service reads.
+  const service = read("convert-service/service.py");
+  assert.deepEqual(
+    [...convert.matchAll(/\{ name: '([A-Z_]+)', /g)].map((m) => m[1]).sort(),
+    ["ATLAS_CONVERT_MAX_JOBS", "ATLAS_CONVERT_SERVICE_TOKEN", "PORT"],
+  );
+  for (const name of [
+    "ATLAS_CONVERT_MAX_JOBS",
+    "ATLAS_CONVERT_SERVICE_TOKEN",
+    "PORT",
+  ])
+    assert.match(service, new RegExp(`os\\.environ\\.get\\("${name}"`), name);
+  assert.match(
+    convert,
+    /\{ name: 'ATLAS_CONVERT_SERVICE_TOKEN', secretRef: 'convert-service-token' \}/,
+  );
+  assert.match(
+    convert,
+    /\{ name: 'ATLAS_CONVERT_MAX_JOBS', value: string\(jobs\) \}/,
+  );
+  assert.match(convert, /\{ name: 'PORT', value: string\(port\) \}/);
+  assert.match(convert, /secrets: secrets\n/);
+  assert.equal(count(convertModule, /kvSecret\(/g), 1);
+  assert.match(
+    convertModule,
+    /secrets: \[\n {6}kvSecret\('convert-service-token', secretNames\.convertServiceToken, vault\.outputs\.uri, convertIdentity\.id\)\n {4}\]/,
+  );
+  assert.doesNotMatch(
+    `${convert}\n${convertModule}`,
+    /DATABASE|CURSOR|ENTRA|PEPPER|RENDER|databaseUrl|cursorKeys|apiKeyPepper|entraClientSecret/,
+  );
+  // Its own identity: used only by the service and the registry's pull
+  // list, with Secrets User on its own token secret.
+  assert.match(
+    declaration(main, "convertIdentity").body,
+    /name: 'id-\$\{namePrefix\}-convert'/,
+  );
+  for (const d of declarations(main))
+    if (!["convert", "convertIdentity", "registry"].includes(d.symbol))
+      assert.doesNotMatch(d.body, /convertIdentity/, d.symbol);
+  assert.equal(count(convertModule, /convertIdentity\.id/g), 2);
+  assert.equal(count(main, /convertIdentity\.properties\.principalId/g), 2);
+  assert.match(
+    arrayBlock(main, "    pullPrincipalIds: ["),
+    /convertIdentity\.properties\.principalId/,
+  );
+  assert.match(
+    objectBlock(main, "var workloadPrincipalIds = {"),
+    /convert: convertIdentity\.properties\.principalId/,
+  );
+  assert.match(
+    arrayBlock(main, "var secretAccess = ["),
+    /identity: 'convert'\n {4}secrets: \[\n {6}secretNames\.convertServiceToken\n {4}\]/,
+  );
+  // The app: the service's internal HTTPS origin and the same secret, both
+  // only with the switch; the names are the ones the server reads.
+  assert.deepEqual(CONVERT_SERVICE_ENVIRONMENT, {
+    url: "ATLAS_CONVERT_SERVICE_URL",
+    token: "ATLAS_CONVERT_SERVICE_TOKEN",
+  });
+  assert.match(
+    main,
+    /convertService\n {4}\? \[\n {8}\{ name: 'ATLAS_CONVERT_SERVICE_URL', value: 'https:\/\/\$\{convert!\.outputs\.fqdn\}' \}\n {8}\{ name: 'ATLAS_CONVERT_SERVICE_TOKEN', secretRef: 'convert-service-token' \}\n {6}\]\n {4}: \[\]/,
+  );
+  assert.match(
+    declaration(main, "app").body,
+    /convertService\n {8}\? \[kvSecret\('convert-service-token', secretNames\.convertServiceToken, vault\.outputs\.uri, appIdentity\.id\)\]\n {8}: \[\]/,
+  );
+  assert.doesNotMatch(main, /http:\/\/\$\{convert/);
+  assert.equal(count(main, /'https:\/\/\$\{convert!\.outputs\.fqdn\}'/g), 2);
+  assert.match(
+    convert,
+    /^output fqdn string = convert\.properties\.configuration\.ingress\.fqdn$/m,
+  );
+  assert.equal(
+    convertServiceConfigFrom({
+      url: "https://atlas-convert.internal.example-1234.westeurope.azurecontainerapps.io",
+      token: "a".repeat(64),
+    }).status,
+    "configured",
+  );
+  assert.doesNotMatch(
+    Object.values(infra).join("\n"),
+    /ATLAS_CONVERT_SERVICE_TOKEN', value:/,
+  );
+  assert.match(
+    example.parameters.convertImage.value,
+    /^crexample\.azurecr\.io\/atlas-convert@sha256:0{64}$/,
+  );
+  assert.equal(example.parameters.convertService.value, false);
+  assert.equal(example.parameters.convertCpu.value, "8.0");
+  assert.equal(example.parameters.convertMemory.value, "16Gi");
+  // The release task builds the fourth image from its own Dockerfile, with
+  // its own deny-by-default context, after the render image, and pushes it.
+  const step = (id) => {
+    const at = releaseTask.indexOf(`  - id: ${id}\n`);
+    assert.ok(at > 0, id);
+    return at;
+  };
+  assert.match(
+    releaseTask,
+    /- id: convert-context\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ cp convert-service\/Dockerfile\.dockerignore \.dockerignore\n/,
+  );
+  assert.match(
+    releaseTask,
+    /- id: build-convert\n {4}build: -t \$Registry\/atlas-convert:\{\{\.Run\.ID\}\} -f convert-service\/Dockerfile \.\n {4}env: \["DOCKER_BUILDKIT=1"\]\n/,
+  );
+  assert.ok(step("build-render") < step("convert-context"));
+  assert.ok(step("convert-context") < step("build-convert"));
+  assert.ok(step("build-convert") < step("push"));
+  assert.match(
+    releaseTask,
+    /- id: push\n {4}push:\n {6}- \$Registry\/atlas:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-ops:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-render:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-convert:\{\{\.Run\.ID\}\}\n/,
+  );
+  assert.match(
+    read("scripts/local-image.mjs"),
+    /"convert-service\/Dockerfile"/,
+  );
+});
+
 test("Key Vault secrets: one list in the template, the same list in the contract", () => {
   const names = [
     ...objectBlock(main, "var secretNames = {").matchAll(/'(atlas-[a-z-]+)'/g),
   ]
     .map((m) => m[1])
     .sort();
-  assert.equal(names.length, 13);
+  assert.equal(names.length, 14);
   const section = contract.slice(
     contract.indexOf("## Key Vault secrets"),
     contract.indexOf("## Jobs"),
@@ -513,10 +705,10 @@ test("role assignments: no identity has a role on the whole vault, workloads rea
     declaration(main, "secretReaders").body,
     /^module secretReaders 'modules\/secret-access\.bicep' = \[\n {2}for access in grantedSecretAccess: if \(deployWorkloads\) \{\n {4}name: 'atlas-secret-access-\$\{access\.identity\}'\n {4}params: \{\n {6}vaultName: vault\.outputs\.name\n {6}principalId: workloadPrincipalIds\[access\.identity\]\n {6}secretNames: access\.secrets\n/,
   );
-  for (const workload of ["app", "jobs", "render"])
+  for (const workload of ["app", "jobs", "render", "convert"])
     assert.match(
       declaration(main, workload).body,
-      /if \(deployWorkloads(?: && renderService)?\) \{\n {2}name: '[a-z-]+'\n {2}dependsOn: \[\n {4}secretReaders\n(?: {4}\/\/.*\n)* {4}privateEndpoints\n {2}\]\n/,
+      /if \(deployWorkloads(?: && (?:render|convert)Service)?\) \{\n {2}name: '[a-z-]+'\n {2}dependsOn: \[\n {4}secretReaders\n(?: {4}\/\/.*\n)* {4}privateEndpoints\n {2}\]\n/,
       workload,
     );
 });
@@ -647,6 +839,29 @@ test("Key Vault access: each workload identity can read exactly the secrets its 
     /userAssignedIdentities: \{\n\s+'\$\{identityId\}': \{\}\n\s+\}/,
   );
   assert.match(render, /server: registryServer\n\s+identity: identityId\n/);
+
+  // The convert service (modules/convert.bicep), named <appName>-convert.
+  const convertModule = declaration(main, "convert").body;
+  const convertIdentity = convertModule.match(/identityId: (\w+)\.id\n/)[1];
+  const convertRefs = [
+    ...convertModule.matchAll(
+      /kvSecret\('[a-z-]+', secretNames\.(\w+), vault\.outputs\.uri, (\w+)\.id\)/g,
+    ),
+  ];
+  assert.equal(convertRefs.length, count(convertModule, /kvSecret\(/g));
+  for (const ref of convertRefs) assert.equal(ref[2], convertIdentity, ref[0]);
+  assert.match(convertModule, /appName: '\$\{appName\}-convert'\n/);
+  use(
+    identities[convertIdentity],
+    ["atlas-convert"],
+    convertRefs.map((m) => secret(m[1])),
+  );
+  assert.equal(count(convert, /userAssignedIdentities/g), 1);
+  assert.match(
+    convert,
+    /userAssignedIdentities: \{\n\s+'\$\{identityId\}': \{\}\n\s+\}/,
+  );
+  assert.match(convert, /server: registryServer\n\s+identity: identityId\n/);
 
   const jobsModule = declaration(main, "jobs").body;
   const jobIdentity = Object.fromEntries(
@@ -978,7 +1193,7 @@ test("existing network: database and vault get private endpoints, and public acc
     assert.ok(endpoints.includes(`zone: '${zone}'`), zone);
     assert.ok(endpoints.includes(`groupId: '${group}'`), group);
   }
-  // The app, the render service and the jobs start only once the endpoints
-  // exist.
-  assert.equal(count(main, /^ {4}privateEndpoints$/gm), 3);
+  // The app, the render and convert services and the jobs start only once
+  // the endpoints exist.
+  assert.equal(count(main, /^ {4}privateEndpoints$/gm), 4);
 });

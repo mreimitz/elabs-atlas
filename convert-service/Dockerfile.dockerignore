@@ -1,0 +1,5 @@
+# Deny by default: the convert service image (convert-service/Dockerfile) needs only its
+# locked dependencies and its one module. No user data, sources, tests, documents or credentials.
+**
+!convert-service/requirements.lock
+!convert-service/service.py

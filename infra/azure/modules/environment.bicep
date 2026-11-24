@@ -1,6 +1,7 @@
 // Log Analytics workspace and the Container Apps environment (VNet-integrated
 // when a subnet is given, otherwise on the Azure-managed network)
-// (workload profiles, Consumption profile) that runs the app and the jobs.
+// (workload profiles, Consumption profile) that runs the app and the jobs,
+// plus, for the convert service (DG-388), the dedicated profile `convert`.
 
 @description('Azure region.')
 param location string
@@ -21,6 +22,14 @@ param infrastructureSubnetId string
 
 @description('Environment name. An environment cannot join a network after creation, so moving into one needs a new name.')
 param environmentName string
+
+@description('Workload profile type of the dedicated profile `convert` that runs the convert service, for example D8 (8 vCPU, 32 GiB per node); empty for none. Dedicated nodes are billed while they run.')
+param convertProfileType string
+
+@minValue(1)
+@maxValue(10)
+@description('Maximum nodes of the profile `convert` (one convert replica per node at the planned size).')
+param convertProfileMaxCount int
 
 resource logs 'Microsoft.OperationalInsights/workspaces@2025-02-01' = {
   name: 'log-${namePrefix}'
@@ -54,12 +63,24 @@ resource environment 'Microsoft.App/managedEnvironments@2025-01-01' = {
           // connect from anywhere); the jobs have no ingress.
           internal: false
         }
-    workloadProfiles: [
-      {
-        name: 'Consumption'
-        workloadProfileType: 'Consumption'
-      }
-    ]
+    workloadProfiles: concat(
+      [
+        {
+          name: 'Consumption'
+          workloadProfileType: 'Consumption'
+        }
+      ],
+      empty(convertProfileType)
+        ? []
+        : [
+            {
+              name: 'convert'
+              workloadProfileType: convertProfileType
+              minimumCount: 1
+              maximumCount: convertProfileMaxCount
+            }
+          ]
+    )
     zoneRedundant: false
   }
 }

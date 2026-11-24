@@ -55,18 +55,25 @@ function servingRevision() {
   );
 }
 
+const SERVICES = ["render", "convert"];
+
 function az() {
   const command = args
     .filter((a) => !a.startsWith("--"))
     .slice(0, 4)
     .join(" ");
-  // The render service app (`<app>-render`, render-release.sh): present when
-  // the state has `render`; images by `repository:tag` in `images`.
+  // The private service apps (`<app>-render`, render-release.sh, and
+  // `<app>-convert`, convert-release.sh): present when the state has `render`
+  // or `convert`; images by `repository:tag` in `images`.
   if (command.startsWith("containerapp list")) {
     const wanted = /^\[\?name=='([^']+)'\]\.name$/.exec(option("--query"))?.[1];
     if (!wanted || option("--output") !== "tsv") refuse("containerapp list");
     save();
-    if (state.render && wanted === `${state.app}-render`)
+    if (
+      SERVICES.some(
+        (service) => state[service] && wanted === `${state.app}-${service}`,
+      )
+    )
       process.stdout.write(`${wanted}\n`);
     return;
   }
@@ -77,14 +84,14 @@ function az() {
     process.stdout.write(`${digest}\n`);
     return;
   }
-  if (
-    command.startsWith("containerapp update") &&
-    option("--name") === `${state.app}-render`
-  ) {
-    if (!state.render || option("--container-name") !== "atlas-render")
-      refuse("render update");
-    if (state.render.failUpdate) refuse("render update failed");
-    state.render.image = option("--image");
+  const service = SERVICES.find(
+    (name) => option("--name") === `${state.app}-${name}`,
+  );
+  if (command.startsWith("containerapp update") && service) {
+    if (!state[service] || option("--container-name") !== `atlas-${service}`)
+      refuse(`${service} update`);
+    if (state[service].failUpdate) refuse(`${service} update failed`);
+    state[service].image = option("--image");
     return print({});
   }
   if (

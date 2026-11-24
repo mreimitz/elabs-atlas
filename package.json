@@ -43,6 +43,8 @@
     "smoke:ops": "node scripts/smoke-ops-image.mjs",
     "image:render": "node scripts/local-image.mjs render",
     "smoke:render": "node scripts/smoke-render-image.mjs",
+    "image:convert": "node scripts/local-image.mjs convert",
+    "smoke:convert": "node scripts/smoke-convert-image.mjs",
     "infra:lint": "bash scripts/deploy/lint.sh",
     "local:entra": "bash infra/local-entra/start.sh",
     "local:entra:admin": "bash infra/local-entra/admin.sh",

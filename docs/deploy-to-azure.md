@@ -16,11 +16,12 @@ The exact reference for every resource, setting, secret, database permission and
 
 ```text
 GitHub (this repository)                       Azure resource group
-  publish release vX.Y.Z  ──► Release workflow ──► Container Registry (atlas, atlas-ops, atlas-render images)
+  publish release vX.Y.Z  ──► Release workflow ──► Container Registry (atlas, atlas-ops, atlas-render, atlas-convert images)
                                     │
                                     └──────────► Container Apps environment (private network)
                                                    ├─ atlas            the app, https://atlas.<domain>
                                                    ├─ atlas-render     render service, no public address
+                                                   ├─ atlas-convert    convert service (optional), no public address
                                                    ├─ atlas-migrate    database updates
                                                    ├─ atlas-db-roles*  database accounts and permissions
                                                    ├─ atlas-admin      first administrator (once)
@@ -208,6 +209,7 @@ kv atlas-backup-database-url    "postgresql://atlas_backup:${BACKUP_PW}@${PG_FQD
 kv atlas-cursor-keys            "k1:$(key32)"
 kv atlas-api-key-pepper         "$(key32)"
 kv atlas-render-service-token   "$(gen)"
+kv atlas-convert-service-token  "$(gen)"
 unset MIGRATOR_PW RUNTIME_PW BACKUP_PW
 ```
 
@@ -215,6 +217,7 @@ unset MIGRATOR_PW RUNTIME_PW BACKUP_PW
 - The passwords contain only URL-safe characters, so they go into the URLs unchanged.
 - **Never replace `atlas-api-key-pepper` later**: doing so invalidates every personal API key.
 - `atlas-render-service-token` is the password the app and the [render service](#the-render-service) share. Replacing it is described there.
+- `atlas-convert-service-token` is the same for the optional [convert service](#the-convert-service). It is read only while that service is on.
 
 ## Step 6 — Create the backup repository and its deploy key
 
@@ -299,6 +302,7 @@ Edit `~/atlas-azure/main.parameters.json` again:
 | `principalSearchEnabled`   | `true` (default): find colleagues by name when sharing.                                                                               |
 | `mcpEnabled`               | `true` (default): AI assistants connect with personal API keys (see [AI assistants](#ai-assistants)).                                 |
 | `renderService`            | `false` for this first run: the first release built no render image. Turn it on later with [The render service](#the-render-service). |
+| `convertService`           | `false` (default). Turn it on later with [The convert service](#the-convert-service).                                                 |
 
 ```sh
 az deployment group create --resource-group "$RG" --name atlas \
@@ -454,6 +458,54 @@ Then start a new app revision so it reads the new value: [Changing a setting out
 
 **Turning it off.** Set `renderService` to `false` and run the template: the app loses the two settings and the token permissions are no longer created. The template never deletes, so remove the container and the old permissions by hand: `az containerapp delete -n atlas-render -g "$RG"`, and `az role assignment delete` for `id-atlas-render` and for `id-atlas-app` on the secret `atlas-render-service-token`.
 
+### The convert service
+
+The convert service turns an uploaded PDF, Word, PowerPoint or Excel file into a Personal draft: text, headings, tables and pictures, with an import report (docs/convert-protocol.md). It is a separate container, `atlas-convert`, running Docling on CPU with its layout, table and OCR models inside the image, so it needs no outbound access. Like the render service it has **no public address**, its own identity (pull its image, read its token, nothing else) and no database or sign-in secret, and only the app calls it. One copy always runs, so the models stay loaded. Without it, file import (in the app and through the assistants' `file_import`) answers that the deployment has no convert service; everything else works.
+
+It is **off by default** because it needs its own hardware: the Consumption profile stops at 4 vCPU, so the template adds a dedicated workload profile `convert` for it, and a dedicated node is billed for every hour it runs, used or not. Check the price of the profile type in your region before turning it on.
+
+| Where           | Setting                       | Value                                                                                                                                      |
+| --------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `atlas`         | `ATLAS_CONVERT_SERVICE_URL`   | `https://atlas-convert.internal.<environment domain>`, set by the template (output `convertServiceUrl`): an origin, no path, never `http`. |
+| `atlas`         | `ATLAS_CONVERT_SERVICE_TOKEN` | Key Vault secret `atlas-convert-service-token`.                                                                                            |
+| `atlas-convert` | `ATLAS_CONVERT_SERVICE_TOKEN` | The same secret, read through the service's own identity `id-atlas-convert`.                                                               |
+| `atlas-convert` | `ATLAS_CONVERT_MAX_JOBS`      | `convertJobs` (`2`): conversions at once; a further one is refused as busy (retryable).                                                    |
+| `atlas-convert` | `PORT`                        | `8091`.                                                                                                                                    |
+
+Template parameters: `convertService` (default `false`), `convertImage` (the `atlas-convert` image by digest), `convertProfileType` (`D8`: 8 vCPU and 32 GiB per node), `convertCpu` (`8.0`), `convertMemory` (`16Gi`), `convertJobs` (`2`), `convertMaxReplicas` (`1`, also the most nodes of the profile).
+
+**The size is a plan, not a measurement.** 8 vCPU and 16 GiB per copy come from the engine bake-off on a laptop; the measurement on Azure belongs to pilot acceptance (DG-123, the item that collects the checks only the owner or a live system can do). The platform keeps part of each dedicated node for itself, so a full `8.0` vCPU may not fit on a `D8` node _(unverified)_. If the template run or the new revision reports that the resources do not fit, either set `convertProfileType` to `D16` or lower `convertCpu` (for example `7.0`) and `convertJobs` to `1`.
+
+**Turning it on.**
+
+1. Create the token, if Step 5 did not:
+
+   ```sh
+   gen() { openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'; }
+   az keyvault secret set --vault-name "$KV" --name atlas-convert-service-token --value "$(gen)" --output none
+   ```
+
+2. Release once ([Releasing](#releasing)); every run of the registry task builds and pushes `atlas-convert` (about 2.5 GB, most of it the models and the CPU build of PyTorch) next to the other images. Take the image of that run by digest:
+
+   ```sh
+   RUN=<run id>          # az acr task list-runs -r "$ACR" -o table
+   LOGIN_SERVER=$(az acr show -n "$ACR" --query loginServer -o tsv)
+   CONVERT_IMAGE="$LOGIN_SERVER/atlas-convert@$(az acr repository show -n "$ACR" --image "atlas-convert:$RUN" --query digest -o tsv)"
+   ```
+
+3. In `~/atlas-azure/main.parameters.json` set `convertService` to `true` and `convertImage` to `$CONVERT_IMAGE`. Copy the live app image and release into it first (see the note under [Releasing](#releasing)), then run the template command of Step 9. It adds the profile `convert` to the environment, gives `id-atlas-convert` read access to the token secret only, starts `atlas-convert` on that profile, and starts a new app revision with the two settings _(unverified on Azure: no deployment has run it yet)_.
+
+**Keeping it up to date.** Every release run builds a new `atlas-convert` image, and the release moves `atlas-convert` to it by digest before the app rolls over (`scripts/deploy/convert-release.sh`, log line "Convert service atlas-convert on …"); a run that pushed no convert image, or a failed update, stops the release before the app changes. A deployment without `atlas-convert` is left alone. Keep `convertImage` in your parameter file in step with the live image before a template run.
+
+**Checking it.**
+
+- `az containerapp revision list -n atlas-convert -g "$RG" --query "[].{revision:name, health:properties.healthState, running:properties.runningState}" -o table` shows `Healthy` once the service's `GET /healthz` answers 200, which it does after every engine has loaded its models.
+- The service's log (`log-atlas`) has one line per conversion with its job id, media type, size, page and picture counts, outcome and duration; it never logs the file name, the content or the token.
+
+**Replacing the token** works like the render service's: set a new `atlas-convert-service-token`, restart the latest `atlas-convert` revision, then start a new app revision ([Changing a setting outside a release](#changing-a-setting-outside-a-release), with `--revision-suffix convert-$(date +%Y%m%d)`). Imports fail with a refused call between the two restarts.
+
+**Turning it off.** Set `convertService` to `false` and run the template: the app loses the two settings, the token permissions are no longer created, and the profile `convert` is left out of the environment _(unverified: whether Azure removes a dedicated profile the template no longer lists)_. The template never deletes, so remove the container and the old permissions by hand: `az containerapp delete -n atlas-convert -g "$RG"`, and `az role assignment delete` for `id-atlas-convert` and for `id-atlas-app` on the secret `atlas-convert-service-token`. Check in the portal that no `convert` node is still billed.
+
 ### Inviting colleagues
 
 Administrators can let in a colleague who is not in the eligibility group: _Settings → Administration → Users → Invite colleague_, search by name, then _Invite_. Then tell them: choose _Copy invitation_ on the person's row and send the message yourself, or _Send invitation email_ to have Atlas email the fixed invitation text from your own mailbox. The first time, Microsoft asks you to allow Atlas to send email for you; afterwards choose _Send invitation email_ again. Email works only with the default `delegated` directory access. The colleague signs in with their organization account as usual.
@@ -549,6 +601,8 @@ Restoring through the import makes every imported diagram a shared diagram owned
 | Backup deploy key           | Yearly, or when someone leaves | Create a new key (Step 6), add it, replace the secret, then delete the old deploy key on GitHub.                                                                                                          |
 | Render service token        | Yearly, or when exposed        | [Replacing the token](#the-render-service).                                                                                                                                                               |
 | Render service image        | Every release                  | The release moves `atlas-render` to its new image; check the run log line "Render service atlas-render on …" ([Keeping Chromium up to date](#the-render-service)).                                        |
+| Convert service token       | Yearly, or when exposed        | [Replacing the token](#the-convert-service).                                                                                                                                                              |
+| Convert service image       | Every release                  | The release moves `atlas-convert` to its new image; check the run log line "Convert service atlas-convert on …".                                                                                          |
 | Cursor keys                 | Yearly                         | Prepend a new key: `k2:<new>,k1:<old>`; drop the old one a day later.                                                                                                                                     |
 | API key pepper              | Never                          | Replacing it signs every personal API key out.                                                                                                                                                            |
 | Base image security updates | Monthly                        | Update the pinned Node image digest in the Dockerfile, publish a release.                                                                                                                                 |
@@ -591,6 +645,8 @@ The app and the jobs are not affected: they read the vault through its private e
 | Release run fails in _Deploy_ before the switch                             | The new revision never became ready or the migration failed; production stayed on the old version. Read the run log and the app log of the new revision.                                                                                                                                                                                       |
 | Story pictures, compare pictures or the PDF say there is no render service  | `renderService` was `false` or the template has not run since it was turned on; check _Settings_ and `az containerapp show -n atlas -g "$RG" --query "properties.template.containers[0].env[?name=='ATLAS_RENDER_SERVICE_URL']"`.                                                                                                              |
 | Pictures fail and the render service is "not reachable" or refuses the call | Check `atlas-render`'s revision health ([The render service](#the-render-service)). A refused call after replacing the token means one container still has the old value: restart it.                                                                                                                                                          |
+| File import says there is no convert service                                | `convertService` is `false` (the default) or the template has not run since it was turned on; see [The convert service](#the-convert-service).                                                                                                                                                                                                 |
+| File import fails as busy or times out                                      | Every conversion slot of `atlas-convert` was in use, or the file is large; check its revision health and log ([The convert service](#the-convert-service)). Raise `convertJobs` only together with the size of the copy.                                                                                                                       |
 | Backup job fails                                                            | Its log line names the step: database access, `git-*` (deploy key missing, no write access, host key) or limits (more than 20,000 documents or 1 GB: raise them with `az containerapp job update -n atlas-backup -g "$RG" --set-env-vars ATLAS_BACKUP_MAX_DOCUMENTS=<n> ATLAS_BACKUP_MAX_BYTES=<bytes>`).                                      |
 
 App and job logs are in the Log Analytics workspace `log-atlas` (_Container App → Monitoring → Log stream_ for live logs).

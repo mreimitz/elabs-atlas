@@ -13,7 +13,9 @@
 //                            assignment per secret, never on the vault), then
 //                            the Container App `atlas`, the five jobs and,
 //                            with renderService, the private render service
-//                            `atlas-render` (modules/render.bicep).
+//                            `atlas-render` (modules/render.bicep) and, with
+//                            convertService, the private convert service
+//                            `atlas-convert` (modules/convert.bicep).
 //                            Every Key Vault secret below must exist first,
 //                            and the images must be in the registry (the
 //                            release task pushes them). Re-running it
@@ -180,6 +182,31 @@ param renderMemory string = '2Gi'
 @description('Maximum render service replicas. One replica is always kept warm.')
 param renderMaxReplicas int = 1
 
+@description('Run the private convert service (convert-service/, DG-388) as the Container App <appName>-convert with internal ingress only, on the dedicated workload profile `convert`, and point the app at it (ATLAS_CONVERT_SERVICE_URL, ATLAS_CONVERT_SERVICE_TOKEN). Needs the Key Vault secret atlas-convert-service-token and convertImage. Off by default: a dedicated node is billed while it runs. Without it, file import answers convert-unavailable.')
+param convertService bool = false
+
+@description('Convert service image, for example crexample.azurecr.io/atlas-convert@sha256:... Required with deployWorkloads and convertService.')
+param convertImage string = ''
+
+@description('Workload profile type of the dedicated profile `convert`, for example D8 (8 vCPU, 32 GiB per node) or D16. Created with convertService, in either stage.')
+param convertProfileType string = 'D8'
+
+@description('vCPU per convert service replica (decimal string). The planned size (8 vCPU, 16 GiB) is not yet measured; the measurement belongs to pilot acceptance (DG-123). It must fit a node of convertProfileType after the platform\'s own share.')
+param convertCpu string = '8.0'
+
+@description('Memory per convert service replica (Docling with its layout, table and OCR models).')
+param convertMemory string = '16Gi'
+
+@minValue(1)
+@maxValue(16)
+@description('Conversions one convert replica runs at once (ATLAS_CONVERT_MAX_JOBS); each splits the replica\'s vCPU.')
+param convertJobs int = 2
+
+@minValue(1)
+@maxValue(10)
+@description('Maximum convert service replicas (and nodes of the profile `convert`). One replica is always kept warm.')
+param convertMaxReplicas int = 1
+
 @description('Cron expression (UTC) of the nightly backup job.')
 param backupSchedule string = '0 2 * * *'
 
@@ -267,6 +294,7 @@ var secretNames = {
   backupGitUrl: 'atlas-backup-git-url'
   backupGitSshKey: 'atlas-backup-git-ssh-key'
   renderServiceToken: 'atlas-render-service-token'
+  convertServiceToken: 'atlas-convert-service-token'
 }
 
 var jobNames = {
@@ -338,6 +366,13 @@ resource renderIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-1
   tags: tags
 }
 
+// The convert service reads only its token; it has no database access.
+resource convertIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' = {
+  name: 'id-${namePrefix}-convert'
+  location: location
+  tags: tags
+}
+
 module network 'modules/network.bicep' = if (privateNetwork) {
   name: 'atlas-network'
   params: {
@@ -385,6 +420,7 @@ module registry 'modules/registry.bicep' = {
       adminIdentity.properties.principalId
       backupIdentity.properties.principalId
       renderIdentity.properties.principalId
+      convertIdentity.properties.principalId
     ]
     pushPrincipalId: deploymentPrincipalId
   }
@@ -422,6 +458,8 @@ module environment 'modules/environment.bicep' = {
     logRetentionDays: logRetentionDays
     environmentName: environmentName
     infrastructureSubnetId: privateNetwork ? network!.outputs.appsSubnetId : existingAppsSubnetId
+    convertProfileType: convertService ? convertProfileType : ''
+    convertProfileMaxCount: convertMaxReplicas
   }
 }
 
@@ -447,6 +485,7 @@ var workloadPrincipalIds = {
   admin: adminIdentity.properties.principalId
   backup: backupIdentity.properties.principalId
   render: renderIdentity.properties.principalId
+  convert: convertIdentity.properties.principalId
 }
 
 // Key Vault Secrets User per secret (modules/secret-access.bicep), never on the
@@ -465,6 +504,7 @@ var secretAccess = [
       secretNames.cursorKeys
       secretNames.apiKeyPepper
       secretNames.renderServiceToken
+      secretNames.convertServiceToken
     ]
   }
   {
@@ -503,14 +543,25 @@ var secretAccess = [
       secretNames.renderServiceToken
     ]
   }
+  {
+    identity: 'convert'
+    secrets: [
+      secretNames.convertServiceToken
+    ]
+  }
 ]
 
 // Without the render service (renderService = false) no identity reads its
-// token, so the secret need not exist, and the render identity reads nothing.
+// token, so the secret need not exist, and the render identity reads nothing;
+// the same for the convert service (convertService = false).
 var grantedSecretAccess = filter(
   map(secretAccess, access => {
     identity: access.identity
-    secrets: filter(access.secrets, name => renderService || name != secretNames.renderServiceToken)
+    secrets: filter(
+      access.secrets,
+      name =>
+        (renderService || name != secretNames.renderServiceToken) && (convertService || name != secretNames.convertServiceToken)
+    )
   }),
   access => !empty(access.secrets)
 )
@@ -563,6 +614,13 @@ var appEnv = concat(
         { name: 'ATLAS_RENDER_SERVICE_TOKEN', secretRef: 'render-service-token' }
       ]
     : [],
+  // The convert service's internal HTTPS origin and the shared token.
+  convertService
+    ? [
+        { name: 'ATLAS_CONVERT_SERVICE_URL', value: 'https://${convert!.outputs.fqdn}' }
+        { name: 'ATLAS_CONVERT_SERVICE_TOKEN', secretRef: 'convert-service-token' }
+      ]
+    : [],
   empty(releaseVersion) ? [] : [{ name: 'ATLAS_RELEASE_VERSION', value: releaseVersion }],
   empty(releaseCommit) ? [] : [{ name: 'ATLAS_RELEASE_COMMIT', value: releaseCommit }]
 )
@@ -595,6 +653,9 @@ module app 'modules/app.bicep' = if (deployWorkloads) {
       ],
       renderService
         ? [kvSecret('render-service-token', secretNames.renderServiceToken, vault.outputs.uri, appIdentity.id)]
+        : [],
+      convertService
+        ? [kvSecret('convert-service-token', secretNames.convertServiceToken, vault.outputs.uri, appIdentity.id)]
         : []
     )
     env: appEnv
@@ -627,6 +688,35 @@ module render 'modules/render.bicep' = if (deployWorkloads && renderService) {
       kvSecret('render-service-token', secretNames.renderServiceToken, vault.outputs.uri, renderIdentity.id)
     ]
     allowedOrigins: publicOrigin
+  }
+}
+
+// The private convert service (DG-388): same environment, internal ingress
+// only, one warm replica on the dedicated profile `convert`.
+module convert 'modules/convert.bicep' = if (deployWorkloads && convertService) {
+  name: 'atlas-convert'
+  dependsOn: [
+    secretReaders
+    // Without public access the secrets are reached only through the
+    // endpoints.
+    privateEndpoints
+  ]
+  params: {
+    location: location
+    appName: '${appName}-convert'
+    tags: tags
+    environmentId: environment.outputs.id
+    workloadProfileName: 'convert'
+    identityId: convertIdentity.id
+    registryServer: registry.outputs.loginServer
+    image: convertImage
+    cpu: convertCpu
+    memory: convertMemory
+    jobs: convertJobs
+    maxReplicas: convertMaxReplicas
+    secrets: [
+      kvSecret('convert-service-token', secretNames.convertServiceToken, vault.outputs.uri, convertIdentity.id)
+    ]
   }
 }
 
@@ -697,5 +787,6 @@ output jobIdentityClientIds object = {
 }
 output containerAppFqdn string = deployWorkloads ? app!.outputs.fqdn : ''
 output renderServiceUrl string = deployWorkloads && renderService ? 'https://${render!.outputs.fqdn}' : ''
+output convertServiceUrl string = deployWorkloads && convertService ? 'https://${convert!.outputs.fqdn}' : ''
 output jobNames object = jobNames
 output keyVaultSecretNames object = secretNames

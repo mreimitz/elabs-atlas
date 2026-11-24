@@ -43,6 +43,15 @@
     "renderCpu": { "value": "1.0" },
     "renderMemory": { "value": "2Gi" },
     "renderMaxReplicas": { "value": 1 },
+    "convertService": { "value": false },
+    "convertImage": {
+      "value": "crexample.azurecr.io/atlas-convert@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "convertProfileType": { "value": "D8" },
+    "convertCpu": { "value": "8.0" },
+    "convertMemory": { "value": "16Gi" },
+    "convertJobs": { "value": 2 },
+    "convertMaxReplicas": { "value": 1 },
     "backupSchedule": { "value": "0 2 * * *" },
     "backupGitBranch": { "value": "" },
     "publicOrigin": { "value": "https://atlas.example.com" },

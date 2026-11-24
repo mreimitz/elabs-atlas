@@ -12,7 +12,8 @@
 #      image, then point the other jobs at it;
 #   4. move the private render service (<app>-render, DG-382), when the
 #      deployment has one, to the run's atlas-render image, so Chromium
-#      security fixes arrive with every release;
+#      security fixes arrive with every release, and the private convert
+#      service (<app>-convert, DG-388) to the run's atlas-convert image;
 #   5. roll the Container App over with rollout.sh, which moves traffic only
 #      after the readiness checks pass and moves it back if they fail after
 #      the switch.
@@ -103,6 +104,8 @@ done
 
 # 4. The render service, when this deployment runs one.
 bash "${here}/render-release.sh" "${server}"
+# ... and the convert service, when this deployment runs one.
+bash "${here}/convert-release.sh" "${server}"
 
 # 5. The app.
 suffix="v${release_version//./-}-r$(tr '[:upper:]' '[:lower:]' <<<"${run}")"

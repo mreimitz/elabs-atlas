@@ -1,5 +1,6 @@
-// `pnpm image:managed | image:ops | image:render`: builds a test image under the tag the active
-// pack's local settings name (`<imagePrefix>-internal-v1-test`, `-ops-test`, `-render-test`;
+// `pnpm image:managed | image:ops | image:render | image:convert`: builds a test image under the
+// tag the active pack's local settings name (`<imagePrefix>-internal-v1-test`, `-ops-test`,
+// `-render-test`, `-convert-test`;
 // server/local-settings.mjs). The smoke scripts read the same tags.
 import { spawnSync } from "node:child_process";
 import { testImageTags } from "../server/local-settings.mjs";
@@ -20,6 +21,15 @@ export function imageBuildArgs(kind, tags = testImageTags()) {
         tags.render,
         ".",
       ];
+    case "convert":
+      return [
+        "build",
+        "--file",
+        "convert-service/Dockerfile",
+        "--tag",
+        tags.convert,
+        ".",
+      ];
     default:
       return null;
   }
@@ -28,7 +38,9 @@ export function imageBuildArgs(kind, tags = testImageTags()) {
 if (import.meta.url === new URL(process.argv[1], "file:").href) {
   const args = imageBuildArgs(process.argv[2]);
   if (!args) {
-    console.error("Usage: node scripts/local-image.mjs managed|ops|render");
+    console.error(
+      "Usage: node scripts/local-image.mjs managed|ops|render|convert",
+    );
     process.exitCode = 2;
   } else {
     const result = spawnSync("docker", args, { stdio: "inherit" });

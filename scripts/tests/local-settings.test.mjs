@@ -71,6 +71,7 @@ test("a fork's local section sets every value, the source repository's included"
     managed: "atlas-internal-v1-test",
     ops: "atlas-ops-test",
     render: "atlas-render-test",
+    convert: "atlas-convert-test",
   });
   assert.equal(testPort(5310, settings), 5310);
   assert.deepEqual(composeEnv(settings), {

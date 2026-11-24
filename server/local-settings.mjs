@@ -31,7 +31,7 @@ export const LOCAL_DEFAULTS = Object.freeze({
   dockerPort: 9080,
   entraProject: "elabs-local-entra",
   entraPort: 9443,
-  /** `<prefix>-internal-v1-test`, `<prefix>-ops-test`, `<prefix>-render-test`. */
+  /** `<prefix>-internal-v1-test`, `-ops-test`, `-render-test`, `-convert-test`. */
   imagePrefix: "elabs",
   /** Added to each throwaway browser-test server's base port (scripts/tests/*-browser.mjs). */
   testPortOffset: 1000,
@@ -55,6 +55,7 @@ export const testImageTags = (settings = localSettings()) =>
     managed: `${settings.imagePrefix}-internal-v1-test`,
     ops: `${settings.imagePrefix}-ops-test`,
     render: `${settings.imagePrefix}-render-test`,
+    convert: `${settings.imagePrefix}-convert-test`,
   });
 
 /** A throwaway browser-test server's port: its base port plus the offset. */

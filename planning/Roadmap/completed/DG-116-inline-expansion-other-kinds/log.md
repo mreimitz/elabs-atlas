@@ -1,5 +1,9 @@
 # Inline expansion of other kinds' diagrams Update Log
 
+## 2026-11-24
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-01, DC-02, DC-03, DC-05, DC-06. 4 milestone(s) ticked. (task board waived)
+
 ## 2026-11-23
 
 * **Implementation (branch `wp/DG-116`)**: `expand: true` beside a `ws/` ref naming another kind draws that diagram read-only in a frame on an architecture node, a sequence participant, a tree node, an ERD table or view, a marketecture tile or region, and a process subprocess (natural size capped at 640 × 480, zoomed to fit; a 320 × 200 placeholder until laid out). A process lane reports `expand-lane` and stays a drill-in. Frames share the expansion bounds (`ref-cycle`, `ref-depth`, `expand-limit`) and stay collapsed under `layout: manual` (`expand-ignored`). A connection to a framed host attaches to the host; a dotted endpoint into a cross-kind frame is `unknown-endpoint`. View toggles are temporary; Edit writes or removes `expand:`. The published page draws authored frames; image export waits for frames to leave the placeholder (within its 10 s wait). Docs §8.10 and §9.11, the v2 schema, completions and the authoring guidance are updated. The hosts never import the frame renderer (it reaches them again through the compiler; even a lazy import closed a 62-file cycle against the bound of 35): the app and published-viewer entries hand its loader in (`provideFrameView`), as with the link layer.

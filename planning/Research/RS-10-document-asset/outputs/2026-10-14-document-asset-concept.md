@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Document asset — concept"
 description: "Research output of RS-10: how a governed Markdown Document that references and pulls in diagrams, story steps, elements, catalog entries, documents, sections and images fits Atlas's store, reference resolution, rendering, editor, MCP and export, with the shared asset-kind spine the slide deck will reuse, and the delivery order."
 tags: ["research", "RS-10"]
-timestamp: "2026-10-26T14:43:13Z"
+timestamp: "2026-11-24T07:12:14Z"
 status: "final"
 ---
 
@@ -444,7 +444,7 @@ Allocated 2026-10-14 as DG-136…DG-148, a parallel authoring track in the V2 ba
 - Create flow: `src/home/create-dialog.tsx`, `src/managed/managed-create-dialog.tsx`.
 - Product policy: [PRODUCT.md](../../../../PRODUCT.md) §3 and §5 (N4, N5, N8, N12).
 - Related items: [DG-114](../../../Roadmap/completed/DG-114-reference-parity-connections-cards/item.md),
-  [DG-116](../../../Roadmap/DG-116-inline-expansion-other-kinds/item.md),
+  [DG-116](../../../Roadmap/completed/DG-116-inline-expansion-other-kinds/item.md),
   [DG-124](../../../Roadmap/DG-124-live-event-feed/item.md),
   [DG-133](../../../Roadmap/completed/DG-133-sharing-email/item.md),
   [DG-129](../../../Roadmap/completed/DG-129-catalog-as-governed-documents/item.md),

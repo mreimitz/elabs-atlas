@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "DG-114 reference parity — implementation plan"
 description: "Task-by-task build plan for DG-114: connections resolve workspace diagrams, any catalog item names a connection, one shared reference card in two sizes on every kind, the visual view and published pages."
 tags: ["roadmap", "plan"]
-timestamp: "2026-10-27T15:52:08Z"
+timestamp: "2026-11-24T07:12:14Z"
 status: "active"
 ---
 
@@ -17,7 +17,7 @@ status: "active"
 
 **Tech Stack:** TypeScript, React 19, React Flow (through `src/compat/flow`), Radix Popover and HoverCard via `@elabs-ai/components-ui`, Node's test runner with Vite `runnerImport`, Playwright for real-browser checks.
 
-**Spec:** [DG-114](/Roadmap/completed/DG-114-reference-parity-connections-cards/item.md) (owner-approved 2026-10-10). Follow-ups: [DG-115](/Roadmap/completed/DG-115-references-every-element-published/item.md), [DG-116](/Roadmap/DG-116-inline-expansion-other-kinds/item.md). Executors read the spec and this plan.
+**Spec:** [DG-114](/Roadmap/completed/DG-114-reference-parity-connections-cards/item.md) (owner-approved 2026-10-10). Follow-ups: [DG-115](/Roadmap/completed/DG-115-references-every-element-published/item.md), [DG-116](/Roadmap/completed/DG-116-inline-expansion-other-kinds/item.md). Executors read the spec and this plan.
 
 ## Global Constraints
 

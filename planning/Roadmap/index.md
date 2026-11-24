@@ -8,7 +8,6 @@
 
 * [Completed Roadmap Items](completed/) - Browse completed roadmap items.
 * [Retire local file mode and guard hosted parity](DG-113-retire-local-file-mode/) - Browse retire local file mode and guard hosted parity.
-* [Inline expansion of other kinds' diagrams](DG-116-inline-expansion-other-kinds/) - Browse inline expansion of other kinds' diagrams.
 * [Live event feed with event-time visibility](DG-124-live-event-feed/) - Browse live event feed with event-time visibility.
 * [Permanent purge under approved retention](DG-125-permanent-purge/) - Browse permanent purge under approved retention.
 * [WYSIWYG document editing with live embeds](DG-148-document-wysiwyg-editing/) - Browse wysiwyg document editing with live embeds.

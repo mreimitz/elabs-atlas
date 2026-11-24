@@ -27,6 +27,7 @@
 * [Hosted MCP parity with local MCP](DG-112-hosted-mcp-parity/) - Browse hosted mcp parity with local mcp.
 * [Reference parity for connections and hover cards](DG-114-reference-parity-connections-cards/) - Browse reference parity for connections and hover cards.
 * [References on every element and in published pages](DG-115-references-every-element-published/) - Browse references on every element and in published pages.
+* [Inline expansion of other kinds' diagrams](DG-116-inline-expansion-other-kinds/) - Browse inline expansion of other kinds' diagrams.
 * [Layout plan and report](DG-117-layout-plan-and-report/) - Browse layout plan and report.
 * [Zone size floors](DG-118-zone-size-floors/) - Browse zone size floors.
 * [Label budget](DG-119-label-budget/) - Browse label budget.

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Inline expansion of other kinds' diagrams"
 description: "Any element that references a workspace diagram can expand and collapse it inline, whatever its kind: the element grows into a framed box that draws the referenced diagram read-only in its own layout, with working cards and chips inside, and connections attaching to the frame."
 tags: ["roadmap", "DG-116"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+timestamp: "2026-11-24T07:12:14Z"
+status: "done"
 mcp: "n/a: rendering of existing content"
 ---
 
@@ -55,10 +55,10 @@ The eight open questions and the delivery order, answered through the supervisin
 
 ## Milestones
 
-- [ ] Design: resolve the open questions and record the dialect contract change
-- [ ] Embedded framed diagram for architecture nodes
-- [ ] Embedded frames for every other element kind
-- [ ] Published-page parity and real-browser acceptance
+- [x] Design: resolve the open questions and record the dialect contract change
+- [x] Embedded framed diagram for architecture nodes
+- [x] Embedded frames for every other element kind
+- [x] Published-page parity and real-browser acceptance
 
 ## Linked research
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Dialect and composition"
 description: "The YAML dialect: parser, validator, schema, compiler, reference-first composition and the visual layer block."
 tags: ["documentation", "DC-01"]
-timestamp: "2026-11-22T21:47:23Z"
+timestamp: "2026-11-24T07:12:14Z"
 status: "current"
 ---
 
@@ -84,6 +84,26 @@ Completed 2026-10-27. Roadmap item: [DG-115](/Roadmap/completed/DG-115-reference
 - `src/spec/dialect/`
 - `src/nodes/process/`
 - `src/interaction/`
+
+### DG-116 — Inline expansion of other kinds' diagrams
+
+Completed 2026-11-24. Roadmap item: [DG-116](/Roadmap/completed/DG-116-inline-expansion-other-kinds/item.md).
+
+**Shipped:** expand: true beside a ws/ ref naming another kind draws that diagram read-only in a frame on an architecture node, sequence participant, tree node, ERD table, marketecture tile or region and process subprocess (a lane reports expand-lane and stays a drill-in); View toggles without saving, Edit writes or removes expand:, a published page draws authored frames as the canvas does and lets readers toggle the rest, stories fit the frame. Landed as 8b1ce02b (feature) and 10d007f1 (MCP guidance); proof on merged main 95c1b585: pnpm gate --full exit 0 (929 s), pnpm gate --db all exit 0 (2537 s); walk step crossKindFrameWalk green on 590d935e (117.5 s).
+
+**Planned vs delivered:** Owner decision 2026-10-27 changed dialect v2 sections 8.10 and 9.11: a file whose expand: true names another kind, which warned expand-kind and drilled in before, now draws a frame; the old-behaviour tests changed are listed in the item log (2026-11-23).; MCP stays n/a (rendering of existing content); the kind guide and authoring prompt were updated as guidance text only, contract version unchanged.
+
+**Known gaps:** A per-step expand or collapse in stories is not part of this item (owner decision 2026-10-27, question 5).; Frames are not resizable; size is the natural layout capped at about 640 x 480.; The local-mode browser scripts tests/process-subprocess.mjs and tests/drill-in-promote.mjs were edited but not run (local mode retires with DG-113).
+
+**Where the code lives:**
+
+- `src/spec/compose/`
+- `src/spec/compile/`
+- `src/spec/dialect/`
+- `src/layout/families/`
+- `src/nodes/`
+- `src/viewer/`
+- `src/state/`
 
 ### DG-137 — Document references and follow-publication resolution
 

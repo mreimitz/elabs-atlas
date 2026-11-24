@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T06:24:48Z"
+timestamp: "2026-11-24T07:12:15Z"
 status: "active"
 ---
 
@@ -38,7 +38,6 @@ This concept is the live project-level index of roadmap items and research topic
 ## Roadmap Items
 
 * [DG-113-retire-local-file-mode](DG-113-retire-local-file-mode/item.md) — Retire local file mode and guard hosted parity · `active`
-* [DG-116-inline-expansion-other-kinds](DG-116-inline-expansion-other-kinds/item.md) — Inline expansion of other kinds' diagrams · `planned`
 * [DG-124-live-event-feed](DG-124-live-event-feed/item.md) — Live event feed with event-time visibility · `planned`
 * [DG-125-permanent-purge](DG-125-permanent-purge/item.md) — Permanent purge under approved retention · `planned`
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
@@ -150,6 +149,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-112-hosted-mcp-parity](completed/DG-112-hosted-mcp-parity/item.md) — Hosted MCP parity with local MCP · `done`
 * [DG-114-reference-parity-connections-cards](completed/DG-114-reference-parity-connections-cards/item.md) — Reference parity for connections and hover cards · `done`
 * [DG-115-references-every-element-published](completed/DG-115-references-every-element-published/item.md) — References on every element and in published pages · `done`
+* [DG-116-inline-expansion-other-kinds](completed/DG-116-inline-expansion-other-kinds/item.md) — Inline expansion of other kinds' diagrams · `done`
 * [DG-117-layout-plan-and-report](completed/DG-117-layout-plan-and-report/item.md) — Layout plan and report · `done`
 * [DG-118-zone-size-floors](completed/DG-118-zone-size-floors/item.md) — Zone size floors · `done`
 * [DG-119-label-budget](completed/DG-119-label-budget/item.md) — Label budget · `done`

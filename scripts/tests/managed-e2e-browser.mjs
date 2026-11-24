@@ -30819,6 +30819,8 @@ async function productPageWalk(
   );
   const subNames = [];
   const subStatuses = [];
+  let firstSubId = null;
+  let firstSubFolderId = null;
   for (let n = 1; n <= 7; n += 1) {
     const subName = `E2E product page part ${n} ${tag}`;
     const sub = await createProduct(
@@ -30828,11 +30830,45 @@ async function productPageWalk(
     );
     subNames.push(subName);
     subStatuses.push(sub.status);
+    if (n === 1) {
+      firstSubId = sub.body?.document?.id ?? null;
+      firstSubFolderId = sub.body?.folder?.id ?? null;
+    }
   }
   check(
     `Setup: ${adminName} makes seven sub-products inside the product (201 each)`,
     subStatuses.length === 7 && subStatuses.every((status) => status === 201),
     subStatuses.join(" "),
+  );
+  // DG-338 (pages in one hop, the chips): the first sub-product names an icon of its own, so
+  // the page's sub-product row has a picture to read at the version the resolve names.
+  // Made in the sub-product's own folder and set through its defaults route, as the product
+  // tree walk sets an icon.
+  const subIcon = await productImageAsset(
+    admin,
+    firstSubFolderId,
+    `E2E sub-product icon ${tag}`,
+    {
+      bytes: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#1060c0"/></svg>',
+      ),
+      contentType: "image/svg+xml",
+    },
+  );
+  const subHead = await api(admin, "GET", `/api/v1/documents/${firstSubId}`);
+  const subIconSet = await apiAgain(
+    admin,
+    "PUT",
+    `/api/v1/products/${firstSubId}/defaults`,
+    { kind: "icon", documentId: subIcon.id },
+    { "If-Match": subHead.etag ?? "" },
+  );
+  check(
+    `Setup: ${adminName} gives the first sub-product an icon of its own (200)`,
+    subIcon.ok &&
+      subIconSet.status === 200 &&
+      subIconSet.body?.product?.defaults?.icon?.documentId === subIcon.id,
+    `${subIcon.status} ${subIconSet.status} ${subIconSet.body?.code ?? ""}`,
   );
 
   // 2. The product file: defaults, gallery, a product manager, attributes and a catalog entry.
@@ -31338,6 +31374,17 @@ async function productPageWalk(
       productLoads.length === 1 && devUpdates.length === 0,
       `navigations ${JSON.stringify(productLoads)}; dev server ${JSON.stringify(devUpdates)}`,
     );
+    // DG-338 review: the tab restore read nothing of the documentation because no tab of it came
+    // back, seen on the page itself and not only in the stored list. With one tab the strip may
+    // show none; a restored documentation tab would be a second one, which the strip shows.
+    const tabTitles = await admin
+      .locator('[data-slot="doc-tabs"] [role="tab"]')
+      .allInnerTexts();
+    record(
+      `Setup: after ${adminName}'s measured reload the tab strip holds no tab of the documentation`,
+      !tabTitles.some((title) => title.includes(`E2E product overview ${tag}`)),
+      `tabs ${JSON.stringify(tabTitles)}`,
+    );
     // The sidebar's row of the product folder, when shown, draws the same icon. Its folder
     // profile names no version, so that row asks the icon's document once (the older read); the
     // page itself asks none, and the row shares the page's one read of the picture.
@@ -31356,6 +31403,87 @@ async function productPageWalk(
         `document ${pathsOf(reads.document)} (${rowReads} expected from the sidebar's row); content ${pathsOf(reads.content)}`,
       );
     }
+
+    // 3d. DG-338 review: above, the sidebar's row of the product folder may read the icon's
+    // document once, and the header falling back to the same read would share it, so that count
+    // cannot tell a header second hop. At phone width the closed sidebar is not on the page at
+    // all, so this reload counts the page alone, with no allowance: every section, the header's
+    // icon and (the chips) the first sub-product's icon, from `children[].icon`.
+    const subIconAsset =
+      (resolvedProduct.body?.product?.children ?? []).find(
+        (child) => child.documentId === firstSubId,
+      )?.icon ?? null;
+    const phoneAssets = [
+      ...sectionAssets,
+      ["the first sub-product's icon", subIconAsset],
+    ];
+    check(
+      `Setup: ${adminName}'s product read names the first sub-product's icon with its version`,
+      typeof subIconAsset?.documentId === "string" &&
+        subIconAsset.documentId === subIcon.id &&
+        (typeof subIconAsset.publicationId === "string" ||
+          typeof subIconAsset.headRevisionId === "string"),
+      JSON.stringify(subIconAsset),
+    );
+    await admin.setViewportSize(PHONE);
+    const phoneLoads = [];
+    const onPhoneLoad = (frame) => {
+      if (frame === admin.mainFrame()) phoneLoads.push(frame.url());
+    };
+    const phoneDevUpdates = [];
+    const onPhoneDevUpdate = (message) => {
+      const text = message.text();
+      if (/^\[vite\]/.test(text) && !/^\[vite\] connect(ing|ed)/.test(text))
+        phoneDevUpdates.push(text);
+    };
+    admin.on("framenavigated", onPhoneLoad);
+    admin.on("console", onPhoneDevUpdate);
+    const phoneReads = recordFinishedRequests(admin);
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await verify(
+      `${who}: at phone width a page loaded afresh draws its icon, its illustration, its documentation, three pictures and the first sub-product's icon`,
+      async () => {
+        await expect(page).toBeVisible({ timeout: 60000 });
+        await expect(
+          page.locator('[data-slot="profile-logo"]').first(),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(hero.locator("img").first()).toBeVisible({
+          timeout: 60000,
+        });
+        await expect(documentation).toContainText(overviewSentence, {
+          timeout: 30000,
+        });
+        await expect(tiles.locator("img")).toHaveCount(3, { timeout: 30000 });
+        await expect(
+          subproducts
+            .locator(`[data-product="${firstSubId}"]`)
+            .locator('[data-slot="profile-logo"]'),
+        ).toHaveCount(1, { timeout: 30000 });
+      },
+    );
+    await admin.waitForTimeout(1000);
+    const phoneRequests = phoneReads.stop();
+    admin.off("framenavigated", onPhoneLoad);
+    admin.off("console", onPhoneDevUpdate);
+    const phoneRows = await admin
+      .locator('[data-sidebar="sidebar"] [data-slot="profile-logo"]')
+      .count();
+    record(
+      `Setup: ${adminName}'s phone-width reload is one load of the page's code, with no sidebar row on the page`,
+      phoneLoads.length === 1 &&
+        phoneDevUpdates.length === 0 &&
+        phoneRows === 0,
+      `navigations ${JSON.stringify(phoneLoads)}; dev server ${JSON.stringify(phoneDevUpdates)}; sidebar profile rows ${phoneRows}`,
+    );
+    for (const [section, asset] of phoneAssets) {
+      const reads = assetReads(phoneRequests, asset);
+      record(
+        `${who}: at phone width ${section} reads its asset in one request: no read of the document, one of its content`,
+        reads.document.length === 0 && reads.content.length === 1,
+        `document ${pathsOf(reads.document)}; content ${pathsOf(reads.content)}`,
+      );
+    }
+    await admin.setViewportSize(VIEWPORT);
 
     // 4. The bare product, published: its editor and a reader both see the header alone, with no
     // "No … yet" hint, no Set default and no facts column (owner 2026-10-31: the hints wait for

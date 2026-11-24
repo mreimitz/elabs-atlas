@@ -28,6 +28,18 @@
   * the hosted browser proof;
   * production p95 in DG-123.
 
+* **Milestone "Differential proof" verified and ticked**: built in the eighth landing (deliverable R, the suite) and the tenth (deliverable T, the per-item switches removed), but never ticked. No code changed here.
+  * `scripts/integration/managed-read-differential.test.mjs` runs every policy fixture through the shipped set path and through the per-item store (`scripts/integration/per-item-store.mjs`, which hides every set entry point). It fails on any difference in the items a page returns, a cursor, or a single role-map decision.
+  * "The per-item path is removed" is met as T delivered it: the per-item read switches (`narrowReads`, `batchReads`, `setReads`) are gone and the set path is the only configured path. A per-item fallback remains only where a set entry point is absent (the multi-row statements listed in the suite's "not covered" note).
+* **Checks** (`node scripts/test-managed-db.mjs --suite managed-read-differential`, on `1ef8573f`; main moved to `b7f09cf4` before this tick with MCP-only code changes, none in the read path or this suite):
+  * Clean: 8/8 pass, 256 s.
+  * Fail-without-fix proof, a divergence seeded on the set path only and restored afterwards (`git checkout`): `treeSnapshot` in `server/managed/role-map-cache.mjs` skipped every reader grant to a person. The per-item side does not read the cached tree, so only the set path changed. Result: 3 of 8 fail, 307 s.
+    * "every route, page, cursor and item, for every reader": 5 differences (for example Bob's `/api/v1/folders?limit=7` page 1 at `items.4.id`, and Bob's shared drafts page 1 at `items.0.id`);
+    * "every role-map folder decision equals that folder's own load": Bob's decisions differ;
+    * the parent test.
+  * This seeded fault is a different one from R's four planted divergences and T's inverted folder draft check, so the suite has now caught six distinct faults.
+* **Still open**: as listed in the "Tree and role map" entry above, less this milestone.
+
 ## 2026-11-12
 
 * **Twelfth landing (deliverable V, views and projects)**: one metadata budget per batch in the project services (list, page and resolve call `documentSetReads` once; a page with no references builds none); the per-item store's `isNarrowed` is gone; revision rows (kind "v") join `CONTENT_SQL`, so each prefetching route is one statement cheaper. Measured: projects 10 (RS-28 target met, enforced, ceiling 13), views 9 (target 9, enforced, ceiling 12), lists 9 (ceiling 12), document 7 (10), revision 7 (ceiling stays 12), revision 304 7 (10), snapshot and its 304 9 (12), lock 14 (17), project page 14 (ceiling stays 20).

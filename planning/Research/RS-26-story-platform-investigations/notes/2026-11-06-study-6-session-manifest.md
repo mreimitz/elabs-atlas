@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 6: session manifest, placeholders and revocation"
 description: "What a reader's story session shows when the reader lacks or loses access to the story or to one scene's source: three alternatives compared against the shipped policy, identity and revocation contract, a committed spike test on the real policy evaluator, the per-scene capability list, the server-side meaning of at once, whether the client cache window needs a platform decision first (only for DG-289), and the decision sentence for DG-288."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-06T13:35:03Z"
+timestamp: "2026-11-24T12:00:18Z"
 status: "final"
 ---
 
@@ -146,7 +146,7 @@ reproduced; no browser or tab check.
 # Citations
 
 - [Study plan, study 6](../outputs/2026-10-31-study-plan.md) — question, alternatives, database cases, bound.
-- [DG-288 item](../../../Roadmap/DG-288-story-resolver-and-session-manifest/item.md) — scope 4, criterion 5, the blocking platform note.
+- [DG-288 item](../../../Roadmap/completed/DG-288-story-resolver-and-session-manifest/item.md) — scope 4, criterion 5, the blocking platform note.
 - [Storytelling decision register](../../RS-18-presentation-asset-governed-slide/outputs/2026-10-31-storytelling-decision-register.md) — S14, S15, S16, S17, R8, U3.
 - [Managed platform contract](../../../../docs/managed-platform-contract.md) — non-leaking 404, stream and cache window, G-REVOCATION.
 - [policy.mjs](../../../../server/managed/policy.mjs), [facts.mjs](../../../../server/managed/facts.mjs), [http.mjs](../../../../server/managed/http.mjs) — pure policy, no caches, no-store.

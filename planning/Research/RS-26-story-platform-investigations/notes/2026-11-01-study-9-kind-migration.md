@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 9: migration of the presentation kinds to story and story-template"
 description: "Dry run of the rename on a throwaway copy of the tree and a fresh database: which migration, which files, which refusal texts, what the typecheck and the unit and database suites say, which couplings a pattern rename misses, which words must not be renamed, and the decision sentence for DG-287 (rename in place by one new migration, no alias)."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-01T01:27:50Z"
+timestamp: "2026-11-24T12:00:00Z"
 status: "final"
 ---
 
@@ -145,7 +145,7 @@ copy; the dry run's migration was numbered 059 in the copy only.
 # Citations
 
 - [Study plan, study 9](../outputs/2026-10-31-study-plan.md) — question, alternatives, decision template.
-- [DG-287 item](../../../Roadmap/DG-287-story-kind-and-envelope/item.md) — the rename scope and acceptance criteria.
+- [DG-287 item](../../../Roadmap/completed/DG-287-story-kind-and-envelope/item.md) — the rename scope and acceptance criteria.
 - [Migration 039](../../../../server/managed/migrations/039-presentation-kinds.sql), [migration 057](../../../../server/managed/migrations/057-product-kind.sql) — the kinds and the product pin kind being renamed.
 - [asset-kinds.mjs](../../../../server/managed/asset-kinds.mjs), [asset-kinds.ts](../../../../src/managed/asset-kinds.ts) — registry and client labels.
 - [mcp/errors.mjs](../../../../server/managed/mcp/errors.mjs), [mcp/tools.mjs](../../../../server/managed/mcp/tools.mjs) — refusal texts.

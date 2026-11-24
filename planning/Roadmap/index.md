@@ -17,13 +17,10 @@
 * [Editors: source, split and slides views; sorter; slot editing; box drag](DG-225-editors-source-split-and/) - Browse editors: source, split and slides views; sorter; slot editing; box drag.
 * [Story MCP tools, story facade and authoring skill](DG-227-mcp-tools-spec-guide/) - Browse story mcp tools, story facade and authoring skill.
 * [Collaboration: comments on slides and areas, thumbnails in history and compare](DG-229-collaboration-comments-on-slides/) - Browse collaboration: comments on slides and areas, thumbnails in history and compare.
-* [Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes](DG-287-story-kind-and-envelope/) - Browse story kind: presentations become stories; the envelope gains scenes, sections, connections and routes.
-* [Story resolver, references and the session manifest](DG-288-story-resolver-and-session-manifest/) - Browse story resolver, references and the session manifest.
 * [Story navigation controller and the scene adapter contract](DG-289-story-navigation-and-scene-adapters/) - Browse story navigation controller and the scene adapter contract.
 * [Catalog panel with drag-to-canvas and ⌘K command palette insert](DG-29-catalog-panel-palette/) - Browse catalog panel with drag-to-canvas and ⌘k command palette insert.
 * [Native scene adapters: diagram, illustration, document excerpt, image, demo and video](DG-290-native-scene-adapters/) - Browse native scene adapters: diagram, illustration, document excerpt, image, demo and video.
 * [Present mode: presenter view, audience window, interruptions, detail and return](DG-291-present-mode/) - Browse present mode: presenter view, audience window, interruptions, detail and return.
-* [Explore mode: independent exploration with orientation, explanations and endings](DG-292-explore-mode/) - Browse explore mode: independent exploration with orientation, explanations and endings.
 * [Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas](DG-293-story-studio/) - Browse story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas.
 * [Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance](DG-294-reusable-sections/) - Browse reusable sections: live references, nested reuse, inputs, repeated instances and maintenance.
 * [Story readiness and recovery: readiness check before presenting, failures during authoring and presenting](DG-295-story-readiness-and-recovery/) - Browse story readiness and recovery: readiness check before presenting, failures during authoring and presenting.
@@ -51,7 +48,6 @@
 * [Story page as a route map: compare routes, preview scenes, and edit routes on the map](DG-361-story-page-route-map/) - Browse story page as a route map: compare routes, preview scenes, and edit routes on the map.
 * [Autoplay for unattended screens and a remote audience](DG-371-autoplay-remote-audience/) - Browse autoplay for unattended screens and a remote audience.
 * [Render service in the hosted deployment](DG-382-render-service-in-deployment/) - Browse render service in the hosted deployment.
-* [MCP: the story flow without a reconnect, approval prompts a person can read](DG-383-mcp-story-in-core-readable-approvals/) - Browse mcp: the story flow without a reconnect, approval prompts a person can read.
 * [File import in the app through a convert service](DG-388-file-import-convert-service/) - Browse file import in the app through a convert service.
 * [Release versions, image labels and the release manifest](DG-389-release-versions-image-labels/) - Browse release versions, image labels and the release manifest.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.

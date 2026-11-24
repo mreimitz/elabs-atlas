@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Story workflow UX review: storyline entry, asset identity and explicit modes"
 description: "Source and supplied-screenshot review of the complete story workflow, with confirmed storyline direction, prioritized findings, roadmap reconciliation and proposed acceptance criteria."
 tags: ["research", "RS-18"]
-timestamp: "2026-11-13T12:57:53Z"
+timestamp: "2026-11-24T11:59:34Z"
 status: "draft"
 ---
 
@@ -109,7 +109,7 @@ Recommended implementation order: (1) a shared navigation/version contract and a
 
 # Citations
 
-- [Explore roadmap](../../../Roadmap/DG-292-explore-mode/item.md)
+- [Explore roadmap](../../../Roadmap/completed/DG-292-explore-mode/item.md)
 - [Story studio roadmap](../../../Roadmap/DG-293-story-studio/item.md)
 - [Navigation roadmap](../../../Roadmap/DG-289-story-navigation-and-scene-adapters/item.md)
 - [Prior studio interaction design](2026-10-31-story-studio-interaction-design.md)

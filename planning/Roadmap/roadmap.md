@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T09:50:04Z"
+timestamp: "2026-11-24T12:00:37Z"
 status: "active"
 ---
 
@@ -47,13 +47,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-225-editors-source-split-and](DG-225-editors-source-split-and/item.md) — Editors: source, split and slides views; sorter; slot editing; box drag · `active`
 * [DG-227-mcp-tools-spec-guide](DG-227-mcp-tools-spec-guide/item.md) — Story MCP tools, story facade and authoring skill · `active`
 * [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `planned`
-* [DG-287-story-kind-and-envelope](DG-287-story-kind-and-envelope/item.md) — Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes · `active`
-* [DG-288-story-resolver-and-session-manifest](DG-288-story-resolver-and-session-manifest/item.md) — Story resolver, references and the session manifest · `active`
 * [DG-289-story-navigation-and-scene-adapters](DG-289-story-navigation-and-scene-adapters/item.md) — Story navigation controller and the scene adapter contract · `active`
 * [DG-29-catalog-panel-palette](DG-29-catalog-panel-palette/item.md) — Catalog panel with drag-to-canvas and ⌘K command palette insert · `planned`
 * [DG-290-native-scene-adapters](DG-290-native-scene-adapters/item.md) — Native scene adapters: diagram, illustration, document excerpt, image, demo and video · `active`
 * [DG-291-present-mode](DG-291-present-mode/item.md) — Present mode: presenter view, audience window, interruptions, detail and return · `active`
-* [DG-292-explore-mode](DG-292-explore-mode/item.md) — Explore mode: independent exploration with orientation, explanations and endings · `active`
 * [DG-293-story-studio](DG-293-story-studio/item.md) — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas · `blocked`
 * [DG-294-reusable-sections](DG-294-reusable-sections/item.md) — Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance · `active`
 * [DG-295-story-readiness-and-recovery](DG-295-story-readiness-and-recovery/item.md) — Story readiness and recovery: readiness check before presenting, failures during authoring and presenting · `active`
@@ -81,7 +78,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
 * [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `active`
-* [DG-383-mcp-story-in-core-readable-approvals](DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `active`
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `active`
 * [DG-389-release-versions-image-labels](DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `planned`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
@@ -320,6 +316,9 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-284-premium-workspace-composition](completed/DG-284-premium-workspace-composition/item.md) — Premium workspace composition, navigation and identity · `done`
 * [DG-285-premium-workspace-craft](completed/DG-285-premium-workspace-craft/item.md) — Premium authoring surfaces, visual craft and motion · `done`
 * [DG-286-element-edit-modal](completed/DG-286-element-edit-modal/item.md) — Edit diagram elements in a modal · `done`
+* [DG-287-story-kind-and-envelope](completed/DG-287-story-kind-and-envelope/item.md) — Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes · `done`
+* [DG-288-story-resolver-and-session-manifest](completed/DG-288-story-resolver-and-session-manifest/item.md) — Story resolver, references and the session manifest · `done`
+* [DG-292-explore-mode](completed/DG-292-explore-mode/item.md) — Explore mode: independent exploration with orientation, explanations and endings · `done`
 * [DG-297-free-form-personal](completed/DG-297-free-form-personal/item.md) — Free-form Personal and kind-free placement · `done`
 * [DG-298-public-five-sections](completed/DG-298-public-five-sections/item.md) — Public's five sections: Products, Assets, Projects, Templates, Examples · `done`
 * [DG-299-catalog-top-level-area](completed/DG-299-catalog-top-level-area/item.md) — Catalog as its own top-level area · `done`
@@ -392,6 +391,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-38-lens-switch](completed/DG-38-lens-switch/item.md) — Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens · `done`
 * [DG-380-audience-connection-probe](completed/DG-380-audience-connection-probe/item.md) — Audience window: the connection state is proven by the audience · `done`
 * [DG-381-edit-slides-keys-notes-panel](completed/DG-381-edit-slides-keys-notes-panel/item.md) — Edit Slides: scene keys, notes that keep their size, a resizable story panel · `done`
+* [DG-383-mcp-story-in-core-readable-approvals](completed/DG-383-mcp-story-in-core-readable-approvals/item.md) — MCP: the story flow without a reconnect, approval prompts a person can read · `done`
 * [DG-384-import-recipe-for-ai-clients](completed/DG-384-import-recipe-for-ai-clients/item.md) — Import recipe for AI clients · `done`
 * [DG-385-story-map-card-details-button](completed/DG-385-story-map-card-details-button/item.md) — Story map: the card's panel button always answers · `done`
 * [DG-386-story-status-stamp](completed/DG-386-story-status-stamp/item.md) — Story status stamp: Draft on exports of an unpublished version · `done`

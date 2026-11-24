@@ -203,6 +203,9 @@
 * [Premium workspace composition, navigation and identity](DG-284-premium-workspace-composition/) - Browse premium workspace composition, navigation and identity.
 * [Premium authoring surfaces, visual craft and motion](DG-285-premium-workspace-craft/) - Browse premium authoring surfaces, visual craft and motion.
 * [Edit diagram elements in a modal](DG-286-element-edit-modal/) - Browse edit diagram elements in a modal.
+* [Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes](DG-287-story-kind-and-envelope/) - Browse story kind: presentations become stories; the envelope gains scenes, sections, connections and routes.
+* [Story resolver, references and the session manifest](DG-288-story-resolver-and-session-manifest/) - Browse story resolver, references and the session manifest.
+* [Explore mode: independent exploration with orientation, explanations and endings](DG-292-explore-mode/) - Browse explore mode: independent exploration with orientation, explanations and endings.
 * [Free-form Personal and kind-free placement](DG-297-free-form-personal/) - Browse free-form personal and kind-free placement.
 * [Public's five sections: Products, Assets, Projects, Templates, Examples](DG-298-public-five-sections/) - Browse public's five sections: products, assets, projects, templates, examples.
 * [Catalog as its own top-level area](DG-299-catalog-top-level-area/) - Browse catalog as its own top-level area.
@@ -275,6 +278,7 @@
 * [Lens switch: Technical | Visual control, profile chip (view-only swap, Apply to…), lane layout (ELK partitions + control-plane band), the smooth animated lens transition (S10), box hover/⌥-click, export/present honour the lens](DG-38-lens-switch/) - Browse lens switch: technical | visual control, profile chip (view-only swap, apply to…), lane layout (elk partitions + control-plane band), the smooth animated lens transition (s10), box hover/⌥-click, export/present honour the lens.
 * [Audience window: the connection state is proven by the audience](DG-380-audience-connection-probe/) - Browse audience window: the connection state is proven by the audience.
 * [Edit Slides: scene keys, notes that keep their size, a resizable story panel](DG-381-edit-slides-keys-notes-panel/) - Browse edit slides: scene keys, notes that keep their size, a resizable story panel.
+* [MCP: the story flow without a reconnect, approval prompts a person can read](DG-383-mcp-story-in-core-readable-approvals/) - Browse mcp: the story flow without a reconnect, approval prompts a person can read.
 * [Import recipe for AI clients](DG-384-import-recipe-for-ai-clients/) - Browse import recipe for ai clients.
 * [Story map: the card's panel button always answers](DG-385-story-map-card-details-button/) - Browse story map: the card's panel button always answers.
 * [Story status stamp: Draft on exports of an unpublished version](DG-386-story-status-stamp/) - Browse story status stamp: draft on exports of an unpublished version.

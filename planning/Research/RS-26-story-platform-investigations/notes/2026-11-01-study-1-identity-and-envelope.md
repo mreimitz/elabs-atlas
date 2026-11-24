@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 1: identity scheme and story envelope grammar"
 description: "Prototype of three envelope placements (front matter, fenced block, trailing directive chunk) and three identity schemes (authored, content hash, authored or save-pass recorded) on the pilot deck, a branching story with two routes and a section linked twice; byte diffs for reorder, retitle, route rename and insert; the grammar draft and the decision sentence for DG-287."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-01T01:27:50Z"
+timestamp: "2026-11-24T12:00:00Z"
 status: "final"
 ---
 
@@ -142,7 +142,7 @@ return stack are study 2's.
 # Citations
 
 - [Study plan, study 1](../outputs/2026-10-31-study-plan.md) — question, alternatives, bound.
-- [DG-287 item](../../../Roadmap/DG-287-story-kind-and-envelope/item.md) — scope 2–3 and the placement risk.
+- [DG-287 item](../../../Roadmap/completed/DG-287-story-kind-and-envelope/item.md) — scope 2–3 and the placement risk.
 - [presentation-source.mjs](../../../../server/managed/story-source.mjs) — the DG-221 parser and save pass the prototype reuses.
 - [Dialect v1](../../../../docs/dialect-v1.md) — "Stories": the diagram step-id save rule this mirrors.
 - [Comment anchors](../../../../server/managed/comment-anchors.mjs), [document references](../../../../server/managed/document-references.mjs) — the consumers of the ids.

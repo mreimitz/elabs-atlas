@@ -19,6 +19,7 @@
 * **Started** (next-wp run 2026-11-24-2, base `508949d4`, contract 4.3.0). Two deliverables in parallel: A, the server (story in core, the checked `title`, guide and instructions, contract bump); B, the Settings key dialog (tool groups and the connection snippets with the matching Atlas-Tool-Groups header).
 * **D3 and D4 taken as recommended, by the lead** (the owner's standing instruction: implement without asking how to start). D3: since DG-227 (contract 4.0.0) the six story tools are already one `story` facade, so D3 reduces to listing that facade in `core`; a key or header naming `stories` keeps working. D4: a `title` that does not match the document's is refused with invalid-request before any effect. Both are recorded in the open-decisions file for the owner to overturn.
 * **Owner step**: the last milestone (a fresh Claude Desktop connection with a fresh key) needs the owner's client; it moves to DG-123 at close if not done by then.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-07. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-11-21
 

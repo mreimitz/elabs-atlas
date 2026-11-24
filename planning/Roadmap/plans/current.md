@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-23T02:07:43Z"
+timestamp: "2026-11-24T12:00:19Z"
 status: "active"
 ---
 
@@ -150,11 +150,11 @@ with its current-state assessment, traceability matrix and decision register, an
 questions are the ten bounded studies of
 [RS-26](../../Research/RS-26-story-platform-investigations/topic.md).
 
-Ten items were allocated and approved on 2026-10-31 (owner decision S23): [DG-287](../DG-287-story-kind-and-envelope/item.md)
-(kind and envelope), [DG-288](../DG-288-story-resolver-and-session-manifest/item.md) (resolver and
+Ten items were allocated and approved on 2026-10-31 (owner decision S23): [DG-287](../completed/DG-287-story-kind-and-envelope/item.md)
+(kind and envelope), [DG-288](../completed/DG-288-story-resolver-and-session-manifest/item.md) (resolver and
 session manifest), [DG-289](../DG-289-story-navigation-and-scene-adapters/item.md) (navigation and
 scene adapters), [DG-290](../DG-290-native-scene-adapters/item.md) (native adapters),
-[DG-291](../DG-291-present-mode/item.md) (Present), [DG-292](../DG-292-explore-mode/item.md)
+[DG-291](../DG-291-present-mode/item.md) (Present), [DG-292](../completed/DG-292-explore-mode/item.md)
 (Explore), [DG-293](../DG-293-story-studio/item.md) (studio),
 [DG-294](../DG-294-reusable-sections/item.md) (reusable sections),
 [DG-295](../DG-295-story-readiness-and-recovery/item.md) (readiness and recovery) and

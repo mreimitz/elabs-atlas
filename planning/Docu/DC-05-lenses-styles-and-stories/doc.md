@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-24T09:50:04Z"
+timestamp: "2026-11-24T12:00:18Z"
 status: "current"
 ---
 
@@ -279,6 +279,49 @@ Completed 2026-10-26. Roadmap item: [DG-244](/Roadmap/completed/DG-244-calm-othe
 - `src/nodes/sequence/`
 - `src/nodes/marketecture/`
 - `src/chrome/diagram-legend.tsx`
+
+### DG-287 — Story kind: Presentations become Stories; the envelope gains scenes, sections, connections and routes
+
+Completed 2026-11-24. Roadmap item: [DG-287](/Roadmap/completed/DG-287-story-kind-and-envelope/item.md).
+
+**Shipped:** Story kind: Presentations are Stories whose envelope carries scenes, sections, connections and routes; the pilot deck compiles to a story with one default route over its shown slides, checked by the pack (f9288e47)
+
+**Planned vs delivered:** Evidence: combined proof on main fa58d739 (2026-11-24): every DB suite but the DG-388 managed-mcp pin green; the unit check red only on DG-388's gate (fix 5fbeac36) and a render-service load flake that passes alone 2/2; neither touches this item
+
+**Known gaps:** MCP reach is DG-227's (follow-up)
+
+**Where the code lives:**
+
+- `src/story/`
+- `src/spec/`
+
+### DG-288 — Story resolver, references and the session manifest
+
+Completed 2026-11-24. Roadmap item: [DG-288](/Roadmap/completed/DG-288-story-resolver-and-session-manifest/item.md).
+
+**Shipped:** Story resolver, references and the session manifest: a story resolves its referenced documents and scenes and records them in a session manifest; acceptance audit found every criterion met (9352e4ea)
+
+**Planned vs delivered:** Evidence: combined proof on main fa58d739 (2026-11-24): every DB suite but the DG-388 managed-mcp pin green; the unit check red only on DG-388's gate (fix 5fbeac36) and a render-service load flake that passes alone 2/2; neither touches this item
+
+**Known gaps:** MCP reach is DG-227's (follow-up)
+
+**Where the code lives:**
+
+- `src/story/`
+
+### DG-292 — Explore mode: independent exploration with orientation, explanations and endings
+
+Completed 2026-11-24. Roadmap item: [DG-292](/Roadmap/completed/DG-292-explore-mode/item.md).
+
+**Shipped:** Explore mode: a reader explores a story freely with orientation, explanations, route endings with one line back to the story page, keyboard reading of the main route, phone touch reading and every fallback on the hosted server (d444bed6, c441b3e9, e5a2f851, 3e101399)
+
+**Planned vs delivered:** Evidence: combined proof on main fa58d739 (2026-11-24): every DB suite but the DG-388 managed-mcp pin green; the unit check red only on DG-388's gate (fix 5fbeac36) and a render-service load flake that passes alone 2/2; neither touches this item; The reader comprehension check with three colleagues moved to DG-123 (pilot acceptance, in the source repository) under the owner's 2026-10-11 rule; its milestone stays unticked
+
+**Known gaps:** Reader comprehension finding with real colleagues (DG-123)
+
+**Where the code lives:**
+
+- `src/story/`
 
 ### DG-30 — Flow particles
 

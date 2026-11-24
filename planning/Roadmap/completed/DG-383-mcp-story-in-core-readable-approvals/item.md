@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "MCP: the story flow without a reconnect, approval prompts a person can read"
 description: "A fresh API key with the Stories group ticked in a fresh client creates, validates and renders a story without tools_enable and without a restart, and the approval prompt of a call on one document shows that document's title, checked by the server."
 tags: ["roadmap", "DG-383"]
-timestamp: "2026-11-24T19:00:00Z"
-status: "active"
+timestamp: "2026-11-24T12:00:37Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -34,8 +34,8 @@ Review of 2026-11-20: the story tools appeared only after Claude Desktop was res
 
 ## Scope and references
 
-- Solution: [RS-34 solutions paper](../../Research/RS-34-user-feedback-solutions/outputs/2026-11-21-feedback-solutions.md), sections 3.2 and 3.3.
+- Solution: [RS-34 solutions paper](../../../Research/RS-34-user-feedback-solutions/outputs/2026-11-21-feedback-solutions.md), sections 3.2 and 3.3.
 - Files: `server/managed/mcp/groups.mjs` (`MEMBERS`, `toolsEnableTool`), `server/managed/mcp/story-tools.mjs`, `server/managed/mcp/document-tools.mjs`, `server/managed/mcp/protocol.mjs`, `server/managed/mcp/guide.mjs`, `server/managed/mcp/story-guide.mjs`, the API key dialog in Settings, `docs/managed-mcp.md`, `mcp/skills/`.
-- Boundary: takes the story part of the milestone "Core finishes the flow" of [DG-343](../DG-343-mcp-first-class-client/item.md), which keeps the rest and is not changed by this entry.
+- Boundary: takes the story part of the milestone "Core finishes the flow" of [DG-343](../../DG-343-mcp-first-class-client/item.md), which keeps the rest and is not changed by this entry.
 - Open decisions: D3 (facade or the six tools in core) and D4 (a title that does not match is refused). Both parts ship with one contract bump.
 - Not in this item: announcing a changed tool list to clients (`listChanged`); the other tool groups' place in core.

@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 3: source compatibility of linked sections"
 description: "What a story that links another story's section does when that section's source republishes with changed exits, is renamed, goes to the Trash or becomes restricted: three alternatives compared on the shipped follow model, template version rules and part events, a committed spike test, the per-case outcomes, the couplings DG-288 must touch, and the decision sentence for DG-288 (interface checked at the source's approval, availability through the follow model)."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-06T13:30:45Z"
+timestamp: "2026-11-24T12:00:18Z"
 status: "final"
 ---
 
@@ -157,7 +157,7 @@ reproduced; no browser check.
 
 - [Study plan, study 3](../outputs/2026-10-31-study-plan.md) — question, alternatives, cases, bound.
 - [Study 1 note](2026-11-01-study-1-identity-and-envelope.md) — the `story:` grammar and section instances.
-- [DG-288 item](../../../Roadmap/DG-288-story-resolver-and-session-manifest/item.md) — scope 1 and 6, the budget assumption.
+- [DG-288 item](../../../Roadmap/completed/DG-288-story-resolver-and-session-manifest/item.md) — scope 1 and 6, the budget assumption.
 - [Storytelling decision register](../../RS-18-presentation-asset-governed-slide/outputs/2026-10-31-storytelling-decision-register.md) — S9, S22, R7.
 - [presentation-templates.mjs](../../../../server/managed/story-templates.mjs), [review-services.mjs](../../../../server/managed/review-services.mjs) — the DG-222-D approval check this mirrors.
 - [document-resolution.mjs](../../../../server/managed/document-resolution.mjs), [document-pins.mjs](../../../../server/managed/document-pins.mjs), [document-references.mjs](../../../../server/managed/document-references.mjs) — follow model, fragments, directives, budgets.

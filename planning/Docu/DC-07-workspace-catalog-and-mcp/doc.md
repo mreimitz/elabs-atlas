@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-11-24T09:49:37Z"
+timestamp: "2026-11-24T12:00:37Z"
 status: "current"
 ---
 
@@ -424,6 +424,20 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-35](..
 **Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
 
 **Evidence:** DG-35-mcp-server.md (in the source repository), DG-35-proof.png (in the source repository)
+
+### DG-383 — MCP: the story flow without a reconnect, approval prompts a person can read
+
+Completed 2026-11-24. Roadmap item: [DG-383](/Roadmap/completed/DG-383-mcp-story-in-core-readable-approvals/item.md).
+
+**Shipped:** Hosted MCP: the story flow works without a reconnect, a call on one document can name its title (checked before any effect), approval prompts read in plain language, and the new-key step offers tool groups with connection snippets (dac8e995, audit c89a2a92)
+
+**Planned vs delivered:** Evidence: combined proof on main fa58d739 (2026-11-24): every DB suite but the DG-388 managed-mcp pin green; the unit check red only on DG-388's gate (fix 5fbeac36) and a render-service load flake that passes alone 2/2; neither touches this item; The fresh Claude Desktop connection check moved to DG-123 (pilot acceptance, in the source repository) under the owner's 2026-10-11 rule; its milestone stays unticked, the five others were ticked by the audit
+
+**Known gaps:** Live Claude Desktop check with a fresh key (DG-123)
+
+**Where the code lives:**
+
+- `server/managed/mcp/`
 
 ### DG-384 — Import recipe for AI clients
 

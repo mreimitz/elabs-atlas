@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Explore mode: independent exploration with orientation, explanations and endings"
 description: "Let a reader open a story alone: an opening that orients, a map that shows where they are, scene explanations in place of spoken narration, accessible navigation on desktop and phone, optional detail they can enter and leave, and endings that suggest what to read next; it consumes the same session manifest and navigation controller as Present and hides presenter notes as a mode, not as a secret."
 tags: ["roadmap", "DG-292"]
-timestamp: "2026-11-24T10:05:49Z"
-status: "active"
+timestamp: "2026-11-24T11:59:34Z"
+status: "done"
 depends_on: ["DG-289", "DG-290", "DG-223"]
 effort: "M (4 days)"
-priority: "P1"
 mcp: "n/a: explore UI, no new capability"
+priority: "P1"
 ---
 
 # Explore mode: independent exploration with orientation, explanations and endings
@@ -39,7 +39,7 @@ Approved roadmap commitment: the owner approved the storytelling delivery plan (
 
 ## Story workflow correction (owner 2026-11-13)
 
-The owner approved the [workflow review](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-11-13-story-workflow-ux-review.md) for implementation. These requirements supersede any ambiguous default-entry or presentation-return wording below:
+The owner approved the [workflow review](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-11-13-story-workflow-ux-review.md) for implementation. These requirements supersede any ambiguous default-entry or presentation-return wording below:
 
 - A fresh open of an existing story shows **Storyline in viewing mode**: an ordered overview of all permitted scenes and routes with previews. Opening never writes content or implicitly enables editing. Explicit scene links keep their scene.
 - Storyline, reading a scene and authoring share one correctly titled story asset tab. Storyline is directly reachable, including from scene reading and authoring. Edit story deliberately enters authoring; creation remains an explicit authoring flow. Activating an existing authoring tab preserves its unsaved context.
@@ -84,7 +84,7 @@ After this item: opening a story without `present` lands on an **opening** that 
 - DG-289 (navigation controller, adapter contract, tab-only state, deep links) and DG-290 (native adapters) and DG-223 as amended (slide scenes): the stage and every control come from them; this item adds no navigation semantics.
 - DG-288 session manifest: the reader's manifest fixes the revision set at session start and revocation applies at once (S14); Explore consumes it unchanged.
 - RS-26 study 8: the shell and scene timing budgets Explore must meet.
-  - Study 8 decision ([note](../../Research/RS-26-story-platform-investigations/notes/2026-11-06-study-8-large-story-budgets.md)): DG-291 and DG-292 adopt these budgets for the client side: shell open 55 ms (phone viewport 60 ms, phone at 4x CPU throttle 115 ms), scene switch 45 ms, beat 45 ms, route switch 45 ms, map render 45 ms, script and layout of any one action 5 ms; no manifest resolve budget until DG-288 can be measured; measured on an Apple M4 Max with the 40-scene synthetic fixture (`tests/fixtures/stories/synthetic-large-story.json`), under load 6 to 12; DG-62's harness inherits them when it lands. Diagram budgets are provisional until DG-290 measures a real React Flow diagram.
+  - Study 8 decision ([note](../../../Research/RS-26-story-platform-investigations/notes/2026-11-06-study-8-large-story-budgets.md)): DG-291 and DG-292 adopt these budgets for the client side: shell open 55 ms (phone viewport 60 ms, phone at 4x CPU throttle 115 ms), scene switch 45 ms, beat 45 ms, route switch 45 ms, map render 45 ms, script and layout of any one action 5 ms; no manifest resolve budget until DG-288 can be measured; measured on an Apple M4 Max with the 40-scene synthetic fixture (`tests/fixtures/stories/synthetic-large-story.json`), under load 6 to 12; DG-62's harness inherits them when it lands. Diagram budgets are provisional until DG-290 measures a real React Flow diagram.
 - Owner decisions: S5 (both modes in the first version), S12, S13, S15, S16, S17, S18, S21 (named routes, default route = author's main path), P37 (everyone who can read may present).
 - Not blocking, noted: the premium document's optional interactive overview asset on the opening is in scope only as an authored image or diagram scene with hotspots mirrored by the keyboard list; a new "overview asset" kind is not created.
 

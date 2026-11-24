@@ -28,6 +28,11 @@ import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { ImageFetchError } from "../../server/managed/image-fetch.mjs";
+import { ENVELOPE_BYTES } from "../../server/managed/mcp/tools.mjs";
+import {
+  IMAGE_CREATE_BODY_BYTES,
+  IMAGE_DATA_MAX_CHARS,
+} from "../../server/managed/mcp/image-tools.mjs";
 import {
   MCP_PATH,
   flowAdapter,
@@ -494,6 +499,89 @@ test("MCP image_create on PostgreSQL: data, address, replay, refusal and gallery
     },
   );
 
+  // DG-313 milestone 2: the bytes route's refusals each write nothing.
+  await t.test(
+    "data: a declared type that is not the bytes' type is refused and writes nothing",
+    async () => {
+      const before = await counts();
+      // A PNG declared as JPEG, and text declared as PNG.
+      for (const args of [
+        { data: PIXEL_PNG, mediaType: "image/jpeg" },
+        {
+          data: Buffer.from("not a picture").toString("base64"),
+          mediaType: "image/png",
+        },
+      ]) {
+        const refusal = await refused(
+          owner,
+          "image_create",
+          { folderId: productFolderId, title: "Mislabelled", ...args },
+          "validation-failed",
+        );
+        assert.equal(typeof refusal.hint, "string", JSON.stringify(refusal));
+      }
+      assert.deepEqual(await counts(), before);
+    },
+  );
+
+  await t.test(
+    "data: an oversized picture and an oversized request body are refused and write nothing",
+    async () => {
+      const before = await counts();
+      // Past the decoded cap but inside the body cap: the argument check.
+      await refused(
+        owner,
+        "image_create",
+        {
+          folderId: productFolderId,
+          title: "Too big",
+          data: "A".repeat(IMAGE_DATA_MAX_CHARS + 4),
+          mediaType: "image/png",
+        },
+        "invalid-request",
+      );
+      // One byte past the tool's request body cap (still under the
+      // transport's): refused before the arguments are read.
+      const limit = IMAGE_CREATE_BODY_BYTES + ENVELOPE_BYTES;
+      const message = (junk) =>
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: "image_create",
+            arguments: {
+              folderId: productFolderId,
+              title: "Far too big",
+              data: "A",
+              mediaType: "image/png",
+              junk,
+            },
+          },
+        });
+      const text = message(
+        "x".repeat(limit + 1 - Buffer.byteLength(message(""))),
+      );
+      assert.equal(Buffer.byteLength(text), limit + 1);
+      const response = await call(port, MCP_PATH, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${owner.secret}`,
+          "Content-Type": "application/json",
+          "Content-Length": limit + 1,
+        },
+        body: text,
+      });
+      assert.equal(response.status, 200, response.body.slice(0, 400));
+      const result = response.json.result;
+      assert.equal(result.isError, true, response.body.slice(0, 400));
+      const value = JSON.parse(result.content[0].text);
+      assert.equal(value.code, "request-too-large", result.content[0].text);
+      assert.equal(value.limitBytes, limit, result.content[0].text);
+      assert.deepEqual(await counts(), before);
+    },
+  );
+
   let second;
   await t.test(
     "url: the download's bytes become a picture; a refused download stores nothing",
@@ -590,4 +678,44 @@ test("MCP image_create on PostgreSQL: data, address, replay, refusal and gallery
     assert.ok(text.includes(second.documentId), text);
     assert.deepEqual(read.diagnostics ?? [], []);
   });
+
+  // DG-313 milestone 4: the returned markdown shows the picture in a Markdown
+  // document, written with document_write as the description says.
+  await t.test(
+    "the picture's markdown goes into a Markdown document with document_write",
+    async () => {
+      const start = "# Pictures {#pictures}\n\nOur logo:\n";
+      const made = await ok(owner, "document_create", {
+        folderId: team.id,
+        title: "Picture notes",
+        from: { kind: "text", text: start },
+      });
+      const documentId = made.document.id;
+      const read = await ok(owner, "document_read", { documentId });
+      const text = `${start}\n${first.markdown}\n`;
+      const written = await ok(owner, "document_write", {
+        documentId,
+        etag: read.etag,
+        expectedRevisionId: read.document.headRevisionId,
+        text,
+        summary: "Add the logo",
+      });
+      assert.deepEqual(
+        (written.diagnostics ?? []).filter((d) => d.severity === "error"),
+        [],
+        JSON.stringify(written),
+      );
+      const source = await headSource(documentId);
+      assert.ok(
+        source.includes(`![The demo logo](ws/${first.documentId})`),
+        source,
+      );
+      // The document reads back with the picture as one of its references.
+      const after = await ok(owner, "document_read", { documentId });
+      assert.ok(
+        JSON.stringify(after).includes(first.documentId),
+        JSON.stringify(after).slice(0, 2000),
+      );
+    },
+  );
 });

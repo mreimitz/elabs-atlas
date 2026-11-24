@@ -85,6 +85,7 @@ import {
 } from "../../server/managed/mcp/groups.mjs";
 import { MCP_BUDGETS } from "../../server/managed/mcp/budgets.mjs";
 import { DOCUMENT_GUIDE } from "../../server/managed/mcp/document-guide.mjs";
+import { STORY_GUIDE } from "../../server/managed/mcp/story-guide.mjs";
 import {
   IMAGE_CREATE_BODY_BYTES,
   IMAGE_DATA_MAX_BYTES,
@@ -1766,7 +1767,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.5.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0
+    version: "4.6.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1859,7 +1860,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.5.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0
+    version: "4.6.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0
   },
 };
 
@@ -8599,6 +8600,34 @@ test("image_create's source check holds the decoded size on its own, past the in
     (error) =>
       error.name === "ToolArgumentError" &&
       /at most 3145728 bytes decoded/.test(error.issues.join(" ")),
+  );
+});
+
+// DG-313: image_create's description says where a new picture goes: a story's
+// image scene through story verb write, a document's Media through media verb
+// upload; the story guide's scene kinds name image_create for a new picture.
+test("image_create's description routes a picture to a story scene and a document's Media", async (t) => {
+  const { mcp } = build();
+  const port = await serve(t, { mcp, appOrigin: undefined });
+  const listed = (await listAll(port)).json.result.tools.find(
+    (entry) => entry.name === "image_create",
+  );
+  assert.ok(listed, "image_create is listed");
+  const text = listed.description;
+  assert.doesNotMatch(text, /a person places it on a story slide/);
+  assert.match(
+    text,
+    /in a story, write an image scene \(ref ws\/<documentId>, alt\) with story verb write/,
+  );
+  assert.match(
+    text,
+    /one Markdown document's Media instead, use media verb upload/,
+  );
+  assert.ok(text.length < 2000, `${text.length} characters`);
+  const sceneKinds = STORY_GUIDE.envelope.sceneKinds;
+  assert.match(
+    sceneKinds,
+    /image \(ref, alt; add a new picture with image_create and use its ws\/<documentId>\)/,
   );
 });
 

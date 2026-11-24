@@ -49859,6 +49859,152 @@ async function pictureClickWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * DG-313: an outside client adds a picture with image_create (base64 data), writes the returned
+ * Markdown image into a Markdown document with document_write, and the document's Web view
+ * shows the picture with its alternative text, in the light and the dark theme.
+ */
+async function mcpPictureDocumentWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: a picture added by MCP`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const tag = randomUUID().slice(0, 8);
+  const themeBefore = await keepTheme(admin);
+  const viewsBefore = await admin.evaluate(() => {
+    const kept = {};
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview.")) {
+        kept[key] = localStorage.getItem(key);
+        localStorage.removeItem(key);
+      }
+    return kept;
+  });
+  const root = await personalRootId(admin);
+  const alt = `A green field ${tag}`;
+  const title = `MCP picture document ${tag}`;
+  const start = `# ${title}\n\nThe picture follows.\n`;
+  let picture = null;
+  let documentId = null;
+  const key = await api(admin, "POST", "/api/v1/me/api-keys", {
+    name: `DG313 picture ${tag}`,
+    validity: "7d",
+  });
+  check(
+    `${who}: an API key for the MCP client (201)`,
+    key.status === 201 && typeof key.body?.secret === "string",
+    `${key.status} ${key.body?.code ?? ""}`,
+  );
+  try {
+    const mcp = mcpClient(origin, key.body.secret);
+    await mcp.initialize();
+    await mcp.initialized();
+    const created = await mcp.call("image_create", {
+      folderId: root,
+      title: `MCP picture ${tag}`,
+      alt,
+      data: solidPng(480, 270, [40, 150, 90]).toString("base64"),
+      mediaType: "image/png",
+    });
+    picture = created.isError ? null : created.value;
+    check(
+      `${who}: image_create makes an Image asset and returns its Markdown image`,
+      picture?.kind === "image" &&
+        picture.ref === `ws/${picture.documentId}` &&
+        picture.markdown === `![${alt}](ws/${picture.documentId})`,
+      JSON.stringify(created.value).slice(0, 300),
+    );
+    const made = await mcp.call("document_create", {
+      folderId: root,
+      title,
+      from: { kind: "text", text: start },
+    });
+    documentId = made.isError ? null : made.value?.document?.id;
+    const read = await mcp.call("document_read", { documentId });
+    const written = await mcp.call("document_write", {
+      documentId,
+      etag: read.value?.etag,
+      expectedRevisionId: read.value?.document?.headRevisionId,
+      text: `${start}\n${picture?.markdown}\n`,
+      summary: "Add the picture",
+    });
+    check(
+      `${who}: document_create and document_write put the Markdown image into a new document`,
+      Boolean(documentId) && !read.isError && !written.isError,
+      JSON.stringify(written.value).slice(0, 300),
+    );
+  } finally {
+    const revoked = await api(
+      admin,
+      "DELETE",
+      `/api/v1/me/api-keys/${key.body?.key?.id}`,
+    );
+    record(
+      `${who}: the MCP key is revoked again (204)`,
+      revoked.status === 204,
+      `${revoked.status} ${revoked.body?.code ?? ""}`,
+    );
+  }
+
+  const workspace = admin.locator('[data-slot="markdown-document-workspace"]');
+  try {
+    for (const theme of [LIGHT, DARK]) {
+      await admin.setViewportSize(VIEWPORT);
+      await preferTheme(admin, theme);
+      await admin.goto(`${origin}/#m/doc/${documentId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expect(workspace).toHaveAttribute("data-mode", /./, {
+        timeout: 60000,
+      });
+      if ((await workspace.getAttribute("data-mode")) === "edit") {
+        await admin.locator('[data-slot="managed-document-edit"]').click();
+        await expect(workspace).toHaveAttribute("data-mode", "view", {
+          timeout: 30000,
+        });
+      }
+      const shown = admin
+        .locator(
+          '[data-slot="markdown-preview"][data-presentation="web"] [data-figure-picture] img',
+        )
+        .first();
+      await verify(
+        `${who}: the document's Web view shows the picture with its alternative text (${theme})`,
+        async () => {
+          await expect(shown).toBeVisible({ timeout: 60000 });
+          await expect(shown).toHaveAttribute("alt", alt);
+          await expect
+            .poll(() => shown.evaluate((image) => image.naturalWidth), {
+              timeout: 30000,
+            })
+            .toBe(480);
+        },
+      );
+      await shot(admin, `mcp-picture-document-${theme}`);
+    }
+  } finally {
+    await admin.evaluate((views) => {
+      for (const [key, value] of Object.entries(views))
+        localStorage.setItem(key, value);
+    }, viewsBefore);
+    await restoreTheme(admin, themeBefore);
+    await admin.setViewportSize(VIEWPORT);
+  }
+
+  const fresh = admin.errors.slice(errorsBefore);
+  check(
+    `${adminName}: no page error during the MCP picture walk`,
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${adminName}: no server error (5xx) during the MCP picture walk`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/**
  * Step 21t8 (DG-252): galleries in a document. A document holds three galleries of uploaded
  * pictures: a grid of three in three columns, a feature of four (the first a lead), and a strip
  * of three tall pictures. In Light and Dark, in the Web view: the grid's tiles stand in
@@ -90434,6 +90580,9 @@ function walkSteps(origin) {
     // Step 21t8b (owner report 2026-11-03): a click on a picture opens the lightbox, never a
     // tab, on a project page, a product page and in a document.
     admin(pictureClickWalk, publicArea),
+    // Step 21t8c (DG-313): a picture added with image_create and written into a Markdown
+    // document with document_write shows in the document's Web view, light and dark.
+    admin(mcpPictureDocumentWalk),
     // Step 21t9 (DG-253, DG-372, DG-378): an aside and a margin callout on the body's edges or,
     // with a lane, the lane track; the footnotes list on the body's edges and, with a lane, the
     // footnote's copy on the lane track; at four pane widths, a wide figure's caption under its

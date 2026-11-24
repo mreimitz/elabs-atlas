@@ -2,7 +2,7 @@
 
 The convert service turns one file (a PDF or an Office file) into Markdown, pictures and an import report. It is a private service on the render service's pattern: its own container, no public ingress, reached only by the Atlas web server with a bearer token. Atlas owns this protocol, so the engine behind it can change per deployment.
 
-Status: the protocol, its configuration and the web server's client exist (`server/managed/convert-service-client.mjs`). No convert service, engine, import route, app entry or MCP tool exists yet; those are later milestones of DG-388. Whether the source file is kept with the imported document is still open (decision D2 of RS-34).
+Status: the protocol, its configuration and the web server's client exist (`server/managed/convert-service-client.mjs`), and so does what Atlas does with an answer after any engine (`server/managed/convert-import.mjs`, below). No convert service, engine, import route, app entry or MCP tool exists yet; those are later milestones of DG-388. Whether the source file is kept with the imported document is still open (decision D2 of RS-34).
 
 The shared examples are in `scripts/tests/fixtures/convert-protocol-v1/`: a one-page `sample.pdf`, the exact request the web server sends for it (`request.json`), a valid answer (`answer.json`), answers the web server refuses (`refused-answers.json`) and the error answers with what each becomes (`errors.json`). A convert service tests its answers against them with the same checker (`checkedConvertAnswer`).
 
@@ -73,8 +73,20 @@ The service answers errors as `{ error, code, retryable }`. The web server reads
 | any other 5xx                         | 500 `convert-failed`                                   | yes       |
 | the caller went away                  | 503 `convert-cancelled`, reason `cancelled`            | no        |
 
+## After the engine
+
+What Atlas does with a checked answer, whatever engine wrote it (`importedDocument`). It is pure: the import feature uploads the pictures under the asset ids it chose, creates the Personal draft from the text and shows the report once on it. Fenced code is never changed by the first two steps.
+
+1. **Page furniture.** A paragraph of one line, outside code, that is not a heading, table row, list item, quote, picture or directive line, and is at most 120 characters, is removed when it is a page number (`7`, `Page 7`, `Page 7 of 20`, `7 / 20`, `- 7 -`) in a file of 2 pages or more, or when the same line (spaces collapsed, case ignored, every number read alike) stands alone at least 3 times and on at least half as many lines as the file has pages, in a file of 3 pages or more: a running header or footer. The blank line after it goes too.
+2. **Directive lines.** A line the document grammar would read as a directive (`::name`, `:::name`, or `:::` alone, after up to 3 spaces) gets a backslash before its first colon, so it is drawn as the file's text.
+3. **Pictures.** Each `](picture:<id>)` becomes `](asset:<asset id>)`, the draft's own media. Every picture needs its own asset id.
+4. **Front matter.** One line in a front matter of its own: `imported-from: { file: "<file name>", sha256: "<hash>", engine: "<name>", version: "<version>" }`.
+5. **Heading ids.** Every heading gets the id a save gives it (` {#s-…}`), so the draft's sections can be linked and commented on from its first revision.
+
+The title is the first `# ` heading, else the file name without its extension. The report is the engine's `{ pages, tables, figures, uncertainPages }` plus `engine`, `sourceSha256`, `headings` (how many the text has) and `furniture` `{ removed, lines }` (how many lines went, and up to 20 of the distinct lines). Whether the source file is kept with the draft is still open (decision D2 of RS-34).
+
 ## Logging
 
 Each conversion logs `convert-service-call` with the job id, media type, file size, HTTP status, outcome and duration. The token, the file name and the file's content are never logged.
 
-Evidence: `node --test scripts/tests/managed-convert-service-client.test.mjs`.
+Evidence: `node --test scripts/tests/managed-convert-service-client.test.mjs scripts/tests/managed-convert-import.test.mjs`.

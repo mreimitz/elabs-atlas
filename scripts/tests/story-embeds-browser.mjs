@@ -423,6 +423,27 @@ try {
       `${theme}: ::scene draws a diagram scene, a demo tile and the placeholder for unreadable ones`,
     );
 
+    // DG-224: `::slide` of another story draws that slide's scene, exactly as `::scene` does.
+    await go(page, "scenes", "s-paths-slide");
+    drawnScene = await scene();
+    const slideN = await inShadow(page, (shadow) =>
+      shadow
+        .querySelector(".sv-layer:not([data-phase='leave']) [data-embed]")
+        ?.getAttribute("data-n"),
+    );
+    assert.equal(drawnScene.embed, "slide", JSON.stringify(drawnScene));
+    assert.equal(slideN, "2");
+    assert.equal(drawnScene.type, "slide", JSON.stringify(drawnScene));
+    assert.equal(drawnScene.card, null, "slide 2 is readable: no placeholder");
+    assert.match(
+      drawnScene.title ?? "",
+      /Thank you/,
+      JSON.stringify(drawnScene),
+    );
+    ok(
+      `${theme}: ::slide n=2 draws slide s-end of the other story as its tile`,
+    );
+
     // Milestone 2: stepping, beats 0..3.
     const pictures = [];
     for (const beat of [0, 1, 2, 3]) {

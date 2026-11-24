@@ -1,4 +1,5 @@
 import { assetKind } from "./asset-kinds.mjs";
+import { parsePresentation } from "./story-source.mjs";
 import {
   compileStorySource,
   placeholder,
@@ -112,9 +113,21 @@ export function sectionKeys(story, id) {
  * names (a `missing` placeholder when the story has no scene of that id at its top level);
  * `::section` with `section` that section's scenes (none when the story has no such section);
  * without it the scenes on the default route (none when the story declares no default route).
+ * DG-224: a story's `::slide{n}` the scene of the story's slide number `n` in source order (the
+ * slide `::slide` names, story-embeds.mjs `slideEmbedsOf`), from the story's `text`; a
+ * `missing` placeholder when the story has no such slide or no scene of that slide's id.
  */
-export function partScenes(directive, manifest, story) {
+export function partScenes(directive, manifest, story, text = "") {
   const fragment = directive.fragment ?? {};
+  if (directive.name === "slide") {
+    const n = Number(directive.attributes?.n ?? "1");
+    const id = Number.isInteger(n)
+      ? parsePresentation(text).slides[n - 1]?.attributes?.id
+      : undefined;
+    const found =
+      typeof id === "string" ? manifest.scenes.find((s) => s.id === id) : null;
+    return [found ?? placeholder(id ?? "", "missing", "")];
+  }
   if (directive.name === "scene") {
     const key = fragment.scene;
     const found =
@@ -217,7 +230,7 @@ export function createStoryParts({
     used.embeds += manifest.usage.embeds;
     used.sourceBytes += manifest.usage.sourceBytes;
     used.resolvedBytes += manifest.usage.resolvedBytes;
-    const shown = partScenes(directive, manifest, root.story);
+    const shown = partScenes(directive, manifest, root.story, hit.text);
     return {
       scenes: shown.slice(0, STORY_PART_SCENES).map(scenePart),
       ...(shown.length > STORY_PART_SCENES

@@ -62,7 +62,8 @@ export function storyInlineReferenceText(text) {
   // #ids, classes and appearance attributes belong to the presentation grammar. The
   // document resolver receives only target identity and compatible part selectors.
   // Restore exact attribute tokens into a blank brace range, preserving UTF-16 offsets.
-  const identity = new Set(["ref", "part", "section", "node", "scene"]);
+  // `n` is the slide number of a `::slide` (DG-224), resolved as a story part.
+  const identity = new Set(["ref", "part", "section", "node", "scene", "n"]);
   const visit = (nodes) => {
     for (const node of nodes) {
       if (node.type !== "directive") continue;

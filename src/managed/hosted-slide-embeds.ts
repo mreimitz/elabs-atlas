@@ -3,10 +3,76 @@ import type { PresentationTreeNode } from "../../server/managed/story-compile.mj
 import type { ContentThemeInput } from "../themes/content-root.mjs";
 import type { DrawSlideEmbeds } from "../story-player/page/scene-sources";
 import { slideNodes } from "../story-player/slide/slide-steps";
-import { embedMode } from "../story-player/slide/slide-embeds";
+import {
+  embedMode,
+  isSceneEmbed,
+  isSlideEmbed,
+} from "../story-player/slide/slide-embeds";
 import { drawSlideEmbeds } from "../story-player/slide/slide-embed-figures";
 import type { FigureRenderer, FigureTheme } from "./figures/figure-renderer";
-import type { DocumentReferences } from "./document-embeds";
+import {
+  STORY_PLACEHOLDER_STATUSES,
+  type DocumentReferences,
+  type ResolvedEmbed,
+  type StoryPartScene,
+} from "./document-embeds";
+
+type PlaceholderStatus = (typeof STORY_PLACEHOLDER_STATUSES)[number];
+const isPlaceholder = (status: string): status is PlaceholderStatus =>
+  (STORY_PLACEHOLDER_STATUSES as readonly string[]).includes(status);
+
+/**
+ * DG-224: the story part scene a slide's `::scene{ref= scene=}` shows, from the session's
+ * resolved references: the server answers each `::scene` with its one scene (a readable one, or
+ * the DG-288 placeholder of one the reader may not see). A part the server refused as a whole
+ * (restricted, withdrawn, a cycle, over budget) is that placeholder with no fallback; anything
+ * the references do not name is null, which keeps the renderer's placeholder too.
+ */
+export function sceneOfReferences(
+  references: DocumentReferences | null,
+): (ref: string, scene: string) => Promise<StoryPartScene | null> {
+  const parts: ResolvedEmbed[] = (references?.embeds ?? []).filter(
+    (entry) => entry.name === "scene",
+  );
+  return async (ref, scene) => {
+    const named = parts.filter((entry) => entry.reference === ref);
+    for (const entry of named) {
+      const found = entry.scenes?.find((s) => s.id === scene);
+      if (found) return found;
+    }
+    const refused = named
+      .map((entry): string => entry.status)
+      .find(isPlaceholder);
+    return refused ? { id: scene, status: refused, fallback: "" } : null;
+  };
+}
+
+/**
+ * DG-224 (RS-18 template contract): the scene a slide's `::slide{ref= n=}` shows, from the
+ * session's resolved references, where the server answers each story-level `::slide` with the
+ * one scene of that slide number (or its placeholder), matched by reference and `n` as
+ * `sceneOfReferences` matches a `::scene`.
+ */
+export function slideOfReferences(
+  references: DocumentReferences | null,
+): (ref: string, n: string) => Promise<StoryPartScene | null> {
+  const parts: ResolvedEmbed[] = (references?.embeds ?? []).filter(
+    (entry) => entry.name === "slide",
+  );
+  return async (ref, n) => {
+    const named = parts.filter(
+      (entry) => entry.reference === ref && (entry.n ?? "1") === n,
+    );
+    for (const entry of named) {
+      const found = entry.scenes?.[0];
+      if (found) return found;
+    }
+    const refused = named
+      .map((entry): string => entry.status)
+      .find(isPlaceholder);
+    return refused ? { id: "", status: refused, fallback: "" } : null;
+  };
+}
 
 /** No reference fallback: restricted, missing and stale entries must keep their placeholders. */
 export async function drawResolvedSlideEmbeds(
@@ -27,13 +93,18 @@ export async function drawResolvedSlideEmbeds(
       )
       .map((entry) => [entry.reference, entry.target!] as const),
   );
-  if (parts.size === 0)
+  const hasScenes = (references?.embeds ?? []).some(
+    (entry) => entry.name === "scene" || entry.name === "slide",
+  );
+  if (parts.size === 0 && !hasScenes)
     return { embed: () => null, storySteps: () => 0, release: () => undefined };
   return drawSlideEmbeds(slides, {
     renderer:
       renderer ?? (await import("./figures/render-figure")).figureRenderer(),
     part: (ref) => parts.get(ref) ?? null,
     title: (ref) => parts.get(ref)?.title ?? "",
+    scene: sceneOfReferences(references),
+    slide: slideOfReferences(references),
     signal,
     contentTheme,
     theme,
@@ -48,7 +119,11 @@ export const drawHostedSlideEmbeds: DrawSlideEmbeds = async (
   source,
 ) => {
   if (
-    !slides.some((slide) => slideNodes(slide).some((node) => embedMode(node)))
+    !slides.some((slide) =>
+      slideNodes(slide).some(
+        (node) => embedMode(node) || isSceneEmbed(node) || isSlideEmbed(node),
+      ),
+    )
   )
     return { embed: () => null, release: () => undefined };
   const references = source?.references ?? null;

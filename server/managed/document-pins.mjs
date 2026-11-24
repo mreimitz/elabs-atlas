@@ -215,10 +215,11 @@ export function referenceDiagnostic(code, severity, message, range) {
  * (DG-258) a product file, pinned as `product` (migration 057), which an
  * include with `part=documentation` also takes (its documentation document);
  * scene and section (DG-224, S23: story parts) a story (kind `story`), pinned
- * as `story` as a story's shared section is (DG-288).
+ * as `story` as a story's shared section is (DG-288); slide (DG-224: a story's
+ * `::slide{ref= n=}`, resolved only within a story) a story too.
  */
 export function directiveAccepts(directive, kind) {
-  if (directive?.name === "scene" || directive?.name === "section")
+  if (["scene", "section", "slide"].includes(directive?.name))
     return kind === "story";
   if (directive?.name === "project") return kind === "project";
   if (directive?.name === "product") return kind === "product";

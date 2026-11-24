@@ -62,6 +62,7 @@ import {
   type EmbedForm,
 } from "../../../src/managed/reference-picker/model";
 import { SlideAppearanceField } from "../../../src/managed/reference-picker/slide-appearance";
+import { parsePresentation } from "../../../server/managed/story-source.mjs";
 import "../../../src/index.css";
 import "@elabs-ai/components-tokens/themes/dark.css";
 import { packStarterText, packCheckText } from "../../pack-content";
@@ -123,12 +124,24 @@ const counts = new Map<string, number>();
 for (const ref of Object.keys(parts)) counts.set(ref, await stepsOf(ref));
 const resolver = {
   self: "ws/self",
-  resolve: (ref: string) => ({
-    kind: "diagram",
-    status: "published",
-    stories: [{ name: "How it works", steps: counts.get(ref) ?? 0 }],
-    slides: [],
-  }),
+  resolve: (ref: string) =>
+    // DG-224: the platform story a `::slide` names is a published story with its slides.
+    ref === "ws/fixture-mixed"
+      ? {
+          kind: "story",
+          status: "published",
+          stories: [],
+          slides: parsePresentation(mixedText).slides.map((s) => ({
+            id: s.attributes.id,
+            embeds: [],
+          })),
+        }
+      : {
+          kind: "diagram",
+          status: "published",
+          stories: [{ name: "How it works", steps: counts.get(ref) ?? 0 }],
+          slides: [],
+        },
 };
 
 const shownPaths = pilotText.replace(
@@ -153,6 +166,8 @@ const sources = {
       "\n--- {#s-paths-demo layout=title-content}\n# The demo scene of the platform story\n::scene{#e-demo ref=ws/fixture-mixed scene=sc-demo}\n",
       "\n--- {#s-paths-detail layout=title-content}\n# A scene this reader may not see\n::scene{#e-detail ref=ws/fixture-mixed scene=sc-detail}\n",
       "\n--- {#s-paths-closed layout=title-content}\n# A story this reader cannot read\n::scene{#e-closed ref=ws/fixture-closed scene=sc-arch}\n",
+      // DG-224: slide 2 of the platform story, drawn as its scene (s-end, a slide tile).
+      "\n--- {#s-paths-slide layout=title-content}\n# A slide of the platform story\n::slide{#e-slide ref=ws/fixture-mixed n=2}\n",
     ].join(""),
 };
 type DeckName = keyof typeof sources;
@@ -222,6 +237,15 @@ const embeds = await drawSlideEmbeds(wanted, {
     catalog: new Map(),
   }),
   scene: sceneOf,
+  // DG-224: the server's story part scene of slide n, as story-parts.mjs finds it.
+  slide: async (ref: string, n: string) => {
+    if (ref !== "ws/fixture-mixed") return null;
+    const id =
+      parsePresentation(mixedText).slides[Number(n) - 1]?.attributes?.id;
+    return typeof id === "string"
+      ? sceneOf(ref, id)
+      : { id: "", status: "missing", fallback: "" };
+  },
 });
 const live = liveCanvasMount(embeds.liveSource, theme);
 

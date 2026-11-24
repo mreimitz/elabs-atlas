@@ -37,9 +37,10 @@ import { ManagedResponseError, PLAIN_TEXT } from "./guards";
  * An embed directive's name. DG-261: `project` (a project file's card or name) and DG-258:
  * `product` (a product's card, icon or name) are in the server's `EMBED_DIRECTIVES` at run time;
  * its declared type does not list them yet. DG-224: `scene` and `section` (story parts) likewise.
+ * DG-224 (API 1.19.0): `slide`, a story's `::slide{ref= n=}`, only in a story's references.
  */
 export type EmbedDirectiveName =
-  ServerEmbedName | "project" | "product" | "scene" | "section";
+  ServerEmbedName | "project" | "product" | "scene" | "section" | "slide";
 
 export type EmbedStatus =
   | "published"
@@ -77,6 +78,8 @@ export interface ResolvedEmbed {
   directive: number;
   name: EmbedDirectiveName;
   reference: string;
+  /** DG-224: on a `slide` entry only, the slide number its `::slide` names ("1" when absent). */
+  n?: string;
   status: EmbedStatus;
   target?: ResolvedEmbedTarget;
   /**
@@ -94,7 +97,7 @@ export interface ResolvedEmbed {
   /** DG-145: present with `embeds` (an include of a resolved document): its text's `ws/` images. */
   images?: ResolvedImage[];
   /**
-   * DG-224: on a published, draft or withdrawn `::scene` or `::section` of a story, the scenes
+   * DG-224: on a published, draft or withdrawn `::scene`, `::section` or `::slide` of a story, the scenes
    * the part shows for this reader (see `StoryPartScene`); `moreScenes` counts those past 60.
    */
   scenes?: StoryPartScene[];
@@ -685,7 +688,7 @@ export function resolvedEmbedEntry(
   return { offset, directive: name, state: "unresolved", ...marks };
 }
 
-const NAMES: readonly string[] = EMBED_DIRECTIVES;
+const NAMES: readonly string[] = [...EMBED_DIRECTIVES, "slide"];
 const STATUSES: readonly string[] = [
   "published",
   "draft",
@@ -968,6 +971,7 @@ function parseEmbed(value: unknown, depth = 0): ResolvedEmbed {
       "images",
       "scenes",
       "moreScenes",
+      "n",
     ],
     ["directive", "name", "reference", "status"],
   );
@@ -991,7 +995,13 @@ function parseEmbed(value: unknown, depth = 0): ResolvedEmbed {
     e.scenes !== undefined &&
     (!Array.isArray(e.scenes) ||
       e.scenes.length > MAX_PART_SCENES ||
-      (e.name !== "scene" && e.name !== "section"))
+      !["scene", "section", "slide"].includes(e.name as string))
+  )
+    fail();
+  // DG-224: a slide entry names its slide number, and only a slide entry does.
+  if (
+    (e.name === "slide") !== (e.n !== undefined) ||
+    (e.n !== undefined && !text(e.n, 16))
   )
     fail();
   if (
@@ -1005,6 +1015,7 @@ function parseEmbed(value: unknown, depth = 0): ResolvedEmbed {
     directive: directive as number,
     name: choice(e.name, NAMES) as EmbedDirectiveName,
     reference: e.reference,
+    ...(e.n === undefined ? {} : { n: e.n as string }),
     status: choice(e.status, STATUSES) as EmbedStatus,
     ...(e.target === undefined ? {} : { target: parseTarget(e.target) }),
     ...(e.via === undefined ? {} : { via: parseVia(e.via) }),

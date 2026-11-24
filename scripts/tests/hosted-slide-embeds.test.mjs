@@ -434,3 +434,162 @@ test("a failed reference read leaves readable slides usable and cancellation sti
   abort.abort(new Error("session closed"));
   await assert.rejects(preparing, /session closed/);
 });
+
+test("DG-224: a hosted slide's ::scene draws the scene its references resolved; a refused story keeps the placeholder", async () => {
+  const f = fixture();
+  const sceneSource = `---
+kind: customer-pitch
+template: corporate
+title: Hosted scenes
+---
+
+--- {#s-arch layout=title-content}
+# A diagram scene of another story
+::scene{ref=ws/platform scene=sc-arch}
+
+--- {#s-demo layout=title-content}
+# A demo scene
+::scene{ref=ws/platform scene=sc-demo}
+
+--- {#s-closed layout=title-content}
+# A story this reader cannot read
+::scene{ref=ws/closed scene=sc-arch}
+`;
+  const slides = compilePresentation(sceneSource, contract).tree.slides;
+  const scene = (id, type, title) => ({
+    id,
+    status: "ok",
+    type,
+    title,
+    documentId: "platform-diagram",
+    revisionId: "fixed-platform-diagram",
+    revisionKind: "publication",
+  });
+  const references = {
+    ...refs,
+    embeds: [
+      {
+        directive: 0,
+        reference: "ws/platform",
+        name: "scene",
+        status: "published",
+        scenes: [scene("sc-arch", "diagram", "Architecture")],
+      },
+      {
+        directive: 1,
+        reference: "ws/platform",
+        name: "scene",
+        status: "published",
+        scenes: [scene("sc-demo", "demo", "The demo")],
+      },
+      {
+        directive: 2,
+        reference: "ws/closed",
+        name: "scene",
+        status: "restricted",
+      },
+    ],
+  };
+  const drawn = await drawHostedSlideEmbeds(slides, undefined, null, {
+    documentId: "story",
+    revisionId: "fixed-story",
+    view: "revision-live",
+    references,
+  });
+  const markup = slides
+    .flatMap((slide) => slide.regions.flatMap((r) => r.nodes))
+    .filter((node) => node.type === "embed")
+    .map((node) => drawn.embed(node));
+  assert.match(markup[0] ?? "", /data-scene-type="diagram"/);
+  assert.equal(f.calls[0].part.revisionId, "fixed-platform-diagram");
+  assert.match(markup[1] ?? "", /data-scene-type="demo"[\s\S]*The demo/);
+  assert.match(markup[2] ?? "", /data-scene-status="restricted"/);
+  assert.doesNotMatch(markup[2] ?? "", /Architecture/);
+  drawn.release();
+  assert.equal(f.held(), 0);
+});
+
+test("DG-224: a hosted slide's ::slide draws the scene of slide n its references resolved; a refused story keeps the placeholder", async () => {
+  const f = fixture();
+  const slideSource = `---
+kind: customer-pitch
+template: corporate
+title: Hosted slides
+---
+
+--- {#s-two layout=title-content}
+# Slide two of another story
+::slide{ref=ws/platform n=2}
+
+--- {#s-one layout=title-content}
+# Slide one, no n
+::slide{ref=ws/platform}
+
+--- {#s-closed layout=title-content}
+# A story this reader cannot read
+::slide{ref=ws/closed n=2}
+`;
+  const slides = compilePresentation(slideSource, contract).tree.slides;
+  const scene = (id, title) => ({
+    id,
+    status: "ok",
+    type: "slide",
+    title,
+    documentId: "platform",
+    revisionId: "fixed-platform",
+    revisionKind: "publication",
+  });
+  const references = {
+    ...refs,
+    embeds: [
+      {
+        directive: 0,
+        reference: "ws/platform",
+        name: "slide",
+        n: "2",
+        status: "published",
+        scenes: [scene("s-plan", "The plan")],
+      },
+      {
+        directive: 1,
+        reference: "ws/platform",
+        name: "slide",
+        n: "1",
+        status: "published",
+        scenes: [scene("s-open", "Welcome")],
+      },
+      {
+        directive: 2,
+        reference: "ws/closed",
+        name: "slide",
+        n: "2",
+        status: "restricted",
+      },
+    ],
+  };
+  const drawn = await drawHostedSlideEmbeds(slides, undefined, null, {
+    documentId: "story",
+    revisionId: "fixed-story",
+    view: "revision-live",
+    references,
+  });
+  const markup = slides
+    .flatMap((slide) => slide.regions.flatMap((r) => r.nodes))
+    .filter((node) => node.type === "embed")
+    .map((node) => drawn.embed(node));
+  assert.match(
+    markup[0] ?? "",
+    /data-embed="slide"[^>]*data-n="2"[^>]*data-scene-type="slide"[\s\S]*The plan/,
+  );
+  assert.match(markup[1] ?? "", /data-n="1"[\s\S]*Welcome/);
+  assert.doesNotMatch(markup[1] ?? "", /The plan/);
+  assert.match(
+    markup[2] ?? "",
+    /data-embed="slide"[^>]*data-scene-status="restricted"/,
+  );
+  assert.doesNotMatch(markup[2] ?? "", /The plan|Welcome/);
+  // A slide scene is a tile: nothing is drawn through the figure renderer.
+  assert.equal(f.calls.length, 0);
+  drawn.release();
+  assert.equal(f.held(), 0);
+});

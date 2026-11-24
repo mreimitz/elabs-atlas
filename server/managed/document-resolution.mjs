@@ -10,6 +10,7 @@ import {
   EMBED_DIRECTIVES,
   STORY_PART_DIRECTIVES,
   documentBodyStart,
+  documentReferenceOf,
   isResearchDocument,
   parseDocumentBody,
   referencedBlocks,
@@ -149,6 +150,12 @@ import {
  * directive does not take (`directiveAccepts`). Without `storyPart` (the save-time budget walk)
  * nothing changes.
  *
+ * DG-224 (RS-18 template contract, `::slide{ref= n=}`): with `story` (the root text is a story's
+ * slide-body projection, story-embeds.mjs `storyInlineReferenceText`), a root `::slide` is a
+ * story part too: its entry is `{ directive, name: "slide", reference, n, status }` (`n` the slide
+ * number it names, "1" when absent), resolved as a `::scene` is, and its `scenes` hold the one
+ * scene of that slide (story-parts.mjs `partScenes`). A Markdown document has no `::slide`.
+ *
  * DG-165 (diagram view blocks): with `blockViews` (`[{ blockId, blockRevisionId, documentId }]`,
  * block-pins.mjs `revisionBlockViews`: the diagram view blocks the root revision pins and the
  * document each pinned block revision draws), every root `::block` directive showing such a
@@ -282,6 +289,7 @@ export async function resolveEmbeds({
   image = null,
   storyPart = null,
   blockViews = null,
+  story = false,
 }) {
   const limits = budgetsOf(budgets);
   // DG-145: the image lists to fill once every embed is walked, in walk order.
@@ -417,21 +425,27 @@ export async function resolveEmbeds({
     const containers = own.containers ?? new Map(),
       out = [];
     for (const [index, directive] of parsed.directives.entries()) {
-      if (!EMBED_DIRECTIVES.includes(directive.name)) continue;
+      const slide = story && depth === 0 && directive.name === "slide";
+      if (!slide && !EMBED_DIRECTIVES.includes(directive.name)) continue;
       // DG-142/146: only the directives inside the included stretches.
       const at = directive.range[0];
       if (ranges && !ranges.some(([start, end]) => at >= start && at < end))
         continue;
       // Every embed directive counts, as in the parser's own per-document limit.
       totals.embeds++;
-      if (directive.ref?.form !== "ws") continue;
+      // A `::slide` is no Markdown directive: the parser gives it no reference of its own.
+      const ref = slide
+        ? documentReferenceOf(directive.attributes.ref ?? "")
+        : directive.ref;
+      if (ref?.form !== "ws") continue;
       const entry = {
           directive: index,
           name: directive.name,
           reference: directive.attributes.ref,
+          ...(slide ? { n: directive.attributes.n ?? "1" } : {}),
         },
         settle = (status) => out.push({ ...entry, status }),
-        id = directive.ref.documentId,
+        id = ref.documentId,
         include = directive.name === "include";
       if (totals.embeds > limits.embeds) {
         settle("over-budget");
@@ -492,7 +506,7 @@ export async function resolveEmbeds({
       let parts = null;
       if (
         storyPart &&
-        STORY_PART_DIRECTIVES.includes(directive.name) &&
+        (slide || STORY_PART_DIRECTIVES.includes(directive.name)) &&
         hit.status !== "withdrawn"
       ) {
         parts = await storyPart({ directive, hit });
@@ -1082,6 +1096,7 @@ export function createDocumentResolution(config) {
             override: overrides(tx, actor, state),
             image: imageDescriber(tx),
             storyPart: await probe.storyPart(`revision-${view}`),
+            story: d.kind === "story",
             blockViews: await blockViewsOf(tx, d, r),
           });
           return respond({
@@ -1135,6 +1150,7 @@ export function createDocumentResolution(config) {
             override: overrides(tx, actor, state),
             image: imageDescriber(tx),
             storyPart: await probe.storyPart(`publication-${view}`),
+            story: d.kind === "story",
             blockViews: await blockViewsOf(tx, d, r),
           });
           return respond({

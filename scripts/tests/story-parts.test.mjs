@@ -36,6 +36,7 @@ import {
   wrongKindMessage,
 } from "../../server/managed/document-pins.mjs";
 import { resolveEmbeds } from "../../server/managed/document-resolution.mjs";
+import { storyInlineReferenceText } from "../../server/managed/story-embeds.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import {
   STORY_PART_SCENES,
@@ -551,6 +552,109 @@ test("resolveEmbeds: no hook, a withdrawn story or a non-story target carries no
   );
 });
 
+// DG-224 (RS-18 template contract): a story's `::slide{ref= n=}` is a story part too -----------
+
+/** A host story (the slide-body grammar) whose one slide names `lines`, projected as a read does. */
+const hostStory = (lines) =>
+  storyInlineReferenceText(
+    [
+      "---",
+      "title: Host",
+      "---",
+      "--- {#s-host layout=title-content}",
+      "# Host",
+      ...lines,
+      "",
+    ].join("\n"),
+  );
+
+test("DG-224: a story's ::slide shows the scene of slide n of the story it names; n defaults to 1; an unknown n is missing", async () => {
+  const storyPart = createStoryParts({ lookup: storyLookup().lookup });
+  const second = await storyPart({
+    directive: directiveOf(`::slide{ref=ws/${STORY} n=2}`),
+    hit: storyHit(MIXED, "draft"),
+  });
+  assert.deepEqual(
+    second.scenes.map((s) => [s.id, s.status, s.type, s.revisionKind]),
+    [["s-end", "ok", "slide", "draft"]],
+  );
+  const first = await storyPart({
+    directive: directiveOf(`::slide{ref=ws/${STORY}}`),
+    hit: storyHit(),
+  });
+  assert.deepEqual(
+    first.scenes.map((s) => [s.id, s.status]),
+    [["s-open", "ok"]],
+  );
+  for (const n of ["9", "0", "x"])
+    assert.deepEqual(
+      await storyPart({
+        directive: directiveOf(`::slide{ref=ws/${STORY} n=${n}}`),
+        hit: storyHit(),
+      }),
+      { scenes: [{ id: "", status: "missing", fallback: "" }] },
+      n,
+    );
+});
+
+test("DG-224: resolveEmbeds reports a story's root ::slide like ::scene, with its n; not in a Markdown document", async () => {
+  const text = hostStory([
+    `::slide{ref=ws/${STORY} n=2}`,
+    `::slide{ref=ws/${STORY}}`,
+    `::scene{ref=ws/${STORY} scene=sc-arch}`,
+  ]);
+  const resolve = (options) =>
+    resolveEmbeds({
+      text,
+      pins: [],
+      path: [DOC],
+      lookup: async ({ documentId }) =>
+        documentId === STORY ? storyHit() : null,
+      storyPart: createStoryParts({ lookup: storyLookup().lookup }),
+      ...options,
+    });
+  const { embeds } = await resolve({ story: true });
+  assert.deepEqual(
+    embeds.map((e) => [
+      e.name,
+      e.n,
+      e.reference,
+      e.status,
+      e.scenes?.map((s) => [s.id, s.status]),
+    ]),
+    [
+      ["slide", "2", `ws/${STORY}`, "published", [["s-end", "ok"]]],
+      ["slide", "1", `ws/${STORY}`, "published", [["s-open", "ok"]]],
+      [
+        "scene",
+        undefined,
+        `ws/${STORY}`,
+        "published",
+        [["sc-arch", "restricted"]],
+      ],
+    ],
+  );
+  const model = documentReferences(embeds);
+  assert.deepEqual(validateManagedModel("DocumentReferences", model), model);
+  // A slide of a story the reader may not read is the bare restricted entry, as any part.
+  const closed = await resolve({ story: true, lookup: async () => null });
+  assert.deepEqual(closed.embeds[0], {
+    directive: 0,
+    name: "slide",
+    reference: `ws/${STORY}`,
+    n: "2",
+    status: "restricted",
+  });
+  // A slide naming a diagram is restricted too: ::slide takes a story only.
+  assert.equal(directiveAccepts({ name: "slide" }, "diagram"), false);
+  assert.equal(directiveAccepts({ name: "slide" }, "story"), true);
+  // Without `story` (a Markdown document, the save-time walk) a ::slide is no embed.
+  assert.deepEqual(
+    (await resolve({})).embeds.map((e) => e.name),
+    ["scene"],
+  );
+});
+
 // The client ----------------------------------------------------------------------
 
 const embedsModule = await load("src/managed/document-embeds.ts");
@@ -735,4 +839,44 @@ test("a story part without scenes (an older answer) keeps the status placeholder
   const html = renderToStaticMarkup(h(DocumentEmbed, { entry }));
   assert.ok(html.includes("Story scene"));
   assert.ok(!html.includes("data-card"));
+});
+
+test("DG-224: the client guard keeps a story's ::slide entry with its n and refuses n anywhere else", async () => {
+  const text = hostStory([
+    `::slide{ref=ws/${STORY} n=2}`,
+    `::scene{ref=ws/${STORY} scene=sc-arch}`,
+  ]);
+  const { embeds } = await resolveEmbeds({
+    text,
+    pins: [],
+    path: [DOC],
+    lookup: async ({ documentId }) =>
+      documentId === STORY ? storyHit() : null,
+    storyPart: createStoryParts({ lookup: storyLookup().lookup }),
+    story: true,
+  });
+  const model = documentReferences(embeds);
+  const parsed = parseDocumentReferences(structuredClone(model));
+  assert.deepEqual(parsed.embeds[0], model.embeds[0]);
+  assert.equal(parsed.embeds[0].n, "2");
+  assert.equal("n" in parsed.embeds[1], false);
+  const refused = [
+    (m) => delete m.embeds[0].n,
+    (m) => (m.embeds[0].n = ""),
+    (m) => (m.embeds[1].n = "1"),
+    (m) => (m.embeds[0].scenes[0].status = "hidden"),
+  ];
+  for (const change of refused) {
+    const bad = structuredClone(model);
+    change(bad);
+    assert.throws(
+      () => parseDocumentReferences(bad),
+      undefined,
+      String(change),
+    );
+  }
+  // The contract says the same.
+  const noN = structuredClone(model);
+  noN.embeds[0].n = "";
+  assert.throws(() => validateManagedModel("DocumentReferences", noN));
 });

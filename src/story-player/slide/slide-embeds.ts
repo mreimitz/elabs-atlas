@@ -209,6 +209,14 @@ export function isSceneEmbed(node: EmbedNode): boolean {
 }
 
 /**
+ * Whether `node` is a `::slide{ref n}` embed (DG-224, RS-18 template contract): slide `n` of
+ * another story, drawn as that slide's scene is for `::scene`.
+ */
+export function isSlideEmbed(node: EmbedNode): boolean {
+  return node?.type === "embed" && node.name === "slide";
+}
+
+/**
  * What was drawn for one `::scene` embed. `placeholder`: the scene (or its story) cannot be
  * read; `card` is the DG-288 description (`scenePlaceholderCard`), `status` the server's
  * placeholder status, null when the story itself could not be read.
@@ -243,12 +251,14 @@ function placeholderMarkup(node: PlaceholderNode): string {
 /**
  * The trusted markup of a `::scene` embed, or null to keep the renderer's placeholder (nothing
  * drawn: the story or the scene cannot be read). Builds and `data-id` as for a diagram embed.
+ * DG-224: a `::slide` embed the same way, as `data-embed="slide"` with its `data-n`.
  */
 export function sceneEmbedMarkup(
   node: EmbedNode,
   drawn: DrawnScene | null,
 ): string | null {
-  if (!isSceneEmbed(node) || !drawn) return null;
+  const slide = isSlideEmbed(node);
+  if (!(slide || isSceneEmbed(node)) || !drawn) return null;
   const a = attributesOf(node);
   const caption = a.caption?.trim() ?? "";
   const id = typeof node.id === "string" ? ` data-id="${escape(node.id)}"` : "";
@@ -260,7 +270,12 @@ export function sceneEmbedMarkup(
     .filter((key) => typeof build[key] === "string")
     .map((key) => ` data-${key}="${escape(build[key])}"`)
     .join("");
-  const head = `data-embed="scene" data-embed-mode="figure"${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${a.scene ? ` data-scene="${escape(a.scene)}"` : ""}${id}${builds}${linkAttributes(node)}`;
+  const named = slide
+    ? ` data-n="${escape(a.n ?? "1")}"`
+    : a.scene
+      ? ` data-scene="${escape(a.scene)}"`
+      : "";
+  const head = `data-embed="${slide ? "slide" : "scene"}" data-embed-mode="figure"${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${named}${id}${builds}${linkAttributes(node)}`;
   const figcaption = caption
     ? `<figcaption data-part="caption">${escape(caption)}</figcaption>`
     : "";
@@ -291,12 +306,12 @@ export function slideEmbedCss(): string {
 [data-embed-live] [data-part="viewport"][data-dragging] { cursor: grabbing; }
 [data-embed-live] [data-part="picture"] { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; }
 [data-embed-live] [data-part="viewport"][data-live-canvas="ready"] [data-part="picture"] { visibility: hidden; }
-[data-embed="scene"] [data-part="tile"] { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; box-sizing: border-box; padding: 32px; border: 2px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 16px; overflow: hidden; }
-[data-embed="scene"] [data-part="tile-label"] { align-self: flex-start; padding: 4px 14px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 999px; color: var(--pr-muted); font-size: 20px; line-height: 1.3; }
-[data-embed="scene"] [data-part="tile-title"] { font-size: 36px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-[data-embed="scene"] .story-placeholder { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; box-sizing: border-box; padding: 32px; border: 2px dashed color-mix(in srgb, currentColor 25%, transparent); border-radius: 16px; text-align: center; overflow: hidden; outline: none; }
-[data-embed="scene"] .story-placeholder-title { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.2; }
-[data-embed="scene"] .story-placeholder-text { margin: 0; max-width: 40em; color: var(--pr-muted); font-size: 24px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+:is([data-embed="scene"], [data-embed="slide"]) [data-part="tile"] { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; box-sizing: border-box; padding: 32px; border: 2px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 16px; overflow: hidden; }
+:is([data-embed="scene"], [data-embed="slide"]) [data-part="tile-label"] { align-self: flex-start; padding: 4px 14px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 999px; color: var(--pr-muted); font-size: 20px; line-height: 1.3; }
+:is([data-embed="scene"], [data-embed="slide"]) [data-part="tile-title"] { font-size: 36px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+:is([data-embed="scene"], [data-embed="slide"]) .story-placeholder { flex: 1 1 auto; align-self: stretch; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; box-sizing: border-box; padding: 32px; border: 2px dashed color-mix(in srgb, currentColor 25%, transparent); border-radius: 16px; text-align: center; overflow: hidden; outline: none; }
+:is([data-embed="scene"], [data-embed="slide"]) .story-placeholder-title { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.2; }
+:is([data-embed="scene"], [data-embed="slide"]) .story-placeholder-text { margin: 0; max-width: 40em; color: var(--pr-muted); font-size: 24px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 @media print {
   [data-embed-live] [data-part="viewport"] { cursor: auto; }
   [data-embed-live] slot[data-part="live-canvas"] { display: none; }

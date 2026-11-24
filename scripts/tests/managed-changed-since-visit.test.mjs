@@ -137,7 +137,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.16.0 (DG-388) the imported document's source file download.
   // 1.17.0 (DG-333) the MCP skill list and skill download.
   // 1.18.0 (DG-333) every skill at once as one zip (the bundle).
-  assert.equal(managedContract.info.version, "1.18.0");
+  // 1.19.0 (DG-224) a story's ::slide in its references.
+  assert.equal(managedContract.info.version, "1.19.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

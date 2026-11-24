@@ -56,6 +56,7 @@ export const DOCUMENT_EMBED_LABELS = {
     product: "Product",
     scene: "Story scene",
     section: "Story scenes",
+    slide: "Story slide",
   },
   currentParts: "Current parts",
   asApproved: "As approved",

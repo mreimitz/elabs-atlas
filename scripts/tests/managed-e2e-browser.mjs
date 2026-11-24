@@ -82378,6 +82378,130 @@ async function nextReaderScene(page, view) {
 }
 
 /**
+ * DG-224: a hosted story slide shows a part of another story. The administrator saves the concept
+ * story (the target) and a story whose slides embed `::scene` of the target's third scene and
+ * `::slide` of its second slide. On the story page each embed draws that scene as its tile, from
+ * the session's resolved references (the server's story part scenes), never the renderer's
+ * generic caption or the unavailable card. Both stories are deleted afterwards.
+ */
+async function storyPartEmbedWalk(origin, { admin }) {
+  const who = "Story parts on a slide";
+  const errorsBefore = admin.errors.length;
+  const folderId = await personalRootId(admin);
+  const made = [];
+  try {
+    const target = await api(admin, "POST", "/api/v1/stories", {
+      folderId,
+      title: `Story parts target ${Date.now()}`,
+      yaml: readFileSync(
+        join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+        "utf8",
+      ),
+    });
+    if (target.status === 201) made.push(target.body.id);
+    const ref = `ws/${target.body?.id}`;
+    const story = await api(admin, "POST", "/api/v1/stories", {
+      folderId,
+      title: `Story parts ${Date.now()}`,
+      yaml: [
+        "---",
+        "kind: customer-pitch",
+        "template: corporate",
+        'title: "Story parts walk"',
+        'customer: ""',
+        "story:",
+        "  scenes:",
+        "    - type: slide",
+        "      id: s-cover",
+        "    - type: slide",
+        "      id: s-scene",
+        "    - type: slide",
+        "      id: s-slide",
+        "  routes:",
+        "    - id: rt-main",
+        "      title: Main",
+        "      default: true",
+        "      stops: [s-cover, s-scene, s-slide]",
+        "---",
+        "",
+        "--- {#s-cover layout=cover}",
+        "# Story parts walk",
+        "",
+        "--- {#s-scene layout=title-content}",
+        "# A scene of another story",
+        `::scene{#e-scene ref=${ref} scene=s-value}`,
+        "",
+        "--- {#s-slide layout=title-content}",
+        "# A slide of another story",
+        `::slide{#e-slide ref=${ref} n=2}`,
+        "",
+      ].join("\n"),
+    });
+    if (story.status === 201) made.push(story.body.id);
+    check(
+      `Setup: ${who}: the target story and the embedding story are saved`,
+      target.status === 201 && story.status === 201,
+      `${target.status} ${JSON.stringify(target.body?.code ?? "")} ${story.status} ${JSON.stringify(story.body?.code ?? "")}`,
+    );
+    if (story.status !== 201 || target.status !== 201) return;
+
+    const figureOn = async (slide, embed) => {
+      const figure = admin
+        .locator(
+          `[data-slot="slide-scene"][data-scene="${slide}"] .pr-slide figure[data-embed="${embed}"]`,
+        )
+        .first();
+      await admin.goto(`${origin}/#blank`, { waitUntil: "domcontentloaded" });
+      await admin.goto(`${origin}/#story/${story.body.id}/${slide}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await expect(figure).toBeVisible({ timeout: 60000 });
+      return figure.evaluate((fig) => ({
+        type: fig.getAttribute("data-scene-type"),
+        scene: fig.getAttribute("data-scene"),
+        n: fig.getAttribute("data-n"),
+        placeholder: Boolean(fig.querySelector(".story-placeholder")),
+      }));
+    };
+    const scene = await figureOn("s-scene", "scene");
+    check(
+      `${who}: ::scene of another story draws that scene's tile, not the unavailable card`,
+      scene.type === "slide" && scene.scene === "s-value" && !scene.placeholder,
+      JSON.stringify(scene),
+    );
+    const slide = await figureOn("s-slide", "slide");
+    check(
+      `${who}: ::slide n=2 of another story draws its second slide's tile, not the unavailable card`,
+      slide.type === "slide" && slide.n === "2" && !slide.placeholder,
+      JSON.stringify(slide),
+    );
+    check(
+      `${who}: no page error`,
+      admin.errors.length === errorsBefore,
+      admin.errors.slice(errorsBefore).join(" | ").slice(0, 600),
+    );
+  } finally {
+    const statuses = [];
+    for (const id of made.reverse()) {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      const removed = await api(
+        admin,
+        "DELETE",
+        `/api/v1/documents/${id}`,
+        undefined,
+        { "If-Match": current.etag },
+      );
+      statuses.push(removed.status);
+    }
+    check(
+      `Cleanup: ${who}: both stories are deleted`,
+      statuses.every((status) => status === 200 || status === 204),
+      statuses.join(" "),
+    );
+  }
+}
+
+/**
  * DG-296: "Create follow-up draft" in the hosted reader. The administrator opens the concept
  * story on the story page, plays the main route through three scenes, opens the reader bar's
  * More menu, chooses "Create follow-up draft", and gets one new document in the Personal root
@@ -91391,6 +91515,8 @@ function walkSteps(origin) {
       });
     }),
     admin(storyFollowUpWalk, starter),
+    // DG-224: a hosted slide's ::scene and ::slide of another story draw that story's scene tile.
+    admin(storyPartEmbedWalk, starter),
     // DG-228: Create › Story from the walkthrough starter through to the studio outline.
     admin(storyStartersWalk, starter),
     // DG-293: the studio map's insert +, empty placeholder and reorder with Undo.

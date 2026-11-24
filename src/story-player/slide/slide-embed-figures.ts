@@ -27,6 +27,8 @@
  *   (`scenePlaceholderCard`: the neutral heading and the story author's fallback, nothing of the
  *   scene). Without a `scene` reader, or when a readable scene fails to draw, the renderer's
  *   placeholder stays.
+ * - `::slide{ref n}` (DG-224, RS-18 template contract): the caller's `slide` answers the scene of
+ *   slide `n` ("1" when absent) of the other story, drawn exactly as a `::scene` of it is.
  */
 import type { ContentThemeInput } from "../../themes/content-root.mjs";
 import {
@@ -49,6 +51,7 @@ import {
   embedMode,
   embedPictures,
   isSceneEmbed,
+  isSlideEmbed,
   sceneEmbedMarkup,
   slideEmbedMarkup,
   type DrawnScene,
@@ -98,6 +101,16 @@ export interface SlideEmbedFigureOptions {
     scene: string,
     signal?: AbortSignal,
   ): Promise<StoryPartScene | null>;
+  /**
+   * DG-224: what this reader may see of slide `n` of the story `ref` names (that slide's story
+   * part scene); null when the story cannot be read. Absent: every `::slide` keeps the
+   * renderer's placeholder.
+   */
+  slide?(
+    ref: string,
+    n: string,
+    signal?: AbortSignal,
+  ): Promise<StoryPartScene | null>;
 }
 
 export interface SlideEmbedFigures {
@@ -134,10 +147,12 @@ const lensOf = (node: EmbedNode): FigureLens =>
 /** The key a live embed's source is filed under: its part and lens. */
 const liveKey = (ref: string, lens: string) => JSON.stringify([ref, lens]);
 
-/** The key one `::scene` drawing is filed under. */
+/** The key one `::scene` (or DG-224 `::slide`) drawing is filed under. */
 const sceneKey = (node: EmbedNode) => {
   const a = attributesOf(node);
-  return JSON.stringify([a.ref ?? "", a.scene ?? ""]);
+  return isSlideEmbed(node)
+    ? JSON.stringify(["slide", a.ref ?? "", a.n ?? "1"])
+    : JSON.stringify(["scene", a.ref ?? "", a.scene ?? ""]);
 };
 
 /** Draws every diagram embed of `slides`; resolves when all are drawn or refused. */
@@ -233,14 +248,25 @@ export async function drawSlideEmbeds(
   }
 
   const sceneNodes = slides.flatMap((slide) =>
-    slideNodes(slide).filter((node) => isSceneEmbed(node as EmbedNode)),
+    slideNodes(slide).filter(
+      (node) =>
+        isSceneEmbed(node as EmbedNode) || isSlideEmbed(node as EmbedNode),
+    ),
   ) as EmbedNode[];
+  // The scene one `::scene` or `::slide` names, as the caller resolves it; undefined: no reader.
+  const sceneOf = (node: EmbedNode) => {
+    const a = attributesOf(node);
+    if (!a.ref) return undefined;
+    if (isSlideEmbed(node)) return options.slide?.(a.ref, a.n ?? "1", signal);
+    return a.scene ? options.scene?.(a.ref, a.scene, signal) : undefined;
+  };
   for (const node of sceneNodes) {
     const key = sceneKey(node);
-    const a = attributesOf(node);
-    if (scenes.has(key) || !options.scene || !a.ref || !a.scene) continue;
+    if (scenes.has(key)) continue;
     try {
-      const scene = await options.scene(a.ref, a.scene, signal);
+      const pending = sceneOf(node);
+      if (!pending) continue;
+      const scene = await pending;
       if (!scene || scene.status !== "ok") {
         scenes.set(key, {
           kind: "placeholder",
@@ -280,7 +306,7 @@ export async function drawSlideEmbeds(
     embed: (node) =>
       embedMode(node)
         ? slideEmbedMarkup(node, drawn.get(embedKey(node)) ?? null)
-        : isSceneEmbed(node)
+        : isSceneEmbed(node) || isSlideEmbed(node)
           ? sceneEmbedMarkup(node, scenes.get(sceneKey(node)) ?? null)
           : null,
     liveSource: (viewport) => {

@@ -54,8 +54,8 @@ Checked in the hosted browser proof with two test sign-ins.
 
 - [x] Catalog entries and images.
 - [x] Component viewer toggle and presentation read-only pins.
-- [ ] Two-user proof steps for plan §8 and REVIEW-4 §4.
-- [ ] Keyboard chain, phone width, dark theme and accessibility tree assertions.
+- [x] Two-user proof steps for plan §8 and REVIEW-4 §4.
+- [x] Keyboard chain, phone width, dark theme and accessibility tree assertions.
 - [x] Export check for decision 10.
 
 ## Files to touch

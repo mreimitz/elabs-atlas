@@ -94,7 +94,8 @@ export const PANEL_LABELS = {
   emptyHint: "Select text or a shape and choose Add comment.",
   emptyFiltered: "No comments match.",
   orphaned: "Orphaned",
-  orphanedHint: "Their element is no longer in the diagram.",
+  // A diagram's element or a document's section (DG-218): the panel serves both.
+  orphanedHint: "Their element or section is no longer here.",
   newOn: (label: string) => `New comment on ${label}`,
   reattaching:
     "Right-click the element this comment belongs to, then choose Attach comment here.",

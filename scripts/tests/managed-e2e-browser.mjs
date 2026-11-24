@@ -15782,6 +15782,13 @@ async function compareReviewWalk(browser, origin, { name }) {
       `Compare: the dialog opens at the xl size ${tag}`,
       (await dialog.getAttribute("data-dialog-size")) === "xl",
     );
+    // DG-218: the compare dialog is reached by its name in the accessibility tree.
+    check(
+      `Compare: the dialog is named "Compare versions" in the accessibility tree ${tag}`,
+      (await page
+        .getByRole("dialog", { name: "Compare versions", exact: true })
+        .count()) === 1,
+    );
     await expect(dialog.locator("[data-compare-mark]").first()).toBeAttached({
       timeout: 60000,
     });
@@ -64522,6 +64529,824 @@ async function assetCommentsWalk(browser, origin, { ownerName }) {
 }
 
 /**
+ * DG-218 (plan §8 and its accessibility row): the two-person proofs the comment steps before it
+ * leave out. A reader comments on a flow; the owner answers through their MCP key with
+ * `comment_reply` and `resolve: true`, and the reader's Inbox names the owner as the resolver
+ * (no channel badge, decision 9). A document's thread keeps its sentence through an edit of the
+ * paragraph, and a deleted section orphans its thread, which the panel says. A reader is refused
+ * the threads of a diagram they cannot open, through the API and on screen. Then the keyboard
+ * path at phone width in the dark theme: Shift+F10 on a focused node, Add comment, Ctrl+Enter,
+ * the Escape chain; the owner reaches the card with Tab, opens it with Enter, replies and
+ * resolves; the chip, the card and the panel are read by their accessible names.
+ */
+async function collaborationProofWalk(browser, origin, { ownerName }) {
+  const { page: owner } = await person(browser, "collab-proof-owner");
+  await signIn(owner, origin, ownerName);
+  const { page: dana } = await person(browser, "collab-proof-dana");
+  await signIn(dana, origin, PEOPLE.dana);
+  pages.push(owner, dana);
+  await preferTheme(owner, LIGHT);
+  await preferTheme(dana, LIGHT);
+  const stamp = randomUUID().slice(0, 6);
+  const root = await personalRootId(owner);
+  const principal = async (name) => {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const found = await apiAgain(
+        owner,
+        "GET",
+        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
+      );
+      const hit = found.body?.items?.find((item) => item.displayName === name);
+      if (hit)
+        return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
+      await owner.waitForTimeout(500);
+    }
+    return null;
+  };
+  const ownerShown =
+    (await sessionStatus(owner)).body?.subject?.displayName ?? ownerName;
+  const self = await principal(ownerShown);
+  const danaPrincipal = await principal(PEOPLE.dana);
+  const folderFor = (name, grants) =>
+    apiAgain(owner, "POST", "/api/v1/folders", {
+      parentId: null,
+      name,
+      accessMode: "restricted",
+      owners: [self],
+      grants: [{ principal: self, role: "folder-owner" }, ...grants],
+    });
+  const shared = await folderFor(`DG218 Collaboration proof ${stamp}`, [
+    { principal: danaPrincipal, role: "reader" },
+  ]);
+  const closed = await folderFor(`DG218 Closed folder ${stamp}`, []);
+  const create = (folderId, kind, title, yaml) =>
+    apiAgain(owner, "POST", "/api/v1/documents", {
+      folderId,
+      title,
+      kind,
+      yaml,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+  const publish = async (created) => {
+    const proposal = await apiAgain(owner, "POST", "/api/v1/proposals", {
+      targetDocumentId: created.body?.id,
+      submittedDocumentId: created.body?.id,
+      submittedRevisionId: created.body?.headRevisionId,
+      expectedPublicationId: null,
+      summary: "Publication for the collaboration proof.",
+    });
+    const review = await apiAgain(
+      owner,
+      "GET",
+      `/api/v1/proposals/${proposal.body?.id}`,
+    );
+    return apiAgain(
+      owner,
+      "POST",
+      `/api/v1/proposals/${proposal.body?.id}/approve`,
+      {
+        expectedPublicationId: null,
+        submittedRevisionId: created.body?.headRevisionId,
+        comment: "Approved for the collaboration proof.",
+      },
+      { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+    );
+  };
+  const title = `Collaboration proof ${stamp}`;
+  const diagram = await create(
+    shared.body?.id,
+    "diagram",
+    title,
+    readFileSync(TEMPLATE_FIXTURE, "utf8").replace(
+      /^title: .*$/m,
+      `title: ${title}`,
+    ),
+  );
+  const approved = await publish(diagram);
+  const diagramId = diagram.body?.id;
+  const closedTitle = `Closed diagram ${stamp}`;
+  const closedDiagram = await create(
+    closed.body?.id,
+    "diagram",
+    closedTitle,
+    `diagram: "1"\ntitle: ${closedTitle}\nnodes:\n  - { id: vault, title: Vault }\n`,
+  );
+  const closedText = `Only the owner reads this ${stamp}`;
+  const closedThread = await apiAgain(
+    owner,
+    "POST",
+    `/api/v1/documents/${closedDiagram.body?.id}/comments`,
+    {
+      anchor: { kind: "element", elementId: "vault" },
+      anchorLabel: "Vault",
+      mode: "comment",
+      body: closedText,
+    },
+  );
+  check(
+    "Setup: a published diagram Dana reads, and a diagram with a thread in a folder she has no grant on",
+    Boolean(self && danaPrincipal) &&
+      shared.status === 201 &&
+      closed.status === 201 &&
+      diagram.status === 201 &&
+      approved.status < 300 &&
+      closedDiagram.status === 201 &&
+      closedThread.status === 201,
+    [
+      shared.status,
+      closed.status,
+      diagram.status,
+      approved.status,
+      closedDiagram.status,
+      closedThread.status,
+    ].join(" "),
+  );
+
+  const go = async (page, hash) => {
+    // A real load each time: a goto that changes only the fragment stays in the same document.
+    await page.goto("about:blank");
+    await page.goto(`${origin}/${hash}`, { waitUntil: "domcontentloaded" });
+  };
+  const openDiagram = async (page) => {
+    await go(page, `#m/doc/${diagramId}`);
+    await expect(
+      page.getByRole("heading", { level: 1, name: title }),
+    ).toBeVisible({ timeout: 120000 });
+  };
+  const toggle = (page) => page.locator('[data-slot="comments-toggle"]');
+  const panel = (page) =>
+    page.getByRole("region", { name: "Comments", exact: true });
+  const menu = (page) => page.locator('[data-slot="canvas-context-menu"]');
+  const technical = (page) => page.locator('[data-lens-pane="technical"]');
+  const field = (page) =>
+    panel(page).locator('[data-slot="comment-composer"] textarea').first();
+  const thread = (page) => panel(page).locator('[data-slot="comment-thread"]');
+  const threadsOf = async (page, id) =>
+    (await apiAgain(page, "GET", `/api/v1/documents/${id}/comments?status=all`))
+      .body?.threads ?? [];
+  // Off, or on with the panel closed: one click opens the panel either way. A page just
+  // loaded may still be restoring an open panel: a click then would close it, so wait first.
+  // The compact (phone) bar has no toggle: Show comments sits in its options menu, reached
+  // here from the keyboard. Checked with the panel closed, it is turned off and on again,
+  // since turning it on is what opens the panel.
+  const compactBar = (page) => (page.viewportSize()?.width ?? 1440) < 768;
+  const showComments = async (page) => {
+    const options = page.getByRole("button", { name: "Diagram options" });
+    await expect(options).toBeVisible({ timeout: 30000 });
+    await options.focus();
+    await page.keyboard.press("Enter");
+    const item = page.getByRole("menuitemcheckbox", { name: "Show comments" });
+    await expect(item).toBeVisible({ timeout: 10000 });
+    const was = await item.getAttribute("aria-checked");
+    await item.focus();
+    await page.keyboard.press("Enter");
+    return was === "true";
+  };
+  const showPanel = async (page) => {
+    if (!compactBar(page))
+      await expect(toggle(page)).toHaveCount(1, { timeout: 30000 });
+    const opened = await panel(page)
+      .waitFor({ state: "visible", timeout: 3000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!opened && !compactBar(page)) await toggle(page).click();
+    if (!opened && compactBar(page) && (await showComments(page)))
+      await showComments(page);
+    await expect(panel(page)).toBeVisible({ timeout: 10000 });
+  };
+
+  // A. §8.1: Dana right-clicks a flow and comments on it.
+  await openDiagram(dana);
+  await showPanel(dana);
+  const edge = technical(dana).locator(".react-flow__edge[data-id]").first();
+  await expect(edge).toBeAttached({ timeout: 60000 });
+  const edgeId = await edge.getAttribute("data-id");
+  const edgePoint = await edge
+    .locator("path")
+    .first()
+    .evaluate((path) => {
+      const at = path.getPointAtLength(path.getTotalLength() / 3);
+      const matrix = path.getScreenCTM();
+      return {
+        x: matrix.a * at.x + matrix.c * at.y + matrix.e,
+        y: matrix.b * at.x + matrix.d * at.y + matrix.f,
+      };
+    });
+  await dana.mouse.click(edgePoint.x, edgePoint.y, { button: "right" });
+  await verify(
+    "Dana: right-click on a flow opens the menu named for the flow, with Add comment",
+    async () => {
+      await expect(menu(dana)).toBeVisible({ timeout: 10000 });
+      await expect(menu(dana)).toHaveAttribute("data-target-kind", "flow");
+      await expect(
+        menu(dana).locator('[data-menu-entry="add-comment"]'),
+      ).toHaveCount(1);
+    },
+  );
+  await menu(dana).locator('[data-menu-entry="add-comment"]').click();
+  await verify("Dana: Add comment on the flow focuses the composer", () =>
+    expect(field(dana)).toBeFocused({ timeout: 10000 }),
+  );
+  const flowText = `Does this call retry on a timeout ${stamp}`;
+  await field(dana).fill(flowText);
+  await field(dana).press("Control+Enter");
+  await expect(thread(dana)).toContainText(flowText, { timeout: 15000 });
+  const flowThread = (await threadsOf(dana, diagramId)).find(
+    (t) => t.firstEntry?.body === flowText,
+  );
+  check(
+    "Dana: the thread is stored on the flow, by its own id",
+    flowThread?.anchor?.kind === "element" &&
+      typeof edgeId === "string" &&
+      flowThread.anchor.elementId === edgeId,
+    `${edgeId} ${JSON.stringify(flowThread?.anchor ?? null)}`,
+  );
+  await verify("Dana: the flow carries the thread's mark", () =>
+    expect(
+      dana.locator(
+        `[data-lens-chrome="technical"] [data-comment-mark][data-thread="${flowThread?.id}"]`,
+      ),
+    ).toHaveCount(1, { timeout: 15000 }),
+  );
+  await shot(dana, "collaboration-proof-flow");
+
+  // B. §8.4: the owner answers through MCP with comment_reply and resolve: true.
+  const key = await api(owner, "POST", "/api/v1/me/api-keys", {
+    name: `DG218 collaboration ${stamp}`,
+    validity: "7d",
+  });
+  check(
+    `${ownerShown}: an API key for the MCP answer (201)`,
+    key.status === 201 && typeof key.body?.secret === "string",
+    `${key.status} ${key.body?.code ?? ""}`,
+  );
+  const answer = `Yes, three times with backoff ${stamp}`;
+  try {
+    const mcp = mcpClient(origin, key.body.secret);
+    await mcp.initialize();
+    await mcp.initialized();
+    const listed = await mcp.call("comment_list", { assetId: diagramId });
+    const listedThread = (listed.value?.threads ?? []).find(
+      (t) => t.id === flowThread?.id,
+    );
+    check(
+      "MCP: comment_list shows Dana's open thread on the flow",
+      !listed.isError &&
+        listedThread?.status === "open" &&
+        listedThread.anchor?.elementId === edgeId &&
+        listedThread.firstEntry?.body === flowText,
+      JSON.stringify(listedThread ?? listed.value).slice(0, 300),
+    );
+    const replied = await mcp.call("comment_reply", {
+      threadId: flowThread?.id,
+      body: answer,
+      resolve: true,
+    });
+    check(
+      "MCP: comment_reply with resolve: true saves the reply and resolves the thread",
+      !replied.isError &&
+        replied.value?.entry?.body === answer &&
+        replied.value?.thread?.thread?.status === "resolved",
+      JSON.stringify(replied.value).slice(0, 300),
+    );
+  } finally {
+    const revoked = await api(
+      owner,
+      "DELETE",
+      `/api/v1/me/api-keys/${key.body?.key?.id}`,
+    );
+    record(
+      `${ownerShown}: the MCP key is revoked again (204)`,
+      revoked.status === 204,
+      `${revoked.status} ${revoked.body?.code ?? ""}`,
+    );
+  }
+  const seen = await dana.evaluate(async (id) => {
+    const response = await fetch(`/api/v1/comments/${id}`, {
+      cache: "no-store",
+    });
+    return { status: response.status, text: await response.text() };
+  }, flowThread?.id);
+  const seenBody = JSON.parse(seen.text || "{}");
+  check(
+    `Dana: the thread reads resolved, its reply under ${ownerShown}'s own name, with no channel badge`,
+    seen.status === 200 &&
+      seenBody.thread?.status === "resolved" &&
+      seenBody.entries?.at(-1)?.body === answer &&
+      seenBody.entries?.at(-1)?.author?.displayName === ownerShown &&
+      !/"via"|mcp/i.test(seen.text),
+    `${seen.status} ${seen.text.slice(0, 300)}`,
+  );
+  let resolvedEntry = null;
+  await verify(
+    `Dana: her Inbox gets an entry naming ${ownerShown} as the one who resolved her thread`,
+    () =>
+      expect
+        .poll(
+          async () => {
+            const inbox = await apiAgain(dana, "GET", "/api/v1/me/inbox");
+            resolvedEntry =
+              (inbox.body?.items ?? []).find(
+                (item) =>
+                  item.event === "comment-resolved" &&
+                  item.threadId === flowThread?.id,
+              ) ?? null;
+            return resolvedEntry?.actor?.displayName ?? null;
+          },
+          { timeout: 25000 },
+        )
+        .toBe(ownerShown),
+  );
+  const bell = dana.locator('[data-slot="managed-inbox-button"]');
+  await go(dana, "#home");
+  await expect(bell).toBeVisible({ timeout: 120000 });
+  await bell.click();
+  const popover = dana.getByRole("dialog", { name: "Inbox", exact: true });
+  const resolvedRow = popover
+    .locator('[data-slot="managed-inbox-entry"]')
+    .filter({ hasText: `${ownerShown} resolved a comment on ${title}` });
+  await verify(
+    `Dana: the Inbox row reads "${ownerShown} resolved a comment on <title>"`,
+    () => expect(resolvedRow).toHaveCount(1, { timeout: 15000 }),
+  );
+  await resolvedRow.getByRole("link", { name: title, exact: true }).click();
+  await verify(
+    "Dana: the row opens the resolved thread with the owner's reply, and no channel badge on screen",
+    async () => {
+      await expect(dana).toHaveURL(
+        new RegExp(`#m/doc/${diagramId}&comment=${flowThread?.id}$`),
+        { timeout: 10000 },
+      );
+      await expect(panel(dana)).toBeVisible({ timeout: 60000 });
+      await expect(thread(dana)).toContainText(answer, { timeout: 30000 });
+      await expect(thread(dana)).toContainText(ownerShown);
+      await expect(
+        thread(dana).locator('[data-slot="comment-status"]'),
+      ).toHaveText("Resolved");
+      await expect(thread(dana)).not.toContainText(/via|MCP/);
+    },
+  );
+  await shot(dana, "collaboration-proof-resolved");
+
+  // C. §8.5: Dana is refused the threads of a diagram she cannot open.
+  const refusedList = await api(
+    dana,
+    "GET",
+    `/api/v1/documents/${closedDiagram.body?.id}/comments?status=all`,
+  );
+  const refusedThread = await api(
+    dana,
+    "GET",
+    `/api/v1/comments/${closedThread.body?.thread?.id}`,
+  );
+  check(
+    "Dana: the API refuses the threads of the diagram she cannot open, and names nothing of them",
+    [403, 404].includes(refusedList.status) &&
+      [403, 404].includes(refusedThread.status) &&
+      !JSON.stringify([refusedList.body, refusedThread.body]).includes(
+        closedText,
+      ),
+    `${refusedList.status} ${refusedThread.status}`,
+  );
+  await go(
+    dana,
+    `#m/doc/${closedDiagram.body?.id}&comment=${closedThread.body?.thread?.id}`,
+  );
+  await dana.locator("main").first().waitFor({ timeout: 60000 });
+  await dana.waitForTimeout(5000);
+  await verify(
+    "Dana: on screen the closed diagram shows no Comments toggle, no panel and none of its thread",
+    async () => {
+      await expect(toggle(dana)).toHaveCount(0);
+      await expect(panel(dana)).toHaveCount(0);
+      await expect(dana.getByText(closedText)).toHaveCount(0);
+    },
+  );
+
+  // D. §8.2: a document's thread keeps its sentence through an edit; a deleted section
+  // orphans its thread, and the panel says so.
+  const docTitle = `Collaboration note ${stamp}`;
+  const kept = `The second sentence names the latency budget ${stamp}.`;
+  const docSource = (first, withCosts) =>
+    [
+      `# ${docTitle}`,
+      "",
+      "## Risks {#cp-risks}",
+      "",
+      `${first} ${kept} A closing sentence follows.`,
+      "",
+      ...(withCosts
+        ? ["## Costs {#cp-costs}", "", `Costs are tracked weekly ${stamp}.`, ""]
+        : []),
+    ].join("\n");
+  const firstBefore = "The first sentence lists two risks.";
+  const firstAfter = "The opening sentence now lists three risks and an owner.";
+  const note = await create(
+    shared.body?.id,
+    "doc",
+    docTitle,
+    docSource(firstBefore, true),
+  );
+  const noteId = note.body?.id;
+  const onSentence = await apiAgain(
+    owner,
+    "POST",
+    `/api/v1/documents/${noteId}/comments`,
+    {
+      anchor: { kind: "text", blockId: "cp-risks", quote: kept },
+      anchorLabel: kept,
+      mode: "comment",
+      body: `Is the budget per call ${stamp}`,
+    },
+  );
+  const onCosts = await apiAgain(
+    owner,
+    "POST",
+    `/api/v1/documents/${noteId}/comments`,
+    {
+      anchor: { kind: "block", blockId: "cp-costs" },
+      anchorLabel: "Costs",
+      mode: "comment",
+      body: `Weekly is too slow ${stamp}`,
+    },
+  );
+  const head = await api(owner, "GET", `/api/v1/documents/${noteId}`);
+  const edited = await apiAgain(
+    owner,
+    "POST",
+    `/api/v1/documents/${noteId}/revisions`,
+    {
+      expectedRevisionId: head.body?.headRevisionId,
+      yaml: docSource(firstAfter, false),
+      schemaVersion: "1",
+      summary: "Reword the first risk; drop the costs section.",
+    },
+    { "If-Match": head.etag },
+  );
+  const sentenceId = onSentence.body?.thread?.id;
+  const costsId = onCosts.body?.thread?.id;
+  const after = await threadsOf(owner, noteId);
+  const sentenceAfter = after.find((t) => t.id === sentenceId);
+  const costsAfter = after.find((t) => t.id === costsId);
+  check(
+    "Setup: a document with a thread on a sentence and one on a section, then a revision that rewords the paragraph's first sentence and drops the section",
+    note.status === 201 &&
+      onSentence.status === 201 &&
+      onCosts.status === 201 &&
+      edited.status === 201,
+    `${note.status} ${onSentence.status} ${onCosts.status} ${edited.status}`,
+  );
+  check(
+    "Owner: after the edit the sentence's thread is still on the same sentence, not orphaned",
+    sentenceAfter?.anchor?.kind === "text" &&
+      sentenceAfter.anchor.quote === kept &&
+      sentenceAfter.orphaned === false,
+    JSON.stringify(sentenceAfter ?? null).slice(0, 300),
+  );
+  check(
+    "Owner: the thread on the deleted section is orphaned",
+    costsAfter?.orphaned === true,
+    JSON.stringify(costsAfter ?? null).slice(0, 300),
+  );
+  await go(owner, `#m/doc/${noteId}`);
+  const preview = owner.locator('[data-slot="markdown-preview"]').first();
+  await expect(preview).toContainText(firstAfter, { timeout: 120000 });
+  await showPanel(owner);
+  const markOver = () =>
+    preview.evaluate(
+      (element, { id, quote }) => {
+        const mark = element.querySelector(
+          `[data-comment-mark][data-thread="${id}"]`,
+        );
+        if (!mark) return { mark: false };
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = node.data.indexOf(quote);
+          if (at === -1) continue;
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + quote.length);
+          const words = range.getBoundingClientRect();
+          const drawn = mark.getBoundingClientRect();
+          const across =
+            Math.min(words.right, drawn.right) -
+            Math.max(words.left, drawn.left);
+          return {
+            mark: true,
+            over:
+              across > words.width * 0.5 &&
+              drawn.top <= words.bottom + 8 &&
+              drawn.bottom >= words.top - 8,
+            words: [words.left, words.top, words.width, words.height].map(
+              Math.round,
+            ),
+            drawn: [drawn.left, drawn.top, drawn.width, drawn.height].map(
+              Math.round,
+            ),
+          };
+        }
+        return { mark: true, over: false, words: null };
+      },
+      { id: sentenceId, quote: kept },
+    );
+  let placed = null;
+  await verify(
+    "Owner: the reworded paragraph draws the thread's mark over the same sentence",
+    () =>
+      expect
+        .poll(async () => (placed = await markOver()).over === true, {
+          timeout: 20000,
+        })
+        .toBe(true),
+  );
+  check(
+    "Owner: the mark and the sentence share their place",
+    placed?.over === true,
+    JSON.stringify(placed),
+  );
+  const orphanedRegion = panel(owner).getByRole("region", {
+    name: "Orphaned",
+    exact: true,
+  });
+  await verify(
+    "Owner: the panel lists the section's thread under Orphaned, a labelled region that says its section is gone",
+    async () => {
+      await expect(
+        orphanedRegion.locator(`li[data-thread="${costsId}"]`),
+      ).toHaveCount(1, { timeout: 25000 });
+      await expect(orphanedRegion).toContainText(
+        "Their element or section is no longer here.",
+      );
+      await expect(orphanedRegion).not.toContainText("diagram");
+    },
+  );
+  await shot(owner, "collaboration-proof-document-orphaned");
+
+  // E. Milestone 4: the keyboard path at phone width in the dark theme, read by accessible names.
+  for (const page of [owner, dana]) {
+    await page.setViewportSize(PHONE);
+    await preferTheme(page, DARK);
+  }
+  await openDiagram(dana);
+  await showPanel(dana);
+  check(
+    "Dana (dark, phone width): the page applies the dark theme",
+    (await appliedTheme(dana)) === DARK,
+    await appliedTheme(dana),
+  );
+  const node = technical(dana)
+    .locator(".react-flow__node[data-id]:not(.parent)")
+    .first();
+  await expect(node).toBeVisible({ timeout: 60000 });
+  const nodeId = await node.getAttribute("data-id");
+  check(
+    "Dana (phone): the node is in the Tab order",
+    Number(await node.getAttribute("tabindex")) >= 0,
+    String(await node.getAttribute("tabindex")),
+  );
+  await node.focus();
+  await dana.keyboard.press("Shift+F10");
+  await verify(
+    "Dana (phone): Shift+F10 on the focused node opens its menu with focus inside it",
+    async () => {
+      await expect(menu(dana)).toBeVisible({ timeout: 10000 });
+      await expect(menu(dana)).toHaveAttribute("data-target-kind", "node");
+      await expect
+        .poll(() =>
+          dana.evaluate(
+            () =>
+              document.activeElement?.closest(
+                '[data-slot="canvas-context-menu"]',
+              ) !== null,
+          ),
+        )
+        .toBe(true);
+    },
+  );
+  await dana.keyboard.press("Escape");
+  await verify(
+    "Dana (phone): Escape closes the menu alone, the panel stays open",
+    async () => {
+      await expect(menu(dana)).toHaveCount(0, { timeout: 10000 });
+      await expect(panel(dana)).toBeVisible();
+    },
+  );
+  await node.focus();
+  await dana.keyboard.press("Shift+F10");
+  await expect(menu(dana)).toBeVisible({ timeout: 10000 });
+  // The menu takes focus a moment after it shows; an arrow before that would go to the canvas.
+  await expect
+    .poll(() =>
+      dana.evaluate(
+        () =>
+          document.activeElement?.closest(
+            '[data-slot="canvas-context-menu"]',
+          ) !== null,
+      ),
+    )
+    .toBe(true);
+  const onAdd = () =>
+    dana.evaluate(
+      () =>
+        document.activeElement?.getAttribute("data-menu-entry") ===
+        "add-comment",
+    );
+  // The menu moves focus a moment after each key (as chooseByKeyboard waits): wait per press.
+  for (let presses = 0; presses < 12 && !(await onAdd()); presses++) {
+    const before = await focusedText(dana);
+    await dana.keyboard.press("ArrowDown");
+    await expect
+      .poll(() => focusedText(dana), { timeout: 2000 })
+      .not.toBe(before)
+      .catch(() => {});
+  }
+  check(
+    "Dana (phone): the arrow keys reach Add comment in the menu",
+    await onAdd(),
+    await dana.evaluate(() =>
+      JSON.stringify({
+        entries: [
+          ...document.querySelectorAll(
+            '[data-slot="canvas-context-menu"] [data-menu-entry]',
+          ),
+        ].map((item) => item.getAttribute("data-menu-entry")),
+        focused:
+          document.activeElement?.getAttribute("data-menu-entry") ??
+          document.activeElement?.tagName,
+      }),
+    ),
+  );
+  await dana.keyboard.press("Enter");
+  await verify("Dana (phone): Enter on Add comment focuses the composer", () =>
+    expect(field(dana)).toBeFocused({ timeout: 10000 }),
+  );
+  const keyText = `Typed with the keyboard alone ${stamp}`;
+  await dana.keyboard.type(keyText);
+  await dana.keyboard.press("Control+Enter");
+  await expect(thread(dana)).toContainText(keyText, { timeout: 15000 });
+  const keyThread = (await threadsOf(dana, diagramId)).find(
+    (t) => t.firstEntry?.body === keyText,
+  );
+  check(
+    "Dana (phone): Ctrl+Enter posts the thread on the focused node",
+    keyThread?.anchor?.kind === "element" &&
+      keyThread.anchor.elementId === nodeId,
+    JSON.stringify(keyThread?.anchor ?? null),
+  );
+  const escapes = [];
+  for (let presses = 0; presses < 3; presses++) {
+    if (!(await panel(dana).isVisible())) break;
+    await dana.keyboard.press("Escape");
+    await dana.waitForTimeout(400);
+    escapes.push(
+      `${await thread(dana).count()}:${(await panel(dana).isVisible()) ? "panel" : "closed"}`,
+    );
+  }
+  // The panel is one app layer (comments-panel.tsx, useLayer): the open thread inside it is no
+  // layer of its own, so the first Escape closes the panel, and nothing is left for a second.
+  check(
+    "Dana (phone): Escape from her posted thread closes the panel in one press",
+    escapes.join(" ") === "0:closed",
+    escapes.join(" "),
+  );
+  await showPanel(dana);
+  await verify(
+    "Dana (phone): the canvas chip is a button named for the thread and its author",
+    () =>
+      expect(
+        dana.locator('[data-lens-chrome="technical"]').getByRole("button", {
+          name: /^Comment \d+ by Dana Reviewer, open$/,
+        }),
+      ).toHaveCount(1, { timeout: 15000 }),
+  );
+  await shot(dana, "collaboration-proof-keyboard-phone-dark");
+
+  await openDiagram(owner);
+  check(
+    "Owner (dark, phone width): the page applies the dark theme",
+    (await appliedTheme(owner)) === DARK,
+    await appliedTheme(owner),
+  );
+  check(
+    "Owner (phone): the compact bar has no Comments toggle; Show comments is in its options menu",
+    (await toggle(owner).count()) === 0,
+    String(await toggle(owner).count()),
+  );
+  await showPanel(owner);
+  await verify(
+    "Owner (phone): the panel is a region named Comments in the accessibility tree",
+    async () => {
+      await expect(panel(owner)).toBeVisible({ timeout: 10000 });
+      expect(await panel(owner).ariaSnapshot()).toMatch(/^- region "Comments"/);
+    },
+  );
+  const card = panel(owner).locator(
+    `li[data-thread="${keyThread?.id}"] [data-slot="comment-card"]`,
+  );
+  await verify(
+    "Owner (phone): Dana's new thread appears within 20 seconds",
+    () => expect(card).toBeVisible({ timeout: 25000 }),
+  );
+  const focusedIs = (selector) =>
+    owner.evaluate(
+      (selector) => document.activeElement?.matches(selector) === true,
+      selector,
+    );
+  // The trail of what Tab passed through, for a failure's detail.
+  let trail = [];
+  const focusedName = () =>
+    owner.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return "body";
+      return (
+        el.getAttribute("data-slot") ??
+        el.getAttribute("aria-label") ??
+        el.tagName.toLowerCase()
+      ).slice(0, 40);
+    });
+  const tabTo = async (selector, most = 40, key = "Tab") => {
+    trail = [];
+    for (let presses = 0; presses < most; presses++) {
+      if (await focusedIs(selector)) return true;
+      trail.push(await focusedName());
+      await owner.keyboard.press(key);
+    }
+    return focusedIs(selector);
+  };
+  await panel(owner).locator("button").first().focus();
+  check(
+    "Owner (phone): Tab reaches Dana's card in the panel",
+    await tabTo(
+      `li[data-thread="${keyThread?.id}"] [data-slot="comment-card"]`,
+    ),
+  );
+  await verify(
+    "Owner (phone): the card is a button named for its number, place, author and text",
+    () =>
+      expect(card).toHaveAccessibleName(
+        new RegExp(`^Thread \\d+ on .+, by Dana Reviewer: ${keyText}$`),
+      ),
+  );
+  await owner.keyboard.press("Enter");
+  // The thread opens at once and loads its replies and reply field a moment later.
+  const openedThread = panel(owner).locator(
+    `li[data-slot="comment-thread"][data-thread="${keyThread?.id}"]`,
+  );
+  await verify(
+    "Owner (phone): Enter opens the thread in place, with its reply field",
+    async () => {
+      await expect(openedThread).toHaveAccessibleName(/^Thread \d+$/, {
+        timeout: 15000,
+      });
+      await expect(
+        openedThread.locator('[data-slot="comment-composer"] textarea'),
+      ).toHaveCount(1, { timeout: 15000 });
+    },
+  );
+  check(
+    "Owner (phone): Tab reaches the reply field",
+    await tabTo('[data-slot="comment-composer"] textarea', 15),
+    trail.join(" > "),
+  );
+  const keyReply = `Answered from the keyboard ${stamp}`;
+  await owner.keyboard.type(keyReply);
+  await owner.keyboard.press("Control+Enter");
+  await expect(thread(owner)).toContainText(keyReply, { timeout: 15000 });
+  // Resolve is disabled (out of the Tab order) until the reply's save answers.
+  await expect(
+    openedThread.locator('[data-slot="comment-resolve"]'),
+  ).toBeEnabled({ timeout: 15000 });
+  check(
+    "Owner (phone): Shift+Tab from the reply field reaches Resolve, above it",
+    await tabTo('[data-slot="comment-resolve"]', 15, "Shift+Tab"),
+    trail.join(" > "),
+  );
+  await owner.keyboard.press("Enter");
+  await verify(
+    "Owner (phone): Enter on Resolve marks the thread Resolved",
+    () =>
+      expect(panel(owner).locator('[data-slot="comment-status"]')).toHaveText(
+        "Resolved",
+        { timeout: 15000 },
+      ),
+  );
+  await shot(owner, "collaboration-proof-keyboard-owner-phone-dark");
+  await verify(
+    "Dana (phone): the owner's keyboard reply reaches her within 20 seconds",
+    async () => {
+      await panel(dana)
+        .locator(
+          `li[data-thread="${keyThread?.id}"] [data-slot="comment-card"]`,
+        )
+        .click();
+      await expect(thread(dana)).toContainText(keyReply, { timeout: 25000 });
+    },
+  );
+  for (const page of [owner, dana]) await page.setViewportSize(VIEWPORT);
+}
+
+/**
  * Step 25a (DG-286 M1): the element edit modal. In edit mode, right-click a node and choose
  * Edit…: the modal opens on the node; a new title shows in its preview at once, while the
  * document text (the editor and the stored revision) stays as it was until Save; Save writes
@@ -89887,6 +90712,14 @@ function walkSteps(origin) {
     // exports without them; presentation reads them. Two people, light and dark.
     step(assetCommentsWalk, async (w) =>
       assetCommentsWalk(browser, origin, { ownerName: await w.adminName() }),
+    ),
+    // Step 31b (DG-218): plan §8's two-person proofs the steps before leave out (a flow, the MCP
+    // resolve and the resolver in the Inbox, a document edit and a deleted section, a reader
+    // refused a closed diagram) and the keyboard path at phone width, dark, by accessible names.
+    step(collaborationProofWalk, async (w) =>
+      collaborationProofWalk(browser, origin, {
+        ownerName: await w.adminName(),
+      }),
     ),
     // Step 32 (DG-213): History as a release timeline; light, dark and phone width.
     step(historyTimelineWalk, async (w) =>

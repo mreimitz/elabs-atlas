@@ -110,10 +110,17 @@ export const BUDGET = [
     enforced: true,
   },
   // The lock view keeps its fresh folder-path walks inside its write
-  // transaction (owner decision 2026-11-11), so its target stays unmet.
-  // DG-337 V: 14 measured (15 before; the revision rows come in the content
-  // statement).
-  { route: "GET lock", measure: "lock", ceiling: 17, target: 10 },
+  // transaction (owner decision 2026-11-11), so RS-28's lock read of 10 is
+  // not reachable. DG-337 V: 14 measured (15 before; the revision rows come
+  // in the content statement). Owner decision 2026-11-24: the lock read's
+  // budget is 15 statements, enforced.
+  {
+    route: "GET lock",
+    measure: "lock",
+    ceiling: 17,
+    target: 15,
+    enforced: true,
+  },
   // DG-337 V: measured 9. RS-28's target of 6 is lowered to 9 by owner
   // decision 2026-11-12, because the remaining statements are the access
   // decision itself (BEGIN, policy, session, tree, set, content,
@@ -141,6 +148,10 @@ export const BUDGET = [
   // folder tree once before its decisions, as the project page does, and every document it
   // decides (defaults, gallery, sub-product icons) in one set read: expected 21 for the 200 and
   // the 304, and the same with four sub-products (not yet measured on PostgreSQL when written).
+  // DG-337 set reads: the walk up to the parent product reads the folder ancestry in one
+  // statement and the profiles of every folder above in one more, where it read two statements
+  // and one profile per level: 15 measured for the 200 and the 304 (21 before), so the target
+  // and ceiling come down with it.
   {
     route: "GET projects/{id} 304",
     measure: "projectPage304",
@@ -151,15 +162,15 @@ export const BUDGET = [
   {
     route: "GET products/{id}",
     measure: "productPage",
-    ceiling: 24,
-    target: 21,
+    ceiling: 18,
+    target: 15,
     enforced: true,
   },
   {
     route: "GET products/{id} 304",
     measure: "productPage304",
-    ceiling: 24,
-    target: 21,
+    ceiling: 18,
+    target: 15,
     enforced: true,
   },
   // DG-338 A: the conditional reads. A 304 runs the same permission check and builds the same

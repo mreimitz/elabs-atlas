@@ -639,6 +639,111 @@ test("transaction-bound authorized facts and projections on real PostgreSQL", as
       },
     );
     await t.test(
+      "a grant change made inside a write transaction is seen by the next check of that transaction",
+      async () => {
+        // DG-337 "Set reads and memo": the shared-reads loader memoizes
+        // within the request, in a write transaction too, and drops its
+        // memo on the transaction's own writes (read-models.mjs
+        // `observeWrites`). Here the same loader decides twice in one
+        // policy transaction around a grant change; the second decision
+        // must see the change, never the memo of the first.
+        const box = await folder("Recheck"),
+          d = await document({ folderId: box.id });
+        await store.transaction(
+          (tx) =>
+            tx.grants.add({
+              folderId: box.id,
+              tenantId,
+              principalType: "user",
+              objectId: reader.objectId,
+              role: "contributor",
+            }),
+          { policyMutation: true },
+        );
+        const loader = createFactsLoader({
+          tenantId,
+          readBudget: broad,
+          sharedReads: true,
+        });
+        // The decision's code: "allow", or the refusal ("not-found" when
+        // the loader itself finds no way to the document).
+        const decide = async (tx, actor) => {
+          const input = {
+            actor,
+            now,
+            action: "document.read",
+            resource: {
+              kind: "document",
+              id: d.id,
+              revisionId: d.headRevisionId,
+            },
+            operation: {},
+          };
+          try {
+            const facts = await loader.load(tx, input);
+            return evaluatePolicy({ ...input, facts }).code;
+          } catch (error) {
+            if (error.code === "not-found") return "not-found";
+            throw error;
+          }
+        };
+        // Allowed, or refused for want of access (never for a malformed
+        // check, which would refuse both people alike).
+        const codes = [];
+        const allowed = async (tx, actor) => {
+          const code = await decide(tx, actor);
+          codes.push(code);
+          assert.ok(["allow", "forbidden", "not-found"].includes(code), code);
+          return code === "allow";
+        };
+        // The bare title write has no audit row, so the commit would be
+        // refused; the transaction ends in a rollback once both checks ran.
+        let seen = null;
+        const rollback = new Error("rollback after the checks");
+        const ended = await store
+          .transaction(
+            async (tx) => {
+              const before = [
+                await allowed(tx, reader),
+                await allowed(tx, stranger),
+              ];
+              // The reader loses the grant; the stranger gains one. A content
+              // write first keeps the place reads (DG-342), so the grant
+              // write is the one that must drop them.
+              await tx.query(
+                "UPDATE documents SET title=$2,version=version+1 WHERE id=$1",
+                [d.id, "Recheck title"],
+              );
+              await tx.query(
+                "DELETE FROM folder_grants WHERE folder_id=$1 AND object_id=$2",
+                [box.id, reader.objectId],
+              );
+              await tx.grants.add({
+                folderId: box.id,
+                tenantId,
+                principalType: "user",
+                objectId: stranger.objectId,
+                role: "contributor",
+              });
+              seen = {
+                before,
+                after: [await allowed(tx, reader), await allowed(tx, stranger)],
+              };
+              throw rollback;
+            },
+            { policyMutation: true },
+          )
+          .then(
+            () => "committed",
+            (error) => error,
+          );
+        assert.notEqual(ended, "committed");
+        assert.ok(seen, `the checks ran: ${ended?.code ?? ended}`);
+        assert.deepEqual(seen.before, [true, false], codes.join());
+        assert.deepEqual(seen.after, [false, true], codes.join());
+      },
+    );
+    await t.test(
       "a refused load charges nothing, and with nothing left a new chain is refused at its first member",
       async () => {
         // DG-332: each chain is 2 folders of 2 members (an owner and a

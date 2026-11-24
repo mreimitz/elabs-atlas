@@ -2,6 +2,13 @@
 
 ## 2026-11-24
 
+* **Milestone "Set reads and memo" met and ticked**, its check reworded by owner decision 2026-11-24: the lock read's budget is 15 statements (RS-28 proposed 10, out of reach because the lock view keeps its fresh folder-path walks inside its write transaction, owner decision 2026-11-11). The "Candidates filtered in SQL" target list says lock 15 by the same decision.
+  * GET lock measured 14 statements, no statement repeated; its budget row is now target 15, enforced (ceiling 17), here and in `docs/managed-platform-contract.md`.
+  * The write-transaction recheck test (`managed-facts-reads`, "a grant change made inside a write transaction is seen by the next check of that transaction"): one shared-reads loader decides twice in one policy transaction; between the checks a content write (which keeps the place reads) and a grant change (one person loses a contributor grant, another gains one) run. Before: allowed, refused; after: refused, allowed. Fail without fix: with the memo drop in `observeWrites` disabled, the second check answers from the memo (allow, forbidden twice) and the test fails; restored, it passes (managed-facts-reads 29/29).
+  * Set reads: the product page's walk up to its parent product read two statements and one profile read per folder level; it now reads the folder ancestry in one statement (`folders.ancestry`) and the profiles of every folder above in one (`products.profilesOf`). GET products/{id} and its 304 measured 15 (21 before); their rows are now target 15, ceiling 18, enforced. Fail without fix: with the old walk the suite fails with "GET products/{id} sent 21 statements; it reached its target of 15".
+  * The revision snapshot still bounds a revision before reading its content (`preflightRenderRecord` twice): left as is, the bound is the point of the first read and the route is within its target.
+  * Count caps (RS-28 V3): the owner says leave it; no follow-up item.
+* **Checks**: DB suites `managed-facts-reads` (29/29), `managed-products` (21/21), `managed-statement-budget` (11/11); unit `statement-budget-contract` (3/3). No `pnpm gate` (owner rule 2026-11-24).
 * **Milestone "Tree and role map" verified and ticked**: built in the first landing (deliverables A to J) and the second (deliverable I, the tree in one statement), but never ticked. No code changed here.
   * `server/managed/role-map-cache.mjs` keeps tree snapshots by (tenant, epoch) and role maps by (tenant, epoch, policy version, limits, the actor's evidence, the actor's subject). Both are bounded, with least recently used entries going first (`maxTrees` 64, `maxRoleMaps` 512).
   * A newer epoch drops a tenant's older entries. A lower one (a restored database) drops every entry of the tenant.

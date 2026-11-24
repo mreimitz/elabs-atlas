@@ -232,6 +232,24 @@ export function platformRepositories(tx) {
           : null;
         return folder;
       },
+      /**
+       * DG-337 (set reads): folder `id` and its ancestors, nearest first, at
+       * most `maxDepth` above it, in one statement: `[{ id, parentId, slot,
+       * depth }]`, `depth` 0 for `id` itself. The chain stops where a parent
+       * is not visible to the transaction, so a caller that walked `get`
+       * one parent at a time sees the same rows. A cycle is cut by the depth.
+       */
+      async ancestry(id, maxDepth) {
+        requireUuid(id);
+        if (!Number.isSafeInteger(maxDepth) || maxDepth < 0 || maxDepth > 256)
+          throw new StoreError("invalid-input");
+        return (
+          await tx.query(
+            "WITH RECURSIVE a AS (SELECT id,parent_id,slot,0 AS depth FROM folders WHERE id=$1 UNION ALL SELECT f.id,f.parent_id,f.slot,a.depth+1 FROM folders f JOIN a ON f.id=a.parent_id WHERE a.depth<$2) SELECT id,parent_id,slot,depth FROM a ORDER BY depth",
+            [id, maxDepth],
+          )
+        ).rows.map(row);
+      },
       async list() {
         return (await tx.query("SELECT * FROM folders ORDER BY id")).rows.map(
           row,

@@ -2516,16 +2516,25 @@ export function createProjectServices(config) {
    * as a `ProductNode` without its children, or null.
    */
   async function parentProduct(tx, actor, state, folderId) {
-    const get = (id) =>
-      tx.folders.get(id).catch((error) => {
-        if (error?.code === "not-found") return null;
-        throw error;
-      });
-    let folder = await get(folderId);
-    for (let i = 0; folder?.parentId && i < 256; i++) {
-      folder = await get(folder.parentId);
-      if (!folder || folder.slot != null) return null;
-      const [file] = await tx.products.profilesOf([folder.id]);
+    // DG-337 (set reads): the folder's ancestors in one statement and their
+    // product files in one more, where the walk read each parent (its row
+    // and its owners) and its product file one level at a time. The walk
+    // ends at a parent that is missing or hidden, or at a fixed area folder
+    // (a slot), at most 256 levels up; the nearest parent with a product
+    // file decides.
+    const chain = await tx.folders.ancestry(folderId, 256);
+    if (chain[0]?.id !== folderId) return null;
+    const above = [];
+    for (let i = 1; i <= 256 && chain[i - 1].parentId; i++) {
+      const folder = chain[i];
+      if (folder?.id !== chain[i - 1].parentId || folder.slot != null) break;
+      above.push(folder);
+    }
+    const files = above.length
+      ? await tx.products.profilesOf(above.map((f) => f.id))
+      : [];
+    for (const folder of above) {
+      const file = files.find((f) => f.folderId === folder.id);
       if (!file) continue;
       const text =
         file.visibility === "shared" || file.ownerId === actor.id

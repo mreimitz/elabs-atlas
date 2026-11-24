@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-24T14:00:39Z"
+timestamp: "2026-11-24T14:51:06Z"
 status: "active"
 ---
 
@@ -76,7 +76,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-340-slides-follow-design-contract](DG-340-slides-follow-design-contract/item.md) — Slides follow the corporate story design's contract · `active`
 * [DG-343-mcp-first-class-client](DG-343-mcp-first-class-client/item.md) — MCP first-class client experience · `active`
 * [DG-361-story-page-route-map](DG-361-story-page-route-map/item.md) — Story page as a route map: compare routes, preview scenes, and edit routes on the map · `active`
-* [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `planned`
+* [DG-371-autoplay-remote-audience](DG-371-autoplay-remote-audience/item.md) — Autoplay for unattended screens and a remote audience · `active`
 * [DG-382-render-service-in-deployment](DG-382-render-service-in-deployment/item.md) — Render service in the hosted deployment · `active`
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `active`
 * [DG-389-release-versions-image-labels](DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `planned`
@@ -103,6 +103,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-413-flow-component-navigator-routes](DG-413-flow-component-navigator-routes/item.md) — Flow component: compact navigator, any route on the canvas, the Flow tab · `active`
 * [DG-42-theme-bindings](DG-42-theme-bindings/item.md) — Theme bindings: hero + default profiles per theme family; AWS/Azure/GCP theme families app-side; neutral theme owner colouring; theme menu wording · `archived`
 * [DG-454-one-asset-bar-for](DG-454-one-asset-bar-for/item.md) — One asset bar for every asset view · `active`
+* [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

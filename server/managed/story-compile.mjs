@@ -59,8 +59,10 @@ import {
 } from "./story-waiting.mjs";
 import {
   STORY_COMPLETION_EXIT,
+  STORY_DURATION,
   compileStory,
   effectiveStops,
+  storyDuration,
 } from "./story-envelope.mjs";
 import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
 import { STORY_STAMP_MAX, stampProblem, storyStamp } from "./story-stamp.mjs";
@@ -118,6 +120,8 @@ const HEADER_BOOLEANS = [
 const HEADER_KEYS = new Set([
   "layout",
   "transition",
+  // DG-371: seconds the slide shows when the story plays by itself (L-414 outside 1 to 300).
+  "duration",
   "animate",
   "surface",
   "artwork",
@@ -601,6 +605,18 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           `Transition ${value} is not in the template's list.`,
           { line: 1 },
         );
+  // DG-371: the story's default duration, whole seconds 1 to 300; otherwise 8 seconds plays.
+  if (
+    defaults.duration !== undefined &&
+    defaults.duration !== null &&
+    storyDuration(defaults.duration) === null
+  )
+    report(
+      "L-414",
+      "warn",
+      `defaults.duration ${String(defaults.duration)} is not a whole number of seconds from ${STORY_DURATION.min} to ${STORY_DURATION.max}; scenes without their own use ${STORY_DURATION.fallback}.`,
+      { line: 1 },
+    );
 
   // DG-386: the stamp word, drawn in the design's `confidentiality` zone on every slide.
   if (meta.stamp !== undefined) {
@@ -701,6 +717,16 @@ export function compilePresentation(text, contract, resolver, options = {}) {
     for (const key of HEADER_BOOLEANS)
       if (key in header && header[key] !== "true" && header[key] !== "false")
         report("L-006", "error", `${key} must be true or false.`, where);
+    if (
+      header.duration !== undefined &&
+      storyDuration(header.duration) === null
+    )
+      report(
+        "L-414",
+        "warn",
+        `Duration ${header.duration} is not a whole number of seconds from ${STORY_DURATION.min} to ${STORY_DURATION.max}; the slide uses the story's default.`,
+        where,
+      );
     for (const [key, value] of Object.entries(header))
       if (key !== "layout" && colourLiteralIn(value))
         report(

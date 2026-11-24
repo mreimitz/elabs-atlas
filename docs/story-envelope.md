@@ -162,6 +162,7 @@ Every scene takes these keys:
 | `type`        | enum | `slide`, `diagram`, `illustration`, `document-excerpt`, `image`, `demo` or `video`. |
 | `title`       | text | The scene's title.                                                                  |
 | `transition`  | name | The transition into the scene, a name of the design's list (L-007 otherwise).       |
+| `duration`    | int  | Seconds the scene shows when the story plays by itself, 1 to 300 (L-414 otherwise). |
 | `explanation` | text | The reader explanation, shown beside the scene when it is read.                     |
 | `notes`       | text | Presenter notes.                                                                    |
 | `fallback`    | text | The static fallback: what the audience sees when the scene cannot be shown.         |
@@ -183,6 +184,15 @@ S13); a type outside this list is L-410.
 
 A scene entry of type `slide` takes only `id`, which must be the `{#id}` of a slide in the body
 (L-402 otherwise), `type` and `explanation`; the slide's title, notes and body stay in the slide.
+
+**Duration** (DG-371) sets how long a scene shows when the story plays by itself
+(`#story/<id>&autoplay`, or `&autoplay=loop` to start again after the route's last stop). A slide
+sets it in its header (`--- {#s-intro duration=20}`); the story's default is
+`defaults.duration` in the front matter. The player takes the scene's own value, then the story
+default, then 8 seconds, and shares it equally over the scene's presses (beats or builds), at
+least one second each. A value that is not a whole number of seconds from 1 to 300 is the warning
+L-414 and is left out of the manifest, so the default decides. Duration changes nothing in reading
+or presenting.
 
 **Beats** of a diagram or illustration scene are a list of maps with `id`, `label` and `focus`
 (a list of element ids). A beat's `step` in the compiled structure is its position in the list.
@@ -339,6 +349,7 @@ section, connection or route), and `repair` is kept. A save or create stores a `
 | L-411 | error    | An id in a route's `optional` is not one of that route's stops.                                                                                                                                                  |
 | L-412 | warn     | A `layout` position names an id that is not a scene, section or instance of the story.                                                                                                                           |
 | L-413 | warn     | A slide has `hidden=true` in a story whose envelope has routes; it is off every route.                                                                                                                           |
+| L-414 | warn     | A `duration` (a scene's, a slide header's or `defaults.duration`) is not a whole number of seconds from 1 to 300; it is left out.                                                                                |
 
 A malformed envelope (not a map, an unknown key, a missing or ill-typed value, an alias) is an
 `L-001` error in the `structure` stage and, when the envelope as a whole cannot be read, the

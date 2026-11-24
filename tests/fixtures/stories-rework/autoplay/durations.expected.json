@@ -1,0 +1,40 @@
+{
+  "description": "What the compiler reports for durations.md and what the manifest carries. A valid duration is sent; an invalid one is warning L-414 and left out, so the story default (or 8 seconds) decides.",
+  "diagnostics": [
+    {
+      "code": "L-414",
+      "severity": "warn",
+      "slide": "s-value",
+      "element": null,
+      "line": 73
+    },
+    {
+      "code": "L-414",
+      "severity": "warn",
+      "slide": null,
+      "element": "sc-query",
+      "line": 29
+    }
+  ],
+  "defaults": {
+    "duration": 12
+  },
+  "sceneDurations": {
+    "s-open": null,
+    "s-overview": 20,
+    "s-value": null,
+    "s-next": null,
+    "s-security": null,
+    "sc-arch": 30,
+    "sc-query": null
+  },
+  "playedSeconds": {
+    "s-open": 12,
+    "s-overview": 20,
+    "s-value": 12,
+    "sc-arch": 30,
+    "sc-query": 12,
+    "s-next": 12,
+    "s-security": 12
+  }
+}

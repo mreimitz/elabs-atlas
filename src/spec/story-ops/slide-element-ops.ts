@@ -1,7 +1,7 @@
 /**
  * Slide element operations (RS-32 stories rework; operations contract §2): `duplicateBlock`
- * (DG-365), `setBuild` and `setBuildOrder` (DG-368), `setTransition` (DG-367) and `linkElement`
- * (DG-370). Same contract as the other tables: text in, text out, a splice scoped to the lines it
+ * (DG-365), `setBuild` and `setBuildOrder` (DG-368), `setTransition` (DG-367), `linkElement`
+ * (DG-370) and `setDuration` (DG-371). Same contract as the other tables: text in, text out, a splice scoped to the lines it
  * names, a typed refusal and no partial change otherwise, and a preview sentence. The dispatch
  * module joins `SLIDE_ELEMENT_OPERATIONS` with the other tables; nothing here imports it.
  *
@@ -37,7 +37,9 @@ import type {
   PresentationSourceSlide,
 } from "../../../server/managed/story-source.mjs";
 import {
+  STORY_DURATION,
   compileStory,
+  storyDuration,
   storyFrontMatter,
 } from "../../../server/managed/story-envelope.mjs";
 import type { StoryFrontMatter } from "../../../server/managed/story-envelope.mjs";
@@ -118,6 +120,13 @@ export interface SetTransitionArgs {
   transition: string | null;
 }
 
+/** DG-371 (RS-32 autoplay contract section 4): a scene's or the story's autoplay duration. */
+export interface SetDurationArgs {
+  target: { scene: string } | "story";
+  /** Whole seconds from 1 to 300; null removes it. */
+  seconds: number | null;
+}
+
 export interface LinkElementArgs {
   slideId: string;
   elementId: string;
@@ -130,7 +139,8 @@ export type SlideElementOperation =
   | ({ op: "setBuild" } & SetBuildArgs)
   | ({ op: "setBuildOrder" } & SetBuildOrderArgs)
   | ({ op: "setTransition" } & SetTransitionArgs)
-  | ({ op: "linkElement" } & LinkElementArgs);
+  | ({ op: "linkElement" } & LinkElementArgs)
+  | ({ op: "setDuration" } & SetDurationArgs);
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
@@ -916,6 +926,75 @@ export function setTransition(
 }
 
 // ---------------------------------------------------------------------------------------------
+// setDuration
+
+/**
+ * Sets or removes how many seconds a scene, or by default every scene of the story, shows when
+ * a session plays the story by itself (DG-371): a slide's header `duration=`, a native scene's
+ * `duration:` (after its other entry keys, where its transition goes), or the front matter's
+ * `defaults.duration`. Only that line changes.
+ */
+export function setDuration(
+  text: string,
+  args: SetDurationArgs,
+): SlideElementOpResult {
+  if (typeof text !== "string")
+    return refuse("invalid-value", "A story source must be a string.");
+  const seconds = args?.seconds;
+  if (
+    seconds !== null &&
+    (typeof seconds !== "number" || storyDuration(seconds) === null)
+  )
+    return refuse(
+      "invalid-value",
+      `${JSON.stringify(seconds)} is not a duration: give whole seconds from ${STORY_DURATION.min} to ${STORY_DURATION.max}, or null to remove it.`,
+    );
+  const target = args.target;
+  if (target === "story") {
+    const result = setFrontmatter(text, {
+      set: { defaults: { duration: seconds } },
+    });
+    if (!result.ok) return result;
+    return {
+      ...result,
+      preview: `Story: default duration ${seconds === null ? "removed" : `${seconds} s`}.`,
+    };
+  }
+  if (!isObject(target) || !("scene" in target))
+    return refuse("invalid-value", 'target is { scene } or "story".');
+  const id = target.scene;
+  if (typeof id !== "string" || !id)
+    return refuse("unknown-scene", "Name the scene to change.");
+  const said = seconds === null ? "removed" : `${seconds} s`;
+  const slide = parsePresentation(text).slides.find(
+    (s) => s.attributes.id === id,
+  );
+  if (slide) {
+    const result = setSlideHeader(
+      text,
+      seconds === null
+        ? { slideId: id, unset: ["duration"] }
+        : { slideId: id, set: { duration: seconds } },
+    );
+    if (!result.ok) return result;
+    return { ...result, preview: `Slide ${id}: duration ${said}.` };
+  }
+  const env = envelopeOf(text);
+  if ("ok" in env) return env;
+  const map = elementMap(env, "scenes", id);
+  if (!map) return refuse("unknown-scene", `The story has no scene ${id}.`);
+  const result = setEntryKey(
+    env,
+    map,
+    "duration",
+    seconds === null ? null : String(seconds),
+    [...ENTRY_KEYS, "transition"],
+  );
+  if (typeof result !== "string") return result;
+  return success(text, result, `Scene ${id}: duration ${said}.`);
+}
+
+// ---------------------------------------------------------------------------------------------
 // linkElement
 
 /** A refusal when `url` is not an http or https address, else null. */
@@ -995,6 +1074,7 @@ export const SLIDE_ELEMENT_OPERATIONS: Readonly<
   setBuildOrder,
   setTransition,
   linkElement,
+  setDuration,
 });
 
 /** The names `SLIDE_ELEMENT_OPERATIONS` holds. */

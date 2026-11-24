@@ -127,7 +127,8 @@ test("the guide names every dispatched operation and none outside them", () => {
     Object.keys(STORY_GUIDE.operations).sort(),
     [...DISPATCHED_OPERATIONS].sort(),
   );
-  assert.equal(DISPATCHED_OPERATIONS.length, 58);
+  // DG-371 adds setDuration (58 to 59).
+  assert.equal(DISPATCHED_OPERATIONS.length, 59);
   for (const op of DISPATCHED_OPERATIONS) assert.ok(guideText.includes(op), op);
   for (const { op } of STORY_GUIDE_OPERATIONS_EXAMPLE)
     assert.ok(DISPATCHED_OPERATIONS.includes(op), op);
@@ -165,6 +166,8 @@ test("the guide names every dispatched operation and none outside them", () => {
       "setBuildOrder",
       "setTransition",
       "linkElement",
+      // DG-371 (contract 4.11.0): the element table's autoplay duration.
+      "setDuration",
       // DG-365 (contract 3.7.0): the slide editor's region table closes the list.
       "addRegion",
       "moveRegion",

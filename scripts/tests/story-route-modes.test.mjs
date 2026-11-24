@@ -6,8 +6,9 @@
  *
  * - `#story/<id>/<scene>&present` shows the presenter view (not the story page's own strip),
  *   reads the manifest with `mode=present`, and "Open audience window" opens
- *   `#story/<id>&present=audience` on the same origin with `noopener`. The presenter offers no
- *   follow-up (owner ruling 2026-11-22, DG-412): the reader's More menu starts one.
+ *   `#story/<id>&present=audience` on the same origin, in its own popup window sized to the
+ *   screen, with `noopener`. The presenter offers no follow-up (owner ruling 2026-11-22,
+ *   DG-412): the reader's More menu starts one.
  * - `#story/<id>&present=audience` shows the audience window over its own `mode=explore` read
  *   (no presenter notes), and its own "unavailable" state when that read is refused.
  * - `#story/<id>` shows the Explore opening; `#story/<id>/<scene>` the Explore scene with one
@@ -125,6 +126,7 @@ const {
   GateSessionProvider,
   useStudioHref,
   StoryRehearseItem,
+  StoryAutoplayItem,
   FileMenu,
   TooltipProvider,
 } = await server.ssrLoadModule(
@@ -232,7 +234,11 @@ function AppStory({ route, fixed, embedded = false }) {
     (p) => p === "present" || p.startsWith("present="),
   );
   const now = fixed ? route : present ? { present: true } : {};
-  const full = Boolean(now.present) || parts.includes("rehearse");
+  const full =
+    Boolean(now.present) ||
+    parts.includes("rehearse") ||
+    parts.includes("autoplay") ||
+    parts.includes("autoplay=loop");
   return h(StoryRoute, {
     key: full ? "full" : "shell",
     route: { kind: "story", id: ID, ...now },
@@ -286,6 +292,19 @@ test("&present shows the presenter view and opens the audience window; it offers
     opened.push(args);
     return null;
   };
+  // The presenter's screen: 1920 by 1080 available, on a second monitor to the right of a 1440
+  // wide one. The audience window is 80% of it at 16:9, centred on that area (owner report
+  // 2026-11-24: its own window, never a tab).
+  const screen = Object.getOwnPropertyDescriptor(window, "screen");
+  Object.defineProperty(window, "screen", {
+    configurable: true,
+    value: {
+      availWidth: 1920,
+      availHeight: 1080,
+      availLeft: 1440,
+      availTop: 0,
+    },
+  });
   const page = await render(`#story/${ID}/s-a&present`, {
     at: "s-a",
     present: true,
@@ -316,7 +335,10 @@ test("&present shows the presenter view and opens the audience window; it offers
       opened[0][0],
       `http://localhost/#story/${ID}&present=audience&session=${instance}&view=publication-live&revision=rev-1`,
     );
-    assert.equal(opened[0][2], "noopener");
+    assert.equal(
+      opened[0][2],
+      "popup,width=1536,height=864,left=1632,top=108,noopener",
+    );
 
     await click($('[data-present-control="continue"]'));
     await until(
@@ -342,6 +364,8 @@ test("&present shows the presenter view and opens the audience window; it offers
     );
   } finally {
     window.open = open;
+    if (screen) Object.defineProperty(window, "screen", screen);
+    else delete window.screen;
     await page.unmount();
   }
 });
@@ -622,6 +646,144 @@ test("&rehearse opens the presenter view without an audience window, reads only 
     );
     assert.equal(window.location.hash, `#story/${ID}`);
   } finally {
+    await page.unmount();
+  }
+});
+
+/** Waits in real time (autoplay's timer runs on the real clock here). */
+async function within(ms, ready, what) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (ready()) return;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+  }
+  assert.fail(`never reached: ${what}`);
+}
+const key = (k) =>
+  act(async () =>
+    window.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: k,
+        code: k === " " ? "Space" : k,
+        bubbles: true,
+      }),
+    ),
+  );
+
+test("DG-371: &autoplay plays the story by itself, reads the explore manifest, pauses on Space, and Escape returns to the story page", async () => {
+  // One second a press, so the test runs on the real clock.
+  answer = () => ({
+    status: 200,
+    body: { ...MANIFEST, defaults: { duration: 1 } },
+  });
+  const page = await render(`#story/${ID}&autoplay`, {});
+  try {
+    await until(
+      () =>
+        $(
+          '[data-slot="autoplay"][data-autoplay-status="playing"][data-scene="s-a"]',
+        ) && $('[data-slot="story-page"][data-story-ready="true"]'),
+      "autoplay on scene A",
+    );
+    assert.ok(reads.length > 0);
+    for (const read of reads) assert.match(read, /[?&]mode=explore\b/);
+    assert.equal($('[data-slot="presenter-view"]'), null, "no presenter view");
+    assert.ok($('[data-slot="autoplay-time-left"]'), "the time-left line");
+    const toggle = $('[data-autoplay-action="toggle"]');
+    assert.equal(toggle.getAttribute("aria-label"), "Pause");
+    // Space pauses: nothing moves.
+    await key(" ");
+    assert.ok($('[data-slot="autoplay"][data-autoplay-status="paused"]'));
+    assert.equal(
+      $('[data-autoplay-action="toggle"]').getAttribute("aria-label"),
+      "Play",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    assert.ok($('[data-slot="autoplay"][data-scene="s-a"]'), "paused stays");
+    // Space resumes; the timer moves on to scene B, then stops there: the last stop.
+    await key(" ");
+    await within(
+      3000,
+      () => $('[data-slot="autoplay"][data-scene="s-b"]'),
+      "autoplay on scene B",
+    );
+    await within(
+      3000,
+      () =>
+        $(
+          '[data-slot="autoplay"][data-autoplay-status="ended"][data-scene="s-b"]',
+        ),
+      "autoplay ended on the last stop",
+    );
+    assert.equal(
+      window.location.hash,
+      `#story/${ID}&autoplay`,
+      "the address stays",
+    );
+    assert.deepEqual(others, [], "no request beyond the manifest");
+    await key("Escape");
+    await until(
+      () =>
+        $(
+          '[data-slot="story-page"][data-story-mode="explore"] [data-slot="explore-opening"]',
+        ),
+      "the story page",
+    );
+    assert.equal(window.location.hash, `#story/${ID}`);
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("DG-371: Play automatically in the document bar's More menu opens the story playing by itself", async () => {
+  answer = () => ({ status: 200, body: MANIFEST });
+  const page = await render(`#story/${ID}`, {});
+  const host = document.createElement("div");
+  document.body.append(host);
+  const more = createRoot(host);
+  try {
+    await until(
+      () => $('[data-story-action="play"]'),
+      "Play on the story page",
+    );
+    await act(async () =>
+      more.render(
+        h(
+          TooltipProvider,
+          null,
+          h(FileMenu, {
+            trashPath: null,
+            items: h(Fragment),
+            actions: h(StoryAutoplayItem, { storyId: ID }),
+          }),
+        ),
+      ),
+    );
+    await act(async () => {
+      $('[data-slot="document-file-menu"]').dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    await until(() => $('[data-story-menu="autoplay"]'), "the More item");
+    assert.equal(
+      $('[data-story-menu="autoplay"]').textContent,
+      "Play automatically",
+    );
+    await click($('[data-story-menu="autoplay"]'));
+    await until(
+      () => /&autoplay&launch=/.test(window.location.hash),
+      "Play automatically from the bar's More",
+    );
+    assert.doesNotMatch(window.location.hash, /presentation=|&present\b/);
+    await until(
+      () => $('[data-slot="autoplay"][data-scene="s-a"]'),
+      "autoplay on scene A",
+    );
+  } finally {
+    await act(async () => more.unmount());
+    host.remove();
     await page.unmount();
   }
 });
@@ -1117,6 +1279,8 @@ test("src/app.tsx mounts the story route with the hosted modes, Rehearse at full
   for (const mount of mounts)
     assert.match(mount, /modes=\{HOSTED_STORY_MODES\}/);
   assert.match(story, /isRehearseHash\(window\.location\.hash\)/);
+  // DG-371: the story playing by itself is full viewport too.
+  assert.match(story, /isAutoplayHash\(window\.location\.hash\)/);
 });
 
 test("Presenter omits the extra version and Storyline row; End ends the audience and returns to the overview in one step", async () => {

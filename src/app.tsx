@@ -52,6 +52,7 @@ import {
   HOSTED_STORY_MODES,
   isRehearseHash,
 } from "./story-player/page/story-modes"; // DG-291, DG-292
+import { isAutoplayHash } from "./story-player/autoplay/timing"; // DG-371
 import {
   isManagedPath,
   managedDocumentId,
@@ -610,9 +611,12 @@ function RouteView({ route }: { route: Route }) {
       // DG-289: the story player. Present (DG-291) is the stage alone, full viewport, as a
       // document's presenting is; Explore (DG-292) is a page inside the shell. Hosted only: in
       // local mode `parseRoute` never gives this route. DG-226: `&print-pdf` is the print page.
-      // Rehearse (`&rehearse`) is Present without an audience window, so it is full viewport too.
+      // Rehearse (`&rehearse`) is Present without an audience window, so it is full viewport too,
+      // as is the story playing by itself (`&autoplay`, DG-371).
       if (route.print) return <StoryPrintRoute key={route.id} route={route} />;
-      return route.present || isRehearseHash(window.location.hash) ? (
+      return route.present ||
+        isRehearseHash(window.location.hash) ||
+        isAutoplayHash(window.location.hash) ? (
         <StoryRoute
           key={route.id}
           route={route}

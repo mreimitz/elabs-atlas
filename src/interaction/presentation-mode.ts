@@ -79,13 +79,14 @@ export function storyPresentHash(storyId: string): string {
 /**
  * Owner ruling 2026-11-22: Rehearse (the presenter view without an audience window) is the
  * document bar's More item on a story's page; the same launch as Present with `mode: "rehearse"`.
+ * DG-371 (owner 2026-11-24): Play automatically sits beside it, `mode: "autoplay"`.
  */
 export async function presentStory(
   storyId: string,
-  mode: "present" | "rehearse" = "present",
+  mode: "present" | "rehearse" | "autoplay" = "present",
 ): Promise<void> {
   try {
-    await launchStory(storyId, mode === "rehearse" ? { mode } : {});
+    await launchStory(storyId, mode === "present" ? {} : { mode });
   } catch (error) {
     const { toast } = await import("@elabs-ai/components-ui");
     toast.error("Presentation could not start", {

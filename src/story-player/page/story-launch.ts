@@ -190,7 +190,8 @@ export interface StoryLaunchOptions {
   readonly expected?: StoryManifest;
   readonly state?: NavState | null;
   readonly selectedRoute?: string | null;
-  readonly mode?: "present" | "rehearse";
+  /** DG-371: `autoplay` opens the story playing by itself, with no presentation session. */
+  readonly mode?: "present" | "rehearse" | "autoplay";
   readonly fetch?: typeof fetch;
 }
 /** Save preparation and version verification both finish before leaving the current surface. */
@@ -233,8 +234,9 @@ export async function launchStory(
     currentStorageAccount() !== account
   )
     return;
+  // Autoplay reads as the audience window does: the explore manifest, never a note.
   const manifest = await fetchStoryManifest(storyId, {
-    mode: "present",
+    mode: options.mode === "autoplay" ? "explore" : "present",
     view: preparation.view,
     fetch: options.fetch,
   });
@@ -285,7 +287,7 @@ export async function launchStory(
     { ...preparation, revisionId: manifest.revisionId },
   );
   window.location.hash =
-    options.mode === "rehearse"
+    options.mode === "rehearse" || options.mode === "autoplay"
       ? target
       : withPresentationSession(target, newPresentationSession(storyId));
 }

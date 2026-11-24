@@ -81082,6 +81082,60 @@ async function presentWalk(origin, { admin }) {
     new URL(admin.url()).hash === playerHash,
     admin.url(),
   );
+  // DG-371 (owner decisions 2026-11-24): Play automatically, beside Rehearse in the document bar's
+  // More menu, plays the story by itself: no presenter view, a time-left line, a pause button,
+  // Space pauses and resumes, the right arrow steps, Escape returns to the story page.
+  await admin.goto(`${origin}/#story/${id}`, { waitUntil: "domcontentloaded" });
+  await expect(play).toBeVisible({ timeout: 60000 });
+  await admin
+    .locator('[data-slot="document-file-menu"]:visible')
+    .first()
+    .click();
+  const autoplayItem = admin.locator('[data-story-menu="autoplay"]');
+  await expect(autoplayItem).toHaveText("Play automatically", {
+    timeout: 30000,
+  });
+  await autoplayItem.click();
+  const autoplay = admin.locator('[data-slot="autoplay"]');
+  await expect(autoplay).toHaveAttribute("data-autoplay-status", "playing", {
+    timeout: 60000,
+  });
+  check(
+    "Play automatically opens the story playing by itself, with no presenter view or presentation session",
+    /&autoplay&launch=/.test(new URL(admin.url()).hash) &&
+      !new URL(admin.url()).hash.includes("presentation=") &&
+      (await admin.locator('[data-slot="presenter-view"]').count()) === 0 &&
+      (await admin.locator('[data-slot="autoplay-time-left"]').count()) === 1,
+    admin.url(),
+  );
+  await admin.keyboard.press("Space");
+  await expect(autoplay).toHaveAttribute("data-autoplay-status", "paused");
+  await admin.mouse.move(400, 300);
+  const toggle = admin.locator('[data-autoplay-action="toggle"]');
+  await expect(toggle).toHaveAccessibleName("Play");
+  await admin.keyboard.press("Space");
+  await expect(autoplay).toHaveAttribute("data-autoplay-status", "playing");
+  const before = await autoplay.getAttribute("data-scene");
+  const beatBefore = await autoplay.getAttribute("data-beat");
+  await admin.keyboard.press("ArrowRight");
+  await expect
+    .poll(
+      async () =>
+        `${await autoplay.getAttribute("data-scene")}/${await autoplay.getAttribute("data-beat")}`,
+    )
+    .not.toBe(`${before}/${beatBefore}`);
+  check(
+    "Autoplay pauses and resumes on Space, and the right arrow steps",
+    true,
+  );
+  await admin.keyboard.press("Escape");
+  await expect(autoplay).toBeHidden({ timeout: 60000 });
+  await expect(play).toBeVisible({ timeout: 60000 });
+  check(
+    "Escape leaves autoplay for the story page",
+    !new URL(admin.url()).hash.includes("autoplay"),
+    admin.url(),
+  );
 }
 
 /** Right-button pointer: real input and two independently fitted slide viewports. */

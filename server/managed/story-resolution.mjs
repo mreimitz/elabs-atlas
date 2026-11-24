@@ -29,6 +29,7 @@ import {
   effectiveStops,
   STORY_COMPLETION_EXIT,
   STORY_ID,
+  storyDuration,
 } from "./story-envelope.mjs";
 import { MOTION_DEFAULTS } from "./story-compile.mjs";
 import { STAGE_TRANSITIONS, storyStage } from "../../src/spec/story-stage.mjs";
@@ -92,6 +93,11 @@ import { STAGE_TRANSITIONS, storyStage } from "../../src/spec/story-stage.mjs";
  * transition names (`STAGE_TRANSITIONS`) are sent; any other value is the compiler's L-007 and
  * is left out, so the next place decides. A route's stops are `effectiveStops`: in a story with
  * routes a slide whose retired `hidden=true` keeps it off every route (L-413) is on none.
+ *
+ * Autoplay (DG-371, RS-32 autoplay contract section 1): a scene's `duration` (a slide header's
+ * `duration=`, a native scene's `duration:`) and the root story's `defaults.duration`, whole
+ * seconds 1 to 300 (`storyDuration`); any other value is the compiler's L-414 and is left out,
+ * so the story's default or the player's 8 seconds decides.
  *
  * Exit compatibility (study 3, S22): an exit a linked instance maps that its source section no
  * longer declares is diagnostic L-316 and the mapping is dropped; a connection of the source
@@ -223,16 +229,23 @@ export function compileStorySource(text) {
     if (id) {
       const header = slideHeader(slide);
       const own = transitionName(header.transition);
+      const duration = storyDuration(header.duration);
       const said = {
         ...(own ? { transition: own } : {}),
         ...(header["auto-animate"] === "true" ? { autoAnimate: true } : {}),
+        ...(duration !== null ? { duration } : {}),
       };
       if (Object.keys(said).length) motion.set(id, said);
     }
   }
   const front = parsed.frontMatter?.data;
   const title = front?.title;
-  const defaults = transitionName(front?.defaults?.transition);
+  const defaultTransition = transitionName(front?.defaults?.transition);
+  const defaultDuration = storyDuration(front?.defaults?.duration);
+  const defaults = {
+    ...(defaultTransition ? { transition: defaultTransition } : {}),
+    ...(defaultDuration !== null ? { duration: defaultDuration } : {}),
+  };
   return {
     title: typeof title === "string" ? title : "",
     story,
@@ -242,7 +255,7 @@ export function compileStorySource(text) {
     motion,
     // DG-370: the slides' scene links, each a derived go-to connection of the manifest.
     links: sceneLinksOf(parsed.slides),
-    ...(defaults ? { defaults: { transition: defaults } } : {}),
+    ...(Object.keys(defaults).length ? { defaults } : {}),
   };
 }
 
@@ -382,7 +395,7 @@ export const isPlaceholder = (entry) => entry.status !== READABLE_STATUS;
  * needed for a story). `compile(text, revisionId)` reads a source (default
  * `compileStorySource`). `design` the story's parsed design manifest, or null (DG-367: the
  * manifest's `design`, `storyDesign`). Returns `{ title, scenes, sections, routes, connections,
- * diagnostics, usage }`, plus `defaults` (the root's `defaults.transition`) and `design` when
+ * diagnostics, usage }`, plus `defaults` (the root's `defaults.transition` and `.duration`) and `design` when
  * set; `usage` counts embeds, bytes and lookups (never part of a response).
  * Throws StoreError `invalid-content` when the root's envelope cannot be read.
  *
@@ -509,12 +522,18 @@ export async function resolveStory({
     const beats = positions(scene);
     // DG-367: the scene's own transition and a slide's auto-animate (the transition order's
     // place 2); a native scene's comes from its envelope entry, a slide's from its header.
+    // DG-371: its duration the same way (the envelope keeps only a valid one).
     const motion =
       scene.type === "slide"
         ? slideMotion(ctx.src.motion?.get(scene.id), listed)
-        : transitionName(scene.transition)
-          ? { transition: scene.transition }
-          : {};
+        : {
+            ...(transitionName(scene.transition)
+              ? { transition: scene.transition }
+              : {}),
+            ...(storyDuration(scene.duration) !== null
+              ? { duration: scene.duration }
+              : {}),
+          };
     const beatIds =
       scene.type !== "slide" &&
       scene.beats.length > 0 &&

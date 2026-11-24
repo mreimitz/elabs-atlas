@@ -1,0 +1,20 @@
+{
+  "description": "DG-371: a slide's autoplay duration, the header key duration=.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setDuration",
+      "target": {
+        "scene": "s-overview"
+      },
+      "seconds": 20
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/duration-slide.after.md",
+  "previews": [
+    "Slide s-overview: duration 20 s."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

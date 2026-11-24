@@ -321,12 +321,12 @@ export const STORY_GUIDE_OPERATIONS = Object.freeze({
     "instance, link (the new '<source>#<section id>'), source: {title, exits, inputs?} (the new section's interface as you read it), title? (default the new source's title). Keeps the instance's id, place and links; exit mappings and input values the new source does not declare are removed, and its preview names them so you can map or fill them again.",
   // Slides: the thirteen slide operations.
   insertSlide:
-    "after (slide id or null), layout, id? (generated when missing), title?, header? ({transition?, surface?, hidden?, uncounted?, internal?, autoAnimate?, footnote?, artwork?}), body? (Markdown). The slide also becomes a stop of the default route.",
+    "after (slide id or null), layout, id? (generated when missing), title?, header? ({transition?, duration?, surface?, hidden?, uncounted?, internal?, autoAnimate?, footnote?, artwork?}), body? (Markdown). The slide also becomes a stop of the default route.",
   deleteSlide:
     "slideId; connections?: remove (default, deletes the connections at the slide) or keep (leaves them dangling: L-402).",
   moveSlide: "slideId, after (slide id or null).",
   setSlideHeader:
-    "slideId, set? ({layout?, transition?, surface?, hidden?, uncounted?, internal?, autoAnimate?, footnote?, artwork?}), unset? (header keys). A new layout re-assigns regions by name. hidden is for a slides-only story; in a story with routes it is retired (L-413): take the slide off the routes with setSceneVisibility.",
+    "slideId, set? ({layout?, transition?, duration? (whole seconds 1 to 300, the slide's time when the story plays automatically), surface?, hidden?, uncounted?, internal?, autoAnimate?, footnote?, artwork?}), unset? (header keys). A new layout re-assigns regions by name. hidden is for a slides-only story; in a story with routes it is retired (L-413): take the slide off the routes with setSceneVisibility.",
   setSlideNotes: "slideId, text. Replaces the ::notes block.",
   setSlot:
     "slideId, region (a region name of the layout, or null for the default region), body (Markdown). Replaces one region's content.",
@@ -360,6 +360,8 @@ export const STORY_GUIDE_OPERATIONS = Object.freeze({
     'target ({scene: id} for a slide or native scene, {connection: id}, or "story" for the story default), transition (a name from verb contract\'s motion transitions, or null to remove it). A slide writes its header key, a native scene and a connection a transition: key, the story defaults.transition. The scene a step enters decides its transition unless the connection names one; Back plays the mirror.',
   linkElement:
     'slideId, elementId, target ({scene: id} goes to that scene, {url: an http or https address} opens it, or null removes the link). Written as link="...", the element\'s last key. Linked words in text are ordinary Markdown links ([words](#scene-id)), not this operation.',
+  setDuration:
+    'target ({scene: id} for a slide or native scene, or "story" for the story default), seconds (a whole number from 1 to 300, or null to remove it). How long a scene stays on screen when the story plays automatically (a link with &autoplay). A slide writes its header key duration=, a native scene a duration: key, the story defaults.duration. A scene without one uses the story default, else 8 seconds; a scene with steps shares its time equally over them, at least 1 second each. Refused with invalid-value for seconds outside 1 to 300 or not whole, unknown-scene for an unknown scene.',
   // Regions (RS-32 slide editor, DG-365).
   addRegion:
     "slideId, region (a layout region name, not title or subtitle), body (Markdown blocks, as setSlot takes them; not empty). Opens ::slot{name=region} after the slide's last content and before its notes, with body under it. Refused with duplicate-id when the slide already has that region (use setSlot), invalid-value for a bad name, title or subtitle or an empty body, unknown-id for an unknown slide.",

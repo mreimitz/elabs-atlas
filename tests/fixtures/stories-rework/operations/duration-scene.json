@@ -1,0 +1,20 @@
+{
+  "description": "DG-371: a native scene's autoplay duration, an envelope key after the scene's entry keys, where its transition goes.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setDuration",
+      "target": {
+        "scene": "sc-arch"
+      },
+      "seconds": 30
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/duration-scene.after.md",
+  "previews": [
+    "Scene sc-arch: duration 30 s."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

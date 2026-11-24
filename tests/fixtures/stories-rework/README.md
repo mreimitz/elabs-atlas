@@ -12,6 +12,9 @@ of done, in the shape `tests/fixtures/story-ops/` already uses.
 - `motion/`: which transition plays (`transition-resolution.cases.json`), what an element shows
   per beat (`build-beats.cases.json`), the new build keys (`build-attributes*`,
   `motion.design.yaml`) and the retired `hidden` flag (`hidden-retired.*`).
+- `autoplay/` (DG-371): a story with every place a duration is written and two invalid ones
+  (`durations.md`, `durations.expected.json`), and the share of a scene's time over its presses
+  (`timing.cases.json`).
 - `operations/`: one `<name>.json` and `<name>.after.md` per case, and `refusals/`.
 
 Every `after` that an existing operation can already produce was written by running that

@@ -58,11 +58,13 @@ export const STORYLINE_PAGE_LABELS = {
   // DG-364 (RS-32 D1): one Play, and a caret for the other ways to play.
   play: "Play",
   playRoute: (route: string) => `Play ${route}`,
-  moreWays: "More ways to play: with presenter view, rehearse",
+  moreWays: "More ways to play: with presenter view, rehearse, automatically",
   withPresenter: "Play with presenter view",
   // DG-291 "Before Present" (P37), kept by the one Play: an empty story shows Play disabled.
   nothingToPresent: "Nothing to present",
   rehearse: "Rehearse",
+  // DG-371 (owner 2026-11-24): the story plays by itself; a caret entry, no new button.
+  autoplay: "Play automatically",
 } as const;
 
 /** What the storyline page asks its host to change beyond the DG-361 page tools. */
@@ -495,6 +497,12 @@ export function StorylinePage({
                           onSelect={() => onPlayWith("rehearse", route.id)}
                         >
                           {STORYLINE_PAGE_LABELS.rehearse}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          data-story-menu="autoplay"
+                          onSelect={() => onPlayWith("autoplay", route.id)}
+                        >
+                          {STORYLINE_PAGE_LABELS.autoplay}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>

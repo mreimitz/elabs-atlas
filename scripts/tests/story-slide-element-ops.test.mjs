@@ -28,6 +28,10 @@ const NAMES = [
   "transition-story",
   "link-scene",
   "link-website",
+  // DG-371: autoplay durations.
+  "duration-slide",
+  "duration-scene",
+  "duration-story",
 ];
 const REFUSALS = [
   "build-bad-step",
@@ -36,6 +40,9 @@ const REFUSALS = [
   "link-unknown-scene",
   "link-unsafe-address",
   "transition-unknown-target",
+  "duration-out-of-range",
+  "duration-not-whole",
+  "duration-unknown-scene",
 ];
 const load = async (path) => ({
   name: path,
@@ -62,12 +69,14 @@ function runAll(text, operations) {
   return { ok: true, text: current, previews };
 }
 
-test("the table holds the five element operations, frozen", () => {
+test("the table holds the six element operations, frozen", () => {
+  // DG-371 adds setDuration.
   assert.deepEqual([...SLIDE_ELEMENT_OPERATION_NAMES].sort(), [
     "duplicateBlock",
     "linkElement",
     "setBuild",
     "setBuildOrder",
+    "setDuration",
     "setTransition",
   ]);
   assert.ok(Object.isFrozen(SLIDE_ELEMENT_OPERATIONS));
@@ -254,4 +263,17 @@ test("setTransition removes a transition from each kind of target; linkElement r
     target: null,
   });
   assert.equal(back.text, await read(BASE));
+});
+
+test("setDuration removes a duration from each kind of target with null", async () => {
+  for (const [name, target] of [
+    ["duration-slide", { scene: "s-overview" }],
+    ["duration-scene", { scene: "sc-arch" }],
+    ["duration-story", "story"],
+  ]) {
+    const after = await read(`${DIR}${name}.after.md`);
+    const back = run(after, { op: "setDuration", target, seconds: null });
+    assert.equal(back.ok, true, `${name}: ${back.message}`);
+    assert.equal(back.text, await read(BASE), name);
+  }
 });

@@ -65,7 +65,8 @@ export interface ExploreModeProps {
 }
 
 /** DG-364: the ways to play besides reading. */
-export type PlayMode = "present" | "rehearse";
+/** DG-371 adds `autoplay`: the story plays by itself (the storyline's play menu; the bar's More). */
+export type PlayMode = "present" | "rehearse" | "autoplay";
 
 /** Explore over an existing session (the host owns the session's lifetime). */
 export function ExploreMode({

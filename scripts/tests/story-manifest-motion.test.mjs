@@ -459,8 +459,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.17.0 (DG-333) the MCP skill list and skill download.
   // 1.18.0 (DG-333) every skill at once as one zip (the bundle).
   // 1.19.0 (DG-224) a story's ::slide in its references.
-  // 1.20.0 (DG-343) the named rule on a refusal's error body.
-  assert.equal(contract.info.version, "1.20.0");
+  // 1.20.0 (DG-343) the named rule on a refusal's error body; 1.21.0 (DG-371) a scene's and the story default's autoplay duration.
+  assert.equal(contract.info.version, "1.21.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

@@ -24,6 +24,9 @@
  *   `diagnostics` the `story` stage (story-diagnostics.mjs) plus the envelope's shape problems
  *   as `L-001`. `transitions` the design's transition names (RS-32 motion contract section 2):
  *   a native scene's or a connection's `transition:` outside them is `L-007`.
+ * - `STORY_DURATION` the bounds of an autoplay duration in whole seconds (`{ min: 1, max: 300,
+ *   fallback: 8 }`, RS-32 autoplay contract section 1) and `storyDuration(value)` a written
+ *   value as those seconds, or null when it is not a whole number in the bounds (L-414).
  * - `effectiveStops(story)` each route's stops less the slides a retired `hidden=true` keeps
  *   off every route (RS-32 motion contract section 7, L-413), by route id.
  *
@@ -80,14 +83,30 @@ export const STORY_MEANINGS = Object.freeze(["continue", "explore", "goto"]);
 export const DEFAULT_ROUTE_ID = "rt-default";
 export const STORY_COMPLETION_EXIT = "done";
 
+// DG-371 (RS-32 autoplay contract section 1): how long a scene shows when a session plays the
+// story by itself, the bounds a diagram walkthrough step's duration already uses.
+export const STORY_DURATION = Object.freeze({ min: 1, max: 300, fallback: 8 });
+
+/** A written duration (a number, or the text of one) as whole seconds, else null (L-414). */
+export function storyDuration(value) {
+  const text = typeof value === "number" ? String(value) : value;
+  if (typeof text !== "string" || !/^\d{1,3}$/.test(text.trim())) return null;
+  const seconds = Number(text.trim());
+  return seconds >= STORY_DURATION.min && seconds <= STORY_DURATION.max
+    ? seconds
+    : null;
+}
+
 const STORY_KEYS = ["scenes", "sections", "connections", "routes", "layout"];
 // RS-32 motion contract section 2: a native scene's entry and a connection may name the
-// transition that plays into the scene or along the connection.
+// transition that plays into the scene or along the connection. DG-371: a native scene's entry
+// may set how long it shows when the story plays by itself.
 const SCENE_KEYS = [
   "id",
   "type",
   "title",
   "transition",
+  "duration",
   "explanation",
   "notes",
   "fallback",
@@ -360,6 +379,24 @@ export function compileStory(
     }
     return { transition: value };
   };
+  // DG-371: a native scene's `duration:`, whole seconds 1 to 300; any other value is L-414 and
+  // the scene falls back to the story's default.
+  const durationOf = (map, what, at) => {
+    const pair = pairOf(map, "duration");
+    if (!pair || pair.value === null || pair.value === undefined) return {};
+    const raw = isScalar(pair.value) ? pair.value.value : undefined;
+    if (raw === null) return {};
+    const seconds = storyDuration(raw);
+    if (seconds === null) {
+      report(
+        "L-414",
+        `${what}: duration ${isScalar(pair.value) ? String(raw) : "(not a number)"} is not a whole number of seconds from ${STORY_DURATION.min} to ${STORY_DURATION.max}.`,
+        { line: lineAt(pair.value), ...at },
+      );
+      return {};
+    }
+    return { duration: seconds };
+  };
 
   // Every id of the story, one namespace: slides first, then envelope elements as read.
   const nodes = new Map();
@@ -589,6 +626,7 @@ export function compileStory(
         hidden: false,
         provisional: type === "video",
         ...transitionOf(item, what, { sceneId: id }),
+        ...durationOf(item, what, { sceneId: id }),
         entry,
         beats,
       },

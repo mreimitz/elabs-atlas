@@ -1,10 +1,10 @@
 ---
 type: "Roadmap Item"
 title: "Autoplay for unattended screens and a remote audience"
-description: "A story can play by itself on a booth or lobby screen (a default duration, a per-scene override, loop, a pause control, switched on per session), and an audience on other devices can follow a presenter, with a phone as remote."
+description: "A story can play by itself on a booth or lobby screen (a default duration, a per-scene override, loop, a pause control, switched on per session)."
 tags: ["roadmap", "DG-371"]
-timestamp: "2026-11-24T03:00:10Z"
-status: "planned"
+timestamp: "2026-11-24T14:56:13Z"
+status: "active"
 depends_on: ["DG-364", "DG-367"]
 mcp: "in-item"
 ---
@@ -13,7 +13,7 @@ mcp: "in-item"
 
 ## Goal
 
-A story can play by itself on a booth or lobby screen (a default duration, a per-scene override, loop, a pause control, switched on per session), and an audience on other devices can follow a presenter, with a phone as remote.
+A story can play by itself on a booth or lobby screen (a default duration, a per-scene override, loop, a pause control, switched on per session).
 
 ## Why it matters
 
@@ -22,8 +22,9 @@ Atlas has no auto-advance, and the audience window uses a BroadcastChannel, so i
 ## Milestones
 
 - [ ] Autoplay: story default and per-scene duration, loop, pause control, opt-in per session; nothing plays by itself otherwise
-- [ ] A follower on another device shows the presenter's scene, beat and transition; access is the story's own
-- [ ] A phone can drive Continue, Back, Explore and Return and shows the notes
+
+The follower device and the phone remote moved to [DG-455](../DG-455-phone-presenter-remote/item.md),
+on hold (owner decisions 2026-11-24: kept for later). This item builds autoplay only.
 
 ## Linked research
 
@@ -31,8 +32,8 @@ Atlas has no auto-advance, and the audience window uses a BroadcastChannel, so i
 
 ## Contract, fixtures and scope
 
-- Binding: [rework plan](../../Research/RS-32-stories-rework/outputs/2026-11-21-stories-rework-plan.md) section 3.9. No contract yet: this item starts with one (durations, loop, the
-  follower's access and transport), as RS-32 did for the others. Owner decision 2026-11-21: last
+- Binding: [rework plan](../../Research/RS-32-stories-rework/outputs/2026-11-21-stories-rework-plan.md) section 3.9. Contract: [autoplay](../../Research/RS-32-stories-rework/outputs/2026-11-24-contract-autoplay.md)
+  (durations, the session, pause). Owner decision 2026-11-21: last
   in the order.
 - Depends on [DG-364](../completed/DG-364-one-player/item.md) and
   [DG-367](../completed/DG-367-motion-one-stage/item.md).

@@ -1,0 +1,18 @@
+{
+  "description": "DG-371: the story's default autoplay duration, defaults.duration in the front matter.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setDuration",
+      "target": "story",
+      "seconds": 12
+    }
+  ],
+  "after": "tests/fixtures/stories-rework/operations/duration-story.after.md",
+  "previews": [
+    "Story: default duration 12 s."
+  ],
+  "newStoryDiagnostics": [],
+  "repeat": "no-op",
+  "todayDiagnostics": []
+}

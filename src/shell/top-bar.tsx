@@ -227,6 +227,7 @@ import {
   FoldMenuItems,
   InteractionControls,
   InteractionMenuItems,
+  StoryAutoplayItem,
   StoryRehearseItem,
   useFoldsAvailable,
 } from "../interaction/interaction-controls"; // DG-18
@@ -699,6 +700,7 @@ export function TopBar() {
         {promoteAction}
         {storyMapLine ? <StoryMapMenuItem /> : null}
         {presentStoryId ? <StoryRehearseItem storyId={presentStoryId} /> : null}
+        {presentStoryId ? <StoryAutoplayItem storyId={presentStoryId} /> : null}
         {readerBar ? <ReaderFollowUpItem model={readerBar} /> : null}
       </>
     ) : null;

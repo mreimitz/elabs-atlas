@@ -26,6 +26,8 @@ const CONTROL_LABELS = {
   expandAll: "Expand all zones",
   present: "Present (P)",
   rehearse: "Rehearse",
+  // DG-371: the story plays by itself (`&autoplay`).
+  autoplay: "Play automatically",
 } as const;
 
 /**
@@ -187,6 +189,7 @@ export function InteractionMenuItems({
         {CONTROL_LABELS.present}
       </DropdownMenuItem>
       {storyId !== null ? <StoryRehearseItem storyId={storyId} /> : null}
+      {storyId !== null ? <StoryAutoplayItem storyId={storyId} /> : null}
     </>
   );
 }
@@ -202,6 +205,21 @@ export function StoryRehearseItem({ storyId }: { storyId: string }) {
       onSelect={() => void presentStory(storyId, "rehearse")}
     >
       {CONTROL_LABELS.rehearse}
+    </DropdownMenuItem>
+  );
+}
+
+/**
+ * DG-371 (owner decision 2026-11-24): the story plays by itself, once, stopping on the route's
+ * last stop. A menu entry beside Rehearse, no new button.
+ */
+export function StoryAutoplayItem({ storyId }: { storyId: string }) {
+  return (
+    <DropdownMenuItem
+      data-story-menu="autoplay"
+      onSelect={() => void presentStory(storyId, "autoplay")}
+    >
+      {CONTROL_LABELS.autoplay}
     </DropdownMenuItem>
   );
 }

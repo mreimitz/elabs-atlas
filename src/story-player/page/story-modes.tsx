@@ -26,6 +26,11 @@ import { plainSlideText } from "../../../server/managed/story-slide-name.mjs";
  *   Edit this slide (E, for a person who may edit) and Rehearse. Each keeps the current scene
  *   (`launchStory` with the reader's state). The page bar above keeps the version and Open in
  *   studio on the storyline page only: over a scene the player's two bars are all there is.
+ * - Autoplay (DG-371, owner decisions 2026-11-24), `…&autoplay` or `…&autoplay=loop`: the
+ *   story plays by itself on the audience window's surface (stage at full viewport, read with
+ *   `mode=explore`, no notes), over a presenter session with no channel that writes neither the
+ *   address nor the tab's session (`AutoplayView`, `createAutoplayController`). The Play caret's
+ *   "Play automatically" opens it; Escape returns to the story page.
  * - Presenter view's "Reader view" goes back to the reader at the presenter's scene
  *   (`switchToReader`).
  *
@@ -86,7 +91,7 @@ import {
   type AudienceFollower,
   type PresenterSession,
 } from "../present";
-import { DEEP_LINK_PREFIX } from "../navigation";
+import { createNavigator, DEEP_LINK_PREFIX } from "../navigation";
 import type { ManifestView, StoryMode } from "./manifest-client";
 import {
   launchStory,
@@ -109,6 +114,13 @@ import { isStoryVersionChanged } from "./story-version";
 import { markPresented } from "../../interaction/presentation-mode";
 import type { ExploreStoryInfo, StoryByline } from "../explore/explore-model";
 import type { AdaptersFor } from "./story-session";
+import { AutoplayView } from "../autoplay/autoplay-view";
+import {
+  autoplayStartState,
+  createAutoplayController,
+  type AutoplayController,
+} from "../autoplay/autoplay-controller";
+import { AUTOPLAY_PARAM, autoplayOf } from "../autoplay/timing";
 
 /** The hash part that makes a Present tab the audience window. */
 export const AUDIENCE_PART = `${PRESENT_PARAM}=audience`;
@@ -231,6 +243,8 @@ export interface StoryModeSurfaces {
   present(props: StorySurfaceProps): ReactNode;
   explore(props: StorySurfaceProps): ReactNode;
   audience(props: AudienceSurfaceProps): ReactNode;
+  /** DG-371: the story playing by itself (`&autoplay`); a host without it shows Explore. */
+  autoplay?(props: StorySurfaceProps): ReactNode;
 }
 
 const sceneAdapter =
@@ -689,7 +703,12 @@ function usePlayLauncher({
           expected: snapshot?.manifest ?? manifest,
           state: snapshot?.view === "scene" ? snapshot.state : null,
           selectedRoute: routeId ?? snapshot?.selectedRoute,
-          mode: mode === "rehearse" ? REHEARSE_PARAM : PRESENT_PARAM,
+          mode:
+            mode === "autoplay"
+              ? AUTOPLAY_PARAM
+              : mode === "rehearse"
+                ? REHEARSE_PARAM
+                : PRESENT_PARAM,
         });
       } catch (error) {
         toast.error("Presentation could not start", {
@@ -774,9 +793,75 @@ function HostedAudience(props: AudienceSurfaceProps) {
   return follower ? <AudienceWindow follower={follower} /> : null;
 }
 
+/**
+ * DG-371: the story playing by itself. The session starts where the launch left the reader (the
+ * Play caret's route), else at the address's scene and route, else the default route's first
+ * stop; it reads only the explore manifest the route fetched.
+ */
+function HostedAutoplay(props: StorySurfaceProps) {
+  const [opened] = useState(props);
+  const [live, setLive] = useState<{
+    session: PresenterSession;
+    controller: AutoplayController;
+  } | null>(null);
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    const request = autoplayOf(opened.hash);
+    const nav = createNavigator(opened.manifest);
+    const initialState =
+      storyLaunchState(opened.storyId) ??
+      autoplayStartState(nav, opened.hash) ??
+      undefined;
+    const session = createPresenterSession({
+      manifest: opened.manifest,
+      adapterFor: sceneAdapter(opened.adapters),
+      rehearse: true,
+      persist: false,
+      ...(initialState ? { initialState } : {}),
+      refetch: opened.refetch,
+      ...(opened.onAdapterError
+        ? { onAdapterError: opened.onAdapterError }
+        : {}),
+    });
+    const controller = createAutoplayController({
+      session,
+      manifest: opened.manifest,
+      loop: Boolean(request?.loop),
+    });
+    let current = true;
+    setLive({ session, controller });
+    void controller.start().then(() => {
+      if (current) setStarted(true);
+    });
+    return () => {
+      current = false;
+      setStarted(false);
+      controller.dispose();
+      session.dispose();
+    };
+  }, [opened]);
+  const onLeave = useCallback(() => closeToStoryPage(opened.storyId), [opened]);
+  return (
+    <PageFrame
+      mode="present"
+      ready={Boolean(live) && started}
+      title={plainSlideText(opened.manifest.title)}
+    >
+      {live ? (
+        <AutoplayView
+          session={live.session}
+          controller={live.controller}
+          onLeave={onLeave}
+        />
+      ) : null}
+    </PageFrame>
+  );
+}
+
 /** The hosted app's story modes (`src/app.tsx`). */
 export const HOSTED_STORY_MODES: StoryModeSurfaces = {
   present: (props) => <HostedPresent {...props} />,
   explore: (props) => <HostedExplore {...props} />,
   audience: (props) => <HostedAudience {...props} />,
+  autoplay: (props) => <HostedAutoplay {...props} />,
 };

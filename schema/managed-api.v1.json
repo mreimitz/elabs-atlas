@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.20.0",
+    "version": "1.21.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -23521,10 +23521,11 @@
           "defaults": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["transition"],
-            "description": "DG-367 (optional, additive): the root story's defaults.transition, place 3 of the RS-32 transition order. Absent when the story sets none.",
+            "minProperties": 1,
+            "description": "DG-367 (optional, additive): the root story's defaults: transition (place 3 of the RS-32 transition order) and, DG-371, duration (the seconds a scene without its own shows when a session plays the story by itself). Absent when the story sets neither; each key absent when not set or not valid (L-007, L-414).",
             "properties": {
-              "transition": { "enum": ["none", "fade", "slide", "zoom"] }
+              "transition": { "enum": ["none", "fade", "slide", "zoom"] },
+              "duration": { "type": "integer", "minimum": 1, "maximum": 300 }
             }
           },
           "design": {
@@ -23743,6 +23744,12 @@
                     "autoAnimate": {
                       "const": true,
                       "description": "DG-367 (optional, additive): a slide with auto-animate=true. Absent otherwise."
+                    },
+                    "duration": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 300,
+                      "description": "DG-371 (optional, additive): how many seconds the scene shows when a session plays the story by itself (RS-32 autoplay contract section 1): a slide header's duration=, a native scene's duration:. Absent when the scene sets none or one outside 1 to 300 (L-414); the story's defaults.duration, else 8 seconds, applies."
                     }
                   }
                 },
@@ -44486,7 +44493,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.10.0"
+      "version": "4.11.0"
     },
     "limits": {
       "bodyBytes": 4259840,

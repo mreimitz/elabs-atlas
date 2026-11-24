@@ -140,6 +140,11 @@ export interface ReadableScene {
    * `transition:`. Absent when the scene names none.
    */
   readonly transition?: ManifestTransition;
+  /**
+   * Optional (DG-371): whole seconds (1 to 300) the scene stays on screen when the story plays
+   * automatically: a slide header's `duration=`, a native scene's `duration:`. Absent when unset.
+   */
+  readonly duration?: number;
   /** Optional (DG-367): true for a slide with `auto-animate=true`; absent otherwise. */
   readonly autoAnimate?: true;
 }
@@ -272,8 +277,15 @@ export interface ManifestDesign {
 export interface StoryManifest {
   /** Optional authored waiting screen; missing means the built-in neutral screen. */
   readonly waitingScreen?: WaitingScreenPointer;
-  /** Optional (DG-367): the root story's `defaults.transition` (place 3); absent when none. */
-  readonly defaults?: { readonly transition: ManifestTransition };
+  /**
+   * Optional: the root story's `defaults`, each key absent when not set. `transition` (DG-367,
+   * place 3 of the transition order); `duration` (DG-371, whole seconds a scene without its own
+   * stays on screen when the story plays automatically).
+   */
+  readonly defaults?: {
+    readonly transition?: ManifestTransition;
+    readonly duration?: number;
+  };
   /**
    * Optional (DG-367): the story's design as the player reads it, when the reader may read the
    * design (the same one `template` names); absent otherwise, and the player falls back to fade.

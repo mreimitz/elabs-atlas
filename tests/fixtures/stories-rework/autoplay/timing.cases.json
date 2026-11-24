@@ -1,0 +1,158 @@
+{
+  "description": "How long each press of a scene shows when the story plays by itself (RS-32 autoplay contract section 1). The scene's duration, else the story default, else 8 seconds; an invalid value (not whole seconds from 1 to 300) is skipped. The scene's time is shared equally over its presses (the entry is the first), at least 1 second each, to the millisecond.",
+  "cases": [
+    {
+      "name": "the scene's own duration",
+      "scene": {
+        "duration": 20
+      },
+      "defaults": {
+        "duration": 12
+      },
+      "presses": 1,
+      "expect": {
+        "sceneSeconds": 20,
+        "pressSeconds": [
+          20
+        ]
+      }
+    },
+    {
+      "name": "no scene duration: the story default",
+      "scene": {},
+      "defaults": {
+        "duration": 12
+      },
+      "presses": 1,
+      "expect": {
+        "sceneSeconds": 12,
+        "pressSeconds": [
+          12
+        ]
+      }
+    },
+    {
+      "name": "neither: 8 seconds",
+      "scene": {},
+      "defaults": null,
+      "presses": 1,
+      "expect": {
+        "sceneSeconds": 8,
+        "pressSeconds": [
+          8
+        ]
+      }
+    },
+    {
+      "name": "a slide of 12 seconds with two builds: three states of 4 seconds",
+      "scene": {
+        "duration": 12
+      },
+      "defaults": null,
+      "presses": 3,
+      "expect": {
+        "sceneSeconds": 12,
+        "pressSeconds": [
+          4,
+          4,
+          4
+        ]
+      }
+    },
+    {
+      "name": "an uneven share is exact to the millisecond",
+      "scene": {
+        "duration": 10
+      },
+      "defaults": null,
+      "presses": 3,
+      "expect": {
+        "sceneSeconds": 10,
+        "pressSeconds": [
+          3.333,
+          3.333,
+          3.333
+        ]
+      }
+    },
+    {
+      "name": "never shorter than one second a press",
+      "scene": {
+        "duration": 2
+      },
+      "defaults": null,
+      "presses": 5,
+      "expect": {
+        "sceneSeconds": 2,
+        "pressSeconds": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "a native scene with beats shares the story default",
+      "scene": {},
+      "defaults": {
+        "duration": 9
+      },
+      "presses": 3,
+      "expect": {
+        "sceneSeconds": 9,
+        "pressSeconds": [
+          3,
+          3,
+          3
+        ]
+      }
+    },
+    {
+      "name": "an invalid scene value falls back to the story default",
+      "scene": {
+        "duration": 0
+      },
+      "defaults": {
+        "duration": 12
+      },
+      "presses": 1,
+      "expect": {
+        "sceneSeconds": 12,
+        "pressSeconds": [
+          12
+        ]
+      }
+    },
+    {
+      "name": "an invalid story default falls back to 8",
+      "scene": {},
+      "defaults": {
+        "duration": 301
+      },
+      "presses": 2,
+      "expect": {
+        "sceneSeconds": 8,
+        "pressSeconds": [
+          4,
+          4
+        ]
+      }
+    },
+    {
+      "name": "no presses counts as one",
+      "scene": {
+        "duration": 6
+      },
+      "defaults": null,
+      "presses": 0,
+      "expect": {
+        "sceneSeconds": 6,
+        "pressSeconds": [
+          6
+        ]
+      }
+    }
+  ]
+}

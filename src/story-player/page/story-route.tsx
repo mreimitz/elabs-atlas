@@ -59,6 +59,7 @@ import {
   isRehearseHash,
   type StoryModeSurfaces,
 } from "./story-modes";
+import { isAutoplayHash } from "../autoplay/timing";
 import { useStudioHref } from "./story-studio-link";
 import { isStoryVersionChanged } from "./story-version";
 import { useHashJumps } from "./use-hash-jumps";
@@ -115,6 +116,14 @@ export function StoryRoute({
       Boolean(modes) && !route.present && isRehearseHash(window.location.hash),
   );
   const mode: StoryMode = route.present || rehearse ? "present" : "explore";
+  // DG-371: the story playing by itself (`&autoplay`) reads as the audience window does
+  // (Explore's manifest, no notes) and shows its own surface; decided once at mount.
+  const [autoplay] = useState(
+    () =>
+      Boolean(modes?.autoplay) &&
+      mode === "explore" &&
+      isAutoplayHash(window.location.hash),
+  );
   // The audience window holds no notes: it reads the manifest as Explore does.
   const [audience] = useState(
     () =>
@@ -130,7 +139,7 @@ export function StoryRoute({
   // Read once per story, not per mode surface: a hash jump remounts the surface.
   const studioHref = useStudioHref(
     route.id,
-    Boolean(modes) && mode === "explore" && !audience,
+    Boolean(modes) && mode === "explore" && !audience && !autoplay,
   );
   // The view the open read succeeded with: the recheck asks the same one (published or draft).
   const view = useRef<ManifestView>("publication-live");
@@ -332,9 +341,10 @@ export function StoryRoute({
     // leaving for the story page the app mounts next: it must not reopen a presenter session
     // at the new hash, which would write `&present` back before the app sees the change.
     const leaving =
-      !audience &&
-      mode === "present" &&
-      !asksForPresenter(window.location.hash);
+      (!audience &&
+        mode === "present" &&
+        !asksForPresenter(window.location.hash)) ||
+      (autoplay && !isAutoplayHash(window.location.hash));
     // Keyed on the hash jumps: a link to another scene reopens the mode's session there.
     return (
       <Fragment key={jumps}>
@@ -342,9 +352,11 @@ export function StoryRoute({
           ? null
           : audience
             ? modes.audience(props)
-            : mode === "present"
-              ? modes.present(props)
-              : modes.explore(props)}
+            : autoplay && modes.autoplay
+              ? modes.autoplay(props)
+              : mode === "present"
+                ? modes.present(props)
+                : modes.explore(props)}
       </Fragment>
     );
   }

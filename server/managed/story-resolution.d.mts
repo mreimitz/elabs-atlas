@@ -63,6 +63,8 @@ export function wsReference(
 export interface SlideHeaderMotion {
   transition?: ManifestTransition;
   autoAnimate?: true;
+  /** DG-371: the header's `duration=`, whole seconds 1 to 300, when valid. */
+  duration?: number;
 }
 
 export interface CompiledStorySource {
@@ -74,8 +76,8 @@ export interface CompiledStorySource {
   names?: Map<string, string>;
   /** DG-367: each slide's header motion, by slide id (slides naming none are absent). */
   motion?: Map<string, SlideHeaderMotion>;
-  /** DG-367: the story's `defaults.transition`, when it names one of the four. */
-  defaults?: { transition: ManifestTransition };
+  /** DG-367/DG-371: the story's `defaults.transition` (one of the four) and `.duration`, when set. */
+  defaults?: { transition?: ManifestTransition; duration?: number };
 }
 export function compileStorySource(text: string): CompiledStorySource;
 
@@ -171,8 +173,8 @@ export interface ResolvedStory {
   connections: ManifestConnection[];
   diagnostics: ManifestDiagnostic[];
   usage: StoryUsage;
-  /** DG-367: the root story's `defaults.transition`, when set. */
-  defaults?: { transition: ManifestTransition };
+  /** DG-367/DG-371: the root story's `defaults.transition` and `.duration`, when set. */
+  defaults?: { transition?: ManifestTransition; duration?: number };
   /** DG-367: the design as the player reads it, when a design was given. */
   design?: ManifestDesign;
 }

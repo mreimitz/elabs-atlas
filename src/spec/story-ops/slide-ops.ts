@@ -40,7 +40,9 @@ import {
 } from "../../../server/managed/story-source.mjs";
 import type { PresentationSourceSlide } from "../../../server/managed/story-source.mjs";
 import {
+  STORY_DURATION,
   compileStory,
+  storyDuration,
   storyFrontMatter,
 } from "../../../server/managed/story-envelope.mjs";
 import { storyIdsOf } from "../../../server/managed/story-ids.mjs";
@@ -114,6 +116,8 @@ export interface SlideHeaderSet {
   autoAnimate?: boolean;
   footnote?: string;
   artwork?: string;
+  /** DG-371: seconds the slide shows when the story plays by itself, 1 to 300. */
+  duration?: number;
 }
 export type SlideHeaderKey = keyof SlideHeaderSet;
 
@@ -234,7 +238,7 @@ export interface FrontmatterSet {
   /** DG-386: the status word (Draft, Confidential) drawn in the design's stamp place on every slide. */
   stamp?: string;
   /** The story's defaults; a null value removes that default. */
-  defaults?: { transition?: string | null };
+  defaults?: { transition?: string | null; duration?: number | null };
 }
 export type FrontmatterKey = keyof FrontmatterSet;
 
@@ -684,6 +688,7 @@ const HEADER_KEYS: readonly [SlideHeaderKey, string][] = [
   ["autoAnimate", "auto-animate"],
   ["footnote", "footnote"],
   ["artwork", "artwork"],
+  ["duration", "duration"],
 ];
 const HEADER_BOOLEANS = new Set<SlideHeaderKey>([
   "hidden",
@@ -746,6 +751,13 @@ function headerEdits(
       const chrome = chromeIn(value, "The footnote");
       if (chrome) return chrome;
       written = value;
+    } else if (key === "duration") {
+      if (typeof value !== "number" || storyDuration(value) === null)
+        return refuse(
+          "invalid-value",
+          `${String(value)} is not a duration: give whole seconds from ${STORY_DURATION.min} to ${STORY_DURATION.max}.`,
+        );
+      written = String(value);
     } else {
       if (typeof value !== "string" || !NAME.test(value))
         return refuse(
@@ -1314,23 +1326,57 @@ function frontEdit(
   if (!isObject(value) || !Object.keys(value).length)
     return refuse(
       "invalid-value",
-      "defaults is a map, such as { transition }.",
+      "defaults is a map, such as { transition } or { duration }.",
     );
   for (const sub of Object.keys(value))
-    if (sub !== "transition")
+    if (!(STORY_DEFAULT_KEYS as readonly string[]).includes(sub))
       return refuse("invalid-value", `${sub} is not a story default.`);
-  const transition = value.transition;
-  if (
-    transition !== null &&
-    (typeof transition !== "string" || !NAME.test(transition))
+  let current = text;
+  for (const sub of STORY_DEFAULT_KEYS) {
+    if (!(sub in value)) continue;
+    const next = setStoryDefault(
+      current,
+      sub,
+      (value as Record<string, unknown>)[sub],
+    );
+    if (typeof next !== "string") return next;
+    current = next;
+  }
+  return current;
+}
+
+/** The story defaults an operation may set, in the order they are written. */
+const STORY_DEFAULT_KEYS = ["transition", "duration"] as const;
+
+/**
+ * One key of the front matter's `defaults:` map (null removes it, and the map when it was the
+ * last key): `transition` a name (DG-367), `duration` whole seconds 1 to 300 (DG-371).
+ */
+function setStoryDefault(
+  text: string,
+  key: (typeof STORY_DEFAULT_KEYS)[number],
+  value: unknown,
+): string | SlideOpRefusal {
+  if (key === "transition") {
+    if (value !== null && (typeof value !== "string" || !NAME.test(value)))
+      return refuse(
+        "invalid-value",
+        `${String(value)} is not a transition name.`,
+      );
+  } else if (
+    value !== null &&
+    (typeof value !== "number" || storyDuration(value) === null)
   )
     return refuse(
       "invalid-value",
-      `${String(transition)} is not a transition name.`,
+      `${String(value)} is not a duration: give whole seconds from ${STORY_DURATION.min} to ${STORY_DURATION.max}, or null to remove it.`,
     );
+  const written = value === null ? null : String(value);
+  const front = frontOf(text);
+  if ("ok" in front) return front;
   const pair = pairOf(front.root, "defaults");
   if (!pair || pair.value === null || pair.value === undefined) {
-    if (transition === null) return text;
+    if (written === null) return text;
     if (pair)
       return refuse(
         "unsupported-style",
@@ -1341,7 +1387,7 @@ function frontEdit(
       text,
       at,
       at,
-      `defaults:${front.eol}  transition: ${transition}${front.eol}`,
+      `defaults:${front.eol}  ${key}: ${written}${front.eol}`,
     );
   }
   const map = pair.value as YamlNode;
@@ -1351,7 +1397,7 @@ function frontEdit(
       "defaults is not a block map; write it one key per line first.",
     );
   const items = map.items as Pair[];
-  if (transition === null && items.length === 1 && pairOf(map, "transition"))
+  if (written === null && items.length === 1 && pairOf(map, key))
     return setMapKey(front, front.root, "defaults", null, null, "", 0);
   const first = rangeOf(items[0]?.key);
   const indent = first
@@ -1366,9 +1412,9 @@ function frontEdit(
   return setMapKey(
     front,
     map,
-    "transition",
-    transition,
-    transition,
+    key,
+    written,
+    value,
     indent,
     afterLine(text, front.start + lastEnd),
   );

@@ -102,6 +102,14 @@ export const STORY_CODES = Object.freeze({
     summary: "hidden=true in a story with routes.",
     repair: "Take the slide off the routes and remove hidden.",
   }),
+  // DG-371 (RS-32 autoplay contract section 1): the scene falls back to the story's default,
+  // the story's default to 8 seconds.
+  "L-414": Object.freeze({
+    severity: "warn",
+    summary: "A duration that is not a whole number of seconds from 1 to 300.",
+    repair:
+      "Write the seconds as a whole number from 1 to 300, or remove the duration to use the story's default.",
+  }),
 });
 
 const AT_KEYS = ["sceneId", "connectionId", "routeId", "sectionId"];

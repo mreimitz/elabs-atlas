@@ -1,0 +1,16 @@
+{
+  "description": "DG-371: a duration that is not whole seconds.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setDuration",
+      "target": "story",
+      "seconds": 2.5
+    }
+  ],
+  "index": 0,
+  "reason": "invalid-value",
+  "messageIncludes": [
+    "2.5"
+  ]
+}

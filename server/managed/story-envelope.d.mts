@@ -61,6 +61,8 @@ export interface StoryScene {
   provisional: boolean;
   /** A native scene's `transition:` (RS-32 motion contract section 2), present only when written. */
   transition?: string;
+  /** DG-371: a native scene's `duration:` in whole seconds (1 to 300), present only when valid. */
+  duration?: number;
   entry: StorySceneEntry;
   beats: StoryBeat[];
 }
@@ -216,3 +218,12 @@ export function compileStory(
  * whose retired `hidden=true` keeps them off every route (L-413), by route id.
  */
 export function effectiveStops(story: Story | null): Record<string, string[]>;
+
+/** DG-371: the bounds of an autoplay duration in whole seconds and the fallback. */
+export declare const STORY_DURATION: Readonly<{
+  min: 1;
+  max: 300;
+  fallback: 8;
+}>;
+/** A written duration as whole seconds (1 to 300), or null (L-414). */
+export declare function storyDuration(value: unknown): number | null;

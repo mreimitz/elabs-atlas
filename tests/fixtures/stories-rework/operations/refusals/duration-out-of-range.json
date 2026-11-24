@@ -1,0 +1,19 @@
+{
+  "description": "DG-371: a duration above 300 seconds.",
+  "before": "tests/fixtures/stories-rework/base.md",
+  "operations": [
+    {
+      "op": "setDuration",
+      "target": {
+        "scene": "s-overview"
+      },
+      "seconds": 301
+    }
+  ],
+  "index": 0,
+  "reason": "invalid-value",
+  "messageIncludes": [
+    "301",
+    "1 to 300"
+  ]
+}

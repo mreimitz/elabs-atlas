@@ -23,9 +23,8 @@ import { catalogEntryExample, vendorExamples } from "../organization.mjs";
 
 /**
  * DG-112 — local MCP's authoring tools on the hosted endpoint, under the person's own
- * permissions: `spec_compile` and `compose_*` (local `server/mcp/tools/spec.mjs` and
- * `compose.mjs`) and `catalog_get`, `catalog_missing`, `catalog_update` (local
- * `server/mcp/tools/catalog.mjs`); local's `catalog_search` is the find facade's `catalog`
+ * permissions: `spec_compile` and `compose_*` and `catalog_get`, `catalog_missing`,
+ * `catalog_update` (the local tools DG-113 removed); local's `catalog_search` is the find facade's `catalog`
  * verb (DG-331, `catalogSearch` below). Inputs and results mirror local mode's; a file
  * `path` becomes a document ID with the hosted save preconditions.
  *

@@ -39,8 +39,7 @@ import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { testViteServer } from "../tests/helpers/vite-server.mjs";
 import { createAuthoringServices } from "../../server/managed/authoring-services.mjs";
 import { createSpecBridge } from "../../server/spec-bridge.mjs";
-import { specTools } from "../../server/mcp/tools/spec.mjs";
-import { catalogTools as localCatalogTools } from "../../server/mcp/tools/catalog.mjs";
+import * as catalogFs from "../../server/catalog-fs.mjs";
 import { COMPOSE_EDITS } from "../../server/compose-edits.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
 import {
@@ -2242,7 +2241,8 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
   await t.test(
     "DG-112: compose, compile and catalog tools as local mode, under the person's permissions",
     async (t2) => {
-      // Local mode on the app's own Vite module pipeline, reading the
+      // What local mode's tools answered (DG-113 removed them), rebuilt from
+      // the same shared code on the app's own Vite module pipeline, reading the
       // repository catalog (read only): the release catalog the tenant was
       // seeded from.
       const vite = await testViteServer({
@@ -2255,23 +2255,40 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       t2.after(() => vite.close());
       const bridge = createSpecBridge(vite);
       const surface = await bridge.load();
-      const local = async (tools, name, args) =>
-        JSON.parse(
-          JSON.stringify(
-            await tools
-              .find((entry) => entry.name === name)
-              .handler(args, {
-                bridge,
-              }),
+      const json = (value) => JSON.parse(JSON.stringify(value));
+      const releaseEntries = async () =>
+        (await catalogFs.readAll(surface.ICON_NAMES)).entries;
+      // local catalog_search, catalog_get, catalog_missing and spec_compile.
+      const LOCAL = {
+        catalog_search: async ({ query, vendor, limit, usableIn }) => ({
+          results: catalogFs
+            .search(await releaseEntries(), query, { vendor, limit, usableIn })
+            .map(catalogFs.catalogBrief),
+        }),
+        catalog_get: async ({ name }) =>
+          catalogFs.catalogEntryDetail(
+            await releaseEntries(),
+            name,
+            surface.entrySnippet,
           ),
-        );
-      const localError = async (tools, name, args) => {
+        catalog_missing: async ({ vendor, limit, after }) =>
+          catalogFs.missing(vendor, surface.ICON_NAMES, {
+            limit: Math.min(
+              Math.max(limit ?? catalogFs.MAX_BATCH, 1),
+              catalogFs.MAX_BATCH,
+            ),
+            after,
+          }),
+        spec_compile: async ({ text }) => {
+          const { ok, issues } = await bridge.validate(text);
+          const { ast } = await bridge.check(text);
+          return { ok, issues, diagram: ast };
+        },
+      };
+      const local = async (name, args) => json(await LOCAL[name](args));
+      const localError = async (name, args) => {
         try {
-          await tools
-            .find((entry) => entry.name === name)
-            .handler(args, {
-              bridge,
-            });
+          await LOCAL[name](args);
         } catch (error) {
           return error.message;
         }
@@ -2290,7 +2307,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       ]) {
         const { query, ...rest } = args;
         const limit = args.limit ?? 20;
-        const past = await local(localCatalogTools, "catalog_search", {
+        const past = await local("catalog_search", {
           ...args,
           limit: limit + 1,
         });
@@ -2303,7 +2320,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
           }),
           {
             verb: "catalog",
-            ...(await local(localCatalogTools, "catalog_search", args)),
+            ...(await local("catalog_search", args)),
             truncated: past.results.length > limit,
           },
           JSON.stringify(args),
@@ -2320,7 +2337,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       for (const name of [lambda, "aws/compute/lambda"])
         assert.deepEqual(
           await ok(chris, "catalog_get", { name }),
-          await local(localCatalogTools, "catalog_get", { name }),
+          await local("catalog_get", { name }),
           name,
         );
       const unknown = await refused(
@@ -2331,7 +2348,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       );
       assert.equal(
         unknown.error,
-        await localError(localCatalogTools, "catalog_get", {
+        await localError("catalog_get", {
           name: "aws/no-such-entry",
         }),
       );
@@ -2342,7 +2359,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       ])
         assert.deepEqual(
           await ok(dana, "catalog_missing", args),
-          await local(localCatalogTools, "catalog_missing", args),
+          await local("catalog_missing", args),
           JSON.stringify(args),
         );
       assert.equal(
@@ -2354,7 +2371,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
             "invalid-request",
           )
         ).error,
-        await localError(localCatalogTools, "catalog_missing", {
+        await localError("catalog_missing", {
           vendor: "nosuchvendor",
         }),
       );
@@ -2387,7 +2404,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       ])
         assert.deepEqual(
           await ok(chris, "spec_compile", { text }),
-          await local(specTools, "spec_compile", { text }),
+          await local("spec_compile", { text }),
         );
 
       // Compose on a shared document of the Team folder.

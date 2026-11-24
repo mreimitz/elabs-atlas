@@ -1,6 +1,6 @@
 // A neutral pack check (docs/organization-pack.md, "Checks"): with no organization pack, the
 // texts DG-352 moved into the pack read neutrally. Every `{{pack:<key>}}` marker in a served
-// skill or prompt has a value, and nothing served names an organization.
+// skill has a value, and nothing served names an organization.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import {
   build,
   packBuildOptions,
 } from "../../../scripts/authoring-package.mjs";
-import { createPrompts } from "../../../server/mcp/prompts.mjs";
+import { listPrompts } from "../../../server/managed/mcp/prompts.mjs";
 import { readGuard } from "../../../scripts/check-organization-words.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -40,12 +40,9 @@ function markdownFiles(directory) {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
-test("every pack marker in a served skill or prompt has a value", async () => {
+test("every pack marker in a served skill has a value", async () => {
   const { markers } = await packBuildOptions(root);
-  for (const file of [
-    ...markdownFiles("mcp/skills"),
-    ...markdownFiles("mcp/prompts"),
-  ])
+  for (const file of markdownFiles("mcp/skills"))
     for (const [, key] of readFileSync(file, "utf8").matchAll(
       /\{\{pack:(\w+)\}\}/g,
     ))
@@ -61,16 +58,10 @@ test("the packaged skills carry no marker and name no organization", async () =>
   }
 });
 
-test("prompts, the Connect dialog, the data model line and release notes are neutral", async () => {
-  const prompts = await createPrompts().list();
-  const fill = prompts.find((prompt) => prompt.name === "fill-catalog");
+test("prompts, the data model line and release notes are neutral", async () => {
+  const fill = listPrompts().find((prompt) => prompt.name === "fill-catalog");
   assert.doesNotMatch(fill.arguments[0].description, ORGANIZATION);
   assert.match(fill.arguments[0].description, /^An icon pack: aws, /);
-  const { ATLAS_PROMPTS } = await load("src/home/connect-info.ts");
-  assert.deepEqual(
-    ATLAS_PROMPTS.find((prompt) => prompt.name === "fill-catalog").arguments,
-    fill.arguments,
-  );
   const { KIND_BEST_FOR } = await load("src/chrome/kind-chrome.ts");
   assert.equal(
     KIND_BEST_FOR.erd,

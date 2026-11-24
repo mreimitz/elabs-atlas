@@ -5,8 +5,7 @@ import { groupNote } from "./group-note.mjs";
 import { MODEL_IMPORT } from "../../tables-and-keys-erd.mjs";
 
 /**
- * DG-112 step 3 — local MCP's prompts (`mcp/prompts/*.md`, served by `server/mcp/prompts.mjs`)
- * on the hosted endpoint: `prompts/list` and `prompts/get`, behind the same API-key
+ * DG-112 step 3 — local MCP's prompts (removed by DG-113) on the hosted endpoint: `prompts/list` and `prompts/get`, behind the same API-key
  * authentication as every tool. The texts are local mode's, adapted only where they name
  * local files or paths. `diagram_kinds`, `spec_schema` and the starters of `diagram_create` are
  * offered hosted (the diagrams group, and core's diagram_create); the runtime image carries no `mcp/` directory, so they live here.
@@ -19,7 +18,7 @@ import { MODEL_IMPORT } from "../../tables-and-keys-erd.mjs";
 
 /**
  * The prompt text the active organization pack words (its `guidance` slots, its spelling of
- * the `hints` key, its icon packs); local mode's `mcp/prompts/*.md` name it `{{pack:<key>}}`.
+ * the `hints` key, its icon packs), as the skills' `{{pack:<key>}}` markers render it.
  */
 export const PACK_PROMPT_TEXT = promptPackText(organization, MODEL_IMPORT);
 

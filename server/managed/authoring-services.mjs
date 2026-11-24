@@ -86,7 +86,7 @@ export function createAuthoringServices({ loadEngine, catalog } = {}) {
 
   return Object.freeze({
     /**
-     * Local `spec_schema` (`server/mcp/tools/spec.mjs`): the v1 dialect schema, or with `kind`
+     * Local `spec_schema` (removed by DG-113): the v1 dialect schema, or with `kind`
      * the v2 schema of that kind (its `oneOf` branch, the keys the kind rejects left out).
      * Pure over the engine: no actor, no catalog. `kind` is checked by the tool.
      */
@@ -105,7 +105,7 @@ export function createAuthoringServices({ loadEngine, catalog } = {}) {
     },
 
     /**
-     * Local `diagram_kinds` (`server/mcp/tools/kinds.mjs`): every kind with its label, whether
+     * Local `diagram_kinds` (removed by DG-113): every kind with its label, whether
      * it is drawn, its best-for line and the starters this release bundles (the files the
      * hosted New diagram lists; the engine carries them, no filesystem is read).
      */
@@ -132,7 +132,7 @@ export function createAuthoringServices({ loadEngine, catalog } = {}) {
     },
 
     /**
-     * Local `diagram_create`'s starter (`server/mcp/tools/workspace.mjs`, `readStarter`): the
+     * Local `diagram_create`'s starter (removed by DG-113): the
      * YAML of the bundled release starter `id` of diagram kind `kind`, built by the engine's
      * `starterBody`, the transform local mode writes (byte for byte). Refusals are
      * `StarterRefusal` with local's wording. No filesystem is read.
@@ -207,7 +207,7 @@ export function createAuthoringServices({ loadEngine, catalog } = {}) {
     },
 
     /**
-     * Local `compose_*`'s read → edit → validate on `text` (`server/mcp/tools/compose.mjs`):
+     * Local `compose_*`'s read → edit → validate on `text` (removed by DG-113):
      * the same edit (`COMPOSE_EDITS`) through the engine's write-back, so every untouched
      * line stays byte-identical. Refusals: `ComposeError` (the target, the kind or the edit),
      * `ComposeInvalid` when the edit adds an error. Errors the text already had before the

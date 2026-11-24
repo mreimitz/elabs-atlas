@@ -1,8 +1,9 @@
 // DG-112: local MCP's spec_compile and compose_* on the hosted endpoint give
-// what local mode gives for the same text. The hosted side runs the private
+// what local mode gave for the same text. The hosted side runs the private
 // content engine (built here, as the managed image builds it) through the
-// hosted tools; the local side runs the real local tools and spec bridge on
-// the app's Vite module pipeline, over the repository catalog (read only).
+// hosted tools; the expected side is what the local tools computed (DG-113
+// removed them), rebuilt from the spec bridge on the app's Vite module
+// pipeline and the shared compose edits, over the repository catalog (read only).
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,8 +20,6 @@ import {
 import { createAuthoringServices } from "../../server/managed/authoring-services.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { createSpecBridge } from "../../server/spec-bridge.mjs";
-import { specTools } from "../../server/mcp/tools/spec.mjs";
-import { kindTools } from "../../server/mcp/tools/kinds.mjs";
 import { COMPOSE_EDITS } from "../../server/compose-edits.mjs";
 import {
   erdFromTablesAndKeys,
@@ -144,12 +143,69 @@ function hosted({ yaml, kind = "diagram", saveRevision } = {}) {
 }
 
 const json = (value) => JSON.parse(JSON.stringify(value));
-const localCompile = async (text) =>
-  json(
-    await specTools
-      .find((tool) => tool.name === "spec_compile")
-      .handler({ text }, { bridge }),
+/** What local `spec_compile` answered: validation, then the resolved AST. */
+const localCompile = async (text) => {
+  const { ok, issues } = await bridge.validate(text);
+  const { ast } = await bridge.check(text);
+  return json({ ok, issues, diagram: ast });
+};
+
+/** What local `spec_schema` answered: the v1 schema, or one kind's v2 branch. */
+function localSchema({ kind }) {
+  if (kind === undefined) return surface.buildArchSchema();
+  const { oneOf, $defs, $schema, description } = surface.buildArchSchemaV2();
+  const branch = oneOf.find((b) => b.properties?.kind?.const === kind);
+  assert.ok(branch, kind);
+  return {
+    $schema,
+    ...branch,
+    title: `brand-ui architecture diagram (dialect v2, kind: ${kind})`,
+    description,
+    $defs,
+  };
+}
+
+/** What local `diagram_kinds` answered, its starters read from the release starters. */
+async function localKinds() {
+  const dir = join(layered, "starters");
+  return Promise.all(
+    surface.DIAGRAM_KINDS.map(async (kind) => {
+      let names = [];
+      try {
+        names = await readdir(join(dir, kind));
+      } catch {
+        // A kind without a starters folder has no starters.
+      }
+      const ids = names
+        .filter((name) => name.endsWith(".yaml"))
+        .map((name) => name.slice(0, -".yaml".length))
+        .filter(
+          (id) =>
+            /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) &&
+            !(kind === "erd" && id === MODEL_IMPORT.starter),
+        )
+        .sort();
+      const starters = [];
+      for (const id of ids) {
+        const meta = surface.starterMeta(
+          await readFile(join(dir, kind, `${id}.yaml`), "utf8"),
+        );
+        starters.push({
+          id,
+          label: meta.label || id,
+          ...(meta.summary && { summary: meta.summary }),
+        });
+      }
+      return {
+        kind,
+        label: surface.KIND_LABELS[kind],
+        drawn: surface.IMPLEMENTED_KINDS.includes(kind),
+        bestFor: surface.KIND_BEST_FOR[kind],
+        starters,
+      };
+    }),
   );
+}
 
 const COMMENTED = [
   "# Exact header comment",
@@ -194,13 +250,12 @@ test("spec_compile answers exactly what local spec_compile answers", async () =>
 // local's output, and the hosted tool reads no catalog.
 test("spec_schema answers exactly what local spec_schema answers", async () => {
   const { call, catalogReads } = hosted();
-  const handler = specTools.find((tool) => tool.name === "spec_schema").handler;
   for (const args of [{}, ...surface.DIAGRAM_KINDS.map((kind) => ({ kind }))]) {
     const result = await call("spec_schema", args);
     assert.equal(result.ok, true, JSON.stringify(args));
     assert.deepEqual(
       result.value,
-      json(await handler(args, { bridge })),
+      json(localSchema(args)),
       JSON.stringify(args),
     );
   }
@@ -219,11 +274,11 @@ test("diagram_kinds lists local's kinds and the starters the release bundles", a
   const { call, catalogReads } = hosted();
   const result = await call("diagram_kinds", {});
   assert.equal(result.ok, true, JSON.stringify(result.value));
-  const localKinds = json(await kindTools[0].handler({}, { bridge })).kinds;
+  const expected = json(await localKinds());
   const hostedKinds = result.value.kinds;
   assert.deepEqual(
     hostedKinds.map(({ starters: _starters, ...rest }) => rest),
-    localKinds.map(({ starters: _starters, ...rest }) => rest),
+    expected.map(({ starters: _starters, ...rest }) => rest),
   );
   // The test checkout's workspace/starters is the release content: same ids, labels, summaries.
   const bundled = await readdir(join(layered, "starters"), {
@@ -239,7 +294,7 @@ test("diagram_kinds lists local's kinds and the starters the release bundles", a
       .sort(),
     files,
   );
-  assert.deepEqual(hostedKinds, localKinds);
+  assert.deepEqual(hostedKinds, expected);
   assert.equal(catalogReads.length, 0);
 });
 
@@ -389,6 +444,37 @@ test("diagram_create refuses a bad starter as invalid-request and writes nothing
   assert.equal(created.length, 0);
 });
 
+// DG-113 moved these from the local diagram_create tests: the refusal names the kind and
+// lists every starter that kind has, so a client can pick one without another call.
+test("diagram_create's starter refusals name the kind and list its starters", async () => {
+  const { call, created } = hosted();
+  const base = { folderId: ID(1), title: "T" };
+  const refusal = async (extra) => {
+    const result = await call("diagram_create", { ...base, ...extra });
+    assert.equal(result.ok, false, JSON.stringify(extra));
+    return JSON.stringify(result.value);
+  };
+  for (const { kind, starters } of await localKinds()) {
+    const list = starters.length
+      ? starters.map((s) => s.id).join(", ")
+      : "none yet";
+    const text = await refusal({ starter: "no-such", starterKind: kind });
+    assert.ok(
+      text.includes(
+        JSON.stringify(
+          `starter "no-such" is not a starter for kind "${kind}"; available: ${list}.`,
+        ).slice(1, -1),
+      ),
+      text,
+    );
+  }
+  const unknown = await refusal({ starter: "blank", starterKind: "gantt" });
+  assert.ok(unknown.includes("gantt"), unknown);
+  for (const kind of surface.DIAGRAM_KINDS)
+    assert.ok(unknown.includes(kind), `${kind}: ${unknown}`);
+  assert.equal(created.length, 0);
+});
+
 /** Local's edit on `text` with the local surface: the text local compose writes. */
 async function localEdit(name, args, text) {
   const { ast } = await bridge.check(text);
@@ -396,6 +482,68 @@ async function localEdit(name, args, text) {
 }
 
 const PRE = { documentId: ID(2), etag: ETAG, expectedRevisionId: ID(3) };
+
+// DG-113 moved these from the local compose tests: a flow back is written `a <- b`, and a
+// protocol reference is checked against the catalog before anything is saved.
+test("compose_add_flows writes direction back as a <- b and checks protocol references before saving", async () => {
+  {
+    const args = {
+      flows: [{ from: "fn", to: "db", direction: "back", label: "reply" }],
+    };
+    const { call, saved } = hosted({ yaml: COMMENTED });
+    const result = await call("compose_add_flows", { ...PRE, ...args });
+    assert.equal(result.ok, true, JSON.stringify(result.value));
+    const written = saved[0].input.yaml;
+    assert.match(written, /^ {2}- fn <- db: reply$/m);
+    assert.equal(
+      written,
+      await localEdit("compose_add_flows", args, COMMENTED),
+    );
+    const { ast } = await bridge.check(written);
+    const flow = ast.flows.find((f) => f.from === "fn" && f.to === "db");
+    assert.equal(flow?.direction, "back");
+  }
+  {
+    const { call, saved } = hosted({ yaml: COMMENTED });
+    const result = await call("compose_add_flows", {
+      ...PRE,
+      flows: [
+        {
+          from: "web",
+          to: "fn",
+          label: "Hub and apps",
+          protocol: "HTTPS 443",
+          protocolRef: "catalog/generic/protocols/web/https",
+          secure: "tls",
+        },
+      ],
+    });
+    assert.equal(result.ok, true, JSON.stringify(result.value));
+    const checked = await bridge.check(saved[0].input.yaml);
+    assert.equal(checked.ok, true, JSON.stringify(checked.issues));
+    const flow = checked.ast.flows.find(
+      (f) => f.from === "web" && f.to === "fn",
+    );
+    assert.equal(flow.protocol, "HTTPS 443");
+    assert.equal(flow.protocolRef, "catalog/generic/protocols/web/https");
+    assert.equal(flow.secure, "tls");
+  }
+  {
+    const { call, saved } = hosted({ yaml: COMMENTED });
+    const result = await call("compose_add_flows", {
+      ...PRE,
+      flows: [
+        {
+          from: "web",
+          to: "fn",
+          protocolRef: "catalog/generic/protocols/missing",
+        },
+      ],
+    });
+    assert.equal(result.ok, false, JSON.stringify(result.value));
+    assert.equal(saved.length, 0);
+  }
+});
 
 test("compose_* write local's exact text, comments and untouched lines included", async () => {
   const cases = [

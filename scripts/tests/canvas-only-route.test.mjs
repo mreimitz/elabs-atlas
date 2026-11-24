@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
-import { viewUrl } from "../../server/mcp/view-url.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { parseRoute, toHash, setManagedRoutes } = (
   await runnerImport(`${root}src/routes/use-hash.ts`, {
@@ -43,16 +42,5 @@ test("preview flags are exact, document-scoped and do not bypass managed routing
     kind: "view",
     path: "a.yaml",
     theme: "dark",
-  });
-});
-
-test("MCP returns an encoded canvas-only document URL without changing origin", () => {
-  const path = "Team Space/銀行 & x=1.yaml";
-  const url = new URL(viewUrl({ origin: "http://localhost:5187" }, path));
-  assert.equal(url.origin, "http://localhost:5187");
-  assert.deepEqual(parseRoute(url.hash), {
-    kind: "doc",
-    path,
-    canvasOnly: true,
   });
 });

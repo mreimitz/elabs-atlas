@@ -69,9 +69,6 @@ const documentGuide = await at("server/managed/mcp/document-guide.mjs");
 const dialect = await at("server/managed/mcp/dialect-guide.mjs");
 const { VENDOR } = await at("server/managed/mcp/authoring-tools.mjs");
 const erd = await at("server/tables-and-keys-erd.mjs");
-const { createPrompts } = await at("server/mcp/prompts.mjs");
-const local = createPrompts();
-const authorDiagram = await local.get("author-diagram", { description: "d" });
 const mapped = erd.erdFromTablesAndKeys(
   { qtr: [{ qName: "t", qFields: [{ qName: "id" }] }] },
   { appId: "a-1" },
@@ -79,7 +76,6 @@ const mapped = erd.erdFromTablesAndKeys(
 const surfaces = {
   hostedAuthor: hosted["author-diagram"].body,
   hostedFillVendor: hosted["fill-catalog"].arguments[0].description,
-  localAuthor: authorDiagram.messages[0].content.text,
   product: JSON.stringify(PRODUCT_GUIDE),
   kinds: JSON.stringify(kindGuide),
   documents: JSON.stringify(documentGuide),
@@ -115,22 +111,14 @@ test("the neutral pack serves the same surfaces without naming an organization",
   const s = surfaces({ ATLAS_PACK: "neutral" });
   for (const [surface, text] of Object.entries(s))
     assert.doesNotMatch(text, organizationWords, surface);
-  for (const text of [s.hostedAuthor, s.localAuthor]) {
-    assert.ok(
-      text.includes(
-        "title: An on-premises ERP and database feeding a SaaS service\n",
-      ),
-    );
-    assert.ok(text.includes("        ref: catalog/aws/lambda\n"));
-    assert.ok(text.includes("`rows`, `hints`, `columns`"));
-  }
-  assert.ok(s.localAuthor.includes("ref: ws/components/saas-tenant # another"));
   assert.ok(
-    s.localAuthor.includes(
-      'For an app use `diagram_create` with `starter: "tables-and-keys"` and `model`.',
+    s.hostedAuthor.includes(
+      "title: An on-premises ERP and database feeding a SaaS service\n",
     ),
   );
-  assert.ok(!s.localAuthor.includes("{{pack:"));
+  assert.ok(s.hostedAuthor.includes("        ref: catalog/aws/lambda\n"));
+  assert.ok(s.hostedAuthor.includes("`rows`, `hints`, `columns`"));
+  assert.ok(!s.hostedAuthor.includes("{{pack:"));
   assert.equal(
     s.hostedFillVendor,
     "An icon pack: aws, azure, gcp, k8s, snowflake, databricks, clickhouse, salesforce, sap, microsoft or oracle.",

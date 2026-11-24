@@ -1,28 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { viewUrl } from "../../server/mcp/view-url.mjs";
 import { refuseNonLocal } from "../../server/local-guard.mjs";
 
-test("view URLs preserve request port and encode every path segment", () => {
-  for (const origin of [
-    "http://localhost:5425",
-    "http://127.0.0.1:9999",
-    "http://[::1]:8080",
-  ]) {
-    const path = "Team Space/銀行 & x=1.yaml";
-    const url = viewUrl({ origin }, path);
-    assert.equal(new URL(url).origin, origin);
-    assert.equal(
-      decodeURIComponent(new URL(url).hash.slice(3).split("&")[0]),
-      path,
-    );
-    assert.ok(url.endsWith("&canvas=only"));
-  }
-  assert.equal(
-    viewUrl({ origin: "http://localhost:5425" }, "a-folder"),
-    undefined,
-  );
-});
 test("only local, same-origin requests can receive a view URL", () => {
   assert.equal(
     refuseNonLocal({

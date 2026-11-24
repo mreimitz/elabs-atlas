@@ -20,7 +20,7 @@ import { ToolArgumentError } from "./errors.mjs";
 import { contractField, etag, paging, uuid } from "./schemas.mjs";
 
 /**
- * DG-112 step 3 — local MCP's component tools (`server/mcp/tools/components.mjs`) on the
+ * DG-112 step 3 — local MCP's component tools (removed by DG-113) on the
  * hosted endpoint, over DG-110's component services (`dependencies.components`, the adapter
  * of `/api/v1/documents/{id}/component*`) and the document and proposal services. A file
  * `path` becomes a document ID; local's `revision` digest becomes the head revision ID

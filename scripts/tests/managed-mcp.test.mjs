@@ -7251,37 +7251,25 @@ test("prompts: local mode's prompts, listed and filled in both eras, only for a 
   assert.deepEqual(calls, []);
 });
 
-test("prompts: the hosted prompts are local mode's, renamed only where a path was", async () => {
-  const dir = new URL("../../mcp/prompts/", import.meta.url);
-  const local = [];
-  for (const name of ["author-diagram", "fill-catalog"]) {
-    const text = await readFile(new URL(`${name}.md`, dir), "utf8");
-    const frontmatter = /^---\n([\s\S]*?)\n---\n?/.exec(text)[1];
-    local.push({ name, frontmatter });
-  }
+test("prompts: the hosted prompts and their arguments", async () => {
   const hosted = listPrompts();
   assert.deepEqual(
     hosted.map((p) => p.name),
-    local.map((p) => p.name),
+    ["author-diagram", "fill-catalog"],
   );
-  for (const prompt of hosted) {
-    const { frontmatter } = local.find((p) => p.name === prompt.name);
-    assert.ok(frontmatter.includes(prompt.description), prompt.name);
-    for (const argument of prompt.arguments)
-      if (argument.name !== "folder")
-        assert.ok(
-          frontmatter.includes(`name: ${argument.name}`),
-          `${prompt.name}.${argument.name}`,
-        );
-  }
-  // author-diagram's local `path` is the hosted `folder`; nothing else differs.
+  // author-diagram's local `path` became the hosted `folder` (DG-112); DG-113 removed the
+  // local prompts.
   assert.deepEqual(
     hosted
       .find((p) => p.name === "author-diagram")
       .arguments.map((a) => a.name),
     ["description", "kind", "folder"],
   );
-  assert.match(local[0].frontmatter, /name: path/);
+  assert.deepEqual(
+    hosted.find((p) => p.name === "fill-catalog").arguments.map((a) => a.name),
+    ["vendor"],
+  );
+  for (const prompt of hosted) assert.ok(prompt.description, prompt.name);
   // Unknown prompts are null (the protocol answers -32602 Unknown prompt).
   assert.equal(getPrompt("nope", {}), null);
 });

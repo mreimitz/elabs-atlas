@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { checkArgs } from "../../server/mcp/handler.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
-import { createToolRegistry } from "../../server/mcp/tools/index.mjs";
 import { managedRoute } from "../../server/managed/routes/index.mjs";
 import { adminRoutes } from "../../server/managed/routes/admin.mjs";
 import { statsRoutes } from "../../server/managed/routes/stats.mjs";
@@ -106,6 +104,56 @@ const operations = Object.entries(contract.paths).flatMap(([path, methods]) =>
 const schemas = contract.components.schemas;
 const actions = contract["x-authorization-actions"];
 const inventory = contract["x-local-operation-inventory"];
+/**
+ * The JSON-Schema subset the request-shape fixtures use (`type` object, array, integer, number,
+ * string or boolean; `properties`, `required`, `additionalProperties: false`, `enum`, `items`),
+ * checked the way an MCP client's arguments are. It lived in the local MCP handler until
+ * DG-113 removed it.
+ * @returns {string | null} the first problem, or null
+ */
+function checkArgs(schema, value, at = "arguments") {
+  const type = schema.type;
+  if (type === "object") {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      return `${at} must be an object.`;
+    for (const key of schema.required ?? []) {
+      if (value[key] === undefined) return `${at}.${key} is required.`;
+    }
+    for (const [key, v] of Object.entries(value)) {
+      const sub = schema.properties?.[key];
+      if (!sub) {
+        if (schema.additionalProperties === false)
+          return `${at}.${key} is not a known argument.`;
+        continue;
+      }
+      const problem = checkArgs(sub, v, `${at}.${key}`);
+      if (problem) return problem;
+    }
+    return null;
+  }
+  if (type === "array") {
+    if (!Array.isArray(value)) return `${at} must be an array.`;
+    for (let i = 0; i < value.length; i++) {
+      const problem = schema.items
+        ? checkArgs(schema.items, value[i], `${at}[${i}]`)
+        : null;
+      if (problem) return problem;
+    }
+    return null;
+  }
+  if (type === "integer" && !Number.isInteger(value))
+    return `${at} must be an integer.`;
+  if (type === "number" && typeof value !== "number")
+    return `${at} must be a number.`;
+  if (type === "string" && typeof value !== "string")
+    return `${at} must be a string.`;
+  if (type === "boolean" && typeof value !== "boolean")
+    return `${at} must be true or false.`;
+  if (schema.enum && !schema.enum.includes(value)) {
+    return `${at} must be one of ${schema.enum.map((e) => JSON.stringify(e)).join(", ")}.`;
+  }
+  return null;
+}
 /**
  * DG-110: the local component REST routes the hosted server serves through
  * these mounted /api/v1 operations instead of at the same local path
@@ -2221,13 +2269,6 @@ test("DG-110 component operations: implemented, authorized, and the local REST i
     ),
     false,
   );
-  // DG-112 step 3: the hosted MCP endpoint offers every local component tool.
-  const componentTools = inventory.filter(
-    (e) => e.transport === "mcp-tool" && e.operation.startsWith("component_"),
-  );
-  assert.equal(componentTools.length, 7);
-  for (const entry of componentTools)
-    assert.equal(entry.status, "implemented", entry.operation);
 });
 
 // DG-108: local mode's `/api/catalog/*` API, served from the hosted database catalog because the
@@ -2538,7 +2579,7 @@ test("DG-58: a diagram download record takes its format and source, and nothing 
     );
 });
 
-test("local REST routes, MCP tools and protocol methods have managed action mappings", async () => {
+test("local REST routes have managed action mappings", async () => {
   const plugin = await readFile(
     new URL("../../server/workspace-plugin.mjs", import.meta.url),
     "utf8",
@@ -2568,57 +2609,15 @@ test("local REST routes, MCP tools and protocol methods have managed action mapp
       .sort(),
     routes.sort(),
   );
+  // DG-113 removed the local MCP endpoint and its tools; the inventory keeps only REST routes.
   assert.deepEqual(
-    inventory
-      .filter((entry) => entry.transport === "mcp-tool")
-      .map((entry) => entry.operation)
-      .sort(),
-    createToolRegistry()
-      .list()
-      .map((tool) => tool.name)
-      .sort(),
+    [...new Set(inventory.map((entry) => entry.transport))],
+    ["rest"],
   );
-  const handler = await readFile(
-    new URL("../../server/mcp/handler.mjs", import.meta.url),
-    "utf8",
-  );
-  const methods = [...handler.matchAll(/case "([^"]+)":/g)].map(
-    (match) => match[1],
-  );
-  assert.deepEqual(
-    inventory
-      .filter((entry) => entry.transport === "mcp-protocol")
-      .map((entry) => entry.operation)
-      .sort(),
-    methods.sort(),
-  );
-  // What the hosted MCP endpoint offers of the local MCP surface: a local
-  // tool is implemented exactly when a managed tool of that name exists.
-  const managed = contract["x-managed-mcp"].tools.map((tool) => tool.name);
   for (const entry of inventory) {
     assert.ok(entry.actions.length);
     for (const action of entry.actions)
       assert.ok(actions[action], `${entry.operation}: ${action}`);
-    if (entry.transport.startsWith("mcp")) {
-      assert.ok(entry.actions.includes("mcp.connect"));
-      assert.ok(
-        ["implemented", "not-offered"].includes(entry.status),
-        entry.operation,
-      );
-    }
-    if (entry.transport === "mcp-tool")
-      assert.equal(
-        entry.status === "implemented",
-        managed.includes(entry.operation),
-        entry.operation,
-      );
-    // DG-112 step 3: prompts are offered; resources are not.
-    if (entry.transport === "mcp-protocol")
-      assert.equal(
-        entry.status === "implemented",
-        !/^resources\//.test(entry.operation),
-        entry.operation,
-      );
     // A local REST route is implemented exactly when the managed server
     // mounts the same method and path (the session and the DG-108 hosted
     // catalog) or, for the DG-110 component routes only, when the mounted

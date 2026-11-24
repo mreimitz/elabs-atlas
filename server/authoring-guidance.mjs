@@ -219,8 +219,8 @@ export function modelImportWording(guidance) {
 
 /**
  * The prompt and skill text the active pack words, from `packGuidance(...)` and the importer's
- * MODEL_IMPORT. Local mode's mcp/prompts/*.md and the skills under mcp/skills/ name these
- * `{{pack:<key>}}` (`renderPackMarkers`); the hosted prompts (server/managed/mcp/prompts.mjs)
+ * MODEL_IMPORT. The skills under mcp/skills/ name these `{{pack:<key>}}`
+ * (`renderPackMarkers`); the hosted prompts (server/managed/mcp/prompts.mjs)
  * interpolate them.
  */
 export function promptPackText(helpers, modelImport) {

@@ -55,14 +55,27 @@ const hosted = createManagedTools({
 });
 const HOSTED = new Set(hosted.map((tool) => tool.name));
 
-// Local mode's registry: every `name: "..."` of server/mcp/tools.
-const LOCAL = new Set();
-const localDir = join(root, "server/mcp/tools");
-for (const file of readdirSync(localDir))
-  for (const [, name] of readFileSync(join(localDir, file), "utf8").matchAll(
-    /\bname: "([a-z_]+)"/g,
-  ))
-    LOCAL.add(name);
+// The retiring local mode's tool names, as its registry declared them before DG-113 removed
+// the local MCP endpoint; references/local-tools.md may still name them.
+const LOCAL = new Set([
+  "workspace_tree",
+  "diagram_read",
+  "diagram_write",
+  "diagram_create",
+  "diagram_move",
+  "diagram_trash",
+  "diagram_kinds",
+  "spec_validate",
+  "spec_compile",
+  "spec_schema",
+  "compose_set",
+  "compose_add_nodes",
+  "compose_add_flows",
+  "catalog_search",
+  "catalog_get",
+  "catalog_missing",
+  "catalog_update",
+]);
 
 /**
  * Reference files no hosted text links, on purpose: the repository-only ones (the repo

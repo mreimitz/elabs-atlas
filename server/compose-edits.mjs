@@ -1,5 +1,5 @@
 /**
- * DG-35 / DG-112 — the compose edits, shared by local MCP (`server/mcp/tools/compose.mjs`)
+ * DG-35 / DG-112 — the compose edits, shared by local MCP (until DG-113 removed it)
  * and hosted MCP (`server/managed/mcp/compose-tools.mjs`). Pure: every function takes the
  * YAML text, its AST and a `surface` with the dialect's write-back (`setEntryKeys`,
  * `setFlowKeys`, `appendEntries`, `nodeItem`, `flowItem`, `refFileOf`): local mode passes

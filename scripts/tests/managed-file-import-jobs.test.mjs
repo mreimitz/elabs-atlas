@@ -133,7 +133,8 @@ function harness(overrides = {}) {
   let now = Date.parse("2026-11-24T10:00:00.000Z");
   const clock = () => now;
   const memory = memoryStore(clock);
-  const calls = { authorize: [], importFile: [], fetch: [] };
+  const calls = { authorize: [], importFile: [], fetch: [], authenticate: [] };
+  const revoked = new Set();
   const intervals = [];
   let importAnswer = async () => ({
     documentId: randomUUID(),
@@ -146,7 +147,12 @@ function harness(overrides = {}) {
     context: {
       store: memory.store,
       clock,
-      authenticate: async () => ({ now: clock() }),
+      authenticate: async (tx, who) => {
+        calls.authenticate.push(who);
+        if (revoked.has(who?.id))
+          throw new StoreError("authentication-required");
+        return { now: clock() };
+      },
     },
     authorize: async (input) => {
       calls.authorize.push(input);
@@ -196,6 +202,7 @@ function harness(overrides = {}) {
     setFetch: (fn) => {
       fetchAnswer = fn;
     },
+    revoke: (who) => revoked.add(who.id),
   };
 }
 
@@ -308,6 +315,52 @@ test("the renew timer extends the lease while the import runs", async () => {
   release();
   await h.jobs.idle();
   assert.equal(h.memory.rows.get(job.jobId).state, "done");
+});
+
+test("the job writes as its person: a person who lost access gets no renewal and no outcome", async () => {
+  const h = harness();
+  let release;
+  h.setImport(
+    () =>
+      new Promise((resolve) => {
+        release = () =>
+          resolve({
+            documentId: randomUUID(),
+            revisionId: randomUUID(),
+            title: "T",
+            report: {},
+          });
+      }),
+  );
+  const job = await h.jobs.start(startInput());
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  // Eligible: the renewal passes the gate as the person and extends the lease.
+  h.calls.authenticate.length = 0;
+  h.advance(30_000);
+  h.intervals[0].fn();
+  await settle();
+  assert.deepEqual(h.calls.authenticate, [actor]);
+  assert.equal(
+    h.memory.rows.get(job.jobId).leaseUntil,
+    "2026-11-24T10:02:00.000Z",
+  );
+  // Access lost mid-import: no renewal, and the outcome is not written.
+  h.revoke(actor);
+  h.advance(30_000);
+  h.intervals[0].fn();
+  await settle();
+  assert.equal(
+    h.memory.rows.get(job.jobId).leaseUntil,
+    "2026-11-24T10:02:00.000Z",
+  );
+  release();
+  await h.jobs.idle();
+  assert.equal(h.memory.rows.get(job.jobId).state, "running");
+  assert.deepEqual(h.calls.authenticate, [actor, actor, actor]);
+  assert.equal(
+    h.memory.writes.some(([kind]) => kind === "finish"),
+    false,
+  );
 });
 
 test("refusals before any job: type, size, source, address, convert service, folder", async () => {

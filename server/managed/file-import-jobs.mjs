@@ -144,30 +144,36 @@ export function createFileImportJobs({
       .digest("hex")}`;
   }
 
-  async function finish(id, outcome) {
+  // The job's own writes (its lease, its outcome) are the person's, like the start that stored
+  // it: each passes the gate as that person, so once they lose access the job writes nothing
+  // more for them (the revocation window). The lease then runs out and the job reads
+  // interrupted.
+  async function finish(id, actor, outcome) {
     try {
-      await c.store.transaction((tx) =>
-        tx.fileImportJobs.finish({
+      await c.store.transaction(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        return tx.fileImportJobs.finish({
           id,
           ...outcome,
-          finishedAt: iso(c.clock()),
-        }),
-      );
+          finishedAt: iso(state.now),
+        });
+      });
     } catch {
-      // The outcome could not be written: the lease runs out and a status read reports the
-      // job interrupted.
+      // The outcome could not be written (or the person has lost access): the lease runs out
+      // and a status read reports the job interrupted.
     }
   }
 
   async function run(job, actor, source) {
     const renew = timers.setInterval(() => {
       c.store
-        .transaction((tx) =>
-          tx.fileImportJobs.renew({
+        .transaction(async (tx) => {
+          const state = await c.authenticate(tx, actor);
+          return tx.fileImportJobs.renew({
             id: job.id,
-            leaseUntil: iso(c.clock() + config.leaseMs),
-          }),
-        )
+            leaseUntil: iso(state.now + config.leaseMs),
+          });
+        })
         .catch(() => {});
     }, config.renewMs);
     renew?.unref?.();
@@ -197,7 +203,7 @@ export function createFileImportJobs({
     } finally {
       timers.clearInterval(renew);
     }
-    await finish(job.id, outcome);
+    await finish(job.id, actor, outcome);
   }
 
   async function start(input) {

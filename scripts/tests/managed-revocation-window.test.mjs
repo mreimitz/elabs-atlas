@@ -1118,6 +1118,12 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-388 file import: the draft, its pictures and their Media filing in one
     // transaction that gates with c.authenticate(tx) before any repository call.
     "file-import-services.mjs": 1,
+    // DG-388 file import jobs: the start (lookup, purge, cap, create), the
+    // status read's expiry of an ended lease, and the job's own lease renewal
+    // and outcome; each gates with c.authenticate(tx, actor) as the person
+    // who started the job before any repository call, so a person who lost
+    // access gets no further write.
+    "file-import-jobs.mjs": 4,
     // DG-181 folder publications: one forwarding wrapper (withProjection);
     // create, approve and decide each gate directly with c.authenticate(tx)
     // before any repository call.

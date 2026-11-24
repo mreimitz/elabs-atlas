@@ -71,19 +71,23 @@ const PENDING_FIGURES: ReadonlySet<string> = new Set([
 /**
  * An unresolved embed: in a Web block (not on paper) a figure directive is its figure, waiting,
  * drawn from the directive's own request; everything else keeps the status placeholder.
+ *
+ * A plain function, not a component: `EmbedContent` returns the waiting figure at the place the
+ * resolved one takes, so React keeps the one figure (its element, reserved box, number and focus)
+ * when the reference answers, instead of replacing it (craft proof walk, 2026-11-24).
  */
-function UnresolvedEmbed({
+function unresolvedEmbed({
   entry,
   request,
   body,
+  web,
 }: {
   entry: EmbedEntry;
   request?: EmbedRequest;
   body?: ReactNode;
-}) {
-  const block = useWebBlock();
-  const paper = useFigureDisplay().paper === true;
-  const web = block !== null && !paper;
+  /** In a Web block and not on paper. */
+  web: boolean;
+}): ReactNode {
   if (!web || !request || !PENDING_FIGURES.has(entry.directive))
     return <EmbedPlaceholder entry={entry} />;
   const waiting: EmbedEntry = { ...entry, attributes: request.attributes };
@@ -114,6 +118,8 @@ function EmbedContent({
   body?: ReactNode;
   under: number;
 }) {
+  const block = useWebBlock();
+  const paper = useFigureDisplay().paper === true;
   const sizeRef = request?.ref;
   switch (entry.state) {
     case "published":
@@ -157,7 +163,12 @@ function EmbedContent({
     case "catalog":
       return <CatalogCard entry={entry} description={body} under={under} />;
     case "unresolved":
-      return <UnresolvedEmbed entry={entry} request={request} body={body} />;
+      return unresolvedEmbed({
+        entry,
+        request,
+        body,
+        web: block !== null && !paper,
+      });
     default:
       return <EmbedPlaceholder entry={entry} />;
   }

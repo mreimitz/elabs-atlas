@@ -2549,9 +2549,40 @@ async function chooseProfileEditor(page, editor) {
   const choice = page
     .locator(`[data-slot="profile-editor-toggle"] [data-editor="${editor}"]`)
     .first();
-  await expect(choice).toBeVisible({ timeout: 30000 });
-  if ((await choice.getAttribute("data-state")) !== "on") await choice.click();
-  await expect(choice).toHaveAttribute("data-state", "on", { timeout: 30000 });
+  // DG-422: a phone's bar is the menu button, the title, the edit pencil and More; a bar too
+  // narrow for its centre folds the same way. Form and Source are then More's radio items.
+  const more = page
+    .locator('[data-slot="diagram-toolbar"] [data-slot="document-file-menu"]')
+    .first();
+  await expect(choice.or(more).first()).toBeVisible({ timeout: 30000 });
+  if (await choice.isVisible()) {
+    if ((await choice.getAttribute("data-state")) !== "on")
+      await choice.click();
+    await expect(choice).toHaveAttribute("data-state", "on", {
+      timeout: 30000,
+    });
+    return;
+  }
+  const item = page
+    .getByRole("menuitemradio")
+    .and(page.locator(`[data-editor="${editor}"]`));
+  const openMore = async () => {
+    await expect(page.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
+    await expect(async () => {
+      if ((await page.getByRole("menu").count()) === 0) await more.click();
+      await expect(item).toBeVisible({ timeout: 3000 });
+    }).toPass({ timeout: 20000 });
+  };
+  await openMore();
+  if ((await item.getAttribute("aria-checked")) !== "true") {
+    await item.click();
+    await openMore();
+  }
+  await expect(item).toHaveAttribute("aria-checked", "true", {
+    timeout: 30000,
+  });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
 }
 
 /**
@@ -41428,15 +41459,48 @@ async function craftProofWalk(origin, { admin, adminName }) {
     ).toBeVisible({ timeout: 60000 });
     await expect(nodes.first()).toBeVisible({ timeout: 60000 });
   };
+  // The figure is drawn in place: the waiting figure the reserved box shows is the one drawn
+  // when its reference answers, never a replacement (2026-11-24: the replaced figure detached
+  // under the walk's scroll and could drop a returning reader's focus).
+  let opened = 0;
   const openDocument = async () => {
+    await admin.evaluate(() => {
+      window.__walkFigureWatch?.disconnect();
+      const seen = (window.__walkFigureSeen = { removed: 0 });
+      const watch = new MutationObserver((records) => {
+        for (const change of records)
+          for (const node of change.removedNodes)
+            if (
+              node instanceof Element &&
+              (node.matches('[data-slot="document-figure"]') ||
+                node.querySelector('[data-slot="document-figure"]'))
+            )
+              seen.removed += 1;
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+      window.__walkFigureWatch = watch;
+    });
     await admin.evaluate((hash) => (location.hash = hash), `#m/doc/${docId}`);
     await expect(
       admin.getByRole("heading", { name: `Proof chapter ${stamp}` }).first(),
     ).toBeVisible({ timeout: 60000 });
-    await figure.scrollIntoViewIfNeeded();
+    // A replaced figure detaches under the scroll; the check below names that defect.
+    await expect(async () => {
+      await figure.scrollIntoViewIfNeeded({ timeout: 5000 });
+    }).toPass({ timeout: 60000 });
     await expect(figure.locator("img").first()).toBeVisible({
       timeout: 60000,
     });
+    const removed = await admin.evaluate(() => {
+      window.__walkFigureWatch?.disconnect();
+      return window.__walkFigureSeen?.removed ?? 0;
+    });
+    opened += 1;
+    record(
+      `${who}: opening the document (${opened}) draws its figure in place, never replaced`,
+      removed === 0,
+      `${removed} figure(s) removed while it opened`,
+    );
   };
   /**
    * Watches for the figure-to-diagram copy (`figure-motion.ts`): each copy laid over the page,
@@ -42037,10 +42101,32 @@ async function craftProofWalk(origin, { admin, adminName }) {
     afterBack.key === historyBefore && afterBack.forward,
     `${historyBefore} -> ${afterBack.key} (forward ${afterBack.forward})`,
   );
+  // The return focuses the figure's link once the figure is drawn (`figure-return-source.ts`
+  // waits up to 5 s for it), not at once: the walk waits for it as a reader's next key would.
+  const focusAfterBack = () =>
+    admin.evaluate(() => {
+      const active = document.activeElement;
+      return {
+        inFigure: Boolean(active?.closest?.('[data-slot="document-figure"]')),
+        tag: active?.tagName ?? null,
+        text: active?.textContent?.trim().slice(0, 40) ?? null,
+      };
+    });
+  let focused = afterBack;
+  await expect
+    .poll(
+      async () => {
+        focused = await focusAfterBack();
+        return focused.inFigure && focused.tag === "A";
+      },
+      { timeout: 6000 },
+    )
+    .toBe(true)
+    .catch(() => {});
   record(
     `${who}: the figure's link has the focus after Back`,
-    afterBack.inFigure && afterBack.tag === "A",
-    JSON.stringify(afterBack),
+    focused.inFigure && focused.tag === "A",
+    JSON.stringify(focused),
   );
   await figure.locator("img").first().hover();
   await openLink.click();
@@ -75039,9 +75125,16 @@ async function feedbackWalk(origin, { admin, adminName }) {
   // scrolls sideways (pen and box), and the marks list ends above Send instead of under it.
   const desktop = admin.viewportSize();
   await admin.setViewportSize({ width: 390, height: 844 });
+  // DG-422: a phone's bar has no lightbulb; the sidebar sheet that Menu opens holds it, with
+  // notifications and theme.
+  const phoneSheet = admin.locator('[data-slot="sidebar"][data-mobile="true"]');
   try {
-    await expect(bulb).toBeVisible({ timeout: 15000 });
-    await bulb.click();
+    await admin.getByRole("button", { name: "Menu", exact: true }).click();
+    const sheetBulb = phoneSheet
+      .getByRole("group", { name: "Feedback, notifications and theme" })
+      .locator("button[data-feedback-button]:not([data-modal-open])");
+    await expect(sheetBulb).toBeVisible({ timeout: 15000 });
+    await sheetBulb.click();
     await expect(overlay).toBeVisible({ timeout: 60000 });
     const phoneArea = await canvas.boundingBox();
     const on = (fx, fy) => [
@@ -75096,6 +75189,10 @@ async function feedbackWalk(origin, { admin, adminName }) {
       .getByRole("button", { name: "Discard", exact: true })
       .click();
     await expect(overlay).toBeHidden({ timeout: 15000 });
+    if (await phoneSheet.isVisible()) {
+      await admin.keyboard.press("Escape");
+      await expect(phoneSheet).toHaveCount(0, { timeout: 10000 });
+    }
   } finally {
     await admin.setViewportSize(desktop);
   }

@@ -37,6 +37,8 @@ Without a usable service every import feature answers **503 `convert-unavailable
 
 The web server refuses a file outside these rules with `invalid-request` 400 before any call. Redirects are never followed, so the token and the file reach the configured service only.
 
+The web server cuts a connection that stays quiet for 15 seconds. While a browser's file import waits on the service, the web server lets that one connection stay quiet for the default deadline plus 30 seconds (150 seconds), then puts the usual limit back once it has answered; so a conversion longer than 15 seconds still reaches the browser, which does not import the file a second time. The story PDF and thumbnail routes do the same for the render service (60 plus 30 seconds).
+
 A 200 answer is JSON:
 
 | Field             | Value                                                                                                                                                                                                                                                                                   |

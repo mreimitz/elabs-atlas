@@ -142,4 +142,34 @@ export function logRequestFailed(
   });
 }
 
+/**
+ * Lets one request wait up to `waitMs` on a slow service while it sends nothing. The server cuts a
+ * socket that stays quiet for its idle limit (`idleTimeoutMs`, 15 s, app.mjs), which cut a file
+ * import whose conversion ran longer while the server went on and saved the draft (fork report
+ * 2026-11-25: the browser saw an error, imported again and got a duplicate). The socket's limit
+ * is raised to `waitMs` (the service's own deadline plus room, so the server's `timeout` still
+ * cuts a call that hangs) and put back when the response finishes or the request goes, unless
+ * something else changed it meanwhile; a keep-alive socket never keeps the longer limit. A limit
+ * already longer than `waitMs`, or none, is left as it is.
+ */
+export function holdForService(req, res, waitMs) {
+  const socket = req.socket;
+  const previous = socket?.timeout;
+  if (
+    !socket ||
+    typeof socket.setTimeout !== "function" ||
+    !Number.isSafeInteger(waitMs) ||
+    !(previous > 0) ||
+    previous >= waitMs
+  )
+    return;
+  socket.setTimeout(waitMs);
+  const restore = () => {
+    if (!socket.destroyed && socket.timeout === waitMs)
+      socket.setTimeout(previous);
+  };
+  res.once("finish", restore);
+  res.once("close", restore);
+}
+
 export const structuredLogger = (entry) => console.log(JSON.stringify(entry));

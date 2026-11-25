@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { json, logSafely } from "../http.mjs";
+import { holdForService, json, logSafely } from "../http.mjs";
 import { defineRoutes, MAX_UPLOAD_BODY_BYTES } from "./table.mjs";
 import {
   UUID,
@@ -20,9 +20,19 @@ import {
 import { readMultipartForm } from "./multipart.mjs";
 import {
   ConvertError,
+  CONVERT_SERVICE_TRANSFER_MARGIN_MS,
   CONVERT_SETUP_MESSAGES,
+  DEFAULT_CONVERT_DEADLINE_MS,
 } from "../convert-service-client.mjs";
 import { ImageFetchError } from "../image-fetch.mjs";
+
+/**
+ * How long an upload may wait, sending nothing, once its body is read: the convert call's own
+ * cut (deadline plus transfer margin) and room to save the draft and its pictures. The server's
+ * 15 s idle limit would otherwise cut every conversion longer than that (`holdForService`).
+ */
+export const FILE_IMPORT_WAIT_MS =
+  DEFAULT_CONVERT_DEADLINE_MS + CONVERT_SERVICE_TRANSFER_MARGIN_MS + 15_000;
 
 /**
  * DG-388 milestone 4: `GET /api/v1/file-import-service` (`readFileImportService`) and
@@ -257,6 +267,7 @@ async function importFile({
     if (typeof form.fileName !== "string" || !form.fileName.length)
       throw invalid();
     const auditRequestId = randomUUID();
+    holdForService(req, res, FILE_IMPORT_WAIT_MS);
     const value = await fileImports.importFile({
       actor,
       folderId: params.folderId,

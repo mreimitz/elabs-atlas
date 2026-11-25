@@ -43,7 +43,12 @@ export async function createManagedServer({
   logger = structuredLogger,
   probeTimeoutMs = 1000,
   maxRequestsPerConnection = 100,
+  // How long a socket may stay quiet before it is cut; a route waiting on a slow service
+  // raises it for its own request (`holdForService`, http.mjs). Tests shrink it.
+  idleTimeoutMs = 15000,
 } = {}) {
+  if (!Number.isSafeInteger(idleTimeoutMs) || idleTimeoutMs < 1)
+    throw new Error("Invalid idle timeout.");
   if (
     !Number.isInteger(maxRequestsPerConnection) ||
     maxRequestsPerConnection < 1 ||
@@ -320,7 +325,7 @@ export async function createManagedServer({
   // queued responses retain HTTP ordering, headers, correlation, and JSON errors.
   server.maxRequestsPerSocket = 0;
   server.maxHeadersCount = 100;
-  server.setTimeout(15000, (socket) => socket.destroy());
+  server.setTimeout(idleTimeoutMs, (socket) => socket.destroy());
   server.on("clientError", (error, socket) => {
     const oversized = error.code === "HPE_HEADER_OVERFLOW";
     socketFailure(

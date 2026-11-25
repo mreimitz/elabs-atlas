@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { defineRoutes } from "./table.mjs";
-import { logSafely } from "../http.mjs";
+import { holdForService, logSafely } from "../http.mjs";
 import {
   TransportError,
   clearedSessionCookies,
@@ -10,7 +10,12 @@ import {
 } from "./transport.mjs";
 import { UUID, invalid, parseQuery } from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
-import { RenderJobError, renderSetupError } from "../render-jobs.mjs";
+import {
+  DEFAULT_RENDER_DEADLINE_MS,
+  RenderJobError,
+  renderSetupError,
+} from "../render-jobs.mjs";
+import { RENDER_SERVICE_TRANSFER_MARGIN_MS } from "../render-service-client.mjs";
 import { RENDER_SETUP_MESSAGES } from "../render-reasons.mjs";
 import { STORY_ID } from "../story-envelope.mjs";
 import { exportRecordError } from "./export-records.mjs";
@@ -166,6 +171,14 @@ export function storyExportError(error, res) {
   return exportRecordError(error);
 }
 
+/**
+ * How long a PDF or a thumbnail may wait on the render service, sending nothing: the render
+ * call's own cut (deadline plus transfer margin) and room to record the export. The server's
+ * 15 s idle limit would otherwise cut a longer render (`holdForService`).
+ */
+export const STORY_RENDER_WAIT_MS =
+  DEFAULT_RENDER_DEADLINE_MS + RENDER_SERVICE_TRANSFER_MARGIN_MS + 15_000;
+
 const usable = (exports) =>
   exports?.configured === true &&
   typeof exports.pdf === "function" &&
@@ -217,6 +230,7 @@ async function createStoryPdf({
     const exports = dependencies.storyExports;
     if (!usable(exports)) throw renderUnavailable(dependencies);
     const auditRequestId = randomUUID();
+    holdForService(req, res, STORY_RENDER_WAIT_MS);
     const result = await exports.pdf({
       actor,
       storyId: params.documentId.toLowerCase(),
@@ -279,6 +293,7 @@ async function getStoryThumbnail({ req, res, params = {}, dependencies }) {
     const query = parseQuery(req.url, { scene, width, revision }, ["scene"]);
     const exports = dependencies.storyExports;
     if (!usable(exports)) throw renderUnavailable(dependencies);
+    holdForService(req, res, STORY_RENDER_WAIT_MS);
     const page = await exports.thumbnail({
       actor,
       storyId: params.documentId.toLowerCase(),

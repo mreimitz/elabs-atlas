@@ -9,6 +9,7 @@ import {
   planRenderPages,
   renderCacheKey,
   renderReadAllowlist,
+  renderReadScope,
   runRenderJob,
   stepBeats,
 } from "../../server/managed/render-jobs.mjs";
@@ -678,6 +679,44 @@ test("the page read allowlist admits only the requester's reader routes", async 
     false,
     "without a configured origin only relative paths pass",
   );
+});
+
+test("the grant reads exactly the template publication the story's manifest names", () => {
+  // The print page compiles every slide against the story's template and reads that
+  // template's publication (its manifest and icons); without it every slide page is a 403
+  // and the PDF fails `page-failed`. Only that one template publication is admitted.
+  const template = "44444444-4444-4444-8444-444444444444";
+  const other = "55555555-5555-4555-8555-555555555555";
+  const asset = "77777777-7777-4777-8777-777777777777";
+  const manifest = {
+    story: STORY,
+    revisionId: STORY_REV,
+    template: {
+      name: "corporate",
+      version: "1.2.0",
+      publicationId: template,
+      pinned: false,
+    },
+    scenes: [],
+    sections: [],
+    routes: [],
+  };
+  assert.deepEqual(renderReadScope(manifest).publications, [template]);
+  const { allows } = renderReadAllowlist(manifest);
+  for (const ok of [
+    `/api/v1/publications/${template}/snapshot`,
+    `/api/v1/publications/${template}`,
+    `/api/v1/publications/${template}/assets/${asset}/content`,
+  ])
+    assert.equal(allows("GET", ok), true, ok);
+  for (const denied of [
+    `/api/v1/publications/${other}/snapshot`,
+    `/api/v1/publications/${other}/assets/${asset}/content`,
+  ])
+    assert.equal(allows("GET", denied), false, denied);
+  // A manifest without a template pointer adds nothing.
+  const { template: _, ...plain } = manifest;
+  assert.deepEqual(renderReadScope(plain).publications, []);
 });
 
 test("the memory cache keeps at most its size, least recently used out", () => {

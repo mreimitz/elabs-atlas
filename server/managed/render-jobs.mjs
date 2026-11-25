@@ -555,7 +555,8 @@ export async function runRenderJob({
  * `origin`. GET only; exact path shapes with lowercase ids, no `..`, no encoded slash, no other
  * origin. Allowed: the story's own manifest; for every readable scene and section, the
  * publication it was read through (and that publication's assets) or else its revision; the
- * template contract (`/api/v1/story-contract`); a revision-pinned or live asset's content.
+ * template contract (`/api/v1/story-contract`) and the one template publication the manifest
+ * names (`template.publicationId`, with its assets); a revision-pinned or live asset's content.
  * Everything else, including view recording (`/visit`, `/views`), sessions and `/mcp`, is denied.
  */
 export function renderReadAllowlist(manifest, { origin = null } = {}) {
@@ -571,6 +572,11 @@ export function renderReadScope(manifest) {
   const publications = new Set();
   const revisions = new Set();
   if (manifest.publicationId) publications.add(manifest.publicationId);
+  // The template publication the story's slides compile against (the manifest's own
+  // `template` pointer: the one the reader may read, or the tenant's default design): the
+  // print page reads its manifest and icons through that publication. Exactly that one.
+  const template = manifest.template?.publicationId;
+  if (typeof template === "string" && template) publications.add(template);
   if (manifest.revisionId)
     revisions.add(`${manifest.story}/${manifest.revisionId}`);
   for (const entry of [...manifest.scenes, ...manifest.sections]) {

@@ -86,9 +86,13 @@ export function slidePlayerCss(
   speeds: BuildSpeeds = DEFAULT_BUILD_SPEEDS,
 ): string {
   const { slideMs, buildMs, ease } = SLIDE_MOTION;
+  // The stage's size is the host's (its width and aspect ratio), never its content's: the canvas
+  // is laid out at the template's size (1920 px wide) and only scaled down. `contain: size`
+  // says so; without it Chromium's print layout counts the canvas's fixed zones toward the
+  // document's width and shrinks every PDF page into its top-left two thirds.
   return `
 :host { display: block; }
-.sv-stage { position: relative; width: 100%; height: 100%; overflow: hidden; --sv-slide: ${slideMs}ms; --sv-build: ${buildMs}ms; --sv-ease: ${ease}; }
+.sv-stage { position: relative; width: 100%; height: 100%; overflow: hidden; contain: size; --sv-slide: ${slideMs}ms; --sv-build: ${buildMs}ms; --sv-ease: ${ease}; }
 .sv-layer { position: absolute; inset: 0; }
 .sv-layer[data-phase="leave"] { pointer-events: none; }
 .sv-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--sv-scale, 1)); }

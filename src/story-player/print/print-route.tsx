@@ -21,6 +21,12 @@ import {
   type SceneSources,
 } from "../page/scene-sources";
 import {
+  figureRenderer,
+  figureStory,
+  renderFigure,
+} from "../../managed/figures/render-figure";
+import { printFigure } from "./print-figure";
+import {
   clearRenderState,
   renderErrorCode,
   setRenderState,
@@ -56,6 +62,19 @@ export function printSources(sources: SceneSources): PrintSources {
   return {
     slide: (scene, signal) => sources.slide(scene, signal),
     adapterFor: (scene) => adapters(scene),
+    // A diagram's or illustration's picture, drawn as the presenter's story map draws it, and
+    // its steps (owner report 2026-11-25: such a scene printed its title and one sentence).
+    figure: (scene, signal) =>
+      printFigure(
+        scene,
+        sources.entry(scene).lens === "visual" ? "visual" : "technical",
+        {
+          render: renderFigure,
+          story: (part, abort) => figureStory(part, abort),
+          hold: (figure) => figureRenderer().hold(figure),
+        },
+        signal,
+      ),
   };
 }
 

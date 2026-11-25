@@ -261,7 +261,8 @@ const kindScenes: {
     scene: {
       id: "k-diagram-bare",
       type: "diagram",
-      title: "Data flow",
+      // Marked too: its composed fallback sentence repeats the title, printed without the marks.
+      title: "Data ==flow==",
       explanation: "How data moves from the sources to the apps.",
     },
     entry: { ref: `ws/${KIND_DOC(2)}`, lens: "technical" },
@@ -344,7 +345,8 @@ const kindScenes: {
     scene: {
       id: "k-video-told",
       type: "video",
-      title: "Product video",
+      // A highlight mark, as a slide title may carry one: printed without the marks.
+      title: "Product ==video==",
       fallback: "A two-minute tour of the product, transcript on request.",
     },
     entry: { src: "https://media.example.test/tour.mp4" },

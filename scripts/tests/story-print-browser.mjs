@@ -31,7 +31,11 @@
  *   a non-empty accessible description and their static fallback; a scene with an authored
  *   fallback prints exactly that text, one without prints its adapter's fallback text or, when
  *   the adapter has none, its accessible description; the image's and the demo poster's
- *   pictures print from their authorized routes; no request leaves the origin.
+ *   pictures print from their authorized routes; no request leaves the origin. A diagram whose
+ *   part can be read prints the part drawn by the figure renderer with its story's steps listed
+ *   beside it (owner report 2026-11-25); one whose part cannot be read prints its text alone.
+ *   A title's highlight marks (`==…==`) reach neither the sheet (title or text) nor the PDF
+ *   outline.
  *
  * Run: node scripts/tests/story-print-browser.mjs
  */
@@ -634,6 +638,35 @@ try {
     const snapshot = (n, contentUrl) => ({
       assets: [{ id: object(n), contentType: "image/svg+xml", contentUrl }],
     });
+    // Owner report 2026-11-25: a diagram scene printed its title and one sentence. The bare
+    // diagram's part is readable here (a starter process with a three-step story): its sheet
+    // prints the part drawn by the figure renderer, with the story's steps beside it. The other
+    // canvas parts stay unreadable (404) and print their text alone.
+    const diagramYaml = await readFile(
+      `${root}workspace/starters/process/sales-handoff.yaml`,
+      "utf8",
+    );
+    const diagramSteps = [...diagramYaml.matchAll(/^ {4}- title: (.+)$/gm)].map(
+      (m) => m[1].trim(),
+    );
+    assert.equal(diagramSteps.length, 3, "the starter's story has three steps");
+    const diagramSnapshot = {
+      root: {
+        snapshotId: `snapshot:${rev(2).replaceAll("-", "")}`,
+        revisionId: rev(2),
+        yaml: diagramYaml,
+        schemaVersion: "1",
+        contentHash: `sha256:${"a".repeat(64)}`,
+        valid: true,
+        diagnostics: [],
+      },
+      components: [],
+      catalog: [],
+      assets: [],
+      rendererVersion: "atlas-1",
+      manifestVersion: 1,
+      manifestHash: `sha256:${"b".repeat(64)}`,
+    };
     const outside = [];
     const { page, errors } = await open("theme=light&kinds=1", {
       setup: async (p) => {
@@ -647,6 +680,10 @@ try {
             return route.fulfill({
               json: { snapshot: snapshot(7, pictureRoutes.told) },
             });
+          if (
+            path === `/api/v1/documents/${doc(2)}/revisions/${rev(2)}/snapshot`
+          )
+            return route.fulfill({ json: diagramSnapshot });
           if (
             path === `/api/v1/documents/${doc(8)}/revisions/${rev(8)}/snapshot`
           )
@@ -680,6 +717,11 @@ try {
           text:
             el.querySelector('[data-slot="story-print-fallback-text"]')
               ?.textContent ?? null,
+          steps: [
+            ...el.querySelectorAll(
+              '[data-slot="story-print-fallback-steps"] li',
+            ),
+          ].map((li) => li.textContent),
           image: img
             ? {
                 src: img.getAttribute("src"),
@@ -711,27 +753,36 @@ try {
       const seen = returned[sheet.scene];
       const authored = manifestScenes.find((s) => s.id === sheet.scene);
       assert.ok(seen.disposed, `${sheet.scene}: adapter disposed`);
-      assert.equal(sheet.title, authored.title, `${sheet.scene}: title`);
+      // A title's highlight marks are not printed (owner report 2026-11-25).
+      assert.equal(
+        sheet.title,
+        authored.title.replaceAll("==", ""),
+        `${sheet.scene}: title`,
+      );
       assert.equal(typeof seen.description, "string", sheet.scene);
       assert.ok(
         seen.description.includes(authored.explanation ?? authored.title),
         `${sheet.scene}: description ${JSON.stringify(seen.description)}`,
       );
+      // The sheet's text is the adapter's, without highlight marks (the canvas adapters'
+      // composed sentence repeats the title).
+      const unmarked = (text) => text.replaceAll("==", "");
+      assert.doesNotMatch(sheet.text, /==/, `${sheet.scene}: text`);
       if (authored.fallback) {
         // The authored fallback is the adapter's static fallback and the sheet's text.
         assert.equal(seen.fallback?.text, authored.fallback, sheet.scene);
-        assert.equal(sheet.text, authored.fallback, sheet.scene);
+        assert.equal(sheet.text, unmarked(authored.fallback), sheet.scene);
       } else if (seen.fallback?.text) {
         // A canvas scene without one composes its own from the title and explanation.
         assert.ok(
           seen.fallback.text.includes(authored.explanation),
           `${sheet.scene}: ${seen.fallback.text}`,
         );
-        assert.equal(sheet.text, seen.fallback.text, sheet.scene);
+        assert.equal(sheet.text, unmarked(seen.fallback.text), sheet.scene);
       } else {
         // No fallback text: the sheet prints the accessible description.
         assert.ok(seen.askedDescription, `${sheet.scene}: description asked`);
-        assert.equal(sheet.text, seen.description, sheet.scene);
+        assert.equal(sheet.text, unmarked(seen.description), sheet.scene);
       }
     }
     // Canvas kinds always have a fallback; the media kinds have one only when authored (or,
@@ -745,9 +796,32 @@ try {
     );
     assert.deepEqual(Object.keys(pictures).sort(), [
       "k-demo-told",
+      "k-diagram-bare",
       "k-image-bare",
       "k-image-told",
     ]);
+    // The readable diagram prints its drawing and its steps; an unreadable one its text alone.
+    const drawnDiagram = printed.find((p) => p.scene === "k-diagram-bare");
+    assert.ok(
+      drawnDiagram.image.drawn && !drawnDiagram.image.hidden,
+      `the diagram's picture prints: ${JSON.stringify(drawnDiagram.image)}`,
+    );
+    assert.match(
+      drawnDiagram.image.src,
+      /^blob:/,
+      "drawn by the figure renderer",
+    );
+    assert.deepEqual(drawnDiagram.steps, diagramSteps, "its steps, in order");
+    for (const id of [
+      "k-diagram-told",
+      "k-illustration-told",
+      "k-illustration-bare",
+    ])
+      assert.deepEqual(
+        printed.find((p) => p.scene === id).steps,
+        [],
+        `${id}: an unreadable part lists no steps`,
+      );
     assert.deepEqual(pictures["k-image-told"], {
       src: pictureRoutes.told,
       alt: "The network overview: boxes for the sites, arrows for links.",
@@ -767,11 +841,32 @@ try {
     });
     assert.equal(pictures["k-demo-told"].src, pictureRoutes.poster);
     assert.ok(pictures["k-demo-told"].drawn, "the demo poster prints");
+    // The PDF outline names every sheet by its title as the reader sees it: no `==` marks.
+    const kindsPdf = readPdf(
+      await page.pdf({
+        preferCSSPageSize: true,
+        printBackground: true,
+        tagged: true,
+        outline: true,
+      }),
+    );
+    assert.deepEqual(
+      kindsPdf.outline.map(([title]) => title),
+      manifestScenes.map((s) => s.title.replaceAll("==", "")),
+      `the outline, without highlight marks:\n${outlineText(kindsPdf.outline)}`,
+    );
+    assert.ok(
+      manifestScenes.some((s) => s.title.includes("==")),
+      "the fixture has a marked title",
+    );
     assert.deepEqual(outside, [], "no request leaves the origin");
     assert.deepEqual(errors, []);
     await page
       .locator('[data-scene="k-image-told"]')
       .screenshot({ path: `${out}print-kinds-image.png` });
+    await page
+      .locator('[data-scene="k-diagram-bare"]')
+      .screenshot({ path: `${out}print-kinds-diagram.png` });
     await page.screenshot({ path: `${out}print-kinds.png`, fullPage: true });
     note(
       `every adapter kind (${KINDS.join(", ")}): fallback and description printed, ${printed.length} sheets`,

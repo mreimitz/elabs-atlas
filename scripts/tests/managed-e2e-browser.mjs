@@ -401,6 +401,7 @@ import {
   waitForHarnessEvent,
 } from "./helpers/managed-dev-harness.mjs";
 import { pdfPageCount } from "../../render-service/service.mjs";
+import { pdfPageExtents } from "./helpers/pdf-page-extent.mjs";
 import { startFakeGitHub } from "./helpers/fake-github.mjs";
 import { startFakeConvertService } from "./helpers/fake-convert-service.mjs";
 import { filesOf, OKF_FIXTURE, zipOf } from "./helpers/markdown-import-zip.mjs";
@@ -89769,6 +89770,27 @@ async function storyExportWalk(origin, { admin, adminName }) {
     `${who}: one PDF page per page of the default route (${expectedPages})`,
     pages === expectedPages,
     `${pages} page objects, ${expectedPages} expected`,
+  );
+  // Each page's content fills its page. Chromium shrinks the whole print when its layout is wider
+  // than the page: the slide canvas (laid out at 1920 px, scaled down) once made it so, and every
+  // page was drawn into its top-left two thirds (owner's export, 2026-11-25).
+  const extents = pdfPageExtents(pdf);
+  const unfilled = extents.filter(
+    (page) =>
+      !(
+        page.drawnWidth >= page.width * 0.98 &&
+        page.drawnHeight >= page.height * 0.98
+      ),
+  );
+  check(
+    `${who}: every page's content fills the page, none is drawn shrunk into its top-left corner`,
+    extents.length === expectedPages && unfilled.length === 0,
+    extents
+      .map(
+        (page) =>
+          `${page.drawnWidth.toFixed(0)}x${page.drawnHeight.toFixed(0)} of ${page.width}x${page.height} pt`,
+      )
+      .join("; "),
   );
   const latin1 = pdf.toString("latin1");
   check(

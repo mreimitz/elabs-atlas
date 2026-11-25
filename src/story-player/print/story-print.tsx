@@ -48,10 +48,12 @@ import { flushSync } from "react-dom";
 import { Button, StatePanel, Text } from "@elabs-ai/components-ui";
 import { PUBLICATION_LINK_LABELS } from "../../managed/publication-link";
 import type { TemplateManifest } from "../../../server/managed/story-template.mjs";
+import { plainText } from "../../../server/managed/story-compile.mjs";
 import type { AdapterScene, SceneAdapter } from "../adapter";
 import type { StoryManifest } from "../manifest";
 import { createPlaceholderAdapter } from "../placeholder-adapter";
 import type { LoadedSlide } from "../slide/slide-adapter";
+import type { PrintFigure } from "./print-figure";
 import { slideFontFamily } from "../slide/slide-fonts";
 import {
   chromeZones,
@@ -88,6 +90,8 @@ export const STORY_PRINT_LABELS = {
   slideFailed: (number: number, title: string) =>
     `${title ? `Slide ${number} \u00b7 ${title}` : `Slide ${number}`} could not be drawn.`,
   retry: "Try again",
+  /** The label of a diagram sheet's step list (never a heading: it would add a bookmark). */
+  steps: "Steps",
 } as const;
 
 /** What the print page reads its sheets through (the route's hosted sources, or a harness's). */
@@ -96,6 +100,14 @@ export interface PrintSources {
   slide(scene: AdapterScene, signal?: AbortSignal): Promise<LoadedSlide>;
   /** The scene type's adapter (`createAdapterRegistry`), for its static fallback. */
   adapterFor(scene: AdapterScene): SceneAdapter;
+  /**
+   * A diagram or illustration scene's picture and step titles (`print-figure.ts`); null for any
+   * other scene. Absent: the sheet shows its adapter's fallback alone.
+   */
+  figure?(
+    scene: AdapterScene,
+    signal?: AbortSignal,
+  ): Promise<PrintFigure | null>;
 }
 
 export interface StoryPrintProps {
@@ -121,6 +133,8 @@ type Content =
       /** The adapter's accessible description (DG-290), carried by every sheet. */
       description: string;
       imageUrl: string | null;
+      /** A diagram's story step titles, listed beside its picture (owner report 2026-11-25). */
+      steps: readonly string[];
     }
   | { kind: "placeholder"; page: PlaceholderPrintPage };
 
@@ -164,11 +178,24 @@ const frames = () =>
     requestAnimationFrame(() => requestAnimationFrame(() => done())),
   );
 
-/** The static fallback of a native scene: its adapter loads, gives its fallback, is disposed. */
+/**
+ * The static fallback of a native scene: its adapter loads, gives its fallback, is disposed. A
+ * diagram or illustration also gets its part's picture (when the adapter gave none) and its
+ * story's step titles (`figure`); the figure is kept until `keep`'s owner lets it go.
+ */
 async function fallbackContent(
   adapter: SceneAdapter,
   signal: AbortSignal,
+  figure?: () => Promise<PrintFigure | null>,
+  keep?: (release: () => void) => void,
 ): Promise<Content> {
+  const drawn = figure
+    ? figure().catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        // A picture that cannot be drawn is left out; the adapter's text still prints.
+        return null;
+      })
+    : Promise.resolve(null);
   try {
     await adapter.load(signal);
   } catch {
@@ -176,13 +203,17 @@ async function fallbackContent(
   }
   try {
     const fallback = adapter.staticFallback();
-    const description = adapter.accessibleDescription().trim();
-    const text = fallback?.text?.trim() || description;
+    // The adapter's sentences repeat the scene's title, marks and all: shown as read.
+    const description = plainText(adapter.accessibleDescription()).trim();
+    const text = plainText(fallback?.text ?? "").trim() || description;
+    const extra = await drawn;
+    if (extra) keep?.(() => extra.release());
     return {
       kind: "static-fallback",
       text,
       description,
-      imageUrl: fallback?.imageUrl ?? null,
+      imageUrl: fallback?.imageUrl ?? extra?.imageUrl ?? null,
+      steps: extra?.steps ?? [],
     };
   } finally {
     adapter.dispose();
@@ -253,6 +284,13 @@ const OUTLINE_BOX =
 const OUTLINE_ONLY =
   "m-0 text-body font-normal whitespace-nowrap text-transparent";
 
+/**
+ * A title as the reader sees it: the slide draws `==Value==` as a highlighted "Value", so the
+ * outline, the hidden headings and a fallback sheet's title and text carry it without the marks
+ * (owner report 2026-11-25: the PDF outline read "AI is everywhere. ==Value== is not.").
+ */
+export const shownTitle = (title: string) => plainText(title);
+
 /** `h1`…`h6` by level. */
 const headingTag = (level: HeadingLevel) => `h${level}` as const;
 
@@ -277,13 +315,13 @@ function Headings({
         const Section = headingTag(level);
         return (
           <Section key={i} className={OUTLINE_ONLY}>
-            {title}
+            {shownTitle(title)}
           </Section>
         );
       })}
       {page.title !== null && !showTitle ? (
         <Title id={titleId} className={OUTLINE_ONLY}>
-          {page.title}
+          {shownTitle(page.title)}
         </Title>
       ) : null}
     </div>
@@ -347,7 +385,7 @@ function SlideSheet({
           beat={beat}
           mode="render"
           plainHeadings
-          label={page.title}
+          label={shownTitle(page.title)}
           {...(loaded.options ? { options: loaded.options } : {})}
         />
       </div>
@@ -360,16 +398,19 @@ function FallbackSheet({
   text,
   description,
   imageUrl,
+  steps,
   titleId,
 }: {
   page: FallbackPrintPage;
   text: string;
   description: string;
   imageUrl: string | null;
+  steps: readonly string[];
   titleId: string;
 }) {
   const Title = headingTag(headingLevels(page).title);
   const descriptionId = useId();
+  const stepsId = useId();
   // The description is the sheet's accessible description; when it is the text shown, it is
   // not repeated (the text is then what the group is described by).
   const extra = description !== "" && description !== text;
@@ -387,15 +428,44 @@ function FallbackSheet({
           id={titleId}
           className="shrink-0 text-title font-semibold break-words"
         >
-          {page.title}
+          {shownTitle(page.title)}
         </Title>
-        {imageUrl ? (
-          <img
-            data-slot="story-print-fallback-image"
-            src={imageUrl}
-            alt={text}
-            className="min-h-0 max-w-full flex-1 self-center rounded-md border object-contain"
-          />
+        {imageUrl || steps.length ? (
+          // The picture fills the sheet's middle; a diagram's steps are listed beside it.
+          <div className="flex min-h-0 flex-1 gap-6">
+            {imageUrl ? (
+              <img
+                data-slot="story-print-fallback-image"
+                src={imageUrl}
+                alt={text}
+                className="size-full min-h-0 min-w-0 flex-1 rounded-md border object-contain"
+              />
+            ) : null}
+            {steps.length ? (
+              <div
+                data-slot="story-print-fallback-steps"
+                className={
+                  imageUrl
+                    ? "flex w-64 shrink-0 flex-col gap-2 overflow-hidden"
+                    : "flex flex-1 flex-col gap-2 overflow-hidden"
+                }
+              >
+                <Text as="p" id={stepsId} className="text-muted-foreground">
+                  {STORY_PRINT_LABELS.steps}
+                </Text>
+                <ol
+                  aria-labelledby={stepsId}
+                  className="m-0 flex list-decimal flex-col gap-1 pl-5"
+                >
+                  {steps.map((step, i) => (
+                    <li key={i} className="break-words">
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
+          </div>
         ) : null}
         {text ? (
           <Text
@@ -478,6 +548,7 @@ function Sheet({
           text={content.text}
           description={content.description}
           imageUrl={content.imageUrl}
+          steps={content.steps}
           titleId={titleId}
         />
       ) : shown.kind === "placeholder" ? (
@@ -535,6 +606,8 @@ export function StoryPrint({
   useEffect(() => {
     if (!pages) return;
     const abort = new AbortController();
+    // The figures the sheets show, let go when the sheets are read again or leave.
+    const releases: (() => void)[] = [];
     setRenderState("loading");
     void (async () => {
       try {
@@ -567,6 +640,10 @@ export function StoryPrint({
               return fallbackContent(
                 sources.adapterFor(page.scene),
                 abort.signal,
+                sources.figure
+                  ? () => sources.figure!(page.scene, abort.signal)
+                  : undefined,
+                (release) => releases.push(release),
               );
             return { kind: "placeholder", page };
           }),
@@ -593,7 +670,10 @@ export function StoryPrint({
         });
       }
     })();
-    return () => abort.abort();
+    return () => {
+      abort.abort();
+      for (const release of releases) release();
+    };
   }, [pages, sources, manifest.story]);
 
   useEffect(() => {

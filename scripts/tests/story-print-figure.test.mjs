@@ -22,7 +22,7 @@ const scene = (type, extra = {}) => ({
   id: "s-1",
   status: "ok",
   type,
-  title: "first-edition Engine anatomy",
+  title: "Engine anatomy",
   capabilities: ["show"],
   documentId: "doc-1",
   revisionId: "rev-1",

@@ -89608,10 +89608,12 @@ async function storyExportButtons(origin, admin, { id, who, configured }) {
  * same person reads, never from the server's planner) and a document outline (bookmarks); the
  * export record header names the record the file was sent after.
  *
- * The render service is a separate private container the dev harness does not start. When the
+ * The render service is a separate private process. `pnpm dev` starts one by default, the
+ * `--ephemeral` server this walk starts only with `--render` (it does not pass that flag). When the
  * walk's environment names one (`ATLAS_RENDER_SERVICE_URL` and `ATLAS_RENDER_SERVICE_TOKEN`, which
- * the harness passes on to the server it starts; against `--origin` they must match that server's)
- * every check above runs. When it names none, the contract's answer is asserted instead
+ * the harness passes on to the server it starts; against `--origin` a server that started its own
+ * render service needs only both set to any value, which turns these checks on) every check above
+ * runs. When it names none, the contract's answer is asserted instead
  * (docs/managed-platform-contract.md, "Story PDF and thumbnails (DG-226)", Availability): 503
  * `render-unavailable`. The file checks are then NOT run, and the step says so in its output
  * and in report.json `skipped`; it is not a pass of the PDF content.

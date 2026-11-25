@@ -200,6 +200,8 @@ test("command line: defaults, ports, flags and refusals", () => {
     json: false,
     verbose: false,
     help: false,
+    render: "auto",
+    convert: "auto",
   });
   assert.equal(parseDevArgs(["--port", "5190"]).port, 5190);
   assert.equal(parseDevArgs(["--port=0"]).port, 0);

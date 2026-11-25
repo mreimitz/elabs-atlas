@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   mkdir,
@@ -8,7 +8,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { layeredStarterContent } from "../server/organization-pack-starters.mjs";
 import { loadOrganizationPack } from "../server/organization-pack.mjs";
-import { localSettings } from "../server/local-settings.mjs";
+import { localSettings, testImageTags } from "../server/local-settings.mjs";
 import { postgresPoolOptions } from "../server/managed/postgres-options.mjs";
 import { releaseName } from "./release/version.mjs";
 
@@ -43,8 +43,15 @@ import { releaseName } from "./release/version.mjs";
  *   (/icons/custom/<file>, database content) to the managed server. The
  *   browser origin is therefore the Vite origin, which is the configured public origin.
  * - Seed content is created through the real services (never SQL) and is idempotent.
+ * - The render service (DG-226: story PDF, scene thumbnails, the MCP story verb render) runs as
+ *   a child process (`node render-service/start.mjs`) on a free 127.0.0.1 port, with a token
+ *   generated per run and kept in memory, allowed to open only the app's own origin. The file
+ *   import converter (DG-388) runs from the local convert image (`pnpm image:convert`) in a
+ *   labelled Docker container published on 127.0.0.1 only. Both stop with the servers; a
+ *   missing Chromium or image leaves that feature off and the app starts anyway
+ *   (`devServicePlan`, `startDevRenderService`, `startDevConvertService`).
  *
- *   pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--verbose]
+ *   pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--no-render] [--no-convert] [--verbose]
  *   pnpm dev:managed:reset --yes      # delete the development database volume
  *
  * `--ephemeral` (used by scripts/dev-managed-check.mjs) uses a throwaway container with
@@ -102,13 +109,17 @@ const LABEL = "atlas.dev";
 // (DG-258: a product's projected icon draws in development too).
 export const PROXY_PATTERN =
   "^/(?:(?:api|health|mcp)(?:[/?]|$)|icons/custom/[^/?]+(?:\\?|$))";
-const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--verbose]
-       node scripts/dev-managed.mjs --external-database [--port <n>] [--no-seed]
+const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--no-render] [--no-convert] [--verbose]
+       node scripts/dev-managed.mjs --external-database [--port <n>] [--no-seed] [--no-render]
        pnpm dev:managed:reset --yes
 
   --port <n>      Browser port of the app (default ${DEV_DEFAULTS.port}; 0 picks a free port)
   --db-port <n>   127.0.0.1 port of the development PostgreSQL (default ${DEV_DEFAULTS.dbPort})
   --no-seed       Do not create the example folders and diagrams
+  --no-render     Do not start the render service (story PDF and thumbnails stay off)
+  --no-convert    Do not start the file import converter ("A file" stays off)
+  --render, --convert
+                  Start that service with --ephemeral too (off there by default)
   --verbose       Log every API request
   --reset --yes   Delete the development database container and volume (all dev data)
   --ephemeral     Throwaway database and state, removed on exit (used by the check)
@@ -149,6 +160,10 @@ export function parseDevArgs(argv) {
     json: false,
     verbose: false,
     help: false,
+    // "auto": on, except with --ephemeral (and, for the converter, --external-database);
+    // see devServicePlan.
+    render: "auto",
+    convert: "auto",
   };
   const seen = new Set();
   for (let i = 0; i < argv.length; i++) {
@@ -202,6 +217,19 @@ export function parseDevArgs(argv) {
         plain();
         options.verbose = true;
         break;
+      case "--render":
+      case "--no-render":
+      case "--convert":
+      case "--no-convert": {
+        plain();
+        const service = flag.replace(/^--(?:no-)?/, "");
+        if (seen.has(`--${service}`) && seen.has(`--no-${service}`))
+          throw new DevUsageError(
+            `--${service} and --no-${service} cannot be combined.`,
+          );
+        options[service] = flag.startsWith("--no-") ? "off" : "on";
+        break;
+      }
       case "--help":
       case "-h":
         options.help = true;
@@ -219,6 +247,8 @@ export function parseDevArgs(argv) {
       ["--reset", options.reset],
       ["--ephemeral", options.ephemeral],
       ["--db-port", seen.has("--db-port")],
+      // The converter is a Docker container, and this mode runs no Docker command.
+      ["--convert", options.convert === "on"],
     ])
       if (given)
         throw new DevUsageError(
@@ -268,7 +298,7 @@ export function requireDevTarget(target) {
 // unit tests can drive them with a fake Docker.
 async function docker(
   args,
-  { timeout = 120000, allowFailure = false, signal } = {},
+  { timeout = 120000, allowFailure = false, signal, env } = {},
 ) {
   try {
     const { stdout } = await exec("docker", args, {
@@ -276,6 +306,9 @@ async function docker(
       killSignal: "SIGKILL",
       maxBuffer: 8_000_000,
       signal,
+      // Extra variables for the Docker client only: `--env NAME` hands a value to a
+      // container without putting it on the command line.
+      ...(env ? { env: { ...process.env, ...env } } : {}),
     });
     return stdout.trim();
   } catch (error) {
@@ -329,10 +362,10 @@ async function ensureImage(image, log, signal, run = docker) {
   await run(["pull", image], { timeout: 900000, signal });
 }
 
-/** The live 5432 binding of a container; anything but one loopback binding fails. */
-async function loopbackPort(name, run = docker) {
+/** The live `containerPort` binding of a container; anything but one loopback binding fails. */
+async function loopbackPort(name, run = docker, containerPort = 5432) {
   const live = await inspect("container", name, run);
-  const ports = live?.NetworkSettings?.Ports?.["5432/tcp"];
+  const ports = live?.NetworkSettings?.Ports?.[`${containerPort}/tcp`];
   if (
     !Array.isArray(ports) ||
     ports.length !== 1 ||
@@ -340,7 +373,7 @@ async function loopbackPort(name, run = docker) {
     !/^\d+$/.test(ports[0].HostPort ?? "")
   )
     throw new DevError(
-      `Container ${name} must publish PostgreSQL on 127.0.0.1 only.`,
+      `Container ${name} must publish ${containerPort === 5432 ? "PostgreSQL" : `port ${containerPort}`} on 127.0.0.1 only.`,
     );
   return Number(ports[0].HostPort);
 }
@@ -1239,7 +1272,7 @@ async function startVite({ provider, port, apiPort, json }) {
   return vite;
 }
 
-function banner({ origin, database, provider, seed, output }) {
+function banner({ origin, database, provider, seed, services, output }) {
   const width = Math.max(...provider.users.map((u) => u.displayName.length));
   const lines = [
     "",
@@ -1249,6 +1282,9 @@ function banner({ origin, database, provider, seed, output }) {
     database.external
       ? "  Database   PostgreSQL from ATLAS_DATABASE_URL (not managed by this script)"
       : `  Database   PostgreSQL 16 in Docker container ${database.container} (127.0.0.1:${database.port}${database.volume ? `, volume ${database.volume}` : ""})`,
+    ...(services
+      ? [`  Render     ${services.render}`, `  Import     ${services.convert}`]
+      : []),
     "",
     "  Open the app in Chrome. Safari drops the secure sign-in cookies on",
     "  http://localhost, so it cannot sign in.",
@@ -1268,7 +1304,7 @@ function banner({ origin, database, provider, seed, output }) {
       "",
     );
   lines.push(
-    "  Ctrl+C stops the app and the API server. The database keeps running;",
+    "  Ctrl+C stops the app, the API server and the services above. The database keeps running;",
     "  `pnpm dev:managed:reset --yes` deletes it.",
     "",
   );
@@ -1375,6 +1411,293 @@ async function headCommit() {
   } catch {
     return null;
   }
+}
+
+/**
+ * The convert (DG-388) and render (DG-226) services the composition gets from the environment,
+ * as `config.mjs` reads them on a deployment: `ATLAS_CONVERT_SERVICE_URL` and
+ * `ATLAS_CONVERT_SERVICE_TOKEN`, `ATLAS_RENDER_SERVICE_URL` and `ATLAS_RENDER_SERVICE_TOKEN`. A
+ * service is passed once either of its two is set (the composition then reports a missing half
+ * as `invalid`); the hosted walk sets the convert pair to its loopback fake. Values are never
+ * printed.
+ */
+export function devServiceSettings(env = process.env) {
+  const pair = (prefix) =>
+    env[`${prefix}_URL`] || env[`${prefix}_TOKEN`]
+      ? {
+          url: env[`${prefix}_URL`] ?? "",
+          token: env[`${prefix}_TOKEN`] ?? "",
+        }
+      : null;
+  const convertService = pair("ATLAS_CONVERT_SERVICE");
+  const renderService = pair("ATLAS_RENDER_SERVICE");
+  return {
+    ...(convertService ? { convertService } : {}),
+    ...(renderService ? { renderService } : {}),
+  };
+}
+
+/**
+ * Which services this start runs itself, as `{ render, convert }`, each `"start"`, `"environment"`
+ * (named by the environment, devServiceSettings, so nothing is started) or a reason it stays off:
+ * `"flag"` (--no-render, --no-convert), `"ephemeral"` (a throwaway run, such as the check and the
+ * hosted walk, starts neither unless --render or --convert asks) or `"external-database"` (that
+ * mode runs no Docker command, and the converter is a container).
+ */
+export function devServicePlan(options, env = process.env) {
+  const named = devServiceSettings(env);
+  const plan = (service, setting, extraOff) => {
+    if (named[setting]) return "environment";
+    if (options[service] === "off") return "flag";
+    if (options[service] === "on") return "start";
+    if (options.ephemeral) return "ephemeral";
+    return extraOff ?? "start";
+  };
+  return {
+    render: plan("render", "renderService"),
+    convert: plan(
+      "convert",
+      "convertService",
+      options.externalDatabase ? "external-database" : undefined,
+    ),
+  };
+}
+
+/**
+ * The `renderService` and `convertService` entries of the composition's `services`: the ones
+ * the environment names (devServiceSettings), else the ones this start runs itself
+ * (startDevRenderService, startDevConvertService results with status `on`).
+ */
+export function devCompositionServices({
+  env = process.env,
+  rendering = null,
+  converting = null,
+} = {}) {
+  return {
+    ...(rendering?.status === "on"
+      ? { renderService: rendering.renderService }
+      : {}),
+    ...(converting?.status === "on"
+      ? { convertService: converting.convertService }
+      : {}),
+    ...devServiceSettings(env),
+  };
+}
+
+/** A bearer token for one run: 43 visible ASCII characters (both services want 32 to 512). */
+export const devServiceToken = () => randomBytes(32).toString("base64url");
+
+/** How long a service start may take before the app starts without it. */
+const SERVICE_START_MS = 60_000;
+
+/**
+ * Starts the render service as a child process: `node render-service/start.mjs` (the
+ * container's entry point, which resolves Chromium through `@playwright/test` in a checkout)
+ * on a free 127.0.0.1 port, allowed to open only `origin`, the app's own (DG-226: the
+ * service loads `origin + pageUrl`, and the render grant checks that `Host`, which Vite's proxy
+ * passes unchanged). Its environment is a short list, never this process's secrets; the
+ * token is generated here and kept in memory.
+ *
+ * Resolves `{ status: "on", renderService: { url, token }, port, close }` once Chromium is up,
+ * or `{ status: "off", reason }` (`"missing"`: no render service in this tree; `"chromium"`:
+ * the browser did not launch; `"failed"`: the service exited or did not start in time), after
+ * stopping the child. `close()` stops it (SIGTERM, then SIGKILL after 5 s).
+ */
+export async function startDevRenderService({
+  origin,
+  log = () => {},
+  signal,
+  script = join(root, "render-service", "start.mjs"),
+  start = spawn,
+  port: choosePort = freePort,
+  token = devServiceToken(),
+  timeoutMs = SERVICE_START_MS,
+} = {}) {
+  if (!existsSync(script)) return { status: "off", reason: "missing" };
+  const port = await choosePort();
+  const env = {
+    ATLAS_RENDER_SERVICE_TOKEN: token,
+    ATLAS_RENDER_ALLOWED_ORIGINS: origin,
+    ATLAS_HOST: "127.0.0.1",
+    PORT: String(port),
+  };
+  // Chromium's location and the system's basics; nothing else of this process.
+  for (const name of ["PATH", "HOME", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH"])
+    if (process.env[name] !== undefined) env[name] = process.env[name];
+  const child = start(process.execPath, [script], {
+    cwd: root,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let exited = child.exitCode !== null;
+  const exit = new Promise((done) => {
+    if (exited) return done();
+    child.once("exit", () => {
+      exited = true;
+      done();
+    });
+    child.once("error", () => {
+      exited = true;
+      done();
+    });
+  });
+  const close = async () => {
+    if (exited) return;
+    child.kill("SIGTERM");
+    const killer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    await exit;
+    clearTimeout(killer);
+  };
+  const state = await new Promise((done) => {
+    let buffered = "";
+    const timer = setTimeout(() => done("failed"), timeoutMs);
+    const finish = (value) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", aborted);
+      done(value);
+    };
+    const aborted = () => finish("failed");
+    signal?.addEventListener("abort", aborted, { once: true });
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk) => {
+      buffered += chunk;
+      let at;
+      while ((at = buffered.indexOf("\n")) >= 0) {
+        const line = buffered.slice(0, at);
+        buffered = buffered.slice(at + 1);
+        let entry = null;
+        try {
+          entry = JSON.parse(line);
+        } catch {
+          // Not a log line of the service.
+        }
+        if (entry?.event === "browser-ready") finish("on");
+        else if (entry?.event === "browser-launch-failed") finish("chromium");
+        // Jobs and browser events after startup; never a token (the service logs none).
+        if (entry?.event && entry.event !== "listening") log(entry);
+      }
+    });
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk) => {
+      for (const line of chunk.split("\n"))
+        if (line.trim()) log({ event: "render-service-output", line });
+    });
+    void exit.then(() => finish("failed"));
+  });
+  if (state !== "on") {
+    await close();
+    return { status: "off", reason: state };
+  }
+  return {
+    status: "on",
+    renderService: { url: `http://127.0.0.1:${port}`, token },
+    port,
+    close,
+  };
+}
+
+/**
+ * The Docker container of the file import converter, one per checkout like the database's. A
+ * throwaway run (--ephemeral --convert) names its own instead (startDevManaged), so it never
+ * replaces the converter of a `pnpm dev` that is running beside it.
+ */
+export const devConvertContainer = (target = DEV_DEFAULTS) =>
+  `${target.container}-convert`;
+
+/**
+ * Starts the file import converter from the local convert image (`pnpm image:convert`, the
+ * `-convert-test` tag of the active pack's local settings): a container labelled as this
+ * harness's, published on a random 127.0.0.1 port only, with a token generated per run and
+ * handed to Docker in the client's environment (`--env NAME`), never on its command line. A
+ * stale container of an earlier run (same `name`, this harness's label) is replaced; one this
+ * harness did not label is left alone. The converter loads its models after it starts, so a
+ * file sent in its first minute answers "busy, try again".
+ *
+ * Resolves `{ status: "on", convertService: { url, token }, port, name, image, close }` or
+ * `{ status: "off", reason, name, image }` (`"image"`: not built; `"foreign"`: the name is taken;
+ * `"failed"`: Docker refused to run it). `close()` removes the container.
+ */
+export async function startDevConvertService({
+  target = DEV_DEFAULTS,
+  image = testImageTags().convert,
+  run = docker,
+  name = devConvertContainer(target),
+  token = devServiceToken(),
+} = {}) {
+  if (!(await inspect("image", image, run)))
+    return { status: "off", reason: "image", name, image };
+  const existing = await inspect("container", name, run);
+  if (existing) {
+    if (existing.Config?.Labels?.[LABEL] !== "convert")
+      return { status: "off", reason: "foreign", name, image };
+    await run(["rm", "--force", name], { timeout: 60000 });
+  }
+  const close = async () => {
+    if (await inspect("container", name, run))
+      await run(["rm", "--force", name], { timeout: 60000 });
+  };
+  try {
+    await run(
+      [
+        "run",
+        "--detach",
+        "--name",
+        name,
+        "--label",
+        `${LABEL}=convert`,
+        "--publish",
+        "127.0.0.1::8091",
+        "--env",
+        "ATLAS_CONVERT_SERVICE_TOKEN",
+        image,
+      ],
+      { env: { ATLAS_CONVERT_SERVICE_TOKEN: token } },
+    );
+    const port = await loopbackPort(name, run, 8091);
+    return {
+      status: "on",
+      convertService: { url: `http://127.0.0.1:${port}`, token },
+      port,
+      name,
+      image,
+      close,
+    };
+  } catch {
+    await close().catch(() => {});
+    return { status: "off", reason: "failed", name, image };
+  }
+}
+
+/** The banner's line for the render service, from its plan and start result. */
+export function renderServiceLine(plan, result) {
+  if (plan === "environment")
+    return "on, the service named by ATLAS_RENDER_SERVICE_URL";
+  if (plan === "flag") return "off (--no-render)";
+  if (plan === "ephemeral") return "off (a throwaway run; --render starts it)";
+  if (result?.status === "on")
+    return `on: story PDF and scene thumbnails (render service on 127.0.0.1:${result.port})`;
+  if (result?.reason === "chromium")
+    return "off: Chromium did not launch (pnpm exec playwright install chromium)";
+  if (result?.reason === "missing")
+    return "off: this tree has no render service";
+  return "off: the render service did not start";
+}
+
+/** The banner's line for the file import converter, from its plan and start result. */
+export function convertServiceLine(plan, result) {
+  if (plan === "environment")
+    return "on, the service named by ATLAS_CONVERT_SERVICE_URL";
+  if (plan === "flag") return "off (--no-convert)";
+  if (plan === "ephemeral") return "off (a throwaway run; --convert starts it)";
+  if (plan === "external-database")
+    return "off (--external-database runs no Docker)";
+  if (result?.status === "on")
+    return `on: "A file" in Create (container ${result.name} on 127.0.0.1:${result.port}; models load in about a minute)`;
+  if (result?.reason === "image")
+    return `off: the image ${result.image} is not built (pnpm image:convert)`;
+  if (result?.reason === "foreign")
+    return `off: a container named ${result.name} exists that pnpm dev did not create`;
+  return "off: the converter container did not start";
 }
 
 /**
@@ -1521,6 +1844,69 @@ export async function startDevManaged(
     // Atlas project with its generated releases document) writes it below `.managed/`, in
     // the active pack's own folder (`stageDevStarterContent`).
     const { directory: starterRoot } = await stageDevStarterContent({ root });
+    // The render service and the file import converter this start runs itself
+    // (devServicePlan); either missing leaves its feature off, as on a deployment without it.
+    const plan = devServicePlan(options, env);
+    let rendering = null;
+    if (plan.render === "start") {
+      output.log("Starting the render service...");
+      rendering = await startDevRenderService({
+        origin,
+        signal: lifecycle.signal,
+        log: (entry) => {
+          if (output.json)
+            return output.write(
+              JSON.stringify({ ...entry, service: "atlas-render" }),
+            );
+          if (entry.event === "browser-ready" && !options.verbose) return;
+          const {
+            event: name,
+            time: _time,
+            service: _service,
+            ...rest
+          } = entry;
+          const details = Object.entries(rest)
+            .map(
+              ([key, value]) =>
+                `${key}=${value !== null && typeof value === "object" ? JSON.stringify(value) : value}`,
+            )
+            .join(" ");
+          output.write(`render  ${name}${details ? ` ${details}` : ""}`);
+        },
+      });
+      if (rendering.status === "on") cleanups.push(() => rendering.close());
+    }
+    lifecycle.check();
+    let converting = null;
+    if (plan.convert === "start") {
+      converting = await startDevConvertService({
+        target,
+        run,
+        ...(options.ephemeral
+          ? {
+              name: `atlas-dev-check-${process.pid}-convert-${randomBytes(4).toString("hex")}`,
+            }
+          : {}),
+      });
+      if (converting.status === "on") cleanups.push(() => converting.close());
+    }
+    lifecycle.check();
+    const serviceLines = {
+      render: renderServiceLine(plan.render, rendering),
+      convert: convertServiceLine(plan.convert, converting),
+    };
+    output.event("dev-managed-services", {
+      render: {
+        plan: plan.render,
+        status: rendering?.status ?? null,
+        reason: rendering?.reason ?? null,
+      },
+      convert: {
+        plan: plan.convert,
+        status: converting?.status ?? null,
+        reason: converting?.reason ?? null,
+      },
+    });
     const store = createPostgresStore({ connectionString, ssl: false });
     cleanups.push(() => store.close());
     if (!(await store.ready()))
@@ -1551,19 +1937,12 @@ export async function startDevManaged(
         // deployment. The hosted walk sets it to its loopback fake GitHub; the composition
         // accepts nothing but the real API or a loopback http origin.
         feedbackGitHubApi: process.env.ATLAS_FEEDBACK_GITHUB_API_URL || null,
-        // DG-388: the convert service for file import, as `config.mjs` reads it on a
-        // deployment (ATLAS_CONVERT_SERVICE_URL and ATLAS_CONVERT_SERVICE_TOKEN). Unset, as
-        // in `pnpm dev`, the Create dialog's "A file" is shown as unavailable; the hosted
-        // walk sets both to its loopback fake.
-        ...(process.env.ATLAS_CONVERT_SERVICE_URL ||
-        process.env.ATLAS_CONVERT_SERVICE_TOKEN
-          ? {
-              convertService: {
-                url: process.env.ATLAS_CONVERT_SERVICE_URL ?? "",
-                token: process.env.ATLAS_CONVERT_SERVICE_TOKEN ?? "",
-              },
-            }
-          : {}),
+        // DG-388 and DG-226: the convert service for file import and the render service
+        // for story PDF and thumbnails, as `config.mjs` reads them on a deployment
+        // (devServiceSettings), else the ones this start runs itself. With neither, the
+        // Create dialog's "A file" is shown as unavailable and the render features answer
+        // 503 render-unavailable; the hosted walk sets the convert pair to its loopback fake.
+        ...devCompositionServices({ env, rendering, converting }),
       },
       logger: output.logger,
       seams: {
@@ -1664,7 +2043,15 @@ export async function startDevManaged(
         })),
         seed,
       });
-    else banner({ origin, database, provider, seed: options.seed, output });
+    else
+      banner({
+        origin,
+        database,
+        provider,
+        seed: options.seed,
+        services: serviceLines,
+        output,
+      });
     return { origin, apiPort, database };
   } catch (error) {
     await lifecycle.stop().catch(() => {});

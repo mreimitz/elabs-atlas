@@ -2,6 +2,28 @@ import { randomUUID } from "node:crypto";
 import { hash, row, requireRow } from "./common.mjs";
 import { StoreError } from "../store-errors.mjs";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Contract D2 (schema 103): the provider-name shape of `identity_provider`
+// and the bounds of `external_subject`, as the table's checks hold them.
+export const IDENTITY_PROVIDER_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+export const EXTERNAL_SUBJECT_MAX = 255;
+// The subject key columns of an upsert: `identityProvider` absent records
+// 'entra', the column's default (a person a grant or invitation names before
+// they first sign in); `externalSubject` absent or null means the
+// provider's subject is the object ID. Anything else is refused before SQL.
+function subjectKeyValues({ identityProvider, externalSubject }) {
+  if (
+    (identityProvider !== undefined &&
+      (typeof identityProvider !== "string" ||
+        !IDENTITY_PROVIDER_PATTERN.test(identityProvider))) ||
+    (externalSubject !== undefined &&
+      externalSubject !== null &&
+      (typeof externalSubject !== "string" ||
+        !externalSubject.length ||
+        externalSubject.length > EXTERNAL_SUBJECT_MAX))
+  )
+    throw new StoreError("invalid-input");
+  return [identityProvider ?? "entra", externalSubject ?? null];
+}
 // Evidence of the last SUCCESSFUL directory eligibility check (G-REVOCATION).
 // Only a complete, sorted, unique lowercase group list may be persisted.
 function eligibilityValues(eligibility) {
@@ -50,6 +72,9 @@ export const SUBJECT_COLUMNS = [
   "suspension_reason",
   "last_sign_in_at",
   "marker_color",
+  // Schema 103 (DG-396, contract D2): where the person came from.
+  "identity_provider",
+  "external_subject",
 ];
 export const subjectRowSql = (id) =>
   `SELECT ${SUBJECT_COLUMNS.map((c) => `s.${c}`).join()},${INVITED} FROM subjects s WHERE s.id=${id}`;
@@ -95,13 +120,26 @@ export function identityRepositories(tx) {
   }
   return {
     subjects: {
-      async upsert({ tenantId, objectId, displayName }) {
+      // A known person (tenant, object ID) keeps the provider and external
+      // subject recorded when the row was created: a sign-in only renews the
+      // display name, so no existing row's key is ever rewritten. A new row
+      // whose (tenant, provider, external subject or object ID) another
+      // person already holds is refused by subjects_provider_subject
+      // (StoreError "conflict"), nothing written.
+      async upsert({
+        tenantId,
+        objectId,
+        displayName,
+        identityProvider,
+        externalSubject,
+      }) {
         tx.write();
+        const key = subjectKeyValues({ identityProvider, externalSubject });
         return row(
           (
             await tx.query(
-              "INSERT INTO subjects(id,tenant_id,object_id,display_name) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,object_id) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING *",
-              [randomUUID(), tenantId, objectId, displayName],
+              "INSERT INTO subjects(id,tenant_id,object_id,display_name,identity_provider,external_subject) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id,object_id) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING *",
+              [randomUUID(), tenantId, objectId, displayName, ...key],
             )
           ).rows[0],
         );

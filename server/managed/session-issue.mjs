@@ -2,6 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { objectIdPattern } from "./identity-config.mjs";
 import { IdentityError } from "./identity-errors.mjs";
 import { COOKIE_NAMES } from "./routes/transport.mjs";
+import {
+  EXTERNAL_SUBJECT_MAX,
+  IDENTITY_PROVIDER_PATTERN,
+} from "./repositories/identity.mjs";
 
 /**
  * Shared session issuance (DG-72; owner decisions of 2026-10-04).
@@ -20,9 +24,13 @@ import { COOKIE_NAMES } from "./routes/transport.mjs";
  *    (G-REVOCATION), before the refusal returns.
  * 2. The evidence must name this tenant and object ID and be eligible,
  *    complete and unexpired.
- * 3. One exclusive policy transaction: the subject row is created or its
- *    display name refreshed; a loss of eligibility recorded at or after this
- *    evidence was obtained refuses the sign-in (a sign-in racing a
+ * 3. One exclusive policy transaction: the subject row is created (with
+ *    the identity's provider kind and, for a provider whose own subject is
+ *    not the object ID, that subject: schema 103, contract D2) or its
+ *    display name refreshed; a new row whose provider subject another person
+ *    already holds is refused by the subject key's unique index; a loss of
+ *    eligibility recorded at or after this evidence was obtained refuses the
+ *    sign-in (a sign-in racing a
  *    revocation); an Atlas suspension refuses it even while the directory
  *    still allows the person; the browser's previous session is revoked; and
  *    the new session stores the eligibility evidence (check time, identity
@@ -87,13 +95,18 @@ export function eligibilityRecord(evidence) {
 }
 
 /**
- * `createSessionIssuance({config,store,directory,clock?})` for one identity:
- * `config` is its validated identity configuration and `directory` the same
- * directory that decides its later rechecks.
+ * `createSessionIssuance({config,store,directory,provider,clock?})` for one
+ * identity: `config` is its validated identity configuration, `directory`
+ * the same directory that decides its later rechecks, and `provider` the
+ * adapter kind (`identity_provider` of a subject it creates, contract D2),
+ * fixed at composition, never taken from a sign-in.
  *
- * - `issue({objectId,returnPath,previousSessionToken?})` after the provider
- *   has proven `objectId` and consumed the login attempt whose (validated)
- *   `returnPath` it passes on. Returns the `completeLogin` result
+ * - `issue({objectId,externalSubject?,returnPath,previousSessionToken?})`
+ *   after the provider has proven `objectId` and consumed the login attempt
+ *   whose (validated) `returnPath` it passes on. `externalSubject` is the
+ *   provider's own identifier for the person when that is not the object ID
+ *   (1 to 255 characters); Entra and the development sign-in pass none.
+ *   Returns the `completeLogin` result
  *   `{actor,subjectEvidence,returnPath,cookies}`.
  * - `revokeSubject(subjectId)`: the positive-loss revocation the identity's
  *   own recheck uses as well.
@@ -102,10 +115,13 @@ export function createSessionIssuance({
   config,
   store,
   directory,
+  provider,
   clock = Date.now,
 }) {
   if (
     !config ||
+    typeof provider !== "string" ||
+    !IDENTITY_PROVIDER_PATTERN.test(provider) ||
     typeof store?.transaction !== "function" ||
     typeof store?.read !== "function" ||
     typeof directory?.inspect !== "function"
@@ -117,10 +133,19 @@ export function createSessionIssuance({
       { policyMutation: true },
     );
 
-  async function issue({ objectId, returnPath, previousSessionToken } = {}) {
+  async function issue({
+    objectId,
+    externalSubject = null,
+    returnPath,
+    previousSessionToken,
+  } = {}) {
     if (
       typeof objectId !== "string" ||
       !objectIdPattern.test(objectId) ||
+      (externalSubject !== null &&
+        (typeof externalSubject !== "string" ||
+          !externalSubject.length ||
+          externalSubject.length > EXTERNAL_SUBJECT_MAX)) ||
       typeof returnPath !== "string"
     )
       throw authenticationRequired();
@@ -157,11 +182,21 @@ export function createSessionIssuance({
     const actor = await store.transaction(
       async (tx) => {
         if (evidence.expiresAt <= clock()) throw authenticationRequired();
-        const subject = await tx.subjects.upsert({
-          tenantId: config.tenantId,
-          objectId: evidence.objectId,
-          displayName: evidence.displayName,
-        });
+        let subject;
+        try {
+          subject = await tx.subjects.upsert({
+            tenantId: config.tenantId,
+            objectId: evidence.objectId,
+            displayName: evidence.displayName,
+            identityProvider: provider,
+            externalSubject,
+          });
+        } catch (error) {
+          // Another person holds this provider subject
+          // (subjects_provider_subject): the same non-leaking refusal.
+          if (error?.code === "conflict") throw authenticationRequired();
+          throw error;
+        }
         // Same exclusive policy lock as revokeSubject: evidence obtained
         // before a recorded revocation cannot create a session after it.
         if (

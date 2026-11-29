@@ -8,6 +8,7 @@ import * as oidc from "openid-client";
 import { validateIdentityConfig } from "../../../server/managed/identity-config.mjs";
 import { createEntraIdentity } from "../../../server/managed/identity.mjs";
 import { createEntraDirectory } from "../../../server/managed/directory.mjs";
+import { StoreError } from "../../../server/managed/store-errors.mjs";
 
 export const tenantId = "11111111-1111-4111-8111-111111111111";
 export const objectId = "22222222-2222-4222-8222-222222222222";
@@ -77,12 +78,37 @@ export function memoryStore(clock) {
         },
       },
       subjects: {
-        upsert: async (row) => {
+        upsert: async ({
+          identityProvider = "entra",
+          externalSubject = null,
+          ...row
+        }) => {
           let previous = [...state.subjects.values()].find(
             (item) => item.objectId === row.objectId,
           );
+          // The subject key of schema 103 as PostgreSQL holds it: a new row
+          // whose (tenant, provider, external subject or object ID) another
+          // row already has is refused (subjects_provider_subject); a known
+          // row keeps the provider and external subject it was created with.
+          const key = (item) =>
+            `${item.tenantId}\n${item.identityProvider ?? "entra"}\n${item.externalSubject ?? item.objectId}`;
+          if (
+            !previous &&
+            [...state.subjects.values()].some(
+              (item) =>
+                key(item) ===
+                key({ ...row, identityProvider, externalSubject }),
+            )
+          )
+            throw new StoreError("conflict");
           previous = {
             ...row,
+            identityProvider: previous
+              ? (previous.identityProvider ?? "entra")
+              : identityProvider,
+            externalSubject: previous
+              ? (previous.externalSubject ?? null)
+              : externalSubject,
             eligibilityRevokedAt: previous?.eligibilityRevokedAt ?? null,
             // An Atlas suspension (schema 9) survives a sign-in's upsert.
             ...(previous?.suspendedAt != null

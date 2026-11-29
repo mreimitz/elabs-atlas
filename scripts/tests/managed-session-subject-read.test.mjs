@@ -7,12 +7,16 @@ import { randomUUID } from "node:crypto";
 import { readModelRepositories } from "../../server/managed/repositories/read-models.mjs";
 import { recheckServiceSession } from "../../server/managed/service-context.mjs";
 import { row } from "../../server/managed/repositories/common.mjs";
-import { identityRepositories } from "../../server/managed/repositories/identity.mjs";
+import {
+  identityRepositories,
+  SUBJECT_COLUMNS as PRODUCTION_SUBJECT_COLUMNS,
+} from "../../server/managed/repositories/identity.mjs";
 import { createAdministratorAuthority } from "../../server/managed/facts.mjs";
 
-// The subjects row `subjects.get` reads, in table order (spelled out here so
-// this file does not depend on the repository's export; managed-identity's
-// DB test proves the export names exactly these columns of the table).
+// The subjects row `subjects.get` reads, in table order. Spelled out here so
+// the fake row below names every column; the first test holds it equal to
+// the repository's export, and managed-identity's DB test proves the export
+// names exactly the table's columns.
 const SUBJECT_COLUMNS = [
   "id",
   "tenant_id",
@@ -28,12 +32,18 @@ const SUBJECT_COLUMNS = [
   "suspension_reason",
   "last_sign_in_at",
   "marker_color",
+  "identity_provider",
+  "external_subject",
 ];
 const tenantId = randomUUID(),
   subjectId = randomUUID(),
   objectId = randomUUID(),
   sessionId = randomUUID(),
   NOW = Date.parse("2026-11-11T10:00:00Z");
+
+test("the column list here is the repository's SUBJECT_COLUMNS, in order", () => {
+  assert.deepEqual(SUBJECT_COLUMNS, PRODUCTION_SUBJECT_COLUMNS);
+});
 
 function database() {
   return {
@@ -61,6 +71,8 @@ function database() {
       suspension_reason: null,
       last_sign_in_at: new Date(NOW - 60000),
       marker_color: null,
+      identity_provider: "entra",
+      external_subject: null,
       invited: false,
     },
     session: {

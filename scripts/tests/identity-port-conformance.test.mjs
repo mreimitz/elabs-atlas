@@ -9,9 +9,9 @@
 // otherwise. Entra runs twice: application directory access without people
 // search (the configuration default), and delegated access with a held-token
 // vault and people search (what the Azure template deploys). Case 25 (two
-// people with one provider subject, refused by a
-// unique index) needs the subject-key migration and is not run here; the
-// subject row is still keyed by (tenant, object ID) today.
+// people with one provider subject) runs over the harness store's model of
+// the subject key index (schema 103); managed-subject-key-migration.test.mjs
+// proves the index itself on PostgreSQL.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -1089,6 +1089,40 @@ conformance(
     f.down();
     const answer = await f.identity.ready();
     assert.equal(answer, false);
+  },
+);
+
+conformance(
+  25,
+  "two people with the same provider subject: the second is refused by the unique index",
+  null,
+  async (f) => {
+    // A first person whose provider subject (schema 103: identity_provider
+    // and external_subject, contract D2) is the subject this adapter proves
+    // for f.person, under another object ID.
+    const first = {
+      id: randomUUID(),
+      tenantId: f.config.tenantId,
+      objectId: randomUUID(),
+      displayName: "First person",
+      identityProvider: f.kind,
+      externalSubject: f.person,
+      eligibilityRevokedAt: null,
+    };
+    f.state.subjects.set(first.id, { ...first });
+    await assert.rejects(f.signIn(), code("authentication-required"));
+    assert.equal(sessionsOf(f).length, 0);
+    assert.equal(subjectOf(f), null);
+    assert.deepEqual(f.state.subjects.get(first.id), first);
+    // Without the first person the same sign-in records this adapter's
+    // kind, and no external subject: its subject is the object ID.
+    f.state.subjects.delete(first.id);
+    const result = await f.signIn();
+    assert.equal(sessionsOf(f).length, 1);
+    const subject = subjectOf(f);
+    assert.equal(subject.id, result.actor.id);
+    assert.equal(subject.identityProvider, f.kind);
+    assert.equal(subject.externalSubject, null);
   },
 );
 

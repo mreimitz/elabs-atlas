@@ -592,7 +592,13 @@ export function assembleIdentity({
   const { release, signOut } = parts.session;
   // Everything after the adapter has proven the subject: shared with every
   // sign-in provider (session-issue.mjs).
-  issuance = createSessionIssuance({ config, store, directory, clock });
+  issuance = createSessionIssuance({
+    config,
+    store,
+    directory,
+    provider: kind,
+    clock,
+  });
   const principals = principalInspection(directory);
   // Directory access `delegated` (owner decision 2026-10-11): a re-check
   // needs the person's own held token, so the window is one absolute

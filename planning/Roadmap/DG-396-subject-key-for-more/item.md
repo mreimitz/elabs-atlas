@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Subject key for more than one identity provider"
 description: "A person's record says which identity provider it came from and holds that provider's own identifier, added to the schema without touching any existing row or grant."
 tags: ["roadmap", "DG-396"]
-timestamp: "2026-11-21T17:16:58Z"
+timestamp: "2026-11-29T16:30:00Z"
 status: "planned"
 depends_on: ["DG-395"]
 mcp: "n/a: schema change, no hosted capability"
@@ -34,6 +34,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 2. The session recheck's subject column list and its guard test change in this item (spike S3: `managed-identity` fails otherwise), and a signed-in request against the previous release passes after the migration.
 3. An export taken before the migration imports after it; an export taken after it carries the two columns.
 4. Every database suite the change reaches is green in the supervisor's proof run (spike S3 ran 8 of 20).
+5. Conformance case 25 of `scripts/tests/fixtures/identity-port/conformance-cases.md` (two people with the same provider subject: the second is refused by the unique index) runs in the identity port suite for every adapter. DG-395 left it out because it needs this item's index (DG-395 review, 2026-11-29).
 
 ## Dependencies
 

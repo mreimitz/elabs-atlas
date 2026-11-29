@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Pack contract 2 and the pack test kit"
 description: "Organization packs declare the Atlas versions they work with, carry no deployment settings, and test themselves only through a published test kit."
 tags: ["roadmap", "DG-392"]
-timestamp: "2026-11-21T17:16:52Z"
-status: "planned"
+timestamp: "2026-11-29T13:30:00Z"
+status: "active"
 depends_on: ["DG-390"]
 mcp: "n/a: pack format and build tooling, no hosted capability"
 ---

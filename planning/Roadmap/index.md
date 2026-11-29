@@ -75,6 +75,13 @@
 * [Pilot acceptance: the steps only the owner or a live system can do](DG-456-pilot-acceptance/) - Browse pilot acceptance: the steps only the owner or a live system can do.
 * [Readiness accepts a newer add-only database schema](DG-457-readiness-accepts-a-newer/) - Browse readiness accepts a newer add-only database schema.
 * [Core tests pass under an organization pack](DG-462-core-tests-under-pack/) - Browse core tests pass under an organization pack.
+* [Illustration kit: camera as a parameter and exact curves](DG-470-illustration-kit-camera-as/) - Browse illustration kit: camera as a parameter and exact curves.
+* [Line look profile for object figures](DG-471-line-look-profile-for/) - Browse line look profile for object figures.
+* [Figure model: an object described as data](DG-472-figure-model-an-object/) - Browse figure model: an object described as data.
+* [Illustration skill: object figures](DG-473-illustration-skill-object-figures/) - Browse illustration skill: object figures.
+* [Live figures: assembly, hero response, turn and zoom](DG-474-live-figures-assembly-hero/) - Browse live figures: assembly, hero response, turn and zoom.
+* [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
+* [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

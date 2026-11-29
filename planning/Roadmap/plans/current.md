@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-24T12:00:19Z"
+timestamp: "2026-11-29T17:40:00Z"
 status: "active"
 ---
 
@@ -216,6 +216,10 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 ## External authoring package and focused skills (2026-11-01)
 
 [DG-302–DG-307 delivery plan](2026-11-01-external-authoring-skills-plan.md): canonical distribution and capabilities first, focused skills and shared toolkit next, then hosted illustration builds and cross-client evaluation. This is planned authoring work and does not alter existing platform priority or release holds. Story authoring and illustration playback remain with their existing items.
+
+## Line figures and live figures (2026-11-29)
+
+[DG-470 to DG-476 delivery plan](2026-11-29-line-figures-plan.md): the kit's camera and curves, a line look profile, a figure model with its hosted build, the skill for object figures, live figures on a bundled engine, story integration and five styles that print as themselves. Unscheduled: outside internal V1 and without effect on existing priority or release holds. Every owner decision the track needs was taken on 2026-11-29 and is listed in the plan.
 
 ## Stories rework (2026-11-21)
 

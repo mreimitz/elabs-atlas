@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-29T12:16:42Z"
+timestamp: "2026-11-29T16:59:13Z"
 status: "active"
 ---
 
@@ -30,6 +30,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [2026-10-12-dg-134-access-dialog-plan](plans/2026-10-12-dg-134-access-dialog-plan.md) — DG-134 one access dialog and Public co-owners — implementation plan · `active`
 * [2026-11-01-external-authoring-skills-plan](plans/2026-11-01-external-authoring-skills-plan.md) — External Atlas authoring: one server, focused skills and shared tooling · `active`
 * [2026-11-01-free-folder-structure-plan](plans/2026-11-01-free-folder-structure-plan.md) — Free folder structure — Personal, Shared with me, Public and Catalog · `active`
+* [2026-11-29-line-figures-plan](plans/2026-11-29-line-figures-plan.md) — Line figures and live figures: order and how one orchestrator runs it · `planned`
 * [current](plans/current.md) — Current roadmap · `active`
 * [execution-guidance](plans/execution-guidance.md) — Roadmap execution guidance · `active`
 * [item-index](plans/item-index.md) — Atlas roadmap — organization internal platform first · `active`
@@ -81,10 +82,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `active`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-391-release-scripts-channels-and](DG-391-release-scripts-channels-and/item.md) — Release scripts, channels and the upgrade check · `active`
-* [DG-392-pack-contract-2-and](DG-392-pack-contract-2-and/item.md) — Pack contract 2 and the pack test kit · `planned`
+* [DG-392-pack-contract-2-and](DG-392-pack-contract-2-and/item.md) — Pack contract 2 and the pack test kit · `active`
 * [DG-393-edition-repository-template](DG-393-edition-repository-template/item.md) — Edition repository template · `planned`
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
-* [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `planned`
+* [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `active`
 * [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `planned`
 * [DG-397-personal-sign-in-with](DG-397-personal-sign-in-with/item.md) — Personal sign-in with Better Auth · `planned`
 * [DG-398-team-sign-in-invite](DG-398-team-sign-in-invite/item.md) — Team sign-in: invite anyone by email · `planned`
@@ -93,7 +94,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-400-scim-provisioning](DG-400-scim-provisioning/item.md) — SCIM provisioning · `planned`
 * [DG-401-setup-wizard-on-an](DG-401-setup-wizard-on-an/item.md) — Setup wizard on an empty database · `planned`
 * [DG-402-deploy-kit-with-the](DG-402-deploy-kit-with-the/item.md) — Deploy kit with the compose and Azure targets · `planned`
-* [DG-403-mail-scheduler-and-storage](DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `planned`
+* [DG-403-mail-scheduler-and-storage](DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `active`
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
 * [DG-406-rewrite-history-former-name](DG-406-rewrite-history-former-name/item.md) — Rewrite git history to remove the former organization's name before going public · `planned`
@@ -105,6 +106,13 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-457-readiness-accepts-a-newer](DG-457-readiness-accepts-a-newer/item.md) — Readiness accepts a newer add-only database schema · `planned`
 * [DG-462-core-tests-under-pack](DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `planned`
+* [DG-470-illustration-kit-camera-as](DG-470-illustration-kit-camera-as/item.md) — Illustration kit: camera as a parameter and exact curves · `planned`
+* [DG-471-line-look-profile-for](DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `planned`
+* [DG-472-figure-model-an-object](DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `planned`
+* [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `planned`
+* [DG-474-live-figures-assembly-hero](DG-474-live-figures-assembly-hero/item.md) — Live figures: assembly, hero response, turn and zoom · `planned`
+* [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
+* [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

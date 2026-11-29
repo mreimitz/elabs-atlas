@@ -31,4 +31,4 @@ No linked research yet.
 
 ## Source
 
-- Fork handoff from first-edition-atlas, 2026-11-25, relayed 2026-11-29 (notes in that repo, .claude/handoff/elabs-*.md). Upstream pin 168c7a96.
+- Fork handoff, 2026-11-25, relayed 2026-11-29 (notes kept in the fork repository). Upstream pin 168c7a96.

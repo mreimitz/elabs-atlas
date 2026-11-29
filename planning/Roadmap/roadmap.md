@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-29T08:33:35Z"
+timestamp: "2026-11-29T09:22:29Z"
 status: "active"
 ---
 
@@ -104,10 +104,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-457-readiness-accepts-a-newer](DG-457-readiness-accepts-a-newer/item.md) — Readiness accepts a newer add-only database schema · `planned`
-* [DG-458-render-grant-many-groups](DG-458-render-grant-many-groups/item.md) — Render grants for people in many directory groups · `planned`
-* [DG-459-starter-product-catalog-bound](DG-459-starter-product-catalog-bound/item.md) — Starter run survives a renamed product that holds its catalog entry · `planned`
-* [DG-460-pack-release-entries](DG-460-pack-release-entries/item.md) — An organization pack adds its own release entries · `planned`
-* [DG-461-red-tests-after-dg343](DG-461-red-tests-after-dg343/item.md) — Tests red on main after DG-343 and recent landings · `planned`
 * [DG-462-core-tests-under-pack](DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
@@ -451,6 +447,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-451-folder-restore-answer-shows](completed/DG-451-folder-restore-answer-shows/item.md) — Folder restore answer shows the folder's parent · `done`
 * [DG-452-mcp-media-changes-on](completed/DG-452-mcp-media-changes-on/item.md) — MCP Media changes on Public documents need editLive · `done`
 * [DG-453-mcp-file-import-into](completed/DG-453-mcp-file-import-into/item.md) — MCP file import into a Personal draft · `done`
+* [DG-458-render-grant-many-groups](completed/DG-458-render-grant-many-groups/item.md) — Render grants for people in many directory groups · `done`
+* [DG-459-starter-product-catalog-bound](completed/DG-459-starter-product-catalog-bound/item.md) — Starter run survives a renamed product that holds its catalog entry · `done`
+* [DG-460-pack-release-entries](completed/DG-460-pack-release-entries/item.md) — An organization pack adds its own release entries · `done`
+* [DG-461-red-tests-after-dg343](completed/DG-461-red-tests-after-dg343/item.md) — Tests red on main after DG-343 and recent landings · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

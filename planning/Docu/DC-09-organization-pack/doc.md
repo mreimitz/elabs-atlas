@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Organization pack and open-source split"
 description: "How Atlas separates a neutral core from one organization pack: the inventory, the pack seam, the neutral seed, the guard and the cut rehearsal."
 tags: ["documentation", "DC-09"]
-timestamp: "2026-11-24T04:35:52Z"
+timestamp: "2026-11-29T09:21:57Z"
 status: "current"
 ---
 
@@ -243,3 +243,18 @@ Completed 2026-11-23. Roadmap item: [DG-359](/Roadmap/completed/DG-359-neutral-p
 **Where the code lives:**
 
 - `scripts/tests/`
+
+### DG-460 — An organization pack adds its own release entries
+
+Completed 2026-11-29. Roadmap item: [DG-460](/Roadmap/completed/DG-460-pack-release-entries/item.md).
+
+**Shipped:** An organization pack adds whole release entries ({ entries, texts } form of product.releaseNotes), checked like core entries, merged into About with the unnamed draft first then newest date then version, and its fixedFeedback marked fixed on first start (f061a3d6). Checks on merged main e347c732: pnpm gate --base 168c7a96 exit 0 (981 of 1167 unit tests, 973 s); the 11 reached DB suites green (managed-starter-content 60 pass, 10 pack-only skips, both new DG-459 cases ok; managed-areas, managed-auth-routes, managed-mcp-document-write, managed-mcp-document-lifecycle, managed-story-create among them). Full proof (pnpm check, --db all, walk) not run: it needs the ATLAS_PROOF mark.
+
+**Planned vs delivered:** An unnamed draft entry always sorts first whatever its date (review change), and a pack entry replaces the core entry of the same version.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/organization-pack-plugin.mjs`
+- `src/settings/release-notes.ts`

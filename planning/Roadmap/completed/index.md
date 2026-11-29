@@ -332,6 +332,10 @@
 * [Folder restore answer shows the folder's parent](DG-451-folder-restore-answer-shows/) - Browse folder restore answer shows the folder's parent.
 * [MCP Media changes on Public documents need editLive](DG-452-mcp-media-changes-on/) - Browse mcp media changes on public documents need editlive.
 * [MCP file import into a Personal draft](DG-453-mcp-file-import-into/) - Browse mcp file import into a personal draft.
+* [Render grants for people in many directory groups](DG-458-render-grant-many-groups/) - Browse render grants for people in many directory groups.
+* [Starter run survives a renamed product that holds its catalog entry](DG-459-starter-product-catalog-bound/) - Browse starter run survives a renamed product that holds its catalog entry.
+* [An organization pack adds its own release entries](DG-460-pack-release-entries/) - Browse an organization pack adds its own release entries.
+* [Tests red on main after DG-343 and recent landings](DG-461-red-tests-after-dg343/) - Browse tests red on main after dg-343 and recent landings.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

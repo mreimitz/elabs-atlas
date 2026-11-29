@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-24T16:22:47Z"
+timestamp: "2026-11-29T09:22:28Z"
 status: "current"
 ---
 
@@ -2462,6 +2462,50 @@ Completed 2026-11-24. Roadmap item: [DG-451](/Roadmap/completed/DG-451-folder-re
 **Where the code lives:**
 
 - `server/managed/deletion-services.mjs`
+
+### DG-458 — Render grants for people in many directory groups
+
+Completed 2026-11-29. Roadmap item: [DG-458](/Roadmap/completed/DG-458-render-grant-many-groups/item.md).
+
+**Shipped:** Render grants seal a SHA-256 digest of the person's groups (claims version 2), so a person in any number of groups can render; verify admits only when the rechecked session or API-key row's groups hash to that digest (48c848ea). Checks on merged main e347c732: pnpm gate --base 168c7a96 exit 0 (981 of 1167 unit tests, 973 s); DB suites managed-render-grant, managed-job-permission-change, managed-api-keys, managed-starter-content, hosted-design-changes, hosted-design-layout-fold, managed-auth-routes, managed-areas, managed-mcp-document-write, managed-mcp-document-lifecycle, managed-story-create all green. Full proof (pnpm check, --db all, walk) not run: it needs the ATLAS_PROOF mark.
+
+**Planned vs delivered:** Delivered as planned; the actor group cap became a 10 000 read bound instead of none.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/render-grant.mjs`
+- `server/managed/repositories/api-keys.mjs`
+
+### DG-459 — Starter run survives a renamed product that holds its catalog entry
+
+Completed 2026-11-29. Roadmap item: [DG-459](/Roadmap/completed/DG-459-starter-product-catalog-bound/item.md).
+
+**Shipped:** A starter run completes when a renamed Public product already holds a starter's catalog entry: the bound product counts as delivered, and sub-products find their parent by slug or by catalog reference under Public › Products (a8be9743). Checks on merged main e347c732: pnpm gate --base 168c7a96 exit 0 (981 of 1167 unit tests, 973 s); the 11 reached DB suites green (managed-starter-content 60 pass, 10 pack-only skips, both new DG-459 cases ok; managed-areas, managed-auth-routes, managed-mcp-document-write, managed-mcp-document-lifecycle, managed-story-create among them). Full proof (pnpm check, --db all, walk) not run: it needs the ATLAS_PROOF mark.
+
+**Planned vs delivered:** Parent lookup by catalog reference searches only Public › Products, not the whole Public tree.
+
+**Known gaps:** A renamed product moved outside Public › Products leaves its starter sub-products skipped-dependency; docs/managed-platform-contract.md states it.
+
+**Where the code lives:**
+
+- `server/managed/starter-product.mjs`
+
+### DG-461 — Tests red on main after DG-343 and recent landings
+
+Completed 2026-11-29. Roadmap item: [DG-461](/Roadmap/completed/DG-461-red-tests-after-dg343/item.md).
+
+**Shipped:** Tests red on main after DG-343 pass again at their causes: the design fold approves its own proposal of the current head beside another person's (internal besideOpen, not reachable from HTTP or MCP), MCP error checks assert idempotencyKey separately, auth-routes scopes its UPDATE to one session, plus the L-414 fixture, revocation-window rows, plain-string backup SQL, import-history pattern and gate-plan ~ token (1539f511, e347c732). Checks on merged main e347c732: pnpm gate --base 168c7a96 exit 0 (981 of 1167 unit tests, 973 s); the 11 reached DB suites green (managed-starter-content 60 pass, 10 pack-only skips, both new DG-459 cases ok; managed-areas, managed-auth-routes, managed-mcp-document-write, managed-mcp-document-lifecycle, managed-story-create among them). Full proof (pnpm check, --db all, walk) not run: it needs the ATLAS_PROOF mark.
+
+**Planned vs delivered:** managed-areas now expects 409 revision-already-proposed (the rule is per revision, as DG-343 documents) rather than accepting a second proposal; storyStudioMapWalk needed no change (its reset exists since DG-359; walk 85/85).
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/review-services.mjs`
+- `server/managed/design-fold.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

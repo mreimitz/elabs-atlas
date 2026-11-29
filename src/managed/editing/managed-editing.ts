@@ -654,6 +654,11 @@ export interface ManagedEditing {
    * unsaved, else the document whose edits would be lost.
    */
   settle(): Promise<UnsavedElsewhere | null>;
+  /**
+   * DG-469: the review base a save of `document` sends (`reviewBasePublicationId`), as this
+   * editor's own saves send it; undefined keeps the parent revision's.
+   */
+  reviewBase(document: ManagedDocument): string | null | undefined;
   /** Conflict: keep my text and save it on top of theirs (theirs stays in history). */
   keepMine(): Promise<void>;
   /** Conflict: take their text (one undo step brings mine back, unsaved). */
@@ -1231,6 +1236,7 @@ export function createManagedEditing({
       return open === documentId ? (loaded?.head.id ?? null) : null;
     },
     saveNow,
+    reviewBase,
     async settle() {
       if (!active()) return null;
       await saveNow();

@@ -129,6 +129,7 @@ import {
   useDocumentReferencesState,
   type ReferencesSource,
 } from "./use-document-references";
+import { stalePinsActions } from "./stale-pins";
 import { useShownManagedDocument } from "./document-store";
 import { useManagedSession } from "./session";
 import {
@@ -2218,6 +2219,17 @@ export function MarkdownDocumentWorkspace({
     referencesSource && "revisionId" in referencesSource
       ? referencesSource.revisionId
       : null;
+  // DG-469: the shown revision's stale pins reach the document bar (`stale-pins.ts`).
+  const referencesDocumentId =
+    referencesSource && "documentId" in referencesSource
+      ? referencesSource.documentId
+      : null;
+  const stalePins = references?.stalePins;
+  useEffect(() => {
+    if (referencesDocumentId === null || revisionId === null) return;
+    stalePinsActions.show(referencesDocumentId, revisionId, stalePins);
+    return () => stalePinsActions.clear(referencesDocumentId, revisionId);
+  }, [referencesDocumentId, revisionId, stalePins]);
   useEffect(() => {
     const shown = exportViewOf(
       publicationId !== null

@@ -3893,7 +3893,9 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
   // +1: DG-258 ProductUseEntry.kind (a source that uses a product: diagram,
   // component or doc).
   // +1: DG-326 DesignFollowerKind (the kind of a document following a design).
-  assert.equal(docMentions.length, stored.length + 5);
+  // +1: DG-469 StalePin.kind (the kind of a pinned target: a diagram, an
+  // included doc, an image, a project, a story or a product).
+  assert.equal(docMentions.length, stored.length + 6);
   assert.deepEqual(schemas.UsedInEntry.properties.kind.enum, [
     "diagram",
     "component",
@@ -4861,5 +4863,5 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.13.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.14.0");
 });

@@ -1267,10 +1267,11 @@ function composeWith({
         });
       // DG-137 D5 reference routes: a document's parts resolved for the
       // reader over the same policy-checked source selection.
+      const documentResolution = (
+        seams.createDocumentResolution ?? createDocumentResolution
+      )(catalogConfig);
       dependencies.references = referencesAdapter({
-        resolution: (
-          seams.createDocumentResolution ?? createDocumentResolution
-        )(catalogConfig),
+        resolution: documentResolution,
       });
       // DG-288 story session manifest: a story resolved for the reader over
       // the same policy-checked source selection, nothing stored.
@@ -1769,6 +1770,10 @@ function composeWith({
         }),
         pagination: cursors.pagination,
         tenantId,
+        // DG-469: a document proposal's review lists its stale pins.
+        ...(typeof documentResolution?.proposalStalePins === "function"
+          ? { resolution: documentResolution }
+          : {}),
       });
       // DG-181 folder publications: each document publishes through the
       // same review service instance, the copies' text through the engine.

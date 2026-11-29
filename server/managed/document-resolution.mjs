@@ -193,6 +193,12 @@ const INFRASTRUCTURE = new Set([
   "authentication-required",
 ]);
 const utf8Bytes = (text) => Buffer.byteLength(text, "utf8");
+/** DG-469: a stored time as an ISO 8601 string; anything unreadable fails closed. */
+const isoTime = (value) => {
+  const time = value instanceof Date ? value : new Date(value ?? NaN);
+  if (Number.isNaN(time.getTime())) throw new StoreError("unavailable");
+  return time.toISOString();
+};
 /**
  * DG-146: only a research document holding `::part` can hold a part boundary
  * (a research bundle), by the parser's own rule; any other text is walked and
@@ -702,6 +708,8 @@ export function createDocumentResolution(config) {
       follows: assetKind(row.kind)?.references === "follow",
       text: r.yaml,
       pins: r.dependencies ?? [],
+      // DG-469: when the resolved revision was saved (the stale-pin list's head time).
+      createdAt: r.createdAt,
       // DG-145: the image objects the revision links (an Image asset links one).
       assetIds: r.assetIds ?? [],
       path: [...new Set([row.id, r.documentId])],
@@ -1029,6 +1037,94 @@ export function createDocumentResolution(config) {
     }
   }
 
+  /**
+   * DG-469: whether `actor` may save a new revision of `documentId` (`document.write`, as the
+   * save route decides it). A refusal, and a check over the read budget, is false; any other
+   * infrastructure failure propagates.
+   */
+  async function mayWrite(tx, actor, state, documentId) {
+    const resource = { kind: "document", id: documentId };
+    try {
+      return (
+        (await quietly(async () => {
+          const facts = await c.load(
+            tx,
+            actor,
+            state,
+            "document.write",
+            resource,
+          );
+          c.decide(facts, actor, state.now, "document.write", resource);
+          return true;
+        })) === true
+      );
+    } catch (e) {
+      if (e?.code === "read-budget-exceeded") return false;
+      throw e;
+    }
+  }
+
+  /**
+   * DG-469: the stale pins of one revision for one reader. A pin is stale when the target's
+   * head for this reader, what `revision-live` resolves (its current publication the reader may
+   * read, else its head draft the reader may author) and what a save by this reader would pin
+   * now (source-selection.mjs `readableTarget`), is another revision than the pinned one. A
+   * target the reader cannot read (unknown, unreadable or trashed: no head, or `withdrawn`) has
+   * no row and is never named. Neither is a head draft of a private item that a shared
+   * document (`excludePrivate`) could not pin (the save refuses it, `publishFirst`). With
+   * `older`, only a pin saved before its head is kept (a proposal's review). A row carries only
+   * the reference, the target's id and pin kind, and the pinned and head revision ids,
+   * publication ids and save times: nothing of the target's content.
+   */
+  async function staleRows(
+    tx,
+    actor,
+    state,
+    { pins, excludePrivate, older = false },
+  ) {
+    const live = probes(tx, actor, state)("revision-live");
+    const rows = [];
+    for (const pin of (pins ?? []).slice(0, MAX_DOCUMENT_PINS)) {
+      if (typeof pin?.documentId !== "string") continue;
+      const head = await live({ documentId: pin.documentId, pin });
+      if (!head || (head.status !== "published" && head.status !== "draft"))
+        continue;
+      if (head.target.revisionId === pin.revisionId) continue;
+      if (excludePrivate && head.status === "draft") {
+        const target = await quietly(() => tx.documents.get(pin.documentId));
+        if (!target || target.visibility === "private") continue;
+      }
+      // A pinned revision that cannot be read leaves out its row, never the whole answer.
+      const pinned = await quietly(() => tx.revisions.get(pin.revisionId));
+      if (!pinned) continue;
+      const pinnedAt = isoTime(pinned?.createdAt),
+        headAt = isoTime(head.createdAt);
+      if (older && !(Date.parse(pinnedAt) < Date.parse(headAt))) continue;
+      rows.push({
+        reference: `ws/${pin.documentId}`,
+        documentId: pin.documentId,
+        kind: pin.kind,
+        pinned: {
+          revisionId: pin.revisionId,
+          publicationId: isPublicationPin(pin)
+            ? pin.authority.publicationId
+            : null,
+          createdAt: pinnedAt,
+        },
+        head: {
+          status: head.status,
+          revisionId: head.target.revisionId,
+          publicationId: head.target.publicationId ?? null,
+          createdAt: headAt,
+        },
+      });
+    }
+    // One order whatever order the revision stored its pins in: by target document id.
+    return rows.sort((a, b) =>
+      a.documentId < b.documentId ? -1 : a.documentId > b.documentId ? 1 : 0,
+    );
+  }
+
   /** Read-service error mapping (read-services `guard`): a missing or unreadable root is not-found. */
   async function guard(fn) {
     try {
@@ -1099,6 +1195,14 @@ export function createDocumentResolution(config) {
             story: d.kind === "story",
             blockViews: await blockViewsOf(tx, d, r),
           });
+          // DG-469: a Markdown document's stale pins, for a person who may save it only.
+          const stalePins =
+            d.kind === "doc" && (await mayWrite(tx, actor, state, documentId))
+              ? await staleRows(tx, actor, state, {
+                  pins: r.dependencies ?? [],
+                  excludePrivate: d.visibility !== "private",
+                })
+              : null;
           return respond({
             view,
             documentId,
@@ -1107,6 +1211,7 @@ export function createDocumentResolution(config) {
             changedSinceApproval: resolved.changedSinceApproval,
             embeds: resolved.embeds,
             images: resolved.images,
+            ...(stalePins ? { stalePins } : {}),
           });
         }),
       );
@@ -1161,6 +1266,38 @@ export function createDocumentResolution(config) {
             changedSinceApproval: resolved.changedSinceApproval,
             embeds: resolved.embeds,
             images: resolved.images,
+          });
+        }),
+      );
+    },
+    /**
+     * DG-469: the pins of a Markdown document proposal's submitted revision that are older than
+     * their head as the caller (the proposal's reader: its author or a reviewer) reads it, so the
+     * approver knows the publication's readers see the pinned revisions (`staleRows` with
+     * `older`). Authorized as the review (`proposal.read`); an unknown or unreadable proposal is
+     * not-found. Any other kind has none (an empty list).
+     */
+    proposalStalePins({ actor, proposalId }) {
+      requireUuid(proposalId);
+      return guard(() =>
+        c.store.read(async (tx) => {
+          const state = await c.authenticate(tx, actor),
+            resource = { kind: "proposal", id: proposalId },
+            facts = await c.load(tx, actor, state, "proposal.read", resource, {
+              render: true,
+            });
+          c.decide(facts, actor, state.now, "proposal.read", resource, {
+            render: true,
+          });
+          const p = facts.proposals?.[proposalId],
+            d = p && facts.documents[p.submittedDocumentId];
+          if (!p || !d) throw new StoreError("not-found");
+          if (d.kind !== "doc") return [];
+          const r = await tx.revisions.get(p.submittedRevisionId);
+          return staleRows(tx, actor, state, {
+            pins: r.dependencies ?? [],
+            excludePrivate: false,
+            older: true,
           });
         }),
       );

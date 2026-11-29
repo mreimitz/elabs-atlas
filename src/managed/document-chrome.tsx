@@ -19,6 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  toast,
 } from "@elabs-ai/components-ui";
 import { barControls } from "../shell/bar-controls";
 import {
@@ -55,6 +56,12 @@ import {
 } from "./menu-entries";
 import { REPLACE_CONTENT_LABELS, replacementFits } from "./replace-content";
 import { pickMarkdownFile, replaceFromMarkdownApply } from "./replace-markdown";
+import {
+  STALE_PINS_LABELS,
+  updatePins,
+  updatePinsFailure,
+  useStalePins,
+} from "./stale-pins";
 import { hostedCollectionKind, readerSuggests } from "./library-collections";
 import { useManagedSession } from "./session";
 import {
@@ -569,12 +576,19 @@ export function ManagedDocumentBadges({ path }: { path: string }) {
   const folders = useKnownFolders();
   const session = useManagedSession();
   const [copying, setCopying] = useState(false);
+  const [updatingPins, setUpdatingPins] = useState(false);
   const folderId = shown?.document.folderId ?? null;
   const inPersonal = useManagedNav((s) =>
     folderId === null ? false : inPersonalTree(s, folderId),
   );
+  // DG-469: listed by the server only for a person who may save the document.
+  const stalePins = useStalePins(
+    shown?.document.id ?? null,
+    shown?.head.id ?? null,
+  );
   if (!shown) return null;
   const { document, head } = shown;
+  const pinsStale = shown.permissions.edit && stalePins.length > 0;
   // Owner walk-through 2026-10-19: a document under Public/Templates says it is a template and
   // offers "Use this template" (a private copy of its publication in Personal).
   const template = hostedCollectionKind(document, folders) === "template";
@@ -625,6 +639,38 @@ export function ManagedDocumentBadges({ path }: { path: string }) {
       {head.valid ? null : (
         <Badge variant="warning">{MANAGED_FILE_LABELS.invalid}</Badge>
       )}
+      {/* DG-469: the stale-pin state is shown once, here; Update pins is a gray plate. */}
+      {pinsStale ? (
+        <>
+          <Badge
+            variant="secondary"
+            title={STALE_PINS_LABELS.hint}
+            data-slot="stale-pins"
+          >
+            {STALE_PINS_LABELS.notice(stalePins.length)}
+          </Badge>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={updatingPins}
+            data-slot="update-pins"
+            onClick={() => {
+              setUpdatingPins(true);
+              void updatePins(document, {
+                client: managedClient,
+                editing: managedEditing,
+              })
+                .then(() => toast.success(STALE_PINS_LABELS.updated))
+                .catch((error: unknown) =>
+                  toast.error(updatePinsFailure(error)),
+                )
+                .finally(() => setUpdatingPins(false));
+            }}
+          >
+            {STALE_PINS_LABELS.action}
+          </Button>
+        </>
+      ) : null}
     </span>
   );
 }

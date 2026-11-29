@@ -281,6 +281,25 @@ use saved pins. Existing revisions are not rewritten or assigned invented pins: 
 body target can resolve revision-live, and requires a new saved revision to resolve pinned. This is an
 additive v1 use of the existing reference response, with no new endpoint or MCP tool.
 
+### Stale embed pins (DG-469)
+
+Contract 1.23.0, additive. The revision references answer (`GET /api/v1/documents/{id}/revisions/{revisionId}/references`)
+of a Markdown document carries `stalePins` for a person who may save the document
+(`document.write`), in both views: each `ws/` dependency pin of that revision whose target's head
+for them (the current publication they may read, else the head draft they may author: the target a
+save would pin now) is another revision, with the reference, the target id and kind, the pinned
+revision, publication and time, and the head's status, revision, publication and time, listed by
+target document id. A target they cannot read has no row and is never named; a shared document never lists a private draft it
+cannot pin. A person who may only read the revision gets no `stalePins` key. A proposal review
+(`GET /api/v1/proposals/{id}/review`, `proposal.read`) carries `stalePins` (absent when empty) for
+the submitted revision's pins older than their head, listed by target document id, so the approver sees what readers will get.
+
+Update pins is no new write: a save of the unchanged text (`POST …/revisions` with `If-Match` and
+`expectedRevisionId` on the head) appends one revision whose pins the save derives again; a
+concurrent edit is the save's own 412 or 409. The document bar shows the notice and the Update pins
+action only when `stalePins` is present and non-empty; MCP `document_write` takes `repin: true`
+(tool contract 4.14.0). Diagram view blocks (DG-165) and story roots are not listed.
+
 ### Story PDF and thumbnails (DG-226)
 
 Stories are the exception to browser materialization: their PDF and scene thumbnails are drawn on the server side by the private render service (`render-service/`, protocol v1, reached only by the web server with its bearer token; `server/managed/render-service-client.mjs`). The service loads the hosted print page (`/#story/<id>&print-pdf&render`; a named route's PDF `/#story/<id>&route=<route>&print-pdf&render`, a draft's with `&draft`, one off-route scene's thumbnail with `&scene=<key>`) in a fresh browser context and that page reads **as the person who asked**, never as a service identity: the web server mints a one-job render grant (`server/managed/render-grant.mjs`, sealed, at most 90 seconds, ended when the answer arrives) that admits only GET reads of what the person's own story manifest names (its scenes and sections, and the one template publication its `template` names, which the print page compiles the slides against), rechecks the person's session or key, suspension, deletion and invitation on every read, and hands the route no write, session or other service. The PDF and every page are planned from the person's manifest by the same rules as the print page (`planRenderPages`, `planPrintPages`), and the service's answer is checked against that plan page by page.

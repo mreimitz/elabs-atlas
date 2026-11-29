@@ -122,10 +122,12 @@ function world({
   saveResult,
   headText = HEAD_TEXT,
   templateText = TEMPLATE_TEXT,
+  stalePins,
+  note = {},
 } = {}) {
-  const calls = { saves: [], creates: [], reads: [] };
+  const calls = { saves: [], creates: [], reads: [], references: [] };
   const documents = {
-    [NOTE]: documentOf(NOTE, "doc"),
+    [NOTE]: { ...documentOf(NOTE, "doc"), ...note },
     [DIAGRAM]: documentOf(DIAGRAM, "diagram"),
   };
   const revisions = { [HEAD]: headText, [OLD]: OLD_TEXT };
@@ -209,7 +211,10 @@ function world({
     },
   };
   const references = {
-    revisionReferences: async () => ({ references: [] }),
+    revisionReferences: async (call) => {
+      calls.references.push(call);
+      return { references: [], ...(stalePins ? { stalePins } : {}) };
+    },
     publicationReferences: async () => ({ references: [] }),
   };
   return { calls, reads, proposals, writes, references };
@@ -1214,4 +1219,173 @@ test("document_validate over the limit skips only the placeholder check and says
   );
   assert.equal(adapters.calls.saves.length, 1);
   assert.equal(adapters.calls.saves[0].dryRun, true);
+});
+
+/** DG-469: one stale pin as the references answer lists it. */
+const STALE_PIN = {
+  reference: `ws/${DIAGRAM}`,
+  documentId: DIAGRAM,
+  kind: "diagram",
+  pinned: {
+    revisionId: OLD,
+    publicationId: null,
+    createdAt: "2026-11-22T00:00:00.000Z",
+  },
+  head: {
+    status: "published",
+    revisionId: ID(24),
+    publicationId: PUBLICATION,
+    createdAt: "2026-11-29T00:00:00.000Z",
+  },
+};
+const repinArgs = (extra = {}) => ({
+  documentId: NOTE,
+  etag: ETAG,
+  expectedRevisionId: HEAD,
+  repin: true,
+  ...extra,
+});
+
+test("document_write repin saves the replaced revision's text unchanged, as one new revision", async () => {
+  const adapters = world({ stalePins: [STALE_PIN] });
+  const call = caller(adapters);
+  const result = await call("document_write", repinArgs());
+  assert.equal(result.ok, true, JSON.stringify(result.value));
+  // The stale list is the references answer's, for the replaced revision as it is now.
+  assert.deepEqual(
+    adapters.calls.references.map(({ actor, documentId, revisionId, view }) => [
+      actor,
+      documentId,
+      revisionId,
+      view,
+    ]),
+    [[ACTOR, NOTE, HEAD, "live"]],
+  );
+  assert.equal(adapters.calls.saves.length, 1);
+  const [save] = adapters.calls.saves;
+  assert.equal(save.dryRun, undefined);
+  assert.equal(save.ifMatch, ETAG);
+  // The exact head text: no heading-id preparation, nothing changed.
+  // A shared original is based on its current publication (none yet), as the editor's save is.
+  assert.deepEqual(save.input, {
+    expectedRevisionId: HEAD,
+    yaml: HEAD_TEXT,
+    schemaVersion: "1",
+    summary: "Update pins",
+    reviewBasePublicationId: null,
+  });
+  assert.equal(result.value.revision.id, SAVED);
+  assert.equal(result.value.etag, NEW_ETAG);
+  assert.deepEqual(result.value.repinned, [STALE_PIN]);
+  // A summary of the caller's own is kept.
+  await call("document_write", repinArgs({ summary: "Pins" }));
+  assert.equal(adapters.calls.saves[1].input.summary, "Pins");
+});
+
+test("document_write repin bases a published shared document on its current publication, so it can be proposed", async () => {
+  const base = async (note, extra = {}) => {
+    const adapters = world({ stalePins: [STALE_PIN], note });
+    const result = await caller(adapters)("document_write", repinArgs(extra));
+    assert.equal(result.ok, true, JSON.stringify(result.value));
+    const { input } = adapters.calls.saves.at(-1);
+    return Object.hasOwn(input, "reviewBasePublicationId")
+      ? input.reviewBasePublicationId
+      : "kept";
+  };
+  assert.equal(await base({ publicationId: PUBLICATION }), PUBLICATION);
+  // The caller's own base wins.
+  const other = ID(99);
+  assert.equal(
+    await base(
+      { publicationId: PUBLICATION },
+      { reviewBasePublicationId: other },
+    ),
+    other,
+  );
+  // A private draft, a copy and an original published into Public keep the parent's base.
+  assert.equal(await base({ visibility: "private" }), "kept");
+  assert.equal(
+    await base({
+      publicationId: PUBLICATION,
+      lineage: { sourceDocumentId: ID(98), sourcePublicationId: ID(97) },
+    }),
+    "kept",
+  );
+  assert.equal(
+    await base({ publicationId: PUBLICATION, publishedAs: ID(96) }),
+    "kept",
+  );
+});
+
+test("document_write repin with no stale pin saves nothing, after the save's own checks", async () => {
+  const adapters = world();
+  const call = caller(adapters);
+  const result = await call("document_write", repinArgs());
+  assert.deepEqual(result.value, {
+    unchanged: true,
+    revisionId: HEAD,
+    stalePins: [],
+  });
+  assert.equal(adapters.calls.saves.length, 1);
+  assert.equal(adapters.calls.saves[0].dryRun, true);
+  // A concurrent edit is still the save's precondition failure, stale or not.
+  for (const world_ of [world(), world({ stalePins: [STALE_PIN] })]) {
+    const stale = await caller(world_)(
+      "document_write",
+      repinArgs({ etag: NEW_ETAG }),
+    );
+    assert.equal(stale.ok, false);
+    assert.equal(stale.value.code, "precondition-failed");
+  }
+});
+
+test("document_write repin dryRun lists the stale pins and writes nothing", async () => {
+  const adapters = world({ stalePins: [STALE_PIN] });
+  const call = caller(adapters);
+  const result = await call("document_write", repinArgs({ dryRun: true }));
+  assert.deepEqual(result.value, {
+    dryRun: true,
+    valid: true,
+    stalePins: [STALE_PIN],
+  });
+  assert.ok(adapters.calls.saves.every((save) => save.dryRun === true));
+});
+
+test("document_write repin takes no text, and a save without repin needs one", async () => {
+  const adapters = world({ stalePins: [STALE_PIN] });
+  const call = caller(adapters);
+  for (const [args, said] of [
+    [repinArgs({ text: HEAD_TEXT }), /repin changes no text/],
+    [
+      { documentId: NOTE, etag: ETAG, expectedRevisionId: HEAD },
+      /repin: true to update the embed pins only/,
+    ],
+    [repinArgs({ repin: false }), /repin: true to update the embed pins only/],
+    [repinArgs({ repin: "yes" }), /repin/],
+  ]) {
+    const result = await call("document_write", args);
+    assert.equal(result.value.code, "invalid-request", JSON.stringify(args));
+    assert.match(JSON.stringify(result.value), said, JSON.stringify(args));
+  }
+  assert.deepEqual(adapters.calls.reads, []);
+  assert.deepEqual(adapters.calls.saves, []);
+});
+
+test("document_write repin refuses a diagram and answers an unknown document as the save does", async () => {
+  const adapters = world({ stalePins: [STALE_PIN] });
+  const call = caller(adapters);
+  const diagram = await call(
+    "document_write",
+    repinArgs({ documentId: DIAGRAM }),
+  );
+  assert.equal(diagram.value.code, "invalid-request");
+  assert.match(JSON.stringify(diagram.value), /diagram_write/);
+  const unknown = await call(
+    "document_write",
+    repinArgs({ documentId: UNKNOWN }),
+  );
+  assert.equal(unknown.value.code, "not-found");
+  // No stale list is read for a document the caller cannot read.
+  assert.deepEqual(adapters.calls.references, []);
+  assert.ok(adapters.calls.saves.every((save) => save.dryRun === true));
 });

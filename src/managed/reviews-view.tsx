@@ -34,7 +34,9 @@ import {
   type ProposalStatus,
   type Review,
   type ReviewProposal,
+  type StalePin,
 } from "./guards";
+import { pinTime, STALE_PINS_LABELS } from "./stale-pins";
 import { CompareResult } from "./history-panel";
 import { snapshotCatalog, snapshotComponentFiles } from "./component-files";
 import type { AssetSource } from "./document-assets";
@@ -214,6 +216,34 @@ export function reviewSnapshotView(
     : { kind: "revision", documentKind: kind };
 }
 
+/** DG-469: the submitted revision's embeds older than their head, so the approver knows. */
+export function ReviewStalePins({
+  pins,
+}: {
+  pins: readonly StalePin[] | undefined;
+}) {
+  if (!pins || pins.length === 0) return null;
+  return (
+    <section data-slot="review-stale-pins" className="mb-3 text-sm">
+      <p className="font-medium">
+        {STALE_PINS_LABELS.reviewTitle(pins.length)}
+      </p>
+      <p className="text-muted-foreground">{STALE_PINS_LABELS.reviewHint}</p>
+      <ul className="mt-1 list-disc pl-5">
+        {pins.map((pin) => (
+          <li key={pin.reference}>
+            <code>{pin.reference}</code>:{" "}
+            {STALE_PINS_LABELS.reviewRow(
+              pinTime(pin.pinned.createdAt),
+              pinTime(pin.head.createdAt),
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function ReviewBody({ review }: { review: Review }) {
   const submittedFiles = useMemo(
     () => snapshotComponentFiles(review.submitted),
@@ -264,6 +294,7 @@ export function ReviewBody({ review }: { review: Review }) {
         value="changes"
         className="mt-2 min-h-0 flex-1 overflow-y-auto px-4 pb-4"
       >
+        <ReviewStalePins pins={review.stalePins} />
         <CompareResult compare={review.comparison} />
       </TabsContent>
       <TabsContent

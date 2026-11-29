@@ -96,6 +96,7 @@ export function proposalAdapter({
   reconcileServices,
   pagination,
   tenantId,
+  resolution,
 } = {}) {
   if (
     !["submit", "decide", "approve", "proposal"].every(
@@ -114,7 +115,9 @@ export function proposalAdapter({
     typeof tenantId !== "string" ||
     !tenantId ||
     (reconcileServices !== undefined &&
-      typeof reconcileServices?.reconcile !== "function")
+      typeof reconcileServices?.reconcile !== "function") ||
+    (resolution !== undefined &&
+      typeof resolution?.proposalStalePins !== "function")
   )
     throw new Error("Invalid managed proposal adapter configuration.");
   const proposalEtag = async ({ actor, proposalId }) =>
@@ -205,7 +208,17 @@ export function proposalAdapter({
     },
     getReview: async ({ actor, proposalId }) => {
       const etag = await proposalEtag({ actor, proposalId });
-      return { value: await readServices.review({ actor, proposalId }), etag };
+      const value = await readServices.review({ actor, proposalId });
+      // DG-469: a document proposal's pins older than their head, as this reader reads them
+      // (document-resolution.mjs `proposalStalePins`, authorized as the review). Optional: an
+      // adapter without the resolution lists none.
+      const stalePins = resolution
+        ? await resolution.proposalStalePins({ actor, proposalId })
+        : [];
+      return {
+        value: stalePins.length ? { ...value, stalePins } : value,
+        etag,
+      };
     },
     listPublications: ({ actor, documentId, position, limit }) =>
       readServices.scan({

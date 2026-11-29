@@ -91614,6 +91614,160 @@ async function securityHeadersWalk(origin, { admin, adminName }) {
   }
 }
 
+/**
+ * DG-469: a document's stale embed pins. The administrator writes a diagram and a document
+ * embedding it, then edits the diagram (a new head the document's revision did not pin). The
+ * document bar shows "1 embed changed since this revision pinned it" once, with Update pins;
+ * pressing it saves one new revision of unchanged text, the notice is gone and the new revision
+ * pins the diagram's head (`view=pinned`).
+ */
+async function stalePinsWalk(origin, { admin, adminName }) {
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const title = `E2E stale pins ${suffix}`;
+  const figure = (extra) =>
+    `diagram: "1"\ntitle: ${title} figure\nnodes:\n  - id: a\n  - id: b\n${extra}`;
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const folderId = (personal.body?.children?.items ?? []).find(
+    (folder) => folder.slot === "personal-diagrams",
+  )?.id;
+  const diagram = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: `${title} figure`,
+    kind: "diagram",
+    yaml: figure(""),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const text = `# ${title}\n\nThe figure:\n\n::diagram{ref=ws/${diagram.body?.id}}\n`;
+  const doc = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title,
+    kind: "doc",
+    yaml: text,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const diagramNow = await api(
+    admin,
+    "GET",
+    `/api/v1/documents/${diagram.body?.id}`,
+  );
+  const edited = await api(
+    admin,
+    "POST",
+    `/api/v1/documents/${diagram.body?.id}/revisions`,
+    {
+      expectedRevisionId: diagramNow.body?.headRevisionId,
+      yaml: figure("  - id: c\n"),
+      schemaVersion: "1",
+      summary: "Edited in Atlas",
+    },
+    { "If-Match": diagramNow.etag },
+  );
+  check(
+    `Setup: ${adminName} writes a diagram, a document embedding it, then edits the diagram`,
+    diagram.status === 201 &&
+      doc.status === 201 &&
+      (edited.status === 200 || edited.status === 201),
+    `${diagram.status} ${doc.status} ${edited.status} ${edited.body?.code ?? ""}`,
+  );
+  const pinnedAt = doc.body?.headRevisionId;
+  try {
+    await admin.goto(`${origin}/#m/doc/${doc.body?.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    const notice = admin.locator('[data-slot="stale-pins"]');
+    const update = admin.locator('[data-slot="update-pins"]');
+    await expect(notice).toBeVisible({ timeout: 60000 });
+    check(
+      "DG-469: the document bar says once that 1 embed changed since this revision pinned it",
+      (await notice.count()) === 1 &&
+        (await notice.innerText()).trim() ===
+          "1 embed changed since this revision pinned it",
+      (await notice.allInnerTexts()).join(" | "),
+    );
+    check(
+      "DG-469: Update pins is offered once, beside the notice",
+      (await update.count()) === 1 &&
+        (await update.innerText()).trim() === "Update pins",
+      (await update.allInnerTexts()).join(" | "),
+    );
+    await shot(admin, "dg469-stale-pins");
+    const saved = await responseTo(
+      admin,
+      answers(
+        "POST",
+        (path) => path === `/api/v1/documents/${doc.body?.id}/revisions`,
+      ),
+      () => update.click(),
+    );
+    check(
+      "DG-469: Update pins saves one new revision",
+      saved?.status() === 201 || saved?.status() === 200,
+      String(saved?.status()),
+    );
+    const gone = await expect(notice)
+      .toHaveCount(0, { timeout: 30000 })
+      .then(() => true)
+      .catch(() => false);
+    check(
+      "DG-469: after Update pins the notice and the action are gone",
+      gone && (await update.count()) === 0,
+      `${await notice.count()} ${await update.count()}`,
+    );
+    const after = await api(admin, "GET", `/api/v1/documents/${doc.body?.id}`);
+    const head = after.body?.headRevisionId;
+    const revision = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${doc.body?.id}/revisions/${head}`,
+    );
+    const pinned = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${doc.body?.id}/revisions/${head}/references?view=pinned`,
+    );
+    const diagramAfter = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${diagram.body?.id}`,
+    );
+    check(
+      "DG-469: the new revision keeps the text and pins the diagram's head",
+      head !== pinnedAt &&
+        revision.body?.yaml === text &&
+        pinned.body?.embeds?.[0]?.target?.revisionId ===
+          diagramAfter.body?.headRevisionId &&
+        (pinned.body?.stalePins ?? []).length === 0,
+      `${head} ${pinned.body?.embeds?.[0]?.target?.revisionId} ${diagramAfter.body?.headRevisionId}`,
+    );
+    check(
+      "DG-469: no page or server errors",
+      admin.errors.length === errorsBefore &&
+        admin.serverErrors.length === serverErrorsBefore,
+      [
+        ...admin.errors.slice(errorsBefore),
+        ...admin.serverErrors.slice(serverErrorsBefore),
+      ].join(" | "),
+    );
+  } finally {
+    for (const id of [doc.body?.id, diagram.body?.id]) {
+      if (!id) continue;
+      try {
+        const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+        await api(admin, "DELETE", `/api/v1/documents/${id}`, undefined, {
+          "If-Match": current.etag,
+        });
+      } catch {
+        // Cleanup only; a failure here must not hide the step's own result.
+      }
+    }
+  }
+}
+
 function walkSteps(origin) {
   const step = (fn, run, needs) => ({ name: fn.name, run, needs });
   const chris = async (w) => ({
@@ -91950,6 +92104,8 @@ function walkSteps(origin) {
     admin(brandBlocksWalk),
     // Step 21t3 (DG-247): the Web view's grid, wide diagram and full band, both themes, phone.
     admin(webPresentationWalk),
+    // DG-469: a stale embed pin's notice in the document bar and Update pins, which clears it.
+    admin(stalePinsWalk),
     // Step 21t3b (RS-33: DG-372, DG-373, DG-376): the document reader's frame, type, masthead and
     // bands on a whitepaper at 1440x900 and containers of 1392 and 390 px, both themes.
     admin(documentReaderWalk),

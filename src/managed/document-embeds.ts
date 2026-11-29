@@ -31,7 +31,12 @@ import {
   type EmbedDirectiveName as ServerEmbedName,
 } from "../../server/managed/document-references.mjs";
 import type { FigureLook } from "./figures/figure-renderer";
-import { ManagedResponseError, PLAIN_TEXT } from "./guards";
+import {
+  ManagedResponseError,
+  PLAIN_TEXT,
+  parseStalePins,
+  type StalePin,
+} from "./guards";
 
 /**
  * An embed directive's name. DG-261: `project` (a project file's card or name) and DG-258:
@@ -157,6 +162,12 @@ export interface DocumentReferences {
    * of first use. `parseDocumentReferences` always sets it (an empty list when the answer has none).
    */
   images?: ResolvedImage[];
+  /**
+   * DG-469: for a person who may save the document only, each `ws/` pin of this revision whose
+   * target's current readable head is another revision. Absent for anyone else; a target they
+   * cannot read never has a row.
+   */
+  stalePins?: StalePin[];
 }
 
 /** DG-145: a resolved image's status; restricted and over-budget carry nothing else. */
@@ -1054,6 +1065,7 @@ export function parseDocumentReferences(value: unknown): DocumentReferences {
       "changedSinceApproval",
       "embeds",
       "images",
+      "stalePins",
     ],
     [
       "view",
@@ -1081,5 +1093,13 @@ export function parseDocumentReferences(value: unknown): DocumentReferences {
     embeds: r.embeds.map((embed) => parseEmbed(embed)),
     // DG-145: the server always sends `images`; an answer without it lists none.
     images: r.images === undefined ? [] : parseImages(r.images),
+    ...(r.stalePins === undefined
+      ? {}
+      : {
+          stalePins: parseStalePins(
+            r.stalePins,
+            "DocumentReferences.stalePins",
+          ),
+        }),
   };
 }

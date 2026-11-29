@@ -115,6 +115,22 @@ A product's documentation is included through the product: `::include{ref=ws/<pr
 part=documentation}` places the document the product names as its documentation, whole. A
 product without documentation you may read shows as not available.
 
+## Embeds that changed since the document pinned them
+
+Each save pins every `ws/` embed (a diagram, an include, an image) to the revision the person sees
+then. When an embedded diagram is edited later, the document still shows the pinned revision. For a
+person who may save the document, `document_read`'s `references.stalePins` lists each embed whose
+current head (its publication they may read, else the draft they may author) is another revision,
+with the pinned and the head revision ids and times; an embed they cannot read is never listed.
+`document_write` with `repin: true` and no `text` saves the same text again as one new revision that
+pins every embed to its current head (summary "Update pins"; `dryRun: true` lists what it would
+update). No stale pin saves nothing (`{unchanged: true, stalePins: []}`). It needs the latest
+`etag` and `expectedRevisionId` like any save: on `precondition-failed` read again. A shared
+document's repin is based on its current publication, so the new revision can be proposed as it is;
+for an original with `publishedAs`, give `reviewBasePublicationId` (that Public document's
+`publicationId`, from `published_read`). Readers of a published document see the new embeds only
+once that revision is published.
+
 ## Products in a document
 
 `::product{ref=ws/<product file id>}` shows a product's card: its icon, name and summary,

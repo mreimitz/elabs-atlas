@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.22.0",
+    "version": "1.23.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -32556,6 +32556,14 @@
           },
           "access": {
             "$ref": "#/components/schemas/ResourceAccess"
+          },
+          "stalePins": {
+            "description": "DG-469 (1.23.0): for a Markdown document proposal, the submitted revision's pins saved before their head as the caller reads it (StalePin): readers of the publication see the pinned revisions, not these heads. Listed by target document id. Absent when there is none.",
+            "type": "array",
+            "maxItems": 99,
+            "items": {
+              "$ref": "#/components/schemas/StalePin"
+            }
           }
         },
         "required": ["proposal", "submitted", "base", "comparison", "access"],
@@ -37569,7 +37577,7 @@
       },
       "DocumentReferences": {
         "type": "object",
-        "description": "DG-137: a document revision's or publication's parts resolved for one reader: statuses and exact identities, never part content. changedSinceApproval counts the parts flagged in the publication live view and is 0 in every other view.",
+        "description": "DG-137: a document revision's or publication's parts resolved for one reader: statuses and exact identities, never part content. changedSinceApproval counts the parts flagged in the publication live view and is 0 in every other view. DG-469 (1.23.0): stalePins is present exactly in a revision's answer for a Markdown document (kind doc) the caller may save (document.write): the pins of that revision whose target's head for the caller is another revision (StalePin), empty when none is stale. A save of the unchanged text pins every listed reference to its head.",
         "properties": {
           "view": {
             "type": "string",
@@ -37617,6 +37625,14 @@
             "items": {
               "$ref": "#/components/schemas/ResolvedImage"
             }
+          },
+          "stalePins": {
+            "type": "array",
+            "description": "DG-469: the revision's stale pins for a person who may save the document, listed by target document id; absent for anyone else and in a publication's answer.",
+            "maxItems": 99,
+            "items": {
+              "$ref": "#/components/schemas/StalePin"
+            }
           }
         },
         "required": [
@@ -37628,6 +37644,96 @@
           "embeds",
           "images"
         ],
+        "additionalProperties": false
+      },
+      "StalePin": {
+        "type": "object",
+        "description": "DG-469 (1.23.0): one ws/ pin of a Markdown document revision whose target's head for this reader is another revision than the pinned one. The head is what the revision live view resolves for the reader, and what a save by them would pin now: the target's current publication they may read (status published), else its head draft they may author (status draft). A target the reader cannot read (unknown, unreadable or trashed), and a private head draft a shared document could not pin, has no entry and is never named. Only identities and save times, never content of the target.",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "description": "ws/<documentId>, the pinned reference.",
+            "pattern": "^ws/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "maxLength": 39
+          },
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "kind": {
+            "type": "string",
+            "description": "The pin kind.",
+            "enum": ["diagram", "doc", "image", "project", "story", "product"],
+            "maxLength": 16
+          },
+          "pinned": {
+            "type": "object",
+            "description": "The revision the document revision pins (publicationId: the pinned publication, null for a direct pin) and when it was saved.",
+            "properties": {
+              "revisionId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "publicationId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "maxLength": 36
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 4096
+              }
+            },
+            "required": ["revisionId", "publicationId", "createdAt"],
+            "additionalProperties": false
+          },
+          "head": {
+            "type": "object",
+            "description": "The target's head for this reader (status published: its current publication; draft: its head draft) and when it was saved.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["published", "draft"],
+                "maxLength": 16
+              },
+              "revisionId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "publicationId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "maxLength": 36
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "maxLength": 4096
+              }
+            },
+            "required": ["status", "revisionId", "publicationId", "createdAt"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["reference", "documentId", "kind", "pinned", "head"],
         "additionalProperties": false
       },
       "ResolvedEmbed": {
@@ -44285,7 +44391,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.13.0"
+      "version": "4.14.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44996,14 +45102,19 @@
       {
         "name": "document_write",
         "group": "core",
-        "operations": ["getDocument", "getRevision", "saveRevision"],
+        "operations": [
+          "getDocument",
+          "getRevision",
+          "getRevisionReferences",
+          "saveRevision"
+        ],
         "actions": [
           "mcp.connect",
           "document.read",
           "history.read",
           "document.write"
         ],
-        "authorization": "DG-144. saveRevision of a Markdown document (kind doc) under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the save route; getDocument and getRevision read the head to keep heading ids. Refuses a diagram or component (diagram_write). Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun. The heading ids it adds derive from the key."
+        "authorization": "DG-144. saveRevision of a Markdown document (kind doc) under document.write with the caller's etag (If-Match) and expectedRevisionId, exactly as the save route; getDocument and getRevision read the head to keep heading ids. Refuses a diagram or component (diagram_write). Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun. The heading ids it adds derive from the key. DG-469 (4.14.0): repin true, without text, reads getRevisionReferences' stalePins (listed only for a person who may save the document; a target they cannot read has no row) and, when one is listed, saves the replaced revision's text unchanged under the same If-Match and expectedRevisionId, so the save pins every embed to its current readable head; no stale pin saves nothing after a dry run of the save."
       },
       {
         "name": "document_create",

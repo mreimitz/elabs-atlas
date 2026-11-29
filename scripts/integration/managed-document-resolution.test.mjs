@@ -1348,4 +1348,284 @@ test("a document's parts resolve for each reader on PostgreSQL", async (t) => {
       assert.deepEqual(publicError(domainError(direct)), notFound);
     },
   );
+
+  await t.test(
+    "DG-469: stale pins for a writer, the re-pin save, its authorization and the review",
+    async () => {
+      // Review: Alice and Dave own it, Bob co-authors (he cannot read Secret), Carol reads
+      // publications only.
+      const reviewFolder = await folder("Review", [
+        [dave, "folder-owner"],
+        [bob, "contributor"],
+        [carol, "reader"],
+      ]);
+      const moving = await create(
+        alice,
+        team.id,
+        "Moving Topology",
+        "diagram",
+        diagramText("Moving Topology"),
+      );
+      await publish(moving.id);
+      const secretDraft = await create(
+        alice,
+        secret.id,
+        "Secret Draft",
+        "diagram",
+        diagramText("Secret Draft"),
+      );
+      const steady = await create(
+        alice,
+        team.id,
+        "Steady Topology",
+        "diagram",
+        diagramText("Steady Topology"),
+      );
+      const text = docText(
+        diagram(moving.id),
+        diagram(secretDraft.id),
+        diagram(steady.id),
+      );
+      const host = await create(alice, reviewFolder.id, "Host", "doc", text);
+      const pinnedAt = host.headRevisionId;
+      // Nothing has moved yet: a writer gets an empty list.
+      assert.deepEqual(
+        (await revisionView(alice, host.id, pinnedAt, "live")).stalePins,
+        [],
+      );
+      // The published diagram gets a new publication; the Secret draft a new head.
+      const pinnedMoving = (await row(moving.id)).publication_id;
+      await save(alice, moving.id, diagramText("Moved Topology"), {
+        reviewBasePublicationId: pinnedMoving,
+      });
+      const movedPublication = await publish(moving.id, pinnedMoving);
+      const pinnedSecret = (await row(secretDraft.id)).head_revision_id;
+      const secretHead = await save(
+        alice,
+        secretDraft.id,
+        diagramText("Secret Draft 2"),
+      );
+      const pinnedMovingRevision = (await publicationRow(pinnedMoving))
+        .revision_id;
+
+      const aliceAnswer = await revisionView(alice, host.id, pinnedAt, "live");
+      assert.deepEqual(
+        aliceAnswer.stalePins.map((p) => [
+          p.reference,
+          p.kind,
+          p.pinned.revisionId,
+          p.pinned.publicationId,
+          p.head.status,
+          p.head.revisionId,
+          p.head.publicationId,
+        ]),
+        [
+          [
+            `ws/${moving.id}`,
+            "diagram",
+            pinnedMovingRevision,
+            pinnedMoving,
+            "published",
+            movedPublication.revision_id,
+            movedPublication.id,
+          ],
+          [
+            `ws/${secretDraft.id}`,
+            "diagram",
+            pinnedSecret,
+            null,
+            "draft",
+            secretHead,
+            null,
+          ],
+          // Listed by target document id, not by place in the text.
+        ].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)),
+      );
+      for (const p of aliceAnswer.stalePins)
+        assert.ok(
+          Date.parse(p.pinned.createdAt) < Date.parse(p.head.createdAt),
+        );
+      // The pinned view lists the same: the stale pins belong to the revision.
+      assert.deepEqual(
+        (await revisionView(alice, host.id, pinnedAt, "pinned")).stalePins,
+        aliceAnswer.stalePins,
+      );
+
+      // Bob may save the host but not read Secret: no row names the Secret draft.
+      const bobAnswer = await revisionView(bob, host.id, pinnedAt, "live");
+      assert.deepEqual(
+        bobAnswer.stalePins.map((p) => p.documentId),
+        [moving.id],
+      );
+      assert.ok(!JSON.stringify(bobAnswer.stalePins).includes(secretDraft.id));
+      assert.ok(!JSON.stringify(bobAnswer.stalePins).includes(secretHead));
+      // Through the mounted route, the same answer.
+      const routed = await get(
+        bob,
+        `/api/v1/documents/${host.id}/revisions/${pinnedAt}/references`,
+      );
+      assert.equal(routed.status, 200);
+      assert.deepEqual(routed.body.stalePins, bobAnswer.stalePins);
+      // Carol reads publications only, Frank nothing: the revision is not found for them.
+      await rejectsWith(revisionView(carol, host.id, pinnedAt, "live"), [
+        "not-found",
+      ]);
+      await rejectsWith(revisionView(frank, host.id, pinnedAt, "live"), [
+        "not-found",
+      ]);
+
+      // Update pins: the head revision's stored text saved again unchanged, as one new
+      // revision, pins the heads. The stored text carries the heading id the first save
+      // added, and the re-save keeps it.
+      const headText = async () =>
+        (await revisionRow((await row(host.id)).head_revision_id)).text;
+      const stored = await headText();
+      assert.match(stored, /^# Doc \{#[^}]+\}$/m);
+      const staleEtag = await etagOf(host.id);
+      const repinned = await save(alice, host.id, stored);
+      assert.notEqual(repinned, pinnedAt);
+      assert.equal((await revisionRow(repinned)).text, stored);
+      assert.deepEqual(
+        (await revisionView(alice, host.id, repinned, "live")).stalePins,
+        [],
+      );
+      const pinnedView = await revisionView(alice, host.id, repinned, "pinned");
+      assert.deepEqual(
+        pinnedView.embeds.map((e) => [e.status, e.target?.revisionId]),
+        [
+          ["published", movedPublication.revision_id],
+          ["draft", secretHead],
+          ["draft", steady.headRevisionId],
+        ],
+      );
+      // The old revision still lists its stale pins: history is not rewritten.
+      assert.equal(
+        (await revisionView(alice, host.id, pinnedAt, "live")).stalePins.length,
+        2,
+      );
+      // A save on the replaced ETag is the precondition failure the author reloads after.
+      await rejectsWith(
+        content.save({
+          actor: alice,
+          input: {
+            expectedRevisionId: repinned,
+            yaml: stored,
+            schemaVersion: "1",
+            summary: "Update pins",
+          },
+          documentId: host.id,
+          ifMatch: staleEtag,
+          requestId: randomUUID(),
+        }),
+        ["precondition-failed"],
+      );
+
+      // The review: submitted now, the moving diagram published again before approval. An
+      // approval refuses a document that pins an unpublished draft (dependency-unpublished),
+      // so the proposed text embeds the published diagram alone.
+      const submitted = await save(alice, host.id, docText(diagram(moving.id)));
+      const proposal = await review.submit({
+        actor: alice,
+        input: {
+          targetDocumentId: host.id,
+          submittedDocumentId: host.id,
+          submittedRevisionId: submitted,
+          expectedPublicationId: null,
+          summary: "Share it.",
+        },
+        requestId: randomUUID(),
+      });
+      assert.deepEqual(
+        await resolution.proposalStalePins({
+          actor: dave,
+          proposalId: proposal.id,
+        }),
+        [],
+      );
+      await save(alice, moving.id, diagramText("Moved Again"), {
+        reviewBasePublicationId: movedPublication.id,
+      });
+      const again = await publish(moving.id, movedPublication.id);
+      const listed = await resolution.proposalStalePins({
+        actor: dave,
+        proposalId: proposal.id,
+      });
+      assert.deepEqual(
+        listed.map((p) => [
+          p.documentId,
+          p.pinned.revisionId,
+          p.head.revisionId,
+        ]),
+        [[moving.id, movedPublication.revision_id, again.revision_id]],
+      );
+      // Approved: a reader of the publication gets its references without any stale list.
+      await review.approve({
+        actor: dave,
+        proposalId: proposal.id,
+        input: {
+          expectedPublicationId: null,
+          submittedRevisionId: submitted,
+          comment: "Approved.",
+        },
+        ifMatch: (
+          await review.proposal({ actor: dave, proposalId: proposal.id })
+        ).etag,
+        idempotencyKey: randomUUID(),
+        requestId: randomUUID(),
+      });
+      const hostPublication = (await row(host.id)).publication_id;
+      assert.ok(hostPublication);
+      const forCarol = await publicationView(carol, hostPublication, "live");
+      assert.equal(Object.hasOwn(forCarol, "stalePins"), false);
+      assert.equal(forCarol.embeds.length, 1);
+      // Someone who may not read the proposal learns nothing of it.
+      await rejectsWith(
+        resolution.proposalStalePins({ actor: frank, proposalId: proposal.id }),
+        ["not-found"],
+      );
+
+      // Update pins on the published host: its approved head pins the publication replaced since.
+      assert.deepEqual(
+        (await revisionView(alice, host.id, submitted, "live")).stalePins.map(
+          (p) => p.documentId,
+        ),
+        [moving.id],
+      );
+      const propose = (revisionId) =>
+        review.submit({
+          actor: alice,
+          input: {
+            targetDocumentId: host.id,
+            submittedDocumentId: host.id,
+            submittedRevisionId: revisionId,
+            expectedPublicationId: hostPublication,
+            summary: "Update pins.",
+          },
+          requestId: randomUUID(),
+        });
+      // Saved without a base, the revision keeps its parent's (none): it cannot be proposed
+      // against the current publication.
+      const publishedText = await headText();
+      const unbased = await save(alice, host.id, publishedText);
+      await rejectsWith(propose(unbased), ["invalid-input"]);
+      // Saved as the editor saves it, on the current publication: it can.
+      const rebased = await save(alice, host.id, publishedText, {
+        reviewBasePublicationId: hostPublication,
+      });
+      assert.equal((await revisionRow(rebased)).text, publishedText);
+      assert.deepEqual(
+        (await revisionView(alice, host.id, rebased, "live")).stalePins,
+        [],
+      );
+      const repinProposal = await propose(rebased);
+      assert.ok(repinProposal.id);
+      assert.deepEqual(
+        await resolution.proposalStalePins({
+          actor: dave,
+          proposalId: repinProposal.id,
+        }),
+        [],
+      );
+    },
+  );
 });

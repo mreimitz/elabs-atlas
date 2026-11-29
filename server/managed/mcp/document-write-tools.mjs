@@ -492,6 +492,7 @@ function documentWriteTools({
   proposals,
   addresses,
   catalog,
+  references,
   personalRootId,
 }) {
   if (
@@ -635,6 +636,101 @@ function documentWriteTools({
   }
 
   /**
+   * DG-469: the review base a repin sends when the caller gives none, as the editor's own save
+   * does: a shared original (no lineage, not published into Public) is based on its current
+   * publication, so the new revision can be proposed against what readers see. Anything else
+   * (a private draft, a copy, an original with publishedAs) keeps the parent revision's base
+   * unless the caller names one.
+   */
+  function repinBase(document, args) {
+    if (Object.hasOwn(args, "reviewBasePublicationId")) return {};
+    if (
+      document?.visibility !== "shared" ||
+      (document.lineage ?? null) !== null ||
+      (document.publishedAs ?? null) !== null
+    )
+      return {};
+    return { reviewBasePublicationId: document.publicationId ?? null };
+  }
+
+  /**
+   * DG-469: document_write with `repin: true`. The replaced revision's own text saved again,
+   * unchanged, as one new revision under the same If-Match and expectedRevisionId: the save
+   * re-derives every ws/ pin, so each embed whose readable head moved is pinned to that head.
+   * The stale list is the references answer's (`stalePins`, only for a person who may save the
+   * document). No stale pin saves nothing; the dry run before it still proves the etag, the
+   * revision and the right to save, so a concurrent edit is still precondition-failed.
+   */
+  async function repinDocument({ actor, requestId, state, args }) {
+    if (typeof references?.revisionReferences !== "function")
+      throw new StoreError("unavailable");
+    const { documentId, expectedRevisionId } = args;
+    const read = await documentRead(actor, documentId);
+    if (read) requireMarkdown(read.value, documentId);
+    const head = read
+      ? await revisionText(actor, documentId, expectedRevisionId)
+      : undefined;
+    const stalePins =
+      head === undefined
+        ? []
+        : ((
+            await references.revisionReferences({
+              actor,
+              documentId,
+              revisionId: expectedRevisionId,
+              view: "live",
+            })
+          )?.stalePins ?? []);
+    const dryRun = args.dryRun === true || stalePins.length === 0;
+    let saved;
+    try {
+      saved = await writes.saveRevision({
+        actor,
+        documentId,
+        input: {
+          expectedRevisionId,
+          // Unknown or unreadable: the save gives the route's own answer.
+          yaml: head ?? "",
+          schemaVersion: "1",
+          summary: args.summary ?? "Update pins",
+          ...repinBase(read?.value, args),
+          ...present(args, ["reviewBasePublicationId", "assetIds"]),
+        },
+        ifMatch: args.etag,
+        requestId: requestId ?? randomUUID(),
+        ...(dryRun ? { dryRun: true } : {}),
+        ...(dryRun
+          ? {}
+          : keyedOptions("document_write", args, state.idempotencyKey)),
+      });
+    } catch (error) {
+      state.diagnosis =
+        storeCode(error) === "invalid-content" && head !== undefined
+          ? refusalDiagnosis(error, head, await designNamesFor(actor, head))
+          : undefined;
+      throw error;
+    }
+    // A save that succeeded without a readable head cannot happen; never answer it as one.
+    if (head === undefined) throw new StoreError("not-found");
+    if (stalePins.length === 0)
+      return {
+        unchanged: true,
+        revisionId: expectedRevisionId,
+        stalePins: [],
+        ...(args.dryRun === true ? { dryRun: true } : {}),
+      };
+    if (args.dryRun === true)
+      return { dryRun: true, valid: saved?.valid !== false, stalePins };
+    return {
+      revision: revisionOf(saved.value),
+      etag: saved.etag,
+      repinned: stalePins,
+      ...addresses(documentId, DOCUMENT_KIND),
+      ...keyExtra(state),
+    };
+  }
+
+  /**
    * A template's text: the current publication of a `doc` directly in
    * Public/Templates that this person may read, read as they read it. Any
    * other id (unknown, unreadable, unpublished, not a doc, elsewhere) gets
@@ -718,9 +814,9 @@ function documentWriteTools({
         "request-too-large",
       ],
       result:
-        "`{revision, etag, idempotencyKey, headingIdsAdded, headingIdsAddedCount, headingIdsRemoved, headingIdsRemovedCount, addresses}`; a text that saves nothing `{unchanged, revisionId}`",
+        "`{revision, etag, idempotencyKey, headingIdsAdded, headingIdsAddedCount, headingIdsRemoved, headingIdsRemovedCount, addresses}`; a text that saves nothing `{unchanged, revisionId}`; `repin` `{revision, etag, repinned, addresses}`, or with no stale pin `{unchanged, revisionId, stalePins: []}`",
       operation:
-        "`getDocument`, `getRevision`, `saveRevision`, after the editor's heading-id preparation (a lost id is never reused)",
+        "`getDocument`, `getRevision`, `saveRevision`, after the editor's heading-id preparation (a lost id is never reused); `repin`: `getRevisionReferences` (its `stalePins`), then `saveRevision` of the unchanged text",
       example: {
         documentId: "00000000-0000-4000-8000-000000000016",
         etag: '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
@@ -728,7 +824,7 @@ function documentWriteTools({
         text: "# Notes {#s-notes}\n",
       },
       title: "Save document",
-      description: `Save a new revision of a Markdown document (kind "doc"), as the Atlas editor saves it; every save stays in history. Needs the etag and head revision id (expectedRevisionId) of your latest document_read: if someone saved in between it fails with precondition-failed (stale etag) or conflict (stale expectedRevisionId), so read again and merge. text is the whole document, front matter included, at most ${DOCUMENT_TEXT_MAX_BYTES} bytes. ${headingRule} A text that is the replaced revision's after this saves nothing and returns {unchanged: true, revisionId}. ${sharedRule} reviewBasePublicationId: set it to document_read's publicationId when you may propose this revision for publication. Returns the revision (without text), the new etag and the heading id lists. dryRun: true checks the whole save and writes nothing. A diagram, component or catalog entry is refused (save it with diagram_write), and so is an Image asset.`,
+      description: `Save a new revision of a Markdown document (kind "doc"), as the Atlas editor saves it; every save stays in history. Needs the etag and head revision id (expectedRevisionId) of your latest document_read: if someone saved in between it fails with precondition-failed (stale etag) or conflict (stale expectedRevisionId), so read again and merge. text is the whole document, front matter included, at most ${DOCUMENT_TEXT_MAX_BYTES} bytes. ${headingRule} A text that is the replaced revision's after this saves nothing and returns {unchanged: true, revisionId}. ${sharedRule} Returns the revision (without text), the new etag and the heading id lists. A diagram, component or catalog entry is refused (save it with diagram_write), and so is an Image asset.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       cost: 2,
@@ -739,6 +835,11 @@ function documentWriteTools({
           "The head revision id your change is based on.",
         ),
         text: textProperty("The whole Markdown document."),
+        repin: {
+          type: "boolean",
+          description:
+            "true, without text: save this revision unchanged so each embed in document_read's references.stalePins pins its current head.",
+        },
         summary: summaryProperty,
         reviewBasePublicationId: contractField(
           "SaveRevision",
@@ -759,12 +860,24 @@ function documentWriteTools({
         },
         idempotencyKey: idempotencyKeyProperty(),
       },
-      required: ["documentId", "etag", "expectedRevisionId", "text"],
+      required: ["documentId", "etag", "expectedRevisionId"],
       errorExtra: (state) => ({ ...errorExtra(state), ...keyExtra(state) }),
       // DG-315: the text budget is refused before the Public guard reads.
-      precheck: ({ args }) => checkSize(args.text),
+      precheck: ({ args }) => {
+        if (args.repin === true && args.text !== undefined)
+          throw new ToolArgumentError([
+            "repin changes no text: give either text or repin: true, not both.",
+          ]);
+        if (args.repin !== true && args.text === undefined)
+          throw new ToolArgumentError([
+            "text is required (or repin: true to update the embed pins only).",
+          ]);
+        if (args.text !== undefined) checkSize(args.text);
+      },
       run: ({ actor, args, requestId, state }) => {
         retryKey(args, state);
+        if (args.repin === true)
+          return repinDocument({ actor, requestId, state, args });
         return saveDocument({
           actor,
           requestId,

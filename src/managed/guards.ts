@@ -2676,6 +2676,79 @@ function parseResourceAccess(value: unknown, where: string): ResourceAccess {
   };
 }
 
+/** DG-469: one side of a stale pin, the revision pinned or the target's head. */
+export interface StalePinRevision {
+  revisionId: string;
+  publicationId: string | null;
+  createdAt: string;
+}
+/** DG-469: a `ws/` pin whose target moved on since the revision pinned it (`StalePin`). */
+export interface StalePin {
+  reference: string;
+  documentId: string;
+  kind: "diagram" | "doc" | "image" | "project" | "story" | "product";
+  pinned: StalePinRevision;
+  head: StalePinRevision & { status: "published" | "draft" };
+}
+const STALE_PIN_KINDS = [
+  "diagram",
+  "doc",
+  "image",
+  "project",
+  "story",
+  "product",
+] as const;
+
+function parseStalePinRevision(
+  value: unknown,
+  where: string,
+): StalePinRevision {
+  const v = shape(value, where, ["revisionId", "publicationId", "createdAt"]);
+  return {
+    revisionId: uuid(v.revisionId, `${where}.revisionId`),
+    publicationId: nullable(v.publicationId, `${where}.publicationId`, uuid),
+    createdAt: dateTime(v.createdAt, `${where}.createdAt`),
+  };
+}
+
+/** DG-469: a references answer's or a review's `stalePins`, at most the server's 99 pins. */
+export function parseStalePins(
+  value: unknown,
+  where = "stalePins",
+): StalePin[] {
+  return array(value, where, 99, (item, w) => {
+    const v = shape(item, w, [
+      "reference",
+      "documentId",
+      "kind",
+      "pinned",
+      "head",
+    ]);
+    const documentId = uuid(v.documentId, `${w}.documentId`);
+    if (v.reference !== `ws/${documentId}`) fail(`${w}.reference`);
+    const head = shape(v.head, `${w}.head`, [
+      "status",
+      "revisionId",
+      "publicationId",
+      "createdAt",
+    ]);
+    const { status: _status, ...headRevision } = head;
+    return {
+      reference: v.reference as string,
+      documentId,
+      kind: oneOf(v.kind, `${w}.kind`, STALE_PIN_KINDS),
+      pinned: parseStalePinRevision(v.pinned, `${w}.pinned`),
+      head: {
+        status: oneOf(head.status, `${w}.head.status`, [
+          "published",
+          "draft",
+        ] as const),
+        ...parseStalePinRevision(headRevision, `${w}.head`),
+      },
+    };
+  });
+}
+
 /** `Review`: a proposal with its submitted and base snapshots and their comparison. */
 export interface Review {
   proposal: ReviewProposal;
@@ -2688,6 +2761,11 @@ export interface Review {
    * 2026-11-09): the reviewer sees them before any click. Absent when there is none.
    */
   unfinished?: string[];
+  /**
+   * DG-469: the submitted revision's pins older than their target's head, so the approver knows
+   * what readers will see. Absent when there is none.
+   */
+  stalePins?: StalePin[];
 }
 
 export function parseReview(value: unknown, where = "Review"): Review {
@@ -2695,7 +2773,7 @@ export function parseReview(value: unknown, where = "Review"): Review {
     value,
     where,
     ["proposal", "submitted", "base", "comparison", "access"],
-    ["unfinished"],
+    ["unfinished", "stalePins"],
   );
   return {
     proposal: parseReviewProposal(v.proposal, `${where}.proposal`),
@@ -2710,6 +2788,9 @@ export function parseReview(value: unknown, where = "Review"): Review {
             string(s, w, { min: 1, max: 4096 }),
           ),
         }),
+    ...(v.stalePins === undefined
+      ? {}
+      : { stalePins: parseStalePins(v.stalePins, `${where}.stalePins`) }),
   };
 }
 

@@ -189,7 +189,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.19.0 (DG-224) a story's ::slide in its references.
   // 1.20.0 (DG-343) the named rule on a refusal's error body; 1.21.0 (DG-371) a scene's and the story default's autoplay duration.
   // 1.22.0 (DG-389) the release (version, build, commit) of GET /api/version.
-  assert.equal(contract.info.version, "1.22.0");
+  // 1.23.0 (DG-469) the stale pins of the references answer and of a review.
+  assert.equal(contract.info.version, "1.23.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

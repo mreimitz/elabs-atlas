@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Figure model: an object described as data"
 description: "An object figure is written as data (solids, mounting, one hero and its states) under a closed schema. Atlas validates it, derives the still from it in the line look, accepts it as the body of an illustration file and builds it through hosted MCP. Nothing in the file runs."
 tags: ["roadmap", "DG-472"]
-timestamp: "2026-11-29T16:57:10Z"
+timestamp: "2026-11-29T18:13:47Z"
 status: "planned"
 depends_on: ["DG-471"]
-release: "unscheduled"
 mcp: "in-item"
+release: "unscheduled"
 ---
 
 # Figure model: an object described as data
@@ -58,7 +58,7 @@ Each milestone above is one bounded deliverable that ends in a commit. Implement
 
 ## Stop conditions
 
-Milestone 1 is one. Also stop if deriving the still needs a kit capability that [DG-470](../DG-470-illustration-kit-camera-as/item.md) or [DG-471](../DG-471-line-look-profile-for/item.md) did not deliver: name it and reopen that item, do not work around it here.
+Milestone 1 is one. Also stop if deriving the still needs a kit capability that [DG-470](../completed/DG-470-illustration-kit-camera-as/item.md) or [DG-471](../DG-471-line-look-profile-for/item.md) did not deliver: name it and reopen that item, do not work around it here.
 
 ## Delivery track
 

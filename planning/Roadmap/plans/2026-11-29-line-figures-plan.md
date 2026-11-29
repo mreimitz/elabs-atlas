@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Line figures and live figures: order and how one orchestrator runs it"
 description: "Delivery order of DG-470 to DG-476 (kit camera and curves, line look profile, figure model, skill, live figures, stories, styles), their dependencies, the batches one orchestrator can run, the single owner prerequisite, and the decisions already taken."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-29T17:40:00Z"
+timestamp: "2026-11-29T18:13:47Z"
 status: "planned"
 ---
 
@@ -17,7 +17,7 @@ Research: [RS-15](../../Research/RS-15-illustration-assets/topic.md), in particu
 
 | Item | Demonstrable outcome | Hard dependencies |
 | --- | --- | --- |
-| [DG-470](../DG-470-illustration-kit-camera-as/item.md) | The kit projects for any view, has the 2:1 camera and can write exact arcs; every existing fixture keeps its bytes | None |
+| [DG-470](../completed/DG-470-illustration-kit-camera-as/item.md) | The kit projects for any view, has the 2:1 camera and can write exact arcs; every existing fixture keeps its bytes | None |
 | [DG-471](../DG-471-line-look-profile-for/item.md) | A still object figure in the line look is a valid asset in the canvas, a document, print and the published viewer | DG-470 |
 | [DG-472](../DG-472-figure-model-an-object/item.md) | A figure written as data validates, derives its still and is built through hosted MCP | DG-471 |
 | [DG-473](../DG-473-illustration-skill-object-figures/item.md) | An external client sends a plan message with three concepts and produces an object figure | None for stage 0; later stages wait for DG-471, DG-472, DG-474, DG-476 |

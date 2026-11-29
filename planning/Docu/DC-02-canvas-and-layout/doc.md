@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-29T12:16:24Z"
+timestamp: "2026-11-29T18:13:46Z"
 status: "current"
 ---
 
@@ -773,6 +773,27 @@ Completed 2026-11-29. Roadmap item: [DG-468](/Roadmap/completed/DG-468-frameless
 **Where the code lives:**
 
 - `src/spec/dialect/definitions.ts`
+
+### DG-470 — Illustration kit: camera as a parameter and exact curves
+
+Completed 2026-11-29. Roadmap item: [DG-470](/Roadmap/completed/DG-470-illustration-kit-camera-as/item.md).
+
+**Shipped:** The illustration kit's camera carries its view direction (azimuth, elevation): orthographic() projects solids for any angle, iso() is its fixed case and stays bit-identical, and dimetric() adds the 2:1 view (azimuth 45, elevation 30, ground axes at 26.57 degrees) with correct face visibility and depth order; primitives draw solids for any camera that sees all three faces and refuse others by name. An arcs option of drawSolids and decalNodes, off by default, writes circular footprints, rounded corners and circular face details as exact arc commands: the RS-15 line look spike subject drops from 50,256 to 18,066 bytes, shows no facet at 4 times and is accepted by the SVG contract. Every fixture this checkout can build (17 of 21) keeps its bytes; release-1.1.0 source pins re-hashed for camera, solid, scene and primitives, toolkit 1.1.0 unchanged (compatibility review in the item log). Main 9767f3ae, pnpm gate --base 39a00cbc green in 964 s.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The four icon fixtures (screen-card, cloud-platform, analytics-dashboard, ai-model) cannot be built in this checkout, which has no organization illustration icon set; with stand-in icons they are identical between base and head, but their committed bytes were not rebuilt.; A 2:1 sidecar keeps projection iso and names the camera in its camera record; defining that record in the illustration standard is carried to DG-471.
+
+**Where the code lives:**
+
+- `src/illustration/kit/camera.mjs`
+- `src/illustration/kit/solid.mjs`
+- `src/illustration/kit/scene.mjs`
+- `src/illustration/kit/primitives.mjs`
+- `scripts/tests/illustration-camera.test.mjs`
+- `scripts/tests/illustration-camera-view.test.mjs`
+- `scripts/tests/illustration-camera-2to1.test.mjs`
+- `scripts/tests/illustration-arcs.test.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

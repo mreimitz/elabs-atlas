@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Illustration kit: camera as a parameter and exact curves"
 description: "The illustration kit projects solids for any azimuth and elevation, offers the 2:1 view beside the 30 degree isometric view, and can write circles and rounded corners as exact arcs. Every existing fixture and saved asset keeps its bytes."
 tags: ["roadmap", "DG-470"]
-timestamp: "2026-11-29T18:10:00Z"
-status: "active"
+timestamp: "2026-11-29T18:13:46Z"
+status: "done"
 depends_on: []
-release: "unscheduled"
 mcp: "n/a: kit geometry and serialisation only; no hosted capability is added or changed"
+release: "unscheduled"
 ---
 
 # Illustration kit: camera as a parameter and exact curves
@@ -22,9 +22,9 @@ Owner direction of 2026-11-29 (RS-15): object figures in a fine line look, still
 
 ## Milestones
 
-- [ ] Camera parameters: the view direction is a property of the camera (azimuth, elevation), not a constant in the solid module; `iso()` is a fixed case of it (files: `src/illustration/kit/camera.mjs`, `camera.d.mts`, `solid.mjs`, `scene.mjs`; check: every fixture rebuilt by `.claude/skills/atlas-illustration/fixtures/build-all.mjs` is byte-identical, kit and archetype tests pass)
-- [ ] 2:1 camera: a kit camera with azimuth 45 degrees and sine of the elevation 0.5, with face visibility and depth order correct for it (check: unit tests for the projected ground axes at 26.57 degrees and for a box, a cylinder and a pipe; the RS-15 line look spike subject drawn with it has zero audit findings)
-- [ ] Exact arcs as a serialiser option: circular footprints, rounded corners and circular face details are written as arc commands when the option is on; it is off by default, so every existing profile keeps its bytes (files: `src/illustration/kit/solid.mjs`, `scene.mjs`, kit tests; check: fixtures byte-identical with the option off; with it on the spike subject shows no facet at 4 times, its byte count is recorded and smaller, and the SVG contract accepts the file or the refused construct is named)
+- [x] Camera parameters: the view direction is a property of the camera (azimuth, elevation), not a constant in the solid module; `iso()` is a fixed case of it (files: `src/illustration/kit/camera.mjs`, `camera.d.mts`, `solid.mjs`, `scene.mjs`; check: every fixture rebuilt by `.claude/skills/atlas-illustration/fixtures/build-all.mjs` is byte-identical, kit and archetype tests pass)
+- [x] 2:1 camera: a kit camera with azimuth 45 degrees and sine of the elevation 0.5, with face visibility and depth order correct for it (check: unit tests for the projected ground axes at 26.57 degrees and for a box, a cylinder and a pipe; the RS-15 line look spike subject drawn with it has zero audit findings)
+- [x] Exact arcs as a serialiser option: circular footprints, rounded corners and circular face details are written as arc commands when the option is on; it is off by default, so every existing profile keeps its bytes (files: `src/illustration/kit/solid.mjs`, `scene.mjs`, kit tests; check: fixtures byte-identical with the option off; with it on the spike subject shows no facet at 4 times, its byte count is recorded and smaller, and the SVG contract accepts the file or the refused construct is named)
 
 ## Linked research
 
@@ -40,13 +40,13 @@ Each milestone above is one bounded deliverable that ends in a commit. Implement
 
 ## Inputs
 
-- [Line look profile](../../Research/RS-15-illustration-assets/outputs/2026-11-29-line-look-profile.md), rules 5 and 7, and its findings table.
-- [Line look spike](../../Research/RS-15-illustration-assets/outputs/2026-11-29-line-look-spike.mjs): the subject to draw and the facets to remove.
+- [Line look profile](../../../Research/RS-15-illustration-assets/outputs/2026-11-29-line-look-profile.md), rules 5 and 7, and its findings table.
+- [Line look spike](../../../Research/RS-15-illustration-assets/outputs/2026-11-29-line-look-spike.mjs): the subject to draw and the facets to remove.
 
 ## Boundaries
 
 - No existing fixture, catalog primitive or saved asset changes a byte. The arc option stays off for every existing profile; the research proposal's unscoped wording is narrowed here on purpose.
-- No new token, weight, profile or contract text: those belong to [DG-471](../DG-471-line-look-profile-for/item.md).
+- No new token, weight, profile or contract text: those belong to [DG-471](../../DG-471-line-look-profile-for/item.md).
 - The toolkit version and its reproducible old builds are untouched.
 
 ## Stop conditions
@@ -55,4 +55,4 @@ Stop and report if making the view a camera property cannot keep a fixture byte-
 
 ## Delivery track
 
-[Line figures and live figures: order and how one orchestrator runs it](../plans/2026-11-29-line-figures-plan.md).
+[Line figures and live figures: order and how one orchestrator runs it](../../plans/2026-11-29-line-figures-plan.md).

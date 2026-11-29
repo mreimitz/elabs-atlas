@@ -75,7 +75,6 @@
 * [Pilot acceptance: the steps only the owner or a live system can do](DG-456-pilot-acceptance/) - Browse pilot acceptance: the steps only the owner or a live system can do.
 * [Readiness accepts a newer add-only database schema](DG-457-readiness-accepts-a-newer/) - Browse readiness accepts a newer add-only database schema.
 * [Core tests pass under an organization pack](DG-462-core-tests-under-pack/) - Browse core tests pass under an organization pack.
-* [Illustration kit: camera as a parameter and exact curves](DG-470-illustration-kit-camera-as/) - Browse illustration kit: camera as a parameter and exact curves.
 * [Line look profile for object figures](DG-471-line-look-profile-for/) - Browse line look profile for object figures.
 * [Figure model: an object described as data](DG-472-figure-model-an-object/) - Browse figure model: an object described as data.
 * [Illustration skill: object figures](DG-473-illustration-skill-object-figures/) - Browse illustration skill: object figures.

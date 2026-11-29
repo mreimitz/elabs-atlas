@@ -12,6 +12,13 @@
  * 3. /app of both images is exported (`docker create` + `docker cp`), every entry hashed
  *    (SHA-256 for files, the target for symbolic links, plus the permission bits), and the sorted lists compared.
  *
+ * With `--template` (`pnpm builder:parity --template`, DG-393 milestone 2) the edition side is
+ * the edition template instead: `edition-template/` (Dockerfile, .dockerignore, build.sh) with
+ * the acme pack and a declaration naming the local builder (`<tag>@<image id>`, the edition
+ * version of the template, the Atlas version the builder stands for), built by `build.sh` with
+ * ATLAS_BUILDER_LOCAL. Its labels are then compared with what `atlas edition args` derives
+ * (contract C criterion 3) before the trees are (criterion 4).
+ *
  * Exit 0 identical, 1 different (or a build failed), 2 NOT RUN (docker or the builder
  * image absent, the builder not built from HEAD, tracked files changed, or untracked files
  * .dockerignore admits present: the builder's context would differ from HEAD's). The temporary
@@ -28,10 +35,17 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { runningAtlasVersion } from "../server/organization-pack.mjs";
+import {
+  EDITION_LABELS,
+  editionBuildArgs,
+  editionTag,
+} from "./edition-image.mjs";
 import { localImageTags } from "./image-labels.mjs";
 import { runtimeBase } from "./release/version.mjs";
 import { ACME_FIXTURE, dockerRunner } from "./smoke-builder-image.mjs";
@@ -39,6 +53,61 @@ import { ACME_FIXTURE, dockerRunner } from "./smoke-builder-image.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const EDITION_TEMPLATE = join(root, "scripts/edition");
 export const PARITY_PACK = "acme";
+/** The edition template of contract C (DG-393) and the files of it the build reads. */
+export const TEMPLATE_DIR = join(root, "edition-template");
+export const TEMPLATE_FILES = Object.freeze([
+  "Dockerfile",
+  ".dockerignore",
+  "build.sh",
+]);
+
+/**
+ * The parity edition's declaration: the template's, with the local builder by its image ID
+ * (no registry digest exists for an image that was never pushed), the runtime base the
+ * Dockerfile pins, and the Atlas version the builder stands for (an edge builder: the package
+ * version it was built from, as the pack loader reads it).
+ */
+export function templateDeclaration({
+  template,
+  builderTag,
+  builderId,
+  builderVersion,
+  base,
+  packageFile,
+}) {
+  return {
+    ...template,
+    $comment: "builder:parity --template: the local builder by image ID.",
+    atlas: {
+      version: runningAtlasVersion({
+        env: { ATLAS_VERSION: builderVersion },
+        ...(packageFile ? { packageFile } : {}),
+      }),
+      builder: `${builderTag}@${builderId}`,
+      runtime: base,
+    },
+  };
+}
+
+/**
+ * Problems of the edition image's labels against the values `atlas edition args` derives from
+ * the declaration, the pack and the builder's `atlas version` (the build time: present only).
+ */
+export function templateLabelProblems(labels, { declaration, range, facts }) {
+  const want = Object.fromEntries(
+    editionBuildArgs({ declaration, range, facts, created: "" }),
+  );
+  const problems = [];
+  for (const { label, arg } of EDITION_LABELS) {
+    const value = labels?.[label];
+    if (value === undefined || value === "") problems.push(`${label}: missing`);
+    else if (arg !== "LABEL_CREATED" && value !== want[arg])
+      problems.push(
+        `${label}: ${JSON.stringify(value)} is not ${JSON.stringify(want[arg])}`,
+      );
+  }
+  return problems;
+}
 
 /**
  * Every entry below `dir`, sorted by path: `{path, digest}` with `sha256:<hex>` for a file,
@@ -169,15 +238,27 @@ export function parityBuilds({
 const gitText = (...args) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 
-/** Lay out both build contexts below `work`; returns their paths. */
-function makeContexts(work) {
+/**
+ * Lay out both build contexts below `work`; returns their paths. With `declaration` the
+ * edition side is the edition template with that declaration.
+ */
+function makeContexts(work, { declaration } = {}) {
   const edition = join(work, "edition");
   mkdirSync(join(edition, "pack"), { recursive: true });
-  cpSync(join(EDITION_TEMPLATE, "Dockerfile"), join(edition, "Dockerfile"));
-  cpSync(
-    join(EDITION_TEMPLATE, ".dockerignore"),
-    join(edition, ".dockerignore"),
-  );
+  if (declaration) {
+    for (const file of TEMPLATE_FILES)
+      cpSync(join(TEMPLATE_DIR, file), join(edition, file));
+    writeFileSync(
+      join(edition, "atlas.edition.json"),
+      `${JSON.stringify(declaration, null, 2)}\n`,
+    );
+  } else {
+    cpSync(join(EDITION_TEMPLATE, "Dockerfile"), join(edition, "Dockerfile"));
+    cpSync(
+      join(EDITION_TEMPLATE, ".dockerignore"),
+      join(edition, ".dockerignore"),
+    );
+  }
   cpSync(ACME_FIXTURE, join(edition, "pack", PARITY_PACK), { recursive: true });
   const inTree = join(work, "in-tree");
   mkdirSync(inTree);
@@ -213,6 +294,12 @@ export function runParity({
   suffix = `${process.pid}-${randomBytes(4).toString("hex")}`,
   out = console.log,
   err = console.error,
+  template = false,
+  shell = shellRunner,
+  readTemplate = () =>
+    JSON.parse(readFileSync(join(TEMPLATE_DIR, "atlas.edition.json"), "utf8")),
+  packRange = () =>
+    JSON.parse(readFileSync(join(ACME_FIXTURE, "pack.json"), "utf8")).atlas,
 } = {}) {
   if (docker(["version", "--format", "{{.Server.Version}}"]).status !== 0) {
     err("builder:parity NOT RUN: docker is not available.");
@@ -256,6 +343,50 @@ export function runParity({
     );
     return 2;
   }
+  let declaration = null;
+  let facts = null;
+  if (template) {
+    const meta = docker([
+      "image",
+      "inspect",
+      "--format",
+      '{{.Id}} {{index .Config.Labels "org.opencontainers.image.version"}}',
+      builderTag,
+    ]);
+    const version = docker([
+      "run",
+      "--rm",
+      "--network",
+      "none",
+      builderTag,
+      "atlas",
+      "version",
+    ]);
+    const [builderId, builderVersion] = meta.stdout.trim().split(" ");
+    try {
+      facts = JSON.parse(version.stdout);
+    } catch {
+      facts = null;
+    }
+    if (
+      meta.status !== 0 ||
+      version.status !== 0 ||
+      !/^sha256:[0-9a-f]{64}$/.test(builderId ?? "") ||
+      !facts
+    ) {
+      err(
+        `builder:parity NOT RUN: cannot read the image ID, version label or atlas version of ${builderTag}.`,
+      );
+      return 2;
+    }
+    declaration = templateDeclaration({
+      template: readTemplate(),
+      builderTag,
+      builderId,
+      builderVersion,
+      base: base(),
+    });
+  }
   const tags = {
     edition: `atlas-parity-edition-${suffix}`,
     inTree: `atlas-parity-in-tree-${suffix}`,
@@ -265,7 +396,7 @@ export function runParity({
   let work = null;
   try {
     work = workDir();
-    const context = contexts(work);
+    const context = contexts(work, { declaration });
     const builds = parityBuilds({
       builderTag,
       base: base(),
@@ -277,7 +408,14 @@ export function runParity({
     const trees = {};
     for (const side of ["edition", "inTree"]) {
       const started = Date.now();
-      const result = docker(builds[side], { inherit: true });
+      const viaTemplate = template && side === "edition";
+      // build.sh also tags the image with its C6 tag; both are removed afterwards.
+      if (viaTemplate) built.push(editionTag(declaration));
+      const result = viaTemplate
+        ? shell([join(context.edition, "build.sh"), "--tag", tags.edition], {
+            env: { ATLAS_BUILDER_LOCAL: builderTag },
+          })
+        : docker(builds[side], { inherit: true });
       const seconds = ((Date.now() - started) / 1000).toFixed(1);
       if (result.status !== 0) {
         err(`FAIL ${side} build: exit ${result.status} (${seconds} s)`);
@@ -285,6 +423,34 @@ export function runParity({
       }
       built.push(tags[side]);
       out(`built ${side} image ${tags[side]} (${seconds} s)`);
+      if (viaTemplate) {
+        const inspected = docker([
+          "image",
+          "inspect",
+          "--format",
+          "{{json .Config.Labels}}",
+          tags.edition,
+        ]);
+        let labels = null;
+        try {
+          labels = JSON.parse(inspected.stdout);
+        } catch {
+          labels = null;
+        }
+        const problems = templateLabelProblems(labels, {
+          declaration,
+          range: packRange(),
+          facts,
+        });
+        if (inspected.status !== 0 || problems.length) {
+          for (const problem of problems) err(`label ${problem}`);
+          err("FAIL builder:parity: the edition image's labels are wrong.");
+          return 1;
+        }
+        out(
+          `edition labels: the ${EDITION_LABELS.length} labels of contracts A4 and C3 match the declaration, the pack and the builder.`,
+        );
+      }
       const name = `${tags[side]}-export`;
       if (docker(["create", "--name", name, tags[side]]).status !== 0) {
         err(`FAIL ${side}: docker create`);
@@ -305,7 +471,7 @@ export function runParity({
     );
     if (result.identical) {
       out(
-        `builder:parity identical: every path, SHA-256 and permission bits under /app match (pack ${PARITY_PACK}, commit ${head}).`,
+        `builder:parity identical: every path, SHA-256 and permission bits under /app match (pack ${PARITY_PACK}, commit ${head}${template ? ", edition template" : ""}).`,
       );
       return 0;
     }
@@ -331,11 +497,24 @@ export function runParity({
   }
 }
 
+/** Run `sh <script> ...` with the output shown; the edition template's build.sh. */
+export function shellRunner(args, { env } = {}) {
+  const result = spawnSync("sh", args, {
+    env: { ...process.env, ...env },
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  return { status: result.status ?? 1 };
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  process.exitCode = runParity(
-    process.argv[2] ? { builderTag: process.argv[2] } : {},
-  );
+  const argv = process.argv.slice(2);
+  const template = argv.includes("--template");
+  const rest = argv.filter((arg) => arg !== "--template");
+  process.exitCode = runParity({
+    template,
+    ...(rest[0] ? { builderTag: rest[0] } : {}),
+  });
 }

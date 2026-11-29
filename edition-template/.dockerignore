@@ -1,0 +1,19 @@
+# The edition image's build context (contract C1, DG-393): deny by default; the declaration,
+# the Dockerfile and the pack only. The pack exclusions mirror the core's .dockerignore
+# (spike S1, observation 4): a pack's checks and split folder never enter the image.
+**
+!Dockerfile
+!atlas.edition.json
+!pack/
+!pack/**
+pack/*/split
+pack/*/split/**
+pack/*/checks
+pack/*/checks/**
+pack/README.md
+**/.env*
+**/.git/**
+**/node_modules/**
+**/*credentials*
+**/*.pem
+**/*.key

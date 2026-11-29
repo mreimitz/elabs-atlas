@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Edition repository template"
 description: "A small template repository, holding no Atlas source, from which an organization builds its own edition: a declaration file, a Dockerfile on the builder image, the pack, and one deploy folder per target."
 tags: ["roadmap", "DG-393"]
-timestamp: "2026-11-29T22:30:00Z"
+timestamp: "2026-11-30T00:30:00Z"
 status: "active"
 depends_on: ["DG-390", "DG-391", "DG-392"]
 mcp: "n/a: build and packaging, no hosted capability"
@@ -22,7 +22,7 @@ Today an edition is a fork that merges from upstream. A template that pins a rel
 ## Milestones
 
 - [x] atlas.edition.json with its schema and the check atlas pack check --edition
-- [ ] Template Dockerfile, labels of contract C3 and the tag scheme of C6
+- [x] Template Dockerfile, labels of contract C3 and the tag scheme of C6
 - [ ] deploy/compose as the reference target: edition, operations, render and PostgreSQL on one machine
 - [ ] The five steps of contract C5 as plain commands, plus a workflow file that runs the same ones, left disabled
 
@@ -45,7 +45,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 
 ## Notes
 
-- The template lives in `edition-template/` (declaration and schema; the Dockerfile and deploy folders move in with their milestones).
+- The template lives in `edition-template/` (declaration, schema, Dockerfile, `.dockerignore` and `build.sh`; the deploy folders move in with their milestone).
 - Starting point: `scripts/tests/fixtures/edition-repository/` (the compose file there was written, not run).
 - Open question 1 of contract C (template as a folder in this repository or as its own repository) is the owner's and is decided before this item starts.
 

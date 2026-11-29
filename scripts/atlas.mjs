@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * The `atlas` command (contract A3, DG-390): `pack check`, `build`, `dev` and
- * `version`. A thin wrapper over the scripts the repository already has; it
+ * The `atlas` command (contract A3, DG-390): `pack check`, `build`, `dev`,
+ * `version`, and `edition args` and `edition tag` for the edition template (DG-393). A thin wrapper over the scripts the repository already has; it
  * never touches the network.
  *
  * Exit codes: 0 success, 1 a failed check or child process, 2 wrong usage.
@@ -14,8 +14,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   loadOrganizationPack,
   OrganizationPackError,
+  runningAtlasVersion,
 } from "../server/organization-pack.mjs";
 import { checkEdition } from "./edition-check.mjs";
+import {
+  builderProblems,
+  editionBuildArgs,
+  editionTag,
+  inBuildProblems,
+  readEdition,
+} from "./edition-image.mjs";
 import {
   packCheckFiles,
   packCheckLinks,
@@ -35,10 +43,13 @@ export const USAGE = `Usage: atlas <command> [options]
 
 Commands:
   pack check [--pack <id>]     validate the organization pack and run its checks
-  pack check --edition <path> [--manifest <file>]
+  pack check --edition <path> [--manifest <file>] [--in-build]
                                check an edition repository's atlas.edition.json and its pack
-  build [--pack <id>] [--out <dir>] [--ops] [--ops-out <dir>]
+                               (--in-build: also this builder and the image build's arguments)
+  build [--pack <id> | --edition <path>] [--out <dir>] [--ops] [--ops-out <dir>]
                                build the managed app and stage /runtime (and /ops)
+  edition args <path>          print the edition image's build arguments, one NAME=value a line
+  edition tag <path>           print the edition image's tag, <image>:<version>-atlas<atlas version>
   dev [--pack <id>] [--port <n>] [--no-seed]
                                run the app against ATLAS_DATABASE_URL (--port 0: a free port)
   version                      print the release facts as JSON
@@ -54,9 +65,11 @@ const OPTIONS = {
     "--pack": "value",
     "--edition": "value",
     "--manifest": "value",
+    "--in-build": "flag",
   },
   build: {
     "--pack": "value",
+    "--edition": "value",
     "--out": "value",
     "--ops": "flag",
     "--ops-out": "value",
@@ -87,6 +100,19 @@ export function parseAtlasArgs(argv) {
     command = "pack check";
     args = rest.slice(1);
   }
+  if (first === "edition") {
+    if (rest[0] !== "args" && rest[0] !== "tag")
+      throw new UsageError(
+        rest[0] === undefined
+          ? "edition needs a subcommand (args, tag)."
+          : `Unknown edition subcommand ${rest[0]}.`,
+      );
+    const path = rest[1];
+    if (path === undefined || path.startsWith("--"))
+      throw new UsageError(`edition ${rest[0]} needs the edition folder.`);
+    if (rest.length > 2) throw new UsageError(`Unknown argument ${rest[2]}.`);
+    return { command: `edition ${rest[0]}`, options: { edition: path } };
+  }
   const allowed = Object.hasOwn(OPTIONS, command) ? OPTIONS[command] : null;
   if (!allowed) throw new UsageError(`Unknown command ${first}.`);
   const options = {};
@@ -109,7 +135,15 @@ export function parseAtlasArgs(argv) {
       throw new UsageError("--manifest needs --edition.");
     if (options.edition !== undefined && options.pack !== undefined)
       throw new UsageError("--edition and --pack cannot be combined.");
+    if (options["in-build"] && options.edition === undefined)
+      throw new UsageError("--in-build needs --edition.");
   }
+  if (
+    command === "build" &&
+    options.edition !== undefined &&
+    options.pack !== undefined
+  )
+    throw new UsageError("--edition and --pack cannot be combined.");
   if (command === "dev" && options.port !== undefined) {
     if (
       !/^\d+$/.test(options.port) ||
@@ -364,7 +398,7 @@ export function devPlan(options, env = process.env) {
 /**
  * Run the command; returns the exit code (`atlas dev` with the default runner: a promise of it).
  * @param {string[]} argv
- * @param {{env?: object, stdout?: Function, stderr?: Function, run?: Function, runDev?: Function, packRoot?: string, git?: Function}} [deps]
+ * @param {{env?: object, stdout?: Function, stderr?: Function, run?: Function, runDev?: Function, packRoot?: string, git?: Function, now?: () => Date}} [deps]
  */
 export function main(argv, deps = {}) {
   const {
@@ -400,6 +434,20 @@ export function main(argv, deps = {}) {
       path: options.edition,
       manifestFile: options.manifest,
     });
+    // Inside the template's build stage: this builder and the build arguments, too.
+    if (result.ok && options["in-build"]) {
+      const { declaration, range } = readEdition(options.edition);
+      result.problems.push(
+        ...inBuildProblems({
+          declaration,
+          range,
+          facts: versionFacts({ env, git }),
+          env,
+          runningVersion: runningAtlasVersion({ env }),
+        }),
+      );
+      result.ok = result.problems.length === 0;
+    }
     for (const problem of result.problems) stderr(`${problem}\n`);
     if (!result.ok) {
       stderr(
@@ -408,9 +456,47 @@ export function main(argv, deps = {}) {
       return 1;
     }
     const caveat = result.notes.length ? ` (${result.notes.join("; ")})` : "";
+    const built = options["in-build"]
+      ? "; this builder and the build arguments match"
+      : "";
     stdout(
-      `Edition ${result.edition}: declaration and pack are valid${caveat}.\n`,
+      `Edition ${result.edition}: declaration and pack are valid${built}${caveat}.\n`,
     );
+    return 0;
+  }
+  if (command === "edition args" || command === "edition tag") {
+    const result = checkEdition({ path: options.edition });
+    if (!result.ok) {
+      for (const problem of result.problems) stderr(`${problem}\n`);
+      stderr(
+        `Edition ${result.edition ?? options.edition}: run atlas pack check --edition first.\n`,
+      );
+      return 1;
+    }
+    const { declaration, range } = readEdition(options.edition);
+    if (command === "edition tag") {
+      stdout(`${editionTag(declaration)}\n`);
+      return 0;
+    }
+    const facts = versionFacts({ env, git });
+    // The arguments describe this builder, so it must be the release the declaration names.
+    const problems = builderProblems({
+      declaration,
+      facts,
+      runningVersion: runningAtlasVersion({ env }),
+    });
+    if (problems.length) {
+      for (const problem of problems) stderr(`${problem}\n`);
+      return 1;
+    }
+    const created = (deps.now ?? (() => new Date()))().toISOString();
+    for (const [name, value] of editionBuildArgs({
+      declaration,
+      range,
+      facts,
+      created,
+    }))
+      stdout(`${name}=${value}\n`);
     return 0;
   }
   if (command === "pack check") {
@@ -485,6 +571,18 @@ export function main(argv, deps = {}) {
     return 0;
   }
   if (command === "build") {
+    if (options.edition !== undefined) {
+      // The pack the declaration names; its folder is pack/<id>/ of this Atlas.
+      const result = checkEdition({ path: options.edition });
+      if (!result.ok) {
+        for (const problem of result.problems) stderr(`${problem}\n`);
+        stderr(
+          `Edition ${result.edition ?? options.edition}: ${result.problems.length} problem${result.problems.length === 1 ? "" : "s"}.\n`,
+        );
+        return 1;
+      }
+      options.pack = result.edition;
+    }
     // Refuse a pack this Atlas cannot build (contract, keys, `atlas` range) before any step.
     try {
       loadOrganizationPack({

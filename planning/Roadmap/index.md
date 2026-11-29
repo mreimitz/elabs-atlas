@@ -79,6 +79,9 @@
 * [Story slide layout: stretching columns, middle tiles, region-fit diagrams](DG-464-story-slide-layout-stretching/) - Browse story slide layout: stretching columns, middle tiles, region-fit diagrams.
 * [Story render: first call answers, image links last their lifetime](DG-465-story-render-first-call/) - Browse story render: first call answers, image links last their lifetime.
 * [MCP schema read for story designs](DG-466-mcp-schema-read-for/) - Browse mcp schema read for story designs.
+* [Document chooses the frame around a diagram embed](DG-467-embed-frame-choice/) - Browse document chooses the frame around a diagram embed.
+* [Frameless diagram canvas and one frame per embed](DG-468-frameless-diagram-canvas/) - Browse frameless diagram canvas and one frame per embed.
+* [Stale embed pins are shown to the author and can be updated](DG-469-stale-embed-pins/) - Browse stale embed pins are shown to the author and can be updated.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-29T09:53:51Z"
+timestamp: "2026-11-29T09:54:23Z"
 status: "active"
 ---
 
@@ -109,6 +109,9 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-464-story-slide-layout-stretching](DG-464-story-slide-layout-stretching/item.md) — Story slide layout: stretching columns, middle tiles, region-fit diagrams · `planned`
 * [DG-465-story-render-first-call](DG-465-story-render-first-call/item.md) — Story render: first call answers, image links last their lifetime · `planned`
 * [DG-466-mcp-schema-read-for](DG-466-mcp-schema-read-for/item.md) — MCP schema read for story designs · `planned`
+* [DG-467-embed-frame-choice](DG-467-embed-frame-choice/item.md) — Document chooses the frame around a diagram embed · `active`
+* [DG-468-frameless-diagram-canvas](DG-468-frameless-diagram-canvas/item.md) — Frameless diagram canvas and one frame per embed · `active`
+* [DG-469-stale-embed-pins](DG-469-stale-embed-pins/item.md) — Stale embed pins are shown to the author and can be updated · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

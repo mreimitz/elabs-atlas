@@ -17,6 +17,7 @@
  * The design state lists a retired added piece too, but the theme keeps no label for it: such a
  * piece is named by its reference, in quotes (`pieceName`).
  */
+import { designDiagramFrame, type DiagramFrame } from "./figures/diagram-frame";
 import { useEffect, useState } from "react";
 import { designSlugOf } from "../../server/managed/design-catalog.mjs";
 import { documentChosenDesign } from "../../server/managed/document-kinds.mjs";
@@ -101,6 +102,11 @@ export interface DocumentDesignArt {
   /** The design's name for people, such as "Whitepaper". */
   label: string;
   placements: readonly DesignPlacement[];
+  /**
+   * DG-467: its published version's default frame for diagram embeds (`figures.diagram-frame`);
+   * null: none chosen, or no published design read.
+   */
+  diagramFrame: DiagramFrame | null;
 }
 
 /** The offsets of the front matter's top-level `field` line, or null when it is not written. */
@@ -194,6 +200,7 @@ export async function loadDocumentDesignArt(
       chosen.placements,
       published?.placements ?? null,
     ),
+    diagramFrame: designDiagramFrame(published?.manifest),
   };
 }
 

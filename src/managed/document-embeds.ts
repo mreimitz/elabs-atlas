@@ -228,8 +228,12 @@ export interface EmbedAttributes {
   width?: string;
   align?: string;
   crop?: string;
-  /** DG-167: `card` draws the figure on a card; anything else is dropped. */
-  frame?: "card";
+  /**
+   * DG-167: `card` draws the figure on a card. DG-467: a diagram also takes `none` and `plain`
+   * (`figures/diagram-frame.ts`); the parser refuses those on every other directive, and their
+   * figures read `card` alone. Anything else is dropped.
+   */
+  frame?: "none" | "plain" | "card";
   /** DG-177: the reference's own title and description, shown above it (decoded, trimmed). */
   title?: string;
   description?: string;
@@ -483,7 +487,8 @@ export function figureAttributes(directive: WrittenDirective): EmbedAttributes {
   if (width !== undefined) out.width = width;
   if (align !== undefined) out.align = align;
   if (crop !== undefined) out.crop = crop;
-  if (frame === "card") out.frame = "card";
+  if (frame === "card" || frame === "none" || frame === "plain")
+    out.frame = frame;
   if (caption !== undefined) {
     const text = decodeValue(caption).trim();
     if (text) out.caption = text;

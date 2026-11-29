@@ -227,6 +227,47 @@ test("the zones are the published design's: a retired piece it places is flagged
   assert.match(flags[0].message, /places Swoosh on the cover/);
 });
 
+test("DG-467: the published design's figures.diagram-frame reaches the design art as its frame default", async () => {
+  await install(stateRetiring("swoosh"));
+  const manifest = JSON.parse(JSON.stringify(WHITEPAPER_DOCUMENT_DESIGN));
+  manifest.version = "1.1.0";
+  manifest.figures = { "diagram-frame": "none" };
+  const folder = "11111111-1111-4111-8111-111111111111";
+  const client = {
+    getDocument: async () => {
+      throw new Error("never a draft");
+    },
+    getDesignArea: async () => ({
+      value: {
+        children: {
+          items: [{ id: folder, slot: "design-documents" }],
+          nextCursor: null,
+        },
+      },
+    }),
+    listLibrary: async () => ({
+      items: [{ id: "doc-whitepaper", kind: "document-design" }],
+      nextCursor: null,
+    }),
+    getPublishedDocument: async (id) => ({
+      document: { id },
+      publication: { id: "pub-1", createdAt: "2026-11-19T10:00:00.000Z" },
+      snapshot: { root: { yaml: stringify(manifest) } },
+    }),
+    listPublications: async () => ({ items: [], nextCursor: null }),
+    getPublicationSnapshot: async () => {
+      throw new Error("no pin");
+    },
+  };
+  const E1 = await server
+    .ssrLoadModule("/src/managed/retired-artwork.ts")
+    .catch(() => null);
+  assert.ok(E1, "the design art loader's module loads");
+  const art = await E1.loadDocumentDesignArt(DOC, client);
+  assert.equal(art.label, "Whitepaper");
+  assert.equal(art.diagramFrame, "none");
+});
+
 test("an added piece the approved theme retires is flagged too, by its reference", async () => {
   // The default theme's effective artwork after an approved version retired the added
   // night-sky (and the release's swoosh); 3d-wave is an added piece still in use.

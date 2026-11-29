@@ -50,6 +50,9 @@ literal is `not-in-enum`. The text on a fill takes whichever theme ink reads bet
 `style: { canvas: dark }` draws the diagram on the theme's dark diagram ground (zones on the zone
 fill with muted frames, text and flows in the typography colour) in every lens, the viewer, exports
 and embeds, whatever the app's light or dark mode. `canvas: default` (or no key) draws as before.
+`canvas: none` draws no ground panel at all: the zones stand on the page or app surface. One frame
+per embed: a document embed with `frame` plain or card drops the diagram's panel itself; with
+`frame="none"` the diagram's own canvas is the only frame.
 
 ```yaml
 diagram: "1"
@@ -138,6 +141,8 @@ no wires needed. Root keys `regions` and `arrows`. Rejects `zones`, `nodes`, `fl
   column); `bullet` items stay left-aligned 18 px list lines with their dot, wrapped and never
   cut, and free `text` draws at 18 px; `style: { canvas: dark }`
   draws the dark ground, zone-filled regions, muted frames and light text and arrows.
+- `style: { canvas: none }` draws no slide panel: regions stand on the page (see the one-frame
+  rule under architecture).
 
 ```yaml
 diagram: "2"

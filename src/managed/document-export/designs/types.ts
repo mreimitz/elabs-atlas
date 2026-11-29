@@ -9,6 +9,7 @@
  * Paged.js only for a document of that design. Paged.js splits a selector list on every comma,
  * so no selector may hold one inside parentheses (no `:is(a, b)`).
  */
+import type { DiagramFrame } from "../../figures/diagram-frame";
 import type { ComponentType } from "react";
 import type { DocumentDesignId } from "../../../../server/managed/document-kinds.mjs";
 import type { CoverFields } from "../cover-fields";
@@ -109,4 +110,9 @@ export interface DocumentDesign {
   placements: readonly DesignPlacement[];
   /** DG-328 G: the cover logo the published document design gives (`loadDocumentCoverMark`). */
   logo?: DocumentCoverMark;
+  /**
+   * DG-467: the published document design's default frame for its diagram embeds
+   * (`figures.diagram-frame`); absent: none chosen (an embed without a frame draws as before).
+   */
+  diagramFrame?: DiagramFrame;
 }

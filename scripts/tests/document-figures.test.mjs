@@ -812,7 +812,10 @@ test("marker: a changed part's figure, placeholder and status marks carry Update
 });
 
 test("DG-436: a changed part's Web figure carries Updated once, in its marks between caption and provenance; an unchanged one marks nothing", async () => {
-  await installed();
+  const { renderer } = await installed();
+  // DG-468 (owner decision 2026-11-29, "One frame everywhere"): a Web figure stands in the
+  // document's card frame, so it asks for its picture without the diagram's ground panel.
+  await renderer.render(request({ look: CLEAN, ground: false }));
   const text = `::diagram{ref=${refA}}`;
   const [entry] = M.documentEmbeds(
     text,

@@ -455,6 +455,9 @@ test("a diagram view is the figure of its ::diagram directive, field for field",
       titleCard: false,
       legend: false,
     },
+    // DG-468 (owner decision 2026-11-29, "One frame everywhere"): the embed stands in the
+    // document's frame (card, no frame written), so its diagram draws without its ground panel.
+    ground: false,
   });
 });
 

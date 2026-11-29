@@ -28,13 +28,24 @@ export const CANVAS_LINE = "--atlas-diagram-canvas-line";
 export const CANVAS_INK = "--atlas-diagram-canvas-ink";
 
 /**
+ * DG-468: the ground of a frameless canvas (`style: { canvas: none }`): none. The canvas
+ * background is transparent, so regions, tiles and nodes stand on the host's own surface (the
+ * diagram page, the viewer, a document's figure frame) in the app's light and dark themes, and an
+ * export has no ground colour (`io/export.ts` reads the canvas's background).
+ */
+export const NO_CANVAS_GROUND = "transparent";
+
+/**
  * The scoped token overrides of a diagram root (a lens pane, a live or visual canvas, its
  * portaled chrome) under `canvas`. `undefined` (the default canvas) is `{}`: today's drawing,
- * untouched. Spread after the profile's own variables, so the dark canvas wins.
+ * untouched. Spread after the profile's own variables, so the dark canvas wins. DG-468: `none`
+ * only clears the ground (`NO_CANVAS_GROUND`); every other colour stays the profile's or theme's.
  */
 export function canvasVariables(
   canvas: ResolvedStyle["canvas"],
 ): CSSProperties {
+  if (canvas === "none")
+    return { "--canvas": NO_CANVAS_GROUND } as CSSProperties;
   if (canvas !== "dark") return {};
   const { ground, zone, line, ink } = DARK_CANVAS_ROLES;
   return {

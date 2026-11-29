@@ -33,6 +33,7 @@ import {
   FigureDisplayContext,
   type FigureDisplay,
 } from "../figures/figure-display";
+import { DiagramFrameDefaultContext } from "../figures/diagram-frame";
 import { bodyExtensionsOf } from "../use-document-references";
 import { customerPassage } from "./customer-text";
 import { StoryPartPaperContext } from "../figures/story-part-paper";
@@ -191,34 +192,39 @@ export function PrintView({
       {/* DG-296: a story part prints the words the Markdown export writes (criterion 8). */}
       <StoryPartPaperContext.Provider value={PaperStoryPart}>
         <IllustrationPrintContext.Provider value={design.id}>
-          <div
-            data-slot="document-print"
-            data-audience={audience}
-            data-design={design.id}
-            data-atlas-theme={theme["data-atlas-theme"]}
-            style={theme.style}
-            // No background of its own: the page paints the paper (`print.css`), and the page
-            // artwork sits between the paper and the content (owner finding 2026-10-19: an opaque
-            // root hid every decoration except in the margins).
-            className="flex flex-col text-foreground"
+          {/* DG-467: the design's default frame for diagram embeds without their own. */}
+          <DiagramFrameDefaultContext.Provider
+            value={design.diagramFrame ?? null}
           >
-            <Cover
-              fields={cover}
-              placements={design.placements}
-              logo={design.logo}
-            />
-            {design.contents ? <PrintContents entries={contents} /> : null}
-            <article
-              data-slot="document-print-body"
-              className="flex min-w-0 flex-col gap-4"
+            <div
+              data-slot="document-print"
+              data-audience={audience}
+              data-design={design.id}
+              data-atlas-theme={theme["data-atlas-theme"]}
+              style={theme.style}
+              // No background of its own: the page paints the paper (`print.css`), and the page
+              // artwork sits between the paper and the content (owner finding 2026-10-19: an opaque
+              // root hid every decoration except in the margins).
+              className="flex flex-col text-foreground"
             >
-              <DocumentationMarkdown
-                text={drawn}
-                extensions={extensions}
-                variant="document"
+              <Cover
+                fields={cover}
+                placements={design.placements}
+                logo={design.logo}
               />
-            </article>
-          </div>
+              {design.contents ? <PrintContents entries={contents} /> : null}
+              <article
+                data-slot="document-print-body"
+                className="flex min-w-0 flex-col gap-4"
+              >
+                <DocumentationMarkdown
+                  text={drawn}
+                  extensions={extensions}
+                  variant="document"
+                />
+              </article>
+            </div>
+          </DiagramFrameDefaultContext.Provider>
         </IllustrationPrintContext.Provider>
       </StoryPartPaperContext.Provider>
     </FigureDisplayContext.Provider>

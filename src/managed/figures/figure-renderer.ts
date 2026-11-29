@@ -68,6 +68,12 @@ export interface FigureRequest {
    */
   look?: FigureLook;
   /**
+   * DG-468 (one frame per embed): `false` draws the diagram without its ground panel, as
+   * `style: { canvas: none }` draws it, because the document's frame around it is the one frame
+   * (`diagram-frame.ts` `withoutGround`; a dark canvas keeps its ground). Absent: its own canvas.
+   */
+  ground?: false;
+  /**
    * DG-324 (owner decision H12): the host's theme. A figure embedded in a story or a document is
    * drawn under its host's theme, and its colours bake into the picture. Absent: the corporate
    * default, which draws what a standalone figure draws today.
@@ -185,6 +191,8 @@ export function figureKey(request: FigureRequest, theme: FigureTheme): string {
     request.surface ?? "light",
     // DG-177: only a request with a look has the segment, so the whole picture keeps its key.
     ...(request.look ? [lookKey(request.look)] : []),
+    // DG-468: only a picture drawn without its ground has the segment.
+    ...(request.ground === false ? ["g0"] : []),
     // DG-324: only a figure under a theme of its own has the segment.
     ...(contentThemeKey(request.contentTheme)
       ? [`t:${contentThemeKey(request.contentTheme)}`]

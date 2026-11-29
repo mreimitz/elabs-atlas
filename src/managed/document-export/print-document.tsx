@@ -64,6 +64,10 @@ import {
 import { documentDesign, type DocumentDesign } from "./designs";
 import type { DocumentCoverMark } from "./designs/cover-logo";
 import type { DesignPlacement } from "./designs/types";
+import {
+  designDiagramFrame,
+  type DiagramFrame,
+} from "../figures/diagram-frame";
 import { contentLinks } from "../../spec/theme-resolution.mjs";
 import {
   designOverrides,
@@ -245,6 +249,32 @@ async function publishedDesignPlacements(
 }
 
 /**
+ * DG-467: the default frame the published document design `name` the document resolves to gives
+ * its diagram embeds (`figures.diagram-frame`), read as `publishedDesignPlacements` reads it (the
+ * loader keeps one read for both). Null when it chooses none or the read fails: an embed without
+ * a frame then draws as before.
+ */
+async function publishedDiagramFrame(
+  name: string,
+  frontMatter: Record<string, unknown> | null,
+): Promise<DiagramFrame | null> {
+  try {
+    const [{ managedClient }, { loadPublishedDocumentDesign }] =
+      await Promise.all([import("../store"), import("./designs/zones")]);
+    const link = contentLinks("document", frontMatter).design;
+    const pin = link?.name === name ? link.pin : null;
+    const design = await loadPublishedDocumentDesign(
+      managedClient(),
+      name,
+      pin,
+    );
+    return designDiagramFrame(design?.manifest);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * DG-328 G: the cover logo of the published document design `name` the document resolves to (as
  * `publishedDesignPlacements` reads it; the loader keeps one read for both): the design's own
  * logo, else its theme's, and the logo zone's place (`designs/zones.ts`,
@@ -316,6 +346,8 @@ export async function layoutPrintDocument(
   );
   // DG-328 G: its cover logo is the published version's (read alongside the placements).
   const logoRead = publishedCoverLogo(chosen.id, frontMatter);
+  // DG-467: and its default frame for diagram embeds.
+  const frameRead = publishedDiagramFrame(chosen.id, frontMatter);
   // DG-328 D1: its artwork goes where the published version of that design puts it.
   const published = await within(
     publishedDesignPlacements(chosen.id, frontMatter),
@@ -325,9 +357,13 @@ export async function layoutPrintDocument(
   aborted(signal);
   const logo = await within(logoRead, left(), signal);
   aborted(signal);
+  const diagramFrame = (await within(frameRead, left(), signal))?.value ?? null;
+  aborted(signal);
   const design: DocumentDesign = {
     ...chosen,
     ...(logo?.value ? { logo: logo.value } : {}),
+    // DG-467: the published design's default frame for the document's diagram embeds.
+    ...(diagramFrame ? { diagramFrame } : {}),
     placements: designPlacementsOf(
       chosen.id,
       chosen.placements,

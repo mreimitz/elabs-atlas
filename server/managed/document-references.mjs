@@ -128,7 +128,10 @@
  *            off when absent): a line between the columns (owner 2026-10-19)
  *   column   a container with no attributes, one column of a `columns` grid
  *   diagram and image also take frame (card): the figure on a white card
- *            (DG-167)
+ *            (DG-167). DG-467: diagram also takes frame none (no frame at
+ *            all) and plain (a hairline border, no fill); without it the
+ *            document design's figures.diagram-frame applies, else card.
+ *            image, story and scene stay card only.
  * DG-177: diagram, image, story and element also take title and description
  *            (text above the drawing; caption is the footer below it); diagram also
  *            takes background (color|none), dots, titlecard and legend (true|false),
@@ -462,7 +465,7 @@ const SPECS = {
       "width",
       "align",
       "crop",
-      // DG-167: `frame="card"` draws the figure on a white card.
+      // DG-167: `frame="card"` draws the figure on a white card; DG-467: `none` and `plain`.
       "frame",
       // DG-177: the reference's own text and the look of its drawing.
       ...REFERENCE_TEXT,
@@ -470,7 +473,11 @@ const SPECS = {
       "details",
     ],
     required: ["ref"],
-    enums: { frame: ["card"], ...LOOK_ENUMS, details: DETAILS_ENUM },
+    enums: {
+      frame: ["none", "plain", "card"],
+      ...LOOK_ENUMS,
+      details: DETAILS_ENUM,
+    },
   },
   story: {
     ref: "ws",

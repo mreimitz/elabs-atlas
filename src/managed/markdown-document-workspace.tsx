@@ -121,6 +121,7 @@ import {
   type DocumentDesignArt,
 } from "./retired-artwork";
 import type { DocumentReferences, PublicationView } from "./document-embeds";
+import { DiagramFrameDefaultContext } from "./figures/diagram-frame";
 import { ApprovalSummary } from "./document-embeds-extension";
 import {
   referencesScope,
@@ -1210,6 +1211,10 @@ export function LivePreview({
   const shown = drawn ?? text;
   const paged = useContext(PagedInputContext);
   const place = useReadingPlace();
+  // DG-467: the document design's default frame for diagram embeds without their own, as the
+  // Pages view and the PDF read it (`print-document.tsx`); null until read, or none chosen.
+  const diagramFrame =
+    useDocumentDesignArt(shown, paged !== null)?.diagramFrame ?? null;
   // DG-373: what the masthead's trust strip says, from the page's document and references.
   const masthead = useMastheadFacts(
     web ? paged?.path : null,
@@ -1296,18 +1301,22 @@ export function LivePreview({
   // DG-251: in the Web presentation every figure expands into the lightbox. DG-247: an included
   // text is laid out on the page's tracks too. Owner report 2026-11-03: elsewhere (a research
   // bundle's preview) a picture opens in it too.
-  return web ? (
-    <IncludeLayoutContext.Provider value={includedWebLayoutExtension}>
-      <WebIncludeRulesContext.Provider value={rules}>
-        <WebEndMatterContext.Provider value={endMatter}>
-          <FigureLightboxProvider>{preview}</FigureLightboxProvider>
-        </WebEndMatterContext.Provider>
-      </WebIncludeRulesContext.Provider>
-    </IncludeLayoutContext.Provider>
-  ) : (
-    <FigureLightboxProvider figures="pictures">
-      {preview}
-    </FigureLightboxProvider>
+  return (
+    <DiagramFrameDefaultContext.Provider value={diagramFrame}>
+      {web ? (
+        <IncludeLayoutContext.Provider value={includedWebLayoutExtension}>
+          <WebIncludeRulesContext.Provider value={rules}>
+            <WebEndMatterContext.Provider value={endMatter}>
+              <FigureLightboxProvider>{preview}</FigureLightboxProvider>
+            </WebEndMatterContext.Provider>
+          </WebIncludeRulesContext.Provider>
+        </IncludeLayoutContext.Provider>
+      ) : (
+        <FigureLightboxProvider figures="pictures">
+          {preview}
+        </FigureLightboxProvider>
+      )}
+    </DiagramFrameDefaultContext.Provider>
   );
 }
 

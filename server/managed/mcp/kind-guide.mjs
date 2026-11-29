@@ -67,6 +67,8 @@ export const KIND_GUIDES = Object.freeze({
       "Arrows accept protocol, protocolRef: catalog/<vendor>/<entry> or ws/<path>, and secure for protocol chips and catalog details.",
       'Start with diagram: "2" and kind: marketecture. Pass schemaVersion "2" when validating or saving.',
       "Use regions with type panel, row, column or band and children tiles with label. This is a slide-style overview, not architecture zones/flows.",
+      // DG-468 (owner decision 2026-11-29, one frame per embed).
+      "style.canvas: default draws the slide's framed ground panel, dark a dark one, none no panel (regions stand on the page). A document embed with frame plain or card drops the panel itself; with frame none the canvas is the only frame.",
       // DG-415 (RS-36 contract A1, A3).
       `A region or tile takes fill (a theme fill name: ${FILL_NAMES.join(", ")}; its text takes whichever theme ink reads better on it) and outline (solid or dashed, a 2 px line in the canvas line colour; dashed without a fill is clear). Never write a colour (#hex, rgb(), a colour word): a literal is not-in-enum.`,
       // DG-417 (RS-36 contract A4, A6, A7).

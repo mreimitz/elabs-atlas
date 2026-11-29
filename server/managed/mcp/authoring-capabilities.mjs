@@ -4,8 +4,10 @@ import { HOSTED_KINDS } from "./kind-guide.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 import { inputObject } from "./schemas.mjs";
 
-// DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-export const MCP_CONTRACT_VERSION = "4.12.0";
+// DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0,
+// DG-463 to DG-466 (story_template_schema) to 4.12.0, DG-467 and DG-468 (diagram embed frames,
+// canvas none, one frame per embed) to 4.13.0.
+export const MCP_CONTRACT_VERSION = "4.13.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

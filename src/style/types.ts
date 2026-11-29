@@ -86,13 +86,14 @@ export interface StyleSelection {
   visual?: string;
   /**
    * DG-416: the diagram's ground, `default` (the theme's own canvas) or `dark` (the theme's
-   * diagram roles: ground, zone, muted line, typography). A diagram's own `style:` only; the
-   * workspace `styles:` selects lens profiles alone.
+   * diagram roles: ground, zone, muted line, typography). DG-468: or `none`, no ground panel at
+   * all (the host's surface shows through). A diagram's own `style:` only; the workspace
+   * `styles:` selects lens profiles alone.
    */
   canvas?: StyleCanvas;
 }
-/** DG-416: the values of a diagram's `style.canvas`. */
-export const STYLE_CANVASES = ["default", "dark"] as const;
+/** DG-416: the values of a diagram's `style.canvas`; DG-468 adds `none`. */
+export const STYLE_CANVASES = ["default", "dark", "none"] as const;
 export type StyleCanvas = (typeof STYLE_CANVASES)[number];
 export interface WorkspaceStyleConfig {
   styles?: StyleSelection;
@@ -118,8 +119,11 @@ export interface StyleProvenance {
 export interface ResolvedStyle {
   technical: StyleProfile;
   visual: StyleProfile;
-  /** DG-416: present only when the diagram writes `style: { canvas: dark }`. */
-  canvas?: "dark";
+  /**
+   * DG-416: present only when the diagram writes `style: { canvas: dark }`; DG-468: or
+   * `style: { canvas: none }` (or an embed draws it without its ground, `withoutGround`).
+   */
+  canvas?: "dark" | "none";
   hero: string | null;
   provenance: Record<StyleLens, StyleProvenance>;
   issues: readonly StyleIssue[];

@@ -1767,6 +1767,27 @@ test("DG-167: whitepaper blocks nest in columns, a band does not, and a card fra
   );
 });
 
+test("DG-467: a diagram takes frame none, plain or card; another value, and none or plain on an image, are not in its enum", () => {
+  const ok = ["none", "plain", "card"]
+    .map((frame) => `::diagram{ref="${D}" frame="${frame}"}\n`)
+    .join("\n");
+  assert.deepEqual(parse(ok).diagnostics, []);
+  const odd = `::diagram{ref="${D}" frame="shadow"}\n`;
+  assert.deepEqual(
+    parse(odd).diagnostics.map((d) => [d.code, d.range]),
+    [["not-in-enum", rangeOf(odd, ['frame="', "shadow"])]],
+  );
+  // Only a diagram takes them: an image's frame stays card only.
+  for (const frame of ["none", "plain"]) {
+    const image = `::image{src="asset:${U}" alt="x" frame="${frame}"}\n`;
+    assert.deepEqual(
+      parse(image).diagnostics.map((d) => [d.code, d.range]),
+      [["not-in-enum", rangeOf(image, ['frame="', frame])]],
+      frame,
+    );
+  }
+});
+
 test("DG-177: every reference takes its own text, a diagram its look, a catalog entry its picture's size", () => {
   const ok = [
     `::diagram{ref="${D}" title="Flow" description="How data moves." caption="Source: ops" background="color" dots="true" titlecard="false" legend="true"}`,

@@ -9,6 +9,11 @@ import { DOCUMENT_ZONE_DEFS } from "./design-zone-schema.mjs";
 
 /** The fixed code layouts a document design picks from. */
 export const DOCUMENT_FAMILIES = Object.freeze(["plain", "whitepaper"]);
+/**
+ * DG-467: the frames a diagram embed takes (`::diagram{frame}`, document-references.mjs). A
+ * design's `figures.diagram-frame` is the default of its diagram embeds; an embed's own wins.
+ */
+export const DIAGRAM_FRAMES = Object.freeze(["none", "plain", "card"]);
 /** The theme groups a document design may override. */
 export const DOCUMENT_OVERRIDE_GROUPS = Object.freeze([
   "tokens",
@@ -22,7 +27,7 @@ export default {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   title: "Atlas document design v1",
   description:
-    "A document design (DG-320; RS-27 concept §3.1, H8): `design`, `version`, the `theme` it takes (pinned by `theme-version` when set), the fixed code layout `family`, a `label`, whether the document opens with a `contents` page, theme `overrides` (tokens, brand, fonts, logos, document; the shapes of schema/theme.v1.json) and the cover and page-art `zones` (rect in page shares: `w` and `h` 0 to 1, `x` and `y` -1 to 1.5 with the centre -0.5 to 1.5, so a picture may hang off any page edge; `behind-next` sits behind the next figure or card; `art` names any Design piece slug, a digit first included).",
+    "A document design (DG-320; RS-27 concept §3.1, H8): `design`, `version`, the `theme` it takes (pinned by `theme-version` when set), the fixed code layout `family`, a `label`, whether the document opens with a `contents` page, the default frame of its diagram embeds (`figures.diagram-frame`: none, plain or card; an embed's own `frame` wins), theme `overrides` (tokens, brand, fonts, logos, document; the shapes of schema/theme.v1.json) and the cover and page-art `zones` (rect in page shares: `w` and `h` 0 to 1, `x` and `y` -1 to 1.5 with the centre -0.5 to 1.5, so a picture may hang off any page edge; `behind-next` sits behind the next figure or card; `art` names any Design piece slug, a digit first included).",
   type: "object",
   additionalProperties: false,
   required: ["design", "version", "theme", "family"],
@@ -39,6 +44,19 @@ export default {
     label: { type: "string", minLength: 1, maxLength: 80 },
     description: { $ref: "#/$defs/text" },
     contents: { type: "boolean" },
+    figures: {
+      description: "How this design draws a document's figures (DG-467).",
+      type: "object",
+      additionalProperties: false,
+      minProperties: 1,
+      properties: {
+        "diagram-frame": {
+          description:
+            "The frame of a diagram embed without its own `frame`: none (no frame), plain (a hairline border, no fill) or card (the figure frame; on paper the white card). One frame per embed: plain and card draw the diagram without its ground panel.",
+          enum: [...DIAGRAM_FRAMES],
+        },
+      },
+    },
     overrides: {
       description:
         "Overrides of the theme for documents of this design, in the theme's shapes.",

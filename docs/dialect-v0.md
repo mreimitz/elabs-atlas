@@ -71,7 +71,7 @@ The modeline path is relative to the YAML file (the fixtures use
 | `flows`          | list of flows (§5)               | three written forms                                                                             | empty                    | `flows: [a -> b]`                                |
 | `styles`         | map: class name → style (§6)     | any class name                                                                                  | empty                    | `styles: { pii: { tone: warning } }`             |
 | `notes`          | list of notes (§7)               | `{ at, text }`                                                                                  | empty                    | `notes: [{ at: gateway, text: Hi }]`             |
-| `style`          | map                              | `technical`, `visual` (a style profile id per lens) and `canvas` (`default`, `dark`)            | none                     | `style: { canvas: dark }`                        |
+| `style`          | map                              | `technical`, `visual` (a style profile id per lens) and `canvas` (`default`, `dark`, `none`)    | none                     | `style: { canvas: dark }`                        |
 
 Any other top-level key is an `unknown-prop` warning.
 
@@ -80,8 +80,19 @@ canvas, exactly as before. `dark` draws the canvas background in the content the
 ground role, zones (every fill) and node cards in its `zone` role with `muted` frames, and titles,
 labels and flows in its `typography` role. It holds in both lenses, the live view, the published
 viewer, PNG and SVG export and document and story embeds, whatever the application's light or
-dark mode. Another value is `not-in-enum` with `invalid-style` ("Use default or dark for the
-canvas."). The workspace `styles:` configuration has no `canvas`: it is a diagram's own choice.
+dark mode. `none` (DG-468) draws no ground panel at all: no canvas fill and, on a marketecture
+slide, no sheet border, corner radius or shadow (the sheet keeps its box, so the slide is fitted
+and exported at the same size); regions and tiles stand on the surface around the diagram, in the
+application's light and dark themes alike, and a PNG or SVG export has a transparent ground.
+Another value is `not-in-enum` with `invalid-style` ("Use default, dark or none for the
+canvas."); on any other kind `canvas` is `not-for-kind` and not read. The workspace `styles:`
+configuration has no `canvas`: it is a diagram's own choice.
+
+One frame per embed (DG-468, owner decision 2026-11-29): a document embed whose frame the
+document draws (`::diagram{frame}` `plain` or `card`, card being the default; on paper only a
+chosen `card`) draws a `default` canvas without its ground panel, because the document's frame
+is the one frame; with `frame="none"` the diagram's own canvas is the only frame. A `dark` canvas
+keeps its ground in every embed: its text is drawn for it. The diagram's text never changes.
 
 ## 3. Zones
 

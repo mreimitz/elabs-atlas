@@ -36,6 +36,13 @@ function plainMessage(diagnostic) {
     return `A document design needs ${parts[0]}.`;
   if (parts[0] === "family")
     return "family must be plain or whitepaper, the fixed document layouts.";
+  // DG-467: the default frame of the design's diagram embeds.
+  if (parts[0] === "figures") {
+    if (parts.length === 2 && diagnostic.keyword === "additionalProperties")
+      return `figures takes diagram-frame only; ${parts[1]} is not one of them.`;
+    if (parts[1] === "diagram-frame")
+      return "figures.diagram-frame must be none, plain or card, the frame of a diagram embed without its own.";
+  }
   if (parts[0] === "overrides") {
     if (parts.length === 2 && diagnostic.keyword === "additionalProperties")
       return `overrides takes tokens, brand, fonts, logos and document only; ${parts[1]} is not one of them.`;

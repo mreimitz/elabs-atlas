@@ -289,6 +289,33 @@ test("DG-161: the media editor targets pictures and figures and writes their fra
   await handle.destroy();
 });
 
+test("DG-467: the settings window keeps a diagram's frame none or plain in place unless the card switch turns the card on", async () => {
+  const media = await load("src/document-editor/engine/media.ts");
+  const ref = "ws/0d2e8a1c-7c3b-4d1a-9b6e-1a2b3c4d5e6f";
+  const value = (card) => ({
+    framing: { align: "left", ...(card ? { card: true } : {}) },
+    alt: "",
+    caption: "Below",
+  });
+  for (const frame of ["none", "plain"]) {
+    assert.deepEqual(
+      media.referenceAttributes("diagram", { ref, frame }, value(false)),
+      { ref, frame, caption: "Below" },
+      frame,
+    );
+    assert.deepEqual(
+      media.referenceAttributes("diagram", { ref, frame }, value(true)),
+      { ref, frame: "card", caption: "Below" },
+      `${frame}, the card switched on`,
+    );
+  }
+  // Card off still takes a written card off.
+  assert.deepEqual(
+    media.referenceAttributes("diagram", { ref, frame: "card" }, value(false)),
+    { ref, caption: "Below" },
+  );
+});
+
 test("DG-177: the settings window writes each kind's own text, look and size and keeps the rest", async () => {
   const media = await load("src/document-editor/engine/media.ts");
   const id = "0d2e8a1c-7c3b-4d1a-9b6e-1a2b3c4d5e6f";

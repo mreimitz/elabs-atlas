@@ -58,6 +58,7 @@ import {
 } from "../../viewer/customer-omission";
 import { snapshotCatalog, snapshotComponentFiles } from "../component-files";
 import { managedClient } from "../store";
+import { withoutGround } from "./diagram-frame";
 import {
   FigureDrawError,
   FigureUnsupportedError,
@@ -153,6 +154,19 @@ function compileSource(source: FigureSource): CompiledDiagram {
     files: source.files,
     catalog: source.catalog,
   });
+}
+
+/**
+ * DG-468 (one frame per embed): the compiled part as `request` draws it: without its ground
+ * panel when the document's frame is the one frame (`ground: false`), never touching its text.
+ */
+function groundOf(
+  compiled: CompiledDiagram,
+  request: FigureRequest,
+): CompiledDiagram {
+  if (request.ground !== false || !compiled.ast) return compiled;
+  const ast = withoutGround(compiled.ast);
+  return ast === compiled.ast ? compiled : { ...compiled, ast };
 }
 
 /** A compiled part with everything a figure draws from. */
@@ -261,7 +275,7 @@ export function figureInputs(
   // used for the compile and for the visual lens alike.
   const view = audienceView(source, request.audience);
   const shown = view.shown;
-  const compiled = compileSource(shown);
+  const compiled = groundOf(compileSource(shown), request);
   if (!drawable(compiled))
     throw new FigureDrawError("This part cannot be drawn.");
   // An empty diagram never gets a node to wait for: refuse it before anything is mounted, so it

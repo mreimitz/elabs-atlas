@@ -580,11 +580,12 @@ const ROOT_FIELDS = {
           "Visual drawing profile; inherit uses the workspace or theme selection.",
       }),
       // DG-416 (RS-36 A2): the diagram's ground, independent of the app's light or dark mode.
+      // DG-468: `none`, no ground panel; and the one-frame rule of a document embed.
       canvas: field.enum({
         values: STYLE_CANVASES,
         default: "default",
         description:
-          "Architecture and marketecture: default draws on the theme's canvas; dark draws the ground, region frames, text and arrows in the theme's diagram roles (ground, zone, muted, typography) in every lens, the viewer, exports and embeds.",
+          "Architecture and marketecture only. default draws the diagram on a framed ground panel: the theme's canvas colour and, on a marketecture slide, a sheet with its own border, corner radius and shadow. dark draws the ground panel dark, with region frames, text and arrows in the theme's diagram roles (ground, zone, muted, typography). none draws no ground panel at all (no fill, border, radius or shadow): regions and tiles stand on the surface around the diagram. Each holds in every lens, the viewer, exports and embeds. One frame per embed: a document embed whose frame is plain or card (card is the default) draws a default canvas without its ground panel, because the document's frame is the one frame; with frame=none the diagram's own canvas is the only frame. A dark canvas keeps its ground in every embed: its text is drawn for it.",
       }),
     },
   }),

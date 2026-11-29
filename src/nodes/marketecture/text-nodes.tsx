@@ -1,5 +1,6 @@
 import type { NodeProps } from "../../compat/flow";
 import { PRESENTATION_LIST } from "../../layout/families/lane-grid-items";
+import { useDiagramCanvas } from "../../style/react-style";
 import { MkPill } from "./tile-node";
 import type {
   MkBadgeNode,
@@ -67,15 +68,25 @@ export function BadgeNode({ data }: NodeProps<MkBadgeNode>) {
  * `mk/sheet` — the *Slide* lens's 16:9 sheet: the slide's ground and a hairline frame under the
  * whole picture. Not authored and not part of the scene the layout reads; decorative (no name,
  * no pointer events, not focusable).
+ *
+ * DG-468: on a frameless canvas (`style: { canvas: none }`, or an embed drawn without its ground)
+ * the sheet keeps its box, so the slide is fitted and exported at the same size, but draws no
+ * fill, border, radius or shadow: the regions stand on the host's surface.
  */
 export function SheetNode({ data }: NodeProps<MkSheetNode>) {
   const { rect } = data.sheet;
+  const frameless = useDiagramCanvas() === "none";
   return (
     <div
       aria-hidden="true"
       data-slot="mk-sheet"
       data-aspect={data.sheet.aspect.toFixed(3)}
-      className="rounded-2xl border border-(--mk-sheet-border) bg-(--mk-sheet) shadow-sm"
+      data-canvas={frameless ? "none" : undefined}
+      className={
+        frameless
+          ? undefined
+          : "rounded-2xl border border-(--mk-sheet-border) bg-(--mk-sheet) shadow-sm"
+      }
       style={{ width: rect.width, height: rect.height }}
     />
   );

@@ -88,6 +88,7 @@ const ui = (
               `export { replacePartReader } from "${root}src/managed/figures/part-content.ts";\n` +
               `export { partContentOf } from "${root}src/managed/figures/part-content-load.ts";\n` +
               `export { WEB_FIGURE_LABELS } from "${root}src/managed/figures/web-figure-frame.tsx";\n` +
+              `export { DiagramFrameDefaultContext } from "${root}src/managed/figures/diagram-frame.ts";\n` +
               `export * as rules from "${root}src/managed/document-web/figure-rules.ts";\n` +
               `export * as reader from "${root}src/managed/document-web/reader-frame.ts";\n` +
               `export * as memory from "${root}src/managed/document-web/figure-size-memory.ts";\n` +
@@ -1287,6 +1288,174 @@ test("DG-374: a drawn diagram with a visual lens shows the lens switch at rest; 
   } finally {
     ui.replaceFigureRenderer(null);
     await unmount();
+  }
+});
+
+// DG-467 and DG-468: the frame the document draws around a diagram embed (`frame`, else the
+// document design's default, else card) and the one-frame rule: the diagram drops its ground panel
+// whenever the document draws a frame around it.
+function frameRenderer() {
+  const renderer = lensRenderer();
+  const requests = [];
+  const peek = renderer.peek;
+  renderer.peek = (request) => {
+    requests.push(request);
+    return peek(request);
+  };
+  return { renderer, requests };
+}
+
+const draftEntry = (attributes = {}) => ({
+  ...lensEntry(attributes),
+  state: "draft",
+});
+
+async function drawFrame(attributes, design = null, paper = false) {
+  const { renderer, requests } = frameRenderer();
+  const wrap = (body) =>
+    h(
+      ui.DiagramFrameDefaultContext.Provider,
+      { value: design },
+      paper
+        ? h(
+            ui.FigureDisplayContext.Provider,
+            { value: { audience: "internal", eager: false, paper: true } },
+            body,
+          )
+        : body,
+    );
+  const entry = draftEntry(attributes);
+  ui.replaceFigureRenderer(renderer);
+  const mounted = await mountPane(
+    paper
+      ? h(ui.DiagramFigure, { entry })
+      : inBlock(
+          "diagram#0",
+          "diagram",
+          h(ui.DiagramFigure, { entry }),
+          new Map(),
+        ),
+    wrap,
+  );
+  return { ...mounted, requests };
+}
+
+test("DG-467: frame none, plain and card draw three frames on the Web; badge and expand stay over the picture", async () => {
+  ui.setManagedRoutes(true);
+  window.location.hash = `#m/doc/${DOC}`;
+  const cases = [
+    [{}, "card"],
+    [{ frame: "card" }, "card"],
+    [{ frame: "plain" }, "plain"],
+    [{ frame: "none" }, "none"],
+  ];
+  for (const [attributes, expected] of cases) {
+    const { pane, unmount, requests } = await drawFrame(attributes);
+    try {
+      const frame = pane.querySelector('[data-slot="web-figure-frame"]');
+      const name = JSON.stringify(attributes);
+      assert.ok(frame, name);
+      assert.equal(frame.getAttribute("data-figure-frame"), expected, name);
+      const classes = frame.className.split(/\s+/);
+      if (expected === "card") {
+        assert.match(
+          frame.className,
+          /rounded-xl border border-border bg-muted/,
+        );
+        assert.ok(classes.includes("p-7"), name);
+      } else if (expected === "plain") {
+        for (const one of ["rounded-xl", "border", "border-border", "p-7"])
+          assert.ok(classes.includes(one), `${name}: ${one}`);
+        assert.equal(classes.includes("bg-muted"), false, `${name}: no fill`);
+      } else {
+        for (const one of ["rounded-xl", "border", "bg-muted", "p-7", "p-4.5"])
+          assert.equal(classes.includes(one), false, `${name}: no ${one}`);
+      }
+      // The badge and the expand control in every frame value.
+      assert.ok(frame.querySelector('[data-slot="web-figure-status"]'), name);
+      assert.ok(frame.querySelector('[data-slot="figure-expand"]'), name);
+      assert.ok(frame.querySelector('[data-slot="web-figure-picture"]'), name);
+      // One frame per embed: the document's frame (plain, card) drops the diagram's ground panel.
+      assert.ok(requests.length > 0, name);
+      for (const request of requests)
+        assert.equal(
+          request.ground,
+          expected === "none" ? undefined : false,
+          name,
+        );
+    } finally {
+      ui.replaceFigureRenderer(null);
+      await unmount();
+    }
+  }
+});
+
+test("DG-467: the document design's figures.diagram-frame is the default; the embed's own frame wins", async () => {
+  ui.setManagedRoutes(true);
+  window.location.hash = `#m/doc/${DOC}`;
+  for (const [attributes, design, expected] of [
+    [{}, "none", "none"],
+    [{}, "plain", "plain"],
+    [{ frame: "card" }, "none", "card"],
+    [{ frame: "none" }, "card", "none"],
+  ]) {
+    const { pane, unmount, requests } = await drawFrame(attributes, design);
+    try {
+      const frame = pane.querySelector('[data-slot="web-figure-frame"]');
+      const name = `${JSON.stringify(attributes)} in ${design}`;
+      assert.equal(frame.getAttribute("data-figure-frame"), expected, name);
+      for (const request of requests)
+        assert.equal(
+          request.ground,
+          expected === "none" ? undefined : false,
+          name,
+        );
+    } finally {
+      ui.replaceFigureRenderer(null);
+      await unmount();
+    }
+  }
+});
+
+test("DG-467: on paper only a chosen card draws the white card; none, plain and no choice the unframed figure", async () => {
+  for (const [attributes, design, card] of [
+    [{}, null, false],
+    [{ frame: "none" }, null, false],
+    [{ frame: "plain" }, null, false],
+    [{ frame: "card" }, null, true],
+    [{}, "card", true],
+    [{ frame: "none" }, "card", false],
+  ]) {
+    const { pane, unmount, requests } = await drawFrame(
+      attributes,
+      design,
+      true,
+    );
+    try {
+      const name = `${JSON.stringify(attributes)} in ${design}`;
+      assert.equal(
+        pane.querySelectorAll('[data-slot="web-figure-frame"]').length,
+        0,
+        name,
+      );
+      assert.equal(
+        pane.querySelectorAll(".atlas-card-frame").length,
+        card ? 1 : 0,
+        name,
+      );
+      assert.equal(
+        pane.querySelectorAll('[data-frame="card"]').length,
+        card ? 1 : 0,
+        name,
+      );
+      // On paper the diagram keeps its ground unless the white card is its frame.
+      assert.ok(requests.length > 0, name);
+      for (const request of requests)
+        assert.equal(request.ground, card ? false : undefined, name);
+    } finally {
+      ui.replaceFigureRenderer(null);
+      await unmount();
+    }
   }
 });
 

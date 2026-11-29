@@ -78854,6 +78854,260 @@ async function themedDiagramWalk(origin, { admin }) {
 }
 
 /**
+ * DG-467 and DG-468 (owner decision 2026-11-29, "One frame everywhere"): a document chooses the
+ * frame around a `::diagram` embed, and a marketecture with `style.canvas: none` draws no ground
+ * panel. One document embeds one canvas-none marketecture four times: `frame="none"`,
+ * `frame="plain"`, `frame="card"` and no frame (today's card). Each Web frame's computed padding,
+ * background and border is read, and every frame keeps its expand control. The diagram alone
+ * draws its sheet without panel, border or shadow in the light and the dark theme, and the
+ * `frame="none"` picture stands on the column: its pixels match the column beside it. All content
+ * is generic; the step deletes what it made and runs against `--origin` too.
+ */
+async function diagramFrameWalk(origin, { admin }) {
+  const who = "Diagram frames";
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const rootId = await personalRootId(admin);
+  const made = [];
+  const kept = await keepTheme(admin);
+  try {
+    const diagram = await api(admin, "POST", "/api/v1/documents", {
+      folderId: rootId,
+      title: `Frameless overview ${suffix}`,
+      kind: "diagram",
+      yaml: [
+        'diagram: "2"',
+        "kind: marketecture",
+        "title: Frameless overview",
+        "style: { canvas: none }",
+        "regions:",
+        "  - id: apps",
+        "    type: band",
+        "    title: Applications",
+        "    children:",
+        "      - { id: portal, label: Customer portal }",
+        "      - { id: reports, label: Reports }",
+        "",
+      ].join("\n"),
+      schemaVersion: "2",
+      dependencySelections: [],
+    });
+    if (diagram.status === 201) made.push(diagram.body.id);
+    const ref = `ws/${diagram.body?.id}`;
+    const doc = await api(admin, "POST", "/api/v1/documents", {
+      folderId: rootId,
+      title: `Frame guide ${suffix}`,
+      kind: "doc",
+      yaml: [
+        "# Frame guide",
+        "",
+        `::diagram{ref="${ref}" frame="none"}`,
+        "",
+        `::diagram{ref="${ref}" frame="plain"}`,
+        "",
+        `::diagram{ref="${ref}" frame="card"}`,
+        "",
+        `::diagram{ref="${ref}"}`,
+        "",
+      ].join("\n"),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    if (doc.status === 201) made.push(doc.body.id);
+    check(
+      `Setup: ${who}: a canvas-none marketecture and a document embedding it four times are created`,
+      diagram.status === 201 && doc.status === 201,
+      `${diagram.status} ${JSON.stringify(diagram.body?.code ?? "")} ${doc.status} ${JSON.stringify(doc.body?.code ?? "")}`,
+    );
+    if (diagram.status !== 201 || doc.status !== 201) return;
+
+    const open = async (scheme, hash, selector) => {
+      await admin.evaluate(
+        ([value, themeKey]) => localStorage.setItem(themeKey, value),
+        [scheme, THEME_PREFERENCE_KEY],
+      );
+      await admin.goto(`${origin}/#blank`, { waitUntil: "domcontentloaded" });
+      await admin.goto(`${origin}/${hash}`, { waitUntil: "domcontentloaded" });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expect(admin.locator(selector).first()).toBeVisible({
+        timeout: 60000,
+      });
+    };
+    /** A screenshot's median relative luminance (0 black, 1 white). */
+    const median = async (png) =>
+      admin.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const lin = (c) =>
+          c / 255 <= 0.04045
+            ? c / 255 / 12.92
+            : ((c / 255 + 0.055) / 1.055) ** 2.4;
+        const values = [];
+        for (let at = 0; at < px.length; at += 4 * 7)
+          values.push(
+            0.2126 * lin(px[at]) +
+              0.7152 * lin(px[at + 1]) +
+              0.0722 * lin(px[at + 2]),
+          );
+        values.sort((x, y) => x - y);
+        return values[Math.floor(values.length / 2)];
+      }, png.toString("base64"));
+
+    for (const [scheme, name] of [
+      [LIGHT, "light"],
+      [DARK, "dark"],
+    ]) {
+      // 1. The diagram alone: the sheet stands on the application surface.
+      await open(scheme, `#m/doc/${diagram.body.id}`, '[data-slot="mk-root"]');
+      const sheet = await admin.evaluate(() => {
+        const node = document.querySelector('[data-slot="mk-sheet"]');
+        if (!node) return null;
+        const style = getComputedStyle(node);
+        return {
+          canvas: node.getAttribute("data-canvas"),
+          background: style.backgroundColor,
+          border: style.borderTopWidth,
+          shadow: style.boxShadow,
+          radius: style.borderTopLeftRadius,
+        };
+      });
+      check(
+        `${who}: the canvas-none marketecture alone draws no ground panel, border, radius or shadow (${name})`,
+        sheet?.canvas === "none" &&
+          sheet.background === "rgba(0, 0, 0, 0)" &&
+          sheet.border === "0px" &&
+          sheet.shadow === "none" &&
+          sheet.radius === "0px",
+        JSON.stringify(sheet),
+      );
+      await shot(admin, `dg468-canvas-none-viewer-${name}`);
+
+      // 2. The document: four frames, each read from its computed style.
+      await open(
+        scheme,
+        `#m/doc/${doc.body.id}`,
+        'img[data-slot="web-figure-picture"]',
+      );
+      await expect(
+        admin.locator('img[data-slot="web-figure-picture"]'),
+      ).toHaveCount(4, { timeout: 60000 });
+      const frames = await admin.evaluate(() =>
+        [...document.querySelectorAll('[data-slot="web-figure-frame"]')].map(
+          (frame) => {
+            const style = getComputedStyle(frame);
+            return {
+              frame: frame.getAttribute("data-figure-frame"),
+              padding: style.paddingTop,
+              background: style.backgroundColor,
+              border: style.borderTopWidth,
+              radius: style.borderTopLeftRadius,
+              expand: frame.querySelectorAll('[data-slot="figure-expand"]')
+                .length,
+            };
+          },
+        ),
+      );
+      const [none, plain, card, unset] = frames;
+      check(
+        `${who}: frame none draws no padding, fill or border (${name})`,
+        none?.frame === "none" &&
+          none.padding === "0px" &&
+          none.background === "rgba(0, 0, 0, 0)" &&
+          none.border === "0px",
+        JSON.stringify(none),
+      );
+      check(
+        `${who}: frame plain draws a hairline border and radius, no fill (${name})`,
+        plain?.frame === "plain" &&
+          plain.border === "1px" &&
+          plain.radius !== "0px" &&
+          plain.background === "rgba(0, 0, 0, 0)",
+        JSON.stringify(plain),
+      );
+      check(
+        `${who}: frame card and no frame draw today's filled card frame (${name})`,
+        card?.frame === "card" &&
+          unset?.frame === "card" &&
+          card.background !== "rgba(0, 0, 0, 0)" &&
+          card.padding !== "0px" &&
+          card.border === "1px" &&
+          JSON.stringify({ ...unset, frame: 0 }) ===
+            JSON.stringify({ ...card, frame: 0 }),
+        JSON.stringify({ card, unset }),
+      );
+      check(
+        `${who}: every frame keeps its expand control (${name})`,
+        frames.length === 4 && frames.every((item) => item.expand === 1),
+        JSON.stringify(frames.map((item) => item.expand)),
+      );
+
+      // 3. One frame per embed: the frame-none picture of a canvas-none diagram stands on the
+      // column, so its pixels read like the column beside it.
+      const picture = admin
+        .locator('[data-slot="web-figure-frame"][data-figure-frame="none"]')
+        .first();
+      await picture.scrollIntoViewIfNeeded();
+      const box = await picture.boundingBox();
+      const inside = await median(await picture.screenshot());
+      const beside = box
+        ? await median(
+            await admin.screenshot({
+              clip: {
+                x: Math.max(0, box.x - 24),
+                y: box.y,
+                width: 16,
+                height: Math.max(16, box.height),
+              },
+            }),
+          )
+        : null;
+      check(
+        `${who}: the frame-none figure draws no panel: its picture matches the column beside it (${name})`,
+        typeof beside === "number" && Math.abs(inside - beside) < 0.08,
+        `inside ${inside}, beside ${beside}`,
+      );
+      await shot(admin, `dg467-diagram-frames-${name}`);
+    }
+    check(
+      `${who}: no browser or server error`,
+      admin.errors.length === errorsBefore &&
+        admin.serverErrors.length === serverErrorsBefore,
+      JSON.stringify([
+        ...admin.errors.slice(errorsBefore),
+        ...admin.serverErrors.slice(serverErrorsBefore),
+      ]).slice(0, 400),
+    );
+  } finally {
+    await restoreTheme(admin, kept);
+    const statuses = [];
+    for (const id of made.reverse()) {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      const removed = await api(
+        admin,
+        "DELETE",
+        `/api/v1/documents/${id}`,
+        undefined,
+        { "If-Match": current.etag },
+      );
+      statuses.push(removed.status);
+    }
+    check(
+      `Cleanup: ${who}: its diagram and document are deleted`,
+      statuses.every((status) => status === 204),
+      statuses.join(" "),
+    );
+  }
+}
+
+/**
  * DG-423 (RS-36 deck fidelity, hosted proof of DG-415 to DG-421): a marketecture with a dark
  * canvas, presentation density, a legend, cell titles, fills, a dashed outline and a two-way arrow
  * draws on its own page, as a document's figure and on a story slide; a story of a design with
@@ -91743,6 +91997,9 @@ function walkSteps(origin) {
     // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,
     // in a document and on a slide; a design's fill, outline, arrow and icon classes; the slide fixes.
     admin(deckFidelityWalk),
+    // DG-467 and DG-468 (owner decision 2026-11-29): a document's frame around a diagram embed
+    // (none, plain, card) and a marketecture drawn without its ground panel (canvas none).
+    admin(diagramFrameWalk),
     // DG-433 (RS-37): the generic deck-rebuild fixture design and its 20-slide story in Present,
     // each slide saved for the side-by-side sheet against the reference deck.
     admin(deckRebuildWalk),

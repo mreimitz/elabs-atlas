@@ -41,6 +41,7 @@ import {
   frameStyles,
   framingOf,
   pictureFills,
+  type Framing,
 } from "./framing";
 import { toHash } from "../../routes/use-hash";
 import { managedPath } from "../../state/managed-path";
@@ -75,6 +76,13 @@ import {
   type FigureState,
 } from "./render-figure";
 import { FIGURE_LABELS } from "./embed-placeholder";
+import {
+  documentDrawsFrame,
+  paperCard,
+  resolveDiagramFrame,
+  useDiagramFrameDefault,
+  type DiagramFrame,
+} from "./diagram-frame";
 import { authorSized, useWebBlock } from "../document-web/web-block-context";
 import { figureSizeKey } from "../document-web/figure-size-memory";
 import { figureMarks, useFigureNumber } from "../document-web/figure-numbers";
@@ -99,16 +107,31 @@ export { FIGURE_LABELS };
 /** The most height a figure keeps for itself while it is drawn, in CSS pixels. */
 const RESERVED_HEIGHT = 240;
 
-/** The drawing an embed asks for (DG-285: the reference picker's Expand preview too). */
-export function figureRequest(entry: EmbedEntry): FigureRequest | null {
+/**
+ * The drawing an embed asks for (DG-285: the reference picker's Expand preview too). DG-468 (one
+ * frame per embed): when the document draws its frame around it, the diagram is drawn without its
+ * ground panel. On the Web that is `plain` or `card` (the embed's own, else `design`'s default,
+ * else `card`); on `paper` (the Pages view and the PDF) only a chosen `card`, the white card:
+ * every other paper figure is unframed, so the diagram's own canvas stays its one frame.
+ */
+export function figureRequest(
+  entry: EmbedEntry,
+  design: DiagramFrame | null = null,
+  paper = false,
+): FigureRequest | null {
   if (!entry.part) return null;
-  const { lens, step, look } = entry.attributes ?? {};
+  const { lens, step, look, frame } = entry.attributes ?? {};
+  const resolved = resolveDiagramFrame(frame, design);
+  const framed = paper
+    ? paperCard(resolved)
+    : documentDrawsFrame(resolved.frame);
   return {
     part: entry.part,
     lens: lens ?? "technical",
     ...(step !== undefined ? { step } : {}),
     // DG-177: the reference's look; written none, the clean drawing.
     look: look ?? CLEAN_LOOK,
+    ...(framed ? { ground: false as const } : {}),
   };
 }
 
@@ -138,8 +161,10 @@ export function fallsBackToTechnical(
 function useEmbedFigure(
   entry: EmbedEntry,
   target: RefObject<HTMLDivElement | null>,
+  design: DiagramFrame | null,
+  paper = false,
 ): { request: FigureRequest | null; state: FigureState; drawn: EmbedEntry } {
-  const asked = figureRequest(entry);
+  const asked = figureRequest(entry, design, paper);
   const partKey = asked ? JSON.stringify(asked.part) : null;
   // The part whose kind has no visual lens, once the renderer said so.
   const [single, setSingle] = useState<string | null>(null);
@@ -195,8 +220,10 @@ export function figureNote(
 function diagramSlides(
   entry: EmbedEntry,
   status: string | null,
+  design: DiagramFrame | null,
+  paper = false,
 ): FigureSlide[] {
-  const request = figureRequest(entry);
+  const request = figureRequest(entry, design, paper);
   const attributes = entry.attributes ?? {};
   return request
     ? [
@@ -272,7 +299,13 @@ function WebDiagramFigure({
         : authored,
     [authored, lens, pinned],
   );
-  const { request, state, drawn } = useEmbedFigure(entry, target);
+  // DG-467: the frame the document draws: the embed's own, else its design's default, else card.
+  const design = useDiagramFrameDefault();
+  const { frame: documentFrame } = resolveDiagramFrame(
+    authored.attributes?.frame,
+    design,
+  );
+  const { request, state, drawn } = useEmbedFigure(entry, target, design);
   const display = useFigureDisplay();
   // The kind has a visual lens: known once the part is drawn, kept while another lens draws.
   const [switchable, setSwitchable] = useState(false);
@@ -313,7 +346,10 @@ function WebDiagramFigure({
     attributes.caption ?? attributes.title ?? entry.target?.title ?? "";
   const line =
     override ?? attributes.caption ?? attributes.title ?? entry.target?.title;
-  const slides = useMemo(() => diagramSlides(drawn, status), [drawn, status]);
+  const slides = useMemo(
+    () => diagramSlides(drawn, status, design),
+    [drawn, status, design],
+  );
   const figure = useWebFigures(entry.offset, slides)?.[0];
   const number = useFigureNumber(target, { directive: "diagram" });
   const kind = figureKind(entry);
@@ -343,6 +379,7 @@ function WebDiagramFigure({
           ) : null}
           <WebFigureFrame
             track={box.track}
+            frame={documentFrame}
             status={status}
             controls={
               lensSwitch ? (
@@ -440,14 +477,19 @@ function WebDiagramFigure({
 function PageDiagramFigure({ entry, caption: override }: DiagramFigureProps) {
   const target = useRef<HTMLDivElement>(null);
   const captionId = useId();
-  const { state, drawn } = useEmbedFigure(entry, target);
+  const design = useDiagramFrameDefault();
+  const { state, drawn } = useEmbedFigure(entry, target, design, true);
   // DG-177: the footer is the author's caption only; the text alternative falls back to the
   // reference's title and then the diagram's.
   const attributes = entry.attributes ?? {};
   const alt =
     attributes.caption ?? attributes.title ?? entry.target?.title ?? "";
   const height = attributes.height;
-  const framing = framingOf(attributes);
+  // DG-467: on paper a chosen card (the embed's or its design's) draws the white card; none,
+  // plain and no choice draw the unframed paper figure.
+  const card = paperCard(resolveDiagramFrame(attributes.frame, design));
+  const { card: _written, ...written } = framingOf(attributes);
+  const framing: Framing = card ? { ...written, card: true } : written;
   const frame = frameStyles(
     framing,
     state.status === "ready" && state.figure.height
@@ -470,7 +512,10 @@ function PageDiagramFigure({ entry, caption: override }: DiagramFigureProps) {
   const pending = state.status === "waiting" || state.status === "loading";
   const note = figureNote(entry, state);
   // DG-251: a figure of the Web presentation, expandable once it is drawn.
-  const slides = useMemo(() => diagramSlides(drawn, status), [drawn, status]);
+  const slides = useMemo(
+    () => diagramSlides(drawn, status, design, true),
+    [drawn, status, design],
+  );
   const figure = useWebFigures(entry.offset, slides)?.[0];
   return (
     <div

@@ -79,6 +79,11 @@ steps 2 and 3 below say. HTML and a deployment without `file_import` follow the 
 | Figure     | `::diagram{ref="ws/<id>" lens="technical" frame="card" width="80%" align="center" background="none" titlecard="false" legend="false" details="false"}` | `frame="card"` on a band; the chrome switches drop the picture's own title card, legend and hover card.                                                                                                |
 | Footnote   | `text.[^1]` … `[^1]: Source, year.`                                                                                                                    | Printed at the foot of its page, numbered as written.                                                                                                                                                  |
 
+A figure's `frame` is `none` (no frame; the diagram's own canvas is its only frame), `plain` (a
+hairline border, no fill) or `card` (the grey Web frame, a white card on paper). Without it the
+document design's `figures: { diagram-frame: … }` decides, else `card`. Under `plain` or `card` the
+diagram drops its own ground panel: one frame per embed. Images, stories and scenes take `card` only.
+
 Every text block takes `size="small|normal|large"`. There is no colour, font or margin
 attribute: the design decides (body 10pt, lead 14pt, callouts 12pt, steps 8.5pt; green
 headings, navy bands, teal page bands). Headings end with `{#id}`; keep ids stable.

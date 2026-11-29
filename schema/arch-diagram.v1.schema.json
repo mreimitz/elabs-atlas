@@ -237,8 +237,8 @@
       "type": "object",
       "properties": {
         "canvas": {
-          "enum": ["default", "dark"],
-          "description": "Architecture and marketecture: default draws on the theme's canvas; dark draws the ground, region frames, text and arrows in the theme's diagram roles (ground, zone, muted, typography) in every lens, the viewer, exports and embeds.",
+          "enum": ["default", "dark", "none"],
+          "description": "Architecture and marketecture only. default draws the diagram on a framed ground panel: the theme's canvas colour and, on a marketecture slide, a sheet with its own border, corner radius and shadow. dark draws the ground panel dark, with region frames, text and arrows in the theme's diagram roles (ground, zone, muted, typography). none draws no ground panel at all (no fill, border, radius or shadow): regions and tiles stand on the surface around the diagram. Each holds in every lens, the viewer, exports and embeds. One frame per embed: a document embed whose frame is plain or card (card is the default) draws a default canvas without its ground panel, because the document's frame is the one frame; with frame=none the diagram's own canvas is the only frame. A dark canvas keeps its ground in every embed: its text is drawn for it.",
           "default": "default"
         },
         "technical": {

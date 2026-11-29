@@ -146,6 +146,8 @@ export const FILL_NAMES = Object.freeze([
 
 export const FILL_RULES = Object.freeze([
   `fill on a zone or node (not a note): a theme fill name, ${FILL_NAMES.join(", ")}. It paints the box in that theme colour and its text in whichever of the theme's inks reads better on it; never write a colour (#hex, rgb(), a colour word): a literal is not-in-enum. outline: solid or dashed draws a 2 px line round the box in the canvas line colour (dashed without a fill leaves the box clear). Both are optional; a box without them draws as before. Other kinds than architecture and marketecture report them not-for-kind.`,
+  // DG-468 (owner decision 2026-11-29, one frame per embed).
+  `style.canvas: default draws a framed ground panel, dark a dark one, none no panel (zones stand on the host surface). A document embed with frame plain or card drops the panel itself; with frame none the canvas is the only frame.`,
 ]);
 
 /**

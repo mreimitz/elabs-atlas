@@ -53,6 +53,7 @@ import { resolveFrame } from "../document-web/reader-frame";
 import { useWebBlock } from "../document-web/web-block-context";
 import { DOCUMENT_EMBED_LABELS, FIGURE_LABELS } from "./embed-placeholder";
 import type { EmbedEntry } from "../document-embeds";
+import type { DiagramFrame } from "./diagram-frame";
 import { FIGURE_LIGHTBOX_LABELS, type WebFigure } from "./figure-lightbox";
 
 export const WEB_FIGURE_LABELS = {
@@ -254,6 +255,7 @@ export function figureStatus(
  */
 export function WebFigureFrame({
   track,
+  frame = "card",
   status,
   controls,
   rootProps,
@@ -261,6 +263,12 @@ export function WebFigureFrame({
   children,
 }: {
   track: FigureTrack | null;
+  /**
+   * DG-467: the frame a diagram embed chose (`diagram-frame.ts`). `card`, the default: the frame
+   * above. `plain`: the hairline border and radius with the padding, no fill. `none`: no padding,
+   * fill or border; the picture stands in the column and the badge and controls lie over it.
+   */
+  frame?: DiagramFrame;
   status?: string | null;
   controls?: ReactNode;
   rootProps?: Record<string, unknown>;
@@ -271,10 +279,13 @@ export function WebFigureFrame({
     <div
       data-slot="web-figure-frame"
       data-track={track ?? undefined}
+      data-figure-frame={frame}
       {...rootProps}
       className={cn(
-        "group/figure relative flex min-w-0 items-center justify-center rounded-xl border border-border bg-muted",
-        track === "margin" ? "p-4.5" : "p-7",
+        "group/figure relative flex min-w-0 items-center justify-center",
+        frame === "card" && "rounded-xl border border-border bg-muted",
+        frame === "plain" && "rounded-xl border border-border",
+        frame !== "none" && (track === "margin" ? "p-4.5" : "p-7"),
         className,
       )}
     >

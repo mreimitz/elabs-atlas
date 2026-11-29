@@ -399,7 +399,16 @@ export function referenceAttributes(
     else if (key === "node" && value.node) out.node = value.node;
     else if (key === "step" && value.step !== undefined) {
       if (value.step) out.step = value.step;
-    } else if (!edited.has(key)) out[key] = was;
+    } else if (
+      // DG-467: a diagram's `frame="none"` or `"plain"` is not the card switch's to show; it
+      // stays as written, in its place, unless the switch turns the card on.
+      key === "frame" &&
+      settings.frame &&
+      (was === "none" || was === "plain") &&
+      !value.framing.card
+    )
+      out[key] = was;
+    else if (!edited.has(key)) out[key] = was;
     if (key === "ref" && settings.step && value.step && !("step" in written))
       out.step = value.step;
   }

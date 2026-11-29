@@ -65,7 +65,7 @@ export function themeBindingFor(
 /**
  * Issues of a style selection. A lens takes `inherit` or its built-in profile, written as the
  * pack spells it or by its canonical id (`aliases.styles`); the message names the pack's spelling.
- * DG-416: a diagram's selection also takes `canvas` (`default` or `dark`); `lensesOnly` (the
+ * DG-416: a diagram's selection also takes `canvas` (`default` or `dark`; DG-468 `none`); `lensesOnly` (the
  * workspace `styles:`) refuses it as an unknown lens, as before.
  */
 export function selectionIssues(
@@ -85,7 +85,12 @@ export function selectionIssues(
     key === "canvas" && !options.lensesOnly
       ? (STYLE_CANVASES as readonly unknown[]).includes(value)
         ? []
-        : [issue([key], `Use ${STYLE_CANVASES.join(" or ")} for the canvas.`)]
+        : [
+            issue(
+              [key],
+              `Use ${STYLE_CANVASES.slice(0, -1).join(", ")} or ${STYLE_CANVASES.at(-1)} for the canvas.`,
+            ),
+          ]
       : !Object.hasOwn(CANONICAL_PROFILES, key)
         ? [issue([key], "Unknown style lens.")]
         : value !== "inherit" &&
@@ -162,6 +167,8 @@ export function resolveStyle(context: {
     visual: resolve("visual"),
     // DG-416: a property of the diagram, never of the workspace or the app's light/dark mode.
     ...(diagram?.canvas === "dark" && { canvas: "dark" as const }),
+    // DG-468: `none` draws no ground panel; like dark, never the workspace's or the app's.
+    ...(diagram?.canvas === "none" && { canvas: "none" as const }),
     hero: theme.hero,
     provenance,
     issues,

@@ -111,7 +111,7 @@ test("another canvas value is a positioned not-in-enum and invalid-style error",
   }
   assert.ok(
     issues.some((i) =>
-      i.message.includes("Use default or dark for the canvas."),
+      i.message.includes("Use default, dark or none for the canvas."),
     ),
   );
 });
@@ -218,13 +218,16 @@ test("the v1 and v2 schemas and the editor's completions carry canvas and densit
     JSON.parse(await readFile(join(root, `schema/${name}`), "utf8"));
   const v1 = await read("arch-diagram.v1.schema.json");
   const v2 = await read("arch-diagram.v2.schema.json");
+  // DG-468: canvas also takes none (owner decision 2026-11-29, "One frame everywhere").
   assert.deepEqual(v1.properties.style.properties.canvas.enum, [
     "default",
     "dark",
+    "none",
   ]);
   assert.deepEqual(v2.$defs.rootStyle.properties.canvas.enum, [
     "default",
     "dark",
+    "none",
   ]);
   assert.deepEqual(v2.$defs.rootMarketectureDensity.enum, [
     "standard",
@@ -246,7 +249,7 @@ test("the v1 and v2 schemas and the editor's completions carry canvas and densit
       ["style", "canvas"],
       'diagram: "2"\nkind: marketecture\nstyle:\n  canvas: x\n',
     ),
-    ["default", "dark"],
+    ["default", "dark", "none"],
   );
   const hover = m
     .schemasAt(["style", "canvas"], 'diagram: "1"\nstyle:\n  canvas: x\n')

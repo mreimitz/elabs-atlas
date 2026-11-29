@@ -2,7 +2,7 @@
  * A revision or pinned snapshot drawn through the shared read-only picture (`LiveCanvas`) and
  * shown as its exact text: the review page's submitted and published snapshots (DG-76).
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Tabs,
   TabsContent,
@@ -21,9 +21,11 @@ import { maskPartHeads } from "./bundle-parts-extension";
 import { structureExtension } from "./document-embeds-extension";
 import { DOCUMENT_BODY_EXTENSIONS } from "./document-guidance-extension";
 import { footnotesExtension } from "./document-footnotes-extension";
+import { DiagramFrameDefaultContext } from "./figures/diagram-frame";
 import type { DocumentKind, ManagedRevision } from "./guards";
 import { MarkdownPreview } from "./markdown-document-workspace";
 import { markdownBody } from "./markdown-source";
+import { useDocumentDesignArt } from "./retired-artwork";
 
 export const REVISION_LABELS = {
   views: "Show",
@@ -124,6 +126,26 @@ function SourceText({ label, text }: { label: string; text: string }) {
   );
 }
 
+/**
+ * DG-467: the document design's default frame for the diagram embeds a revision draws without their
+ * own, read as the live preview reads it (`LivePreview`): null until read, or none chosen. The
+ * revision's own design decides, never a frame default of the view around it.
+ */
+export function RevisionFrameDefault({
+  text,
+  children,
+}: {
+  text: string;
+  children: ReactNode;
+}) {
+  const diagramFrame = useDocumentDesignArt(text, true)?.diagramFrame ?? null;
+  return (
+    <DiagramFrameDefaultContext.Provider value={diagramFrame}>
+      {children}
+    </DiagramFrameDefaultContext.Provider>
+  );
+}
+
 /** A document revision: rendered through the safe Markdown preview, and as its exact text. */
 function MarkdownBody({
   title,
@@ -167,7 +189,9 @@ function MarkdownBody({
       </div>
       <ProblemList diagnostics={revision.diagnostics} />
       <TabsContent value="document" className="mt-2 min-h-0 flex-1">
-        <MarkdownPreview text={body} extensions={extensions} />
+        <RevisionFrameDefault text={revision.yaml}>
+          <MarkdownPreview text={body} extensions={extensions} />
+        </RevisionFrameDefault>
       </TabsContent>
       <TabsContent value="source" className="mt-2 min-h-0 flex-1 px-4 pb-4">
         <SourceText

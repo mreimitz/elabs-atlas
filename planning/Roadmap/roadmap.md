@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-29T18:37:25Z"
+timestamp: "2026-11-29T18:52:36Z"
 status: "active"
 ---
 
@@ -86,7 +86,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-393-edition-repository-template](DG-393-edition-repository-template/item.md) — Edition repository template · `planned`
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
 * [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `active`
-* [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `planned`
+* [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `active`
 * [DG-397-personal-sign-in-with](DG-397-personal-sign-in-with/item.md) — Personal sign-in with Better Auth · `planned`
 * [DG-398-team-sign-in-invite](DG-398-team-sign-in-invite/item.md) — Team sign-in: invite anyone by email · `planned`
 * [DG-399-enterprise-single-sign-on](DG-399-enterprise-single-sign-on/item.md) — Enterprise single sign-on over OIDC or SAML · `planned`

@@ -67,7 +67,15 @@ export interface EntraSettings {
   readonly readinessObjectId: SetupSetting<string>;
 }
 
+/**
+ * Personal sign-in (Better Auth). Sign-in with Google is always on (owner decision 2026-11-29):
+ * the form cannot be saved without a Google OAuth client. Email and password is optional.
+ */
 export interface PersonalSignInSettings {
+  /** `ATLAS_AUTH_GOOGLE_CLIENT_ID`, ending in `.apps.googleusercontent.com`. */
+  readonly googleClientId: SetupSetting<string>;
+  /** `ATLAS_AUTH_GOOGLE_CLIENT_SECRET`. */
+  readonly googleClientSecret: SetupSetting<string>;
   /** `ATLAS_AUTH_EMAIL_PASSWORD`. */
   readonly emailPassword: SetupSetting<boolean>;
   /** `ATLAS_AUTH_REQUIRE_EMAIL_VERIFICATION`. */
@@ -162,6 +170,8 @@ export interface SignInDraft {
     readonly readinessObjectId: string;
   };
   readonly personal: {
+    readonly googleClientId: string;
+    readonly googleClientSecret: string;
     readonly emailPassword: boolean;
     readonly requireVerifiedEmail: boolean;
   };
@@ -216,6 +226,8 @@ export const SETUP_STATE: SetupState = {
       readinessObjectId: stored(""),
     },
     personal: {
+      googleClientId: stored(""),
+      googleClientSecret: { ...stored(""), secret: true, secretSet: false },
       emailPassword: stored(true),
       requireVerifiedEmail: stored(true),
     },
@@ -256,7 +268,8 @@ export const FIXTURE_FAILURES = {
   "better-auth": {
     kind: "failure",
     message:
-      "Atlas could not reach its own sign-in service. Check that the database is reachable and try again.",
+      "Google turned the sign-in away because this Atlas’s address is not an authorized redirect URI of the OAuth client. Add the address shown under Google and try again.",
+    providerCode: "redirect_uri_mismatch",
   },
   "enterprise-sso": {
     kind: "failure",
@@ -294,7 +307,7 @@ export function fixtureSetupApi(
         message:
           draft.provider === "entra"
             ? "Microsoft signed you in and Atlas read your groups. People in the groups you named can sign in."
-            : "Atlas created a test account, signed it in and removed it again.",
+            : "Google signed you in and Atlas read your email address. Nothing was stored.",
       };
     },
     async sendTestMessage(draft, to) {

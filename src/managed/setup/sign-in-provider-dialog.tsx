@@ -25,7 +25,12 @@ import type {
   SignInSettings,
 } from "./setup-fixtures";
 import { SETUP_LABELS } from "./setup-labels";
-import { admissionFormsFor, signInErrors } from "./setup-model";
+import {
+  admissionFormsFor,
+  googleRedirectUri,
+  providerSecretHeld,
+  signInErrors,
+} from "./setup-model";
 import {
   ChoiceList,
   SettingField,
@@ -39,6 +44,7 @@ export function SignInProviderDialog({
   open,
   onOpenChange,
   settings,
+  publicOrigin,
   initial,
   api,
   onSave,
@@ -48,6 +54,8 @@ export function SignInProviderDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   settings: SignInSettings;
+  /** This Atlas's address, for the redirect URI Google must allow. */
+  publicOrigin: string;
   /** The draft as it was when the dialog opened; Cancel returns to it. */
   initial: SignInDraft;
   api: SetupApi;
@@ -76,10 +84,7 @@ export function SignInProviderDialog({
   }, [open]);
 
   const providerName = L.providers[draft.provider].name;
-  const errors = signInErrors(
-    draft,
-    settings.entra.clientSecret.secretSet === true,
-  );
+  const errors = signInErrors(draft, providerSecretHeld(draft, settings));
   const shown = touched ? errors : {};
   // A test answers for the form it ran on; any change after it asks for a new test.
   const current = result && result.of === draft ? result.answer : null;
@@ -178,28 +183,69 @@ export function SignInProviderDialog({
                 </div>
               </DialogSection>
             ) : (
-              <DialogSection
-                title={L.sections.accounts}
-                description={L.sections.accountsDescription}
-              >
-                <div className="flex flex-col gap-4">
-                  <SwitchField
-                    label={L.personal.emailPassword}
-                    setting={settings.personal.emailPassword}
-                    checked={draft.personal.emailPassword}
-                    onChange={(emailPassword) => personal({ emailPassword })}
-                  />
-                  <SwitchField
-                    label={L.personal.requireVerifiedEmail}
-                    description={L.personal.requireVerifiedEmailDescription}
-                    setting={settings.personal.requireVerifiedEmail}
-                    checked={draft.personal.requireVerifiedEmail}
-                    onChange={(requireVerifiedEmail) =>
-                      personal({ requireVerifiedEmail })
-                    }
-                  />
-                </div>
-              </DialogSection>
+              <>
+                {/* Google is mandatory for personal sign-in (owner decision 2026-11-29):
+                    no switch, and Save needs a passed Google test. */}
+                <DialogSection
+                  title={L.sections.google}
+                  description={L.sections.googleDescription}
+                >
+                  <div className="flex flex-col gap-4">
+                    <SettingField
+                      label={L.personal.googleClientId}
+                      setting={settings.personal.googleClientId}
+                      value={draft.personal.googleClientId}
+                      onChange={(googleClientId) =>
+                        personal({ googleClientId })
+                      }
+                      error={shown.googleClientId}
+                      placeholder="000000000000-abc123.apps.googleusercontent.com"
+                      required
+                    />
+                    <SettingField
+                      label={L.personal.googleClientSecret}
+                      setting={settings.personal.googleClientSecret}
+                      value={draft.personal.googleClientSecret}
+                      onChange={(googleClientSecret) =>
+                        personal({ googleClientSecret })
+                      }
+                      error={shown.googleClientSecret}
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                    />
+                    <SettingField
+                      label={L.personal.googleRedirect}
+                      description={L.personal.googleRedirectDescription}
+                      value={googleRedirectUri(publicOrigin)}
+                      onChange={() => undefined}
+                      readOnly
+                    />
+                  </div>
+                </DialogSection>
+                <DialogSection
+                  title={L.sections.accounts}
+                  description={L.sections.accountsDescription}
+                >
+                  <div className="flex flex-col gap-4">
+                    <SwitchField
+                      label={L.personal.emailPassword}
+                      setting={settings.personal.emailPassword}
+                      checked={draft.personal.emailPassword}
+                      onChange={(emailPassword) => personal({ emailPassword })}
+                    />
+                    <SwitchField
+                      label={L.personal.requireVerifiedEmail}
+                      description={L.personal.requireVerifiedEmailDescription}
+                      setting={settings.personal.requireVerifiedEmail}
+                      checked={draft.personal.requireVerifiedEmail}
+                      onChange={(requireVerifiedEmail) =>
+                        personal({ requireVerifiedEmail })
+                      }
+                    />
+                  </div>
+                </DialogSection>
+              </>
             )}
             <DialogSection
               title={L.sections.admission}
@@ -301,9 +347,7 @@ export function SignInProviderDialog({
             <TestOutcome
               result={current}
               pending={pending}
-              pendingText={L.testing(
-                draft.provider === "entra" ? "Microsoft" : providerName,
-              )}
+              pendingText={L.testing(L.testingVia[draft.provider])}
             />
           </div>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

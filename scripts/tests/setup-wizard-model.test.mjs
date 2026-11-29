@@ -20,6 +20,10 @@ const fixtures = await load("src/managed/setup/setup-fixtures.ts");
 const { SETUP_STATE } = fixtures;
 
 const ZERO = "00000000-0000-4000-8000-000000000000";
+const GOOGLE = {
+  googleClientId: "000000000000-abc123.apps.googleusercontent.com",
+  googleClientSecret: "stand-in",
+};
 const entraDraft = (patch = {}) => {
   const draft = model.signInDraft(SETUP_STATE);
   return {
@@ -133,10 +137,12 @@ test("Entra: IDs must be UUIDs, the secret is needed unless held, groups only fo
 });
 
 test("the domain rule needs well-formed domains, whatever the provider", () => {
+  const base = model.signInDraft(SETUP_STATE);
   const personal = {
-    ...model.signInDraft(SETUP_STATE),
+    ...base,
     provider: "better-auth",
     admission: "domain",
+    personal: { ...base.personal, ...GOOGLE },
   };
   assert.ok(model.signInErrors({ ...personal, domains: "" }, false).domains);
   assert.ok(
@@ -149,6 +155,60 @@ test("the domain rule needs well-formed domains, whatever the provider", () => {
       false,
     ),
     {},
+  );
+});
+
+test("personal sign-in: Google is mandatory, its secret is needed unless held", () => {
+  const base = model.signInDraft(SETUP_STATE);
+  const draft = (personal) => ({
+    ...base,
+    provider: "better-auth",
+    admission: "invitation",
+    personal: { ...base.personal, ...personal },
+  });
+  assert.deepEqual(
+    Object.keys(model.signInErrors(draft({}), false)).sort(),
+    ["googleClientId", "googleClientSecret"],
+    "a personal sign-in without Google is never complete",
+  );
+  assert.deepEqual(
+    Object.keys(
+      model.signInErrors(draft({ ...GOOGLE, emailPassword: false }), false),
+    ),
+    [],
+    "Google alone is enough; email and password is optional",
+  );
+  assert.ok(
+    model.signInErrors(
+      draft({ ...GOOGLE, googleClientId: "not-a-client" }),
+      false,
+    ).googleClientId,
+  );
+  assert.equal(
+    model.signInErrors(draft({ ...GOOGLE, googleClientSecret: "" }), true)
+      .googleClientSecret,
+    undefined,
+    "a held secret counts as given",
+  );
+  const held = {
+    ...SETUP_STATE.signIn,
+    personal: {
+      ...SETUP_STATE.signIn.personal,
+      googleClientSecret: {
+        ...SETUP_STATE.signIn.personal.googleClientSecret,
+        secretSet: true,
+      },
+    },
+  };
+  assert.equal(model.providerSecretHeld(draft({}), held), true);
+  assert.equal(
+    model.providerSecretHeld({ ...draft({}), provider: "entra" }, held),
+    false,
+    "Google's held secret never stands in for Entra's",
+  );
+  assert.equal(
+    model.googleRedirectUri("https://atlas.example.org/"),
+    "https://atlas.example.org/api/auth/callback/google",
   );
 });
 

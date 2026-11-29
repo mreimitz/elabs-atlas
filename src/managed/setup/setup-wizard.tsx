@@ -420,6 +420,7 @@ function SignInStep({
         onOpenChange={setOpen}
         returnFocus={() => opener.current?.focus()}
         settings={state.signIn}
+        publicOrigin={state.organization.publicOrigin.value}
         initial={draft}
         api={api}
         initialResult={start.dialogResult ?? null}

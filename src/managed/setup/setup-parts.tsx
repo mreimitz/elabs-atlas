@@ -159,6 +159,7 @@ export function SettingField({
   autoComplete = "off",
   inputMode,
   placeholder,
+  readOnly = false,
 }: {
   label: string;
   description?: string;
@@ -171,8 +172,11 @@ export function SettingField({
   autoComplete?: string;
   inputMode?: "text" | "numeric" | "email" | "url";
   placeholder?: string;
+  /** A value Atlas works out and the person copies elsewhere, such as a redirect address. */
+  readOnly?: boolean;
 }) {
   const key = setting ? fixedKey(setting) : null;
+  const locked = key !== null || readOnly;
   const held = setting?.secret === true && setting.secretSet === true;
   const help = key
     ? SETUP_LABELS.fixed.description(key)
@@ -183,8 +187,8 @@ export function SettingField({
         : description;
   return (
     <FieldRoot
-      invalid={!key && Boolean(error)}
-      required={!key && required}
+      invalid={!locked && Boolean(error)}
+      required={!locked && required}
       data-setting-fixed={key ?? undefined}
       className="flex flex-col gap-1.5"
     >
@@ -196,17 +200,17 @@ export function SettingField({
         <Input
           type={type}
           value={key ? String(setting?.value ?? "") : value}
-          readOnly={key !== null}
+          readOnly={locked}
           onChange={(event) => onChange(event.target.value)}
           autoComplete={autoComplete}
           inputMode={inputMode}
           placeholder={placeholder}
           spellCheck={false}
-          className={key ? "bg-muted text-muted-foreground" : undefined}
+          className={locked ? "bg-muted text-muted-foreground" : undefined}
         />
       </FieldControl>
       {help ? <FieldDescription>{help}</FieldDescription> : null}
-      {!key && error ? <FieldError>{error}</FieldError> : null}
+      {!locked && error ? <FieldError>{error}</FieldError> : null}
     </FieldRoot>
   );
 }

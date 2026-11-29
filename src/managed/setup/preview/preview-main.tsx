@@ -66,6 +66,15 @@ export const PREVIEW_SCREENS: Readonly<Record<string, SetupScreen>> = {
     kind: "wizard",
     start: { step: "sign-in", provider: "better-auth", dialogOpen: true },
   },
+  "sign-in-personal-dialog-error": {
+    kind: "wizard",
+    start: {
+      step: "sign-in",
+      provider: "better-auth",
+      dialogOpen: true,
+      dialogResult: FIXTURE_FAILURES["better-auth"],
+    },
+  },
   "sign-in-tested": {
     kind: "wizard",
     start: { step: "sign-in", signInSaved: TESTED },

@@ -91,7 +91,7 @@ export const SETUP_LABELS = {
       "better-auth": {
         name: "Personal sign-in",
         description:
-          "People sign in with an email address and a password that Atlas keeps.",
+          "People sign in with their Google account. Email and password can be added.",
       },
       "enterprise-sso": {
         name: "Enterprise single sign-on",
@@ -108,7 +108,7 @@ export const SETUP_LABELS = {
       entra:
         "Use the values of the app registration you created for Atlas in the Microsoft Entra admin center.",
       "better-auth":
-        "Atlas keeps the accounts itself, in their own part of the database.",
+        "Everyone can sign in with Google. Atlas keeps the accounts itself, in their own part of the database.",
       "enterprise-sso": "",
     } satisfies Record<IdentityKind, string>,
     sections: {
@@ -119,8 +119,11 @@ export const SETUP_LABELS = {
         "Everyone else is turned away, even with a valid account.",
       directory: "Directory",
       directoryDescription: "What Atlas may ask Microsoft about people.",
-      accounts: "Accounts",
-      accountsDescription: "How people get and prove an account.",
+      google: "Google",
+      googleDescription:
+        "Always on. From the OAuth client you created for Atlas in Google Cloud console.",
+      accounts: "Email and password",
+      accountsDescription: "Optional, beside Google.",
     },
     entra: {
       tenantId: "Directory (tenant) ID",
@@ -150,6 +153,11 @@ export const SETUP_LABELS = {
         "Optional. An account Atlas looks up to check that the directory answers.",
     },
     personal: {
+      googleClientId: "Client ID",
+      googleClientSecret: "Client secret",
+      googleRedirect: "Authorized redirect URI",
+      googleRedirectDescription:
+        "Add this address to the OAuth client before you test.",
       emailPassword: "Sign in with email and password",
       requireVerifiedEmail: "Require a verified email address",
       requireVerifiedEmailDescription:
@@ -169,6 +177,11 @@ export const SETUP_LABELS = {
       domainsDescription: "For example example.org, separated by commas.",
     },
     test: "Test sign-in",
+    testingVia: {
+      entra: "Microsoft",
+      "better-auth": "Google",
+      "enterprise-sso": "your identity provider",
+    } satisfies Record<IdentityKind, string>,
     testing: (provider: string) => `Waiting for ${provider}…`,
     testFirst:
       "Test sign-in before you save. Atlas only saves a setup that worked.",

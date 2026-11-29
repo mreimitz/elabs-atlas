@@ -63,6 +63,8 @@ export function signInDraft(state: SetupState): SignInDraft {
       readinessObjectId: entra.readinessObjectId.value,
     },
     personal: {
+      googleClientId: personal.googleClientId.value,
+      googleClientSecret: "",
       emailPassword: personal.emailPassword.value,
       requireVerifiedEmail: personal.requireVerifiedEmail.value,
     },
@@ -86,6 +88,7 @@ export function mailDraft(state: SetupState): MailDraft {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const GOOGLE_CLIENT_ID = /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/i;
 const DOMAIN = /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 
 /** Field errors in plain words, keyed by field; an empty object means the step is complete. */
@@ -103,7 +106,8 @@ export function organizationErrors(draft: OrganizationDraft): FieldErrors {
 
 /**
  * The provider form's errors. A secret already held by the server counts as given, so a
- * person who reopens the form need not paste it again.
+ * person who reopens the form need not paste it again (`secretHeld` is the secret of the
+ * provider in the draft: Entra's client secret, or Google's for personal sign-in).
  */
 export function signInErrors(
   draft: SignInDraft,
@@ -129,6 +133,15 @@ export function signInErrors(
         errors.eligibilityGroupIds =
           "Each group is an object ID, separated by commas.";
     }
+  }
+  if (draft.provider === "better-auth") {
+    // Sign-in with Google is mandatory for personal sign-in (owner decision 2026-11-29).
+    const { personal } = draft;
+    if (!GOOGLE_CLIENT_ID.test(personal.googleClientId.trim()))
+      errors.googleClientId =
+        "Paste the client ID of the OAuth client, ending in .apps.googleusercontent.com.";
+    if (!personal.googleClientSecret && !secretHeld)
+      errors.googleClientSecret = "Paste the OAuth client’s secret.";
   }
   if (draft.admission === "domain") {
     const domains = splitList(draft.domains);
@@ -171,6 +184,22 @@ export function admissionFormsFor(
     ? ["directory-groups", "invitation", "domain"]
     : ["invitation", "domain", "open"];
 }
+
+/** Whether the provider in the draft already has its secret on the server. */
+export function providerSecretHeld(
+  draft: SignInDraft,
+  settings: SetupState["signIn"],
+): boolean {
+  if (draft.provider === "entra")
+    return settings.entra.clientSecret.secretSet === true;
+  if (draft.provider === "better-auth")
+    return settings.personal.googleClientSecret.secretSet === true;
+  return false;
+}
+
+/** Google's redirect address for this Atlas (Better Auth's callback under `/api/auth`). */
+export const googleRedirectUri = (publicOrigin: string): string =>
+  `${publicOrigin.replace(/\/+$/, "")}/api/auth/callback/google`;
 
 /** Whether the person's own mailbox is a choice: only through Entra's delegated access (E1). */
 export const ownMailboxOffered = (draft: SignInDraft): boolean =>

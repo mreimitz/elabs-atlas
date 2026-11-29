@@ -170,8 +170,13 @@ export function rememberAuthenticatedKey(tx, row) {
     if (authenticatedKeys.get(tx) === row) authenticatedKeys.delete(tx);
   };
 }
-/** The getValid answer for `args` from a remembered key row, or null. */
-function rememberedValidKey(row, args) {
+/**
+ * The getValid answer for `args` from a remembered key row, or null.
+ * Exported for the test that holds it to getValid's own answer, the stored
+ * groups included (DG-458: a render grant admits a key only when the groups
+ * its row holds hash to the grant's sealed digest).
+ */
+export function rememberedValidKey(row, args) {
   if (
     !args ||
     row.id !== args.id ||
@@ -193,6 +198,7 @@ function rememberedValidKey(row, args) {
     version: row.version,
     eligibilityCheckedAt: row.eligibilityCheckedAt,
     eligibilityIdentityVersion: row.eligibilityIdentityVersion,
+    eligibilityGroupIds: row.eligibilityGroupIds,
     subjectSuspendedAt: row.subjectSuspendedAt,
     subjectEligibilityRevokedAt: row.subjectEligibilityRevokedAt,
   };

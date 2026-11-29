@@ -254,7 +254,7 @@ export function apiKeyRepositories(tx) {
         return row(
           (
             await tx.query(
-              "SELECT k.id,k.tenant_id,k.subject_id,k.created_at,k.expires_at,k.version,k.eligibility_checked_at,k.eligibility_identity_version,s.suspended_at AS subject_suspended_at,s.eligibility_revoked_at AS subject_eligibility_revoked_at FROM api_keys k JOIN subjects s ON s.id=k.subject_id WHERE k.id=$1 AND k.version=$2 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>$3)",
+              "SELECT k.id,k.tenant_id,k.subject_id,k.created_at,k.expires_at,k.version,k.eligibility_checked_at,k.eligibility_identity_version,k.eligibility_group_ids,s.suspended_at AS subject_suspended_at,s.eligibility_revoked_at AS subject_eligibility_revoked_at FROM api_keys k JOIN subjects s ON s.id=k.subject_id WHERE k.id=$1 AND k.version=$2 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>$3)",
               [id, expected, now],
             )
           ).rows[0],

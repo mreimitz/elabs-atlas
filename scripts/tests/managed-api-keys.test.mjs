@@ -40,7 +40,9 @@ import {
   createServiceContext,
   recheckApiKey,
   rememberAuthenticatedKey,
+  rememberedValidKey,
 } from "../../server/managed/service-context.mjs";
+import { apiKeyRepositories } from "../../server/managed/repositories/api-keys.mjs";
 import {
   createMcpConnectGate,
   mcpBearerAuthentication,
@@ -1269,6 +1271,62 @@ test("the admission's key recheck takes the key row its authentication just read
     );
     assert.deepEqual(each.calls, []);
   }
+});
+
+test("a remembered key row answers exactly what getValid answers, its stored groups included", async () => {
+  // DG-458: a render grant admits an API key only when the groups its row
+  // holds hash to the grant's sealed digest, so the remembered answer must
+  // carry them as getValid does. Both read one database row: getValid's
+  // columns are the ones its own SELECT names.
+  const now = new Date(START);
+  const groupIds = [randomUUID(), randomUUID()].sort();
+  const stored = {
+    id: KEY,
+    tenant_id: tenantId,
+    subject_id: SUBJECT,
+    secret_hash: "00",
+    created_at: new Date(START - DAY),
+    expires_at: new Date(START + DAY),
+    last_used_at: null,
+    revoked_at: null,
+    version: "1",
+    eligibility_checked_at: new Date(START - 1000),
+    eligibility_identity_version: "v1",
+    eligibility_group_ids: groupIds,
+    subject_tenant_id: tenantId,
+    subject_object_id: randomUUID(),
+    subject_display_name: "Kim",
+    subject_suspended_at: null,
+    subject_eligibility_revoked_at: null,
+    subject_invited: false,
+  };
+  const selected = (sql) =>
+    sql
+      .slice("SELECT ".length, sql.indexOf(" FROM api_keys k"))
+      .split(/,(?![^(]*\))/)
+      .map((column) => column.split(/ AS |\./).at(-1));
+  const { apiKeys } = apiKeyRepositories({
+    write() {},
+    async query(sql) {
+      return {
+        rows: [
+          Object.fromEntries(
+            selected(sql).map((column) => {
+              assert.ok(Object.hasOwn(stored, column), column);
+              return [column, stored[column]];
+            }),
+          ),
+        ],
+      };
+    },
+  });
+  const args = { id: KEY, version: "1", now };
+  const valid = await apiKeys.getValid(args);
+  assert.deepEqual(valid.eligibilityGroupIds, groupIds);
+  assert.deepEqual(
+    rememberedValidKey(await apiKeys.find({ id: KEY }), args),
+    valid,
+  );
 });
 
 test("a fresh key's admission rechecks it without reading the key row again", async () => {

@@ -97,6 +97,12 @@ function fakeStore(actor) {
     invited: true,
     reads: 0,
     fail: null,
+    // The credential row's stored groups; the actor's unless a test changes them.
+    groupIds: null,
+  };
+  const storedGroups = () => {
+    const groups = state.groupIds ?? actor.groupIds;
+    return Array.isArray(groups) ? [...groups] : groups;
   };
   const tx = {
     // A read transaction, as the managed store opens it.
@@ -110,7 +116,7 @@ function fakeStore(actor) {
         state.session &&
         state.session.id === id &&
         state.session.version === version
-          ? { ...state.session }
+          ? { ...state.session, eligibilityGroupIds: storedGroups() }
           : null,
     },
     apiKeys: {
@@ -127,6 +133,7 @@ function fakeStore(actor) {
               createdAt: new Date(actor.verifiedAt - 1000).toISOString(),
               eligibilityIdentityVersion: actor.identityVersion,
               eligibilityCheckedAt: new Date(actor.verifiedAt).toISOString(),
+              eligibilityGroupIds: storedGroups(),
               expiresAt: null,
             }
           : null,
@@ -191,6 +198,7 @@ test("a minted grant verifies as its read-only person for its job's reads", asyn
   });
   assert.equal(verified.actor.id, actor.id);
   assert.equal(verified.actor.sessionId, actor.sessionId);
+  assert.deepEqual(verified.actor.groupIds, actor.groupIds);
   // Read-only from issue, and never valid past the grant.
   assert.ok(verified.actor.writableUntil < verified.claims.iat);
   assert.ok(verified.actor.expiresAt <= expiresAt);
@@ -284,10 +292,11 @@ test("minting for an actor whose evidence expired is 401 authentication-required
   });
 });
 
-test("a grant over the service's size limit is never minted: the scope is too large", async () => {
-  // 64 groups (the most an actor carries) of 36 characters: the longest person.
+test("a grant over the read limit is never minted, and every grant within it fits the service", async () => {
+  // The grant carries a digest of the groups, not the ids (claims version 2): the
+  // longest grant is the one with the most reads, whatever the person's groups.
   const actor = person();
-  actor.groupIds = Array.from({ length: 64 }, () => randomUUID());
+  actor.groupIds = Array.from({ length: 290 }, () => randomUUID()).sort();
   const { grants } = grantsFor(actor);
   const story = (scenes) => ({
     story: STORY,
@@ -302,67 +311,94 @@ test("a grant over the service's size limit is never minted: the scope is too la
   });
   const tooLarge = (error) =>
     error.code === "render-scope-too-large" && error.status === 413;
-  // 30 scenes for the longest person fit.
+  // The story's publication plus one revision per scene: the most reads a grant takes.
+  const most = grants.mint({
+    jobId: randomUUID(),
+    actor,
+    manifest: story(MAX_RENDER_GRANT_READS - 1),
+  }).grant;
   assert.ok(
-    grants.mint({ jobId: randomUUID(), actor, manifest: story(30) }).grant
-      .length <= MAX_RENDER_GRANT_CHARS,
+    most.length <= MAX_RENDER_GRANT_CHARS,
+    `${most.length} characters at ${MAX_RENDER_GRANT_READS} reads`,
   );
-  let scenes = 1;
-  let largest = 0;
-  for (; ; scenes += 1) {
-    let grant;
-    try {
-      ({ grant } = grants.mint({
-        jobId: randomUUID(),
-        actor,
-        manifest: story(scenes),
-      }));
-    } catch (error) {
-      assert.ok(tooLarge(error), String(error));
-      break;
-    }
-    assert.ok(grant.length <= MAX_RENDER_GRANT_CHARS, `${scenes} scenes`);
-    largest = grant.length;
-  }
-  // Refused by size, not by the read count: the largest accepted grant sits at the limit.
-  assert.ok(scenes < MAX_RENDER_GRANT_READS, `refused at ${scenes} scenes`);
-  assert.ok(largest > MAX_RENDER_GRANT_CHARS - 200, `largest ${largest}`);
-  // More reads than a grant carries: the same client error, whatever the size.
-  const few = person();
+  // More reads than a grant carries: a client error, never a truncated scope.
   assert.throws(
     () =>
-      grantsFor(few).grants.mint({
+      grants.mint({
         jobId: randomUUID(),
-        actor: few,
+        actor,
         manifest: story(MAX_RENDER_GRANT_READS),
       }),
     tooLarge,
   );
 });
 
-test("a person in more groups than a grant carries is 413 render-scope-too-large, not a server fault", () => {
-  // Transitive Entra memberships put staff in more than 64 groups; the grant carries 64 at
-  // most. That is the same client error as an oversized scope, never a TypeError (503).
+test("a person in hundreds of groups gets a grant that reads with all their groups", async () => {
+  // Transitive Entra memberships put staff in hundreds of groups (290 for one production
+  // account, 2026-11-25). Before claims version 2 a grant carried at most 64, so every PDF and slide
+  // picture of such a person was 413 render-scope-too-large.
   const actor = person();
-  actor.groupIds = Array.from({ length: 65 }, () => randomUUID());
+  actor.groupIds = Array.from({ length: 290 }, () => randomUUID()).sort();
   const { grants } = grantsFor(actor);
-  let thrown;
-  try {
-    grants.mint({ jobId: randomUUID(), actor, manifest });
-  } catch (error) {
-    thrown = error;
-  }
-  assert.ok(thrown, "minted a grant for 65 groups");
-  assert.equal(thrown.code, "render-scope-too-large", String(thrown));
-  assert.equal(thrown.status, 413);
-  assert.equal(publicError(storyExportError(thrown)).status, 413);
-  assert.equal(
-    publicError(storyExportError(thrown)).code,
-    "render-scope-too-large",
+  const { grant } = grants.mint({ jobId: randomUUID(), actor, manifest });
+  assert.ok(grant.length <= MAX_RENDER_GRANT_CHARS, `${grant.length}`);
+  // The sealed text names no group id.
+  const opened = JSON.parse(
+    createRenderGrantSeal(keys).open({
+      tenantId,
+      origin: ORIGIN,
+      sealed: grant,
+    }),
   );
-  // 64 groups still mint.
-  actor.groupIds = actor.groupIds.slice(0, 64);
-  assert.ok(grants.mint({ jobId: randomUUID(), actor, manifest }).grant);
+  assert.equal(opened.v, 2);
+  assert.equal(Object.hasOwn(opened.actor, "groupIds"), false);
+  assert.match(opened.actor.groups, /^[A-Za-z0-9_-]{43}$/);
+  for (const id of actor.groupIds)
+    assert.ok(!JSON.stringify(opened).includes(id), "a group id in the grant");
+  const verified = await grants.verify(verifyInput(grant));
+  assert.deepEqual(verified.actor.groupIds, actor.groupIds);
+  assert.ok(Object.isFrozen(verified.actor.groupIds));
+  // An API key actor reads its groups from its key row the same way.
+  const keyActor = { ...person({ credential: "api-key" }) };
+  keyActor.groupIds = actor.groupIds;
+  const keyGrants = grantsFor(keyActor).grants;
+  const keyGrant = keyGrants.mint({
+    jobId: randomUUID(),
+    actor: keyActor,
+    manifest,
+  }).grant;
+  assert.deepEqual(
+    (await keyGrants.verify(verifyInput(keyGrant))).actor.groupIds,
+    actor.groupIds,
+  );
+});
+
+test("a grant whose person's stored groups changed since minting is refused", async () => {
+  // A newer directory check stored other groups: the grant no longer names this person's
+  // evidence, so the request is refused rather than run with groups the grant was not minted for.
+  const actor = person();
+  actor.groupIds = [randomUUID(), randomUUID()].sort();
+  const { grants, state } = grantsFor(actor);
+  const { grant } = grants.mint({ jobId: randomUUID(), actor, manifest });
+  await grants.verify(verifyInput(grant));
+  state.groupIds = [...actor.groupIds, randomUUID()].sort();
+  await assert.rejects(
+    grants.verify(verifyInput(grant)),
+    refusedWith("groups", 401),
+  );
+  state.groupIds = actor.groupIds.slice(1);
+  await assert.rejects(
+    grants.verify(verifyInput(grant)),
+    refusedWith("groups", 401),
+  );
+  // A row without stored groups is refused the same way.
+  state.groupIds = "not a list";
+  await assert.rejects(
+    grants.verify(verifyInput(grant)),
+    refusedWith("groups", 401),
+  );
+  state.groupIds = null;
+  await grants.verify(verifyInput(grant));
 });
 
 test("an expired, tampered, foreign or wrong-origin grant is refused", async () => {

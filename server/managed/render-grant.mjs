@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { setActingPerson } from "./acting-person.mjs";
 import { logSafely } from "./http.mjs";
 import { IdentityError } from "./identity-errors.mjs";
@@ -60,7 +60,11 @@ import {
  */
 
 export const RENDER_GRANT_HEADER = "x-atlas-render-grant";
-export const RENDER_GRANT_VERSION = 1;
+/**
+ * Version 2 (2026-11-25): the actor carries a digest of its groups (`groups`), not
+ * the group ids; see `groupDigest`. A version-1 grant (the group ids themselves) is refused.
+ */
+export const RENDER_GRANT_VERSION = 2;
 /**
  * Lifetime of a grant: the job deadline (render-jobs.mjs DEFAULT_RENDER_DEADLINE_MS, 60 s) plus
  * 30 s for the service to open a browser context and for the HTTP round trips around it. The
@@ -79,7 +83,14 @@ export const MAX_RENDER_GRANT_READS = 96;
  * below the 16 KiB request header limit. Minting a longer one throws `render-scope-too-large`.
  */
 export const MAX_RENDER_GRANT_CHARS = 8192;
-const MAX_GROUPS = 64;
+/**
+ * Most group ids an actor may bring to minting: the bound the identity read models apply to
+ * stored evidence. The grant does not carry them (see `groupDigest`), so their number does not
+ * change its length.
+ */
+const MAX_ACTOR_GROUPS = 10_000;
+/** A `groupDigest`: SHA-256, base64url without padding. */
+const GROUP_DIGEST = /^[A-Za-z0-9_-]{43}$/;
 const MAX_NAME = 1024;
 /** The one story manifest read a revision grant admits: the print page's `&draft` read. */
 export const REVISION_GRANT_VIEW = "revision-live";
@@ -95,7 +106,7 @@ const ACTOR_KEYS = Object.freeze([
   "tenantId",
   "objectId",
   "displayName",
-  "groupIds",
+  "groups",
   "eligible",
   "complete",
   "identityVersion",
@@ -225,12 +236,54 @@ export function canonicalOrigin(value) {
   return url.origin;
 }
 
+/**
+ * The digest a grant carries in place of the actor's group ids (claims version 2). Staff
+ * of a large tenant are in hundreds of groups through transitive directory memberships, which
+ * no grant within the render service's 8192-character limit can carry. The grant seals this
+ * digest instead; `verify` takes the group ids from the requester's session or API key row,
+ * read in its own recheck, and admits the request only when they hash to the sealed digest.
+ * The route then runs with exactly the groups the requester had at minting, as before.
+ * SHA-256 over the JSON of the ids in the actor's order (sorted and unique, as identity builds
+ * them), base64url without padding.
+ */
+export function groupDigest(groupIds) {
+  return createHash("sha256")
+    .update(JSON.stringify(groupIds))
+    .digest("base64url");
+}
+
+/**
+ * The tx a grant's recheck runs in: the store's own, except that the session or API key row
+ * the recheck reads is also recorded in `rows`, so `verify` can take its stored group ids.
+ */
+function recordingCredentialReads(tx, rows) {
+  const recording = (repository) =>
+    repository && typeof repository.getValid === "function"
+      ? {
+          ...repository,
+          getValid: async (input) => {
+            const row = await repository.getValid(input);
+            rows.push(row);
+            return row;
+          },
+        }
+      : repository;
+  return {
+    ...tx,
+    sessions: recording(tx.sessions),
+    apiKeys: recording(tx.apiKeys),
+  };
+}
+
 /** The actor fields a grant carries, checked; anything else is refused. */
 function actorSnapshot(actor, tenantId) {
   if (!actor || typeof actor !== "object")
     throw new TypeError("Invalid render grant actor.");
+  if (!stringList(actor.groupIds, (id) => id.length <= 64, MAX_ACTOR_GROUPS))
+    throw new TypeError("Invalid render grant actor.");
   const snapshot = {};
-  for (const key of ACTOR_KEYS) snapshot[key] = actor[key];
+  for (const key of ACTOR_KEYS)
+    snapshot[key] = key === "groups" ? groupDigest(actor.groupIds) : actor[key];
   if (actor.eligibilityBasis !== undefined)
     snapshot.eligibilityBasis = actor.eligibilityBasis;
   if (actor.credential !== undefined) snapshot.credential = actor.credential;
@@ -247,7 +300,8 @@ function validActor(actor, tenantId) {
     uuid(actor.objectId) &&
     typeof actor.displayName === "string" &&
     actor.displayName.length <= MAX_NAME &&
-    stringList(actor.groupIds, (id) => id.length <= 64, MAX_GROUPS) &&
+    typeof actor.groups === "string" &&
+    GROUP_DIGEST.test(actor.groups) &&
     actor.eligible === true &&
     actor.complete === true &&
     typeof actor.identityVersion === "string" &&
@@ -410,10 +464,6 @@ export function createRenderGrants({
       deadlineMs + 30_000 > MAX_RENDER_GRANT_TTL_MS
     )
       throw new TypeError("Invalid render grant deadline.");
-    // A person in more groups than a grant carries (transitive Entra memberships): the same
-    // client error as an oversized scope, never a malformed actor (which routes answer as 503).
-    if (Array.isArray(actor?.groupIds) && actor.groupIds.length > MAX_GROUPS)
-      throw new RenderJobError("render-scope-too-large", 413);
     const snapshot = actorSnapshot(actor, tenantId);
     const scope = renderReadScope(manifest);
     if (
@@ -445,7 +495,7 @@ export function createRenderGrants({
       actor: snapshot,
       ...(revisionId === undefined ? {} : { rev: revisionId }),
     });
-    // Too many readable parts or groups for one grant: a client error the job route answers
+    // Too many readable parts for one grant: a client error the job route answers
     // as 413, never a truncated scope.
     const grant = seal.seal({ tenantId, origin: publicOrigin, claims });
     if (grant.length > MAX_RENDER_GRANT_CHARS)
@@ -496,9 +546,11 @@ export function createRenderGrants({
     )
       throw refuse.scope("path");
     // Read-only from the start: writableUntil before issue, never past the grant's expiry.
-    const actor = Object.freeze({
-      ...claims.actor,
-      groupIds: Object.freeze([...claims.actor.groupIds]),
+    // The groups come from the credential row the recheck reads (see `groupDigest`).
+    const { groups: sealedGroups, ...sealedActor } = claims.actor;
+    const rechecked = Object.freeze({
+      ...sealedActor,
+      groupIds: Object.freeze([]),
       expiresAt: Math.min(claims.actor.expiresAt, claims.exp),
       writableUntil: Math.min(
         claims.actor.writableUntil,
@@ -507,11 +559,12 @@ export function createRenderGrants({
         claims.exp,
       ),
     });
+    const credentialRows = [];
     try {
       await store.read((tx) =>
         recheckCredential(
           {
-            ...tx,
+            ...recordingCredentialReads(tx, credentialRows),
             subjects: {
               ...tx.subjects,
               // A person deleted since minting is a definitive denial, not an outage.
@@ -523,7 +576,7 @@ export function createRenderGrants({
               },
             },
           },
-          actor,
+          rechecked,
           clock(),
         ),
       );
@@ -536,6 +589,22 @@ export function createRenderGrants({
         throw refuse.invalid("person");
       throw refuse.unavailable("recheck-failed");
     }
+    // The recheck read exactly one valid row of the credential the grant names. Its stored
+    // groups must be the ones sealed at minting: a newer directory check that changed them
+    // (or any other row) refuses the request, as a changed person would be.
+    const stored =
+      credentialRows.length === 1
+        ? credentialRows[0]?.eligibilityGroupIds
+        : undefined;
+    if (
+      !stringList(stored, (id) => id.length <= 64, MAX_ACTOR_GROUPS) ||
+      groupDigest(stored) !== sealedGroups
+    )
+      throw refuse.invalid("groups");
+    const actor = Object.freeze({
+      ...rechecked,
+      groupIds: Object.freeze([...stored]),
+    });
     return { claims, actor, allowsSession };
   }
 

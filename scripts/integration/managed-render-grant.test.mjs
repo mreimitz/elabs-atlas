@@ -158,6 +158,13 @@ test("a render grant is refused once its person's credential or access ends, on 
         csrfHash: sha(opaque()),
         absoluteExpiresAt: new Date(now + 3600000),
         idleExpiresAt: new Date(now + 3600000),
+        // As every sign-in stores it: a render grant admits only the groups
+        // its session holds.
+        eligibility: {
+          checkedAt: new Date(now - 1),
+          identityVersion: "1",
+          groupIds: [],
+        },
       }),
     );
     return {
@@ -417,6 +424,13 @@ test("a story's PDF and thumbnails render as their requester through the routes,
         csrfHash: sha(opaque()),
         absoluteExpiresAt: new Date(now + 3600000),
         idleExpiresAt: new Date(now + 3600000),
+        // As every sign-in stores it: a render grant admits only the groups
+        // its session holds.
+        eligibility: {
+          checkedAt: new Date(now - 1),
+          identityVersion: "1",
+          groupIds: [],
+        },
       }),
     );
     const actor = {

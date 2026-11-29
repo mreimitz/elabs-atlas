@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-29T09:22:28Z"
+timestamp: "2026-11-29T10:45:51Z"
 status: "current"
 ---
 
@@ -2506,6 +2506,22 @@ Completed 2026-11-29. Roadmap item: [DG-461](/Roadmap/completed/DG-461-red-tests
 
 - `server/managed/review-services.mjs`
 - `server/managed/design-fold.mjs`
+
+### DG-465 — Story render: first call answers, image links last their lifetime
+
+Completed 2026-11-29. Roadmap item: [DG-465](/Roadmap/completed/DG-465-story-render-first-call/item.md).
+
+**Shipped:** The story verb render declares longCall and gets a 45 s call budget once the MCP route holds the socket, so a cold first call answers with renders; each render imageUrl links its own render for 5 minutes from that call (a cache hit too), apart from the shared LRU, and serves repeated and concurrent loads. Landed on main as e6d31182 (squash of wp/deck-fixes); pnpm gate exit 0 (1121 s) on the rebased branch
+
+**Planned vs delivered:** No warm-up job: the renderer already keeps one warm browser, and the two page loads per first call are what needed more time. The cold-call check against the real render service and the production proxy moved to DG-456.
+
+**Known gaps:** Links are served only by the replica that minted them; concurrent loads with an API key still count against its four in-flight slots.
+
+**Where the code lives:**
+
+- `server/managed/mcp/`
+- `server/managed/story-render-images.mjs`
+- `server/managed/routes/mcp.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

@@ -336,6 +336,10 @@
 * [Starter run survives a renamed product that holds its catalog entry](DG-459-starter-product-catalog-bound/) - Browse starter run survives a renamed product that holds its catalog entry.
 * [An organization pack adds its own release entries](DG-460-pack-release-entries/) - Browse an organization pack adds its own release entries.
 * [Tests red on main after DG-343 and recent landings](DG-461-red-tests-after-dg343/) - Browse tests red on main after dg-343 and recent landings.
+* [Marketecture presentation density: filling pillars, full bullets, readable chevrons](DG-463-marketecture-presentation-density-filling/) - Browse marketecture presentation density: filling pillars, full bullets, readable chevrons.
+* [Story slide layout: stretching columns, middle tiles, region-fit diagrams](DG-464-story-slide-layout-stretching/) - Browse story slide layout: stretching columns, middle tiles, region-fit diagrams.
+* [Story render: first call answers, image links last their lifetime](DG-465-story-render-first-call/) - Browse story render: first call answers, image links last their lifetime.
+* [MCP schema read for story designs](DG-466-mcp-schema-read-for/) - Browse mcp schema read for story designs.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

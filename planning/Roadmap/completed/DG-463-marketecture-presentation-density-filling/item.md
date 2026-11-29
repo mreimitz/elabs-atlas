@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Marketecture presentation density: filling pillars, full bullets, readable chevrons"
 description: "Under density: presentation, pillar tiles fill their column, bullet items wrap left-aligned with a bullet, and chevron rows and bullet lists draw at presentation sizes."
 tags: ["roadmap", "DG-463"]
-timestamp: "2026-11-29T08:57:47Z"
-status: "active"
+timestamp: "2026-11-29T10:45:36Z"
+status: "done"
 mcp: "n/a: drawing change only; the kinds skill text describing density is updated in the same item"
 ---
 

@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-11-29
+
+* **Added from DG-465 (story render first call)**: a live cold first call of the story verb render answers within the 45 s long-call budget and the production proxy lets that answer through (Production readings section).
+
 ## 2026-11-24
 
 * **Initialization**: Created roadmap item [item.md](item.md).

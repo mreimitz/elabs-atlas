@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-29T10:25:26Z"
+timestamp: "2026-11-29T10:45:53Z"
 status: "active"
 ---
 
@@ -105,10 +105,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-457-readiness-accepts-a-newer](DG-457-readiness-accepts-a-newer/item.md) — Readiness accepts a newer add-only database schema · `planned`
 * [DG-462-core-tests-under-pack](DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `planned`
-* [DG-463-marketecture-presentation-density-filling](DG-463-marketecture-presentation-density-filling/item.md) — Marketecture presentation density: filling pillars, full bullets, readable chevrons · `active`
-* [DG-464-story-slide-layout-stretching](DG-464-story-slide-layout-stretching/item.md) — Story slide layout: stretching columns, middle tiles, region-fit diagrams · `active`
-* [DG-465-story-render-first-call](DG-465-story-render-first-call/item.md) — Story render: first call answers, image links last their lifetime · `active`
-* [DG-466-mcp-schema-read-for](DG-466-mcp-schema-read-for/item.md) — MCP schema read for story designs · `active`
 * [DG-467-embed-frame-choice](DG-467-embed-frame-choice/item.md) — Document chooses the frame around a diagram embed · `active`
 * [DG-468-frameless-diagram-canvas](DG-468-frameless-diagram-canvas/item.md) — Frameless diagram canvas and one frame per embed · `active`
 * [DG-469-stale-embed-pins](DG-469-stale-embed-pins/item.md) — Stale embed pins are shown to the author and can be updated · `active`
@@ -458,6 +454,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-459-starter-product-catalog-bound](completed/DG-459-starter-product-catalog-bound/item.md) — Starter run survives a renamed product that holds its catalog entry · `done`
 * [DG-460-pack-release-entries](completed/DG-460-pack-release-entries/item.md) — An organization pack adds its own release entries · `done`
 * [DG-461-red-tests-after-dg343](completed/DG-461-red-tests-after-dg343/item.md) — Tests red on main after DG-343 and recent landings · `done`
+* [DG-463-marketecture-presentation-density-filling](completed/DG-463-marketecture-presentation-density-filling/item.md) — Marketecture presentation density: filling pillars, full bullets, readable chevrons · `done`
+* [DG-464-story-slide-layout-stretching](completed/DG-464-story-slide-layout-stretching/item.md) — Story slide layout: stretching columns, middle tiles, region-fit diagrams · `done`
+* [DG-465-story-render-first-call](completed/DG-465-story-render-first-call/item.md) — Story render: first call answers, image links last their lifetime · `done`
+* [DG-466-mcp-schema-read-for](completed/DG-466-mcp-schema-read-for/item.md) — MCP schema read for story designs · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

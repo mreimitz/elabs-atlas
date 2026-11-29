@@ -120,6 +120,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The 14-day telemetry check of find holds: p50 under 1 s and no empty page with a cursor (from DG-331)
 - [ ] The 14-day live p50 of workspace_tree, component_list and diagram_write is under 3 s and the image_create error share under 2 percent (from DG-332)
 - [ ] The owner's real folder of more than 50 documents publishes on production in batches (from DG-341)
+- [ ] A cold first call of the story verb render on the live server answers with renders, not timed-out, within the 45 s long-call budget, and the production proxy lets a 45 s answer through (from DG-465)
 
 ### Other
 

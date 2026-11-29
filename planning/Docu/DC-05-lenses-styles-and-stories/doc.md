@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-11-24T12:00:18Z"
+timestamp: "2026-11-29T10:45:38Z"
 status: "current"
 ---
 
@@ -859,6 +859,22 @@ Completed 2026-11-24. Roadmap item: [DG-449](/Roadmap/completed/DG-449-presenter
 **Where the code lives:**
 
 - `src/story-player/page/`
+
+### DG-464 — Story slide layout: stretching columns, middle tiles, region-fit diagrams
+
+Completed 2026-11-29. Roadmap item: [DG-464](/Roadmap/completed/DG-464-story-slide-layout-stretching/item.md).
+
+**Shipped:** On story slides u-col u-stretch hands its children equal shares of the column height, u-middle on a panel centres its content vertically, and ::diagram{ref=… fit=region} scales the drawing to its slide region without the sheet frame, through the one figure path used by player, print and viewer. Landed on main as e6d31182 (squash of wp/deck-fixes); pnpm gate exit 0 (1121 s) on the rebased branch; walk step deckLayoutFitWalk green (53 s) with screenshots in .evidence/managed-e2e/
+
+**Planned vs delivered:** One drawing path covers player, print and viewer, so no separate viewer change was needed.
+
+**Known gaps:** A 16:9 sheet fitted into a wider region can still leave side gaps; fit keeps the aspect ratio.
+
+**Where the code lives:**
+
+- `src/story-player/slide/`
+- `src/managed/figures/`
+- `server/managed/story-template.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-24T08:20:35Z"
+timestamp: "2026-11-29T10:45:36Z"
 status: "current"
 ---
 
@@ -743,6 +743,22 @@ Completed 2026-11-23. Roadmap item: [DG-438](/Roadmap/completed/DG-438-diagram-w
 - `src/index.css`
 - `pack/neutral/theme/`
 - `scripts/tests/selection-field-contrast.test.mjs`
+
+### DG-463 — Marketecture presentation density: filling pillars, full bullets, readable chevrons
+
+Completed 2026-11-29. Roadmap item: [DG-463](/Roadmap/completed/DG-463-marketecture-presentation-density-filling/item.md).
+
+**Shipped:** Under density: presentation, marketecture pillar tiles share their column's height, size: bullet items keep their bullet and wrap left-aligned at 18 px without an ellipsis, and chevron stage captions and bullets draw at 18 px uncut; caption nodes carry density. Landed on main as e6d31182 (squash of wp/deck-fixes); pnpm gate exit 0 (1121 s) on the rebased branch; walk step deckLayoutFitWalk green (53 s) with screenshots in .evidence/managed-e2e/
+
+**Planned vs delivered:** Kinds skill text updated in the same item; the kind baseline hash of the presentation deck fixture moved because captions now carry density (review round 1).
+
+**Known gaps:** Chevron columns stay at the stage height, so short stages leave empty space below their bullets.
+
+**Where the code lives:**
+
+- `src/layout/families/`
+- `src/nodes/marketecture/`
+- `src/spec/compile/compile-marketecture.ts`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

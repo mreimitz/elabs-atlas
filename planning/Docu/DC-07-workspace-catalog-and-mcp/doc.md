@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-11-24T12:12:49Z"
+timestamp: "2026-11-29T10:45:52Z"
 status: "current"
 ---
 
@@ -498,6 +498,21 @@ Completed 2026-11-24. Roadmap item: [DG-453](/Roadmap/completed/DG-453-mcp-file-
 
 - `server/managed/file-import-jobs.mjs`
 - `server/managed/mcp/file-import-tools.mjs`
+
+### DG-466 — MCP schema read for story designs
+
+Completed 2026-11-29. Roadmap item: [DG-466](/Roadmap/completed/DG-466-mcp-schema-read-for/item.md).
+
+**Shipped:** A read-only MCP tool story_template_schema returns the story-design JSON Schema generated from the validator's own rules, every key described; documented in docs/managed-mcp.md, skill reference regenerated, contract 4.12.0 (155 tools). Landed on main as e6d31182 (squash of wp/deck-fixes); pnpm gate exit 0 (1121 s) on the rebased branch
+
+**Planned vs delivered:** A plain tool rather than a facade verb; the story guide text was shortened to stay under its 32 KiB limit.
+
+**Known gaps:** None beyond the plan.
+
+**Where the code lives:**
+
+- `server/managed/mcp/design-tools.mjs`
+- `schema/story-template.v1.json`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

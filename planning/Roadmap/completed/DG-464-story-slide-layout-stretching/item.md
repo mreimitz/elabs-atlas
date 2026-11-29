@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Story slide layout: stretching columns, middle tiles, region-fit diagrams"
 description: "A story design's column utilities share height, u-middle centres a panel's content vertically, and an embedded diagram can fill its slide region; the story guide names fit=region and the corrected utilities."
 tags: ["roadmap", "DG-464"]
-timestamp: "2026-11-29T08:57:57Z"
-status: "active"
+timestamp: "2026-11-29T10:45:38Z"
+status: "done"
 mcp: "in-item"
 ---
 

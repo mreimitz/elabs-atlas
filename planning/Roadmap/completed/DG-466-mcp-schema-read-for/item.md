@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "MCP schema read for story designs"
 description: "An MCP client reads the story-design (story template) schema, every key with its meaning, before drafting a design with story_template_write."
 tags: ["roadmap", "DG-466"]
-timestamp: "2026-11-29T08:58:00Z"
-status: "active"
+timestamp: "2026-11-29T10:45:52Z"
+status: "done"
 mcp: "in-item"
 ---
 

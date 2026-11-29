@@ -8,28 +8,25 @@
 // pack renders. The comparison reads the other packs present in pack/ at test time, so it names no
 // organization and none of its values.
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { core, coreFile, packFile, packs } from "@atlas/pack-test-kit";
 
-import { CORPORATE_THEME } from "../../../src/themes/corporate/corporate-theme.mjs";
-import { SHIPPED_DOCUMENT_DESIGNS } from "../../../src/themes/corporate/document-designs.mjs";
-import {
-  SHIPPED_BASE,
-  designLayer,
-  mergeThemeLayers,
-} from "../../../src/spec/theme-resolution.mjs";
-import { emitThemeRoot } from "../../../src/spec/theme-css.mjs";
-import {
-  CONTRAST_PAIRS,
-  CONTRAST_THRESHOLD,
-  contrastRatio,
-  parseColour,
-} from "../../../src/spec/colour-contrast.mjs";
+const { CORPORATE_THEME } = await core("corporate-theme");
+const { SHIPPED_DOCUMENT_DESIGNS } = await core("document-designs");
+const { SHIPPED_BASE, designLayer, mergeThemeLayers } =
+  await core("theme-resolution");
+const { emitThemeRoot } = await core("theme-css");
+const { CONTRAST_PAIRS, CONTRAST_THRESHOLD, contrastRatio, parseColour } =
+  await core("colour-contrast");
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
-const read = (path) => readFileSync(`${root}${path}`, "utf8");
-const CONTENT = JSON.parse(read("pack/neutral/theme/content-theme.json"));
+const read = (file) => readFileSync(file, "utf8");
+/** A file of pack `id` itself (no layering), or null. */
+const own = (id, path) => packFile(path, { id, layered: false });
+const NEUTRAL_THEMES = await own("neutral", "theme/themes.css");
+const CONTENT = JSON.parse(
+  read(await own("neutral", "theme/content-theme.json")),
+);
 const COLOUR_GROUPS = ["brand", "slide", "document", "diagram", "illustration"];
 
 /** Every colour a content theme writes, as `[path, value]`. */
@@ -77,7 +74,7 @@ test("the seeded corporate theme is the neutral pack's content theme, and themes
       CONTENT.documentDesigns[design.design].description,
       design.design,
     );
-  const css = read("pack/neutral/theme/themes.css");
+  const css = read(NEUTRAL_THEMES);
   for (const [name, value] of Object.entries(
     emitThemeRoot(effective()).light.properties,
   ))
@@ -87,9 +84,7 @@ test("the seeded corporate theme is the neutral pack's content theme, and themes
 test("every colour of the neutral content theme is a default component token value or an app variable", () => {
   const tokens = new Set();
   for (const scheme of ["light", "dark"]) {
-    const css = read(
-      `node_modules/@elabs-ai/components-tokens/dist/themes/${scheme}.css`,
-    );
+    const css = read(coreFile(`default-tokens.${scheme}`));
     for (const m of css.matchAll(/--[\w-]+:\s*(oklch\([^)]*\))/g))
       tokens.add(m[1].replace(/\s+/g, " "));
   }
@@ -117,18 +112,16 @@ test("every pair the neutral corporate theme reads together meets its contrast t
   assert.equal(measured, CONTRAST_PAIRS.length);
 });
 
-test("no colour of another pack's content theme or brand tokens reaches what the neutral pack renders", () => {
-  const others = readdirSync(`${root}pack`, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name !== "neutral")
-    .map((entry) => entry.name);
+test("no colour of another pack's content theme or brand tokens reaches what the neutral pack renders", async () => {
+  const others = packs().filter((id) => id !== "neutral");
   const foreign = new Map();
   for (const id of others) {
-    const content = `pack/${id}/theme/content-theme.json`;
-    if (existsSync(`${root}${content}`))
+    const content = await own(id, "theme/content-theme.json");
+    if (content)
       for (const [path, value] of coloursOf(JSON.parse(read(content))))
         if (!value.startsWith("var(")) foreign.set(key(value), `${id} ${path}`);
-    const themes = `pack/${id}/theme/themes.css`;
-    if (existsSync(`${root}${themes}`))
+    const themes = await own(id, "theme/themes.css");
+    if (themes)
       for (const m of read(themes).matchAll(
         /(--atlas-brand-[\w-]+):\s*((?:#|oklch\()[^;]*);/g,
       ))
@@ -140,9 +133,7 @@ test("no colour of another pack's content theme or brand tokens reaches what the
   const rendered = [
     ...Object.values(emitThemeRoot(effective()).light.properties),
     ...Object.values(emitThemeRoot(effective()).dark.properties),
-    ...[...read("pack/neutral/theme/themes.css").matchAll(/:\s*([^;]+);/g)].map(
-      (m) => m[1],
-    ),
+    ...[...read(NEUTRAL_THEMES).matchAll(/:\s*([^;]+);/g)].map((m) => m[1]),
   ];
   for (const value of rendered)
     assert.ok(

@@ -8,7 +8,9 @@
 !schema/
 !schema/arch-diagram.v1.schema.json
 !schema/managed-api.v1.json
-!schema/organization-pack.v1.json
+!schema/organization-pack.v2.json
+!test-kit/
+!test-kit/**
 !patches/
 !patches/*.patch
 !scripts/

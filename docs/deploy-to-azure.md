@@ -4,7 +4,7 @@ A step-by-step guide to put the hosted (managed) Atlas on Azure, switch on autom
 
 > **Status (2026-10-05), historical.** When this guide was written, none of it had been run on Azure or GitHub. That sentence is the record of that date.
 >
-> **Status (2026-11-07), from the repository only.** The recorded public host, the decommissioned hosts and the names of the earlier resources are in the active organization pack's deploy settings (`node scripts/pack-value.mjs azure.host`, `azure.decommissionedHosts`; "Deploy settings" in `docs/organization-pack.md`). This file has not been checked against Azure. Commands marked _(unverified)_ are still unverified. If a step fails, stop and keep the error message; nothing in this guide deletes data.
+> **Status (2026-11-07), from the repository only.** The recorded public host, the decommissioned hosts and the names of the earlier resources are in the repository's deploy settings (`deploy/azure/settings.json`; `node scripts/pack-value.mjs azure.host`, `azure.decommissionedHosts`; "Deploy settings" in `docs/organization-pack.md`). This file has not been checked against Azure. Commands marked _(unverified)_ are still unverified. If a step fails, stop and keep the error message; nothing in this guide deletes data.
 >
 > A decommissioned host will not return. Do not target it, restore it, or use it as a fallback. The subscription, resource group, registry, task and PostgreSQL server names recorded beside it are in the same settings (`azure.subscription` and so on). Decommissioning a host does not say those resources are gone. Do not type them into a command. Use one only when the lookup for the current host prints that same value (`.claude/commands/release.md`, step 0).
 >

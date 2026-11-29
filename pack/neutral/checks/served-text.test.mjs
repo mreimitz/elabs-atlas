@@ -5,21 +5,19 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { ssrTestServer } from "../../../scripts/tests/helpers/vite-server.mjs";
 import {
-  build,
-  packBuildOptions,
-} from "../../../scripts/authoring-package.mjs";
-import { listPrompts } from "../../../server/managed/mcp/prompts.mjs";
-import { readGuard } from "../../../scripts/check-organization-words.mjs";
+  authoringPackage,
+  core,
+  coreFile,
+  organizationWords,
+  testServer,
+} from "@atlas/pack-test-kit";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
-const server = await ssrTestServer(root);
+const { listPrompts } = await core("mcp-prompts");
+const server = await testServer();
 after(() => server.close());
-const load = (path) => server.ssrLoadModule(join(root, path));
 // The words come from the packs' guard sections, never from this file (DG-352).
-const words = readGuard(root).words.filter((word) => word.trim().length > 0);
+const words = await organizationWords();
 // DG-353: a checkout without an organization pack has no words; an empty pattern would match
 // every text, so the pattern then matches nothing (as scripts/tests/pack-starters.test.mjs does).
 const ORGANIZATION = words.length
@@ -32,7 +30,7 @@ const ORGANIZATION = words.length
   : /(?!)/;
 
 function markdownFiles(directory) {
-  return readdirSync(join(root, directory), {
+  return readdirSync(directory, {
     recursive: true,
     withFileTypes: true,
   })
@@ -41,8 +39,8 @@ function markdownFiles(directory) {
 }
 
 test("every pack marker in a served skill has a value", async () => {
-  const { markers } = await packBuildOptions(root);
-  for (const file of markdownFiles("mcp/skills"))
+  const { markers } = await authoringPackage();
+  for (const file of markdownFiles(coreFile("served-skills")))
     for (const [, key] of readFileSync(file, "utf8").matchAll(
       /\{\{pack:(\w+)\}\}/g,
     ))
@@ -50,8 +48,8 @@ test("every pack marker in a served skill has a value", async () => {
 });
 
 test("the packaged skills carry no marker and name no organization", async () => {
-  const bundle = build(root, await packBuildOptions(root));
-  for (const file of bundle.files.filter((f) => f.path.startsWith("skills/"))) {
+  const { files } = await authoringPackage();
+  for (const file of files.filter((f) => f.path.startsWith("skills/"))) {
     assert.ok(!file.content.includes("{{pack:"), file.path);
     if (file.path === "skills/atlas/references/kinds.md")
       assert.doesNotMatch(file.content, ORGANIZATION, file.path);
@@ -62,11 +60,11 @@ test("prompts, the data model line and release notes are neutral", async () => {
   const fill = listPrompts().find((prompt) => prompt.name === "fill-catalog");
   assert.doesNotMatch(fill.arguments[0].description, ORGANIZATION);
   assert.match(fill.arguments[0].description, /^An icon pack: aws, /);
-  const { KIND_BEST_FOR } = await load("src/chrome/kind-chrome.ts");
+  const { KIND_BEST_FOR } = await server.load("kind-chrome");
   assert.equal(
     KIND_BEST_FOR.erd,
     "Tables, keys and relations, or imported from an app",
   );
-  const { RELEASE_NOTES } = await load("src/settings/release-notes.ts");
+  const { RELEASE_NOTES } = await server.load("release-notes");
   assert.doesNotMatch(JSON.stringify(RELEASE_NOTES), ORGANIZATION);
 });

@@ -223,7 +223,7 @@ test("a checkout with only the neutral pack loads the theme modules with the neu
   t.after(() => rmSync(copy, { recursive: true, force: true }));
   for (const path of [
     "package.json",
-    "schema/organization-pack.v1.json",
+    "schema/organization-pack.v2.json",
     "server/organization-pack.mjs",
     "server/organization-pack-plugin.mjs",
     // DG-348: the plugin's starter and decoration readers.

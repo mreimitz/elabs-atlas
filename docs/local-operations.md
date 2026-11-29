@@ -22,7 +22,7 @@ Open `http://localhost:<dockerPort>`, reload, and open Settings. The initial boo
 an operations service, two generated secrets and an encrypted configuration volume.
 Existing PostgreSQL data and secrets are retained. Never use `down -v` to update.
 
-Updates default to the repository in the active organization pack's deploy settings (`deploy.repository.slug`; empty when the pack still has a placeholder). Enter a GitHub `owner/repository`; private
+Updates default to the repository in the repository's deploy settings (`deploy/azure/settings.json`, `repository.slug`; empty when the file still has a placeholder). Enter a GitHub `owner/repository`; private
 repositories need a fine-grained token with Contents read permission. Atlas checks
 once a day and when **Check for updates** is pressed. Only stable three-part versions
 (`1.2.3` or `v1.2.3`) qualify. Installing requires **Install update… → Install and restart**.

@@ -1,22 +1,28 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Atlas organization pack manifest, contract 1",
-  "description": "pack/<id>/pack.json: what one organization pack supplies (data and styling only). docs/organization-pack.md describes every field. A field marked x-pack-path names a file inside the pack directory; the loader refuses a path that escapes it, points into split/ or names no file.",
+  "title": "Atlas organization pack manifest, contract 2",
+  "description": "pack/<id>/pack.json: what one organization pack supplies (data and styling only). docs/organization-pack.md describes every field. A field marked x-pack-path names a file inside the pack directory; the loader refuses a path that escapes it, points into split/ or names no file. Contract 2 declares the Atlas versions the pack works with (atlas) and carries no deployment settings.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["contract", "id", "organization", "product", "theme"],
+  "required": ["contract", "id", "atlas", "organization", "product", "theme"],
   "properties": {
     "$schema": {
       "type": "string",
-      "description": "Optional editor hint, for example ../../schema/organization-pack.v1.json. Ignored by the loader."
+      "description": "Optional editor hint, for example ../../schema/organization-pack.v2.json. Ignored by the loader."
     },
     "contract": {
-      "const": 1,
-      "description": "The pack contract version this manifest was written for. This schema describes contract 1."
+      "const": 2,
+      "description": "The pack contract version this manifest was written for. This schema describes contract 2; a contract 1 manifest is refused with the conversion steps (docs/organization-pack.md, Converting a contract 1 pack)."
     },
     "id": {
       "$ref": "#/$defs/name",
       "description": "Equals the pack's directory name under pack/."
+    },
+    "atlas": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^\\s*(?:>=|<=|>|<|=)?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:\\s+(?:>=|<=|>|<|=)?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*))*(?:\\s*\\|\\|\\s*(?:>=|<=|>|<|=)?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:\\s+(?:>=|<=|>|<|=)?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*))*)*\\s*$",
+      "description": "The Atlas versions the pack works with, as a range: comparators (>=, >, <=, < or =, or none for =) each before a MAJOR.MINOR.PATCH version. Comparators separated by spaces must all hold; || separates alternatives. Example: \">=1.0.0 <2.0.0\". The loader refuses the pack when the running Atlas version lies outside it; a release candidate is compared by its base version."
     },
     "organization": {
       "type": "object",
@@ -410,25 +416,9 @@
         "artwork": ["catalog"]
       }
     },
-    "deploy": {
-      "type": "object",
-      "description": "Deploy parameters of the organization (docs/organization-pack.md, Deploy settings). Never secrets.",
-      "additionalProperties": false,
-      "required": ["settings"],
-      "properties": {
-        "settings": {
-          "$ref": "#/$defs/path",
-          "description": "JSON file with the organization's deploy values (Azure names, hosts, repository, sign-in labels)."
-        },
-        "expectations": {
-          "$ref": "#/$defs/path",
-          "description": "Optional JSON file: the values the settings are expected to resolve to, by dotted path. Used by the equality test."
-        }
-      }
-    },
     "local": {
       "type": "object",
-      "description": "Local ports and Docker names of this checkout (docs/organization-pack.md, Local ports and Docker names): development server, local Docker stacks, test images and browser-test servers. Every field is optional; a missing one takes Atlas's default. Production never reads it.",
+      "description": "Source forks only: read when Atlas runs from a source checkout, ignored by atlas build. Local ports and Docker names of this checkout (docs/organization-pack.md, Local ports and Docker names): development server, local Docker stacks, test images and browser-test servers. Every field is optional; a missing one takes Atlas's default. Production never reads it.",
       "additionalProperties": false,
       "properties": {
         "devPort": {
@@ -587,7 +577,7 @@
     },
     "guard": {
       "type": "object",
-      "description": "The organization-words guard (scripts/check-organization-words.mjs): no file outside pack/ may carry one of these words, in its name or its text.",
+      "description": "Source forks only: read by the organization-words check of a source checkout, ignored by atlas build. The organization-words guard (scripts/check-organization-words.mjs): no file outside pack/ may carry one of these words, in its name or its text.",
       "additionalProperties": false,
       "properties": {
         "words": {

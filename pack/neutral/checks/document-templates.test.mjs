@@ -8,10 +8,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { layeredWorkspace } from "../../../scripts/tests/helpers/layered-workspace.mjs";
+import { workspace } from "@atlas/pack-test-kit";
+
+const starterContent = await workspace();
 
 test("the document templates are the base's two and the neutral whitepaper", () => {
-  const templates = join(layeredWorkspace(), "templates");
+  const templates = join(starterContent, "templates");
   assert.deepEqual(
     readdirSync(templates)
       .filter((file) => file.endsWith(".md") && !file.endsWith(".story.md"))
@@ -29,7 +31,7 @@ test("the document templates are the base's two and the neutral whitepaper", () 
 
 test("the story designs the starter content holds are the neutral corporate design only", () => {
   assert.deepEqual(
-    readdirSync(join(layeredWorkspace(), "templates")).filter((file) =>
+    readdirSync(join(starterContent, "templates")).filter((file) =>
       file.endsWith(".story-template.yaml"),
     ),
     ["corporate.story-template.yaml"],

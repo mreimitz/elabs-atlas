@@ -3,7 +3,9 @@
 // none, so every icon set is a shelf; a set passed in as shelfless is skipped.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeCatalog } from "../../../server/catalog-core.mjs";
+import { core } from "@atlas/pack-test-kit";
+
+const { mergeCatalog } = await core("catalog-core");
 
 const input = (extra = {}) => ({
   index: {},

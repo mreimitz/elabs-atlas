@@ -10,19 +10,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ssrTestServer } from "../../../scripts/tests/helpers/vite-server.mjs";
-import { layeredWorkspace } from "../../../scripts/tests/helpers/layered-workspace.mjs";
+import { coreFile, testServer, workspace } from "@atlas/pack-test-kit";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
-const server = await ssrTestServer(root);
+const server = await testServer();
 after(() => server.close());
-const tree = await server.ssrLoadModule(
-  join(root, "scripts/tests/fixtures/tree-starters-entry.ts"),
-);
-const mk = await server.ssrLoadModule(
-  join(root, "scripts/tests/fixtures/marketecture-entry.ts"),
-);
-const layered = layeredWorkspace();
+const tree = await server.load("tree-starters-entry");
+const mk = await server.load("marketecture-entry");
+const layered = await workspace();
+const baseStarters = coreFile("base-starters");
+/** A file of this pack, by its path inside the pack. */
+const own = (path) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const describe = (i) =>
   `${i.code} @ ${i.range?.start?.line}:${i.range?.start?.col} ${i.message}`;
 // Until drawing is switched on, kind-not-implemented is the one issue such a file carries.
@@ -37,29 +34,28 @@ const checked = (m, source) => {
 const TREE = "platform-capabilities";
 const MARKETECTURE = "data-platform-overview";
 const PACK_FILES = {
-  [TREE]: "pack/neutral/workspace/starters/tree/platform-capabilities.yaml",
-  [MARKETECTURE]:
-    "pack/neutral/workspace/starters/marketecture/data-platform-overview.yaml",
+  [TREE]: own("workspace/starters/tree/platform-capabilities.yaml"),
+  [MARKETECTURE]: own(
+    "workspace/starters/marketecture/data-platform-overview.yaml",
+  ),
 };
 
 test("both showcases ship in the neutral pack, not in the base starters, and the layered workspace lists them", () => {
-  assert.ok(!existsSync(join(root, "workspace/starters/tree", `${TREE}.yaml`)));
+  assert.ok(!existsSync(join(baseStarters, "tree", `${TREE}.yaml`)));
   assert.ok(
-    !existsSync(
-      join(root, "workspace/starters/marketecture", `${MARKETECTURE}.yaml`),
-    ),
+    !existsSync(join(baseStarters, "marketecture", `${MARKETECTURE}.yaml`)),
   );
   for (const [id, file] of Object.entries(PACK_FILES)) {
     const kind = id === TREE ? "tree" : "marketecture";
     assert.equal(
       readFileSync(join(layered, "starters", kind, `${id}.yaml`), "utf8"),
-      readFileSync(join(root, file), "utf8"),
+      readFileSync(file, "utf8"),
       id,
     );
   }
 });
 
-const treeSource = readFileSync(join(root, PACK_FILES[TREE]), "utf8");
+const treeSource = readFileSync(PACK_FILES[TREE], "utf8");
 const treeChecked = checked(tree, treeSource);
 const treeBuilt = treeChecked.ast?.tree
   ? tree.compileTree(treeChecked.ast)
@@ -125,7 +121,7 @@ test(`${TREE}: every ref is canonical and resolves in the base catalog`, () => {
   }
 });
 
-const mkSource = readFileSync(join(root, PACK_FILES[MARKETECTURE]), "utf8");
+const mkSource = readFileSync(PACK_FILES[MARKETECTURE], "utf8");
 const geometry = (layout) =>
   mk.checkLaneGridGeometry(layout).map((i) => `${i.code}: ${i.message}`);
 

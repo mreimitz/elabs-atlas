@@ -7,13 +7,19 @@
  * Exit codes: 0 success, 1 a failed check or child process, 2 wrong usage.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { createRequire, isBuiltin } from "node:module";
+import { dirname, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   loadOrganizationPack,
   OrganizationPackError,
 } from "../server/organization-pack.mjs";
-import { packCheckFiles } from "./pack-checks.mjs";
+import {
+  packCheckFiles,
+  packCheckLinks,
+  packCheckSources,
+} from "./pack-checks.mjs";
 import {
   databaseSchemaVersion,
   packContractRange,
@@ -234,6 +240,73 @@ export function missingContentEngine(output) {
   );
 }
 
+/** The one package a pack check may import (docs/organization-pack.md, "The pack test kit"). */
+export const PACK_TEST_KIT = "@atlas/pack-test-kit";
+
+/**
+ * Whether a pack check at `file` may import `specifier`: a Node built-in module, the pack test
+ * kit, or a relative path to a file inside its own pack's `checks/` folder.
+ */
+export function allowedCheckImport(specifier, file, checksDir) {
+  if (typeof specifier !== "string") return false;
+  if (specifier === PACK_TEST_KIT) return true;
+  // `module` hands out createRequire, which would load core files the static scan cannot see.
+  if (specifier === "module" || specifier === "node:module") return false;
+  if (isBuiltin(specifier)) return true;
+  if (!specifier.startsWith("./") && !specifier.startsWith("../")) return false;
+  const inside = relative(checksDir, resolve(dirname(file), specifier));
+  return inside !== "" && !inside.startsWith("..") && !inside.startsWith(sep);
+}
+
+/**
+ * Every import of the pack checks `files` that the kit rule refuses, as `{file, line, specifier}`
+ * (`specifier` null for an import whose module is computed). Reads static imports, `export … from`,
+ * `import()` and `require()` from the parsed source, so a comment or a string never counts.
+ */
+export function forbiddenCheckImports({ files, checksDir }) {
+  // TypeScript's parser reads JavaScript too; the builder image installs it with the build tools.
+  const ts = createRequire(import.meta.url)("typescript");
+  const found = [];
+  for (const file of files) {
+    const source = ts.createSourceFile(
+      file,
+      readFileSync(file, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.JS,
+    );
+    const check = (node, argument) => {
+      const specifier =
+        argument && ts.isStringLiteralLike(argument) ? argument.text : null;
+      if (!allowedCheckImport(specifier, file, checksDir))
+        found.push({
+          file,
+          line:
+            source.getLineAndCharacterOfPosition(node.getStart(source)).line +
+            1,
+          specifier,
+        });
+    };
+    const visit = (node) => {
+      if (
+        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        node.moduleSpecifier
+      )
+        check(node, node.moduleSpecifier);
+      else if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) &&
+            node.expression.text === "require"))
+      )
+        check(node, node.arguments[0]);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return found;
+}
+
 /**
  * The steps `atlas build` runs, mirroring the release Dockerfile's build stage:
  * `pnpm build:managed`, then `--stage-runtime`, and with --ops `--stage-ops`.
@@ -310,7 +383,7 @@ export function main(argv, deps = {}) {
     return 0;
   }
   if (command === "pack check") {
-    // Checking the pack against a declared Atlas range is DG-392, not this command.
+    // The loader refuses a pack whose `atlas` range excludes this Atlas, naming both versions.
     let id;
     try {
       const pack = loadOrganizationPack({
@@ -326,6 +399,29 @@ export function main(argv, deps = {}) {
       return 1;
     }
     const files = packCheckFiles({ root: packRoot, id });
+    const links = packCheckLinks({ root: packRoot, id });
+    if (links.length > 0) {
+      for (const link of links)
+        stderr(
+          `${link}: a symbolic link; a pack's checks folder holds no links.\n`,
+        );
+      stderr(`Pack ${id}: its checks folder holds symbolic links.\n`);
+      return 1;
+    }
+    const forbidden = forbiddenCheckImports({
+      files: packCheckSources({ root: packRoot, id }).map((file) =>
+        resolve(packRoot, file),
+      ),
+      checksDir: resolve(packRoot, "pack", id, "checks"),
+    });
+    if (forbidden.length > 0) {
+      for (const { file, line, specifier } of forbidden)
+        stderr(
+          `${relative(packRoot, file)}:${line}: imports ${specifier === null ? "a computed module" : `"${specifier}"`}; a pack check imports only ${PACK_TEST_KIT}, Node's modules and files of its own checks folder.\n`,
+        );
+      stderr(`Pack ${id}: its checks import outside the pack test kit.\n`);
+      return 1;
+    }
     if (files.length > 0) {
       // The same flags `pnpm test` gives the pack checks (they import CSS-bearing modules).
       const result = run(
@@ -358,6 +454,19 @@ export function main(argv, deps = {}) {
     return 0;
   }
   if (command === "build") {
+    // Refuse a pack this Atlas cannot build (contract, keys, `atlas` range) before any step.
+    try {
+      loadOrganizationPack({
+        root: packRoot,
+        env,
+        id: options.pack,
+        log: null,
+      });
+    } catch (error) {
+      if (!(error instanceof OrganizationPackError)) throw error;
+      stderr(`${error.message}\n`);
+      return 1;
+    }
     for (const step of buildPlan(options, env)) {
       if (run(step.command, step.args, { env: step.env }) !== 0) {
         stderr("Build step failed.\n");

@@ -86,7 +86,8 @@ function fixtureRoot(t, files) {
 
 const manifest = (id, extra = {}) =>
   JSON.stringify({
-    contract: 1,
+    contract: 2,
+    atlas: ">=0.1.0 <1.0.0",
     id,
     organization: { name: "Acme", shortName: "Acme" },
     product: { name: "Atlas", wording: {} },

@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  symlinkSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -166,7 +175,7 @@ test("version: null when neither env nor git gives a value", () => {
   assert.equal(facts.commit, null);
   assert.equal(facts.source, null);
   assert.equal(facts.schema, null);
-  assert.deepEqual(facts.packContract, { oldest: 1, current: 1 });
+  assert.deepEqual(facts.packContract, { oldest: 2, current: 2 });
 });
 
 test("atlas version prints one JSON line and exits 0", () => {
@@ -284,15 +293,276 @@ test("pack check runs the pack's own check files and fails when they fail", () =
 });
 
 test("build plans the Dockerfile's steps with the pack in the environment", () => {
-  const { out, deps } = capture();
-  assert.equal(
-    atlas.main(["build", "--pack", "acme"], { ...deps, env: {} }),
-    0,
+  const dir = packRoot();
+  try {
+    const { out, deps } = capture();
+    assert.equal(
+      atlas.main(["build", "--pack", "acme"], {
+        ...deps,
+        packRoot: dir,
+        env: {},
+      }),
+      0,
+    );
+    assert.equal(out.calls.length, 2);
+    assert.match(out.calls[0].args.at(-1), /scripts\/build-managed\.mjs$/);
+    assert.deepEqual(out.calls[1].args.slice(1), [
+      "--stage-runtime",
+      "/runtime",
+    ]);
+    for (const call of out.calls)
+      assert.equal(call.opts.env.ATLAS_PACK, "acme");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** The acme manifest with `change` applied, as pack.json text. */
+function acmeWith(change) {
+  const manifest = JSON.parse(
+    readFileSync(join(fixtures, "pack.json"), "utf8"),
   );
-  assert.equal(out.calls.length, 2);
-  assert.match(out.calls[0].args.at(-1), /scripts\/build-managed\.mjs$/);
-  assert.deepEqual(out.calls[1].args.slice(1), ["--stage-runtime", "/runtime"]);
-  for (const call of out.calls) assert.equal(call.opts.env.ATLAS_PACK, "acme");
+  change(manifest);
+  return JSON.stringify(manifest);
+}
+
+test("pack check and build refuse a pack whose atlas range excludes this Atlas, naming both versions", () => {
+  const dir = packRoot(acmeWith((m) => (m.atlas = ">=2.0.0 <3.0.0")));
+  try {
+    for (const argv of [
+      ["pack", "check", "--pack", "acme"],
+      ["build", "--pack", "acme"],
+    ]) {
+      const { out, deps } = capture();
+      assert.equal(
+        atlas.main(argv, {
+          ...deps,
+          packRoot: dir,
+          env: { ATLAS_VERSION: "1.4.2" },
+        }),
+        1,
+        argv.join(" "),
+      );
+      assert.match(
+        out.stderr,
+        /Organization pack "acme": atlas declares Atlas >=2\.0\.0 <3\.0\.0; this is Atlas 1\.4\.2/,
+      );
+      assert.deepEqual(out.calls, [], "no check or build step runs");
+    }
+    const inRange = capture();
+    assert.equal(
+      atlas.main(["pack", "check", "--pack", "acme"], {
+        ...inRange.deps,
+        packRoot: dir,
+        env: { ATLAS_VERSION: "2.1.0" },
+      }),
+      0,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pack check refuses a contract 1 pack and a pack with deploy settings, naming them", () => {
+  for (const [change, expected] of [
+    [
+      (m) => {
+        m.contract = 1;
+        delete m.atlas;
+      },
+      /contract 1 is no longer read.*"contract": 2/,
+    ],
+    [(m) => delete m.atlas, /atlas is required/],
+    [(m) => (m.deploy = {}), /deploy is not part of pack contract 2/],
+  ]) {
+    const dir = packRoot(acmeWith(change));
+    try {
+      const { out, deps } = capture();
+      assert.equal(
+        atlas.main(["pack", "check", "--pack", "acme"], {
+          ...deps,
+          packRoot: dir,
+          env: {},
+        }),
+        1,
+      );
+      assert.match(out.stderr, expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("pack check fails a check that imports outside the pack test kit, naming the file and the import", () => {
+  const dir = packRoot();
+  try {
+    const checks = join(dir, "pack", "acme", "checks");
+    mkdirSync(join(checks, "lib"), { recursive: true });
+    writeFileSync(join(checks, "lib", "shared.mjs"), "export const x = 1;\n");
+    writeFileSync(
+      join(checks, "good.test.mjs"),
+      [
+        'import assert from "node:assert/strict";',
+        'import { readFileSync } from "fs";',
+        'import { core } from "@atlas/pack-test-kit";',
+        'import { x } from "./lib/shared.mjs";',
+        '// import { y } from "../../../server/organization-pack.mjs";',
+        "const text = 'import z from \"yaml\"';",
+        'const kit = await import("@atlas/pack-test-kit");',
+        "",
+      ].join("\n"),
+    );
+    const clean = capture();
+    assert.equal(
+      atlas.main(["pack", "check", "--pack", "acme"], {
+        ...clean.deps,
+        packRoot: dir,
+        env: {},
+      }),
+      0,
+      clean.out.stderr,
+    );
+    assert.equal(clean.out.calls.length, 1, "the checks run");
+    writeFileSync(
+      join(checks, "bad.test.mjs"),
+      [
+        'import { test } from "node:test";',
+        'import { mergeCatalog } from "../../../server/catalog-core.mjs";',
+        'export { parse } from "yaml";',
+        "const name = 'vite';",
+        "await import(name);",
+        'await import("../../neutral/checks/seed-history.test.mjs");',
+        'require("../../../scripts/atlas.mjs");',
+        "",
+      ].join("\n"),
+    );
+    const { out, deps } = capture();
+    assert.equal(
+      atlas.main(["pack", "check", "--pack", "acme"], {
+        ...deps,
+        packRoot: dir,
+        env: {},
+      }),
+      1,
+    );
+    assert.deepEqual(out.calls, [], "no check runs");
+    const lines = out.stderr.trim().split("\n");
+    assert.deepEqual(
+      lines.slice(0, -1).map((line) => line.split(": ")[0]),
+      [
+        "pack/acme/checks/bad.test.mjs:2",
+        "pack/acme/checks/bad.test.mjs:3",
+        "pack/acme/checks/bad.test.mjs:5",
+        "pack/acme/checks/bad.test.mjs:6",
+        "pack/acme/checks/bad.test.mjs:7",
+      ],
+    );
+    assert.match(
+      lines[0],
+      /imports "\.\.\/\.\.\/\.\.\/server\/catalog-core\.mjs"/,
+    );
+    assert.match(lines[1], /imports "yaml"/);
+    assert.match(lines[2], /imports a computed module/);
+    assert.match(
+      lines.at(-1),
+      /Pack acme: its checks import outside the pack test kit/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pack check scans helpers and fixtures of the checks folder, and refuses node:module", () => {
+  const dir = packRoot();
+  try {
+    const checks = join(dir, "pack", "acme", "checks");
+    mkdirSync(join(checks, "fixtures"), { recursive: true });
+    writeFileSync(
+      join(checks, "helper.mjs"),
+      'import { mergeCatalog } from "../../../server/catalog-core.mjs";\nexport { mergeCatalog };\n',
+    );
+    writeFileSync(
+      join(checks, "fixtures", "load.cjs"),
+      'const core = require("../../../../server/organization-pack.mjs");\n',
+    );
+    writeFileSync(
+      join(checks, "fixtures", "req.mjs"),
+      'import { createRequire } from "node:module";\nexport const r = createRequire(import.meta.url);\n',
+    );
+    writeFileSync(
+      join(checks, "fixtures", "req2.mjs"),
+      'import { createRequire } from "module";\nexport const r = createRequire(import.meta.url);\n',
+    );
+    const { out, deps } = capture();
+    assert.equal(
+      atlas.main(["pack", "check", "--pack", "acme"], {
+        ...deps,
+        packRoot: dir,
+        env: {},
+      }),
+      1,
+    );
+    assert.deepEqual(out.calls, [], "no check runs");
+    const lines = out.stderr.trim().split("\n");
+    assert.deepEqual(
+      lines.slice(0, -1).map((line) => line.split("; ")[0]),
+      [
+        'pack/acme/checks/fixtures/load.cjs:1: imports "../../../../server/organization-pack.mjs"',
+        'pack/acme/checks/fixtures/req.mjs:1: imports "node:module"',
+        'pack/acme/checks/fixtures/req2.mjs:1: imports "module"',
+        'pack/acme/checks/helper.mjs:1: imports "../../../server/catalog-core.mjs"',
+      ],
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pack check refuses a symbolic link under checks/, naming its path, before any check runs", () => {
+  const dir = packRoot();
+  try {
+    const checks = join(dir, "pack", "acme", "checks");
+    mkdirSync(checks, { recursive: true });
+    mkdirSync(join(dir, "server"));
+    writeFileSync(join(dir, "server", "organization-pack.mjs"), "export {};\n");
+    symlinkSync(
+      join(dir, "server", "organization-pack.mjs"),
+      join(checks, "helper.mjs"),
+    );
+    symlinkSync(join(dir, "server"), join(checks, "core"));
+    const { out, deps } = capture();
+    assert.equal(
+      atlas.main(["pack", "check", "--pack", "acme"], {
+        ...deps,
+        packRoot: dir,
+        env: {},
+      }),
+      1,
+    );
+    assert.deepEqual(out.calls, [], "no check runs");
+    assert.match(out.stderr, /^pack\/acme\/checks\/core: a symbolic link/m);
+    assert.match(
+      out.stderr,
+      /^pack\/acme\/checks\/helper\.mjs: a symbolic link/m,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the neutral pack's checks import nothing outside the pack test kit", () => {
+  const root = new URL("../../", import.meta.url).pathname;
+  const files = readdirSync(join(root, "pack/neutral/checks"))
+    .filter((name) => name.endsWith(".test.mjs"))
+    .map((name) => join(root, "pack/neutral/checks", name));
+  assert.equal(files.length, 10);
+  assert.deepEqual(
+    atlas.forbiddenCheckImports({
+      files,
+      checksDir: join(root, "pack/neutral/checks"),
+    }),
+    [],
+  );
 });
 
 test("build --ops adds the ops stage and honours the output folders", () => {

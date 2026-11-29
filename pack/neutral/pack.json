@@ -1,7 +1,8 @@
 {
-  "$schema": "../../schema/organization-pack.v1.json",
-  "contract": 1,
+  "$schema": "../../schema/organization-pack.v2.json",
+  "contract": 2,
   "id": "neutral",
+  "atlas": ">=0.1.0 <1.0.0",
   "organization": {
     "name": "Atlas",
     "shortName": "Atlas"
@@ -30,9 +31,6 @@
     "logo": "brand/logo.svg",
     "mark": "brand/mark.svg",
     "favicon": "brand/favicon.svg"
-  },
-  "deploy": {
-    "settings": "deploy/settings.json"
   },
   "catalog": { "vendors": [], "parts": [] },
   "icons": { "sets": [] },

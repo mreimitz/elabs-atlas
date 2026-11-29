@@ -1,17 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parse } from "yaml";
-import { contractFromManifest } from "../../../server/managed/story-template.mjs";
-import { parsePresentation } from "../../../server/managed/story-source.mjs";
-import { compileStory } from "../../../server/managed/story-envelope.mjs";
-import { iconInventory } from "../../../server/managed/content-compatibility.mjs";
-import * as engine from "../../../.managed/content-engine.mjs";
-import {
-  checkFixture,
-  expected,
-  isBaseFixture,
-} from "../../../scripts/tests/helpers/presentation-fixtures.mjs";
+import { core } from "@atlas/pack-test-kit";
+
+const { parse } = await core("yaml");
+const { contractFromManifest } = await core("story-template");
+const { parsePresentation } = await core("story-source");
+const { compileStory } = await core("story-envelope");
+const { iconInventory } = await core("content-compatibility");
+const engine = await core("content-engine");
+const { checkFixture, expected, isBaseFixture } = await core(
+  "presentation-fixtures",
+);
 
 // DG-221 step 7 for this pack's own deck (checks/fixtures/presentations/, the pilot): its
 // expected.json entries under the contract the server compiles from the pack's corporate story

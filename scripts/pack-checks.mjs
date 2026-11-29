@@ -48,6 +48,43 @@ export function packCheckFiles({ root = repository, id }) {
   );
 }
 
+/**
+ * Every JavaScript file of the pack `id`'s checks folder (`.mjs`, `.js`, `.cjs`; tests, helpers
+ * and fixtures alike), repository-relative and sorted. The import scan reads all of them; only
+ * `packCheckFiles` are run as tests.
+ */
+export function packCheckSources({ root = repository, id }) {
+  const prefix = `pack/${id}/checks/`;
+  return testFiles(root, join(root, "pack", id, "checks")).filter(
+    (file) => file.startsWith(prefix) && /\.(mjs|js|cjs)$/.test(file),
+  );
+}
+
+/**
+ * Every symbolic link (file or folder) under the pack `id`'s checks folder, repository-relative
+ * and sorted. A link could lead a check to core files the import scan never reads.
+ */
+export function packCheckLinks({ root = repository, id }) {
+  const folder = join(root, "pack", id, "checks");
+  let entries;
+  try {
+    entries = readdirSync(folder, { recursive: true, withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  const prefix = root.replace(/\/?$/, "/");
+  return entries
+    .filter((entry) => entry.isSymbolicLink())
+    .map((entry) =>
+      join(entry.parentPath ?? entry.path, entry.name)
+        .slice(prefix.length)
+        .split("\\")
+        .join("/"),
+    )
+    .sort();
+}
+
 /** The history checks present, repository-relative and sorted; none without the folder. */
 export function historyCheckFiles({ root = repository } = {}) {
   return testFiles(root, join(root, "scripts", "history-checks")).filter(

@@ -45,7 +45,8 @@ const BASE_INDEX = {
 };
 
 const manifest = (sets) => ({
-  contract: 1,
+  contract: 2,
+  atlas: ">=0.1.0 <1.0.0",
   id: "acme",
   organization: { name: "Acme Org", shortName: "Acme" },
   product: { name: "Atlas", wording: {} },

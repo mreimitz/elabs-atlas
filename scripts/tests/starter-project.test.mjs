@@ -3,7 +3,7 @@
  * releases document and the logo) where the seed reads it; its file keeps to the project key
  * table; its about text is PRODUCT.md's own; a gallery is read from staged pictures alone.
  */
-import { activeDeploySettings } from "../../server/pack-deploy.mjs";
+import { loadDeploySettings } from "../../server/pack-deploy.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 import { packDesignLogo } from "../../server/organization-pack-decorations.mjs";
 import assert from "node:assert/strict";
@@ -206,8 +206,8 @@ test("DG-263: the Atlas project file keeps to the project key table and makes no
     "about text from PRODUCT.md",
   );
   // The release command no longer names the organization's repository and host: they are
-  // the active pack's deploy values (server/pack-deploy.mjs).
-  const { settings } = activeDeploySettings();
+  // the deploy settings (deploy/azure/settings.json, server/pack-deploy.mjs).
+  const settings = loadDeploySettings();
   const packNamed = [
     `https://github.com/${settings.repository.slug}`,
     `https://${settings.azure.host}`,

@@ -7,7 +7,7 @@ allowed-tools: Read, Grep, Glob, Edit, AskUserQuestion, Bash(git:*), Bash(pnpm:*
 Release Atlas to production (argument: `$ARGUMENTS`). Commits never go live by themselves: the
 release task has no commit trigger, and this command is the only way a commit reaches production
 (owner decision, 2026-10-11). It always releases the head of GitHub `main`, because the task
-builds from the repository in the active pack's deploy settings (`node scripts/pack-value.mjs repository.taskContext`). How the task works and how it was
+builds from the repository in the repository's deploy settings (`deploy/azure/settings.json`; `node scripts/pack-value.mjs repository.taskContext`). How the task works and how it was
 set up: `docs/deploy-to-azure.md`, "Releasing".
 
 ## 0. Resolve the production target (read-only)

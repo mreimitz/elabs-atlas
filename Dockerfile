@@ -10,7 +10,7 @@ COPY package.json pnpm-lock.yaml ./
 COPY patches/ ./patches/
 RUN pnpm install --frozen-lockfile
 COPY index.html tsconfig.json ./
-COPY schema/arch-diagram.v1.schema.json schema/managed-api.v1.json schema/organization-pack.v1.json ./schema/
+COPY schema/arch-diagram.v1.schema.json schema/managed-api.v1.json schema/organization-pack.v2.json ./schema/
 COPY scripts/build-managed.mjs scripts/build-managed-engine.mjs scripts/build-viewer.mjs ./scripts/
 COPY scripts/managed-release-sources.mjs ./scripts/
 COPY server/authoring-guidance.mjs server/catalog-core.mjs server/catalog-hierarchy.mjs server/compose-edits.mjs server/tables-and-keys-erd.mjs ./server/
@@ -63,13 +63,14 @@ RUN node scripts/build-managed.mjs --stage-ops /ops
 # and the `atlas` command. An edition copies its pack to /app/pack/<id>/ and runs
 # `atlas build --pack <id> --out /out/runtime` (docs/release-artifacts.md). No .git,
 # planning, docs or core tests (.dockerignore). The pack test kit of contract B4
-# (/app/test-kit/) is added by DG-392.
+# (/app/test-kit/, the only module a pack check imports) is copied below.
 FROM source AS builder
 # pnpm of the packageManager pin, readable by node and never downloaded again.
 ENV COREPACK_HOME=/usr/local/share/corepack COREPACK_ENABLE_NETWORK=0
 RUN cp -R /root/.cache/node/corepack /usr/local/share/corepack \
   && chmod -R a+rX /usr/local/share/corepack
 COPY pack/neutral/ ./pack/neutral/
+COPY test-kit/ ./test-kit/
 COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/db-roles-managed.mjs ./scripts/
 COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/

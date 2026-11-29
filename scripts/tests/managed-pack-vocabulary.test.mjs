@@ -266,7 +266,8 @@ test("the reserved theme names are base and the pack's theme.reservedNames", asy
 
 test("theme.reservedNames is an optional list of theme names in the pack manifest", () => {
   const manifest = (theme) => ({
-    contract: 1,
+    contract: 2,
+    atlas: ">=0.1.0 <1.0.0",
     id: "acme",
     organization: { name: "Acme Corp", shortName: "Acme" },
     product: { name: "Atlas", wording: {} },

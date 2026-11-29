@@ -11,6 +11,9 @@ const PACK_MODULES = new Set([
 ]);
 
 const VITE_WRAPPER = "atlas-pack:vite?real=";
+export const PACK_TEST_KIT = "@atlas/pack-test-kit";
+const PACK_TEST_KIT_URL = new URL("../test-kit/index.mjs", import.meta.url)
+  .href;
 /**
  * Only test code gets the wrapped Vite: files under the test directories and inline scripts
  * (`node --import <this loader> --eval`, which tests start as child processes). A build script
@@ -38,6 +41,10 @@ const isTestCode = (parent) =>
  * file gets the pack plugin added, so `virtual:atlas-pack` resolves there as in the app's builds.
  */
 export async function resolve(specifier, context, nextResolve) {
+  // The pack test kit (test-kit/, docs/organization-pack.md): the one import a pack check
+  // may make besides Node's modules and its own files; /app/test-kit/ in the builder image.
+  if (specifier === PACK_TEST_KIT)
+    return { url: PACK_TEST_KIT_URL, shortCircuit: true };
   if (PACK_MODULES.has(specifier))
     return { url: PACK_SCHEME + specifier, shortCircuit: true };
   const parent = context.parentURL ?? "";

@@ -40,7 +40,12 @@ function repository(t, files, guard) {
   if (guard !== undefined)
     write(
       "pack/acme/pack.json",
-      JSON.stringify({ id: "acme", contract: 1, guard }),
+      JSON.stringify({
+        id: "acme",
+        contract: 2,
+        atlas: ">=0.1.0 <1.0.0",
+        guard,
+      }),
     );
   for (const [file, text] of Object.entries(files)) write(file, text);
   execFileSync("git", ["-C", root, "init", "-q"]);
@@ -96,7 +101,11 @@ test("a pack that declares no words is checked like any other folder", (t) => {
     t,
     {
       "pack/acme/theme.css": "/* Acme colours */\n",
-      "pack/neutral/pack.json": JSON.stringify({ id: "neutral", contract: 1 }),
+      "pack/neutral/pack.json": JSON.stringify({
+        id: "neutral",
+        contract: 2,
+        atlas: ">=0.1.0 <1.0.0",
+      }),
       "pack/neutral/theme.css": "/* --vendor-acme-tint */\n",
       "pack/README.md": "Written for Acme.\n",
     },
@@ -209,7 +218,12 @@ test("several packs: every pack's words are checked", (t) => {
   );
   write(
     "pack/globex/pack.json",
-    JSON.stringify({ id: "globex", contract: 1, guard: { words: ["globex"] } }),
+    JSON.stringify({
+      id: "globex",
+      contract: 2,
+      atlas: ">=0.1.0 <1.0.0",
+      guard: { words: ["globex"] },
+    }),
   );
   assert.deepEqual(
     findOrganizationWords(root)

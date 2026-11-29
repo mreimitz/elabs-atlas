@@ -1,7 +1,8 @@
 {
-  "$schema": "../../../../../schema/organization-pack.v1.json",
-  "contract": 1,
+  "$schema": "../../../../../schema/organization-pack.v2.json",
+  "contract": 2,
   "id": "acme",
+  "atlas": ">=0.1.0 <1.0.0",
   "organization": {
     "name": "Acme Cartography",
     "shortName": "Acme"

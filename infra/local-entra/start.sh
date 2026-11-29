@@ -100,7 +100,7 @@ if [[ "${ready}" != 200 ]]; then
     "  node scripts/local-stack.mjs entra logs atlas | tail -40" \
     "The usual causes are in docs/managed-server.md, \"Local Docker stack with Entra sign-in\"."
 fi
-account="$(node scripts/pack-value.mjs signIn.accountLabel --allow-placeholder 2>/dev/null || true)"
+account="$(node scripts/pack-value.mjs wording.signIn.accountLabel 2>/dev/null || true)"
 case "${account}" in "" | *"<"*) account="organization" ;; esac
 echo "Atlas is ready: open ${origin} and sign in with your ${account} account."
 if [[ "${trusted}" == no ]]; then

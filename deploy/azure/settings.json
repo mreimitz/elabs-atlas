@@ -12,8 +12,5 @@
   "repository": {
     "slug": "<owner>/<repository>",
     "branch": "main"
-  },
-  "signIn": {
-    "accountLabel": "<your-organization>"
   }
 }

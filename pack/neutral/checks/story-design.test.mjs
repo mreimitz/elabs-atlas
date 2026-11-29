@@ -7,27 +7,33 @@
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildPreview } from "../../../server/managed/story-preview.mjs";
 import {
-  fixedFor,
-  footerBandTop,
-  regionStep,
-  TITLE_LEADING,
-} from "../../../server/managed/story-look.mjs";
-import { svgIsSafe } from "../../../server/managed/story-import.mjs";
-import { parseTemplate } from "../../../server/managed/story-template.mjs";
-import {
-  designSlugOf,
-  designSrc,
-  parseDesignCatalog,
-} from "../../../server/managed/design-catalog.mjs";
-import {
-  releaseDesignFile,
-  releaseDesignFiles,
-  releaseDesignText,
-} from "../../../scripts/tests/helpers/release-design.mjs";
+  core,
+  coreFile,
+  designFiles,
+  designText as layeredDesignText,
+} from "@atlas/pack-test-kit";
+
+const { buildPreview } = await core("story-preview");
+const { fixedFor, footerBandTop, regionStep, TITLE_LEADING } =
+  await core("story-look");
+const { svgIsSafe } = await core("story-import");
+const { parseTemplate } = await core("story-template");
+const { designSlugOf, designSrc, parseDesignCatalog } =
+  await core("design-catalog");
+
+// The release Design family as the active pack layers it: the catalog text and every served
+// file, name (`<slug>.<ext>`) to its absolute path.
+const RELEASE_DESIGN_TEXT = await layeredDesignText();
+const RELEASE_DESIGN_FILES = await designFiles();
+const releaseDesignText = () => RELEASE_DESIGN_TEXT;
+const releaseDesignFiles = () => RELEASE_DESIGN_FILES;
+/** The absolute path of the file served at `/icons/design/<name>`. */
+const releaseDesignFile = (name) =>
+  RELEASE_DESIGN_FILES.get(name) ?? join(coreFile("design-artwork"), name);
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const designText = readFileSync(

@@ -21,7 +21,8 @@ delete process.env.ATLAS_PACK;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
 const manifest = (id, starters) =>
   JSON.stringify({
-    contract: 1,
+    contract: 2,
+    atlas: ">=0.1.0 <1.0.0",
     id,
     organization: { name: id, shortName: id },
     product: { name: "Atlas", wording: {} },
@@ -43,10 +44,12 @@ async function sandbox(t, files) {
     await fs.mkdir(join(dir, "server"), { recursive: true });
     await fs.copyFile(join(app, "server", name), join(dir, "server", name));
   }
+  // The loader checks a pack's atlas range against its checkout's package.json version.
+  await fs.copyFile(join(app, "package.json"), join(dir, "package.json"));
   await fs.mkdir(join(dir, "schema"));
   await fs.copyFile(
-    join(app, "schema/organization-pack.v1.json"),
-    join(dir, "schema/organization-pack.v1.json"),
+    join(app, "schema/organization-pack.v2.json"),
+    join(dir, "schema/organization-pack.v2.json"),
   );
   await fs.mkdir(join(dir, "workspace"));
   for (const [path, content] of Object.entries(files)) {

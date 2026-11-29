@@ -5,8 +5,6 @@
 !infra/local/operations/
 !infra/local/operations/*.mjs
 !infra/local/operations/Dockerfile
-!pack/
-!pack/*/
-!pack/*/pack.json
-!pack/*/deploy/
-!pack/*/deploy/settings.json
+!deploy/
+!deploy/azure/
+!deploy/azure/settings.json

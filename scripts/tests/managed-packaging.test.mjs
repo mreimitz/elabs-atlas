@@ -443,7 +443,8 @@ test("staged runtime contains only the allowlist and the runtime package closure
         ["neutral", "acme"].map((id) => [
           `pack/${id}/pack.json`,
           JSON.stringify({
-            contract: 1,
+            contract: 2,
+            atlas: ">=0.1.0 <1.0.0",
             id,
             organization: { name: id, shortName: id },
             product: { name: "Atlas", wording: {} },

@@ -4,18 +4,14 @@
 // carry its own colours instead, and its checks pin those.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  drawingPalette,
-  drawingPalettes,
-} from "../../../src/themes/drawing-palette.mjs";
-import {
-  BRAND_DARK,
-  BRAND_LIGHT,
-  BRAND_PROFILE,
-  THEMES,
-} from "../../../src/illustration/kit/file-palette.mjs";
-import { buildIllustration } from "../../../src/illustration/authoring/index.mjs";
-import { sampleInput } from "../../../src/illustration/authoring/samples.mjs";
+import { core } from "@atlas/pack-test-kit";
+
+const { drawingPalette, drawingPalettes } = await core("drawing-palette");
+const { BRAND_DARK, BRAND_LIGHT, BRAND_PROFILE, THEMES } = await core(
+  "illustration-palette",
+);
+const { buildIllustration } = await core("illustration-authoring");
+const { sampleInput } = await core("illustration-samples");
 
 test("the neutral content theme's drawing backups are the toolkit defaults", () => {
   assert.deepEqual({ ...drawingPalette() }, { ...THEMES.light });

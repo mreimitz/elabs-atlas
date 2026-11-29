@@ -90,11 +90,18 @@ test("the builder stage: shared sources, the neutral pack only, the ops inputs, 
   assert.doesNotMatch(stage(dockerfile, "source"), /^COPY pack\//m);
 });
 
+/** What the kit names that only a source checkout has (see the kit's "source checkout only"). */
+const KIT_SOURCE_CHECKOUT_ONLY = new Set([
+  "scripts/tests/helpers/presentation-fixtures.mjs",
+  "scripts/check-organization-words.mjs",
+  "scripts/authoring-package.mjs",
+]);
+
 test("everything the atlas command imports is copied into the builder and allowed by .dockerignore", () => {
   const ignore = text(".dockerignore").split("\n");
   const paths = copiedPaths();
   const seen = new Set();
-  const queue = ["scripts/atlas.mjs"];
+  const queue = ["scripts/atlas.mjs", "test-kit/index.mjs"];
   while (queue.length) {
     const file = queue.shift();
     if (seen.has(file)) continue;
@@ -115,13 +122,28 @@ test("everything the atlas command imports is copied into the builder and allowe
       ...[...source.matchAll(/["'](scripts\/[a-z/-]+\.mjs)["']/g)].map(
         (m) => m[1],
       ),
+      // The kit names its modules as repository paths, not relative imports.
+      ...(file === "test-kit/index.mjs"
+        ? [
+            ...source.matchAll(
+              /["']((?:server|src|scripts)\/[A-Za-z0-9_/.-]+\.mjs)["']/g,
+            ),
+          ].map((m) => m[1])
+        : []),
     ];
     for (const next of specifiers)
       // Build outputs (.managed/, dist/, .viewer/) are made inside the image by `atlas build`
       // into the writable folders asserted above, never copied; a checkout that has built
       // them locally must not make the walk demand them.
+      // The pack test kit lists core modules as path strings it loads lazily; a name whose
+      // file is absent fails only when a check asks for it. Those named below are source
+      // checkout only by the kit's own comments (their files are core tests or tools the
+      // builder does not carry); every other path the kit names is walked like an import.
       if (
         !BUILD_OUTPUTS.some((dir) => next.startsWith(dir)) &&
+        !(
+          file === "test-kit/index.mjs" && KIT_SOURCE_CHECKOUT_ONLY.has(next)
+        ) &&
         existsSync(join(root, next))
       )
         queue.push(next);
@@ -746,4 +768,14 @@ test("the builder package scripts", () => {
       join(dirname(fileURLToPath(import.meta.url)), "../edition/.dockerignore"),
     ),
   );
+});
+
+test("the builder carries the pack test kit and .dockerignore allows it", () => {
+  const paths = copiedPaths();
+  const ignore = text(".dockerignore").split("\n");
+  for (const file of ["test-kit/index.mjs", "test-kit/package.json"])
+    assert.ok(inImage(file, paths), `${file} is copied into the image`);
+  assert.ok(ignore.includes("!test-kit/**"), "test-kit/** is allowed");
+  assert.ok(ignore.includes("!schema/organization-pack.v2.json"));
+  assert.match(text("Dockerfile"), /schema\/organization-pack\.v2\.json/);
 });

@@ -57,7 +57,8 @@ test("vite build: manifest data, brand images as assets and the stylesheets in m
   const dir = tree({
     "entry.js": ENTRY,
     "pack/acme/pack.json": JSON.stringify({
-      contract: 1,
+      contract: 2,
+      atlas: ">=0.1.0 <1.0.0",
       id: "acme",
       organization: { name: "Example Org", shortName: "Example" },
       product: { name: "Atlas", wording: {} },

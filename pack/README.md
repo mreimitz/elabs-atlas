@@ -4,4 +4,4 @@ Each folder here is one organization pack: `pack.json` (the manifest) plus the t
 
 `ATLAS_PACK=<id>` chooses the active pack. Unset: `neutral` when no other pack exists, the only other pack when exactly one exists; with several, the start or build stops and asks for `ATLAS_PACK`.
 
-The contract (layout, manifest fields, layering rule, versioning, what a fork does): [docs/organization-pack.md](../docs/organization-pack.md). Manifest schema: [schema/organization-pack.v1.json](../schema/organization-pack.v1.json).
+The contract (layout, manifest fields, layering rule, versioning, what a fork does): [docs/organization-pack.md](../docs/organization-pack.md). Manifest schema: [schema/organization-pack.v2.json](../schema/organization-pack.v2.json).

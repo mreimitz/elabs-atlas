@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -21,6 +22,9 @@ import {
   OrganizationPackError,
   PACK_CONTRACT,
   loadOrganizationPack,
+  parseAtlasRange,
+  runningAtlasVersion,
+  satisfiesAtlasRange,
   packChoiceLine,
   resolvePackId,
   validatePackManifest,
@@ -39,8 +43,9 @@ import {
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
 const manifest = (id, extra = {}) => ({
-  contract: 1,
+  contract: 2,
   id,
+  atlas: ">=0.1.0 <1.0.0",
   organization: { name: "Example Org", shortName: "Example" },
   product: { name: "Atlas", wording: {} },
   theme: {
@@ -190,27 +195,180 @@ test("contract version: too old and too new are refused with a message that says
     pack: "acme",
     field: "contract",
     message:
-      /^Organization pack "acme": contract 0 is too old: this Atlas reads pack contract 1 to 1; update the pack/,
+      /^Organization pack "acme": contract 0 is too old: this Atlas reads pack contract 2 to 2; update the pack/,
   });
-  refusal(() => validatePackManifest(manifest("acme", { contract: 2 })), {
+  refusal(() => validatePackManifest(manifest("acme", { contract: 3 })), {
     field: "contract",
     message:
-      /contract 2 is newer than this Atlas reads \(1 to 1\); update Atlas/,
+      /contract 3 is newer than this Atlas reads \(2 to 2\); update Atlas/,
   });
-  // A core that has moved on refuses a contract-1 pack as too old.
+  // A core that has moved on refuses a contract-2 pack as too old.
   refusal(
     () =>
       validatePackManifest(manifest("acme"), {
-        contract: { current: 3, oldest: 2 },
+        contract: { current: 4, oldest: 3 },
       }),
-    { field: "contract", message: /contract 1 is too old: .* 2 to 3/ },
+    { field: "contract", message: /contract 2 is too old: .* 3 to 4/ },
   );
-  for (const contract of [undefined, "1", 1.5])
+  for (const contract of [undefined, "2", 1.5])
     refusal(() => validatePackManifest(manifest("acme", { contract })), {
       field: "contract",
       message: /contract must be an integer/,
     });
-  assert.deepEqual(PACK_CONTRACT, { current: 1, oldest: 1 });
+  assert.deepEqual(PACK_CONTRACT, { current: 2, oldest: 2 });
+});
+
+test("a contract 1 pack is refused with the conversion steps, whatever else it holds", () => {
+  const contract1 = {
+    contract: 1,
+    id: "acme",
+    organization: { name: "Example Org", shortName: "Example" },
+    product: { name: "Atlas", wording: {} },
+    theme: { schemes: { light: "a", dark: "b" }, storagePrefix: "acme" },
+    deploy: { settings: "deploy/settings.json" },
+  };
+  for (const body of [contract1, { contract: 1 }])
+    refusal(() => validatePackManifest(body, { id: "acme" }), {
+      pack: "acme",
+      field: null,
+      message:
+        /^Organization pack "acme": contract 1 is no longer read: this Atlas reads pack contract 2 only\. Convert the pack: set "contract": 2; add "atlas" .*deploy\/azure\/settings\.json.*signIn\.accountLabel.*product\.wording.*remove "deploy"; keep local and guard only in a source fork \(docs\/organization-pack\.md, "Converting a contract 1 pack"\)$/,
+    });
+});
+
+test("a contract 2 pack needs atlas and holds no deploy section, each refusal naming the key", () => {
+  const { atlas, ...withoutAtlas } = manifest("acme");
+  assert.equal(typeof atlas, "string");
+  refusal(() => validatePackManifest(withoutAtlas, { id: "acme" }), {
+    field: "atlas",
+    message: /^Organization pack "acme": atlas is required/,
+  });
+  refusal(
+    () =>
+      validatePackManifest(
+        manifest("acme", { deploy: { settings: "deploy/s.json" } }),
+        { id: "acme" },
+      ),
+    {
+      field: "deploy",
+      message:
+        /^Organization pack "acme": deploy is not part of pack contract 2: deployment settings live outside the pack, in deploy\/<target>\/settings\.json/,
+    },
+  );
+  for (const range of ["", "1.0", "^1.0.0", "~1.2.3", ">= 1.0.0 <", "*"])
+    refusal(
+      () =>
+        validatePackManifest(manifest("acme", { atlas: range }), {
+          id: "acme",
+        }),
+      {
+        field: "atlas",
+        message:
+          /atlas must be a range of Atlas versions such as ">=1\.0\.0 <2\.0\.0"/,
+      },
+    );
+});
+
+test("atlas ranges: comparators all hold, || joins alternatives, a pre-release compares by its base", () => {
+  assert.deepEqual(parseAtlasRange(">=1.0.0 <2.0.0"), [
+    [
+      { operator: ">=", version: [1, 0, 0] },
+      { operator: "<", version: [2, 0, 0] },
+    ],
+  ]);
+  assert.equal(parseAtlasRange("1.x"), null);
+  const cases = [
+    [">=1.0.0 <2.0.0", "1.0.0", true],
+    [">=1.0.0 <2.0.0", "1.9.9", true],
+    [">=1.0.0 <2.0.0", "2.0.0", false],
+    [">=1.0.0 <2.0.0", "0.9.9", false],
+    [">1.0.0", "1.0.0", false],
+    ["<=1.0.0", "1.0.0", true],
+    ["1.2.3", "1.2.3", true],
+    ["=1.2.3", "1.2.4", false],
+    ["1.2.3 || >=3.0.0", "3.1.0", true],
+    ["1.2.3 || >=3.0.0", "2.0.0", false],
+    [">=1.2.0 <2.0.0", "1.2.0-rc.1", true],
+    [">=1.0.0 <2.0.0", "not a version", false],
+  ];
+  for (const [range, version, expected] of cases)
+    assert.equal(
+      satisfiesAtlasRange(range, version),
+      expected,
+      `${version} in ${range}`,
+    );
+});
+
+test("the running Atlas version: a baked release or candidate, else the package version", () => {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-pack-version-"));
+  try {
+    const packageFile = join(dir, "package.json");
+    writeFileSync(packageFile, JSON.stringify({ version: "0.4.0" }));
+    const at = (ATLAS_VERSION) =>
+      runningAtlasVersion({ env: { ATLAS_VERSION }, packageFile });
+    assert.equal(at("1.4.2"), "1.4.2");
+    assert.equal(at("1.5.0-rc.2"), "1.5.0");
+    assert.equal(at("0.0.0-edge.abc1234"), "0.4.0");
+    assert.equal(at(""), "0.4.0");
+    assert.equal(at(undefined), "0.4.0");
+    refusal(() => at("one"), {
+      field: "ATLAS_VERSION",
+      message: /ATLAS_VERSION "one" is not a version/,
+    });
+    writeFileSync(packageFile, JSON.stringify({ version: "x" }));
+    refusal(() => at(""), {
+      field: "package.json",
+      message: /version "x" is not MAJOR\.MINOR\.PATCH/,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(
+    runningAtlasVersion({ env: {} }),
+    JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version,
+  );
+});
+
+test("loading refuses a pack whose atlas range excludes the running Atlas, naming both versions", () => {
+  const dir = fixture({
+    acme: manifest("acme", { atlas: ">=2.0.0 <3.0.0" }),
+  });
+  try {
+    refusal(
+      () =>
+        loadOrganizationPack({
+          root: dir,
+          env: { ATLAS_PACK: "acme", ATLAS_VERSION: "1.4.2" },
+          log: null,
+        }),
+      {
+        pack: "acme",
+        field: "atlas",
+        message:
+          /^Organization pack "acme": atlas declares Atlas >=2\.0\.0 <3\.0\.0; this is Atlas 1\.4\.2$/,
+      },
+    );
+    assert.equal(
+      loadOrganizationPack({
+        root: dir,
+        env: { ATLAS_PACK: "acme", ATLAS_VERSION: "2.0.1" },
+        log: null,
+      }).id,
+      "acme",
+    );
+    refusal(
+      () =>
+        loadOrganizationPack({
+          root: dir,
+          env: { ATLAS_PACK: "acme" },
+          atlasVersion: "3.0.0",
+          log: null,
+        }),
+      { field: "atlas", message: /this is Atlas 3\.0\.0/ },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("malformed manifests are refused naming the pack and the field", () => {
@@ -297,7 +455,7 @@ test("malformed manifests are refused naming the pack and the field", () => {
   refusal(
     () =>
       validatePackManifest(
-        { contract: 1, id: "acme", colour: 1 },
+        { contract: 2, id: "acme", colour: 1 },
         { id: "acme" },
       ),
     { message: /\(and \d+ more problems\)$/ },
@@ -494,28 +652,6 @@ test("reserved sections are accepted as data; a pack may declare guard words", (
       field: "catalog",
       message: /catalog must be object/,
     },
-  );
-});
-
-test("the deploy section needs a settings file and accepts no other field", () => {
-  assert.deepEqual(
-    validatePackManifest(
-      manifest("acme", { deploy: { settings: "deploy/s.json" } }),
-      { id: "acme" },
-    ),
-    [{ field: "deploy.settings", value: "deploy/s.json", kind: "file" }],
-  );
-  refusal(
-    () =>
-      validatePackManifest(manifest("acme", { deploy: { region: "x" } }), {
-        id: "acme",
-      }),
-    { field: "deploy.settings", message: /is required \(and 1 more problem\)/ },
-  );
-  refusal(
-    () =>
-      validatePackManifest(manifest("acme", { deploy: {} }), { id: "acme" }),
-    { field: "deploy.settings", message: /is required/ },
   );
 });
 

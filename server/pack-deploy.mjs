@@ -1,12 +1,21 @@
-// Deploy settings of the active organization pack (docs/organization-pack.md, "Deploy
-// settings"): the Azure names, hosts, repository and sign-in labels that release and deploy
-// scripts need. Values are data in the pack's `deploy.settings` JSON file, never secrets.
-// Scripts read them through `node scripts/pack-value.mjs <path>`; nothing else names them.
+// Deploy settings (docs/organization-pack.md, "Deploy settings"): the Azure names, hosts and
+// repository that release and deploy scripts need. Since pack contract 2 they are no part of the
+// organization pack: they live in `deploy/<target>/settings.json` at the repository root (the
+// edition repository's deploy folder, contract C), today the one target `azure`. Values are data,
+// never secrets. Scripts read them through `node scripts/pack-value.mjs <path>`; nothing else
+// names them.
 import { readFileSync } from "node:fs";
-import {
-  loadOrganizationPack,
-  OrganizationPackError,
-} from "./organization-pack.mjs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
+
+/** The deploy targets this checkout reads settings for. */
+export const DEPLOY_TARGETS = Object.freeze(["azure"]);
+
+/** The settings file of `target`, relative to the repository root. */
+export const deploySettingsPath = (target = "azure") =>
+  `deploy/${target}/settings.json`;
 
 const SHAPE = {
   azure: {
@@ -21,48 +30,75 @@ const SHAPE = {
     decommissionedHosts: "strings",
   },
   repository: { slug: "string", branch: "string" },
-  signIn: { accountLabel: "string" },
 };
 const OPTIONAL = new Set(["azure.hostNote"]);
 const SLUG = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 const PLACEHOLDER = /<[^<>]+>/;
 
-/** Reads and checks the deploy settings of a loaded pack. Returns a frozen plain object. */
-export function loadDeploySettings(pack) {
-  const file = pack.files["deploy.settings"];
+/** Deploy settings that cannot be used. `message` is one line naming the file and the field. */
+export class DeploySettingsError extends Error {
+  constructor(file, field, detail) {
+    super(
+      field
+        ? `Deploy settings (${file}): ${field} ${detail}`
+        : `Deploy settings (${file}): ${detail}`,
+    );
+    this.name = "DeploySettingsError";
+    this.code = "deploy-settings-invalid";
+    this.file = file;
+    this.field = field ?? null;
+  }
+}
+
+/**
+ * Reads and checks the deploy settings of `target` under `root`. Returns a frozen plain object.
+ * Throws DeploySettingsError for a missing, unreadable or malformed file.
+ */
+export function loadDeploySettings({
+  root = repositoryRoot,
+  target = "azure",
+} = {}) {
+  if (!DEPLOY_TARGETS.includes(target))
+    throw new DeploySettingsError(
+      deploySettingsPath(target),
+      null,
+      `names no deploy target (known: ${DEPLOY_TARGETS.join(", ")})`,
+    );
+  const file = deploySettingsPath(target);
   const fail = (field, detail) => {
-    throw new OrganizationPackError(pack.id, field, detail);
+    throw new DeploySettingsError(file, field, detail);
   };
-  if (!file)
-    fail("deploy.settings", "is not set: the pack has no deploy settings");
+  let text;
+  try {
+    text = readFileSync(join(root, file), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT")
+      fail(null, "does not exist: this checkout has no deploy settings");
+    throw error;
+  }
   let data;
   try {
-    data = JSON.parse(readFileSync(file, "utf8"));
+    data = JSON.parse(text);
   } catch (error) {
-    fail(
-      "deploy.settings",
-      `is not valid JSON (${String(error.message).split("\n")[0]})`,
-    );
+    fail(null, `is not valid JSON (${String(error.message).split("\n")[0]})`);
   }
   if (!data || typeof data !== "object" || Array.isArray(data))
-    fail("deploy.settings", "must be a JSON object");
+    fail(null, "must be a JSON object");
   for (const key of Object.keys(data))
-    if (!(key in SHAPE))
-      fail(`deploy.settings.${key}`, "is not a deploy setting");
+    if (!(key in SHAPE)) fail(key, "is not a deploy setting");
   for (const [section, fields] of Object.entries(SHAPE)) {
     const value = data[section];
     if (!value || typeof value !== "object" || Array.isArray(value))
-      fail(`deploy.settings.${section}`, "is required and must be an object");
-    const allowed = fields;
+      fail(section, "is required and must be an object");
     for (const key of Object.keys(value))
-      if (!(key in allowed))
-        fail(`deploy.settings.${section}.${key}`, "is not a deploy setting");
-    for (const [key, kind] of Object.entries(allowed)) {
+      if (!(key in fields))
+        fail(`${section}.${key}`, "is not a deploy setting");
+    for (const [key, kind] of Object.entries(fields)) {
       const path = `${section}.${key}`;
       const item = value[key];
       if (item === undefined) {
         if (OPTIONAL.has(path)) continue;
-        fail(`deploy.settings.${path}`, "is required");
+        fail(path, "is required");
       }
       const good =
         kind === "string"
@@ -71,7 +107,7 @@ export function loadDeploySettings(pack) {
             item.every((x) => typeof x === "string" && x.trim() !== "");
       if (!good)
         fail(
-          `deploy.settings.${path}`,
+          path,
           kind === "string"
             ? "must be a non-empty string"
             : "must be a list of non-empty strings",
@@ -82,14 +118,8 @@ export function loadDeploySettings(pack) {
     !SLUG.test(data.repository.slug) &&
     !PLACEHOLDER.test(data.repository.slug)
   )
-    fail("deploy.settings.repository.slug", "must look like owner/repository");
+    fail("repository.slug", "must look like owner/repository");
   return Object.freeze(JSON.parse(JSON.stringify(data)));
-}
-
-/** Loads the active pack's deploy settings (`id` or `ATLAS_PACK` chooses another). */
-export function activeDeploySettings(options = {}) {
-  const pack = loadOrganizationPack(options);
-  return { pack, settings: loadDeploySettings(pack) };
 }
 
 /**
@@ -122,12 +152,12 @@ export function placeholderPaths(settings) {
 }
 
 /** Throws unless every value is real: a deploy with placeholders is refused. */
-export function assertDeployable(pack, settings) {
+export function assertDeployable(settings, { target = "azure" } = {}) {
   const found = placeholderPaths(settings);
   if (found.length)
-    throw new OrganizationPackError(
-      pack.id,
-      "deploy.settings",
-      `still holds placeholder values (${found.join(", ")}); fill pack/${pack.id}/${pack.manifest.deploy.settings} before a release or deploy`,
+    throw new DeploySettingsError(
+      deploySettingsPath(target),
+      null,
+      `still holds placeholder values (${found.join(", ")}); fill it before a release or deploy`,
     );
 }

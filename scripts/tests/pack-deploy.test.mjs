@@ -1,25 +1,28 @@
+// Deploy settings (docs/organization-pack.md, "Deploy settings"): since pack contract 2 they are
+// no part of an organization pack but deploy/<target>/settings.json at the repository root, read
+// by server/pack-deploy.mjs, printed by scripts/pack-value.mjs and defaulted into the local
+// operations service by infra/local/operations/pack-default.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  cpSync,
   existsSync,
-  mkdtempSync,
   mkdirSync,
-  readFileSync,
+  mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  loadOrganizationPack,
-  OrganizationPackError,
-} from "../../server/organization-pack.mjs";
+import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 import {
   assertDeployable,
+  deploySettingsPath,
   deployValue,
+  DeploySettingsError,
   loadDeploySettings,
   placeholderPaths,
 } from "../../server/pack-deploy.mjs";
@@ -40,148 +43,117 @@ const capture = () => {
     err: { write: (s) => (text.err += s) },
   };
 };
-const leaves = (settings) =>
-  Object.entries(settings).flatMap(([section, fields]) =>
-    Object.keys(fields).map((key) => `${section}.${key}`),
-  );
 
-test("every pack's deploy settings load and are complete", () => {
+const REAL = {
+  azure: {
+    subscription: "sub-1",
+    resourceGroup: "rg-atlas",
+    registry: "registryatlas",
+    registryTask: "atlas-release",
+    containerApp: "atlas-app",
+    postgresServer: "atlas-db",
+    host: "atlas.example.org",
+    decommissionedHosts: ["old.example.org", "older.example.org"],
+  },
+  repository: { slug: "example/atlas", branch: "main" },
+};
+
+/** A temporary repository root whose deploy/azure/settings.json holds `body`. */
+function withSettings(body, extra = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-deploy-"));
+  mkdirSync(join(dir, "deploy", "azure"), { recursive: true });
+  writeFileSync(
+    join(dir, "deploy", "azure", "settings.json"),
+    typeof body === "string" ? body : JSON.stringify(body),
+  );
+  for (const [path, text] of Object.entries(extra)) {
+    mkdirSync(join(dir, path, ".."), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  }
+  return dir;
+}
+
+test("the checkout's deploy settings load from deploy/azure/settings.json, with placeholders only", () => {
+  assert.equal(deploySettingsPath(), "deploy/azure/settings.json");
+  const settings = loadDeploySettings();
+  assert.deepEqual(Object.keys(settings).sort(), ["azure", "repository"]);
+  assert.equal(settings.repository.branch, "main");
+  assert.deepEqual(placeholderPaths(settings).sort(), [
+    "azure.containerApp",
+    "azure.host",
+    "azure.postgresServer",
+    "azure.registry",
+    "azure.registryTask",
+    "azure.resourceGroup",
+    "azure.subscription",
+    "repository.slug",
+  ]);
+});
+
+test("no organization pack carries deploy settings, in its manifest, its folder or its browser data", () => {
+  assert.ok(packIds.includes("neutral"));
   for (const id of packIds) {
-    const pack = loadOrganizationPack({ root, id });
-    const settings = loadDeploySettings(pack);
-    assert.ok(leaves(settings).length >= 11, id);
+    const manifest = JSON.parse(
+      readFileSync(join(root, "pack", id, "pack.json"), "utf8"),
+    );
+    assert.equal("deploy" in manifest, false, `${id}: pack.json`);
+    assert.equal(
+      existsSync(join(root, "pack", id, "deploy")),
+      false,
+      `${id}: deploy/`,
+    );
+    const pack = loadOrganizationPack({ root, id, log: null });
+    assert.equal("deploy" in browserPackData(pack), false, id);
   }
 });
 
-test("resolved values equal the pack's recorded expectations", () => {
-  let checked = 0;
-  for (const id of packIds) {
-    const pack = loadOrganizationPack({ root, id });
-    const file = pack.files["deploy.expectations"];
-    if (!file) continue;
-    const settings = loadDeploySettings(pack);
-    assertDeployable(pack, settings);
-    const expected = JSON.parse(readFileSync(file, "utf8"));
-    for (const [path, value] of Object.entries(expected)) {
-      assert.deepEqual(deployValue(settings, path), value, `${id}: ${path}`);
-      checked++;
-    }
-    // Every settings value is covered by an expectation, so none can change unnoticed.
-    for (const path of leaves(settings))
-      assert.ok(path in expected, `${id}: no expectation for ${path}`);
-  }
-  // Which packs record expectations is each pack's own check (pack/<id>/checks/); a pack
-  // without a file records none, so a checkout holding only the neutral pack checks none here.
-  assert.equal(
-    checked,
-    packIds
-      .map(
-        (id) => loadOrganizationPack({ root, id }).files["deploy.expectations"],
-      )
-      .filter(Boolean)
-      .reduce(
-        (sum, file) =>
-          sum + Object.keys(JSON.parse(readFileSync(file, "utf8"))).length,
-        0,
-      ),
-  );
-});
-
-test("a pack's recorded expectations are compared value by value, lists included", () => {
-  const dir = mkdtempSync(join(tmpdir(), "atlas-deploy-expected-"));
+test("values print one per line for lists; the repository's clone address and task context are derived", () => {
+  const dir = withSettings(REAL);
   try {
-    mkdirSync(join(dir, "pack", "acme", "deploy"), { recursive: true });
-    const settings = {
-      azure: {
-        subscription: "sub-1",
-        resourceGroup: "rg-acme",
-        registry: "acmeregistry",
-        registryTask: "acme-build",
-        containerApp: "acme-atlas",
-        postgresServer: "acme-pg",
-        host: "atlas.acme.example",
-        decommissionedHosts: ["old.acme.example"],
-      },
-      repository: { slug: "acme/atlas", branch: "main" },
-      signIn: { accountLabel: "Acme" },
-    };
-    writeFileSync(
-      join(dir, "pack", "acme", "deploy", "settings.json"),
-      JSON.stringify(settings),
+    const settings = loadDeploySettings({ root: dir });
+    assertDeployable(settings);
+    assert.equal(
+      deployValue(settings, "repository.cloneUrl"),
+      "https://github.com/example/atlas.git",
     );
-    writeFileSync(
-      join(dir, "pack", "acme", "pack.json"),
-      JSON.stringify({
-        contract: 1,
-        id: "acme",
-        organization: { name: "Acme", shortName: "Acme" },
-        product: { name: "Atlas", wording: {} },
-        theme: {
-          schemes: { light: "light", dark: "dark" },
-          storagePrefix: "acme",
-        },
-        deploy: { settings: "deploy/settings.json" },
-      }),
+    assert.equal(
+      deployValue(settings, "repository.taskContext"),
+      "https://github.com/example/atlas.git#main",
     );
-    const pack = loadOrganizationPack({ root: dir, id: "acme" });
-    const loaded = loadDeploySettings(pack);
-    assertDeployable(pack, loaded);
-    assert.equal(leaves(loaded).length, 11);
-    for (const path of leaves(loaded)) {
-      const [section, key] = path.split(".");
-      assert.deepEqual(deployValue(loaded, path), settings[section][key], path);
+    assert.equal(deployValue(settings, "azure"), undefined);
+    for (const [path, expected] of [
+      ["azure.resourceGroup", "rg-atlas\n"],
+      ["azure.decommissionedHosts", "old.example.org\nolder.example.org\n"],
+      ["repository.taskContext", "https://github.com/example/atlas.git#main\n"],
+    ]) {
+      const io = capture();
+      assert.equal(run([path], {}, io.out, io.err, { root: dir }), 0, path);
+      assert.equal(io.text.out, expected, path);
     }
-    assert.deepEqual(deployValue(loaded, "azure.decommissionedHosts"), [
-      "old.acme.example",
-    ]);
-    assert.notDeepEqual(
-      deployValue(loaded, "azure.host"),
-      "atlas.other.example",
-    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("the helper prints the same values the expectations record, one per line for lists", () => {
-  for (const id of packIds) {
-    const pack = loadOrganizationPack({ root, id });
-    const file = pack.files["deploy.expectations"];
-    if (!file) continue;
-    for (const [path, value] of Object.entries(
-      JSON.parse(readFileSync(file, "utf8")),
-    )) {
-      const io = capture();
-      assert.equal(
-        run([path], { ATLAS_PACK: id }, io.out, io.err),
-        0,
-        `${id}: ${path}`,
-      );
-      assert.equal(io.text.out, [].concat(value).join("\n") + "\n");
-    }
-  }
-});
-
-test("a pack that still holds placeholders is refused for deploy", () => {
-  const pack = loadOrganizationPack({ root, id: "neutral" });
-  const settings = loadDeploySettings(pack);
-  assert.ok(placeholderPaths(settings).includes("azure.resourceGroup"));
+test("settings that still hold placeholders are refused for deploy unless asked for", () => {
+  const settings = loadDeploySettings();
   assert.throws(
-    () => assertDeployable(pack, settings),
-    /placeholder values.*azure\.resourceGroup/,
+    () => assertDeployable(settings),
+    (error) =>
+      error instanceof DeploySettingsError &&
+      /^Deploy settings \(deploy\/azure\/settings\.json\): still holds placeholder values \(.*azure\.resourceGroup.*\)/.test(
+        error.message,
+      ),
   );
   const io = capture();
-  assert.equal(
-    run(["azure.resourceGroup"], { ATLAS_PACK: "neutral" }, io.out, io.err),
-    2,
-  );
-  assert.match(io.text.err, /Organization pack "neutral".*placeholder/);
+  assert.equal(run(["azure.resourceGroup"], {}, io.out, io.err), 2);
+  assert.match(io.text.err, /deploy\/azure\/settings\.json.*placeholder/);
   assert.equal(io.text.out, "");
   const allowed = capture();
   assert.equal(
     run(
       ["azure.resourceGroup", "--allow-placeholder"],
-      { ATLAS_PACK: "neutral" },
+      {},
       allowed.out,
       allowed.err,
     ),
@@ -190,173 +162,207 @@ test("a pack that still holds placeholders is refused for deploy", () => {
   assert.equal(allowed.text.out, "<your-resource-group>\n");
 });
 
-test("an unknown value and a missing argument are refused", () => {
+test("an unknown value and a wrong argument count are refused", () => {
   const io = capture();
   assert.equal(
+    run(["azure.nothing", "--allow-placeholder"], {}, io.out, io.err),
+    2,
+  );
+  assert.match(io.text.err, /"azure\.nothing" does not exist/);
+  assert.equal(run([], {}, io.out, io.err), 64);
+  assert.equal(run(["a.b", "c.d"], {}, io.out, io.err), 64);
+});
+
+test("malformed deploy settings are refused naming the file and the field", () => {
+  const { hostNote, ...azure } = { ...REAL.azure, hostNote: "x" };
+  assert.equal(hostNote, "x");
+  const cases = [
+    ["{ nope", null, /is not valid JSON/],
+    ["[]", null, /must be a JSON object/],
+    [
+      { ...REAL, signIn: { accountLabel: "x" } },
+      "signIn",
+      /is not a deploy setting/,
+    ],
+    [
+      { ...REAL, azure: { ...azure, region: "x" } },
+      "azure.region",
+      /is not a deploy setting/,
+    ],
+    [
+      { repository: REAL.repository },
+      "azure",
+      /is required and must be an object/,
+    ],
+    [
+      { ...REAL, azure: { ...azure, host: undefined } },
+      "azure.host",
+      /is required/,
+    ],
+    [
+      { ...REAL, azure: { ...azure, host: " " } },
+      "azure.host",
+      /must be a non-empty string/,
+    ],
+    [
+      { ...REAL, azure: { ...azure, decommissionedHosts: ["a", 1] } },
+      "azure.decommissionedHosts",
+      /must be a list of non-empty strings/,
+    ],
+    [
+      { ...REAL, repository: { slug: "no-slash", branch: "main" } },
+      "repository.slug",
+      /must look like owner\/repository/,
+    ],
+  ];
+  for (const [body, field, message] of cases) {
+    const dir = withSettings(body);
+    try {
+      assert.throws(
+        () => loadDeploySettings({ root: dir }),
+        (error) => {
+          assert.ok(error instanceof DeploySettingsError, String(error));
+          assert.equal(error.code, "deploy-settings-invalid");
+          assert.equal(error.field, field);
+          assert.match(
+            error.message,
+            /^Deploy settings \(deploy\/azure\/settings\.json\): /,
+          );
+          assert.match(error.message, message);
+          return true;
+        },
+        String(field),
+      );
+      const io = capture();
+      assert.equal(
+        run(["azure.host"], {}, io.out, io.err, { root: dir }),
+        2,
+        String(field),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const empty = mkdtempSync(join(tmpdir(), "atlas-deploy-"));
+  try {
+    assert.throws(
+      () => loadDeploySettings({ root: empty }),
+      /deploy\/azure\/settings\.json\): does not exist/,
+    );
+    assert.throws(
+      () => loadDeploySettings({ root: empty, target: "aws" }),
+      /names no deploy target \(known: azure\)/,
+    );
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+  // hostNote is the one optional value.
+  const optional = withSettings({ ...REAL, azure });
+  try {
+    assert.equal(
+      loadDeploySettings({ root: optional }).azure.hostNote,
+      undefined,
+    );
+  } finally {
+    rmSync(optional, { recursive: true, force: true });
+  }
+});
+
+test("wording.<key> prints the active pack's product wording, such as the sign-in account label", () => {
+  const fixture = new URL("./fixtures/pack-contract-2/acme/", import.meta.url);
+  const manifest = JSON.parse(
+    readFileSync(new URL("pack.json", fixture), "utf8"),
+  );
+  manifest.product.wording["signIn.accountLabel"] = "Acme";
+  const dir = withSettings(REAL);
+  cpSync(fileURLToPath(fixture), join(dir, "pack", "acme"), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(dir, "pack", "acme", "pack.json"),
+    JSON.stringify(manifest),
+  );
+  try {
+    const io = capture();
+    assert.equal(
+      run(
+        ["wording.signIn.accountLabel"],
+        { ATLAS_PACK: "acme" },
+        io.out,
+        io.err,
+        { root: dir },
+      ),
+      0,
+      io.text.err,
+    );
+    assert.equal(io.text.out, "Acme\n");
+    const missing = capture();
+    assert.equal(
+      run(
+        ["wording.signIn.nothing"],
+        { ATLAS_PACK: "acme" },
+        missing.out,
+        missing.err,
+        { root: dir },
+      ),
+      2,
+    );
+    assert.match(
+      missing.text.err,
+      /Organization pack "acme": product\.wording sets no "signIn\.nothing"/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // The neutral pack sets no account label: the local Entra script falls back to its own word.
+  const neutral = capture();
+  assert.equal(
     run(
-      ["azure.nothing", "--allow-placeholder"],
+      ["wording.signIn.accountLabel"],
       { ATLAS_PACK: "neutral" },
-      io.out,
-      io.err,
+      neutral.out,
+      neutral.err,
     ),
     2,
   );
-  assert.equal(run([], {}, io.out, io.err), 64);
-});
-
-test("malformed deploy settings are refused naming the pack and field", () => {
-  const dir = mkdtempSync(join(tmpdir(), "atlas-deploy-"));
-  try {
-    mkdirSync(join(dir, "pack", "acme", "deploy"), { recursive: true });
-    const settings = JSON.parse(
-      readFileSync(
-        join(root, "pack", "neutral", "deploy", "settings.json"),
-        "utf8",
-      ),
-    );
-    const write = (value) => {
-      writeFileSync(
-        join(dir, "pack", "acme", "deploy", "settings.json"),
-        JSON.stringify(value),
-      );
-      writeFileSync(
-        join(dir, "pack", "acme", "pack.json"),
-        JSON.stringify({
-          contract: 1,
-          id: "acme",
-          organization: { name: "Acme", shortName: "Acme" },
-          product: { name: "Atlas", wording: {} },
-          theme: {
-            schemes: { light: "light", dark: "dark" },
-            storagePrefix: "acme",
-          },
-          deploy: { settings: "deploy/settings.json" },
-        }),
-      );
-      return loadOrganizationPack({ root: dir, id: "acme" });
-    };
-    assert.deepEqual(loadDeploySettings(write(settings)), settings);
-    assert.throws(
-      () =>
-        loadDeploySettings(
-          write({ ...settings, azure: { ...settings.azure, host: "" } }),
-        ),
-      (e) =>
-        e instanceof OrganizationPackError &&
-        e.field === "deploy.settings.azure.host",
-    );
-    assert.throws(
-      () => loadDeploySettings(write({ ...settings, extra: {} })),
-      (e) => e.field === "deploy.settings.extra",
-    );
-    const { signIn: _signIn, ...withoutSignIn } = settings;
-    assert.throws(
-      () => loadDeploySettings(write(withoutSignIn)),
-      (e) => e.field === "deploy.settings.signIn",
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("the local operations default repository is the pack's slug, or empty for a placeholder", () => {
-  for (const id of packIds) {
-    const pack = loadOrganizationPack({ root, id });
-    const slug = loadDeploySettings(pack).repository.slug;
-    assert.equal(
-      defaultUpdatesRepository({ env: { ATLAS_PACK: id } }),
-      slug.includes("<") ? "" : slug,
-    );
-  }
-  assert.equal(
-    defaultUpdatesRepository({ env: { ATLAS_PACK: "no-such-pack" } }),
-    "",
+  assert.match(
+    readFileSync(join(root, "infra/local-entra/start.sh"), "utf8"),
+    /node scripts\/pack-value\.mjs wording\.signIn\.accountLabel /,
   );
 });
 
-test("release, infra and deploy files outside pack/ hold none of a pack's recorded values", () => {
-  const files = [
-    ".claude/commands/release.md",
-    "infra/local/operations/config.mjs",
-    "infra/local/operations/pack-default.mjs",
-    "infra/local-entra/start.sh",
-    "infra/local-entra/entra.env.example",
-    "compose.entra.yaml",
-    ...readdirSync(join(root, "scripts/deploy")).map(
-      (f) => `scripts/deploy/${f}`,
-    ),
-    ...readdirSync(join(root, "infra/azure"))
-      .filter((f) => f.endsWith(".json") || f.endsWith(".yaml"))
-      .map((f) => `infra/azure/${f}`),
-  ];
-  for (const id of packIds) {
-    const pack = loadOrganizationPack({ root, id });
-    const file = pack.files["deploy.expectations"];
-    if (!file) continue;
-    const values = Object.values(JSON.parse(readFileSync(file, "utf8")))
-      .flat()
-      .filter(
-        (value) => value.length > 6 && !["atlas", "main"].includes(value),
-      );
-    for (const name of files) {
-      const text = readFileSync(join(root, name), "utf8");
-      for (const value of values)
-        assert.ok(!text.includes(value), `${name} names "${value}"`);
-    }
-  }
-});
-
-test("the browser data of a pack never carries the deploy section", () => {
-  for (const id of packIds) {
-    const pack = loadOrganizationPack({ root, id });
-    assert.ok(pack.manifest.deploy);
-    assert.equal("deploy" in browserPackData(pack), false, id);
-  }
-});
-
-test("the operations default repository follows the pack selection rule over temporary packs", () => {
-  const dir = mkdtempSync(join(tmpdir(), "atlas-default-"));
-  const pack = join(dir, "pack");
-  const add = (id, slug) => {
-    mkdirSync(join(pack, id, "deploy"), { recursive: true });
-    writeFileSync(
-      join(pack, id, "pack.json"),
-      JSON.stringify({ deploy: { settings: "deploy/settings.json" } }),
-    );
-    writeFileSync(
-      join(pack, id, "deploy", "settings.json"),
-      JSON.stringify({ repository: { slug } }),
-    );
-  };
+test("the local operations default repository is the deploy settings' slug, or empty", () => {
+  assert.equal(
+    defaultUpdatesRepository(),
+    "",
+    "the checkout holds a placeholder",
+  );
+  const dir = withSettings(REAL);
+  const file = join(dir, "deploy", "azure", "settings.json");
   try {
-    mkdirSync(pack);
-    assert.equal(defaultUpdatesRepository({ env: {}, directory: pack }), "");
-    add("neutral", "<owner>/<repository>");
-    assert.equal(defaultUpdatesRepository({ env: {}, directory: pack }), "");
-    add("one", "acme/atlas");
-    assert.equal(
-      defaultUpdatesRepository({ env: {}, directory: pack }),
-      "acme/atlas",
+    assert.equal(defaultUpdatesRepository({ file }), "example/atlas");
+    writeFileSync(
+      file,
+      JSON.stringify({ repository: { slug: "<owner>/<repository>" } }),
     );
-    add("two", "other/atlas");
-    // Several packs and no ATLAS_PACK: the loader refuses, so the field stays empty.
-    assert.equal(defaultUpdatesRepository({ env: {}, directory: pack }), "");
-    assert.equal(
-      defaultUpdatesRepository({ env: { ATLAS_PACK: "two" }, directory: pack }),
-      "other/atlas",
-    );
-    // A symbolic link is not a pack, whether found by selection or named.
-    rmSync(join(pack, "two"), { recursive: true });
-    symlinkSync(join(pack, "one"), join(pack, "two"));
-    assert.equal(
-      defaultUpdatesRepository({ env: {}, directory: pack }),
-      "acme/atlas",
-    );
-    assert.equal(
-      defaultUpdatesRepository({ env: { ATLAS_PACK: "two" }, directory: pack }),
-      "",
-    );
+    assert.equal(defaultUpdatesRepository({ file }), "");
+    writeFileSync(file, "{ nope");
+    assert.equal(defaultUpdatesRepository({ file }), "");
+    rmSync(file);
+    assert.equal(defaultUpdatesRepository({ file }), "");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the local operations image copies the deploy settings, not the pack", () => {
+  const dockerfile = readFileSync(
+    join(root, "infra/local/operations/Dockerfile"),
+    "utf8",
+  );
+  assert.match(
+    dockerfile,
+    /^COPY deploy\/azure\/settings\.json \.\/deploy\/azure\/settings\.json$/m,
+  );
+  assert.doesNotMatch(dockerfile, /COPY pack\/|ATLAS_PACK/);
 });

@@ -1,7 +1,8 @@
 // The organization pack loader (docs/organization-pack.md). One loader for server start,
 // scripts, unit tests and the Vite builds (server/organization-pack-plugin.mjs). It selects
-// the active pack, validates its manifest against schema/organization-pack.v1.json and
-// resolves every file the manifest names. A pack is data and styling only; this module never
+// the active pack, validates its manifest against schema/organization-pack.v2.json, checks the
+// Atlas range it declares against the running Atlas version and resolves every file the
+// manifest names. A pack is data and styling only; this module never
 // imports or runs anything from a pack directory.
 import Ajv2020 from "ajv/dist/2020.js";
 import {
@@ -16,7 +17,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The pack contract versions this Atlas reads: `oldest` to `current`, inclusive. */
-export const PACK_CONTRACT = Object.freeze({ current: 1, oldest: 1 });
+export const PACK_CONTRACT = Object.freeze({ current: 2, oldest: 2 });
 /** The pack upstream ships; active when no other pack is present or chosen. */
 export const NEUTRAL_PACK = "neutral";
 /** Folder inside a pack that holds working material; it never ships and is never referenced. */
@@ -25,7 +26,7 @@ export const PACK_WORKING_FOLDER = "split";
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const PACK_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const schemaFile = fileURLToPath(
-  new URL("../schema/organization-pack.v1.json", import.meta.url),
+  new URL("../schema/organization-pack.v2.json", import.meta.url),
 );
 
 /** A pack that cannot be selected or loaded. `message` is one line naming the pack and field. */
@@ -111,6 +112,11 @@ function describe(error) {
     case "const":
       return [field, `must be ${JSON.stringify(error.params.allowedValue)}`];
     case "pattern":
+      if (error.schemaPath === "#/properties/atlas/pattern")
+        return [
+          field,
+          'must be a range of Atlas versions such as ">=1.0.0 <2.0.0" (comparators >=, >, <=, <, = before MAJOR.MINOR.PATCH; || between alternatives)',
+        ];
       if (
         error.schemaPath.includes("/$defs/path/") ||
         error.schemaPath.includes("/$defs/folder/")
@@ -125,10 +131,124 @@ function describe(error) {
   }
 }
 
-/** Validates a parsed manifest; returns the list of declared pack paths. Throws on the first problem. */
+const NUMBER = "(0|[1-9]\\d*)";
+const VERSION = new RegExp(
+  `^${NUMBER}\\.${NUMBER}\\.${NUMBER}(?:-([0-9A-Za-z.-]+))?$`,
+);
+const COMPARATOR = new RegExp(
+  `^(>=|<=|>|<|=)?${NUMBER}\\.${NUMBER}\\.${NUMBER}$`,
+);
+
+const compareTriples = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+
+/**
+ * A declared Atlas range (`atlas` in pack.json): alternatives separated by `||`, each a list of
+ * comparators separated by spaces, all of which must hold. Returns the alternatives as lists of
+ * `{ operator, version: [major, minor, patch] }`, or null for text that is no range.
+ */
+export function parseAtlasRange(text) {
+  if (typeof text !== "string" || !text.trim()) return null;
+  const alternatives = [];
+  for (const part of text.split("||")) {
+    const comparators = part.trim().split(/\s+/);
+    if (comparators.length === 1 && comparators[0] === "") return null;
+    const set = [];
+    for (const comparator of comparators) {
+      const match = COMPARATOR.exec(comparator);
+      if (!match) return null;
+      set.push({
+        operator: match[1] ?? "=",
+        version: [Number(match[2]), Number(match[3]), Number(match[4])],
+      });
+    }
+    alternatives.push(set);
+  }
+  return alternatives;
+}
+
+/**
+ * Whether `version` (MAJOR.MINOR.PATCH, optionally with a pre-release such as `-rc.1`) lies in
+ * the declared range. A pre-release is compared by its base version (contract 2, B1).
+ */
+export function satisfiesAtlasRange(range, version) {
+  const alternatives = parseAtlasRange(range);
+  const match = VERSION.exec(String(version));
+  if (!alternatives || !match) return false;
+  const base = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const holds = ({ operator, version: bound }) => {
+    const order = compareTriples(base, bound);
+    if (operator === ">=") return order >= 0;
+    if (operator === "<=") return order <= 0;
+    if (operator === ">") return order > 0;
+    if (operator === "<") return order < 0;
+    return order === 0;
+  };
+  return alternatives.some((set) => set.every(holds));
+}
+
+/**
+ * The running Atlas version the declared ranges are checked against: `ATLAS_VERSION` (baked into
+ * the builder image) when it names a release or a release candidate, otherwise the `version` of
+ * this checkout's package.json. An `edge` build (`0.0.0-edge.<sha>`) names no release, so it is
+ * checked as the package version it was built from.
+ */
+export function runningAtlasVersion({
+  env = process.env,
+  packageFile = join(repositoryRoot, "package.json"),
+} = {}) {
+  const baked = String(env.ATLAS_VERSION ?? "").trim();
+  if (baked) {
+    const match = VERSION.exec(baked);
+    if (!match)
+      throw new OrganizationPackError(
+        null,
+        "ATLAS_VERSION",
+        `"${baked}" is not a version (MAJOR.MINOR.PATCH, optionally -<pre-release>)`,
+      );
+    if (!(match[4] ?? "").startsWith("edge."))
+      return `${match[1]}.${match[2]}.${match[3]}`;
+  }
+  let version;
+  try {
+    version = JSON.parse(readFileSync(packageFile, "utf8")).version;
+  } catch (error) {
+    throw new OrganizationPackError(
+      null,
+      "package.json",
+      `cannot be read for the running Atlas version (${String(error.message).split("\n")[0]})`,
+    );
+  }
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version))
+    throw new OrganizationPackError(
+      null,
+      "package.json",
+      `version ${JSON.stringify(version)} is not MAJOR.MINOR.PATCH`,
+    );
+  return version;
+}
+
+/** Refuses a pack whose declared range excludes `version`; both are named in the message. */
+export function assertAtlasRange(manifest, version, { id } = {}) {
+  const pack = id ?? manifest?.id ?? null;
+  if (!satisfiesAtlasRange(manifest.atlas, version))
+    throw new OrganizationPackError(
+      pack,
+      "atlas",
+      `declares Atlas ${manifest.atlas}; this is Atlas ${version}`,
+    );
+}
+
+/** The one line that tells the owner of a contract 1 pack how to convert it. */
+export const CONTRACT_1_CONVERSION =
+  'contract 1 is no longer read: this Atlas reads pack contract 2 only. Convert the pack: set "contract": 2; add "atlas" with the Atlas versions it works with (for example ">=0.1.0 <1.0.0"); move the file deploy.settings names out of the pack to deploy/azure/settings.json at the repository root, with signIn.accountLabel as the product.wording key of that name, delete deploy.expectations and remove "deploy"; keep local and guard only in a source fork (docs/organization-pack.md, "Converting a contract 1 pack")';
+
+/**
+ * Validates a parsed manifest; returns the list of declared pack paths. Throws on the first
+ * problem. With `atlasVersion` it also refuses a pack whose declared range excludes it.
+ */
 export function validatePackManifest(
   manifest,
-  { id, contract = PACK_CONTRACT } = {},
+  { id, contract = PACK_CONTRACT, atlasVersion } = {},
 ) {
   const pack = id ?? (typeof manifest?.id === "string" ? manifest.id : null);
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest))
@@ -140,6 +260,8 @@ export function validatePackManifest(
       "contract",
       "must be an integer: the pack contract version the manifest was written for",
     );
+  if (version === 1 && contract.oldest === 2)
+    throw new OrganizationPackError(pack, null, CONTRACT_1_CONVERSION);
   if (version < contract.oldest)
     throw new OrganizationPackError(
       pack,
@@ -151,6 +273,12 @@ export function validatePackManifest(
       pack,
       "contract",
       `${version} is newer than this Atlas reads (${contract.oldest} to ${contract.current}); update Atlas or use a pack written for contract ${contract.current}`,
+    );
+  if (Object.hasOwn(manifest, "deploy"))
+    throw new OrganizationPackError(
+      pack,
+      "deploy",
+      "is not part of pack contract 2: deployment settings live outside the pack, in deploy/<target>/settings.json at the repository root (docs/organization-pack.md, Deploy settings)",
     );
   const validate = validator();
   collectedPaths = [];
@@ -174,6 +302,8 @@ export function validatePackManifest(
       "id",
       `is "${manifest.id}" but must equal the pack directory name "${id}"`,
     );
+  if (atlasVersion !== undefined)
+    assertAtlasRange(manifest, atlasVersion, { id: pack });
   return paths.map(({ pointer, value, kind = "file" }) => ({
     field: fieldOf(pointer),
     value,
@@ -345,7 +475,8 @@ function deepFreeze(value) {
 }
 
 /**
- * Loads and validates the active pack (or `id`). Returns a frozen
+ * Loads and validates the active pack (or `id`) and checks its declared Atlas range against
+ * `atlasVersion` (default: runningAtlasVersion). Returns a frozen
  * `{ id, source, contract, directory, manifest, files }`, where `files` maps each manifest path
  * field ("theme.css.0", "brand.logo", "brand.email.header", the folder "starters.folder") to its
  * absolute path. Throws
@@ -357,6 +488,7 @@ export function loadOrganizationPack({
   env = process.env,
   id,
   contract = PACK_CONTRACT,
+  atlasVersion,
   log = announce,
 } = {}) {
   const selected = id
@@ -387,7 +519,11 @@ export function loadOrganizationPack({
       `is not valid JSON (${String(error.message).split("\n")[0]})`,
     );
   }
-  const paths = validatePackManifest(manifest, { id: selected.id, contract });
+  const paths = validatePackManifest(manifest, {
+    id: selected.id,
+    contract,
+    atlasVersion: atlasVersion ?? runningAtlasVersion({ env }),
+  });
   const pack = { id: selected.id, directory };
   const files = {};
   for (const { field, value, kind } of paths)

@@ -38,10 +38,15 @@ function repository(t, extra = {}) {
   const root = path.join(base, "source");
   const out = path.join(base, "export");
   const files = {
-    "pack/neutral/pack.json": JSON.stringify({ id: "neutral", contract: 1 }),
+    "pack/neutral/pack.json": JSON.stringify({
+      id: "neutral",
+      contract: 2,
+      atlas: ">=0.1.0 <1.0.0",
+    }),
     "pack/acme/pack.json": JSON.stringify({
       id: "acme",
-      contract: 1,
+      contract: 2,
+      atlas: ">=0.1.0 <1.0.0",
       guard: {
         words: ["acme"],
         allow: ["planning/", "docs/findings/", "notes/history.md"],

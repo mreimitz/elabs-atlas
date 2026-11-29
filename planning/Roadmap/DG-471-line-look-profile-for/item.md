@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Line look profile for object figures"
 description: "An author builds a still object figure in a fine line look: every face filled with the ground, one 1 px outline, a 0.5 px crease ring, four line tones, one hero part drawn as an accent line by default, fitted to a 5:4 plate. It is a valid illustration asset everywhere Atlas shows one, and no existing asset changes."
 tags: ["roadmap", "DG-471"]
-timestamp: "2026-11-29T20:58:00Z"
-status: "active"
+timestamp: "2026-11-29T22:15:00Z"
+status: "blocked"
 depends_on: ["DG-470"]
 release: "unscheduled"
 mcp: "in-item"

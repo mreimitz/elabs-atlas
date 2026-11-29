@@ -78860,7 +78860,9 @@ async function themedDiagramWalk(origin, { admin }) {
  * `frame="plain"`, `frame="card"` and no frame (today's card). Each Web frame's computed padding,
  * background and border is read, and every frame keeps its expand control. The diagram alone
  * draws its sheet without panel, border or shadow in the light and the dark theme, and the
- * `frame="none"` picture stands on the column: its pixels match the column beside it. All content
+ * `frame="none"` picture stands on the column: a strip along the picture's own edge has the
+ * column's colour within 2 steps in every channel (a default ground panel is 4 to 6 away). Every
+ * figure renders lazily near the viewport, so each frame is scrolled into view first. All content
  * is generic; the step deletes what it made and runs against `--origin` too.
  */
 async function diagramFrameWalk(origin, { admin }) {
@@ -78934,8 +78936,12 @@ async function diagramFrameWalk(origin, { admin }) {
         timeout: 60000,
       });
     };
-    /** A screenshot's median relative luminance (0 black, 1 white). */
-    const median = async (png) =>
+    /**
+     * A screenshot's colour: the median of each sRGB channel (0 to 255). Compared channel by
+     * channel, not as luminance: the default ground panel (oklch 0.985) is within 0.04 of a white
+     * column in linear luminance, but 4 to 6 steps away in every channel.
+     */
+    const colour = async (png) =>
       admin.evaluate(async (data) => {
         const img = new Image();
         img.src = `data:image/png;base64,${data}`;
@@ -78946,19 +78952,13 @@ async function diagramFrameWalk(origin, { admin }) {
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0);
         const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-        const lin = (c) =>
-          c / 255 <= 0.04045
-            ? c / 255 / 12.92
-            : ((c / 255 + 0.055) / 1.055) ** 2.4;
-        const values = [];
-        for (let at = 0; at < px.length; at += 4 * 7)
-          values.push(
-            0.2126 * lin(px[at]) +
-              0.7152 * lin(px[at + 1]) +
-              0.0722 * lin(px[at + 2]),
-          );
-        values.sort((x, y) => x - y);
-        return values[Math.floor(values.length / 2)];
+        const channels = [[], [], []];
+        for (let at = 0; at < px.length; at += 4)
+          for (let c = 0; c < 3; c += 1) channels[c].push(px[at + c]);
+        return channels.map((values) => {
+          values.sort((x, y) => x - y);
+          return values[Math.floor(values.length / 2)];
+        });
       }, png.toString("base64"));
 
     for (const [scheme, name] of [
@@ -78996,6 +78996,18 @@ async function diagramFrameWalk(origin, { admin }) {
         `#m/doc/${doc.body.id}`,
         'img[data-slot="web-figure-picture"]',
       );
+      // A figure renders only when it comes within FIGURE_NEAR_MARGIN (600 px) of the viewport
+      // (`render-figure.tsx` useFigure), so each frame is brought into view before its picture is
+      // awaited; the frames below the fold would otherwise never draw.
+      const frameNodes = admin.locator('[data-slot="web-figure-frame"]');
+      await expect(frameNodes).toHaveCount(4, { timeout: 60000 });
+      for (let at = 0; at < 4; at += 1) {
+        const frame = frameNodes.nth(at);
+        await frame.scrollIntoViewIfNeeded();
+        await expect(
+          frame.locator('img[data-slot="web-figure-picture"]'),
+        ).toBeVisible({ timeout: 60000 });
+      }
       await expect(
         admin.locator('img[data-slot="web-figure-picture"]'),
       ).toHaveCount(4, { timeout: 60000 });
@@ -79050,15 +79062,30 @@ async function diagramFrameWalk(origin, { admin }) {
       );
 
       // 3. One frame per embed: the frame-none picture of a canvas-none diagram stands on the
-      // column, so its pixels read like the column beside it.
+      // column. A ground panel would fill the picture to its edge, so a strip along the
+      // picture's own left edge (outside the diagram's band, which fills most of the middle)
+      // reads like the column beside the figure.
       const picture = admin
-        .locator('[data-slot="web-figure-frame"][data-figure-frame="none"]')
+        .locator(
+          '[data-slot="web-figure-frame"][data-figure-frame="none"] img[data-slot="web-figure-picture"]',
+        )
         .first();
       await picture.scrollIntoViewIfNeeded();
       const box = await picture.boundingBox();
-      const inside = await median(await picture.screenshot());
+      const inside = box
+        ? await colour(
+            await admin.screenshot({
+              clip: {
+                x: box.x + 2,
+                y: box.y,
+                width: 12,
+                height: Math.max(16, box.height),
+              },
+            }),
+          )
+        : null;
       const beside = box
-        ? await median(
+        ? await colour(
             await admin.screenshot({
               clip: {
                 x: Math.max(0, box.x - 24),
@@ -79069,10 +79096,14 @@ async function diagramFrameWalk(origin, { admin }) {
             }),
           )
         : null;
+      const apart =
+        Array.isArray(inside) && Array.isArray(beside)
+          ? Math.max(...inside.map((value, c) => Math.abs(value - beside[c])))
+          : null;
       check(
-        `${who}: the frame-none figure draws no panel: its picture matches the column beside it (${name})`,
-        typeof beside === "number" && Math.abs(inside - beside) < 0.08,
-        `inside ${inside}, beside ${beside}`,
+        `${who}: the frame-none figure draws no panel: its picture's edge is the column's colour (${name})`,
+        typeof apart === "number" && apart <= 2,
+        `inside ${JSON.stringify(inside)}, beside ${JSON.stringify(beside)}`,
       );
       await shot(admin, `dg467-diagram-frames-${name}`);
     }

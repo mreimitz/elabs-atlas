@@ -2,6 +2,10 @@
 
 Run this before any file is written.
 
+## Family first
+
+Name the family and say why in one sentence: explanation (an archetype below), technical assembly ([technical assemblies](technical-assemblies.md)) or object figure ([object figures](object-figures.md)). If removing every word leaves the figure useless, it is an explanation or an assembly; if the page's own words do the explaining, it is an object figure. An object figure follows the concept step and its own plan message at the end of this file; the other two follow the selection below.
+
 ## Selection
 
 1. **Semantic pattern first.** What is the relationship the figure shows? One source to many (fan-out); one centre with many around it (hub-and-spokes); a loop (cycle ring); versions of one thing (stacked cards); the tiers of one system named apart (exploded stack); a platform whose tiers hold parts (layered platform).
@@ -44,3 +48,30 @@ Confirm, or tell me what to change.
 ```
 
 After the owner confirms: set the fixture's `INPUTS` to the request's texts, run `build-all.mjs`, fix the inputs (never the audit) until it reports 0 findings, capture in light and dark.
+
+## The concept step (object figures only)
+
+Before any geometry:
+
+1. Say what the figure sits beside, in one sentence.
+2. Write three concepts, each in this form: "Object, hero part, because ..., how it appears, its one move."
+3. Drop any concept that needs a caption to be understood.
+4. Recommend one.
+
+This is part of the plan message, not a second round of questions. A new, ambiguous commission gets one plan message and waits; work already authorized proceeds. Choose objects with [choosing the object](choosing-the-object.md), the hero with [the hero and its one move](hero-and-one-move.md) and write the assembly as a table ([the assembly table](assembly-table.md)) before building.
+
+## The object figure plan message
+
+```
+Plan: object figure.
+Beside: <what the figure sits next to, one sentence>.
+Concepts:
+  1. <object>, hero <part>, because <reason>; <how it appears>; it <move>.
+  2. ...
+  3. ...
+Recommended: <n>, because <one sentence>.
+Parts (<n>, 8 to 12): <list, base first, hero last>.
+Metaphor: <yes: what stands for what | no: the literal subject>.
+Output: <illustration file | image asset>, a still; light and dark capture reviewed.
+Confirm, or tell me what to change.
+```

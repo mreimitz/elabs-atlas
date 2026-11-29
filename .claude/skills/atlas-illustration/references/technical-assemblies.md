@@ -4,7 +4,7 @@ Owner direction (2026-11-01): use the analytical-engine study as the improved cr
 
 ## Construction before decoration
 
-1. State the technical explanation, then choose the objects that carry it. Mark physical metaphors as such. Do not turn every logical service into fictional hardware.
+1. State the technical explanation, then choose the objects that carry it. Mark physical metaphors as such. Do not turn every logical service into fictional hardware. An object figure ([object figures](object-figures.md)) is the place for a marked metaphor.
 2. Plan silhouette, thickness, orientation tones, mounting surfaces and connection endpoints. A large slab plus surface marks is not a finished assembly.
 3. Use native solid geometry and computed depth order. Keep top/left/right tones distinct. Do not tint all faces uniformly on hover; prefer no hover or whole-assembly lift.
 4. Use meaningful detail: mounted chips, column blocks, cooling fins, connectors, sockets, inset displays. Surface marks belong to their faces. No dangling lines, double outlines or canvas-colored fake holes.

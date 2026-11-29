@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "atlas-authoring",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "adapter": "skill-directory-v1",
   "dependencies": {
     "installer": "Node.js >=20; built-in modules only",
@@ -21,6 +21,10 @@
     "mcp/skills/atlas-illustrations/references/archetype-hub-and-spokes.md",
     "mcp/skills/atlas-illustrations/references/archetype-layered-platform.md",
     "mcp/skills/atlas-illustrations/references/archetype-stacked-cards.md",
+    "mcp/skills/atlas-illustrations/references/assembly-table.md",
+    "mcp/skills/atlas-illustrations/references/choosing-the-object.md",
+    "mcp/skills/atlas-illustrations/references/hero-and-one-move.md",
+    "mcp/skills/atlas-illustrations/references/object-figures.md",
     "mcp/skills/atlas-illustrations/references/repository-authoring.md",
     "mcp/skills/atlas-illustrations/references/selection-and-plan.md",
     "mcp/skills/atlas-illustrations/references/technical-assemblies.md",

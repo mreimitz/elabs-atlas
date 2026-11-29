@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-29T09:22:29Z"
+timestamp: "2026-11-29T09:53:51Z"
 status: "active"
 ---
 
@@ -105,6 +105,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-457-readiness-accepts-a-newer](DG-457-readiness-accepts-a-newer/item.md) — Readiness accepts a newer add-only database schema · `planned`
 * [DG-462-core-tests-under-pack](DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `planned`
+* [DG-463-marketecture-presentation-density-filling](DG-463-marketecture-presentation-density-filling/item.md) — Marketecture presentation density: filling pillars, full bullets, readable chevrons · `planned`
+* [DG-464-story-slide-layout-stretching](DG-464-story-slide-layout-stretching/item.md) — Story slide layout: stretching columns, middle tiles, region-fit diagrams · `planned`
+* [DG-465-story-render-first-call](DG-465-story-render-first-call/item.md) — Story render: first call answers, image links last their lifetime · `planned`
+* [DG-466-mcp-schema-read-for](DG-466-mcp-schema-read-for/item.md) — MCP schema read for story designs · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

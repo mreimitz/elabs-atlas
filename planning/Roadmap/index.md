@@ -75,6 +75,10 @@
 * [Pilot acceptance: the steps only the owner or a live system can do](DG-456-pilot-acceptance/) - Browse pilot acceptance: the steps only the owner or a live system can do.
 * [Readiness accepts a newer add-only database schema](DG-457-readiness-accepts-a-newer/) - Browse readiness accepts a newer add-only database schema.
 * [Core tests pass under an organization pack](DG-462-core-tests-under-pack/) - Browse core tests pass under an organization pack.
+* [Marketecture presentation density: filling pillars, full bullets, readable chevrons](DG-463-marketecture-presentation-density-filling/) - Browse marketecture presentation density: filling pillars, full bullets, readable chevrons.
+* [Story slide layout: stretching columns, middle tiles, region-fit diagrams](DG-464-story-slide-layout-stretching/) - Browse story slide layout: stretching columns, middle tiles, region-fit diagrams.
+* [Story render: first call answers, image links last their lifetime](DG-465-story-render-first-call/) - Browse story render: first call answers, image links last their lifetime.
+* [MCP schema read for story designs](DG-466-mcp-schema-read-for/) - Browse mcp schema read for story designs.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

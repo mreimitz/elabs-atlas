@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Line look profile for object figures"
 description: "An author builds a still object figure in a fine line look: every face filled with the ground, one 1 px outline, a 0.5 px crease ring, four line tones, one hero part drawn as an accent line by default, fitted to a 5:4 plate. It is a valid illustration asset everywhere Atlas shows one, and no existing asset changes."
 tags: ["roadmap", "DG-471"]
-timestamp: "2026-11-29T20:57:00Z"
-status: "blocked"
+timestamp: "2026-11-29T20:58:00Z"
+status: "active"
 depends_on: ["DG-470"]
 release: "unscheduled"
 mcp: "in-item"
@@ -55,6 +55,8 @@ Each milestone above is one bounded deliverable that ends in a commit. Implement
 The crease returns for line figures. The thin line is 0.5 px. The hero is an accent line by default; the dark line and the solid accent part are selectable. Do not re-ask these.
 
 Owner decision 2026-11-29 (milestone 1 stop): line figures take their flat marks from their own new tone, set per theme to meet the 2 to 2.5 target; the existing `ink-faint` keeps its values, so existing pictures do not change. Rule 3's targets are the pass condition, not its suggested sources: `ink-edge` and `ink-mid` take the theme colours that meet them (measured: `--muted-foreground` and `--border-strong`).
+
+Owner decision 2026-11-29 (milestone 4b stop): the solid accent part's side tone is computed from each theme's own accent, one fixed step darker, so every theme, including saved ones, gets a matching side without any theme edit. It is not an authored theme role.
 
 ## Boundaries
 

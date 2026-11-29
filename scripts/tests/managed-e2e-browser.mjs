@@ -91720,6 +91720,13 @@ async function stalePinsWalk(origin, { admin, adminName }) {
     );
     const after = await api(admin, "GET", `/api/v1/documents/${doc.body?.id}`);
     const head = after.body?.headRevisionId;
+    // The first save stored the text with its heading ids (`{#s-…}`), so
+    // Update pins must re-save that stored text, not the submitted one.
+    const before = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${doc.body?.id}/revisions/${pinnedAt}`,
+    );
     const revision = await api(
       admin,
       "GET",
@@ -91738,11 +91745,13 @@ async function stalePinsWalk(origin, { admin, adminName }) {
     check(
       "DG-469: the new revision keeps the text and pins the diagram's head",
       head !== pinnedAt &&
-        revision.body?.yaml === text &&
+        typeof before.body?.yaml === "string" &&
+        before.body.yaml.includes(`::diagram{ref=ws/${diagram.body?.id}}`) &&
+        revision.body?.yaml === before.body.yaml &&
         pinned.body?.embeds?.[0]?.target?.revisionId ===
           diagramAfter.body?.headRevisionId &&
         (pinned.body?.stalePins ?? []).length === 0,
-      `${head} ${pinned.body?.embeds?.[0]?.target?.revisionId} ${diagramAfter.body?.headRevisionId}`,
+      `${head} ${pinned.body?.embeds?.[0]?.target?.revisionId} ${diagramAfter.body?.headRevisionId} sameText=${revision.body?.yaml === before.body?.yaml}`,
     );
     check(
       "DG-469: no page or server errors",

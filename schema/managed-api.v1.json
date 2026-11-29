@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.23.0",
+    "version": "1.24.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -22087,6 +22087,10 @@
           "remaining": {
             "type": "integer",
             "minimum": 0
+          },
+          "email": {
+            "const": "off",
+            "description": "DG-403 (1.24.0, contract E1 criterion 3): present only when the deployment sends no email (`ATLAS_MAIL=none`); then nothing was sent, claimed, limited or audited, `sent` and `skipped` are 0, and `remaining` counts everyone still waiting (each already has the in-app Fixed in entry)."
           }
         },
         "required": ["version", "sent", "skipped", "remaining"],
@@ -22257,7 +22261,7 @@
       },
       "AnnouncementOverview": {
         "type": "object",
-        "description": "DG-312: the Announcements tab. `recipients`: the people an announcement would reach now, the caller included. `email`: whether this server can send email for the caller's sign-in (delegated mail); without it every send and test is 503.",
+        "description": "DG-312: the Announcements tab. `recipients`: the people an announcement would reach now, the caller included. `email`: whether this server can send email for the caller's sign-in (delegated mail); without it every send and test is 503, or 409 `conflict` where the deployment sends no email by choice (`ATLAS_MAIL=none`, DG-403, 1.24.0).",
         "properties": {
           "recipients": {
             "type": "integer",
@@ -29839,13 +29843,35 @@
         "additionalProperties": false
       },
       "InvitationEmailResult": {
-        "type": "object",
-        "description": "Microsoft Graph accepted the invitation email for delivery from the administrator's own mailbox (owner decision 2026-10-11). `recipient` is the address the directory gives for the person: mail, else user principal name.",
-        "properties": {
-          "recipient": { "type": "string", "minLength": 3, "maxLength": 320 }
-        },
-        "required": ["recipient"],
-        "additionalProperties": false
+        "description": "Either Microsoft Graph accepted the invitation email for delivery from the administrator's own mailbox (owner decision 2026-10-11): `recipient` is the address the directory gives for the person, mail, else user principal name. Or (DG-403, 1.24.0, contract E1 criterion 3) the deployment sends no email (`ATLAS_MAIL=none`): `status` `not-sent` and `link`, the configured public origin the person signs in at, for the administrator to pass on with the copied invitation; nothing was sent, limited or audited.",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "recipient": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 320
+              }
+            },
+            "required": ["recipient"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": { "const": "not-sent" },
+              "link": {
+                "type": "string",
+                "format": "uri",
+                "minLength": 8,
+                "maxLength": 2048
+              }
+            },
+            "required": ["status", "link"],
+            "additionalProperties": false
+          }
+        ]
       },
       "OrphanedFolder": {
         "type": "object",

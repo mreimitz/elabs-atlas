@@ -1,4 +1,10 @@
-import { canSendMail, mailOf, senderFor, sendThroughMail } from "./mail.mjs";
+import {
+  canSendMail,
+  mailOf,
+  mailOff,
+  senderFor,
+  sendThroughMail,
+} from "./mail.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { createServiceContext, validateRequest } from "./service-context.mjs";
@@ -202,11 +208,16 @@ export function createAnnouncementServices(config) {
 
   // DG-403: the mail port (mail.mjs); without one, today's Graph send
   // through the directory.
-  const mail = mailOf(config);
+  const port = mailOf(config);
+  // DG-403 B2 (contract E1 criterion 3): with `ATLAS_MAIL=none` the
+  // deployment sends no email by choice, so a test, send or retry is 409
+  // `conflict` (nothing is written, claimed or limited), never an outage;
+  // the overview's `email` is false and the tab says so first.
   const mailer = () => {
-    if (!canSendMail(mail, { bulk: true }) || !config.origin)
+    if (mailOff(port)) throw refusal("conflict", "email");
+    if (!canSendMail(port, { bulk: true }) || !config.origin)
       throw refusal("unavailable", "email");
-    return mail;
+    return port;
   };
 
   /** The release `version` as the email takes it, else invalid-input. */
@@ -255,7 +266,7 @@ export function createAnnouncementServices(config) {
    * thrown; after, it stops. Resolves to `{sent}` (batches this call sent).
    */
   async function deliver(actor, id, from, message) {
-    const directory = mailer();
+    const mail = mailer();
     const batches = await c.store.read(async (tx) => {
       await c.authenticate(tx, actor, { effect: "mutation" });
       return tx.announcements.batches({ ids: [id] });
@@ -314,8 +325,8 @@ export function createAnnouncementServices(config) {
       const left = claim.recipientIds.length - bcc.length;
       let outcome;
       try {
-        outcome = await sendThroughMail(directory, {
-          from: senderFor(directory, actor.id),
+        outcome = await sendThroughMail(mail, {
+          from: senderFor(mail, actor.id),
           to: { sender: true },
           bcc,
           message,
@@ -409,7 +420,7 @@ export function createAnnouncementServices(config) {
             tenantId,
             senderId: actor.id,
           }),
-          email: canSendMail(mail, { bulk: true }) && Boolean(config.origin),
+          email: canSendMail(port, { bulk: true }) && Boolean(config.origin),
           releases: notes.map((note) => ({
             version: note.version,
             date: note.date ?? null,
@@ -482,7 +493,7 @@ export function createAnnouncementServices(config) {
     async sendTest({ actor, input, requestId }) {
       const draft = announcementDraft(input);
       const notes = await release(draft.releaseVersion);
-      const directory = mailer();
+      const mail = mailer();
       const fingerprint = announcementFingerprint(draft);
       const id = randomUUID();
       const started = await c.store.transaction(async (tx) => {
@@ -522,8 +533,8 @@ export function createAnnouncementServices(config) {
       const message = email(draft, notes, started.name, true);
       let outcome;
       try {
-        outcome = await sendThroughMail(directory, {
-          from: senderFor(directory, actor.id),
+        outcome = await sendThroughMail(mail, {
+          from: senderFor(mail, actor.id),
           to: { sender: true },
           bcc: [],
           message,

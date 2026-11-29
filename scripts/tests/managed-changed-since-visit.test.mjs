@@ -141,7 +141,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.20.0 (DG-343) the named rule on a refusal's error body; 1.21.0 (DG-371) a scene's and the story default's autoplay duration.
   // 1.22.0 (DG-389) the release (version, build, commit) of GET /api/version.
   // 1.23.0 (DG-469) the stale pins of the references answer and of a review.
-  assert.equal(managedContract.info.version, "1.23.0");
+  // 1.24.0 (DG-403) email off: the invitation email's not-sent answer, the fix notice's email off, the announcement 409.
+  assert.equal(managedContract.info.version, "1.24.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

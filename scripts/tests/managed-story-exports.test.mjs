@@ -2129,7 +2129,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.20.0 (DG-343) the named rule on a refusal's error body; 1.21.0 (DG-371) a scene's and the story default's autoplay duration.
   // 1.22.0 (DG-389) the release (version, build, commit) of GET /api/version.
   // 1.23.0 (DG-469) the stale pins of the references answer and of a review.
-  assert.equal(contract.info.version, "1.23.0");
+  // 1.24.0 (DG-403) email off: the invitation email's not-sent answer, the fix notice's email off, the announcement 409.
+  assert.equal(contract.info.version, "1.24.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

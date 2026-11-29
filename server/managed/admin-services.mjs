@@ -3,7 +3,13 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import contract from "./managed-contract.mjs";
 import { StoreError } from "./store-errors.mjs";
-import { canSendMail, mailOf, senderFor, sendThroughMail } from "./mail.mjs";
+import {
+  canSendMail,
+  mailOf,
+  mailOff,
+  senderFor,
+  sendThroughMail,
+} from "./mail.mjs";
 import { directorySignInRequired } from "./identity-errors.mjs";
 import { createCredentialRevocations } from "./identity.mjs";
 import {
@@ -284,14 +290,32 @@ export const ADMINISTRATION_SCHEMAS = deepFreeze({
     additionalProperties: false,
   },
   InvitationEmailResult: {
-    type: "object",
     description:
-      "Microsoft Graph accepted the invitation email for delivery from the administrator's own mailbox (owner decision 2026-10-11). `recipient` is the address the directory gives for the person: mail, else user principal name.",
-    properties: {
-      recipient: { type: "string", minLength: 3, maxLength: 320 },
-    },
-    required: ["recipient"],
-    additionalProperties: false,
+      "Either Microsoft Graph accepted the invitation email for delivery from the administrator's own mailbox (owner decision 2026-10-11): `recipient` is the address the directory gives for the person, mail, else user principal name. Or (DG-403, 1.24.0, contract E1 criterion 3) the deployment sends no email (`ATLAS_MAIL=none`): `status` `not-sent` and `link`, the configured public origin the person signs in at, for the administrator to pass on with the copied invitation; nothing was sent, limited or audited.",
+    oneOf: [
+      {
+        type: "object",
+        properties: {
+          recipient: { type: "string", minLength: 3, maxLength: 320 },
+        },
+        required: ["recipient"],
+        additionalProperties: false,
+      },
+      {
+        type: "object",
+        properties: {
+          status: { const: "not-sent" },
+          link: {
+            type: "string",
+            format: "uri",
+            minLength: 8,
+            maxLength: 2048,
+          },
+        },
+        required: ["status", "link"],
+        additionalProperties: false,
+      },
+    ],
   },
   OrphanedFolder: {
     type: "object",
@@ -1279,6 +1303,16 @@ export function createAdminServices(config) {
         if (!person || !inviter) throw new StoreError("not-found");
         return { objectId: person.objectId, inviterName: inviter.displayName };
       });
+      // DG-403 B2 (contract E1 criterion 3): with `ATLAS_MAIL=none` nothing
+      // is sent, limited or audited; the answer is the address the person
+      // signs in at, for the administrator to pass on (Copy invitation).
+      if (mailOff(mailer) && invitationOrigin)
+        return {
+          value: validateAdministrationModel("InvitationEmailResult", {
+            status: "not-sent",
+            link: invitationOrigin,
+          }),
+        };
       if (!canSendMail(mailer)) throw new StoreError("unavailable");
       let message;
       try {

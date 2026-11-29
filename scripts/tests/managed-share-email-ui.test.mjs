@@ -231,6 +231,79 @@ test("each person's outcome is reported by name or count", async () => {
   }
 });
 
+test("DG-403 B2 email off (ATLAS_MAIL none): the not-emailed notice offers Copy note for a folder and Copy link for an item, with the text the dialog passes; sent people get none", async () => {
+  const { productName } = await load("src/pack/wording.ts");
+  const notices = [];
+  const environment = {
+    ...browser().environment,
+    notify: (...notice) => notices.push(notice),
+  };
+  const notSentAll = ({ recipients }) =>
+    respond(200, {
+      items: recipients.map(({ objectId }) => ({
+        objectId,
+        status: "not-sent",
+      })),
+    });
+  const note = email.SHARE_EMAIL_LABELS.folderNote(
+    "Plans <Q4>",
+    "https://atlas.example.com",
+  );
+  assert.equal(
+    note,
+    `I shared the folder “Plans <Q4>” with you in ${productName}. Open https://atlas.example.com and find it under Shared with me.`,
+  );
+  const { client: off } = client(notSentAll);
+  await email.emailAddedPeople(
+    off,
+    { subjectId: SUBJECT, folderId: FOLDER, people: [bob, carol] },
+    { environment, copy: { kind: "note", text: note } },
+  );
+  assert.deepEqual(notices, [
+    [
+      "warning",
+      "Atlas could not email 2 people. Let them know yourself.",
+      { label: "Copy note", text: note },
+    ],
+  ]);
+  // An item has an address of its own: Copy link.
+  notices.length = 0;
+  const link = "https://atlas.example.com/#m/doc/" + uuid(7009);
+  const { client: item } = client(notSentAll);
+  await email.emailAddedPeople(
+    item,
+    { subjectId: SUBJECT, folderId: FOLDER, people: [bob] },
+    { environment, copy: { kind: "link", text: link } },
+  );
+  assert.deepEqual(notices, [
+    [
+      "warning",
+      "Atlas could not email Bob Example. Let them know yourself.",
+      { label: "Copy link", text: link },
+    ],
+  ]);
+
+  // Sent people get no action; without copy text the notice is as before.
+  notices.length = 0;
+  const { client: sent } = client(sentAll);
+  await email.emailAddedPeople(
+    sent,
+    { subjectId: SUBJECT, folderId: FOLDER, people: [bob] },
+    { environment, copy: { kind: "note", text: note } },
+  );
+  assert.deepEqual(notices, [["success", "Atlas emailed Bob Example"]]);
+  notices.length = 0;
+  const { client: plain } = client(notSentAll);
+  await email.emailAddedPeople(
+    plain,
+    { subjectId: SUBJECT, folderId: FOLDER, people: [bob] },
+    { environment },
+  );
+  assert.deepEqual(notices, [
+    ["warning", "Atlas could not email Bob Example. Let them know yourself."],
+  ]);
+});
+
 test("past 30 people, only the first 30 are asked for and the rest are reported", async () => {
   const people = Array.from({ length: 32 }, (_, n) => ({
     tenantId: TENANT,

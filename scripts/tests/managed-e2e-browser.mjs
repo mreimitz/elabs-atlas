@@ -294,11 +294,13 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    outside the employees group, is refused at sign-in; the administrator finds her through
  *    Users → "Invite colleague", invites her (201) and sees the invitation message with this
  *    origin; her row shows Invited; Eve then signs in. The invited dialog and Eve's row menu
- *    offer "Send invitation email" (owner decision 2026-10-11; not clicked: the development
- *    sign-in has no mailbox and answers 503), and only the administrator's own row offers
- *    "Email me a test invitation" (owner request 2026-10-12; not clicked, same reason). The
- *    administrator cancels the invitation (200): Eve's session ends and her next sign-in is
- *    refused again.
+ *    offer "Send invitation email" (owner decision 2026-10-11). On the harness server, which
+ *    sends no email (ATLAS_MAIL none, DG-403), both are clicked: each answers 200 not-sent
+ *    with the sign-in link and says "Email isn't available here — copy the invitation
+ *    instead."; the row's notice offers Copy invitation, the done view's does not (the dialog
+ *    has its own). Only the administrator's own row offers "Email me a test invitation"
+ *    (owner request 2026-10-12; not clicked). The administrator cancels the invitation (200):
+ *    Eve's session ends and her next sign-in is refused again.
  * 24. Escape backs out one layer (DG-186), in the light and the dark theme: Escape closes the
  *    Create dialog's folder list and the explorer's New menu with no trace 150 ms later, focus
  *    back on the trigger, and a click where they were changes nothing; an Access dialog over
@@ -6914,6 +6916,17 @@ async function shareWithEveryone(
           hasText: `Atlas could not email ${colleagueName}. Let them know yourself.`,
         }),
       ).toBeVisible({ timeout: 30000 }),
+  );
+  await verify(
+    `${by}: the notice offers Copy note for the folder, which has no address of its own (DG-403)`,
+    () =>
+      expect(
+        owner
+          .locator('[data-sonner-toast][data-type="warning"]', {
+            hasText: `Atlas could not email ${colleagueName}. Let them know yourself.`,
+          })
+          .getByRole("button", { name: "Copy note", exact: true }),
+      ).toBeVisible(),
   );
   await shot(owner, "owner-share-email-not-sent");
 
@@ -59299,6 +59312,52 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
       "dialog-shell-primary",
     ],
   });
+  const invitationEmail = (path) =>
+    /^\/api\/v1\/admin\/users\/[^/]+\/invitation\/email$/.test(path);
+  const emailOffToast = admin.locator('[data-sonner-toast][data-type="info"]', {
+    hasText: "Email isn't available here — copy the invitation instead.",
+  });
+  if (harnessStarted) {
+    // DG-403 B2: the harness server sends no email (ATLAS_MAIL none), a choice, not an error.
+    const emails = [];
+    const collectEmails = (response) => {
+      if (answers("POST", invitationEmail)(response))
+        emails.push(
+          response
+            .json()
+            .catch(() => null)
+            .then((body) => ({ status: response.status(), body })),
+        );
+    };
+    admin.on("response", collectEmails);
+    await dialog.getByRole("button", { name: "Send invitation email" }).click();
+    await verify(
+      `${adminName}: with email off the done view says so for each invited person`,
+      () => expect(emailOffToast).toHaveCount(2, { timeout: 30000 }),
+    );
+    admin.off("response", collectEmails);
+    const sent = await Promise.all(emails);
+    check(
+      `${adminName}: with email off each invitation email is answered 200 not-sent with the sign-in link`,
+      sent.length === 2 &&
+        sent.every(
+          ({ status, body }) =>
+            status === 200 &&
+            body?.status === "not-sent" &&
+            typeof body.link === "string",
+        ),
+      JSON.stringify(sent),
+    );
+    await verify(
+      `${adminName}: the done view's notice has no Copy invitation of its own (the dialog has one)`,
+      async () => {
+        await expect(emailOffToast.first()).toBeVisible();
+        await expect(
+          emailOffToast.getByRole("button", { name: "Copy invitation" }),
+        ).toHaveCount(0);
+      },
+    );
+  }
   await dialog.getByRole("button", { name: "Done" }).click();
   await verify(`${adminName}: Eve's and Fay's rows show Invited`, async () => {
     for (const person of ["Eve Newcomer", "Fay Newcomer"])
@@ -59399,6 +59458,35 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
         admin.getByRole("menuitem", { name: "Resend invitation" }),
       ).toBeVisible(),
   );
+  if (harnessStarted) {
+    const resent = admin.waitForResponse(answers("POST", invitationEmail), {
+      timeout: 30000,
+    });
+    await admin.getByRole("menuitem", { name: "Resend invitation" }).click();
+    const answer = await resent;
+    const body = await answer.json().catch(() => null);
+    check(
+      `${adminName}: with email off Resend invitation is answered 200 not-sent with the sign-in link`,
+      answer.status() === 200 &&
+        body?.status === "not-sent" &&
+        typeof body.link === "string",
+      `${answer.status()} ${JSON.stringify(body)}`,
+    );
+    await verify(
+      `${adminName}: the row's notice says email is off and offers Copy invitation`,
+      () =>
+        expect(
+          emailOffToast
+            .filter({
+              has: admin.getByRole("button", { name: "Copy invitation" }),
+            })
+            .first(),
+        ).toBeVisible({ timeout: 30000 }),
+    );
+    await settings
+      .getByRole("button", { name: "Actions for Eve Newcomer" })
+      .click();
+  }
   await admin.getByRole("menuitem", { name: "Revoke invitation…" }).click();
   const confirm = admin.getByRole("alertdialog", {
     name: "Revoke the invitation for Eve Newcomer?",
@@ -77742,8 +77830,9 @@ async function announcementsWalk(origin, { admin, adminName }) {
 
   // 3. Compose, preview, test and the confirmation. The walk's hosted mode has no mail, so the
   // tab would keep both buttons off: the walk reports email on the overview to that page alone
-  // (the server's own answer, one field changed) to reach them. The test's 503 is the server's
-  // own answer, only marked, so the run's 5xx sweep leaves it out. Nothing is ever sent to all.
+  // (the server's own answer, one field changed) to reach them. With email off the test answers
+  // 409 (DG-403); a 503 where mail cannot send now is the server's own answer, only marked, so
+  // the run's 5xx sweep leaves it out. Nothing is ever sent to all.
   const overviewPath = "**/api/v1/admin/announcements";
   const withEmail = async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -77820,10 +77909,23 @@ async function announcementsWalk(origin, { admin, adminName }) {
           );
       },
     );
+    // DG-403 B2: the walk's own hosted mode sends no email (`ATLAS_MAIL=none`): exactly 409
+    // `conflict`. With `--origin` the deployment may also send (200) or have Graph mail that
+    // cannot send now (503, as before).
+    const testAnswer =
+      answer.status() === 200 ? null : await answer.json().catch(() => null);
+    const emailOff =
+      answer.status() === 409 &&
+      testAnswer?.code === "conflict" &&
+      testAnswer?.error === "Email isn't available on this server.";
     check(
-      `${who}: the test is answered 200, or 503 without mail`,
-      answer.status() === 200 || answer.status() === 503,
-      `${answer.status()}`,
+      harnessStarted
+        ? `${who}: with email off the test is answered 409 conflict`
+        : `${who}: the test is answered 200, 409 conflict with email off, or 503 when mail cannot send now`,
+      harnessStarted
+        ? emailOff
+        : answer.status() === 200 || emailOff || answer.status() === 503,
+      `${answer.status()} ${JSON.stringify(testAnswer)}`,
     );
     await section.locator('[data-slot="announcement-send"]').click();
     const confirm = admin.getByRole("alertdialog");

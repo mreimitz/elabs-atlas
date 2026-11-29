@@ -14,6 +14,7 @@ import { ANNOUNCEMENT_BATCH_SIZE } from "../../server/managed/repositories/annou
 import { BULK_MAIL_BCC_MAX } from "../../server/managed/directory.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { createMail } from "../../server/managed/mail.mjs";
 import { EMAIL_ATTACHMENTS } from "../../server/managed/atlas-email.mjs";
 import {
   failure,
@@ -287,7 +288,10 @@ function memoryStore({ people = 0, extra = [] } = {}) {
   };
 }
 
-function servicesWith(store, { sendBulkMail, clock, origin = ORIGIN } = {}) {
+function servicesWith(
+  store,
+  { sendBulkMail, clock, origin = ORIGIN, mail } = {},
+) {
   let now = NOW;
   const time = clock ?? (() => now);
   return createAnnouncementServices({
@@ -301,6 +305,7 @@ function servicesWith(store, { sendBulkMail, clock, origin = ORIGIN } = {}) {
       }),
     },
     directory: sendBulkMail ? { sendBulkMail } : undefined,
+    ...(mail ? { mail } : {}),
     origin,
     releases: async () => RELEASES,
   });
@@ -848,6 +853,41 @@ test("without a mail service the overview says so and test and send are unavaila
   assert.equal(store.announcements.length, 0);
 });
 
+test("DG-403 B2: with email off (ATLAS_MAIL none) the overview says so and test, send and retry are 409 conflict, writing nothing", async () => {
+  const store = memoryStore({ people: 3 });
+  // A stopped announcement from before email was turned off.
+  const failing = mailbox(() => ({ status: "unavailable" }));
+  const stopped = await servicesWith(store, failing).send({
+    actor: admin,
+    input: draft({ subject: "Before" }),
+    idempotencyKey: randomUUID(),
+    requestId: "r0",
+  });
+  assert.equal(stopped.status, "failed");
+  const off = createMail({ identityKind: "development" });
+  assert.equal(off.adapter, "none");
+  const services = servicesWith(store, { mail: off });
+  assert.equal((await services.overview({ actor: admin })).email, false);
+  const before = JSON.stringify(store.batches);
+  for (const call of [
+    () => services.sendTest({ actor: admin, input: draft(), requestId: "r" }),
+    () =>
+      services.send({
+        actor: admin,
+        input: draft(),
+        idempotencyKey: randomUUID(),
+        requestId: "r",
+      }),
+    () => services.retry({ actor: admin, id: stopped.id, requestId: "r" }),
+  ])
+    await assert.rejects(
+      call(),
+      (error) => error.code === "conflict" && error.reason === "email",
+    );
+  assert.equal(store.announcements.length, 1);
+  assert.equal(JSON.stringify(store.batches), before);
+});
+
 test("every service answers a non-administrator not-found", async () => {
   const store = memoryStore({ people: 3 });
   store.subjects.get(personId(1)).displayName = "Employee";
@@ -1100,4 +1140,45 @@ test("routes: the refusals carry their sentence", async (t) => {
   const email = await send(port, "admin", requests[2]);
   assert.equal(email.status, 503);
   assert.equal(email.json.error, "Email isn't available on this server.");
+});
+
+test("routes (DG-403 B2): email off is 409 conflict with the same sentence, never a server error", async (t) => {
+  // Real announcement services over the mail port the development sign-in composes (`none`).
+  const store = memoryStore({ people: 3 });
+  // A stopped announcement from before email was turned off, so retry reaches the mail check.
+  const stopped = await servicesWith(
+    store,
+    mailbox(() => ({ status: "unavailable" })),
+  ).send({
+    actor: admin,
+    input: draft({ subject: "Before" }),
+    idempotencyKey: randomUUID(),
+    requestId: "r0",
+  });
+  assert.equal(stopped.status, "failed");
+  const mail = createMail({ identityKind: "development" });
+  assert.equal(mail.adapter, "none");
+  const stub = stubServices();
+  const port = await serve(t, {
+    identity,
+    admin: stub.admin,
+    announcements: announcementAdapter({
+      announcements: servicesWith(store, { mail }),
+    }),
+  });
+  const overview = await send(port, "admin", requests[0]);
+  assert.equal(overview.status, 200, overview.body);
+  assert.equal(overview.json.email, false);
+  const retry = `/api/v1/admin/announcements/${stopped.id}/retry`;
+  for (const [request, extra] of [
+    [requests[2], {}],
+    [requests[3], {}],
+    [requests[4], { path: retry }],
+  ]) {
+    const off = await send(port, "admin", request, extra);
+    assert.equal(off.status, 409, `${extra.path ?? request.path} ${off.body}`);
+    assert.equal(off.json.code, "conflict");
+    assert.equal(off.json.error, "Email isn't available on this server.");
+  }
+  assert.equal(store.announcements.length, 1);
 });

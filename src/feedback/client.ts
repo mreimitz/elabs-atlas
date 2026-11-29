@@ -51,6 +51,8 @@ export interface FeedbackFixNoticeResult {
   sent: number;
   skipped: number;
   remaining: number;
+  /** DG-403: the deployment sends no email (`ATLAS_MAIL=none`); nothing was sent. */
+  email?: "off";
 }
 
 export interface FeedbackContext {
@@ -236,6 +238,11 @@ export function parseFeedbackFixNoticeResult(
     sent: count(v.sent),
     skipped: count(v.skipped),
     remaining: count(v.remaining),
+    ...(v.email === undefined
+      ? {}
+      : v.email === "off"
+        ? { email: "off" as const }
+        : invalid()),
   };
 }
 

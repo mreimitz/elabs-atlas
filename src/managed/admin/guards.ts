@@ -79,10 +79,13 @@ export interface SignOutResult {
   revokedApiKeys: number;
 }
 
-/** Microsoft accepted the invitation email; `recipient` is the directory's address. */
-export interface InvitationEmailResult {
-  recipient: string;
-}
+/**
+ * Microsoft accepted the invitation email (`recipient`, the directory's address), or the
+ * deployment sends no email (DG-403, `ATLAS_MAIL=none`): `not-sent` with `link`, the public
+ * origin the person signs in at, for the administrator to pass on with the copied invitation.
+ */
+export type InvitationEmailResult =
+  { recipient: string } | { status: "not-sent"; link: string };
 
 /** A team folder whose explicit owners are all ineligible or suspended. */
 export interface OrphanedFolder {
@@ -328,6 +331,17 @@ export function parseInvitationEmailResult(
   value: unknown,
   where = "InvitationEmailResult",
 ): InvitationEmailResult {
+  if (value !== null && typeof value === "object" && "status" in value) {
+    const v = shape(value, where, ["status", "link"]);
+    return {
+      status: oneOf(v.status, `${where}.status`, ["not-sent"] as const),
+      link: string(v.link, `${where}.link`, {
+        min: 8,
+        max: 2048,
+        pattern: /^https?:\/\/[^\s]+$/,
+      }),
+    };
+  }
   const v = shape(value, where, ["recipient"]);
   return {
     recipient: string(v.recipient, `${where}.recipient`, { min: 3, max: 320 }),

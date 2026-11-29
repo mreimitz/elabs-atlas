@@ -89,7 +89,9 @@ export function smtpConnectionOptions(config) {
     secure: config.tls === "implicit",
     requireTLS: config.tls === "starttls",
     ignoreTLS: config.tls === "none",
-    tls: { minVersion: "TLSv1.2" },
+    // As the database connection (postgres-options.mjs): TLS 1.2 or newer
+    // and a certificate the system trusts, stated rather than inherited.
+    tls: { minVersion: "TLSv1.2", rejectUnauthorized: true },
     connectionTimeout: TIMEOUT_MS.connection,
     greetingTimeout: TIMEOUT_MS.greeting,
     socketTimeout: TIMEOUT_MS.socket,

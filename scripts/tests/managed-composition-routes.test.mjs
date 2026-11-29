@@ -14,6 +14,9 @@ import {
   loadManagedConfig,
 } from "../../server/managed/config.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
+import { createNoMail, mailPort } from "../../server/managed/mail.mjs";
+import { createFeedbackServices } from "../../server/managed/feedback-services.mjs";
+import { createAnnouncementServices } from "../../server/managed/announcement-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import {
   API_KEY_CREDENTIAL,
@@ -489,6 +492,40 @@ test("the composed reads offer component_list's kind-selected candidate query", 
     answer,
   );
   assert.deepEqual(asked, [input]);
+  await composed.close();
+});
+
+test("DG-403 B2: the one composed mail port reaches the invitation, sharing, fix notice and announcement services", async () => {
+  const port = mailPort({ adapter: "none", system: createNoMail() });
+  const asked = [];
+  const received = {};
+  const recording = (name, real) => (config) => {
+    received[name] = config.mail;
+    return real(config);
+  };
+  const { calls, seams } = recordingSeams({
+    createMail: (options) => {
+      asked.push(options.identityKind);
+      return port;
+    },
+    createFeedbackServices: recording("feedback", createFeedbackServices),
+    createAnnouncementServices: recording(
+      "announcement",
+      createAnnouncementServices,
+    ),
+  });
+  const composed = composeManagedServices({
+    services: { identity: configInput, cursorKeys },
+    seams,
+  });
+  const config = (name) => calls.find((call) => call.name === name).config;
+  assert.deepEqual(asked, ["entra"]);
+  // Invitation email (admin), folder and asset sharing email (folder), fix
+  // notices (feedback) and announcements: the same port instance.
+  assert.equal(config("admin").mail, port, "admin");
+  assert.equal(config("folder").mail, port, "folder");
+  assert.equal(received.feedback, port, "feedback");
+  assert.equal(received.announcement, port, "announcement");
   await composed.close();
 });
 

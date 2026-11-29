@@ -19,6 +19,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { runnerImport } from "vite";
+import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
@@ -949,6 +950,20 @@ test("DG-309 client: Send fix notices posts the version with the CSRF token", as
   assert.equal(post.init.method, "POST");
   assert.equal(post.init.headers["X-CSRF-Token"], "t".repeat(43));
   assert.deepEqual(JSON.parse(post.init.body), { version: "v1.2" });
+});
+
+test("DG-403 B2 client: with email off the fix notice answer keeps email off; any other email value is refused", () => {
+  const off = {
+    version: "v1.2",
+    sent: 0,
+    skipped: 0,
+    remaining: 2,
+    email: "off",
+  };
+  assert.equal(managedValidator("FeedbackFixNoticeResult")(off), true);
+  assert.deepEqual(fb.parseFeedbackFixNoticeResult(off), off);
+  for (const email of ["on", null, true])
+    assert.throws(() => fb.parseFeedbackFixNoticeResult({ ...off, email }));
 });
 
 test("feedback overlay: a named dialog accepts keyboard-only details and guards description-only drafts", async () => {

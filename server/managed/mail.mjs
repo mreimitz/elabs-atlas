@@ -151,6 +151,10 @@ export function createGraphDelegatedMail({ directory } = {}) {
       sendAsPerson: single || bulk,
       sendAsSystem: false,
     }),
+    // `single`: one message to one member (directory `sendMail`); `bulk`: a
+    // BCC message (`sendBulkMail`). Either makes the person a sender, but a
+    // single message needs `single` (canSendMail).
+    single,
     bulk,
     async send({ from, to, bcc, subject, html, attachments }) {
       if (from.kind !== "person")
@@ -222,10 +226,9 @@ export function mailConfigFrom(input, { identityKind } = {}) {
   const fallback = identityKind === "entra" ? "graph-delegated" : "none";
   if (input === null || input === undefined)
     return Object.freeze({ status: "default", adapter: fallback });
-  const adapter =
-    typeof input.adapter === "string" && input.adapter.trim() !== ""
-      ? input.adapter.trim()
-      : fallback;
+  const selected =
+    typeof input.adapter === "string" && input.adapter.trim() !== "";
+  const adapter = selected ? input.adapter.trim() : fallback;
   if (!MAIL_ADAPTERS.includes(adapter))
     return Object.freeze({
       status: "invalid",
@@ -233,11 +236,22 @@ export function mailConfigFrom(input, { identityKind } = {}) {
       reason: "unknown-adapter",
     });
   const smtp = input.smtp ? smtpConfigFrom(input.smtp) : null;
+  // `smtp` that does not validate: with Entra sign-in every message a person
+  // triggers still goes from their own mailbox (graph-delegated), so only
+  // the system sender is missing; otherwise nothing can be sent.
   if (adapter === "smtp" && smtp?.status !== "configured")
     return Object.freeze({
       status: "invalid",
-      adapter: "none",
+      adapter: identityKind === "entra" ? "graph-delegated" : "none",
       reason: smtp?.reason ?? "smtp-not-configured",
+    });
+  // Usable SMTP settings without `ATLAS_MAIL` and without Entra: the default
+  // is `none`, so they send nothing; say so instead of ignoring them.
+  if (!selected && adapter === "none" && smtp?.status === "configured")
+    return Object.freeze({
+      status: "invalid",
+      adapter: "none",
+      reason: "smtp-adapter-not-selected",
     });
   // graph-delegated: an SMTP block adds the system sender only when usable.
   return Object.freeze({
@@ -254,8 +268,9 @@ export function mailConfigFrom(input, { identityKind } = {}) {
  * `personMailbox` says whether people have their own mailbox (Entra
  * sign-in; by default whenever a person sender is given): then a message a
  * person triggers is sent as that person or not at all. `triggered` is how
- * such a message goes: `{ kind, able, bulk }` (the sender kind, whether it
- * can send, whether it can send a BCC message).
+ * such a message goes: `{ kind, able, single, bulk }` (the sender kind,
+ * whether it can send at all, whether it can send one message to one
+ * member, whether it can send a BCC message).
  */
 export function mailPort({
   adapter,
@@ -267,9 +282,12 @@ export function mailPort({
     sendAsPerson: person?.capabilities.sendAsPerson === true,
     sendAsSystem: system?.capabilities.sendAsSystem === true,
   });
+  // `single`: whether one message to one member can go (an adapter without
+  // a `single` flag sends both kinds); `bulk`: whether a BCC message can.
   const asPerson = Object.freeze({
     kind: "person",
     able: capabilities.sendAsPerson,
+    single: capabilities.sendAsPerson && person.single !== false,
     bulk: capabilities.sendAsPerson && person.bulk === true,
   });
   const triggered =
@@ -277,6 +295,7 @@ export function mailPort({
       ? Object.freeze({
           kind: "system",
           able: true,
+          single: system.single !== false,
           bulk: system.bulk === true,
         })
       : asPerson;
@@ -313,7 +332,9 @@ export function mailPort({
  * `directory` the identity principals (Graph send and the recipient lookup
  * of `smtp`); `logger` receives `mail-unavailable` with a reason when a
  * setting is not usable, never a value; `smtpTransport` is a test seam.
- * Never throws: a setting that is not usable composes `none`.
+ * Never throws: SMTP settings that are not usable compose `graph-delegated`
+ * with Entra sign-in (each person's own mailbox, no system sender) and
+ * `none` otherwise; an unknown adapter composes `none`.
  */
 export function createMail({
   config,
@@ -364,11 +385,20 @@ export const mailOf = (config, directory = config?.directory) =>
   });
 
 /**
- * Whether the port can send a message a person triggers (`bulk`: a BCC
- * message). With Entra sign-in only the person's own mailbox counts.
+ * Whether the port can send a message a person triggers: one message to
+ * one member (the adapter's single send), or with `bulk` a BCC message.
+ * With Entra sign-in only the person's own mailbox counts.
  */
 export const canSendMail = (mail, { bulk = false } = {}) =>
-  mail.triggered.able === true && (!bulk || mail.triggered.bulk === true);
+  mail.triggered.able === true &&
+  (bulk ? mail.triggered.bulk === true : mail.triggered.single === true);
+
+/**
+ * Whether the deployment sends no email at all by choice (`none`, contract
+ * E1 criterion 3): the routes then answer the copy-link path instead of an
+ * outage, and nothing is attempted, claimed, limited or audited.
+ */
+export const mailOff = (mail) => mail.adapter === "none";
 
 /**
  * Who a message the person `subjectId` triggers comes from: that person

@@ -12,6 +12,9 @@
  * - Every other refusal (email not available here, a read-only session, a recipient the server
  *   refuses) says the same. Only the folder ID, the people's directory IDs and names are kept,
  *   and only until the email is sent.
+ * - DG-403: where nobody was emailed (a deployment that sends no email, `ATLAS_MAIL=none`, answers
+ *   every person `not-sent`), the notice offers Copy link (the item's own address) or, for a
+ *   folder, Copy note (a short note naming it and this Atlas), for the sharer to pass on.
  */
 import { toast } from "@elabs-ai/components-ui";
 import { isManagedApiError, type ManagedClient } from "./client";
@@ -19,6 +22,7 @@ import { CANONICAL_UUID } from "./uuid";
 import { SHARE_EMAIL_MAX, type Grant, type PrincipalDisplay } from "./guards";
 import { managedClient } from "./store";
 import { loginUrl } from "../workspace/client";
+import { productName } from "../pack/wording";
 
 /** A person a save added: who gets the email, and the name the notice uses. */
 export interface ShareEmailPerson {
@@ -45,7 +49,21 @@ export const SHARE_EMAIL_LABELS = {
       ? `Atlas could not email ${names[0]}. Let them know yourself.`
       : `Atlas could not email ${names.length} people. Let them know yourself.`,
   consent: "Microsoft will ask you to allow Atlas to send email for you",
+  copyLink: "Copy link",
+  copyNote: "Copy note",
+  copied: "Copied",
+  copyFailed:
+    "The browser did not allow copying. Copy the address from the address bar.",
+  /** DG-403: the note a folder's Copy note copies; a folder has no address of its own. */
+  folderNote: (folder: string, origin: string) =>
+    `I shared the folder “${folder}” with you in ${productName}. Open ${origin} and find it under Shared with me.`,
 } as const;
+
+/** DG-403: the notice's copy action (its label and what it copies), for the people not emailed. */
+export interface ShareEmailCopy {
+  label: string;
+  text: string;
+}
 
 /** How long the consent notice shows before Atlas opens Microsoft's sign-in. */
 export const SHARE_EMAIL_CONSENT_NOTICE_MS = 1500;
@@ -87,7 +105,11 @@ export function addedPeople(
 export interface ShareEmailEnvironment {
   storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   now: () => number;
-  notify: (tone: "success" | "warning" | "info", message: string) => void;
+  notify: (
+    tone: "success" | "warning" | "info",
+    message: string,
+    copy?: ShareEmailCopy,
+  ) => void;
   /** Leave the consent notice up for a moment, then open Microsoft's consent sign-in. */
   openConsent: () => void;
 }
@@ -101,7 +123,19 @@ const browser: ShareEmailEnvironment = {
     }
   },
   now: () => Date.now(),
-  notify: (tone, message) => toast[tone](message),
+  notify: (tone, message, copy) =>
+    copy
+      ? toast[tone](message, {
+          action: {
+            label: copy.label,
+            onClick: () =>
+              void navigator.clipboard.writeText(copy.text).then(
+                () => toast.success(SHARE_EMAIL_LABELS.copied),
+                () => toast.error(SHARE_EMAIL_LABELS.copyFailed),
+              ),
+          },
+        })
+      : toast[tone](message),
   openConsent: () => {
     const target = loginUrl(window.location, { consent: "mail" });
     window.setTimeout(
@@ -169,7 +203,9 @@ export function takePendingShareEmail(
 
 /**
  * Email the people a save added and say how it went. `askConsent` opens Microsoft's consent
- * sign-in on the first refusal; the resumed email after that sign-in never asks again.
+ * sign-in on the first refusal; the resumed email after that sign-in never asks again. With
+ * `copy`, the notice for the people not emailed offers Copy link (`link`, an item's address) or
+ * Copy note (`note`, a folder's note) copying its `text` (DG-403).
  */
 export async function emailAddedPeople(
   client: Pick<ManagedClient, "sendShareEmail">,
@@ -181,7 +217,12 @@ export async function emailAddedPeople(
   {
     askConsent = true,
     environment = browser,
-  }: { askConsent?: boolean; environment?: ShareEmailEnvironment } = {},
+    copy,
+  }: {
+    askConsent?: boolean;
+    environment?: ShareEmailEnvironment;
+    copy?: { kind: "link" | "note"; text: string };
+  } = {},
 ): Promise<void> {
   if (people.length === 0) return;
   // One request carries 30 people, the sharer's hourly limit too: the rest are not sent.
@@ -226,7 +267,21 @@ export async function emailAddedPeople(
   if (sent.length > 0)
     environment.notify("success", SHARE_EMAIL_LABELS.sent(sent));
   if (notSent.length > 0)
-    environment.notify("warning", SHARE_EMAIL_LABELS.notSent(notSent));
+    environment.notify(
+      "warning",
+      SHARE_EMAIL_LABELS.notSent(notSent),
+      ...(copy === undefined
+        ? []
+        : [
+            {
+              label:
+                copy.kind === "note"
+                  ? SHARE_EMAIL_LABELS.copyNote
+                  : SHARE_EMAIL_LABELS.copyLink,
+              text: copy.text,
+            },
+          ]),
+    );
 }
 
 /** After the consent sign-in: send the waiting email once, without asking again. */

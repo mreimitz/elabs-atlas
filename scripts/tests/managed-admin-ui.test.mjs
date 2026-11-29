@@ -1186,3 +1186,61 @@ test("invitation email (owner decision 2026-10-11): one CSRF POST without body o
     },
   );
 });
+
+test("DG-403 B2 invitation email with email off (ATLAS_MAIL none): the not-sent answer parses and the toast offers Copy invitation naming the server's sign-in link", async () => {
+  const user = adminUser({ invitation });
+  const path = `/api/v1/admin/users/${user.id}/invitation/email`;
+  const off = { status: "not-sent", link: "https://atlas.example.com" };
+  assert.equal(managedValidator("InvitationEmailResult")(off), true);
+  const scripted = scriptedFetch({
+    "GET /api/auth/csrf": csrf,
+    [`POST ${path}`]: () => respond(200, off),
+  });
+  const client = ui.createManagedClient(scripted.fetcher);
+  assert.deepEqual(await client.sendInvitationEmail(user.id), off);
+  assert.deepEqual(guards.parseInvitationEmailResult(off), off);
+  for (const body of [
+    { status: "not-sent" },
+    { link: "https://atlas.example.com" },
+    { status: "sent", link: "https://atlas.example.com" },
+    { status: "not-sent", link: "atlas.example.com" },
+    { status: "not-sent", link: "https://atlas.example.com", recipient: "x" },
+  ]) {
+    assert.equal(managedValidator("InvitationEmailResult")(body), false);
+    assert.throws(
+      () => guards.parseInvitationEmailResult(body),
+      /Unexpected managed response/,
+    );
+  }
+  const toasts = {
+    sent: ui.INVITE_LABELS.emailSent,
+    unavailable: ui.INVITE_LABELS.emailUnavailable,
+  };
+  assert.deepEqual(ui.invitationEmailOutcome(off, toasts), {
+    tone: "info",
+    message: "Email isn't available here — copy the invitation instead.",
+    copyOrigin: "https://atlas.example.com",
+  });
+  assert.deepEqual(
+    ui.invitationEmailOutcome({ recipient: "noor@example.com" }, toasts),
+    { tone: "success", message: "Invitation email sent to noor@example.com" },
+  );
+  // The invite dialog's done view has its own Copy invitation button: no action in the toast.
+  assert.deepEqual(
+    ui.invitationEmailOutcome(off, toasts, { copyAction: false }),
+    {
+      tone: "info",
+      message: "Email isn't available here — copy the invitation instead.",
+    },
+  );
+  assert.deepEqual(
+    ui.invitationEmailOutcome({ recipient: "noor@example.com" }, toasts, {
+      copyAction: false,
+    }),
+    { tone: "success", message: "Invitation email sent to noor@example.com" },
+  );
+  assert.match(
+    ui.invitationMessage("https://atlas.example.com"),
+    /at https:\/\/atlas\.example\.com\.$/,
+  );
+});

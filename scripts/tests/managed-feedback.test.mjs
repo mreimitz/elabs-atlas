@@ -5,6 +5,8 @@ import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import { fixNoticeEmail } from "../../server/managed/atlas-email.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { MAX_JSON_DEPTH } from "../../server/managed/routes/body.mjs";
+import { createMail } from "../../server/managed/mail.mjs";
+import { validateManagedModel } from "../../server/managed/projections.mjs";
 import {
   createFeedbackTokenSeal,
   createTokenSeal,
@@ -1079,7 +1081,7 @@ function fixed(n, over = {}) {
 
 function fixServicesWith(
   store,
-  { sendMail, emailLimit, origin = "https://atlas.example" } = {},
+  { sendMail, emailLimit, origin = "https://atlas.example", mail } = {},
 ) {
   return createFeedbackServices({
     keys: ring(),
@@ -1094,10 +1096,45 @@ function fixServicesWith(
       }),
     },
     directory: sendMail ? { sendMail } : undefined,
+    ...(mail ? { mail } : {}),
     origin,
     ...(emailLimit ? { emailLimit } : {}),
   });
 }
+
+test("DG-403 B2 fix notices with email off (ATLAS_MAIL none): 200 with email off, nothing claimed, limited or audited", async () => {
+  const rows = [fixed(1), fixed(2)];
+  const store = fixStore(rows);
+  const off = createMail({ identityKind: "development" });
+  assert.equal(off.adapter, "none");
+  const result = await fixServicesWith(store, {
+    mail: off,
+    emailLimit: { reserve: () => assert.fail("no limit is taken") },
+  }).sendFixNotices({
+    actor: adminActor,
+    input: { version: VERSION },
+    requestId: "r",
+  });
+  assert.deepEqual(result, {
+    version: VERSION,
+    sent: 0,
+    skipped: 0,
+    remaining: 2,
+    email: "off",
+  });
+  assert.equal(validateManagedModel("FeedbackFixNoticeResult", result), result);
+  assert.ok(rows.every((row) => row.fixEmailedAt === null));
+  assert.deepEqual(store.audit, []);
+  // A request that does not validate is still refused first.
+  await assert.rejects(
+    fixServicesWith(store, { mail: off }).sendFixNotices({
+      actor: adminActor,
+      input: { version: "1.0 beta" },
+      requestId: "r",
+    }),
+    { code: "invalid-input" },
+  );
+});
 
 test("DG-309 fix notice email: names the release and the titles as text, links About", () => {
   const message = fixNoticeEmail({

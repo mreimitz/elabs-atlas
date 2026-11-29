@@ -3,9 +3,9 @@ type: "Roadmap Item"
 title: "Mail, scheduler and storage ports"
 description: "The three places where Atlas depends on one platform become interfaces with a choice of adapters: mail (the person's Microsoft mailbox, SMTP, or none), daily jobs (in-process timer or an outside trigger) and binary storage (database, S3-compatible bucket or a directory)."
 tags: ["roadmap", "DG-403"]
-timestamp: "2026-11-29T23:10:00Z"
+timestamp: "2026-11-30T01:30:00Z"
 status: "active"
-mcp: "n/a: internal ports add no hosted capability; the run-due trigger route (POST /internal/jobs/run-due) is built but not mounted, pending the owner's MCP disposition of it (owner 2026-11-29), and this field changes when it is recorded"
+mcp: "n/a: internal ports add no hosted capability, and email off (B2) changes only browser-only email routes MCP excludes (invitations, sharing email, fix notices, announcements); the run-due trigger route (POST /internal/jobs/run-due) is built but not mounted, pending the owner's MCP disposition of it (owner 2026-11-29), and this field changes when it is recorded"
 ---
 
 # Mail, scheduler and storage ports

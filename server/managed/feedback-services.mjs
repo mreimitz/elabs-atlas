@@ -1,6 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
-import { canSendMail, mailOf, senderFor, sendThroughMail } from "./mail.mjs";
+import {
+  canSendMail,
+  mailOf,
+  mailOff,
+  senderFor,
+  sendThroughMail,
+} from "./mail.mjs";
 import { exceedsJsonDepth } from "./routes/body.mjs";
 import { createServiceContext, validateRequest } from "./service-context.mjs";
 import { directorySignInRequired } from "./identity-errors.mjs";
@@ -451,6 +457,18 @@ export function createFeedbackServices(config) {
         // DG-403: the mail port (mail.mjs); without one, today's Graph
         // send through the directory.
         const mailer = mailOf(config);
+        // DG-403 B2 (contract E1 criterion 3): with `ATLAS_MAIL=none`
+        // nothing is sent, claimed, limited or audited; the submitters
+        // already have their in-app "Fixed in" entry, and the answer says
+        // email is off.
+        if (mailOff(mailer))
+          return validateManagedModel("FeedbackFixNoticeResult", {
+            version,
+            sent: 0,
+            skipped: 0,
+            remaining: await c.store.read((tx) => pending(tx, version)),
+            email: "off",
+          });
         if (!canSendMail(mailer) || !config.origin)
           throw new StoreError("unavailable");
         let sent = 0,

@@ -35,7 +35,11 @@ import { managedClient } from "../store";
 import { PersonAvatar } from "../person-avatar";
 import { SEARCH_DEBOUNCE_MS, searchText } from "../share-dialog";
 import { ADMIN_LABELS, adminErrorMessage, useCommandGuard } from "./common";
-import type { AdminDirectoryEntry, AdminUser } from "./guards";
+import type {
+  AdminDirectoryEntry,
+  AdminUser,
+  InvitationEmailResult,
+} from "./guards";
 
 /** The directory search accepts 2 to 100 characters. */
 export const DIRECTORY_SEARCH_MAX = 100;
@@ -116,12 +120,15 @@ export function invitationMessage(origin: string): string {
   return `You're invited to ${productName}, ${description}. Sign in with your ${organizationName} account at ${origin}.`;
 }
 
-/** Copy the invitation message; resolves false when the browser refuses. */
-export async function copyInvitation(): Promise<boolean> {
+/**
+ * Copy the invitation message, naming `origin` (this page's by default); resolves false when the
+ * browser refuses.
+ */
+export async function copyInvitation(
+  origin: string = window.location.origin,
+): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(
-      invitationMessage(window.location.origin),
-    );
+    await navigator.clipboard.writeText(invitationMessage(origin));
     return true;
   } catch {
     return false;
@@ -129,8 +136,8 @@ export async function copyInvitation(): Promise<boolean> {
 }
 
 /** Copy it and say so (a toast), as the Copy buttons and the row action do. */
-export async function copyInvitationWithToast(): Promise<void> {
-  if (await copyInvitation()) toast.success(INVITE_LABELS.copied);
+export async function copyInvitationWithToast(origin?: string): Promise<void> {
+  if (await copyInvitation(origin)) toast.success(INVITE_LABELS.copied);
   else toast.error(INVITE_LABELS.copyFailed);
 }
 
@@ -160,9 +167,30 @@ export type InvitationEmailToasts = {
 };
 
 /**
+ * What an answered invitation email says (DG-403): sent to the directory's address, or, where the
+ * deployment sends no email (`not-sent`), the unavailable sentence with a Copy invitation action
+ * whose text names the server's sign-in `link`. `copyAction: false` leaves the action out where
+ * the screen already shows its own Copy invitation button (the invite dialog's done view).
+ */
+export function invitationEmailOutcome(
+  result: InvitationEmailResult,
+  toasts: InvitationEmailToasts,
+  { copyAction = true }: { copyAction?: boolean } = {},
+):
+  | { tone: "success"; message: string }
+  | { tone: "info"; message: string; copyOrigin?: string } {
+  if ("recipient" in result)
+    return { tone: "success", message: toasts.sent(result.recipient) };
+  return copyAction
+    ? { tone: "info", message: toasts.unavailable, copyOrigin: result.link }
+    : { tone: "info", message: toasts.unavailable };
+}
+
+/**
  * Email the invitation from the administrator's own mailbox and say so, as the dialog button,
  * the row action and the test email to oneself do. On `consent-required` it opens the consent
- * sign-in, which returns to this page; nothing is sent automatically afterwards.
+ * sign-in, which returns to this page; nothing is sent automatically afterwards. `copyAction`
+ * as in `invitationEmailOutcome`.
  */
 export async function sendInvitationEmailWithToast(
   subjectId: string,
@@ -170,10 +198,25 @@ export async function sendInvitationEmailWithToast(
     sent: INVITE_LABELS.emailSent,
     unavailable: INVITE_LABELS.emailUnavailable,
   },
+  options: { copyAction?: boolean } = {},
 ): Promise<void> {
   try {
-    const { recipient } = await managedClient().sendInvitationEmail(subjectId);
-    toast.success(toasts.sent(recipient));
+    const outcome = invitationEmailOutcome(
+      await managedClient().sendInvitationEmail(subjectId),
+      toasts,
+      options,
+    );
+    if (outcome.tone === "success") toast.success(outcome.message);
+    else if (outcome.copyOrigin === undefined) toast.info(outcome.message);
+    else {
+      const origin = outcome.copyOrigin;
+      toast.info(outcome.message, {
+        action: {
+          label: INVITE_LABELS.copy,
+          onClick: () => void copyInvitationWithToast(origin),
+        },
+      });
+    }
   } catch (caught) {
     const refusal = invitationEmailRefusal(caught, toasts.unavailable);
     if (refusal.kind === "message") {
@@ -428,7 +471,10 @@ export function InviteDialog({
                 guard.start();
                 void (async () => {
                   for (const user of invited)
-                    await sendInvitationEmailWithToast(user.id);
+                    // The done view has its own Copy invitation button.
+                    await sendInvitationEmailWithToast(user.id, undefined, {
+                      copyAction: false,
+                    });
                 })().finally(guard.finish);
               },
             },

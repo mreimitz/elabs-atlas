@@ -12,6 +12,7 @@ import {
 } from "../../server/managed/mail.mjs";
 import {
   smtpConfigFrom,
+  smtpConnectionOptions,
   smtpOutcome,
 } from "../../server/managed/mail-smtp.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
@@ -441,7 +442,7 @@ test("none: capabilities are false, every send is unavailable, ready is false", 
   assert.equal(createNoMail().capabilities.sendAsSystem, false);
 });
 
-test("adapter selection: unset follows the identity provider; a bad setting composes none and logs only a reason", async () => {
+test("adapter selection: unset follows the identity provider; a bad setting composes none (graph-delegated with Entra for a bad SMTP block) and logs only a reason", async () => {
   assert.deepEqual(mailConfigFrom(undefined, { identityKind: "entra" }), {
     status: "default",
     adapter: "graph-delegated",
@@ -482,7 +483,14 @@ test("adapter selection: unset follows the identity provider; a bad setting comp
       identityKind: "entra",
       logger: (event) => logged.push(event),
     });
-    assert.equal(mail.adapter, "none");
+    // DG-403 B2: with Entra sign-in a bad SMTP block loses only the system
+    // sender; every person keeps their own mailbox (graph-delegated).
+    assert.equal(mail.adapter, "graph-delegated");
+    assert.deepEqual(mail.capabilities, {
+      sendAsPerson: false,
+      sendAsSystem: false,
+    });
+    assert.equal(mail.personMailbox, true);
   });
   assert.deepEqual(logged, [
     { event: "mail-unavailable", reason: "smtp-credentials-without-tls" },
@@ -773,4 +781,139 @@ test("without Entra plus SMTP: a message a person triggers goes from the system 
   assert.deepEqual(await sendThroughMail(none, invitationTo(none)), {
     status: "unavailable",
   });
+});
+
+test("adapter selection (DG-403 B2): Entra plus ATLAS_MAIL=smtp with a bad SMTP block keeps each person's Graph mail and logs why", async () => {
+  const directory = {
+    sendMail: async ({ objectId }) => ({
+      status: "sent",
+      address: `${objectId}@example.invalid`,
+    }),
+  };
+  for (const smtp of [
+    undefined,
+    { host: "", from: "atlas@example.invalid" },
+    { host: "smtp.example.invalid", from: "atlas@example.invalid", tls: "x" },
+  ]) {
+    const config = { adapter: "smtp", ...(smtp ? { smtp } : {}) };
+    const settings = mailConfigFrom(config, { identityKind: "entra" });
+    assert.equal(settings.status, "invalid");
+    assert.equal(settings.adapter, "graph-delegated");
+    assert.equal(settings.smtp, undefined);
+    const logged = [];
+    const mail = createMail({
+      config,
+      identityKind: "entra",
+      directory,
+      logger: (event) => logged.push(event),
+    });
+    assert.deepEqual(logged, [
+      { event: "mail-unavailable", reason: settings.reason },
+    ]);
+    assert.equal(mail.adapter, "graph-delegated");
+    assert.deepEqual(mail.capabilities, {
+      sendAsPerson: true,
+      sendAsSystem: false,
+    });
+    assert.equal(canSendMail(mail), true);
+    assert.deepEqual(senderFor(mail, SENDER_ID), {
+      kind: "person",
+      subjectId: SENDER_ID,
+    });
+  }
+  // Without Entra the same settings still compose none.
+  assert.equal(
+    mailConfigFrom({ adapter: "smtp" }, { identityKind: "development" })
+      .adapter,
+    "none",
+  );
+});
+
+test("adapter selection (DG-403 B2): complete SMTP settings without ATLAS_MAIL and without Entra compose none and log smtp-adapter-not-selected", () => {
+  const smtp = { host: "smtp.example.invalid", from: "atlas@example.invalid" };
+  for (const adapter of [undefined, "", "  "]) {
+    const config = { ...(adapter === undefined ? {} : { adapter }), smtp };
+    assert.deepEqual(mailConfigFrom(config, { identityKind: "development" }), {
+      status: "invalid",
+      adapter: "none",
+      reason: "smtp-adapter-not-selected",
+    });
+    const logged = [];
+    const mail = createMail({
+      config,
+      identityKind: "development",
+      logger: (event) => logged.push(event),
+    });
+    assert.equal(mail.adapter, "none");
+    assert.deepEqual(logged, [
+      { event: "mail-unavailable", reason: "smtp-adapter-not-selected" },
+    ]);
+  }
+  // Chosen on purpose: ATLAS_MAIL=none says nothing; with Entra the
+  // settings add the system sender beside the person's mailbox.
+  const quiet = [];
+  createMail({
+    config: { adapter: "none", smtp },
+    identityKind: "development",
+    logger: (event) => quiet.push(event),
+  });
+  assert.deepEqual(quiet, []);
+  assert.equal(
+    mailConfigFrom({ smtp }, { identityKind: "entra" }).status,
+    "configured",
+  );
+});
+
+test("smtp connection options (DG-403 B2): TLS 1.2 or newer with a trusted certificate, per TLS mode", () => {
+  const base = { host: "smtp.example.invalid", from: "atlas@example.invalid" };
+  const options = (tls) =>
+    smtpConnectionOptions(smtpConfigFrom({ ...base, tls }));
+  const pinned = (port, secure, requireTLS, ignoreTLS) => ({
+    host: "smtp.example.invalid",
+    port,
+    secure,
+    requireTLS,
+    ignoreTLS,
+    tls: { minVersion: "TLSv1.2", rejectUnauthorized: true },
+  });
+  const pick = ({ host, port, secure, requireTLS, ignoreTLS, tls }) => ({
+    host,
+    port,
+    secure,
+    requireTLS,
+    ignoreTLS,
+    tls,
+  });
+  assert.deepEqual(pick(options("starttls")), pinned(587, false, true, false));
+  assert.deepEqual(pick(options("implicit")), pinned(465, true, false, false));
+  assert.deepEqual(pick(options("none")), pinned(25, false, false, true));
+  for (const tls of ["starttls", "implicit", "none"]) {
+    const o = options(tls);
+    assert.equal(o.logger, false);
+    assert.equal(o.debug, false);
+  }
+});
+
+test("single sends (DG-403 B2): a person adapter with only a BCC send cannot send one message", async () => {
+  const bulkOnly = mailOf({
+    directory: { sendBulkMail: async () => ({ status: "sent" }) },
+  });
+  assert.equal(canSendMail(bulkOnly), false);
+  assert.equal(canSendMail(bulkOnly, { bulk: true }), true);
+  const singleOnly = mailOf({
+    directory: { sendMail: async () => ({ status: "sent", address: "x" }) },
+  });
+  assert.equal(canSendMail(singleOnly), true);
+  assert.equal(canSendMail(singleOnly, { bulk: true }), false);
+  const both = mailOf({
+    directory: {
+      sendMail: async () => ({ status: "sent", address: "x" }),
+      sendBulkMail: async () => ({ status: "sent" }),
+    },
+  });
+  assert.equal(canSendMail(both), true);
+  assert.equal(canSendMail(both, { bulk: true }), true);
+  const none = createMail({ identityKind: "development" });
+  assert.equal(canSendMail(none), false);
+  assert.equal(canSendMail(none, { bulk: true }), false);
 });

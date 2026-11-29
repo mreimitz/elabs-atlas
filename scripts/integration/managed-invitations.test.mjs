@@ -16,6 +16,7 @@ import pg from "pg";
 import * as oidc from "openid-client";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
+import { createMail } from "../../server/managed/mail.mjs";
 import {
   createManagedServer,
   shutdownManagedServer,
@@ -84,7 +85,7 @@ function expectError(response, status, code) {
 
 // One disposable database, the composed and mounted server and an in-memory
 // directory per test.
-async function setup(t, { mailEnabled = true } = {}) {
+async function setup(t, { mailEnabled = true, mailAdapter } = {}) {
   const admin = new pg.Client({ connectionString });
   await admin.connect();
   const name = `atlas_invitations_${randomUUID().replaceAll("-", "")}`;
@@ -240,6 +241,13 @@ async function setup(t, { mailEnabled = true } = {}) {
       store,
       directory,
       administratorEvidence: groupSeam,
+      // DG-403 B2: `ATLAS_MAIL` as the composition reads it, for one test.
+      ...(mailAdapter
+        ? {
+            createMail: (options) =>
+              createMail({ ...options, config: { adapter: mailAdapter } }),
+          }
+        : {}),
       oidcConfigurationFactory: (config) =>
         oidc.discovery(
           new URL(config.issuer),
@@ -991,6 +999,98 @@ test("invitation email: 503 where the directory cannot send mail (application ac
     "service-unavailable",
   );
   assert.deepEqual(await snapshot(), before);
+});
+
+test("DG-403 B2 email off (ATLAS_MAIL none): the invitation email answers 200 not-sent with the sign-in link and sends, limits and audits nothing; sharing email answers every person not-sent", async (t) => {
+  const {
+    mail,
+    adminGroup,
+    signIn,
+    person,
+    get,
+    send,
+    invite,
+    uninvite,
+    adminUser,
+    snapshot,
+    auditsFor,
+  } = await setup(t, { mailAdapter: "none" });
+  const gail = await signIn(
+    person("Gail Admin", {
+      groupIds: [groupId, adminGroup],
+      mail: "gail@example.invalid",
+    }),
+  );
+  const bob = await signIn(person("Bob Member"));
+  const email = (who, id) =>
+    send(who, "POST", `/api/v1/admin/users/${id}/invitation/email`);
+  const invited = await invite(
+    gail,
+    person("Eve Newcomer", { groupIds: [], mail: "eve@example.invalid" }),
+  );
+  assert.equal(invited.status, 201, invited.body);
+  const eveId = invited.json.id;
+  const before = await snapshot();
+  // Refusals come first, as with mail.
+  expectError(await email(bob, eveId), 404, "not-found");
+  expectError(await email(gail, bob.id), 409, "conflict");
+  for (const target of [eveId, eveId, gail.id]) {
+    const off = await email(gail, target);
+    assert.equal(off.status, 200, off.body);
+    validateAdministrationModel("InvitationEmailResult", off.json);
+    assert.deepEqual(off.json, { status: "not-sent", link: ORIGIN });
+  }
+  assert.deepEqual(mail.calls, []);
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await auditsFor(eveId, "admin.user.invitation-email"), []);
+  // A cancelled invitation is still a conflict.
+  const { etag } = await adminUser(gail, eveId);
+  assert.equal((await uninvite(gail, eveId, etag)).status, 200);
+  expectError(await email(gail, eveId), 409, "conflict");
+
+  // Sharing email: every person not-sent, nothing sent.
+  const user = (p) => ({ type: "user", tenantId, objectId: p.objectId });
+  const area = await get(gail, "/api/v1/personal");
+  assert.equal(area.status, 200, area.body);
+  const created = await send(gail, "POST", "/api/v1/folders", {
+    body: {
+      parentId: area.json.root.id,
+      name: "Plans",
+      accessMode: "restricted",
+      owners: [user(gail)],
+      grants: [{ principal: user(gail), role: "folder-owner" }],
+    },
+  });
+  assert.equal(created.status, 201, created.body);
+  const shared = await send(
+    gail,
+    "PUT",
+    `/api/v1/folders/${created.json.id}/grants`,
+    {
+      body: {
+        accessMode: "restricted",
+        owners: [user(gail)],
+        grants: [
+          { principal: user(gail), role: "folder-owner" },
+          { principal: user(bob), role: "reader" },
+        ],
+      },
+      ifMatch: (await get(gail, `/api/v1/folders/${created.json.id}`)).headers
+        .etag,
+    },
+  );
+  assert.equal(shared.status, 200, shared.body);
+  const notSent = await send(
+    gail,
+    "POST",
+    `/api/v1/folders/${created.json.id}/grants/email`,
+    { body: { recipients: [user(bob)] } },
+  );
+  assert.equal(notSent.status, 200, notSent.body);
+  assert.deepEqual(notSent.json, {
+    items: [{ objectId: bob.objectId, status: "not-sent" }],
+  });
+  assert.deepEqual(mail.calls, []);
 });
 
 // Sharing email (owner decision 2026-10-11, DG-133) uses the same delegated

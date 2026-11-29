@@ -129,7 +129,11 @@ import {
   shareErrorMessage,
   type SharingState,
 } from "./share-dialog";
-import { addedPeople, emailAddedPeople } from "./share-email";
+import {
+  SHARE_EMAIL_LABELS,
+  addedPeople,
+  emailAddedPeople,
+} from "./share-email";
 import { isAdministratorSession } from "../settings/settings-tabs";
 import {
   inPersonalTree,
@@ -1017,11 +1021,24 @@ export function AccessDialog({
       // Owner decision 2026-10-11 (DG-133): every person this save added gets an email.
       const people = addedPeople(ready.grants ?? [], kept, self);
       if (session && people.length > 0)
-        void emailAddedPeople(client, {
-          subjectId: session.subject.id,
-          folderId: ready.folder.id,
-          people,
-        });
+        void emailAddedPeople(
+          client,
+          {
+            subjectId: session.subject.id,
+            folderId: ready.folder.id,
+            people,
+          },
+          // DG-403: for the people not emailed, a note to pass on.
+          {
+            copy: {
+              kind: "note",
+              text: SHARE_EMAIL_LABELS.folderNote(
+                ready.folder.name,
+                window.location.origin,
+              ),
+            },
+          },
+        );
     }
     if (stagedOwner && target?.kind === "document" && ready.owner) {
       const outcome = await changeDocumentOwner(
@@ -1110,7 +1127,14 @@ export function AccessDialog({
         },
         { subjectId: session.subject.id, folderId: ready.folder.id, people },
         // The consent round trip resumes folder emails only; an item's is sent or not now.
-        { askConsent: false },
+        // DG-403: for the people not emailed, the item's own address to pass on.
+        {
+          askConsent: false,
+          copy: {
+            kind: "link",
+            text: `${window.location.origin}${window.location.pathname}#m/doc/${documentId}`,
+          },
+        },
       );
     const chosen = (parts ?? []).filter((part) => partsChosen.has(part.id));
     if (chosen.length > 0) {

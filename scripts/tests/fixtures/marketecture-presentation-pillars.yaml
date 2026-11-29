@@ -1,0 +1,42 @@
+diagram: "2"
+kind: marketecture
+title: Capability pillars
+description: Pillars with different tile counts side by side, at slide size.
+density: presentation
+regions:
+  - id: pillars
+    type: row
+    gap: 24
+    children:
+      - id: ingest
+        type: column
+        role: pillar
+        title: Ingest
+        children:
+          - { id: ingest-batch, label: Batch loads }
+          - { id: ingest-stream, label: Streams }
+      - id: store
+        type: column
+        role: pillar
+        title: Store
+        children:
+          - { id: store-lake, label: Lake }
+          - { id: store-warehouse, label: Warehouse }
+          - { id: store-archive, label: Archive }
+          - { id: store-cache, label: Cache }
+          - { id: store-index, label: Search index }
+      - id: serve
+        type: column
+        role: pillar
+        title: Serve
+        children:
+          - { id: serve-api, label: Query API }
+          - { id: serve-reports, label: Reports }
+      - id: govern
+        type: column
+        role: pillar
+        title: Govern
+        children:
+          - { id: govern-catalog, label: Catalog }
+          - { id: govern-lineage, label: Lineage }
+          - { id: govern-policy, label: Policy }

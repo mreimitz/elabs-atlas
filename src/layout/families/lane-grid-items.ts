@@ -241,6 +241,38 @@ export const PRESENTATION_METRICS: ItemStyleMetrics = {
   titleTracking: 0.06,
 };
 
+/**
+ * DG-463: presentation density's list lines (`size: bullet`) and free text (`text:` captions),
+ * which a chevron row's stages are usually made of. A list line is a dot (or the icon) left of
+ * left-aligned label lines, semibold 18 px on 24 px lines, and an optional regular 16 px caption;
+ * free text is regular 18 px on 24 px lines. Both wrap at `textMaxW` and are never cut: the
+ * layout measures every wrapped line, so the item is as tall as its text. The scales count the
+ * shared 12 px estimate up to these fonts with a margin (as `PRESENTATION_METRICS` does).
+ */
+export const PRESENTATION_LIST = {
+  /** Widest a list line's or a free text's line may be before it wraps (px). */
+  textMaxW: 400,
+  labelFont: 18,
+  labelLine: 24,
+  labelScale: 1.65,
+  labelWeight: "semibold",
+  captionFont: 16,
+  captionLine: 22,
+  captionScale: 1.45,
+  /** Space between a list line's label and its caption. */
+  captionGap: 2,
+  /** The dot's diameter, and an icon's box, centred on the first line. */
+  dot: 8,
+  icon: 18,
+  /** Space from the line's left edge to its text. */
+  indent: 26,
+  /** Space under a list line's last text line. */
+  tail: 6,
+  textFont: 18,
+  textLine: 24,
+  textScale: 1.6,
+} as const;
+
 /** A region title as it is drawn and measured: in capitals under presentation density. */
 export const shownTitle = (
   title: string,

@@ -398,7 +398,8 @@ test("DG-383: an existing title keeps its meaning, and a title needs a documentI
 
 test("DG-383: every tool on one document lists title; the exceptions keep theirs", () => {
   const tools = everyTool();
-  assert.equal(tools.length, 152);
+  // DG-466 adds story_template_schema (no documentId, so no title).
+  assert.equal(tools.length, 153);
   const approval = /shown to the person approving this call/;
   for (const entry of tools) {
     const properties = entry.inputSchema.properties;

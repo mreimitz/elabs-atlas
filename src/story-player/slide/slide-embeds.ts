@@ -171,7 +171,12 @@ export function slideEmbedMarkup(
     .filter((key) => typeof build[key] === "string")
     .map((key) => ` data-${key}="${escape(build[key])}"`)
     .join("");
-  const head = `data-embed="${escape(node.name)}" data-embed-mode="${mode}"${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${id}${builds}${linkAttributes(node)}`;
+  // DG-464: a diagram fitted to its region says so (only then, so other markup is unchanged).
+  const fit =
+    node.name === "diagram" && a.fit === "region"
+      ? ' data-embed-fit="region"'
+      : "";
+  const head = `data-embed="${escape(node.name)}" data-embed-mode="${mode}"${fit}${a.ref ? ` data-ref="${escape(a.ref)}"` : ""}${id}${builds}${linkAttributes(node)}`;
   const figcaption = caption
     ? `<figcaption data-part="caption">${escape(caption)}</figcaption>`
     : "";

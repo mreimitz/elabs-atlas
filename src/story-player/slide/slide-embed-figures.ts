@@ -10,6 +10,9 @@
  *   technical instead, as a document figure falls back.
  * - Story step frames are the pipeline's story step figures: technical lens only (the pipeline
  *   refuses a visual step), addressed by 1-based position.
+ * - DG-464: `::diagram{fit=region}` is drawn for its region (`fit: "region"`: a marketecture
+ *   without its sheet frame, no kind's sheet ratio) and without a canvas colour, in the scheme
+ *   of the slide's ground (the compiler's `ground`); the picture fills the region as any embed.
  * - Pictures are drawn without title block, legend or canvas colour (the slide frames them);
  *   each drawn figure is held (`renderer.hold`) until the returned `release` runs, so an object
  *   URL the slide shows is never revoked under it.
@@ -74,6 +77,18 @@ export const SLIDE_FIGURE_LOOK: FigureLook = {
   legend: false,
 };
 
+/**
+ * DG-464: what a diagram fitted to its region (`fit=region`) shows: nothing but the drawing. It
+ * sits on the slide's surface, so it is drawn in that surface's scheme (the compiler's `ground`)
+ * instead of on a canvas colour of its own.
+ */
+export const REGION_FIGURE_LOOK: FigureLook = {
+  background: false,
+  dots: false,
+  titleCard: false,
+  legend: false,
+};
+
 /** What a live embed draws: the part's source as the reader may read it, and the lens asked. */
 export interface LiveEmbedSource {
   source: FigureSource;
@@ -129,15 +144,34 @@ const attributesOf = (node: EmbedNode): Record<string, string> =>
     ? (node.attributes as Record<string, string>)
     : {};
 
+/**
+ * DG-464: how a diagram embed is fitted: `region` with the scheme of the slide's ground (the
+ * compiler's `ground`, absent when the design's surface colour is not a hex value), or null.
+ */
+export function embedFit(
+  node: EmbedNode,
+): { fit: "region"; ground: FigureTheme | null } | null {
+  if (node.name !== "diagram" || attributesOf(node).fit !== "region")
+    return null;
+  const ground = (node as { ground?: unknown }).ground;
+  return {
+    fit: "region",
+    ground: ground === "dark" || ground === "light" ? ground : null,
+  };
+}
+
 /** The key one embed's drawing is filed under: its name and attributes. */
 export function embedKey(node: EmbedNode): string {
   const a = attributesOf(node);
+  const fitted = embedFit(node);
   return JSON.stringify([
     node.name,
     a.ref ?? "",
     a.mode ?? "",
     a.lens ?? "",
     a.step ?? "",
+    // DG-464: only a fitted embed has the segments, so every other key stays as it was.
+    ...(fitted ? [fitted.fit, fitted.ground ?? ""] : []),
   ]);
 }
 
@@ -173,24 +207,43 @@ export async function drawSlideEmbeds(
     holds.push(renderer.hold(figure));
     return { url: figure.url, width: figure.width, height: figure.height };
   };
+  type Fitted = ReturnType<typeof embedFit>;
   const request = (
     part: FigurePart,
     lens: FigureLens,
     step?: number,
-  ): FigureRequest => ({
-    part,
-    lens,
-    ...(step === undefined ? {} : { step }),
-    ...(options.theme ? { theme: options.theme } : {}),
-    ...(options.contentTheme ? { contentTheme: options.contentTheme } : {}),
-    look: SLIDE_FIGURE_LOOK,
-  });
-  const whole = async (part: FigurePart, lens: FigureLens) => {
+    fitted: Fitted = null,
+  ): FigureRequest => {
+    // DG-464: a fitted diagram is drawn without a ground, in the slide ground's scheme when the
+    // compiler knows it, else (a surface colour that is not hex) with its canvas colour kept.
+    const bare = Boolean(fitted?.ground);
+    const theme = fitted?.ground ?? options.theme;
+    return {
+      part,
+      lens,
+      ...(step === undefined ? {} : { step }),
+      ...(theme ? { theme } : {}),
+      ...(options.contentTheme ? { contentTheme: options.contentTheme } : {}),
+      look: bare ? REGION_FIGURE_LOOK : SLIDE_FIGURE_LOOK,
+      ...(fitted ? { fit: fitted.fit } : {}),
+    };
+  };
+  const whole = async (
+    part: FigurePart,
+    lens: FigureLens,
+    fitted: Fitted = null,
+  ) => {
     try {
-      return await renderer.render(request(part, lens), signal);
+      return await renderer.render(
+        request(part, lens, undefined, fitted),
+        signal,
+      );
     } catch (error) {
       if (lens === "visual" && error instanceof FigureUnsupportedError)
-        return renderer.render(request(part, "technical"), signal);
+        return renderer.render(
+          request(part, "technical", undefined, fitted),
+          signal,
+        );
       throw error;
     }
   };
@@ -214,7 +267,7 @@ export async function drawSlideEmbeds(
       const steps = new Map<number, DrawnPicture>();
       for (const picture of embedPictures(node, count)) {
         if (picture.kind === "whole")
-          wholePicture = keep(await whole(part, lensOf(node)));
+          wholePicture = keep(await whole(part, lensOf(node), embedFit(node)));
         else
           steps.set(
             picture.step,

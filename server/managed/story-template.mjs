@@ -836,6 +836,21 @@ function buildVocabulary(manifest) {
       "display: inline-block; box-sizing: border-box; width: 1.2em; height: 0.8em; border-radius: 2px;",
     ],
   );
+  // DG-464: two rules after every rule before, so the list above keeps its text and order.
+  // A stretched column shares its height between its children as a grid's rows do: each grows
+  // from nothing and never below its content (a child's own `u-fill` lets it shrink further).
+  pseudo.push([".u-col.u-stretch > *", "flex: 1 1 0;"]);
+  // A panel is a column, so `u-middle` on it centres along the column as `.u-col.u-middle`
+  // does; a panel set out as a row or a grid keeps centring across it.
+  const across = [
+    ".u-row",
+    ...vocabulary.grid.map((count) => `.u-grid-${count}`),
+  ].join(", ");
+  for (const panel of Object.keys(vocabulary.panels))
+    pseudo.push([
+      `.pr-${panel}.u-middle:not(${across})`,
+      "justify-content: center; align-items: stretch;",
+    ]);
   // DG-430 (RS-37 P1): the label class of a panel with a label.
   for (const [panel, label] of labels) {
     const weight =

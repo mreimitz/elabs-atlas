@@ -5,7 +5,7 @@ import { MCP_BODY_BYTES } from "./transport.mjs";
 import { inputObject } from "./schemas.mjs";
 
 // DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-export const MCP_CONTRACT_VERSION = "4.11.0";
+export const MCP_CONTRACT_VERSION = "4.12.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

@@ -134,7 +134,9 @@ no wires needed. Root keys `regions` and `arrows`. Rejects `zones`, `nodes`, `fl
   default) draws no key.
 - Lenses: Slide (16:9) and Canvas. Manual layout reorders tiles and resizes regions.
 - For a deck slide or a room: `density: presentation` draws bold 26 px tile labels, 18 px captions
-  and bold uppercase region titles in framed tiles that fill their cells; `style: { canvas: dark }`
+  and bold uppercase region titles in framed tiles that fill their cells (pillar tiles fill their
+  column); `bullet` items stay left-aligned 18 px list lines with their dot, wrapped and never
+  cut, and free `text` draws at 18 px; `style: { canvas: dark }`
   draws the dark ground, zone-filled regions, muted frames and light text and arrows.
 
 ```yaml

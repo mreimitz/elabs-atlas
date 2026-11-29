@@ -205,7 +205,8 @@ const ICON = /^([a-z0-9][a-z0-9-]{0,63})\/([a-z0-9][a-z0-9-]{0,63})$/;
 const LENSES = ["technical", "visual"];
 // The embed directives' attributes (documents' grammar plus the slide modes of §6).
 export const EMBED_ATTRIBUTES = {
-  diagram: { lens: LENSES, mode: ["figure", "live"] },
+  // DG-464: `fit=region` draws the diagram to its slide region, on the slide's own ground.
+  diagram: { lens: LENSES, mode: ["figure", "live"], fit: ["region"] },
   story: { lens: LENSES, mode: ["figure", "stepping", "expand", "live"] },
   element: { lens: LENSES },
   image: {},
@@ -286,6 +287,13 @@ function luminance(value) {
   };
   return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
 }
+
+/**
+ * DG-464: the scheme a picture drawn without its own ground takes on a background of luminance
+ * `back`: `dark` when white contrasts with it more than black does.
+ */
+const groundOf = (back) =>
+  1.05 / (back + 0.05) > (back + 0.05) / 0.05 ? "dark" : "light";
 
 function contrastRatio(a, b) {
   const la = luminance(a);
@@ -1831,11 +1839,18 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           ];
       }
       const inner = compileNodes(node.children, { ...ctx, parent: node.name });
+      // DG-464: a diagram fitted to its region drops its own ground, so it is drawn in the
+      // scheme of the slide's surface: dark when white text reads better on that background.
+      const back =
+        node.name === "diagram" && attributes.fit === "region" && surfaceRoles
+          ? luminance(contract.tokens?.[surfaceRoles.background])
+          : null;
       return {
         node: {
           type: "embed",
           ...base,
           attributes,
+          ...(back === null ? {} : { ground: groundOf(back) }),
           ...(node.form === "container" ? { children: inner.nodes } : {}),
         },
       };

@@ -1,4 +1,5 @@
 import type { NodeProps } from "../../compat/flow";
+import { PRESENTATION_LIST } from "../../layout/families/lane-grid-items";
 import { MkPill } from "./tile-node";
 import type {
   MkBadgeNode,
@@ -13,6 +14,11 @@ import type {
 export function CaptionNode({ data }: NodeProps<MkCaptionNode>) {
   const g = data.geometry;
   if (!g) return null;
+  // DG-463: presentation density draws free text at slide size, on the lines the layout made.
+  const fontSize =
+    data.laneGrid.density === "presentation"
+      ? PRESENTATION_LIST.textFont
+      : undefined;
   return (
     <div
       className="relative"
@@ -28,6 +34,7 @@ export function CaptionNode({ data }: NodeProps<MkCaptionNode>) {
             top: line.rect.y - g.rect.y,
             height: line.rect.height,
             lineHeight: `${line.rect.height}px`,
+            ...(fontSize ? { fontSize } : {}),
           }}
         >
           {line.text}

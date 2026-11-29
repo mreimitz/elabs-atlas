@@ -4,7 +4,7 @@ title: "Story slide layout: stretching columns, middle tiles, region-fit diagram
 description: "A story design's column utilities share height, u-middle centres a panel's content vertically, and an embedded diagram can fill its slide region; the story guide names fit=region and the corrected utilities."
 tags: ["roadmap", "DG-464"]
 timestamp: "2026-11-29T08:57:57Z"
-status: "planned"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -20,9 +20,9 @@ Deck authors work around three layout gaps with grids, nested rows and undersize
 
 ## Milestones
 
-- [ ] u-col u-stretch hands its children an equal share of the height, as a u-grid already does
-- [ ] u-middle on a panel (a flex column) centres its content vertically
-- [ ] ::diagram{ref=… fit=region} scales the drawing to its region and drops the sheet frame, in the player, print and viewer
+- [x] u-col u-stretch hands its children an equal share of the height, as a u-grid already does
+- [x] u-middle on a panel (a flex column) centres its content vertically
+- [x] ::diagram{ref=… fit=region} scales the drawing to its region and drops the sheet frame, in the player, print and viewer
 
 ## Linked research
 

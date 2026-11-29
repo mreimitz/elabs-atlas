@@ -79,6 +79,11 @@ export interface PictureOptions {
    * 16 px in `--dot-ground-ink`). Default `false`: an exported picture has no dots.
    */
   dots?: boolean;
+  /**
+   * DG-464: grow the picture to its kind's sheet ratio (`KIND_SHEETS`). Default `true`; `false`
+   * keeps the drawing's own shape, for a figure fitted to a slide region.
+   */
+  sheetRatio?: boolean;
 }
 
 /** A standalone SVG document and its size in CSS pixels. */
@@ -486,14 +491,16 @@ function stageOf(flow: HTMLElement, whole: Box, options: PictureOptions) {
   );
   const fittedHeight = Math.ceil(above + box.height + below);
   // DG-91 D3: a kind with a sheet ratio grows the picture to it; architecture has none, so
-  // `width`, `height` and both offsets are exactly what they were. A crop keeps its own shape.
-  const { width, height, dy } = crop
-    ? { width: fitted, height: fittedHeight, dy: 0 }
-    : fitToSheet(
-        fitted,
-        fittedHeight,
-        KIND_SHEETS[options.kind ?? "architecture"].aspect,
-      );
+  // `width`, `height` and both offsets are exactly what they were. A crop keeps its own shape,
+  // and so does a picture fitted to a slide region (DG-464, `sheetRatio: false`).
+  const { width, height, dy } =
+    crop || options.sheetRatio === false
+      ? { width: fitted, height: fittedHeight, dy: 0 }
+      : fitToSheet(
+          fitted,
+          fittedHeight,
+          KIND_SHEETS[options.kind ?? "architecture"].aspect,
+        );
 
   const viewport = stage.querySelector<HTMLElement>(".react-flow__viewport");
   if (options.sheet) {

@@ -150,12 +150,13 @@ const verbLine = (verb, spec) =>
  * Builds a facade tool definition (the shape createManagedTools' `tool`
  * returns, plus `outputSchema`, `facade`, `writeFor`, `costFor` and
  * `mapErrorFor`). `verbs`: `{[verb]: {summary, hint, properties, required,
- * example, errors, output, run, cost?, mapError?}}`, where `output` is the
+ * example, errors, output, run, cost?, mapError?, longCall?}}`, where `output` is the
  * object schema of the verb's result without `verb`, and `run({actor, args,
  * requestId, state})` gets the arguments without `verb`. DG-333: `whenNot`
  * (one sentence: when another tool fits, by name) joins the summary line;
  * `result`, `operation` and an optional `arguments` text are the reference
- * docs/managed-mcp.md shows (tool-reference.mjs).
+ * docs/managed-mcp.md shows (tool-reference.mjs). DG-465: a verb with `longCall: true` gets
+ * the protocol's longer call budget (`longCallFor`, protocol.mjs MCP_LONG_CALL_BUDGET_MS).
  */
 export function facade({
   name,
@@ -260,6 +261,8 @@ export function facade({
     // one weigh the heaviest verb.
     costFor: (args) =>
       verbOf(args) ? (verbs[verbOf(args)].cost ?? 1) : Math.max(...costs),
+    // DG-465: only a verb that declares it gets the longer call budget.
+    longCallFor: (args) => verbs[verbOf(args)]?.longCall === true,
     mapError,
     mapErrorFor: (state) => verbs[state?.verb]?.mapError ?? mapError,
     maxBodyBytes,
@@ -276,6 +279,9 @@ export function facade({
             errors: [...verbs[verb].errors],
             output: verbs[verb].output,
             cost: verbs[verb].cost ?? 1,
+            ...(verbs[verb].longCall !== undefined
+              ? { longCall: verbs[verb].longCall }
+              : {}),
           }),
         ]),
       ),
@@ -368,6 +374,8 @@ export function facadeProblems(definition) {
       say(`${at}: error list names a code twice`);
     if (!spec.output || spec.output.type !== "object")
       say(`${at}: no output schema`);
+    if (spec.longCall !== undefined && spec.longCall !== true)
+      say(`${at}: longCall is not true`);
     if (
       !Number.isSafeInteger(spec.cost) ||
       spec.cost < 1 ||

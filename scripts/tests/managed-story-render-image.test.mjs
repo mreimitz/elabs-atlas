@@ -20,6 +20,7 @@ import { loadManagedConfig } from "../../server/managed/config.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import {
+  THUMBNAIL_CACHE_ENTRIES,
   THUMBNAIL_CACHE_TTL_MS,
   createStoryExports,
   storyPrintPageUrl,
@@ -207,6 +208,7 @@ async function world(t, { cacheTtlMs, cacheEntries, cacheBytes } = {}) {
     jobs,
     logs,
     port,
+    exports,
     /** Signs `name` in: its browser session cookie authenticates as `actor`. */
     signIn: (name, actor) => {
       people[name] = actor;
@@ -516,7 +518,7 @@ test("an expired link is 404 while its render is still kept; a fresh call links 
   );
 });
 
-test("a link never outlives the kept render, and a dropped render is 404 without rendering", async (t) => {
+test("a link never outlives its linked render, and a dropped render is 404 without rendering", async (t) => {
   const w = await world(t, { cacheEntries: 1 });
   const alice = person();
   const bob = person();
@@ -535,7 +537,8 @@ test("a link never outlives the kept render, and a dropped render is 404 without
   assert.deepEqual(w.refusals(), ["not-kept"]);
   assert.equal(w.jobs.filter((job) => job.kind === "png").length, 2);
 
-  // Kept for 5 minutes from its draw: a link minted later from the kept render expires with it.
+  // DG-465: a link minted later from the kept render (a cache hit) links it again for 5 minutes
+  // from that call, past the kept render's own 5 minutes from its draw, and then expires.
   const t2 = await world(t, {});
   t2.signIn("alice", alice.session);
   await t2.render(alice.key, { slides: ["s-open"] });
@@ -543,6 +546,13 @@ test("a link never outlives the kept render, and a dropped render is 404 without
   const later = await t2.render(alice.key, { slides: ["s-open"] });
   assert.equal(t2.jobs.length, 2, "the second call hits both kept renders");
   t2.state.clock += 10_000;
+  const still = await call(
+    t2.port,
+    target(later.renders[0].imageUrl),
+    cookie("alice"),
+  );
+  assert.equal(still.status, 200, JSON.stringify(t2.refusals()));
+  t2.state.clock += STORY_RENDER_IMAGE_TTL_MS - 10_000;
   const gone = await call(
     t2.port,
     target(later.renders[0].imageUrl),
@@ -550,6 +560,7 @@ test("a link never outlives the kept render, and a dropped render is 404 without
   );
   assert.deepEqual(publicPart(gone), NOT_FOUND);
   assert.deepEqual(t2.refusals(), ["expired"]);
+  assert.equal(t2.jobs.length, 2, "serving never renders");
 });
 
 test("a person who may no longer read the story, or whose head moved on, gets 404 and no kept image", async (t) => {
@@ -592,4 +603,150 @@ test("a render too large to keep gives null image links instead of links that ca
     [null, null, null],
   );
   assert.equal(w.jobs.filter((job) => job.kind === "png").length, 1);
+});
+
+/**
+ * DG-465 (owner deck report 2026-11-29): links stopped working after a minute or two, and a page
+ * loading several of them together got broken images. Each link of `links` serves five loads in
+ * a row and all of them at once, at minute 0, minute 2 and just before minute 5 after it was
+ * minted, while `fill` (if given) keeps other people's thumbnails filling every kept render place; at
+ * minute 5 it is refused as expired, and another person is refused at every point.
+ */
+async function servesForItsLifetime(w, { links, fill = async () => {} }) {
+  const expected = (url) => {
+    const slide = links.find((link) => link.url === url).slideId;
+    return fixture.pages.findIndex((page) => page.key === slide);
+  };
+  const pngJobs = () => w.jobs.filter((job) => job.kind === "png").length;
+  for (const after of [0, 2 * 60_000, STORY_RENDER_IMAGE_TTL_MS - 1]) {
+    w.state.clock = links.mintedAt + after;
+    await fill();
+    const jobsBefore = pngJobs();
+    const one = links[0].url;
+    for (let load = 0; load < 5; load++) {
+      const response = await call(w.port, target(one), cookie("alice"));
+      assert.equal(
+        response.status,
+        200,
+        `load ${load + 1} of one link at +${after} ms: ${JSON.stringify(w.refusals())}`,
+      );
+      assert.match(response.bytes.toString(), new RegExp(`-${expected(one)}-`));
+    }
+    const together = await Promise.all(
+      links.map((link) => call(w.port, target(link.url), cookie("alice"))),
+    );
+    assert.deepEqual(
+      together.map((response) => response.status),
+      links.map(() => 200),
+      `${links.length} links at once at +${after} ms: ${JSON.stringify(w.refusals())}`,
+    );
+    together.forEach((response, index) =>
+      assert.match(
+        response.bytes.toString(),
+        new RegExp(`-${expected(links[index].url)}-`),
+      ),
+    );
+    const other = await call(w.port, target(one), cookie("bob"));
+    assert.deepEqual(publicPart(other), NOT_FOUND);
+    // Serving never renders: only the fill drew anything.
+    assert.equal(pngJobs(), jobsBefore);
+  }
+  assert.deepEqual(
+    [...new Set(w.refusals())],
+    ["unopened"],
+    "only the other person was refused",
+  );
+  w.state.clock = links.mintedAt + STORY_RENDER_IMAGE_TTL_MS;
+  for (const link of links) {
+    const late = await call(w.port, target(link.url), cookie("alice"));
+    assert.deepEqual(publicPart(late), NOT_FOUND);
+  }
+  assert.equal(w.refusals().at(-1), "expired");
+}
+
+/** Other people's thumbnails of the story, enough to fill every kept render place. */
+function thumbnailFill(w) {
+  return async () => {
+    for (let i = 0; i <= THUMBNAIL_CACHE_ENTRIES; i++)
+      await w.exports.thumbnail({
+        actor: person().session,
+        storyId: STORY,
+        scene: "s-open",
+      });
+  };
+}
+
+/** Six different links of one render: two verb render calls of every slide. */
+async function sixLinks(w, actor) {
+  const first = await w.render(actor);
+  const second = await w.render(actor);
+  const links = [...first.renders, ...second.renders].map((render) => ({
+    slideId: render.slideId,
+    url: render.imageUrl,
+  }));
+  assert.equal(new Set(links.map((link) => link.url)).size, 6);
+  links.mintedAt = w.state.clock;
+  return links;
+}
+
+test("a link serves repeated and concurrent loads for its whole lifetime while other renders fill the kept places", async (t) => {
+  const w = await world(t);
+  const alice = person();
+  w.signIn("alice", alice.session);
+  w.signIn("bob", person().session);
+  const links = await sixLinks(w, alice.key);
+  assert.equal(w.jobs.filter((job) => job.kind === "png").length, 1);
+  await servesForItsLifetime(w, { links, fill: thumbnailFill(w) });
+});
+
+test("a link minted on a kept render four minutes old still serves for its own whole lifetime", async (t) => {
+  for (const fill of [undefined, thumbnailFill]) {
+    const w = await world(t);
+    const alice = person();
+    w.signIn("alice", alice.session);
+    w.signIn("bob", person().session);
+    await w.render(alice.key);
+    w.state.clock += 4 * 60_000;
+    const links = await sixLinks(w, alice.key);
+    assert.equal(
+      w.jobs.filter((job) => job.kind === "png").length,
+      1,
+      "the later links are minted on the kept render (a cache hit)",
+    );
+    await servesForItsLifetime(w, { links, fill: fill?.(w) });
+  }
+});
+
+test("one person's many renders do not drop another person's links", async (t) => {
+  const w = await world(t);
+  const alice = person();
+  const bob = person();
+  w.signIn("alice", alice.session);
+  w.signIn("bob", bob.session);
+  const mine = await w.render(alice.key, { slides: ["s-open"] });
+  // Bob renders at more widths than there are kept and linked places.
+  const his = [];
+  for (let i = 0; i <= THUMBNAIL_CACHE_ENTRIES; i++)
+    his.push(await w.render(bob.key, { slides: ["s-open"], width: 400 + i }));
+  const jobs = w.jobs.length;
+  assert.equal(
+    (await call(w.port, target(mine.renders[0].imageUrl), cookie("alice")))
+      .status,
+    200,
+    JSON.stringify(w.refusals()),
+  );
+  // Bob's newest links serve; his oldest went first.
+  assert.equal(
+    (await call(w.port, target(his.at(-1).renders[0].imageUrl), cookie("bob")))
+      .status,
+    200,
+  );
+  assert.deepEqual(
+    publicPart(
+      await call(w.port, target(his[0].renders[0].imageUrl), cookie("bob")),
+    ),
+    NOT_FOUND,
+  );
+  assert.deepEqual(w.refusals(), ["not-kept"]);
+  assert.equal(w.jobs.length, jobs, "serving never renders");
 });

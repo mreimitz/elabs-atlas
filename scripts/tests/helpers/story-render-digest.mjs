@@ -80,3 +80,16 @@ export const withoutDg430Rules = (css) =>
     .split("\n")
     .filter((line) => !DG430_RULE.test(line))
     .join("\n");
+
+/**
+ * DG-464: the stylesheet without the rules DG-464 adds after every rule before (a stretched
+ * column sharing its height, and `u-middle` on a panel set out as a column). With them removed,
+ * what remains must be the stylesheet as DG-430 left it.
+ */
+const DG464_RULE =
+  /^ {2}(?:\.u-col\.u-stretch > \*|\.pr-[a-z0-9-]+\.u-middle:not\(\.u-row(?:, \.u-grid-\d+)*\)) \{.*\}$/;
+export const withoutDg464Rules = (css) =>
+  css
+    .split("\n")
+    .filter((line) => !DG464_RULE.test(line))
+    .join("\n");

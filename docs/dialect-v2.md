@@ -634,11 +634,20 @@ room. Under `presentation`, whatever `items` says:
 - every chip and tile is framed (radius 6 px), fills its cell on both axes (an equal share of its
   region unless it writes a `weight`; stretched across unless the region writes `align`) and
   centres its text; an icon is optional and sits left of the label;
-- cards keep their left-aligned anatomy at the larger sizes; a `bullet` stays a list line.
+- cards keep their left-aligned anatomy at the larger sizes;
+- a `bullet` stays a list line (DG-463): an 18 px semibold label on 24 px lines with a 16 px
+  caption, left-aligned after its dot or icon, wrapped onto as many lines as it needs and never
+  cut, and measured as tall as its lines;
+- free text (a region's `text` entry, such as a chevron stage's description) draws at 18 px on
+  24 px lines, wrapped at about 400 px and never cut;
+- in a region whose children line up in slot rows (`alignSlots: true`, or the columns of a
+  `role: pillar` row), the framed tiles share the column's free height by `weight` (1 each), so
+  a pillar with fewer tiles fills its column instead of leaving space below them; the gap between
+  tiles stays the region's gap.
 
 The lane-grid measurement uses the same larger sizes (the uppercase title included), so a label
-widens its tile instead of running past the frame; long labels wrap to three lines and end in an
-ellipsis after that, as in the other styles. Another value is `not-in-enum`; a process, sequence,
+widens its tile instead of running past the frame; long tile and card labels wrap to three lines
+and end in an ellipsis after that, as in the other styles. Another value is `not-in-enum`; a process, sequence,
 ERD, tree or illustration writing `density` is `not-for-kind`, as `items` is.
 
 #### 8.1.5 `style: { canvas: dark }` (DG-416)

@@ -4,7 +4,11 @@ import { designIdentity } from "../design-resolution.mjs";
 import { copyError } from "../routes/copies.mjs";
 import { domainError } from "../routes/domain.mjs";
 import { StoreError } from "../store-errors.mjs";
-import { MAX_TEMPLATE_LENGTH, parseTemplate } from "../story-template.mjs";
+import {
+  MAX_TEMPLATE_LENGTH,
+  parseTemplate,
+  TEMPLATE_SCHEMA,
+} from "../story-template.mjs";
 import { MAX_THEME_LENGTH, parseTheme } from "../theme.mjs";
 import { ToolArgumentError } from "./errors.mjs";
 import { uuid } from "./schemas.mjs";
@@ -129,6 +133,49 @@ const DESIGN_REFERENCE = Object.freeze({
     },
   },
 });
+
+/**
+ * DG-466: `story_template_schema`, the story design's JSON Schema (2020-12): every key a story
+ * template may hold, each with a one-line description. The served schema is the object
+ * story_template_write's check interprets (`TEMPLATE_SCHEMA`, story-template-schema.mjs), so it
+ * cannot drift from what a save accepts; the cross-reference rules the check adds on top (a
+ * layout's artwork, a token, a weight or step being defined) are named in the descriptions.
+ *
+ * Who: any key holder, as spec_schema (`mcp.connect` only): the schema is the same static text
+ * for everyone, reads no document and calls no service, so it reveals nothing about a tenant.
+ * Writing a design stays story_template_write's, administrators only.
+ */
+export const STORY_TEMPLATE_SCHEMA_TOOL = "story_template_schema";
+
+export function storyTemplateSchemaTool({ tool }) {
+  const { schemaVersion } = assetKind("story-template");
+  return tool({
+    name: STORY_TEMPLATE_SCHEMA_TOOL,
+    whenNot:
+      "a design's current text; use story_template_read. Diagrams; use spec_schema.",
+    errors: ["invalid-request"],
+    result: "`{kind, schemaVersion, schema}`: the story template JSON Schema",
+    operation: "static, no service",
+    example: {},
+    title: "Story template schema",
+    description:
+      "The story template (story design) JSON Schema: every key a story template may hold, " +
+      "each with a one-line description: panels, outlines, looks, region weights and the rest. " +
+      "It is the schema story_template_write checks a text against, so read it before drafting " +
+      "or changing a design. Some rules sit beside it, named in the descriptions: a name a key " +
+      "uses (a token, a layout, a weight, a type-scale or spacing step, an artwork id) must be " +
+      "defined in the same design. Any key holder may read it; writing a design is for " +
+      "administrators.",
+    authoringCapabilities: [
+      { category: "schema", id: "story-template", version: schemaVersion },
+    ],
+    run: () => ({
+      kind: "story-template",
+      schemaVersion,
+      schema: TEMPLATE_SCHEMA,
+    }),
+  });
+}
 
 /** The diagnostics a refused write carries, at most this many. */
 export const DESIGN_DIAGNOSTICS = 20;
@@ -306,7 +353,7 @@ export function designTools({
         name: names.read,
         ...DESIGN_REFERENCE[names.read],
         title: `Read ${noun}`,
-        description: `Administrators only (anyone else gets not-found, as for an unknown id): a ${noun} (kind "${kind}") with its whole YAML text: a published one in the Design area, or your own draft of one. Returns {document, etag, kind, name, version, text, revisionId, publicationId, draft}: text is the live one: the current publication's for a published ${noun} (an approved change publishes its draft's revision), else the head revision's; revisionId is the document's head (pass it to ${names.write}), publicationId the current publication (null before the first), name and version what the text declares (null unless it is a valid ${noun}), draft true for your own private draft. Give revisionId to ${names.write} as expectedRevision. Find a ${noun} with library_list (query: its title)${kind === "story-template" ? " or story (verb contract) (template: its name; the answer's documentId)" : ""}. A document of another kind is not-found.`,
+        description: `Administrators only (anyone else gets not-found, as for an unknown id): a ${noun} (kind "${kind}") with its whole YAML text: a published one in the Design area, or your own draft of one. Returns {document, etag, kind, name, version, text, revisionId, publicationId, draft}: text is the live one: the current publication's for a published ${noun} (an approved change publishes its draft's revision), else the head revision's; revisionId is the document's head (pass it to ${names.write}), publicationId the current publication (null before the first), name and version what the text declares (null unless it is a valid ${noun}), draft true for your own private draft. Give revisionId to ${names.write} as expectedRevision. Find a ${noun} with library_list (query: its title)${kind === "story-template" ? " or story (verb contract) (template: its name; the answer's documentId)" : ""}. A document of another kind is not-found.${kind === "story-template" ? ` Every key a ${noun} may hold, each described: ${STORY_TEMPLATE_SCHEMA_TOOL}.` : ""}`,
         properties: { documentId: uuid(`The ${noun}'s document ID.`) },
         required: ["documentId"],
         gate,
@@ -348,7 +395,7 @@ export function designTools({
         name: names.write,
         ...DESIGN_REFERENCE[names.write],
         title: `Change ${noun}`,
-        description: `Administrators only (anyone else gets not-found, as for an unknown id): save a new text of a ${noun} (kind "${kind}") the way Atlas does. For a published ${noun} in the Design area it makes your private draft of it in your Personal area (based on its current publication) and saves the text there; the published ${noun} does not change. For your own draft (draft: true in ${names.read}) it saves into that draft. expectedRevision is the revisionId of your latest ${names.read} of documentId: when someone saved since, it is conflict and nothing is written, so read again. The text is the whole YAML (at most ${names.maxLength.toLocaleString("en-US")} characters), checked as Atlas checks a ${noun} save first: with errors it is refused (validation-failed) with {valid: false, diagnosticCount, diagnostics} and nothing is written. Raise its version: approval refuses one not above the current. Returns {draft: {documentId, created, basePublicationId, sourceVersion, currentVersion}, revision (without text), etag, name, version, diagnosticCount, diagnostics, next}. Then propose it with proposal_submit (targetDocumentId: the published ${noun}, submittedDocumentId: draft.documentId, submittedRevisionId: revision.id, expectedPublicationId: draft.basePublicationId); a design owner or an administrator approves it in Atlas. If the draft was made but its save failed, the error carries draft: write to draft.documentId next time.`,
+        description: `Administrators only (anyone else gets not-found, as for an unknown id): save a new text of a ${noun} (kind "${kind}") the way Atlas does. For a published ${noun} in the Design area it makes your private draft of it in your Personal area (based on its current publication) and saves the text there; the published ${noun} does not change. For your own draft (draft: true in ${names.read}) it saves into that draft. expectedRevision is the revisionId of your latest ${names.read} of documentId: when someone saved since, it is conflict and nothing is written, so read again. The text is the whole YAML (at most ${names.maxLength.toLocaleString("en-US")} characters), checked as Atlas checks a ${noun} save first${kind === "story-template" ? ` (the keys it may hold, each described: ${STORY_TEMPLATE_SCHEMA_TOOL})` : ""}: with errors it is refused (validation-failed) with {valid: false, diagnosticCount, diagnostics} and nothing is written. Raise its version: approval refuses one not above the current. Returns {draft: {documentId, created, basePublicationId, sourceVersion, currentVersion}, revision (without text), etag, name, version, diagnosticCount, diagnostics, next}. Then propose it with proposal_submit (targetDocumentId: the published ${noun}, submittedDocumentId: draft.documentId, submittedRevisionId: revision.id, expectedPublicationId: draft.basePublicationId); a design owner or an administrator approves it in Atlas. If the draft was made but its save failed, the error carries draft: write to draft.documentId next time.`,
         kind: "write",
         maxBodyBytes: writeBodyBytes,
         properties: {

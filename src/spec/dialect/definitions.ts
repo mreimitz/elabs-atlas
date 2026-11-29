@@ -1343,7 +1343,7 @@ export const ROOT_DEF_MARKETECTURE = defineComponent<RootInputMarketecture>()({
       values: MK_DENSITIES,
       default: DEFAULT_MK_DENSITY,
       description:
-        "Text size for the room: standard (the default) keeps the item style's sizes; presentation draws bold 26 px tile labels, 18 px captions and 18 px bold uppercase region titles, in framed tiles that fill their cells (icons left of the label). The layout measures the larger text, so labels never overflow.",
+        "Text size for the room: standard (the default) keeps the item style's sizes; presentation draws bold 26 px tile labels, 18 px captions and 18 px bold uppercase region titles, in framed tiles that fill their cells (icons left of the label); pillar tiles share their column's height. Bullet items stay left-aligned 18 px list lines with their dot, wrapped and never cut, and free text draws at 18 px. The layout measures the larger text, so labels never overflow.",
     }),
   },
   codeOnly: [],

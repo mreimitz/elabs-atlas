@@ -9,7 +9,11 @@ import {
   type LaneGridTile,
   type LaneGridTileBox,
 } from "./lane-grid-model";
-import { itemMetricsOf, type ItemStyleMetrics } from "./lane-grid-items";
+import {
+  itemMetricsOf,
+  PRESENTATION_LIST,
+  type ItemStyleMetrics,
+} from "./lane-grid-items";
 import { rect, snap, sum, tw, twS, widest, wrapText } from "./lane-grid-util";
 
 const K = LANE_GRID_METRICS;
@@ -79,6 +83,31 @@ function styledText(tile: LaneGridTile, m: ItemStyleMetrics, textMax: number) {
     Math.max(1, labels.length) * m.labelLine +
     (captions.length ? m.captionGap + captions.length * m.captionLine : 0);
   return { labels, captions, textW, textH };
+}
+
+/**
+ * DG-463: a list line under presentation density (`PRESENTATION_LIST`): every wrapped label and
+ * caption line (no line limit, so nothing is cut) and the line's intrinsic size.
+ */
+const listLine = (tile: LaneGridTile) =>
+  tile.density === "presentation" && (tile.size ?? "tile") === "bullet";
+
+function listText(tile: LaneGridTile) {
+  const L = PRESENTATION_LIST;
+  const labels = wrapText(tile.label, L.textMaxW, L.labelScale);
+  const captions = tile.caption
+    ? wrapText(tile.caption, L.textMaxW, L.captionScale)
+    : [];
+  const labelH = Math.max(1, labels.length) * L.labelLine;
+  const captionH = captions.length
+    ? L.captionGap + captions.length * L.captionLine
+    : 0;
+  const textW = Math.max(
+    0,
+    ...labels.map((l) => twS(l, L.labelScale)),
+    ...captions.map((l) => twS(l, L.captionScale)),
+  );
+  return { labels, captions, labelH, captionH, textW };
 }
 
 const textMaxOf = (tile: LaneGridTile, m: ItemStyleMetrics) => {
@@ -273,6 +302,21 @@ function measureTileContent(tile: LaneGridTile): TileShape {
         (inlineBadges ? K.BADGE_ROW_GAP + K.BADGE_H : 0) +
         c.pad * 2,
     );
+  } else if (listLine(tile)) {
+    const L = PRESENTATION_LIST;
+    const { labelH, captionH, textW } = listText(tile);
+    w = Math.max(
+      tile.minWidth ?? 0,
+      L.indent + textW,
+      inlineBadges ? L.indent + badgesW : 0,
+    );
+    h = Math.max(
+      tile.minHeight ?? 0,
+      labelH +
+        captionH +
+        (inlineBadges ? K.BADGE_ROW_GAP + K.BADGE_H : 0) +
+        L.tail,
+    );
   } else if (styled) {
     const shape = measureStyled(tile, styled, size, badgesW, inlineBadges);
     w = shape.w;
@@ -457,6 +501,35 @@ function placeTileContent(
       y += caption.height;
     }
     badgeX = r.x + c.pad;
+    badgeY = y + K.BADGE_ROW_GAP;
+  } else if (listLine(tile)) {
+    // DG-463: left-aligned wrapped lines after a dot (or the icon) centred on the first line.
+    const L = PRESENTATION_LIST;
+    const { labels, captions, labelH } = listText(tile);
+    const mark = tile.icon ? L.icon : L.dot;
+    icon = rect(
+      r.x + Math.floor((L.indent - 8 - mark) / 2),
+      r.y + Math.floor((L.labelLine - mark) / 2),
+      mark,
+      mark,
+    );
+    const x = r.x + L.indent;
+    const width = Math.max(0, r.width - L.indent);
+    const scaled = (texts: string[], y: number, lineH: number, scale: number) =>
+      texts.map((text, k) => ({
+        text,
+        rect: rect(x, y + k * lineH, Math.min(width, twS(text, scale)), lineH),
+      }));
+    label = rect(x, r.y, width, labelH);
+    lines = scaled(labels, r.y, L.labelLine, L.labelScale);
+    let y = label.y + label.height;
+    if (captions.length) {
+      y += L.captionGap;
+      caption = rect(x, y, width, captions.length * L.captionLine);
+      captionLines = scaled(captions, y, L.captionLine, L.captionScale);
+      y += caption.height;
+    }
+    badgeX = x;
     badgeY = y + K.BADGE_ROW_GAP;
   } else if (styled) {
     const placed = placeStyled(tile, styled, r, textLines);

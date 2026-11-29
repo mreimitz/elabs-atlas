@@ -197,7 +197,13 @@ function toLaneGrid(
         outline: child.outline,
       });
     case "caption":
-      return compact({ item: "caption" as const, ...base, text: child.text });
+      // DG-463: presentation density draws free text at slide size too.
+      return compact({
+        item: "caption" as const,
+        ...base,
+        text: child.text,
+        density,
+      });
     case "badge":
       return compact({ item: "badge" as const, ...base, label: child.label });
   }

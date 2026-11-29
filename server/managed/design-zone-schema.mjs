@@ -54,52 +54,109 @@ export const ZONE_DEFS = Object.freeze({
     ],
     properties: {
       content: {
+        description: "What the zone shows: an artwork piece, a logo or a text.",
         oneOf: [
           {
             type: "object",
             additionalProperties: false,
             required: ["art"],
             properties: {
-              art: { type: "string", pattern: `^${NAME}$` },
+              art: {
+                description: "The id of the artwork piece shown.",
+                type: "string",
+                pattern: `^${NAME}$`,
+              },
             },
           },
           {
             type: "object",
             additionalProperties: false,
             required: ["logo"],
-            properties: { logo: { enum: ["primary", "inverse"] } },
+            properties: {
+              logo: {
+                description: "The logo shown: `primary` or `inverse`.",
+                enum: ["primary", "inverse"],
+              },
+            },
           },
           {
             type: "object",
             additionalProperties: false,
             required: ["text"],
-            properties: { text: { enum: [...ZONE_TEXTS] } },
+            properties: {
+              text: {
+                description:
+                  "The text shown: the footnote, the page number or the confidentiality line.",
+                enum: [...ZONE_TEXTS],
+              },
+            },
           },
         ],
       },
       on: {
+        description:
+          "Where the zone shows: `cover`, `chapter`, `every` or `layout:<name>`.",
         type: "string",
         maxLength: 72,
         pattern: `^(?:cover|chapter|every|layout:${NAME})$`,
       },
       rect: {
+        description:
+          "The zone's box: canvas px on a slide (1920 by 1080), shares of the page on a document page.",
         type: "object",
         additionalProperties: false,
         required: ["x", "y", "w", "h"],
         properties: {
-          x: { $ref: "#/$defs/zone-length" },
-          y: { $ref: "#/$defs/zone-length" },
-          w: { $ref: "#/$defs/zone-length" },
-          h: { $ref: "#/$defs/zone-length" },
+          x: {
+            description: "The box's left edge.",
+            $ref: "#/$defs/zone-length",
+          },
+          y: {
+            description: "The box's top edge.",
+            $ref: "#/$defs/zone-length",
+          },
+          w: { description: "The box's width.", $ref: "#/$defs/zone-length" },
+          h: { description: "The box's height.", $ref: "#/$defs/zone-length" },
         },
       },
-      anchor: { enum: [...ZONE_ANCHORS] },
-      size: { type: "number", minimum: 0.05, maximum: 1 },
-      bleed: { type: "boolean" },
-      flip: { type: "boolean" },
-      every: { type: "integer", minimum: 1, maximum: 64 },
-      alternate: { type: "boolean" },
-      description: { type: "string", maxLength: 500 },
+      anchor: {
+        description:
+          "Where the zone sits: one of nine anchors, or `full` over the whole page or slide.",
+        enum: [...ZONE_ANCHORS],
+      },
+      size: {
+        description:
+          "The zone's width as a share of the page or slide, 0.05 to 1.",
+        type: "number",
+        minimum: 0.05,
+        maximum: 1,
+      },
+      bleed: {
+        description:
+          "The zone runs past the margins to the page or slide edge.",
+        type: "boolean",
+      },
+      flip: {
+        description: "Mirror the zone's content horizontally.",
+        type: "boolean",
+      },
+      every: {
+        description:
+          "Shows the zone on every nth of the pages or slides `on` names.",
+        type: "integer",
+        minimum: 1,
+        maximum: 64,
+      },
+      alternate: {
+        description:
+          "Mirrors the zone to the opposite side on every other one.",
+        type: "boolean",
+      },
+      description: {
+        description: "What the zone is for, at most 500 characters.",
+        type: "string",
+        maxLength: 500,
+      },
     },
   },
   zones: {
@@ -153,11 +210,15 @@ export const DOCUMENT_ZONE_DEFS = Object.freeze({
     properties: {
       ...ZONE_DEFS.zone.properties,
       content: {
+        ...ZONE_DEFS.zone.properties.content,
         oneOf: [
           {
             ...artContent,
             properties: {
-              art: { type: "string", pattern: DOCUMENT_ZONE_ART_PATTERN },
+              art: {
+                ...artContent.properties.art,
+                pattern: DOCUMENT_ZONE_ART_PATTERN,
+              },
             },
           },
           ...otherContents,

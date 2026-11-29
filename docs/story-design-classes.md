@@ -91,15 +91,27 @@ named `<name>-label` beside a panel `<name>` with a label is refused.
 
 Every design issues these after the arrows, in this order:
 
-| Class                              | Effect                                                                |
-| ---------------------------------- | --------------------------------------------------------------------- |
-| `u-fill`                           | grows to fill its row or column (`flex: 1 1 0`, no minimum size)      |
-| `u-stretch`                        | stretches itself and its children across the row or column            |
-| `u-middle`                         | centres across a row; along a column with `u-col`                     |
-| `u-span-2`, `u-span-3`, `u-span-4` | spans that many columns of a `u-grid-*`                               |
-| `u-regular`                        | the design's regular weight                                           |
-| `u-light`                          | the design's light weight (only when `fonts.weights` defines `light`) |
-| `u-legend`                         | the generated legend below                                            |
+| Class                              | Effect                                                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `u-fill`                           | grows to fill its row or column (`flex: 1 1 0`, no minimum size)                                                                     |
+| `u-stretch`                        | stretches itself and its children across the row or column; with `u-col`, its children share the column's height as a grid's rows do |
+| `u-middle`                         | centres across a row or grid; along a column with `u-col`, or on a panel                                                             |
+| `u-span-2`, `u-span-3`, `u-span-4` | spans that many columns of a `u-grid-*`                                                                                              |
+| `u-regular`                        | the design's regular weight                                                                                                          |
+| `u-light`                          | the design's light weight (only when `fonts.weights` defines `light`)                                                                |
+| `u-legend`                         | the generated legend below                                                                                                           |
+
+DG-464 adds two rules after every rule above, so the list keeps its text and order:
+
+- `.u-col.u-stretch > *` (`flex: 1 1 0`): each child of a stretched column grows from nothing
+  and never below its content, so three children of `u-col u-stretch u-fill` take a third of the
+  height each, as the rows of a `u-grid-*` do. A child that also has `u-fill` may shrink below
+  its content. A stretched row is unchanged.
+- `.pr-<panel>.u-middle` (every panel except one written with `u-row` or a `u-grid-*`):
+  `justify-content: center; align-items: stretch`, as `u-col u-middle`. A panel is a flex
+  column, so `u-middle` on it now centres its content vertically; before, it centred across the
+  column (horizontally). `pr-tile u-row u-middle` with an inner `u-fill u-center` still renders
+  as before, and so does a panel with `u-col u-middle`.
 
 `u-regular` and `u-light` count for a contrast pair qualified by weight: written on a bold tag or
 beside `u-bold`, they set the weight the check uses, as they set the weight drawn. A two-line tile
@@ -111,6 +123,22 @@ is a filled box with a bold line and a smaller regular one:
   <span class="t-small u-regular">Managed in the region</span>
 </div>
 ```
+
+## A diagram fitted to its region
+
+`::diagram{ref=… fit=region}` on a slide draws the diagram for the region it sits in (DG-464):
+
+- a marketecture is drawn without its sheet frame (its Canvas lens), and no kind's sheet ratio
+  is added around the drawing, so the picture keeps the drawing's own shape and fills the
+  region's width or height; the document's `sheet:` intent still shapes the regions (`16:9`
+  stays 16:9, `sheet: free` keeps the drawing's own, often wider, proportions);
+- the picture has no canvas colour and is drawn in the scheme of the slide's surface: dark when
+  white text reads better than black on the surface's background token, light otherwise. A
+  surface whose background is not a `#rrggbb` value keeps the picture's canvas colour instead.
+
+The player, the slide editor, print, the PDF, the slide thumbnails and a published story draw it
+the same way. `fit` takes `region` only; any other value is an error (L-006). Without `fit` an
+embedded diagram is drawn exactly as before.
 
 ## Generated legend
 

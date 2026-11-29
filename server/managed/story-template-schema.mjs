@@ -51,7 +51,11 @@ export default {
     },
   ],
   properties: {
-    template: { $ref: "#/$defs/name" },
+    template: {
+      description:
+        "The design's id: lower-case letters, digits and hyphens, starting with a letter.",
+      $ref: "#/$defs/name",
+    },
     theme: {
       description:
         "The theme this story design takes (RS-27 §3.1); its fonts, tokens and artwork then override the theme's.",
@@ -71,41 +75,67 @@ export default {
       $ref: "#/$defs/zones",
     },
     version: {
+      description:
+        "The design's semantic version (major.minor.patch, an optional pre-release).",
       type: "string",
       maxLength: 64,
       pattern:
         "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
     },
-    description: { $ref: "#/$defs/text" },
+    description: {
+      description: "What the design is for, at most 500 characters.",
+      $ref: "#/$defs/text",
+    },
     canvas: {
+      description: "The slide size in px: always 1920 by 1080.",
       type: "object",
       additionalProperties: false,
       required: ["width", "height"],
       properties: {
-        width: { const: 1920 },
-        height: { const: 1080 },
+        width: { description: "The slide width in px: 1920.", const: 1920 },
+        height: { description: "The slide height in px: 1080.", const: 1080 },
       },
     },
     fonts: {
+      description:
+        "The brand font: its family and the number behind each weight name. Required without `theme`; with one, an override of the theme's.",
       type: "object",
       additionalProperties: false,
       required: ["family", "weights"],
       properties: {
         family: {
+          description:
+            "The font family name the browser and the PDF renderer look up.",
           type: "string",
           minLength: 1,
           maxLength: 80,
           pattern: "^[A-Za-z0-9 -]+$",
         },
         weights: {
+          description:
+            "The number (100 to 900) behind each weight name; `regular` and `bold` are required.",
           type: "object",
           additionalProperties: false,
           required: ["regular", "bold"],
           properties: {
-            light: { $ref: "#/$defs/weight" },
-            regular: { $ref: "#/$defs/weight" },
-            medium: { $ref: "#/$defs/weight" },
-            bold: { $ref: "#/$defs/weight" },
+            light: {
+              description:
+                "The light weight, 100 to 900; with it the design also issues `u-light`.",
+              $ref: "#/$defs/weight",
+            },
+            regular: {
+              description: "The regular (body text) weight, 100 to 900.",
+              $ref: "#/$defs/weight",
+            },
+            medium: {
+              description: "The medium weight, 100 to 900.",
+              $ref: "#/$defs/weight",
+            },
+            bold: {
+              description:
+                "The bold weight, 100 to 900: `u-bold` and strong text.",
+              $ref: "#/$defs/weight",
+            },
           },
         },
       },
@@ -134,20 +164,62 @@ export default {
         "link-visited",
       ],
       properties: {
-        surface: { $ref: "#/$defs/hex" },
-        "surface-alt": { $ref: "#/$defs/hex" },
-        "surface-dark": { $ref: "#/$defs/hex" },
-        "surface-dark-deep": { $ref: "#/$defs/hex" },
-        ink: { $ref: "#/$defs/hex" },
-        "ink-strong": { $ref: "#/$defs/hex" },
-        "ink-inverse": { $ref: "#/$defs/hex" },
-        accent: { $ref: "#/$defs/hex" },
-        "accent-2": { $ref: "#/$defs/hex" },
-        highlight: { $ref: "#/$defs/hex" },
-        contrast: { $ref: "#/$defs/hex" },
-        muted: { $ref: "#/$defs/hex" },
-        link: { $ref: "#/$defs/hex" },
-        "link-visited": { $ref: "#/$defs/hex" },
+        surface: {
+          description: "Role: the light surface.",
+          $ref: "#/$defs/hex",
+        },
+        "surface-alt": {
+          description: "Role: the light secondary surface.",
+          $ref: "#/$defs/hex",
+        },
+        "surface-dark": {
+          description: "Role: the dark surface.",
+          $ref: "#/$defs/hex",
+        },
+        "surface-dark-deep": {
+          description:
+            "Role: the dark surface's gradient end; the default stage surround.",
+          $ref: "#/$defs/hex",
+        },
+        ink: {
+          description: "Role: body text on a light surface.",
+          $ref: "#/$defs/hex",
+        },
+        "ink-strong": {
+          description: "Role: titles and emphasis on a light surface.",
+          $ref: "#/$defs/hex",
+        },
+        "ink-inverse": {
+          description: "Role: text on a dark surface and on filled accents.",
+          $ref: "#/$defs/hex",
+        },
+        accent: {
+          description:
+            "Role: the primary accent; the default key-phrase colour.",
+          $ref: "#/$defs/hex",
+        },
+        "accent-2": {
+          description: "Role: the secondary accent.",
+          $ref: "#/$defs/hex",
+        },
+        highlight: {
+          description:
+            "Role: highlights, such as subtitles on dark and card headings.",
+          $ref: "#/$defs/hex",
+        },
+        contrast: {
+          description: "Role: the contrasting side of a comparison.",
+          $ref: "#/$defs/hex",
+        },
+        muted: {
+          description: "Role: captions, footnotes, slide numbers and dividers.",
+          $ref: "#/$defs/hex",
+        },
+        link: { description: "Role: link text.", $ref: "#/$defs/hex" },
+        "link-visited": {
+          description: "Role: visited link text.",
+          $ref: "#/$defs/hex",
+        },
       },
     },
     scale: {
@@ -164,6 +236,8 @@ export default {
       },
     },
     surfaces: {
+      description:
+        "The slide surfaces by id, each a background with its text and icon tokens; a layout or a slide header picks one.",
       type: "object",
       minProperties: 1,
       maxProperties: 16,
@@ -173,12 +247,32 @@ export default {
         additionalProperties: false,
         required: ["background", "ink"],
         properties: {
-          background: { $ref: "#/$defs/token" },
-          ink: { $ref: "#/$defs/token" },
-          title: { $ref: "#/$defs/token" },
-          subtitle: { $ref: "#/$defs/token" },
-          iconBase: { $ref: "#/$defs/token" },
-          iconAccent: { $ref: "#/$defs/token" },
+          background: {
+            description: "The surface's background token.",
+            $ref: "#/$defs/token",
+          },
+          ink: {
+            description: "The surface's body text token.",
+            $ref: "#/$defs/token",
+          },
+          title: {
+            description: "The token of a title on this surface.",
+            $ref: "#/$defs/token",
+          },
+          subtitle: {
+            description: "The token of a subtitle on this surface.",
+            $ref: "#/$defs/token",
+          },
+          iconBase: {
+            description:
+              "The token an icon's base stroke takes on this surface.",
+            $ref: "#/$defs/token",
+          },
+          iconAccent: {
+            description:
+              "The token an icon's accent stroke takes on this surface.",
+            $ref: "#/$defs/token",
+          },
           keyPhrase: {
             description:
               "The role of a key phrase on this surface, where the template's `title.keyPhrase` does not hold.",
@@ -194,7 +288,13 @@ export default {
       additionalProperties: false,
       required: ["source"],
       properties: {
-        source: { type: "string", minLength: 1, maxLength: 65536 },
+        source: {
+          description:
+            "The waiting slide's body as story source, at most 65536 characters.",
+          type: "string",
+          minLength: 1,
+          maxLength: 65536,
+        },
       },
     },
     stage: {
@@ -203,16 +303,27 @@ export default {
       type: "object",
       additionalProperties: false,
       properties: {
-        transition: { enum: ["none", "fade", "slide", "zoom"] },
+        transition: {
+          description: "The default transition between slides; omitted: fade.",
+          enum: ["none", "fade", "slide", "zoom"],
+        },
         background: {
+          description:
+            "The surround around the slide: one role colour, a gradient between two roles, or an artwork image.",
           oneOf: [
             {
               type: "object",
               additionalProperties: false,
               required: ["kind", "colour"],
               properties: {
-                kind: { const: "colour" },
-                colour: { $ref: "#/$defs/role" },
+                kind: {
+                  description: "`colour`: one role fills the surround.",
+                  const: "colour",
+                },
+                colour: {
+                  description: "The role that fills the surround.",
+                  $ref: "#/$defs/role",
+                },
               },
             },
             {
@@ -220,10 +331,25 @@ export default {
               additionalProperties: false,
               required: ["kind", "from", "to"],
               properties: {
-                kind: { const: "gradient" },
-                from: { $ref: "#/$defs/role" },
-                to: { $ref: "#/$defs/role" },
-                angle: { type: "number", minimum: 0, maximum: 360 },
+                kind: {
+                  description:
+                    "`gradient`: a linear gradient between two roles.",
+                  const: "gradient",
+                },
+                from: {
+                  description: "The role the gradient starts with.",
+                  $ref: "#/$defs/role",
+                },
+                to: {
+                  description: "The role the gradient ends with.",
+                  $ref: "#/$defs/role",
+                },
+                angle: {
+                  description: "The gradient's angle in degrees, 0 to 360.",
+                  type: "number",
+                  minimum: 0,
+                  maximum: 360,
+                },
               },
             },
             {
@@ -231,29 +357,65 @@ export default {
               additionalProperties: false,
               required: ["kind", "artwork"],
               properties: {
-                kind: { const: "image" },
-                artwork: { $ref: "#/$defs/name" },
-                colour: { $ref: "#/$defs/role" },
+                kind: {
+                  description:
+                    "`image`: an artwork piece of this design fills the surround.",
+                  const: "image",
+                },
+                artwork: {
+                  description: "The id of the `artwork` entry shown.",
+                  $ref: "#/$defs/name",
+                },
+                colour: {
+                  description: "The role shown around and behind the image.",
+                  $ref: "#/$defs/role",
+                },
               },
             },
           ],
         },
       },
     },
-    defaultSurface: { $ref: "#/$defs/name" },
+    defaultSurface: {
+      description:
+        "The surface a slide takes when neither its header nor its layout names one.",
+      $ref: "#/$defs/name",
+    },
     title: {
+      description: "How slide titles mark their key phrase.",
       type: "object",
       additionalProperties: false,
-      properties: { keyPhrase: { $ref: "#/$defs/role" } },
+      properties: {
+        keyPhrase: {
+          description:
+            "The role of the ==key phrase== mark in a slide title; a kind or a surface may set its own.",
+          $ref: "#/$defs/role",
+        },
+      },
     },
     contrast: {
+      description: "The contrast rules text on a slide must meet.",
       type: "object",
       additionalProperties: false,
       required: ["minimum", "allowed", "forbidden"],
       properties: {
-        minimum: { type: "number", minimum: 1, maximum: 21 },
-        allowed: { $ref: "#/$defs/pairs" },
-        forbidden: { $ref: "#/$defs/pairs" },
+        minimum: {
+          description:
+            "The lowest contrast ratio, 1 to 21, text must reach on its background unless a pair is allowed.",
+          type: "number",
+          minimum: 1,
+          maximum: 21,
+        },
+        allowed: {
+          description:
+            "Text-on-background token pairs accepted whatever their ratio; `minPx` or `weight` narrow a pair to large or heavy text.",
+          $ref: "#/$defs/pairs",
+        },
+        forbidden: {
+          description:
+            "Text-on-background token pairs refused whatever their ratio; a forbidden pair takes no `minPx` or `weight`.",
+          $ref: "#/$defs/pairs",
+        },
       },
     },
     fixed: {
@@ -268,11 +430,26 @@ export default {
         additionalProperties: false,
         required: ["x", "y", "w", "h"],
         properties: {
-          x: { $ref: "#/$defs/x" },
-          y: { $ref: "#/$defs/y" },
-          w: { $ref: "#/$defs/x" },
-          h: { $ref: "#/$defs/y" },
-          artwork: { $ref: "#/$defs/name" },
+          x: {
+            description: "The zone's left edge in canvas px.",
+            $ref: "#/$defs/x",
+          },
+          y: {
+            description: "The zone's top edge in canvas px.",
+            $ref: "#/$defs/y",
+          },
+          w: {
+            description: "The zone's width in canvas px.",
+            $ref: "#/$defs/x",
+          },
+          h: {
+            description: "The zone's height in canvas px.",
+            $ref: "#/$defs/y",
+          },
+          artwork: {
+            description: "The id of the `artwork` entry the zone shows.",
+            $ref: "#/$defs/name",
+          },
           logo: {
             description: "The logo artwork per surface.",
             type: "object",
@@ -280,7 +457,11 @@ export default {
             propertyNames: { $ref: "#/$defs/name" },
             additionalProperties: { $ref: "#/$defs/name" },
           },
-          text: { enum: ["footnote", "page-number", "confidentiality"] },
+          text: {
+            description:
+              "The text the zone shows: the footnote, the page number or the confidentiality line.",
+            enum: ["footnote", "page-number", "confidentiality"],
+          },
         },
       },
     },
@@ -296,13 +477,22 @@ export default {
         required: ["ref", "anchor", "flip"],
         properties: {
           ref: {
+            description:
+              "Where the piece comes from: `design/<slug>` (a catalog design entry) or `asset:<id>` (an Image asset).",
             type: "string",
             maxLength: 140,
             pattern:
               "^(?:design/[a-z0-9][a-z0-9-]{0,63}|asset:[A-Za-z0-9][A-Za-z0-9-]{0,63})$",
           },
-          anchor: { enum: ["left", "right", "full"] },
-          flip: { type: "boolean" },
+          anchor: {
+            description:
+              "Where the piece sits: against the left or right edge, or `full` over the whole slide.",
+            enum: ["left", "right", "full"],
+          },
+          flip: {
+            description: "Mirror the piece horizontally.",
+            type: "boolean",
+          },
           width: {
             description:
               "A panel's drawn width in canvas px. A picture whose file has no shape of its own needs it; without it the browser takes 300. Not for a full-bleed piece.",
@@ -328,16 +518,26 @@ export default {
                 additionalProperties: false,
                 required: ["shift"],
                 properties: {
-                  shift: { type: "integer", minimum: 1, maximum: 1080 },
+                  shift: {
+                    description: "How far the piece moves down, in canvas px.",
+                    type: "integer",
+                    minimum: 1,
+                    maximum: 1080,
+                  },
                 },
               },
             ],
           },
-          description: { $ref: "#/$defs/text" },
+          description: {
+            description: "What the piece shows, at most 500 characters.",
+            $ref: "#/$defs/text",
+          },
         },
       },
     },
     layouts: {
+      description:
+        "The slide layouts by id, 11 to 40; each declares its regions (the slot schema).",
       type: "object",
       minProperties: 11,
       maxProperties: 40,
@@ -345,6 +545,8 @@ export default {
       additionalProperties: { $ref: "#/$defs/layout" },
     },
     primitives: {
+      description:
+        "The building blocks a story writes as `::name` or `:::name` fences, by id.",
       type: "object",
       minProperties: 1,
       maxProperties: 60,
@@ -352,6 +554,7 @@ export default {
       additionalProperties: { $ref: "#/$defs/primitive" },
     },
     icons: {
+      description: "The icon sets and icon sizes slides may use.",
       type: "object",
       additionalProperties: false,
       required: ["sets", "sizes"],
@@ -369,12 +572,21 @@ export default {
             required: ["strokes"],
             properties: {
               strokes: {
+                description: "The set's source stroke colours.",
                 type: "object",
                 additionalProperties: false,
                 required: ["base", "accent"],
                 properties: {
-                  base: { $ref: "#/$defs/hex" },
-                  accent: { $ref: "#/$defs/hex" },
+                  base: {
+                    description:
+                      "The source colour that marks an icon's base stroke.",
+                    $ref: "#/$defs/hex",
+                  },
+                  accent: {
+                    description:
+                      "The source colour that marks an icon's accent stroke.",
+                    $ref: "#/$defs/hex",
+                  },
                 },
               },
             },
@@ -421,9 +633,19 @@ export default {
           additionalProperties: false,
           required: ["fast", "base", "slow"],
           properties: {
-            fast: { $ref: "#/$defs/speed" },
-            base: { $ref: "#/$defs/speed" },
-            slow: { $ref: "#/$defs/speed" },
+            fast: {
+              description: "The `fast` speed in ms, 100 to 1200.",
+              $ref: "#/$defs/speed",
+            },
+            base: {
+              description:
+                "The `base` speed in ms, 100 to 1200; also a scene transition's duration.",
+              $ref: "#/$defs/speed",
+            },
+            slow: {
+              description: "The `slow` speed in ms, 100 to 1200.",
+              $ref: "#/$defs/speed",
+            },
           },
         },
         easings: {
@@ -440,18 +662,34 @@ export default {
           type: "object",
           additionalProperties: false,
           properties: {
-            continue: { $ref: "#/$defs/name" },
-            explore: { $ref: "#/$defs/name" },
-            goto: { $ref: "#/$defs/name" },
+            continue: {
+              description: "The transition of a `continue` navigation.",
+              $ref: "#/$defs/name",
+            },
+            explore: {
+              description: "The transition of an `explore` navigation.",
+              $ref: "#/$defs/name",
+            },
+            goto: {
+              description: "The transition of a `goto` navigation.",
+              $ref: "#/$defs/name",
+            },
           },
         },
       },
     },
     tones: {
+      description:
+        "The accent tones counted on a slide; more than two on one slide is a warning.",
       type: "object",
       additionalProperties: false,
       required: ["accents"],
-      properties: { accents: { $ref: "#/$defs/roles" } },
+      properties: {
+        accents: {
+          description: "The roles that count as accent tones.",
+          $ref: "#/$defs/roles",
+        },
+      },
     },
     vocabulary: {
       description:
@@ -460,7 +698,10 @@ export default {
       additionalProperties: false,
       required: ["ink", "fills", "surfaces", "panels", "spacing", "grid"],
       properties: {
-        ink: { $ref: "#/$defs/tokens" },
+        ink: {
+          description: "The tokens that issue a `u-ink-<token>` text class.",
+          $ref: "#/$defs/tokens",
+        },
         fills: {
           description:
             "Fill token to the ink token it implies. An ink class written on the filled element or below it wins over the implied ink.",
@@ -474,8 +715,12 @@ export default {
             "Tokens that draw a 2px border (DG-418, RS-36 B2): `pr-outline-<token>` solid, `pr-outline-dashed-<token>` dashed. An outline sets no background, so it stands alone or beside a fill.",
           $ref: "#/$defs/tokens",
         },
-        surfaces: { $ref: "#/$defs/names" },
+        surfaces: {
+          description: "The surfaces that issue a `pr-surface-<id>` class.",
+          $ref: "#/$defs/names",
+        },
         panels: {
+          description: "Panel styles by id; each issues a `pr-<panel>` class.",
           type: "object",
           maxProperties: 16,
           propertyNames: { $ref: "#/$defs/name" },
@@ -484,9 +729,26 @@ export default {
             additionalProperties: false,
             required: ["padding", "gap", "radius"],
             properties: {
-              padding: { type: "integer", minimum: 1, maximum: 99 },
-              gap: { type: "integer", minimum: 1, maximum: 99 },
-              radius: { type: "integer", minimum: 0, maximum: 200 },
+              padding: {
+                description:
+                  "The panel's inner padding, a spacing step (`vocabulary.spacing`).",
+                type: "integer",
+                minimum: 1,
+                maximum: 99,
+              },
+              gap: {
+                description:
+                  "The space between the panel's children, a spacing step (`vocabulary.spacing`).",
+                type: "integer",
+                minimum: 1,
+                maximum: 99,
+              },
+              radius: {
+                description: "The panel's corner radius in px.",
+                type: "integer",
+                minimum: 0,
+                maximum: 200,
+              },
               fill: {
                 description:
                   "DG-430 (RS-37 P1): the panel's background token. Its text colour stays inherited unless `ink` is set. A `pr-fill-*` written on the panel wins.",
@@ -526,7 +788,10 @@ export default {
                       { $ref: "#/$defs/weight" },
                     ],
                   },
-                  ink: { $ref: "#/$defs/name" },
+                  ink: {
+                    description: "The label's text token.",
+                    $ref: "#/$defs/name",
+                  },
                   caps: {
                     description: "Uppercase with 0.04em letter spacing.",
                     type: "boolean",
@@ -537,6 +802,8 @@ export default {
           },
         },
         spacing: {
+          description:
+            "Spacing steps (`1` to `99`) to px; each step issues a `u-gap-<step>` class.",
           type: "object",
           minProperties: 1,
           maxProperties: 12,
@@ -548,6 +815,8 @@ export default {
           },
         },
         grid: {
+          description:
+            "Column counts, 2 to 6; each issues a `u-grid-<n>` class.",
           type: "array",
           maxItems: 6,
           uniqueItems: true,
@@ -566,9 +835,19 @@ export default {
               additionalProperties: false,
               minProperties: 1,
               properties: {
-                fill: { $ref: "#/$defs/name" },
-                ink: { $ref: "#/$defs/name" },
-                weight: { $ref: "#/$defs/namedWeight" },
+                fill: {
+                  description: "The header row's background token.",
+                  $ref: "#/$defs/name",
+                },
+                ink: {
+                  description: "The header row's text token.",
+                  $ref: "#/$defs/name",
+                },
+                weight: {
+                  description:
+                    "The header row's weight: a name of `fonts.weights` or a number from 100 to 900.",
+                  $ref: "#/$defs/namedWeight",
+                },
               },
             },
             stripe: {
@@ -581,8 +860,15 @@ export default {
               additionalProperties: false,
               minProperties: 1,
               properties: {
-                weight: { $ref: "#/$defs/namedWeight" },
-                ink: { $ref: "#/$defs/name" },
+                weight: {
+                  description:
+                    "The first column's weight: a name of `fonts.weights` or a number from 100 to 900.",
+                  $ref: "#/$defs/namedWeight",
+                },
+                ink: {
+                  description: "The first column's text token.",
+                  $ref: "#/$defs/name",
+                },
               },
             },
             body: {
@@ -590,7 +876,13 @@ export default {
               type: "object",
               additionalProperties: false,
               required: ["weight"],
-              properties: { weight: { $ref: "#/$defs/namedWeight" } },
+              properties: {
+                weight: {
+                  description:
+                    "Every body cell's weight: a name of `fonts.weights` or a number from 100 to 900.",
+                  $ref: "#/$defs/namedWeight",
+                },
+              },
             },
             rule: {
               description: "The colour of the rule under every row.",
@@ -623,6 +915,8 @@ export default {
       },
     },
     kinds: {
+      description:
+        "Story kinds by id: the front-matter fields a story of the kind needs, its default layout and its starting outline.",
       type: "object",
       maxProperties: 32,
       propertyNames: { $ref: "#/$defs/name" },
@@ -631,9 +925,19 @@ export default {
         additionalProperties: false,
         required: ["fields", "defaultLayout"],
         properties: {
-          description: { $ref: "#/$defs/text" },
-          fields: { $ref: "#/$defs/names" },
-          defaultLayout: { $ref: "#/$defs/name" },
+          description: {
+            description: "What the kind is for, at most 500 characters.",
+            $ref: "#/$defs/text",
+          },
+          fields: {
+            description: "The front-matter fields a story of this kind needs.",
+            $ref: "#/$defs/names",
+          },
+          defaultLayout: {
+            description:
+              "The layout a slide of this kind takes when its header names none.",
+            $ref: "#/$defs/name",
+          },
           outline: {
             description:
               "The layouts of the slides a new story of this kind starts with, in order.",
@@ -665,8 +969,16 @@ export default {
         additionalProperties: false,
         minProperties: 1,
         properties: {
-          html: { type: "string", maxLength: 65536 },
-          css: { type: "string", maxLength: 65536 },
+          html: {
+            description: "The part's inline HTML, at most 65536 characters.",
+            type: "string",
+            maxLength: 65536,
+          },
+          css: {
+            description: "The part's inline CSS, at most 65536 characters.",
+            type: "string",
+            maxLength: 65536,
+          },
         },
       },
     },
@@ -736,8 +1048,14 @@ export default {
         additionalProperties: false,
         required: ["ink", "on"],
         properties: {
-          ink: { $ref: "#/$defs/tokens" },
-          on: { $ref: "#/$defs/tokens" },
+          ink: {
+            description: "The text tokens of the pair.",
+            $ref: "#/$defs/tokens",
+          },
+          on: {
+            description: "The background tokens of the pair.",
+            $ref: "#/$defs/tokens",
+          },
           minPx: {
             description:
               "An allowed pair with minPx holds only for text at least this size in canvas pixels, from the t-* scale class the text carries or inherits (DG-418, RS-36 B5). Other text falls back to the remaining rules.",
@@ -758,10 +1076,16 @@ export default {
       additionalProperties: false,
       required: ["x", "y", "w", "h"],
       properties: {
-        x: { $ref: "#/$defs/x" },
-        y: { $ref: "#/$defs/y" },
-        w: { $ref: "#/$defs/x" },
-        h: { $ref: "#/$defs/y" },
+        x: {
+          description: "The box's left edge in canvas px.",
+          $ref: "#/$defs/x",
+        },
+        y: {
+          description: "The box's top edge in canvas px.",
+          $ref: "#/$defs/y",
+        },
+        w: { description: "The box's width in canvas px.", $ref: "#/$defs/x" },
+        h: { description: "The box's height in canvas px.", $ref: "#/$defs/y" },
       },
     },
     layout: {
@@ -769,15 +1093,27 @@ export default {
       additionalProperties: false,
       required: ["description", "surface", "surfaces", "regions"],
       properties: {
-        description: { $ref: "#/$defs/text" },
+        description: {
+          description:
+            "What the layout is for, so an author picks it, at most 500 characters.",
+          $ref: "#/$defs/text",
+        },
         density: {
+          description:
+            "The content densities the layout tolerates: light, medium, heavy.",
           type: "array",
           minItems: 1,
           uniqueItems: true,
           items: { enum: ["light", "medium", "heavy"] },
         },
-        surface: { $ref: "#/$defs/name" },
+        surface: {
+          description:
+            "The surface a slide of this layout takes unless its header names another.",
+          $ref: "#/$defs/name",
+        },
         surfaces: {
+          description:
+            "The surfaces a slide of this layout may name in its header (`surface=`).",
           type: "array",
           minItems: 1,
           maxItems: 16,
@@ -785,6 +1121,8 @@ export default {
           items: { $ref: "#/$defs/name" },
         },
         artwork: {
+          description:
+            "The artwork a slide of this layout may pick with `artwork=`.",
           type: "array",
           minItems: 1,
           maxItems: 16,
@@ -814,10 +1152,26 @@ export default {
                 additionalProperties: false,
                 minProperties: 1,
                 properties: {
-                  x: { $ref: "#/$defs/x" },
-                  y: { $ref: "#/$defs/y" },
-                  w: { $ref: "#/$defs/x" },
-                  h: { $ref: "#/$defs/y" },
+                  x: {
+                    description:
+                      "The zone's left edge on this layout in canvas px.",
+                    $ref: "#/$defs/x",
+                  },
+                  y: {
+                    description:
+                      "The zone's top edge on this layout in canvas px.",
+                    $ref: "#/$defs/y",
+                  },
+                  w: {
+                    description:
+                      "The zone's width on this layout in canvas px.",
+                    $ref: "#/$defs/x",
+                  },
+                  h: {
+                    description:
+                      "The zone's height on this layout in canvas px.",
+                    $ref: "#/$defs/y",
+                  },
                   logo: {
                     description: "The logo artwork per surface on this layout.",
                     type: "object",
@@ -832,9 +1186,13 @@ export default {
           },
         },
         main: {
+          description:
+            "The region a slide's unmarked content fills; `null`: content names its region with `::slot`.",
           anyOf: [{ $ref: "#/$defs/name" }, { type: "null" }],
         },
         regions: {
+          description:
+            "The layout's regions by id, 1 to 12, each with its slot schema.",
           type: "object",
           minProperties: 1,
           maxProperties: 12,
@@ -850,15 +1208,53 @@ export default {
       additionalProperties: false,
       required: ["type"],
       properties: {
-        type: { enum: ["inline", "lines", "blocks", "image", "list"] },
-        required: { type: "boolean" },
-        max: { type: "integer", minimum: 1, maximum: 10000 },
-        min: { type: "integer", minimum: 0, maximum: 100 },
-        lines: { type: "integer", minimum: 1, maximum: 20 },
-        each: { type: "integer", minimum: 1, maximum: 1000 },
-        mark: { enum: ["key-phrase"] },
-        positionable: { type: "boolean" },
+        type: {
+          description:
+            "`inline` one paragraph, `lines` short lines, `blocks` Markdown blocks and primitives, `image` one figure, `list` items.",
+          enum: ["inline", "lines", "blocks", "image", "list"],
+        },
+        required: {
+          description: "The slide must fill this region.",
+          type: "boolean",
+        },
+        max: {
+          description:
+            "The budget: characters for `inline`, lines for `lines`, items for `list`.",
+          type: "integer",
+          minimum: 1,
+          maximum: 10000,
+        },
+        min: {
+          description: "The fewest items a `list` region holds.",
+          type: "integer",
+          minimum: 0,
+          maximum: 100,
+        },
+        lines: {
+          description: "How many lines an `inline` region's text may wrap to.",
+          type: "integer",
+          minimum: 1,
+          maximum: 20,
+        },
+        each: {
+          description: "The character budget of each line of a `lines` region.",
+          type: "integer",
+          minimum: 1,
+          maximum: 1000,
+        },
+        mark: {
+          description:
+            "`key-phrase`: the region carries the title's ==key phrase== mark.",
+          enum: ["key-phrase"],
+        },
+        positionable: {
+          description:
+            "Content may place positioned boxes (`:::box`) in the region.",
+          type: "boolean",
+        },
         allow: {
+          description:
+            "What a `blocks` region accepts: markdown, primitives, embeds, html, box.",
           type: "array",
           minItems: 1,
           uniqueItems: true,
@@ -866,8 +1262,17 @@ export default {
             enum: ["markdown", "primitives", "embeds", "html", "box"],
           },
         },
-        maxBoxes: { type: "integer", minimum: 0, maximum: 64 },
-        at: { $ref: "#/$defs/box" },
+        maxBoxes: {
+          description:
+            "The most positioned boxes the region holds before a warning.",
+          type: "integer",
+          minimum: 0,
+          maximum: 64,
+        },
+        at: {
+          description: "The region's box on the slide in canvas px.",
+          $ref: "#/$defs/box",
+        },
         weight: {
           description:
             "DG-429 (RS-37 F2): the region's font weight, a name of `fonts.weights` or a number from 100 to 900. It reaches the heading the compiler makes inside a title or subtitle. Without it the region keeps the engine's weight.",
@@ -902,7 +1307,10 @@ export default {
       additionalProperties: false,
       required: ["form", "attributes", "parents"],
       properties: {
-        description: { $ref: "#/$defs/text" },
+        description: {
+          description: "What the primitive is for, at most 500 characters.",
+          $ref: "#/$defs/text",
+        },
         starter: {
           description:
             "The text the slide editor inserts for this primitive: the primitive's own story source (its fence, attributes, children and placeholder words), neutral and compiling. Served by `story` (verb contract); without it the editor builds one from the definition.",
@@ -910,35 +1318,64 @@ export default {
           minLength: 1,
           maxLength: 4000,
         },
-        form: { enum: ["leaf", "container"] },
+        form: {
+          description:
+            "`leaf` is written `::name`; `container` is written `:::name` and holds a body or children.",
+          enum: ["leaf", "container"],
+        },
         attributes: {
+          description:
+            "The primitive's attributes by name, each with its type.",
           type: "object",
           maxProperties: 16,
           propertyNames: { $ref: "#/$defs/name" },
           additionalProperties: { $ref: "#/$defs/attribute" },
         },
         body: {
+          description: "The budget of a container's Markdown body.",
           type: "object",
           additionalProperties: false,
           minProperties: 1,
           properties: {
-            max: { type: "integer", minimum: 1, maximum: 10000 },
-            bullets: { type: "integer", minimum: 1, maximum: 50 },
+            max: {
+              description: "The body's character budget.",
+              type: "integer",
+              minimum: 1,
+              maximum: 10000,
+            },
+            bullets: {
+              description: "The most bullets the body holds.",
+              type: "integer",
+              minimum: 1,
+              maximum: 50,
+            },
           },
         },
         children: {
+          description: "The primitives a container holds as children.",
           type: "object",
           additionalProperties: false,
           required: ["of"],
           properties: {
             of: {
+              description: "The primitive ids a child may be.",
               type: "array",
               minItems: 1,
               uniqueItems: true,
               items: { $ref: "#/$defs/name" },
             },
-            min: { type: "integer", minimum: 0, maximum: 100 },
-            max: { type: "integer", minimum: 1, maximum: 100 },
+            min: {
+              description: "The fewest children.",
+              type: "integer",
+              minimum: 0,
+              maximum: 100,
+            },
+            max: {
+              description: "The most children.",
+              type: "integer",
+              minimum: 1,
+              maximum: 100,
+            },
           },
         },
         looks: {
@@ -950,9 +1387,25 @@ export default {
           propertyNames: { $ref: "#/$defs/name" },
           additionalProperties: { $ref: "#/$defs/look" },
         },
-        crowd: { type: "integer", minimum: 1, maximum: 100 },
-        perSlide: { type: "integer", minimum: 1, maximum: 100 },
-        countsAs: { $ref: "#/$defs/name" },
+        crowd: {
+          description:
+            "More children than this is a warning that they crowd a row.",
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+        },
+        perSlide: {
+          description:
+            "The most stats one slide holds; a primitive with it counts as a stat.",
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+        },
+        countsAs: {
+          description:
+            "Another primitive's id this one counts as in the per-slide rules.",
+          $ref: "#/$defs/name",
+        },
         parents: {
           description:
             "Primitive ids, `@region` (directly in a region) or `box` (a positioned box).",
@@ -987,14 +1440,30 @@ export default {
           description: "A 1px border in this token, or `none`.",
           $ref: "#/$defs/name",
         },
-        radius: { type: "integer", minimum: 0, maximum: 48 },
-        titleInk: { $ref: "#/$defs/name" },
-        titleWeight: { $ref: "#/$defs/namedWeight" },
+        radius: {
+          description: "The corner radius in px, 0 to 48.",
+          type: "integer",
+          minimum: 0,
+          maximum: 48,
+        },
+        titleInk: {
+          description: "The title's text token.",
+          $ref: "#/$defs/name",
+        },
+        titleWeight: {
+          description:
+            "The title's weight: a name of `fonts.weights` or a number from 100 to 900.",
+          $ref: "#/$defs/namedWeight",
+        },
         titleScale: {
           description: "The title's type-scale step.",
           $ref: "#/$defs/name",
         },
-        bodyWeight: { $ref: "#/$defs/namedWeight" },
+        bodyWeight: {
+          description:
+            "The body's weight: a name of `fonts.weights` or a number from 100 to 900.",
+          $ref: "#/$defs/namedWeight",
+        },
         bodyScale: {
           description:
             "The body's type-scale step, which the parts without their own size (a kicker, a date) share.",
@@ -1027,8 +1496,16 @@ export default {
             "`chevron`: each child's title is a filled chevron header in a row (a primitive with children).",
           enum: ["chevron"],
         },
-        headerFill: { $ref: "#/$defs/name" },
-        headerInk: { $ref: "#/$defs/name" },
+        headerFill: {
+          description:
+            "Each chevron header's fill token (with `header: chevron`).",
+          $ref: "#/$defs/name",
+        },
+        headerInk: {
+          description:
+            "Each chevron header's text token (with `header: chevron`).",
+          $ref: "#/$defs/name",
+        },
         lastFill: {
           description: "The last child's chevron fill.",
           $ref: "#/$defs/name",
@@ -1037,7 +1514,11 @@ export default {
           description: "Each child's panel under its chevron.",
           $ref: "#/$defs/name",
         },
-        bodyInk: { $ref: "#/$defs/name" },
+        bodyInk: {
+          description:
+            "The text token of each child's panel under its chevron.",
+          $ref: "#/$defs/name",
+        },
       },
     },
     attribute: {
@@ -1047,10 +1528,22 @@ export default {
           additionalProperties: false,
           required: ["type", "max"],
           properties: {
-            type: { const: "string" },
-            max: { type: "integer", minimum: 1, maximum: 10000 },
-            required: { type: "boolean" },
-            default: { type: "string", maxLength: 200 },
+            type: { description: "`string`: free text.", const: "string" },
+            max: {
+              description: "The value's character budget.",
+              type: "integer",
+              minimum: 1,
+              maximum: 10000,
+            },
+            required: {
+              description: "The story must set the attribute.",
+              type: "boolean",
+            },
+            default: {
+              description: "The value when the story sets none.",
+              type: "string",
+              maxLength: 200,
+            },
           },
         },
         {
@@ -1058,8 +1551,9 @@ export default {
           additionalProperties: false,
           required: ["type", "values"],
           properties: {
-            type: { const: "enum" },
+            type: { description: "`enum`: one of `values`.", const: "enum" },
             values: {
+              description: "The values the attribute accepts.",
               type: "array",
               minItems: 1,
               maxItems: 32,
@@ -1070,8 +1564,15 @@ export default {
                 pattern: "^[A-Za-z0-9:.-]+$",
               },
             },
-            required: { type: "boolean" },
-            default: { type: "string", maxLength: 64 },
+            required: {
+              description: "The story must set the attribute.",
+              type: "boolean",
+            },
+            default: {
+              description: "The value when the story sets none.",
+              type: "string",
+              maxLength: 64,
+            },
           },
         },
         {
@@ -1079,11 +1580,30 @@ export default {
           additionalProperties: false,
           required: ["type", "min", "max"],
           properties: {
-            type: { const: "int" },
-            min: { type: "integer", minimum: -10000, maximum: 10000 },
-            max: { type: "integer", minimum: -10000, maximum: 10000 },
-            required: { type: "boolean" },
-            default: { type: "integer" },
+            type: {
+              description: "`int`: a whole number from `min` to `max`.",
+              const: "int",
+            },
+            min: {
+              description: "The lowest value.",
+              type: "integer",
+              minimum: -10000,
+              maximum: 10000,
+            },
+            max: {
+              description: "The highest value.",
+              type: "integer",
+              minimum: -10000,
+              maximum: 10000,
+            },
+            required: {
+              description: "The story must set the attribute.",
+              type: "boolean",
+            },
+            default: {
+              description: "The value when the story sets none.",
+              type: "integer",
+            },
           },
         },
         {
@@ -1091,8 +1611,15 @@ export default {
           additionalProperties: false,
           required: ["type"],
           properties: {
-            type: { enum: ["icon", "image"] },
-            required: { type: "boolean" },
+            type: {
+              description:
+                "`icon` (a catalog icon id) or `image` (an Image asset).",
+              enum: ["icon", "image"],
+            },
+            required: {
+              description: "The story must set the attribute.",
+              type: "boolean",
+            },
           },
         },
         {
@@ -1100,9 +1627,20 @@ export default {
           additionalProperties: false,
           required: ["type", "max"],
           properties: {
-            type: { const: "image-list" },
-            max: { type: "integer", minimum: 1, maximum: 200 },
-            required: { type: "boolean" },
+            type: {
+              description: "`image-list`: a list of Image assets.",
+              const: "image-list",
+            },
+            max: {
+              description: "The most images.",
+              type: "integer",
+              minimum: 1,
+              maximum: 200,
+            },
+            required: {
+              description: "The story must set the attribute.",
+              type: "boolean",
+            },
           },
         },
         {
@@ -1110,9 +1648,18 @@ export default {
           additionalProperties: false,
           required: ["type"],
           properties: {
-            type: { const: "boolean" },
-            required: { type: "boolean" },
-            default: { type: "boolean" },
+            type: {
+              description: "`boolean`: true or false.",
+              const: "boolean",
+            },
+            required: {
+              description: "The story must set the attribute.",
+              type: "boolean",
+            },
+            default: {
+              description: "The value when the story sets none.",
+              type: "boolean",
+            },
           },
         },
       ],

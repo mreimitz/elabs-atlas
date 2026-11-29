@@ -80,7 +80,7 @@ import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
 import { imageTools } from "./image-tools.mjs";
 import { blockTools } from "./block-tools.mjs";
 import { fileImportTools } from "./file-import-tools.mjs";
-import { designTools } from "./design-tools.mjs";
+import { designTools, storyTemplateSchemaTool } from "./design-tools.mjs";
 import { publicEditing } from "./public-edit.mjs";
 import { approvalTitles } from "./approval-title.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
@@ -4250,6 +4250,9 @@ export function createManagedTools({
       }),
     );
   }
+  // DG-466: the story template JSON Schema, static, for any key holder (as
+  // spec_schema): it reads no document and calls no service.
+  tools.push(storyTemplateSchemaTool({ tool }));
 
   // DG-144: the Markdown document tools, over the same route adapters.
   if (references)

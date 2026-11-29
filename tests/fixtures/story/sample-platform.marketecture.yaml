@@ -1,0 +1,31 @@
+# DG-464 fixture: a wide marketecture (`sheet: free` keeps its own proportions) that the
+# slide-layout-fit story embeds with `fit=region`. Generic names only.
+diagram: "2"
+kind: marketecture
+title: Sample platform
+sheet: free
+regions:
+  - id: channels
+    type: band
+    title: Channels
+    children:
+      - { label: Web portal, icon: lucide/app-window }
+      - { label: Mobile app, icon: lucide/smartphone }
+      - { label: Partner API, icon: lucide/plug }
+      - { label: Reporting, icon: lucide/file-text }
+      - { label: Alerts, icon: lucide/bell }
+      - { label: Assistants, icon: lucide/bot }
+      - { label: Automation, icon: lucide/zap }
+      - { label: Search, icon: lucide/search }
+  - id: services
+    type: band
+    title: Team A services
+    children:
+      - { label: Orders, icon: lucide/package }
+      - { label: Billing, icon: lucide/receipt }
+      - { label: Identity, icon: lucide/shield }
+      - { label: Catalog, icon: lucide/book-open }
+      - { label: Scheduling, icon: lucide/calendar }
+      - { label: Messaging, icon: lucide/message-square }
+      - { label: Workflows, icon: lucide/workflow }
+      - { label: Insights, icon: lucide/sparkles }

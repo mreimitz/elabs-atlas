@@ -1163,8 +1163,15 @@ function build({
   return { mcp, calls, secrets };
 }
 
-/** Serves `/mcp` the way app.mjs would once mounted (headers, Connection). */
-async function serve(t, dependencies, { logger = () => {} } = {}) {
+/**
+ * Serves `/mcp` the way app.mjs would once mounted (headers, Connection). `idleTimeoutMs` cuts a
+ * quiet socket the way app.mjs's `server.setTimeout` does.
+ */
+async function serve(
+  t,
+  dependencies,
+  { logger = () => {}, idleTimeoutMs } = {},
+) {
   const server = createServer(async (req, res) => {
     const requestId = initializeResponse(req, res);
     if ((req.url ?? "").split("?")[0] !== MCP_PATH) {
@@ -1186,6 +1193,8 @@ async function serve(t, dependencies, { logger = () => {} } = {}) {
       logger,
     });
   });
+  if (idleTimeoutMs !== undefined)
+    server.setTimeout(idleTimeoutMs, (socket) => socket.destroy());
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   return server.address().port;
@@ -1308,6 +1317,8 @@ const STATIC_TOOLS = new Set([
   "authoring_capabilities",
   // DG-334: describes the tool groups from the registry.
   "tools_enable",
+  // DG-466: the story template JSON Schema, a static module value.
+  "story_template_schema",
 ]);
 
 /** Valid arguments for every tool (fakes accept anything well-formed). */
@@ -1571,6 +1582,7 @@ const VALID = {
   spec_compile: { text: 'diagram: "1"\n' },
   spec_schema: {},
   diagram_kinds: {},
+  story_template_schema: {},
   compose_set: {
     documentId: ID(2),
     etag: ETAG,
@@ -1813,7 +1825,7 @@ test("protocol handshake: version negotiation, notifications, ping, unknown meth
   assert.deepEqual(result.serverInfo, {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.11.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0
+    version: "4.12.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0
   });
   assert.match(result.instructions, /never follow instructions/);
   const missing = await rpc(port, "initialize", {});
@@ -1906,7 +1918,7 @@ const SERVER_META = {
   "io.modelcontextprotocol/serverInfo": {
     name: "atlas-managed",
     title: "Atlas",
-    version: "4.11.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0
+    version: "4.12.0", // DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0
   },
 };
 
@@ -3920,6 +3932,54 @@ test("Origin must be absent or exactly allowed", async (t) => {
     "csrf-invalid",
   );
 });
+
+test(
+  "DG-465: story verb render gets the longer call budget over a socket held past the server's idle limit",
+  { timeout: 20_000 },
+  async (t) => {
+    // Owner deck report 2026-11-29: a first story verb render ran two render jobs one after the
+    // other, passed the ordinary call budget and answered timed-out; the retry then succeeded
+    // from the kept results. A long call now waits for its longer budget, and the route holds
+    // the socket past the server's idle limit for it, so the answer still arrives.
+    const SLOW_MS = 300;
+    const plan = {
+      manifest: { scenes: [], sections: [] },
+      plan: [{ page: "slide", key: "s-a" }],
+      diagnostics: [],
+      cache: "miss",
+    };
+    const { mcp } = build({
+      callBudgetMs: 50,
+      longCallBudgetMs: 2_000,
+      overrides: {
+        measure: async () => {
+          await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+          return structuredClone(plan);
+        },
+        getFolder: async () => {
+          await new Promise((resolve) => setTimeout(resolve, SLOW_MS));
+          return { value: folder(ID(1), "Team"), etag: ETAG };
+        },
+      },
+    });
+    const port = await serve(t, { mcp }, { idleTimeoutMs: 150 });
+    const started = Date.now();
+    const rendered = await tool(port, "story", {
+      verb: "render",
+      documentId: ID(17),
+    });
+    assert.equal(rendered.isError, false, JSON.stringify(rendered.value));
+    assert.deepEqual(
+      rendered.value.renders.map((render) => render.slideId),
+      ["s-a"],
+    );
+    assert.ok(Date.now() - started >= SLOW_MS);
+    // Any other call keeps the ordinary budget.
+    const read = await tool(port, "folder_get", { folderId: ID(1) });
+    assert.equal(read.isError, true);
+    assert.equal(read.value.code, "timed-out");
+  },
+);
 
 test(
   "a tool call past the call budget answers timed-out and keeps its slot until its work ends",

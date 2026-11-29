@@ -28,6 +28,11 @@ import {
 export type FigureLens = "technical" | "visual";
 export type FigureAudience = "internal" | "customer";
 export type FigureTheme = "light" | "dark";
+/**
+ * DG-464: how a picture is fitted to where it is shown (`FigureRequest.fit`). `region`: to a
+ * slide region, without the kind's sheet (a marketecture's sheet frame and its ratio).
+ */
+export type FigureFit = "region";
 /** The surface a picture is drawn for (`FigureRequest.surface`). */
 export type FigureSurface = "light" | "dark";
 
@@ -68,6 +73,11 @@ export interface FigureRequest {
    * default, which draws what a standalone figure draws today.
    */
   contentTheme?: ContentThemeInput | null;
+  /**
+   * DG-464: `region` draws the picture for a slide region: a marketecture in its Canvas lens
+   * (no sheet frame) and no kind's sheet ratio around the drawing. Absent: as before.
+   */
+  fit?: FigureFit;
 }
 
 /**
@@ -179,6 +189,8 @@ export function figureKey(request: FigureRequest, theme: FigureTheme): string {
     ...(contentThemeKey(request.contentTheme)
       ? [`t:${contentThemeKey(request.contentTheme)}`]
       : []),
+    // DG-464: only a fitted figure has the segment.
+    ...(request.fit ? [`f:${request.fit}`] : []),
   ].join("|");
 }
 

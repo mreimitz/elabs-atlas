@@ -44285,7 +44285,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.11.0"
+      "version": "4.12.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -44925,6 +44925,13 @@
           "copy.create"
         ],
         "authorization": "DG-420. Administrators only: the administrator check runs before any argument is examined, and anyone else gets the not-found an unknown document gets. expectedRevision other than the document's head revision is conflict and writes nothing. The text is checked by the ordinary save run as a dry run (the story template checks the UI's save makes); with errors it is validation-failed with its diagnostics and nothing is written. A published story template is never saved over: createDesignDraft (audited copy.create, the design-draft rule) makes the person's private draft from its current publication and saveRevision (audited with the revision) saves the text there; the person's own draft is saved into directly. Publishing stays proposal_submit and an approval in Atlas. The frozen DG-178 design change tables are never written. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+      },
+      {
+        "name": "story_template_schema",
+        "group": "admin",
+        "operations": [],
+        "actions": ["mcp.connect"],
+        "authorization": "DG-466. Any key holder, as spec_schema: the story template JSON Schema is the same static text for everyone (the schema story_template_write's check interprets); the tool takes no argument, reads no document and calls no service. Listed in the admin group beside the design writers; writing a design stays administrators only. Writes nothing."
       },
       {
         "name": "document_read",

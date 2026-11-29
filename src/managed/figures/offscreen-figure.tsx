@@ -44,6 +44,7 @@ import {
 import { diagramKind } from "../../spec/dialect/types";
 import { SEQ_PARTICIPANT_TYPE } from "../../spec/flow-spec/sequence";
 import { compileText, type CompiledDiagram } from "../../state/compile-text";
+import { withMarketectureLayout } from "../../state/marketecture-graph";
 import { storyStepFrame } from "../../story/step-frame";
 import type { ResolvedStoryStep } from "../../story/types";
 import { edgePath } from "../../story/use-story-camera";
@@ -378,11 +379,39 @@ export async function drawFigure(
   };
 }
 
+/**
+ * DG-464: what a request fitted to a slide region (`fit: "region"`) draws: a marketecture laid
+ * out in its Canvas lens (the scene without the `mk/sheet` frame; the document's sheet intent
+ * still shapes the regions), and a picture without the kind's sheet ratio. Without `fit`, the
+ * compiled diagram and no option, exactly as before.
+ */
+export function regionFit<
+  T extends Pick<CompiledDiagram, "graph" | "marketecture">,
+>(
+  compiled: T,
+  fit: FigureRequest["fit"],
+): { compiled: T; options: PictureOptions } {
+  if (fit !== "region") return { compiled, options: {} };
+  return {
+    compiled:
+      compiled.marketecture && compiled.graph
+        ? {
+            ...compiled,
+            graph: withMarketectureLayout(compiled.graph, "canvas"),
+          }
+        : compiled,
+    options: { sheetRatio: false },
+  };
+}
+
 async function drawPicture(
-  { compiled, visual, step }: ReturnType<typeof figureInputs>,
+  inputs: ReturnType<typeof figureInputs>,
   request: FigureRequest & { theme: FigureTheme },
   signal: AbortSignal,
 ): Promise<FigurePicture> {
+  const { visual, step } = inputs;
+  const fitted = regionFit(inputs.compiled, request.fit);
+  const compiled = fitted.compiled;
   if (signal.aborted) throw abortError();
   const flow: { current: ReactFlowInstance | null } = { current: null };
   const host = document.createElement("div");
@@ -462,6 +491,7 @@ async function drawPicture(
       canvas,
       kind: diagramKind(compiled.spec),
       ...lookOptions(request.look),
+      ...fitted.options,
     });
   } catch (error) {
     if (signal.aborted || error instanceof FigureDrawError) throw error;

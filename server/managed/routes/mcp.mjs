@@ -1,4 +1,4 @@
-import { json, logRequestFailed, logSafely } from "../http.mjs";
+import { holdForService, json, logRequestFailed, logSafely } from "../http.mjs";
 import { publicError } from "./transport.mjs";
 import { requireJsonContentType } from "./body.mjs";
 import { UUID } from "./domain.mjs";
@@ -553,6 +553,8 @@ const pastWriteBound = (text) =>
  *   maxAuthenticating}` (rate-limit.mjs; defaults DEFAULT_RATE_LIMIT).
  * - `callBudgetMs`: how long a tool call runs before it is answered
  *   `timed-out` (default MCP_CALL_BUDGET_MS, protocol.mjs).
+ * - `longCallBudgetMs`: the same for a call its tool declares long, its
+ *   socket held for it (DG-465; default MCP_LONG_CALL_BUDGET_MS).
  */
 export function mcpAdapter({
   authenticateBearer,
@@ -560,6 +562,7 @@ export function mcpAdapter({
   appOrigin,
   rateLimit = {},
   callBudgetMs,
+  longCallBudgetMs,
   clock = Date.now,
   reads,
   writes,
@@ -782,6 +785,7 @@ export function mcpAdapter({
     }),
     ...(views ? { onRead: viewRecorder(views) } : {}),
     ...(callBudgetMs === undefined ? {} : { callBudgetMs }),
+    ...(longCallBudgetMs === undefined ? {} : { longCallBudgetMs }),
     // DG-343 (D4c): the generic retry key's store, and the reads its replay
     // checks again as the person.
     ...(retries
@@ -1067,6 +1071,12 @@ async function postMcp({
     // Without the header, tools/list reads the groups stored on the key.
     storedGroups: mcp.storedGroups(actor),
     keep: (work) => kept.push(work),
+    // DG-465: a long call (story verb render) raises this socket's idle limit for its longer
+    // budget; the limit is put back once the response is written (http.mjs holdForService).
+    hold: (ms) => {
+      holdForService(req, res, ms);
+      return true;
+    },
   });
   // A modern server answers a method it does not implement with HTTP 404
   // (Streamable HTTP "Protocol Version Header"); the legacy era keeps 200.

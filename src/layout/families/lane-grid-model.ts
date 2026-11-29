@@ -106,8 +106,10 @@ export type LaneGridItemStyle =
 /**
  * DG-416 (RS-36 A5): slide-size text (the marketecture root key `density: presentation`). It
  * replaces the item style's metrics with `PRESENTATION_METRICS` (lane-grid-items.ts): bold 26 px
- * labels, 18 px captions, 18 px uppercase titles, framed tiles that fill their cells. Absent: the
- * item style's own sizes.
+ * labels, 18 px captions, 18 px uppercase titles, framed tiles that fill their cells (DG-463: in
+ * a slot-aligned column too, sharing its height). DG-463: list lines (`size: bullet`) and free
+ * text take `PRESENTATION_LIST`: 18 px, left-aligned, wrapped and never cut, a bullet kept.
+ * Absent: the item style's own sizes.
  */
 export type LaneGridDensity = "presentation";
 
@@ -271,6 +273,11 @@ export type LaneGridEmphasis = "hero" | "normal" | "muted";
 export interface LaneGridCaption extends LaneGridItemBase {
   item: "caption";
   text: string;
+  /**
+   * DG-463: slide-size free text (18 px, 24 px lines, wrapping at `PRESENTATION_LIST.textMaxW`;
+   * lane-grid-items.ts). Absent: the compact caption (11 px text in 18 px lines).
+   */
+  density?: LaneGridDensity;
 }
 
 /** A standalone pill in a region. */

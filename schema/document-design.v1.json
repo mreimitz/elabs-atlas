@@ -746,6 +746,7 @@
       ],
       "properties": {
         "content": {
+          "description": "What the zone shows: an artwork piece, a logo or a text.",
           "oneOf": [
             {
               "type": "object",
@@ -753,6 +754,7 @@
               "required": ["art"],
               "properties": {
                 "art": {
+                  "description": "The id of the artwork piece shown.",
                   "type": "string",
                   "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
                 }
@@ -764,6 +766,7 @@
               "required": ["logo"],
               "properties": {
                 "logo": {
+                  "description": "The logo shown: `primary` or `inverse`.",
                   "enum": ["primary", "inverse"]
                 }
               }
@@ -774,6 +777,7 @@
               "required": ["text"],
               "properties": {
                 "text": {
+                  "description": "The text shown: the footnote, the page number or the confidentiality line.",
                   "enum": ["footnote", "page-number", "confidentiality"]
                 }
               }
@@ -781,11 +785,13 @@
           ]
         },
         "on": {
+          "description": "Where the zone shows: `cover`, `chapter`, `every` or `layout:<name>`.",
           "type": "string",
           "maxLength": 72,
           "pattern": "^(?:cover|chapter|every|layout:[a-z][a-z0-9-]{0,63})$"
         },
         "rect": {
+          "description": "The zone's box: canvas px on a slide (1920 by 1080), shares of the page on a document page.",
           "type": "object",
           "additionalProperties": false,
           "required": ["x", "y", "w", "h"],
@@ -797,9 +803,11 @@
               "$ref": "#/$defs/zone-offset"
             },
             "w": {
+              "description": "The box's width.",
               "$ref": "#/$defs/zone-length"
             },
             "h": {
+              "description": "The box's height.",
               "$ref": "#/$defs/zone-length"
             }
           }
@@ -820,25 +828,31 @@
           ]
         },
         "size": {
+          "description": "The zone's width as a share of the page or slide, 0.05 to 1.",
           "type": "number",
           "minimum": 0.05,
           "maximum": 1
         },
         "bleed": {
+          "description": "The zone runs past the margins to the page or slide edge.",
           "type": "boolean"
         },
         "flip": {
+          "description": "Mirror the zone's content horizontally.",
           "type": "boolean"
         },
         "every": {
+          "description": "Shows the zone on every nth of the pages or slides `on` names.",
           "type": "integer",
           "minimum": 1,
           "maximum": 64
         },
         "alternate": {
+          "description": "Mirrors the zone to the opposite side on every other one.",
           "type": "boolean"
         },
         "description": {
+          "description": "What the zone is for, at most 500 characters.",
           "type": "string",
           "maxLength": 500
         }

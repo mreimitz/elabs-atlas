@@ -79750,6 +79750,392 @@ async function deckRebuildWalk(origin, { admin }) {
 }
 
 /**
+ * DG-463 and DG-464 (hosted proof of the deck fixes): the generic slide-layout-fit story
+ * (tests/fixtures/story/slide-layout-fit.story.md) on the deck-rebuild fixture design, and the
+ * three presentation-density marketectures (scripts/tests/fixtures/marketecture-presentation-*).
+ *
+ * - s-stretch: the children of `u-col u-stretch u-fill` share the column's height, as a grid's do;
+ * - s-middle: `u-middle` on a tile centres its text along the tile's height;
+ * - s-fit and s-fit-light: `::diagram{fit=region}` draws larger in its region than s-plain's
+ *   embed of the same diagram without fit;
+ * - pillars: every pillar's tiles reach the bottom of its column;
+ * - bullets: list lines keep a bullet, are left-aligned, are never cut with an ellipsis, 18 px;
+ * - chevrons: stage text and list lines draw at the presentation sizes (16 px and above).
+ *
+ * Each slide and diagram is saved as a screenshot (`dg463-*.png`, `dg464-*.png`). The design is
+ * seeded through the harness database like deckRebuildWalk's, so against `--origin` the step skips.
+ * It deletes everything it made.
+ */
+async function deckLayoutFitWalk(origin, { admin }) {
+  const who = "Deck layout and fit";
+  if (!ready) {
+    const msg = `${who} needs the harness database (a seeded story design); not run against --origin`;
+    report.skipped.push(msg);
+    console.log(`SKIP ${msg}`);
+    return;
+  }
+  const { CONTENT_RENDERER } =
+    await import("../../server/managed/source-selection.mjs");
+  const errorsBefore = admin.errors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const designName = `deck-layout-fit-${suffix}`;
+  const designText = readFileSync(
+    join(root, "tests/fixtures/design/deck-rebuild.story-template.yaml"),
+    "utf8",
+  ).replace(/^template: deck-rebuild$/m, `template: ${designName}`);
+  const fixture = (path) => readFileSync(join(root, path), "utf8");
+  const made = [];
+  try {
+    const area = await apiAgain(admin, "GET", "/api/v1/design-area?limit=50");
+    const storiesSlot = area.body?.children?.items?.find(
+      (folder) => folder.slot === "design-stories",
+    )?.id;
+    const ownerId = (await sessionStatus(admin)).body?.subject?.id;
+    const password = JSON.parse(
+      readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
+    ).databasePassword;
+    const store = createPostgresStore({
+      connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
+      ssl: false,
+    });
+    try {
+      const created = await store.transaction((tx) =>
+        tx.documents.createWithRevision({
+          folderId: storiesSlot,
+          ownerId,
+          title: designName,
+          kind: "story-template",
+          visibility: "shared",
+          revision: {
+            sourceBytes: Buffer.from(designText),
+            actorId: ownerId,
+            valid: true,
+            schemaVersion: "1",
+            rendererVersion: CONTENT_RENDERER,
+          },
+          audit: {
+            actorId: ownerId,
+            action: "deck-layout-fit.walk-fixture",
+            requestId: randomUUID(),
+          },
+        }),
+      );
+      made.push(created.document?.id ?? created.id);
+    } finally {
+      await store.close();
+    }
+    const [designId] = made;
+    const head = (await api(admin, "GET", `/api/v1/documents/${designId}`)).body
+      ?.headRevisionId;
+    const proposal = await api(admin, "POST", "/api/v1/proposals", {
+      targetDocumentId: designId,
+      submittedDocumentId: designId,
+      submittedRevisionId: head,
+      expectedPublicationId: null,
+      summary: "The walk's deck layout design.",
+    });
+    const review = await api(
+      admin,
+      "GET",
+      `/api/v1/proposals/${proposal.body?.id}`,
+    );
+    const published = await api(
+      admin,
+      "POST",
+      `/api/v1/proposals/${proposal.body?.id}/approve`,
+      {
+        expectedPublicationId: null,
+        submittedRevisionId: head,
+        comment: "Approved by its author (DG-464 walk).",
+      },
+      { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+    );
+    check(
+      `Setup: ${who}: the fixture design is published`,
+      published.status === 201,
+      `${published.status} ${JSON.stringify(published.body?.code ?? "")}`,
+    );
+    if (published.status !== 201) return;
+
+    const rootId = await personalRootId(admin);
+    const diagrams = {};
+    for (const [key, path] of [
+      ["platform", "tests/fixtures/story/sample-platform.marketecture.yaml"],
+      [
+        "pillars",
+        "scripts/tests/fixtures/marketecture-presentation-pillars.yaml",
+      ],
+      [
+        "bullets",
+        "scripts/tests/fixtures/marketecture-presentation-bullets.yaml",
+      ],
+      [
+        "chevrons",
+        "scripts/tests/fixtures/marketecture-presentation-chevrons.yaml",
+      ],
+    ]) {
+      const answer = await api(admin, "POST", "/api/v1/documents", {
+        folderId: rootId,
+        title: `Deck layout ${key} ${suffix}`,
+        kind: "diagram",
+        yaml: fixture(path),
+        schemaVersion: "2",
+        dependencySelections: [],
+      });
+      if (answer.status === 201) made.push(answer.body.id);
+      diagrams[key] = answer;
+    }
+    const storyText = fixture("tests/fixtures/story/slide-layout-fit.story.md")
+      .replace(/^template: deck-rebuild$/m, `template: ${designName}`)
+      .replaceAll(
+        "ref=ws/sample-platform",
+        `ref="ws/${diagrams.platform.body?.id}"`,
+      );
+    const story = await api(admin, "POST", "/api/v1/stories", {
+      folderId: rootId,
+      title: `Deck layout ${suffix}`,
+      yaml: storyText,
+    });
+    if (story.status === 201) made.push(story.body.id);
+    check(
+      `Setup: ${who}: the four fixture diagrams and the fixture story are saved`,
+      Object.values(diagrams).every((answer) => answer.status === 201) &&
+        story.status === 201,
+      `${Object.entries(diagrams)
+        .map(
+          ([key, answer]) =>
+            `${key} ${answer.status} ${JSON.stringify(answer.body?.code ?? answer.body?.diagnostics ?? "")}`,
+        )
+        .join(
+          ", ",
+        )}; story ${story.status} ${JSON.stringify(story.body?.code ?? story.body?.diagnostics ?? "")}`.slice(
+        0,
+        900,
+      ),
+    );
+    if (story.status !== 201) return;
+
+    const shot = async (locator, name) => {
+      const path = join(out, name);
+      await locator.screenshot({ path });
+      report.screenshots.push(path);
+    };
+    const open = async (hash, selector) => {
+      await admin.goto(`${origin}/#blank`, { waitUntil: "domcontentloaded" });
+      await admin.goto(`${origin}/${hash}`, { waitUntil: "domcontentloaded" });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expect(admin.locator(selector).first()).toBeVisible({
+        timeout: 60000,
+      });
+      await admin.waitForTimeout(800);
+    };
+    const SLIDE = (id) =>
+      `[data-slot="slide-scene"][data-scene="${id}"] .pr-slide`;
+
+    // 1. A stretched column shares its height, as the grid beside it does.
+    await open(
+      `#story/${story.body.id}/s-stretch`,
+      `${SLIDE("s-stretch")} .u-stretch`,
+    );
+    // The slide draws in a shadow root: a locator reaches it, document.querySelector does not.
+    const stretch = await admin
+      .locator(`${SLIDE("s-stretch")} .u-col.u-stretch`)
+      .first()
+      .evaluate((column) => ({
+        column: column.getBoundingClientRect().height,
+        kids: [...column.children].map(
+          (child) => child.getBoundingClientRect().height,
+        ),
+      }));
+    check(
+      `${who}: the children of a stretched column share its height`,
+      stretch.kids.length === 3 &&
+        stretch.kids.every(
+          (height) => Math.abs(height - stretch.kids[0]) <= 2,
+        ) &&
+        stretch.kids[0] * 3 >= stretch.column * 0.8,
+      JSON.stringify(stretch),
+    );
+    await shot(
+      admin.locator(SLIDE("s-stretch")).first(),
+      "dg464-s-stretch.png",
+    );
+
+    // 2. u-middle on a tile centres its text along the tile's height.
+    await open(
+      `#story/${story.body.id}/s-middle`,
+      `${SLIDE("s-middle")} .pr-tile`,
+    );
+    const middle = await admin
+      .locator(
+        `${SLIDE("s-middle")} .pr-tile.u-middle.u-center:not(.u-row, .u-col)`,
+      )
+      .first()
+      .evaluate((tile) => {
+        const box = tile.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(tile);
+        const text = range.getBoundingClientRect();
+        return {
+          tile: box.top + box.height / 2,
+          text: text.top + text.height / 2,
+          height: box.height,
+        };
+      });
+    check(
+      `${who}: u-middle on a tile centres its text vertically`,
+      middle.height > 40 && Math.abs(middle.tile - middle.text) <= 3,
+      JSON.stringify(middle),
+    );
+    await shot(admin.locator(SLIDE("s-middle")).first(), "dg464-s-middle.png");
+
+    // 3. fit=region draws larger in its region than the embed without fit.
+    const drawnArea = async (id) => {
+      const img = `${SLIDE(id)} figure[data-embed="diagram"] img`;
+      await open(`#story/${story.body.id}/${id}`, img);
+      const value = await admin
+        .locator(img)
+        .first()
+        .evaluate(async (node) => {
+          if (!node.complete) await node.decode().catch(() => {});
+          const box = node.getBoundingClientRect();
+          const ratio = node.naturalWidth / node.naturalHeight;
+          const width = Math.min(box.width, box.height * ratio);
+          return {
+            natural: [node.naturalWidth, node.naturalHeight],
+            ratio: Math.round(ratio * 100) / 100,
+            width: Math.round(width),
+            box: Math.round(box.width),
+          };
+        });
+      await shot(admin.locator(SLIDE(id)).first(), `dg464-${id}.png`);
+      return value;
+    };
+    const plain = await drawnArea("s-plain");
+    const fitDark = await drawnArea("s-fit");
+    const fitLight = await drawnArea("s-fit-light");
+    check(
+      `${who}: fit=region draws the diagram larger than the embed without fit, on dark and light slides`,
+      // The plain embed keeps the 16:9 sheet around a wide drawing; a fitted one is the drawing
+      // alone, in its own proportions, as wide as its region.
+      plain.width > 0 &&
+        [fitDark, fitLight].every(
+          (fit) =>
+            fit.ratio > plain.ratio * 1.5 &&
+            fit.width >= fit.box * 0.95 &&
+            fit.width > plain.width * 1.2,
+        ),
+      JSON.stringify({ plain, fitDark, fitLight }),
+    );
+
+    // 4. Presentation density: pillars, bullets and chevrons.
+    const diagramFacts = async (key) => {
+      await open(`#m/doc/${diagrams[key].body.id}`, '[data-slot="mk-root"]');
+      await shot(
+        admin.locator('[data-slot="mk-root"]').first(),
+        `dg463-${key}.png`,
+      );
+      return admin.evaluate(() => {
+        const rect = (node) => node.getBoundingClientRect();
+        const nodes = [...document.querySelectorAll(".react-flow__node")];
+        const pillars = [
+          ...document.querySelectorAll(
+            '[data-slot="mk-region"][data-role="pillar"]',
+          ),
+        ].map((region) => {
+          const id = region
+            .closest(".react-flow__node")
+            ?.getAttribute("data-id");
+          const tiles = nodes
+            .filter(
+              (node) =>
+                node.getAttribute("data-id")?.startsWith(`${id}-`) &&
+                node.querySelector('[data-slot="mk-tile"]'),
+            )
+            .map(rect);
+          const bottom = Math.max(...tiles.map((box) => box.bottom));
+          return {
+            id,
+            tiles: tiles.length,
+            gap: Math.round(rect(region).bottom - bottom),
+          };
+        });
+        const labels = [
+          ...document.querySelectorAll('[data-slot="mk-tile-label"]'),
+        ].map((label) => {
+          const style = getComputedStyle(label);
+          return {
+            text: label.textContent.trim().slice(0, 24),
+            px: parseFloat(style.fontSize),
+            align: style.textAlign,
+            cut:
+              style.textOverflow === "ellipsis" &&
+              label.scrollWidth > label.clientWidth + 1,
+          };
+        });
+        return {
+          pillars,
+          labels,
+          dots: document.querySelectorAll('[data-slot="mk-bullet-dot"]').length,
+          chevrons: document.querySelectorAll('[data-slot="mk-chevron"]')
+            .length,
+        };
+      });
+    };
+    const pillars = await diagramFacts("pillars");
+    check(
+      `${who}: presentation pillars of different tile counts fill their columns`,
+      pillars.pillars.length >= 3 &&
+        pillars.pillars.every(
+          (pillar) => pillar.tiles >= 2 && pillar.gap <= 24,
+        ),
+      JSON.stringify(pillars.pillars),
+    );
+    const bullets = await diagramFacts("bullets");
+    check(
+      `${who}: presentation bullets keep a bullet, wrap left-aligned and are never cut`,
+      bullets.dots >= 3 &&
+        bullets.labels.every((label) => !label.cut) &&
+        bullets.labels.some(
+          (label) => label.px >= 18 && ["left", "start"].includes(label.align),
+        ),
+      JSON.stringify({ dots: bullets.dots, labels: bullets.labels }),
+    );
+    const chevrons = await diagramFacts("chevrons");
+    check(
+      `${who}: a presentation chevron row draws its text at slide sizes`,
+      chevrons.chevrons >= 1 &&
+        chevrons.labels.length > 0 &&
+        chevrons.labels.every((label) => label.px >= 16 && !label.cut),
+      JSON.stringify({ chevrons: chevrons.chevrons, labels: chevrons.labels }),
+    );
+    check(
+      `${who}: no page error on the way`,
+      admin.errors.length === errorsBefore,
+      admin.errors.slice(errorsBefore).join(" | ").slice(0, 600),
+    );
+  } finally {
+    const statuses = [];
+    for (const id of made.reverse()) {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      const removed = await api(
+        admin,
+        "DELETE",
+        `/api/v1/documents/${id}`,
+        undefined,
+        { "If-Match": current.etag },
+      );
+      statuses.push(removed.status);
+    }
+    check(
+      `Cleanup: ${who}: its design, diagrams and story are deleted`,
+      statuses.every((status) => status === 204),
+      statuses.join(" "),
+    );
+  }
+}
+
+/**
  * DG-289 (hosted proof of the story navigation controller and its control strip): the
  * administrator opens the concept §5 story (tests/fixtures/stories/concept-data-to-decisions.md)
  * in the story player, continues on the main route, takes a detour, reloads (the tab keeps its
@@ -91360,6 +91746,9 @@ function walkSteps(origin) {
     // DG-433 (RS-37): the generic deck-rebuild fixture design and its 20-slide story in Present,
     // each slide saved for the side-by-side sheet against the reference deck.
     admin(deckRebuildWalk),
+    // DG-463 and DG-464: a stretched column, a centred tile, fit=region on dark and light slides,
+    // and presentation pillars, bullets and chevrons, each saved as a screenshot.
+    admin(deckLayoutFitWalk),
     // Step 21v, continued (DG-171): the Catalog's Illustration Primitives folder, its drawings drawn.
     admin(illustrationPrimitivesWalk),
     // Step 21w (owner report 2026-10-18): a layout grid's columns side by side and a block dragged

@@ -99,6 +99,17 @@ export const THUMBNAIL_CACHE_TTL_MS = 5 * 60_000;
 export const THUMBNAIL_CACHE_ENTRIES = 32;
 export const THUMBNAIL_CACHE_BYTES = 64 * 1024 * 1024;
 /**
+ * DG-465 (owner deck report 2026-11-29): story (verb render) image links are answered from
+ * renders linked apart from the kept renders above, so thumbnails and other renders filling the
+ * kept places no longer drop a render a link still points at, and a link minted on a kept render
+ * (a cache hit) lives its own `cacheTtlMs` instead of the rest of that render's. The linked
+ * renders share their pages with the kept ones and are bounded the same way (by default
+ * `THUMBNAIL_CACHE_ENTRIES` renders and `THUMBNAIL_CACHE_BYTES`), and one person holds at most
+ * `LINKED_RENDERS_PER_PERSON` of them, so one person's renders cannot drop everyone else's
+ * links; their oldest goes first.
+ */
+export const LINKED_RENDERS_PER_PERSON = 8;
+/**
  * DG-226 F2 (docs/findings/2026-11-23-render-grant-security-review.md): the render service runs
  * only a few jobs at once (two by default) and answers `busy` beyond them, so one person runs at
  * most this many jobs at a time, whatever asks for them (the PDF, a thumbnail, story (verb
@@ -208,6 +219,9 @@ export function createStoryExports({
   cacheTtlMs = THUMBNAIL_CACHE_TTL_MS,
   cacheEntries = THUMBNAIL_CACHE_ENTRIES,
   cacheBytes = THUMBNAIL_CACHE_BYTES,
+  linkEntries = cacheEntries,
+  linkBytes = cacheBytes,
+  linksPerPerson = LINKED_RENDERS_PER_PERSON,
   jobsPerPerson = RENDER_JOBS_PER_PERSON,
   waitingPerPerson = RENDER_JOBS_WAITING_PER_PERSON,
 } = {}) {
@@ -223,6 +237,12 @@ export function createStoryExports({
   /** key → { pages, bytes, expiresAt } in least-recently-used order. */
   const kept = new Map();
   let keptBytes = 0;
+  /**
+   * key → { pages, bytes, expiresAt, person } of story (verb render) image links (DG-465), least
+   * recently linked first. `pages` is the kept render's own array, not a copy.
+   */
+  const linked = new Map();
+  let linkedBytes = 0;
   /** key → Promise of pages, while a job runs. */
   const running = new Map();
   /** key → { diagnostics, expiresAt } of measure jobs, least recently used first. */
@@ -424,6 +444,45 @@ export function createStoryExports({
     keptBytes += bytes;
     while (kept.size > cacheEntries || keptBytes > cacheBytes)
       forget(kept.keys().next().value);
+  }
+  function unlink(key) {
+    const entry = linked.get(key);
+    if (!entry) return;
+    linked.delete(key);
+    linkedBytes -= entry.bytes;
+  }
+  /**
+   * Links `pages` (the person's route render under `key`) for `cacheTtlMs` from now, a cache
+   * hit as much as a fresh draw; undefined when the render is too large to link. Drops the
+   * expired links, then the person's oldest beyond `linksPerPerson`, then the oldest of anyone
+   * while over the entry or byte bound.
+   */
+  function link(key, person, pages) {
+    const bytes = pages.reduce((sum, page) => sum + page.png.length, 0);
+    if (bytes > linkBytes) return undefined;
+    unlink(key);
+    const now = clock();
+    const entry = { pages, bytes, expiresAt: now + cacheTtlMs, person };
+    linked.set(key, entry);
+    linkedBytes += bytes;
+    let own = 0;
+    for (const [other, item] of [...linked].reverse()) {
+      if (item.expiresAt <= now) unlink(other);
+      else if (item.person === person && ++own > linksPerPerson) unlink(other);
+    }
+    while (linked.size > linkEntries || linkedBytes > linkBytes)
+      unlink(linked.keys().next().value);
+    return entry;
+  }
+  /** The linked entry of `key` while it lives, or undefined. */
+  function linkedEntry(key) {
+    const entry = linked.get(key);
+    if (!entry) return undefined;
+    if (entry.expiresAt <= clock()) {
+      unlink(key);
+      return undefined;
+    }
+    return entry;
   }
   /** The kept entry `{ pages, bytes, expiresAt }` of `key`, or undefined. */
   function lookup(key) {
@@ -731,9 +790,10 @@ export function createStoryExports({
     /**
      * DG-227 story (verb render) images: the PNG route render of `view` at `width` as the requester
      * reads it, through the same kept renders and shared jobs as thumbnails (one PNG job per
-     * route). `{ manifest, plan, pages, expiresAt }`: `pages` and `expiresAt` (when the kept
-     * render is dropped) are null when the render was too large to keep, since an image link
-     * is answered from the kept render only.
+     * route). `{ manifest, plan, pages, expiresAt }`: the render is linked (DG-465) for
+     * `cacheTtlMs` from this call, a kept render's hit as much as a fresh draw, and
+     * `expiresAt` is when that link ends; `pages` and `expiresAt` are null when the render was
+     * too large to keep or link, since an image link is answered from the linked render only.
      */
     async renderImages({
       actor,
@@ -761,7 +821,7 @@ export function createStoryExports({
           view,
         });
         hit = route.hit;
-        const entry = kept.get(key);
+        const entry = link(key, actor.id, route.pages);
         outcome = "ok";
         return Object.freeze({
           manifest,
@@ -780,16 +840,18 @@ export function createStoryExports({
           cacheHits: stats.hits,
           cacheMisses: stats.misses,
           cacheEntries: kept.size,
+          linkedRenders: linked.size,
           ms: Math.max(0, clock() - started),
         });
       }
     },
 
     /**
-     * One slide's kept PNG of a story (verb render) image link: the plan is read again as the
+     * One slide's PNG of a story (verb render) image link: the plan is read again as the
      * requester (so a person who may no longer read the story is `not-found`), the head must
-     * still be `revisionId`, and the page comes from the kept render under the requester's own
-     * key only. Never runs a job: a dropped or expired render is `not-found`.
+     * still be `revisionId`, and the page comes from the render linked under the requester's own
+     * key only (DG-465: kept apart from thumbnails, for `cacheTtlMs` from the last verb render
+     * call that linked it). Never runs a job: a dropped or expired render is `not-found`.
      * `{ png, width, height }`.
      */
     async keptImage({
@@ -813,7 +875,7 @@ export function createStoryExports({
           revisionId.toLowerCase()
       )
         throw notFound();
-      const entry = lookup(key);
+      const entry = linkedEntry(key);
       const page = entry?.pages.find(
         (item) => item.scene === slideId && item.kind === SERVICE_KIND.slide,
       );

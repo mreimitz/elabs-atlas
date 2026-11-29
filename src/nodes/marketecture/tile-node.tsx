@@ -7,7 +7,10 @@ import type {
   LaneGridTextLine,
   LaneGridTileSize,
 } from "../../layout/families/lane-grid-model";
-import { itemMetricsOf } from "../../layout/families/lane-grid-items";
+import {
+  itemMetricsOf,
+  PRESENTATION_LIST,
+} from "../../layout/families/lane-grid-items";
 import { ArchMark } from "../arch-mark";
 import { Frame, FrameToggle } from "../frame-slot";
 import { MarketectureHandles } from "./marketecture-handles";
@@ -249,16 +252,21 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
   // centres its text and keeps an icon left of the label; a card and a list line keep their own.
   const framed =
     styled?.framed === true && (size === "chip" || size === "tile");
-  const flat = styled && size !== "card" && !framed;
+  // DG-463: under presentation density a list line keeps its dot (or icon) and its
+  // left-aligned wrapped lines, at `PRESENTATION_LIST`'s sizes; it is drawn as a bullet.
+  const list = data.laneGrid.density === "presentation" && size === "bullet";
+  const flat = styled && size !== "card" && !framed && !list;
   const memberIcons = new Map(
     (data.laneGrid.members ?? []).map((m) => [m.id, m.icon]),
   );
   // The room text may use: the frame less an inset, and on a chip up to its first badge.
-  const textInset = styled
-    ? size === "card"
-      ? styled.cardPad
-      : styled.padX
-    : TEXT_INSET;
+  const textInset = list
+    ? 0
+    : styled
+      ? size === "card"
+        ? styled.cardPad
+        : styled.padX
+      : TEXT_INSET;
   const frameLeft = g.rect.x + textInset;
   const firstInline =
     !flat && !framed && size === "chip" && g.badgePlacement === "inline"
@@ -411,11 +419,13 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
           }
           slot="mk-tile-label"
           fontSize={
-            flat || framed
-              ? styled.labelFont
-              : styled && size === "card"
-                ? styled.cardTitleFont
-                : undefined
+            list
+              ? PRESENTATION_LIST.labelFont
+              : flat || framed
+                ? styled.labelFont
+                : styled && size === "card"
+                  ? styled.cardTitleFont
+                  : undefined
           }
           className={cn(
             titleCell
@@ -488,11 +498,13 @@ export function TileNode({ id, data, selected }: NodeProps<MkTileNode>) {
             }
             slot="mk-tile-caption"
             fontSize={
-              flat || framed
-                ? styled.captionFont
-                : styled
-                  ? styled.cardCaptionFont
-                  : undefined
+              list
+                ? PRESENTATION_LIST.captionFont
+                : flat || framed
+                  ? styled.captionFont
+                  : styled
+                    ? styled.cardCaptionFont
+                    : undefined
             }
             className={cn(
               "text-meta font-normal",

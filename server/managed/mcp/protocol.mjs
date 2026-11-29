@@ -279,6 +279,21 @@ export const MAX_TOOL_COST = 16;
  * its slots until it ends (`context.keep`).
  */
 export const MCP_CALL_BUDGET_MS = 11000;
+/**
+ * DG-465: the budget of a call whose tool declares it long (`longCallFor`, story verb render:
+ * a measure job and a PNG job of the render service one after the other), when the transport
+ * holds the request's socket for it (`context.hold`, routes/mcp.mjs over http.mjs
+ * `holdForService`). Under a minute, so a client waiting on its own default request timeout
+ * (often 60 s) still gets the answer. A call past it is answered `timed-out` like any other and
+ * keeps its slots until its work ends (`context.keep`).
+ */
+export const MCP_LONG_CALL_BUDGET_MS = 45000;
+/**
+ * Room between a call's budget and its socket's idle limit, as between MCP_CALL_BUDGET_MS and
+ * the server's 15-second socket timeout: the socket of a long call is held for its budget plus
+ * this, so the answer is written before the socket could be cut.
+ */
+export const MCP_SOCKET_ROOM_MS = 4000;
 
 const plain = (value) =>
   value !== null &&
@@ -398,14 +413,17 @@ function modernResult(result) {
 /**
  * Builds the protocol over tool definitions from `createManagedTools`.
  * Each tool: `{name, title, description, inputSchema, annotations, run,
- * mapError, maxBodyBytes, cost?, gate?, write?, errorExtra?, cancelOnDisconnect?}`, where `cost`
- * is its rate weight (default 1). Input schemas compile once here.
+ * mapError, maxBodyBytes, cost?, gate?, write?, errorExtra?, cancelOnDisconnect?, longCallFor?}`,
+ * where `cost` is its rate weight (default 1) and `longCallFor(args)` true asks for the longer
+ * budget (DG-465, MCP_LONG_CALL_BUDGET_MS). Input schemas compile once here.
  * Only explicitly opted-in, non-writing computation receives the request signal.
  * Disconnects never cancel ordinary tools or interrupt write/audit completion.
  */
 export function createMcpProtocol({
   tools,
   callBudgetMs = MCP_CALL_BUDGET_MS,
+  // DG-465: the budget of a call its tool declares long (`longCallFor`).
+  longCallBudgetMs = MCP_LONG_CALL_BUDGET_MS,
   onRead,
   // DG-343 (D4c): the generic retry key's store (mcp-retries.mjs `find`,
   // `record`) and the reads a replay checks again as the person
@@ -417,6 +435,11 @@ export function createMcpProtocol({
     throw new Error("The MCP protocol needs tools.");
   if (!Number.isSafeInteger(callBudgetMs) || callBudgetMs < 1)
     throw new Error("Invalid MCP call budget.");
+  if (
+    !Number.isSafeInteger(longCallBudgetMs) ||
+    longCallBudgetMs < callBudgetMs
+  )
+    throw new Error("Invalid MCP long call budget.");
   const byName = new Map();
   for (const tool of tools) {
     const cost = tool?.cost ?? 1;
@@ -428,6 +451,8 @@ export function createMcpProtocol({
       (tool.cancelOnDisconnect !== undefined &&
         typeof tool.cancelOnDisconnect !== "boolean") ||
       (tool.cancelOnDisconnect === true && tool.write !== false) ||
+      (tool.longCallFor !== undefined &&
+        typeof tool.longCallFor !== "function") ||
       !Number.isSafeInteger(tool.maxBodyBytes) ||
       tool.maxBodyBytes < 1 ||
       tool.maxBodyBytes > MCP_BODY_BYTES ||
@@ -538,13 +563,10 @@ export function createMcpProtocol({
     keep?.(run);
   }
 
-  function withinBudget(work, write, keep, scope) {
+  function withinBudget(work, write, keep, scope, budgetMs = callBudgetMs) {
     let timer;
     const late = new Promise((resolve, reject) => {
-      timer = setTimeout(
-        () => reject(new ToolTimeoutError(write)),
-        callBudgetMs,
-      );
+      timer = setTimeout(() => reject(new ToolTimeoutError(write)), budgetMs);
     });
     return Promise.race([work, late]).then(
       (value) => {
@@ -682,7 +704,7 @@ export function createMcpProtocol({
 
   async function callTool(
     params,
-    { actor, requestId, logger, bodyBytes, keep, signal },
+    { actor, requestId, logger, bodyBytes, keep, signal, hold },
   ) {
     if (!plain(params) || typeof params.name !== "string")
       throw new RpcFailure(RPC.invalidParams, "Invalid params.");
@@ -775,7 +797,21 @@ export function createMcpProtocol({
             });
           return value;
         });
-      const value = await withinBudget(work, write === true, keep, scope);
+      // DG-465: a long call (story verb render) gets the longer budget only once the
+      // transport has held its socket past it; otherwise the socket's idle limit would cut
+      // the call before its answer and the hosting proxy would send it again.
+      const long =
+        longCallBudgetMs > callBudgetMs &&
+        tool.longCallFor?.(args) === true &&
+        typeof hold === "function" &&
+        hold(longCallBudgetMs + MCP_SOCKET_ROOM_MS) === true;
+      const value = await withinBudget(
+        work,
+        write === true,
+        keep,
+        scope,
+        long ? longCallBudgetMs : callBudgetMs,
+      );
       // DG-205: a successful read is one view, written after the answer
       // (never awaited here); a failure or a full view cap only costs the view.
       if (onRead && READ_VIEW_TOOLS.has(tool.name))
@@ -954,7 +990,10 @@ export function createMcpProtocol({
     },
     /**
      * Answers one classified request: always a JSON-RPC response object.
-     * `context`: `{actor, requestId, logger, bodyBytes, era, keep, signal, toolGroups}`, where `toolGroups` is the raw Atlas-Tool-Groups header (DG-334),
+     * `context`: `{actor, requestId, logger, bodyBytes, era, keep, signal, toolGroups, hold}`, where `toolGroups` is the raw Atlas-Tool-Groups header (DG-334),
+     * `hold(ms)`, optional (DG-465), raises the request's socket idle limit to `ms` and answers
+     * true, so a long call (`longCallFor`) may run for `longCallBudgetMs`; without it every call
+     * keeps `callBudgetMs`,
      * `signal` is the optional transport disconnect signal (opt-in compute only),
      * `bodyBytes` is the size of the whole request body (a tool call without
      * it is refused as too large) and `era` is `"modern"` or the legacy

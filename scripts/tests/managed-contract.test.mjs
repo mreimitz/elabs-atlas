@@ -2894,7 +2894,15 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     // DG-333 (owner decision 2026-11-11): the guide facade replaced
     // spec_guide in its place, with the same static nature; its skill verbs (DG-333,
     // owner decision 2026-11-24 "Assistants too") give it the skill operations.
-    ["spec_schema", "diagram_kinds", "authoring_capabilities", "tools_enable"],
+    // DG-466 adds story_template_schema: the story template JSON Schema, as
+    // static as spec_schema.
+    [
+      "spec_schema",
+      "diagram_kinds",
+      "story_template_schema",
+      "authoring_capabilities",
+      "tools_enable",
+    ],
   );
   const catalogRead = mcp.tools.find((tool) => tool.name === "catalog_read");
   assert.deepEqual(catalogRead.browserRoutes, ["GET /api/catalog/all"]);
@@ -4853,5 +4861,5 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.11.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.12.0");
 });

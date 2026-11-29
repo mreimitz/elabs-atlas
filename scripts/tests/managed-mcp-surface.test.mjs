@@ -201,6 +201,10 @@ test("DG-334: facadeProblems catches every breach of the convention", () => {
     "no group": (tool) => {
       tool.group = "elsewhere";
     },
+    // DG-465: a verb asks for the longer call budget with longCall true only.
+    "a longCall that is not true": (tool) => {
+      tool.facade.verbs.look.longCall = "yes";
+    },
     "a weight over the limit": (tool) => {
       tool.facade.verbs.purge.cost = MAX_VERB_COST + 1;
     },
@@ -214,6 +218,7 @@ test("DG-334: facadeProblems catches every breach of the convention", () => {
       run: undefined,
       writeFor: undefined,
       costFor: undefined,
+      longCallFor: undefined,
       mapError: undefined,
       mapErrorFor: undefined,
     });

@@ -20,6 +20,7 @@ import { sampleDesign } from "./helpers/presentation-brand.mjs";
 import {
   renderDigest,
   withoutDg430Rules,
+  withoutDg464Rules,
 } from "./helpers/story-render-digest.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -562,7 +563,11 @@ test("additive: stories and designs without looks, kickers or table styling rend
     ),
   );
   assert.deepEqual(
-    await renderDigest(root, {}, { stylesheet: withoutDg430Rules }),
+    await renderDigest(
+      root,
+      {},
+      { stylesheet: (css) => withoutDg430Rules(withoutDg464Rules(css)) },
+    ),
     stored,
   );
 });

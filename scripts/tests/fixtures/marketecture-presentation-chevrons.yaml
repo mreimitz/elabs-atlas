@@ -1,0 +1,49 @@
+diagram: "2"
+kind: marketecture
+title: Path to production
+description: A chevron row of stages, each with a caption and a list, on a dark canvas.
+style: { canvas: dark }
+density: presentation
+regions:
+  - id: stages
+    type: row
+    connector: chevron
+    children:
+      - id: explore
+        type: column
+        title: Explore
+        children:
+          - {
+              id: explore-text,
+              text: Try the idea on sample data with a small group of users.,
+            }
+          - { id: explore-scope, label: Agree on the scope, size: bullet }
+          - { id: explore-data, label: Pick a sample data set, size: bullet }
+      - id: build
+        type: column
+        title: Build
+        children:
+          - {
+              id: build-text,
+              text: Turn the prototype into a service the team can run.,
+            }
+          - {
+              id: build-tests,
+              label: Automated tests for every release,
+              size: bullet,
+            }
+          - { id: build-review, label: Security review, size: bullet }
+      - id: run
+        type: column
+        title: Run
+        children:
+          - {
+              id: run-text,
+              text: "Operate it for everyone, with support and monitoring in place.",
+            }
+          - {
+              id: run-alerts,
+              label: Alerts reach the on-call person,
+              size: bullet,
+            }
+          - { id: run-report, label: Monthly usage report, size: bullet }

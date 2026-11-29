@@ -1,0 +1,36 @@
+diagram: "2"
+kind: marketecture
+title: Rollout checklist
+description: A column of long list lines beside a tile, at slide size.
+density: presentation
+regions:
+  - id: plan
+    type: row
+    gap: 24
+    children:
+      - id: steps
+        type: column
+        title: Before launch
+        children:
+          - {
+              id: step-demo,
+              label: Offline demo on a laptop without network access,
+              size: bullet,
+            }
+          - {
+              id: step-pilot,
+              label: Pilot with one team for two weeks and collect their feedback,
+              size: bullet,
+            }
+          - {
+              id: step-train,
+              label: Training sessions for every support group,
+              size: bullet,
+              caption: Recorded for later viewing by new joiners,
+            }
+          - { id: step-docs, label: Short guide, size: bullet }
+      - id: owner
+        type: column
+        title: Owner
+        children:
+          - { id: owner-team, label: Platform team }

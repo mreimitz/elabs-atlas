@@ -43,7 +43,7 @@ const SLIDE_FREE = new Set(
 );
 const LENSES = ["technical", "visual"];
 const SLIDE_ENUMS = {
-  diagram: { lens: LENSES, mode: ["figure", "live"] },
+  diagram: { lens: LENSES, mode: ["figure", "live"], fit: ["region"] },
   story: { lens: LENSES, mode: ["figure", "stepping", "expand", "live"] },
   element: { lens: LENSES },
   image: {},

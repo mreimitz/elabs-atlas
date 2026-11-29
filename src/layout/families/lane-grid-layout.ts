@@ -22,6 +22,7 @@ import {
   LANE_GRID_METRICS,
   LANE_GRID_REGION_DEFAULTS,
   type LaneGridAlign,
+  type LaneGridCaption,
   type LaneGridConnector,
   type LaneGridDirection,
   type LaneGridDocument,
@@ -44,6 +45,7 @@ import {
   ITEM_HEADER_INSET,
   ITEM_STYLE_GAP,
   itemMetricsOf,
+  PRESENTATION_LIST,
   shownTitle,
 } from "./lane-grid-items";
 import { measureTile, placeTile, type TileShape } from "./lane-grid-tiles";
@@ -55,7 +57,6 @@ import {
   sum,
   tw,
   twS,
-  widest,
   wrapText,
   type Entry,
   type Item,
@@ -279,6 +280,26 @@ function presents(item: Item): boolean {
   );
 }
 
+/**
+ * DG-463: the wrapped lines of free text and their line height: slide size under presentation
+ * density (`PRESENTATION_LIST`), else the compact caption. Measurement and placement both read
+ * it, so a caption is as tall as its wrapped lines.
+ */
+function captionText(item: LaneGridCaption) {
+  if (item.density !== "presentation")
+    return {
+      lines: wrapText(item.text, K.CAPTION_MAX_W),
+      lineH: K.CAPTION_LINE_H,
+      width: (text: string) => tw(text),
+    };
+  const L = PRESENTATION_LIST;
+  return {
+    lines: wrapText(item.text, L.textMaxW, L.textScale),
+    lineH: L.textLine,
+    width: (text: string) => twS(text, L.textScale),
+  };
+}
+
 // ── Engine ───────────────────────────────────────────────────────────────────────────
 
 /** Lay out `doc` (after `overrides`, if any). */
@@ -489,12 +510,10 @@ export function layoutLaneGrid(
     const extra = clearanceOf(item);
     let size: Size;
     if (item.item === "caption") {
-      const lines = wrapText(item.text, K.CAPTION_MAX_W);
+      const { lines, lineH, width } = captionText(item);
       size = {
-        w: Math.max(item.minWidth ?? 0, widest(lines)),
-        h:
-          Math.max(item.minHeight ?? 0, lines.length * K.CAPTION_LINE_H) +
-          extra,
+        w: Math.max(item.minWidth ?? 0, ...lines.map(width), 0),
+        h: Math.max(item.minHeight ?? 0, lines.length * lineH) + extra,
       };
     } else if (item.item === "badge") {
       size = {
@@ -669,6 +688,40 @@ export function layoutLaneGrid(
     };
   }
 
+  /**
+   * DG-463: a slot-aligned column under presentation density. Its framed tiles (`presents`)
+   * share the height the slot rows leave free at the column's end, in proportion to their weight
+   * (default 1), so they fill the column as they do in an unaligned one; every later child moves
+   * down by what the earlier ones took. Sibling pillars of one tile count lay their slots out
+   * alike and have the same content height in their row, so their tiles still line up. Global
+   * rows (the visual lens) and a column without such a tile keep the slot rows as they are.
+   */
+  function fillSlots(
+    region: LaneGridRegion,
+    available: number,
+    main: { pos: number[]; size: number[]; end: number },
+    table: SlotTable,
+  ): { pos: number[]; size: number[] } {
+    const leftover = available - main.end;
+    const weights = region.children.map((child) =>
+      presents(child) ? Math.max(0, child.weight ?? 1) : 0,
+    );
+    const total = sum(weights);
+    if (table.global || leftover <= 0 || !(total > 0)) return main;
+    const shares = roundCumulative(
+      weights.map((weight) => (leftover * weight) / total),
+    );
+    let shift = 0;
+    const pos: number[] = [];
+    const size: number[] = [];
+    main.pos.forEach((at, i) => {
+      pos.push(at + shift);
+      size.push(main.size[i]! + shares[i]!);
+      shift += shares[i]!;
+    });
+    return { pos, size };
+  }
+
   function flexDistribute(
     region: LaneGridRegion,
     available: number,
@@ -804,17 +857,19 @@ export function layoutLaneGrid(
       outer.width,
       outer.height - extra,
     );
-    const lines: LaneGridTextLine[] =
-      item.item === "caption"
-        ? wrapText(item.text, K.CAPTION_MAX_W).map((text, k) => ({
-            text,
-            rect: rect(
-              box.x,
-              box.y + k * K.CAPTION_LINE_H,
-              Math.min(box.width, tw(text)),
-              K.CAPTION_LINE_H,
-            ),
-          }))
+    const caption = item.item === "caption" ? captionText(item) : null;
+    const lines: LaneGridTextLine[] = caption
+      ? caption.lines.map((text, k) => ({
+          text,
+          rect: rect(
+            box.x,
+            box.y + k * caption.lineH,
+            Math.min(box.width, caption.width(text)),
+            caption.lineH,
+          ),
+        }))
+      : item.item === "caption"
+        ? []
         : [
             {
               text: item.label,
@@ -930,7 +985,7 @@ export function layoutLaneGrid(
       const crossRoom = row ? content.height : content.width;
       const slots = row ? null : slotsFor(region);
       const main = slots
-        ? stackSlots(region, mains, slots)
+        ? fillSlots(region, available, stackSlots(region, mains, slots), slots)
         : flexDistribute(region, available, mains);
       children.forEach((child, i) => {
         const s = childSizes[i]!;

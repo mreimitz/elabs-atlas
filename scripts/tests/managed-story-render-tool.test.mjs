@@ -25,6 +25,10 @@ import { toolError, toolFailure } from "../../server/managed/mcp/errors.mjs";
 import { RENDER_UNAVAILABLE_REASONS } from "../../server/managed/render-reasons.mjs";
 import { compileInput } from "../../server/managed/mcp/schemas.mjs";
 import {
+  MCP_CALL_BUDGET_MS,
+  createMcpProtocol,
+} from "../../server/managed/mcp/protocol.mjs";
+import {
   MEASURED_MEANINGS,
   RENDER_REASON_HINTS,
   STORY_RENDERS_MAX,
@@ -137,7 +141,7 @@ function setup({
 }
 
 /** The story tools over fake route adapters and `measure` (default: the real export service's). */
-function toolWorld({ measure, readable = () => true } = {}) {
+function toolWorld({ measure, renderImages, readable = () => true } = {}) {
   const calls = [];
   const reads = {
     getDocument: async ({ actor, documentId }) => {
@@ -170,6 +174,7 @@ function toolWorld({ measure, readable = () => true } = {}) {
     manifest: async () => ({ scenes: [], sections: [] }),
     createStory: async () => ({}),
     ...(measure ? { measure } : {}),
+    ...(renderImages ? { renderImages } : {}),
   };
   const tools = new Map(
     createManagedTools({ reads, writes: {}, stories }).map((t) => [t.name, t]),
@@ -188,6 +193,14 @@ test("the story facade's verb render is a read of rate weight 6 with the contrac
   assert.equal(story.costFor({ verb: "render" }), 6);
   assert.equal(story.facade.verbs.render.hint, "read");
   assert.equal(story.writeFor({ verb: "render" }), false);
+  // DG-465: verb render alone asks for the longer call budget.
+  assert.equal(story.facade.verbs.render.longCall, true);
+  assert.equal(story.longCallFor({ verb: "render" }), true);
+  for (const verb of Object.keys(story.facade.verbs).filter(
+    (name) => name !== "render",
+  ))
+    assert.equal(story.longCallFor({ verb }), false, verb);
+  assert.equal(story.longCallFor({}), false);
   const branch = story.inputSchema.allOf.find(
     (rule) => rule.if.properties.verb.const === "render",
   ).then;
@@ -706,4 +719,139 @@ test("DG-382: a deployment without a render service is not retryable; a busy or 
   });
   assert.equal(wrong.retryable, false);
   assert.equal(wrong.error, "The render service is unavailable.");
+});
+
+/**
+ * DG-465 (owner deck report 2026-11-29): the first story verb render answered `timed-out`
+ * almost every time and the repeat succeeded. The render service keeps one warm browser
+ * (render-service/service.mjs), but each call draws two jobs one after the other for the person
+ * (measure, then the PNG route render), each loading the print page in a fresh browser context,
+ * so a first call often needs more than the 11 s call budget, and the repeat only succeeded
+ * because both renders were kept by then. Verb render now has a longer budget, with its socket
+ * held for it by the transport (`hold`). Fake render service on mocked timers: `coldMs` is how
+ * long the two jobs take together.
+ */
+async function coldRender(t, { coldMs, hold }) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const jobs = [];
+  const exports = createStoryExports({
+    manifests: { manifest: async () => structuredClone(fixture.manifest) },
+    renderGrants: {
+      origin: ORIGIN,
+      mint: ({ jobId }) => ({ grant: `grant-${jobId}`, expiresAt: 0 }),
+      end: () => {},
+    },
+    renderService: {
+      run: async (job) => {
+        jobs.push(job.kind);
+        // The measure job takes half of the cold time, the PNG job the rest.
+        await new Promise((resolve) => setTimeout(resolve, coldMs / 2));
+        if (job.kind === "measure") return { diagnostics: [] };
+        return {
+          pages: fixture.pages.map((page, index) => ({
+            index,
+            scene: page.key,
+            kind: page.kind,
+            png: Buffer.from(`png-${index}`),
+            width: job.width,
+            height: 540,
+          })),
+        };
+      },
+    },
+  });
+  const { tools } = toolWorld({
+    measure: exports.measure,
+    renderImages: async (args) => {
+      const drawn = await exports.renderImages({
+        ...args,
+        view: "revision-live",
+      });
+      return args.slides.map((slide) =>
+        drawn.pages?.some((page) => page.scene === slide)
+          ? `${ORIGIN}/image/${slide}`
+          : null,
+      );
+    },
+  });
+  const protocol = createMcpProtocol({ tools: [...tools.values()] });
+  let settled = false;
+  const answer = protocol
+    .request(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "story",
+          arguments: { verb: "render", documentId: STORY },
+        },
+      },
+      {
+        actor: keyPerson(),
+        requestId: randomUUID(),
+        logger: () => {},
+        bodyBytes: 256,
+        keep: () => {},
+        ...(hold ? { hold } : {}),
+      },
+    )
+    .finally(() => {
+      settled = true;
+    });
+  // Mocked time runs one second at a time while the call is open.
+  let elapsed = 0;
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  await flush();
+  while (!settled && elapsed < 120_000) {
+    t.mock.timers.tick(1000);
+    elapsed += 1000;
+    for (let i = 0; i < 20; i++) await flush();
+  }
+  const response = await answer;
+  return {
+    elapsed,
+    jobs,
+    isError: response.result?.isError === true,
+    value: JSON.parse(response.result.content[0].text),
+  };
+}
+
+test("a cold first story verb render past the 11 s call budget answers its renders on the first call", async (t) => {
+  const holds = [];
+  const cold = await coldRender(t, {
+    coldMs: 20_000,
+    hold: (ms) => {
+      holds.push(ms);
+      return true;
+    },
+  });
+  assert.ok(MCP_CALL_BUDGET_MS < 20_000);
+  assert.equal(cold.isError, false, JSON.stringify(cold.value));
+  assert.deepEqual(
+    cold.value.renders.map((render) => render.imageUrl),
+    SLIDES.map((slide) => `${ORIGIN}/image/${slide}`),
+  );
+  assert.ok(cold.elapsed >= 20_000, `answered after ${cold.elapsed} ms`);
+  assert.deepEqual(cold.jobs, ["measure", "png"]);
+  // The transport was asked to hold the socket past the whole longer budget.
+  assert.equal(holds.length, 1);
+  assert.ok(holds[0] > 20_000, `socket held for ${holds[0]} ms`);
+});
+
+test("a story verb render past even its longer budget, or with no socket to hold, still answers timed-out", async (t) => {
+  await t.test("past the longer budget", async (t) => {
+    const slow = await coldRender(t, { coldMs: 120_000, hold: () => true });
+    assert.equal(slow.isError, true);
+    assert.equal(slow.value.code, "timed-out");
+    assert.ok(slow.elapsed > MCP_CALL_BUDGET_MS);
+    assert.ok(slow.elapsed < 60_000, `answered after ${slow.elapsed} ms`);
+  });
+  // Guard: the ordinary budget predates DG-465, so this subtest passes without the fix.
+  await t.test("no transport hold: the ordinary call budget", async (t) => {
+    const unheld = await coldRender(t, { coldMs: 20_000 });
+    assert.equal(unheld.isError, true);
+    assert.equal(unheld.value.code, "timed-out");
+    assert.ok(unheld.elapsed <= MCP_CALL_BUDGET_MS + 1000);
+  });
 });

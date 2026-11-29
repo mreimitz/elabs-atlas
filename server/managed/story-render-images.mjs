@@ -10,8 +10,9 @@ import { createStoryRenderImageSeal } from "./token-seal.mjs";
  *
  * - `render({ actor, storyId, width, slides, step })` → `[imageUrl | null]` in `slides` order:
  *   story-exports.mjs `renderImages`, the PNG route render of the story's head
- *   (`revision-live`) through the same kept renders and shared PNG job as thumbnails, then one
- *   link per slide the render drew as a slide. A render too large to keep gives no links (null).
+ *   (`revision-live`) through the same kept renders and shared PNG job as thumbnails, linked
+ *   apart from them for 5 minutes from this call (DG-465), then one link per slide the render
+ *   drew as a slide. A render too large to keep gives no links (null).
  * - `serve({ actor, storyId, token })` → `{ png, width, height }` for
  *   `GET /api/v1/stories/{documentId}/render-image?token=` (routes/story-exports.mjs).
  *
@@ -19,8 +20,9 @@ import { createStoryRenderImageSeal } from "./token-seal.mjs";
  * ATLAS_CURSOR_KEYS keyring, its own HKDF info, AAD bound to the tenant and the asking person's
  * object ID), so its text names nothing in plain text. The claims bind the purpose
  * `story-render-image`, the person (principal ID), the story, the drawn revision, the slide, the
- * step, the width and the expiry: at most `STORY_RENDER_IMAGE_TTL_MS` after minting (the kept
- * render's lifetime), and never after that render is dropped. The link is bound to the person,
+ * step, the width and the expiry: at most `STORY_RENDER_IMAGE_TTL_MS` after minting (the
+ * linked render's lifetime, counted from the same call), and never after that render is
+ * dropped. A link serves any number of loads, one after another or at once, while it lives. The link is bound to the person,
  * not to the credential: a link minted for an MCP call (personal API key) opens in that same
  * person's signed-in browser session, the only credential the /api routes accept.
  *
@@ -30,14 +32,14 @@ import { createStoryRenderImageSeal } from "./token-seal.mjs";
  * or version, an expired one, one for another story than the path's, a story the person may no
  * longer read at that revision (verb read's own read, `reads.getDocument` and
  * `reads.getRevision`, again at request time, then the manifest as the person), a head that has
- * moved on (checked before the head's plan is read), and a render no longer kept or whose plan
+ * moved on (checked before the head's plan is read), and a render no longer linked or whose plan
  * cannot be read again (422, 429). It never renders. The person may come with a browser session
  * or a personal API key (routes/story-exports.mjs); both carry the same principal and object ID.
  */
 
 export const STORY_RENDER_IMAGE_PURPOSE = "story-render-image";
 export const STORY_RENDER_IMAGE_VERSION = 1;
-/** A link's longest life: the kept route render's own lifetime (5 minutes). */
+/** A link's longest life: the linked route render's own lifetime (5 minutes). */
 export const STORY_RENDER_IMAGE_TTL_MS = THUMBNAIL_CACHE_TTL_MS;
 /** The longest token accepted; a sealed link is about 400 characters. */
 export const STORY_RENDER_IMAGE_TOKEN_MAX = 2048;

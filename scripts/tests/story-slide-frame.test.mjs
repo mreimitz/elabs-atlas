@@ -23,6 +23,7 @@ import { sampleDesign } from "./helpers/presentation-brand.mjs";
 import {
   renderDigest,
   withoutDg430Rules,
+  withoutDg464Rules,
 } from "./helpers/story-render-digest.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -348,7 +349,11 @@ test("additive: the existing story fixtures render byte for byte as before DG-42
     await read("tests/fixtures/story-render/dg429-base-digest.json"),
   );
   // DG-430 adds rules to every design's stylesheet; without them it is the one stored here.
-  const now = await renderDigest(root, {}, { stylesheet: withoutDg430Rules });
+  const now = await renderDigest(
+    root,
+    {},
+    { stylesheet: (css) => withoutDg430Rules(withoutDg464Rules(css)) },
+  );
   assert.ok(Object.keys(stored).length > 40);
   assert.deepEqual(now, stored);
 });

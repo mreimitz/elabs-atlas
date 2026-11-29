@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Identity port with the Entra adapter"
 description: "Sign-in, directory lookups and readiness go through one identity interface, and today's Microsoft Entra code becomes its first adapter with no change in behaviour."
 tags: ["roadmap", "DG-395"]
-timestamp: "2026-11-29T13:30:00Z"
+timestamp: "2026-11-29T18:50:33Z"
 status: "active"
 mcp: "n/a: internal restructuring, no hosted capability added or changed"
 ---

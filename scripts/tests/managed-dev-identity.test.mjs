@@ -753,8 +753,9 @@ test("a suspended test user cannot sign in through the development provider", as
 });
 
 test("only the shared session issuance creates sessions at sign-in", () => {
-  // Neither provider copies the session-creating transaction: a rule added there
-  // (such as the suspension refusal) applies to both at once.
+  // Neither adapter copies the session-creating transaction: a rule added there
+  // (such as the suspension refusal) applies to both at once. Only the shared
+  // assembly (identity.mjs) builds the issuance; each adapter is handed it.
   for (const file of [
     "server/managed/dev-identity.mjs",
     "server/managed/identity.mjs",
@@ -762,9 +763,17 @@ test("only the shared session issuance creates sessions at sign-in", () => {
     const text = readFileSync(join(root, file), "utf8");
     assert.doesNotMatch(text, /\.sessions\.create\(/, file);
     assert.doesNotMatch(text, /\.subjects\.upsert\(/, file);
-    assert.match(text, /createSessionIssuance\(\{/, file);
     assert.match(text, /issuance\.issue\(\{/, file);
   }
+  const identityText = readFileSync(
+    join(root, "server/managed/identity.mjs"),
+    "utf8",
+  );
+  assert.equal(identityText.match(/createSessionIssuance\(\{/g)?.length, 1);
+  assert.doesNotMatch(
+    readFileSync(join(root, "server/managed/dev-identity.mjs"), "utf8"),
+    /createSessionIssuance\(/,
+  );
   const shared = readFileSync(
     join(root, "server/managed/session-issue.mjs"),
     "utf8",

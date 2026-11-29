@@ -12,6 +12,7 @@ import {
   SESSION_EVIDENCE_REUSE,
 } from "./identity-config.mjs";
 import { IdentityError } from "./identity-errors.mjs";
+import { identityParts } from "./identity-port/contract.mjs";
 import { createHeldTokenVault } from "./held-token-vault.mjs";
 import {
   createSessionIssuance,
@@ -226,9 +227,22 @@ export function principalInspection(directory) {
   });
 }
 
+// Every identity operation fails closed: anything but an IdentityError
+// becomes `identity-unavailable`, with the cause kept for logs only.
+const guarded = async (operation) => {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof IdentityError) throw error;
+    throw new IdentityError("identity-unavailable", { cause: error });
+  }
+};
+
 // oidcConfigurationFactory and directoryFetch (the Graph transport of the
 // directory built here) are programmatic integration-test seams only. The
 // production start/config/image have no way to select a test issuer/transport.
+// The Entra identity is the Entra adapter's parts (createEntraIdentityParts)
+// assembled with the shared session layer (assembleIdentity).
 export function createEntraIdentity({
   config,
   store,
@@ -247,13 +261,47 @@ export function createEntraIdentity({
   // for it, its outcome and duration, never a person or directory detail.
   logger = () => {},
 }) {
+  return assembleIdentity({
+    kind: "entra",
+    config,
+    store,
+    clock,
+    readinessCacheMs,
+    logger,
+    create: ({ issuance }) =>
+      createEntraIdentityParts({
+        config,
+        store,
+        directory,
+        clock,
+        oidcConfigurationFactory,
+        directoryFetch,
+        readinessCacheMs,
+        heldTokenKeys,
+        issuance,
+      }),
+  });
+}
+
+/**
+ * The Entra adapter's parts (identity port, contract D1): the OIDC
+ * authorization-code proof, the Entra directory with its capabilities, the
+ * readiness probe, and the session hooks of delegated access (the held Graph
+ * sign-in goes with the session). `issuance` is the shared session issuance
+ * the proven object ID is handed to; this adapter never creates a session.
+ */
+export function createEntraIdentityParts({
+  config,
+  store,
+  directory,
+  clock = Date.now,
+  oidcConfigurationFactory = discover,
+  directoryFetch,
+  readinessCacheMs = 10000,
+  heldTokenKeys,
+  issuance,
+}) {
   requireIdentityConfig(config);
-  if (
-    !Number.isSafeInteger(readinessCacheMs) ||
-    readinessCacheMs < 0 ||
-    readinessCacheMs > 60000
-  )
-    throw new IdentityError("identity-unavailable");
   let clientPromise;
   const getOidcConfiguration = async () => {
     if (!clientPromise)
@@ -284,7 +332,6 @@ export function createEntraIdentity({
     vault,
     ...(directoryFetch ? { fetch: directoryFetch } : {}),
   });
-  const principals = principalInspection(directory);
   // Directory access `delegated` (owner decision 2026-10-11): the sign-in
   // carries the person's own Graph token, which the directory holds.
   const delegated = config.directoryAccess === "delegated";
@@ -297,18 +344,260 @@ export function createEntraIdentity({
   const release = (objectId) => {
     if (delegated) directory.release(objectId);
   };
-  // Everything after the OIDC callback has proven the subject: shared with
-  // every other sign-in provider (session-issue.mjs).
-  const issuance = createSessionIssuance({ config, store, directory, clock });
   let readiness;
-  const guarded = async (operation) => {
-    try {
-      return await operation();
-    } catch (error) {
-      if (error instanceof IdentityError) throw error;
-      throw new IdentityError("identity-unavailable", { cause: error });
-    }
+  async function beginLogin({ returnPath = "/", consent } = {}) {
+    return guarded(async () => {
+      validateReturnPath(returnPath);
+      // The consent sign-in (`consent: "mail"`) also asks for delegated
+      // Mail.Send; everything after the callback is an ordinary sign-in.
+      if (consent !== undefined && consent !== "mail")
+        throw new IdentityError("authentication-required");
+      const client = await getOidcConfiguration();
+      const state = oidc.randomState(),
+        nonce = oidc.randomNonce(),
+        pkceVerifier = oidc.randomPKCECodeVerifier(),
+        bindingToken = opaque();
+      const codeChallenge = await oidc.calculatePKCECodeChallenge(pkceVerifier);
+      await store.transaction((tx) =>
+        // create() also removes a bounded batch of expired attempts in
+        // this transaction, so anonymous login traffic cannot grow the table.
+        tx.loginAttempts.create({
+          now: new Date(clock()),
+          stateHash: hash(state),
+          bindingHash: hash(bindingToken),
+          nonce,
+          pkceVerifier,
+          returnPath,
+          expiresAt: new Date(clock() + config.attemptTtlMs),
+        }),
+      );
+      const url = oidc.buildAuthorizationUrl(client, {
+        redirect_uri: config.callbackUrl,
+        response_type: "code",
+        scope: signInScope(config, { mail: consent === "mail" }),
+        state,
+        nonce,
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
+      });
+      return {
+        authorizationUrl: url.href,
+        cookies: [
+          cookie(
+            names.binding,
+            bindingToken,
+            Math.floor(config.attemptTtlMs / 1000),
+          ),
+        ],
+      };
+    });
+  }
+  async function completeLogin({
+    callbackUrl,
+    bindingToken,
+    previousSessionToken,
+  } = {}) {
+    return guarded(async () => {
+      if (!validToken(bindingToken))
+        throw new IdentityError("authentication-required");
+      let url;
+      try {
+        url = new URL(callbackUrl);
+      } catch {
+        throw new IdentityError("authentication-required");
+      }
+      const canonical = new URL(config.callbackUrl);
+      if (
+        url.origin !== canonical.origin ||
+        url.pathname !== canonical.pathname ||
+        url.hash ||
+        url.username ||
+        url.password ||
+        url.href.length > 16384 ||
+        url.searchParams.getAll("state").length !== 1
+      )
+        throw new IdentityError("authentication-required");
+      const state = url.searchParams.get("state");
+      if (typeof state !== "string" || state.length > 512)
+        throw new IdentityError("authentication-required");
+      // Atomic delete COMMIT completes before discovery/token/Graph. A failed
+      // exchange must never resurrect a consumed browser-bound attempt.
+      const attempt = await store.transaction((tx) =>
+        tx.loginAttempts.consume({
+          stateHash: hash(state),
+          bindingHash: hash(bindingToken),
+          now: new Date(clock()),
+        }),
+      );
+      if (!attempt) throw new IdentityError("authentication-required");
+      validateReturnPath(attempt.returnPath);
+      let tokens;
+      try {
+        tokens = await oidc.authorizationCodeGrant(
+          await getOidcConfiguration(),
+          url,
+          {
+            expectedState: state,
+            expectedNonce: attempt.nonce,
+            pkceCodeVerifier: attempt.pkceVerifier,
+            idTokenExpected: true,
+          },
+        );
+      } catch (error) {
+        if (error instanceof IdentityError) throw error;
+        const denied = [
+          "OAUTH_JWT_CLAIM_COMPARISON_FAILED",
+          "OAUTH_JWT_TIMESTAMP_CHECK_FAILED",
+          "OAUTH_INVALID_RESPONSE",
+          "OAUTH_INVALID_REQUEST",
+          "OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED",
+          "OAUTH_AUTHORIZATION_RESPONSE_ERROR",
+        ];
+        if (
+          denied.includes(error?.code) ||
+          (error?.code === "OAUTH_RESPONSE_BODY_ERROR" &&
+            error.error === "invalid_grant")
+        )
+          throw new IdentityError("authentication-required");
+        throw new IdentityError("identity-unavailable", { cause: error });
+      }
+      const claims = tokens.claims();
+      if (
+        claims?.tid !== config.tenantId ||
+        typeof claims.oid !== "string" ||
+        !objectIdPattern.test(claims.oid)
+      )
+        throw new IdentityError("authentication-required");
+      // Delegated access: the person's own Graph token answers the
+      // directory check below and later re-checks while it is held.
+      // With a vault the refresh token is stored before the session is
+      // issued, so a release on failure below always follows it.
+      if (delegated) await directory.hold(claims.oid, tokens);
+      // The provider has proven the subject; the session itself (directory
+      // evidence, revocation marker, suspension, rotation, cookies) is the
+      // shared issuance every provider uses.
+      try {
+        return await issuance.issue({
+          objectId: claims.oid,
+          returnPath: attempt.returnPath,
+          previousSessionToken,
+        });
+      } catch (error) {
+        release(claims.oid);
+        throw error;
+      }
+    });
+  }
+  // Anonymous readiness traffic must not drive Entra/Graph load: concurrent
+  // callers share one in-flight probe, and its result (success or failure)
+  // is reused for readinessCacheMs after it settles. A failed discovery is
+  // already retried by getOidcConfiguration; a good client is kept.
+  function ready() {
+    const now = clock();
+    if (
+      readiness &&
+      (!readiness.settled ||
+        (now >= readiness.settledAt &&
+          now - readiness.settledAt < readinessCacheMs))
+    )
+      return readiness.promise;
+    const entry = { settled: false, settledAt: 0 };
+    entry.promise = (async () => {
+      try {
+        await getOidcConfiguration();
+        return (
+          (await store.ready()) === true && (await directory.ready()) === true
+        );
+      } catch {
+        return false;
+      } finally {
+        entry.settledAt = clock();
+        entry.settled = true;
+      }
+    })();
+    readiness = entry;
+    return entry.promise;
+  }
+  // Group search and group inspection need a declared group read permission
+  // on top of enabled search, exactly as the Entra directory decides.
+  const capabilities = {
+    groups:
+      config.search.enabled === true &&
+      config.search.groupReadPermission !== null,
+    peopleSearch: config.search.enabled === true,
+    // No configuration names the company administrator group yet
+    // (G-IDENTITY); only Atlas grants make administrators.
+    administratorEvidence: false,
+    delegatedAccess: delegated,
   };
+  return {
+    proof: { beginLogin, completeLogin },
+    directory,
+    capabilities,
+    readiness: { ready },
+    session: {
+      release,
+      ...(vault
+        ? {
+            signOut: (tx, subject) =>
+              tx.heldDirectoryTokens.remove({
+                tenantId: config.tenantId,
+                objectId: subject.objectId,
+              }),
+          }
+        : {}),
+    },
+  };
+}
+
+/**
+ * The shared session layer over one adapter's parts (identity port): every
+ * adapter's identity is this, so authentication, the G-REVOCATION re-check
+ * window and read-only grace, background re-checks, CSRF and logout are one
+ * implementation. `create({ config, store, clock, readinessCacheMs, issuance })`
+ * is the adapter's part factory; `issuance` is the shared session issuance
+ * (session-issue.mjs) over the directory the adapter returns, the only code
+ * that creates sessions at sign-in. `kind` names the adapter.
+ */
+export function assembleIdentity({
+  kind,
+  config,
+  store,
+  clock = Date.now,
+  readinessCacheMs = 10000,
+  logger = () => {},
+  create,
+}) {
+  requireIdentityConfig(config);
+  if (
+    !Number.isSafeInteger(readinessCacheMs) ||
+    readinessCacheMs < 0 ||
+    readinessCacheMs > 60000 ||
+    typeof create !== "function"
+  )
+    throw new IdentityError("identity-unavailable");
+  // The adapter gets the issuance before its directory exists; it is bound
+  // to that directory as soon as create() returns.
+  let issuance = null;
+  const handed = Object.freeze({
+    issue: async (input) => {
+      if (!issuance) throw new IdentityError("identity-unavailable");
+      return issuance.issue(input);
+    },
+  });
+  const parts = identityParts(
+    create({ config, store, clock, readinessCacheMs, issuance: handed }),
+  );
+  const { directory } = parts;
+  const { release, signOut } = parts.session;
+  // Everything after the adapter has proven the subject: shared with every
+  // sign-in provider (session-issue.mjs).
+  issuance = createSessionIssuance({ config, store, directory, clock });
+  const principals = principalInspection(directory);
+  // Directory access `delegated` (owner decision 2026-10-11): a re-check
+  // needs the person's own held token, so the window is one absolute
+  // session with no grace (persistedEvidence).
+  const delegated = config.directoryAccess === "delegated";
   const currentSession = async (sessionToken) => {
     if (!validToken(sessionToken))
       throw new IdentityError("authentication-required");
@@ -649,150 +938,11 @@ export function createEntraIdentity({
   };
 
   return {
-    async beginLogin({ returnPath = "/", consent } = {}) {
-      return guarded(async () => {
-        validateReturnPath(returnPath);
-        // The consent sign-in (`consent: "mail"`) also asks for delegated
-        // Mail.Send; everything after the callback is an ordinary sign-in.
-        if (consent !== undefined && consent !== "mail")
-          throw new IdentityError("authentication-required");
-        const client = await getOidcConfiguration();
-        const state = oidc.randomState(),
-          nonce = oidc.randomNonce(),
-          pkceVerifier = oidc.randomPKCECodeVerifier(),
-          bindingToken = opaque();
-        const codeChallenge =
-          await oidc.calculatePKCECodeChallenge(pkceVerifier);
-        await store.transaction((tx) =>
-          // create() also removes a bounded batch of expired attempts in
-          // this transaction, so anonymous login traffic cannot grow the table.
-          tx.loginAttempts.create({
-            now: new Date(clock()),
-            stateHash: hash(state),
-            bindingHash: hash(bindingToken),
-            nonce,
-            pkceVerifier,
-            returnPath,
-            expiresAt: new Date(clock() + config.attemptTtlMs),
-          }),
-        );
-        const url = oidc.buildAuthorizationUrl(client, {
-          redirect_uri: config.callbackUrl,
-          response_type: "code",
-          scope: signInScope(config, { mail: consent === "mail" }),
-          state,
-          nonce,
-          code_challenge: codeChallenge,
-          code_challenge_method: "S256",
-        });
-        return {
-          authorizationUrl: url.href,
-          cookies: [
-            cookie(
-              names.binding,
-              bindingToken,
-              Math.floor(config.attemptTtlMs / 1000),
-            ),
-          ],
-        };
-      });
-    },
-    async completeLogin({
-      callbackUrl,
-      bindingToken,
-      previousSessionToken,
-    } = {}) {
-      return guarded(async () => {
-        if (!validToken(bindingToken))
-          throw new IdentityError("authentication-required");
-        let url;
-        try {
-          url = new URL(callbackUrl);
-        } catch {
-          throw new IdentityError("authentication-required");
-        }
-        const canonical = new URL(config.callbackUrl);
-        if (
-          url.origin !== canonical.origin ||
-          url.pathname !== canonical.pathname ||
-          url.hash ||
-          url.username ||
-          url.password ||
-          url.href.length > 16384 ||
-          url.searchParams.getAll("state").length !== 1
-        )
-          throw new IdentityError("authentication-required");
-        const state = url.searchParams.get("state");
-        if (typeof state !== "string" || state.length > 512)
-          throw new IdentityError("authentication-required");
-        // Atomic delete COMMIT completes before discovery/token/Graph. A failed
-        // exchange must never resurrect a consumed browser-bound attempt.
-        const attempt = await store.transaction((tx) =>
-          tx.loginAttempts.consume({
-            stateHash: hash(state),
-            bindingHash: hash(bindingToken),
-            now: new Date(clock()),
-          }),
-        );
-        if (!attempt) throw new IdentityError("authentication-required");
-        validateReturnPath(attempt.returnPath);
-        let tokens;
-        try {
-          tokens = await oidc.authorizationCodeGrant(
-            await getOidcConfiguration(),
-            url,
-            {
-              expectedState: state,
-              expectedNonce: attempt.nonce,
-              pkceCodeVerifier: attempt.pkceVerifier,
-              idTokenExpected: true,
-            },
-          );
-        } catch (error) {
-          if (error instanceof IdentityError) throw error;
-          const denied = [
-            "OAUTH_JWT_CLAIM_COMPARISON_FAILED",
-            "OAUTH_JWT_TIMESTAMP_CHECK_FAILED",
-            "OAUTH_INVALID_RESPONSE",
-            "OAUTH_INVALID_REQUEST",
-            "OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED",
-            "OAUTH_AUTHORIZATION_RESPONSE_ERROR",
-          ];
-          if (
-            denied.includes(error?.code) ||
-            (error?.code === "OAUTH_RESPONSE_BODY_ERROR" &&
-              error.error === "invalid_grant")
-          )
-            throw new IdentityError("authentication-required");
-          throw new IdentityError("identity-unavailable", { cause: error });
-        }
-        const claims = tokens.claims();
-        if (
-          claims?.tid !== config.tenantId ||
-          typeof claims.oid !== "string" ||
-          !objectIdPattern.test(claims.oid)
-        )
-          throw new IdentityError("authentication-required");
-        // Delegated access: the person's own Graph token answers the
-        // directory check below and later re-checks while it is held.
-        // With a vault the refresh token is stored before the session is
-        // issued, so a release on failure below always follows it.
-        if (delegated) await directory.hold(claims.oid, tokens);
-        // The provider has proven the subject; the session itself (directory
-        // evidence, revocation marker, suspension, rotation, cookies) is the
-        // shared issuance every provider uses.
-        try {
-          return await issuance.issue({
-            objectId: claims.oid,
-            returnPath: attempt.returnPath,
-            previousSessionToken,
-          });
-        } catch (error) {
-          release(claims.oid);
-          throw error;
-        }
-      });
-    },
+    ...parts.extras,
+    kind,
+    capabilities: parts.capabilities,
+    beginLogin: parts.proof.beginLogin,
+    completeLogin: parts.proof.completeLogin,
     async authenticate({ sessionToken } = {}) {
       return guarded(() => authenticateSession(sessionToken, null));
     },
@@ -836,12 +986,9 @@ export function createEntraIdentity({
               id: session.id,
               now: new Date(clock()),
             });
-            // The stored Graph sign-in goes with the session, or neither.
-            if (vault)
-              await tx.heldDirectoryTokens.remove({
-                tenantId: config.tenantId,
-                objectId: subject.objectId,
-              });
+            // The adapter's own sign-out step (Entra: the stored Graph
+            // sign-in) goes with the session, or neither.
+            if (signOut) await signOut(tx, subject);
           },
           { policyMutation: true },
         );
@@ -865,36 +1012,8 @@ export function createEntraIdentity({
       typeof directory.ownPhoto === "function"
         ? directory.ownPhoto(objectId, maxBytes)
         : Promise.resolve(null),
-    // Anonymous readiness traffic must not drive Entra/Graph load: concurrent
-    // callers share one in-flight probe, and its result (success or failure)
-    // is reused for readinessCacheMs after it settles. A failed discovery is
-    // already retried by getOidcConfiguration; a good client is kept.
-    ready() {
-      const now = clock();
-      if (
-        readiness &&
-        (!readiness.settled ||
-          (now >= readiness.settledAt &&
-            now - readiness.settledAt < readinessCacheMs))
-      )
-        return readiness.promise;
-      const entry = { settled: false, settledAt: 0 };
-      entry.promise = (async () => {
-        try {
-          await getOidcConfiguration();
-          return (
-            (await store.ready()) === true && (await directory.ready()) === true
-          );
-        } catch {
-          return false;
-        } finally {
-          entry.settledAt = clock();
-          entry.settled = true;
-        }
-      })();
-      readiness = entry;
-      return entry.promise;
-    },
+    // The adapter's readiness: whether it can prove and inspect right now.
+    ready: parts.readiness.ready,
   };
 }
 

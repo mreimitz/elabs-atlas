@@ -2,11 +2,8 @@ import { randomUUID } from "node:crypto";
 import { createMcpRetries } from "./mcp-retries.mjs";
 import { createPostgresStore } from "./postgres.mjs";
 import { createPrincipalSearchLimit } from "./principal-search.mjs";
-import { validateIdentityConfig } from "./identity-config.mjs";
-import {
-  createCredentialRevocations,
-  createEntraIdentity,
-} from "./identity.mjs";
+import { createCredentialRevocations } from "./identity.mjs";
+import { selectIdentityAdapter } from "./identity-port/index.mjs";
 import { evaluatePolicy } from "./policy.mjs";
 import { createManagedReadServices } from "./read-services.mjs";
 import { roleMapsFor } from "./service-context.mjs";
@@ -185,26 +182,25 @@ export function administratorEvidenceFrom({ tenantId, seams = {} } = {}) {
 }
 
 /**
- * `seams.identityProvider` replaces the Entra identity (validateIdentityConfig and
- * createEntraIdentity) for the local development harness only: scripts/dev-managed.mjs
- * passes the provider that server/managed/dev-identity.mjs builds after its own guards
- * (refused in production, on a non-loopback listen host, or without the harness's
- * flag). That module is never staged into the runtime image, start.mjs never passes
- * seams, and no configuration or environment variable selects a provider. A
- * malformed provider fails composition.
+ * The identity adapter (identity port, DG-395, docs/managed-identity.md "Identity
+ * port"): `services.identityProvider` names the kind (ATLAS_IDENTITY_PROVIDER) and
+ * `seams.identityProvider` is the development sign-in, which only the local
+ * development harness passes: scripts/dev-managed.mjs hands in the adapter that
+ * server/managed/dev-identity.mjs builds after its own guards (refused in
+ * production, on a non-loopback listen host, or without the harness's flag). That
+ * module is never staged into the runtime image and start.mjs never passes seams.
+ * With no kind configured the seam, else Entra, serves: today's configuration. An
+ * unknown kind, a malformed seam, or a kind the seam does not match fails
+ * composition (selectIdentityAdapter).
  */
-function identityProviderFrom(seams) {
-  const provider = seams.identityProvider;
-  if (provider === undefined) return null;
-  if (
-    !provider ||
-    typeof provider !== "object" ||
-    provider.kind !== "development" ||
-    typeof provider.validateConfig !== "function" ||
-    typeof provider.createIdentity !== "function"
-  )
-    throw new Error("Invalid identity provider seam.");
-  return provider;
+function identityAdapterFrom(services, seams) {
+  const adapter = selectIdentityAdapter({
+    kind: services?.identityProvider,
+    seam: seams.identityProvider,
+  });
+  // `provider` stays the development seam only: the composed log and the
+  // editable profile name name it, exactly as before the port.
+  return { adapter, provider: adapter.kind === "development" ? adapter : null };
 }
 
 // Probes report only true/false; failures never carry details to readiness.
@@ -665,7 +661,7 @@ function storeFrom(input, createStore) {
  *
  * `seams` is a programmatic test hook only: a caller-owned prebuilt `store`,
  * composition-owned `createStore`/`createReadServices` factories, and the
- * identity seams createEntraIdentity accepts (`oidcConfigurationFactory`, a
+ * identity seams the Entra adapter accepts (`oidcConfigurationFactory`, a
  * prebuilt `directory`, or `directoryFetch`, the Graph transport of the
  * identity's own directory), the administrator group seam
  * `administratorEvidence` (see administratorEvidenceFrom), the
@@ -676,7 +672,7 @@ function storeFrom(input, createStore) {
  * routes only ever receive the adapters), and `mcpRateLimit`, the MCP
  * endpoint's limits (rate-limit.mjs). The development harness
  * (scripts/dev-managed.mjs) also uses it, for `store`,
- * `administratorEvidence` and `identityProvider` (see identityProviderFrom).
+ * `administratorEvidence` and `identityProvider` (see identityAdapterFrom).
  * start.mjs never passes it and no environment variable can select it.
  *
  * Hosted catalog (DG-108): with a store and identity, `dependencies.catalog` serves local mode's
@@ -767,14 +763,15 @@ function composeWith({
 }) {
   const store = storeResult.store;
   const probeOptions = { ttlMs: readinessCacheMs, clock };
-  const provider = identityProviderFrom(seams);
+  const { adapter: selectedIdentity, provider } = identityAdapterFrom(
+    services,
+    seams,
+  );
   let identityStatus = services?.identity ? "configured" : "unconfigured";
   let identityConfig = null;
   if (services?.identity)
     try {
-      identityConfig = (provider?.validateConfig ?? validateIdentityConfig)(
-        services.identity,
-      );
+      identityConfig = selectedIdentity.validateConfig(services.identity);
     } catch {
       identityStatus = "invalid";
     }
@@ -970,7 +967,7 @@ function composeWith({
           clock,
           readinessCacheMs,
         })
-      : createEntraIdentity({
+      : selectedIdentity.createIdentity({
           config: identityConfig,
           store,
           clock,

@@ -189,6 +189,13 @@ function servicesFrom(env) {
   return Object.freeze({
     store,
     identity,
+    // DG-395: the identity adapter kind (ATLAS_IDENTITY_PROVIDER); unset, blank
+    // or whitespace-only means none, today's configuration. Composition
+    // refuses a kind it does not register, naming it.
+    ...(typeof env.ATLAS_IDENTITY_PROVIDER === "string" &&
+    env.ATLAS_IDENTITY_PROVIDER.trim() !== ""
+      ? { identityProvider: env.ATLAS_IDENTITY_PROVIDER }
+      : {}),
     cursorKeys,
     apiKeyPepper,
     mcpEnabled,

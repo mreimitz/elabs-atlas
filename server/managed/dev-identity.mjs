@@ -7,7 +7,7 @@ import {
   validateDevelopmentIdentityConfig,
 } from "./identity-config.mjs";
 import { IdentityError } from "./identity-errors.mjs";
-import { createEntraIdentity, validateReturnPath } from "./identity.mjs";
+import { assembleIdentity, validateReturnPath } from "./identity.mjs";
 import {
   COOKIE_NAMES,
   TransportError,
@@ -18,7 +18,6 @@ import {
   singleHeader,
 } from "./routes/transport.mjs";
 import {
-  createSessionIssuance,
   opaqueToken as opaque,
   sessionCookie as cookie,
   tokenHash as hash,
@@ -47,8 +46,9 @@ import {
  *   (Safari drops Secure cookies on http://localhost) gets a page saying so and naming
  *   Chrome, never the user list.
  * - Sessions: `authenticate`, `csrf`, `assertUnsafe`, `logout`, `recheckSession` and
- *   `principals` are the real Entra identity's, built over the development directory
- *   and an OIDC factory that always refuses. Nothing here contacts Entra or Graph.
+ *   `principals` are the shared session layer every identity adapter is assembled with
+ *   (identity.mjs `assembleIdentity`, the identity port of docs/managed-identity.md),
+ *   over the development directory. Nothing here contacts Entra or Graph.
  * - Directory: inspection answers for the test users only; name search finds the test
  *   users (people search is on, as with ATLAS_ENTRA_PRINCIPAL_SEARCH=true); group lookup
  *   fails closed and group search is empty, as in a deployment without group search.
@@ -514,10 +514,12 @@ function boundedMap(clock) {
 }
 
 /**
- * The identity object the composition uses. Sign-in (`beginLogin`, `completeLogin`) and
- * readiness are the development flow; everything after sign-in is the real Entra
- * identity over the development directory. `development.authorize` turns a pending
- * attempt plus a chosen test user into the callback URL; only the provider calls it.
+ * The identity object the composition uses: the development adapter's parts assembled
+ * with the shared session layer (identity.mjs `assembleIdentity`), exactly as the Entra
+ * identity is. Sign-in (`beginLogin`, `completeLogin`) and readiness are the development
+ * flow; everything after sign-in is the shared session code over the development
+ * directory. `development.authorize` turns a pending attempt plus a chosen test user
+ * into the callback URL; only the provider calls it.
  */
 export function createDevelopmentIdentity({
   config,
@@ -527,21 +529,42 @@ export function createDevelopmentIdentity({
   users = DEVELOPMENT_USERS,
 }) {
   assertDevelopmentIdentityAllowed();
+  return Object.freeze(
+    assembleIdentity({
+      kind: "development",
+      config,
+      store,
+      clock,
+      readinessCacheMs,
+      create: ({ issuance }) =>
+        createDevelopmentIdentityParts({
+          config,
+          store,
+          clock,
+          issuance,
+          users,
+        }),
+    }),
+  );
+}
+
+/**
+ * The development adapter's parts (identity port, contract D1): the one-time-code proof
+ * bound to the browser's login attempt, the development directory and its capabilities,
+ * and readiness. `issuance` is the shared session issuance the chosen test user is
+ * handed to; this module never creates a session.
+ */
+export function createDevelopmentIdentityParts({
+  config,
+  store,
+  clock = Date.now,
+  issuance,
+  users = DEVELOPMENT_USERS,
+}) {
+  assertDevelopmentIdentityAllowed();
+  if (typeof issuance?.issue !== "function")
+    throw new IdentityError("identity-unavailable");
   const directory = createDevelopmentDirectory({ config, users, clock });
-  const base = createEntraIdentity({
-    config,
-    store,
-    clock,
-    readinessCacheMs,
-    directory,
-    // No OIDC provider exists in development; anything that would need one fails closed.
-    oidcConfigurationFactory: async () => {
-      throw new IdentityError("identity-unavailable");
-    },
-  });
-  // The session itself is issued by the same shared code as the Entra identity's,
-  // over this identity's directory, store and clock.
-  const issuance = createSessionIssuance({ config, store, directory, clock });
   const pending = boundedMap(clock);
   const codes = boundedMap(clock);
   const guarded = async (operation) => {
@@ -675,22 +698,33 @@ export function createDevelopmentIdentity({
     });
   }
 
-  return Object.freeze({
-    ...base,
-    beginLogin,
-    completeLogin,
-    // Store schema and the development directory; there is no provider to discover.
-    async ready() {
-      try {
-        return (
-          (await store.ready()) === true && (await directory.ready()) === true
-        );
-      } catch {
-        return false;
-      }
+  return {
+    proof: { beginLogin, completeLogin },
+    directory,
+    capabilities: {
+      // Group lookup fails closed and group search is empty.
+      groups: false,
+      peopleSearch: config.search.enabled === true,
+      // The provider's development administrator group decides administrators.
+      administratorEvidence: true,
+      delegatedAccess: false,
     },
-    development: Object.freeze({ authorize, attemptPending, users }),
-  });
+    readiness: {
+      // Store schema and the development directory; there is no provider to discover.
+      async ready() {
+        try {
+          return (
+            (await store.ready()) === true && (await directory.ready()) === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    },
+    extras: {
+      development: Object.freeze({ authorize, attemptPending, users }),
+    },
+  };
 }
 
 const escapeHtml = (value) =>
@@ -1088,6 +1122,26 @@ ${choices}
       groupObjectId: DEVELOPMENT_GROUPS.administrators,
     }),
     validateConfig: (input) => validateDevelopmentIdentityConfig(input),
+    // Contract D1: the adapter's parts alone, under the same guards as createIdentity.
+    create({ config, store, clock: identityClock = clock, issuance }) {
+      assertDevelopmentIdentityAllowed({
+        env,
+        listenHost,
+        requireListenHost: true,
+      });
+      if (
+        config?.origin !== expected.origin ||
+        config?.tenantId !== expected.tenantId
+      )
+        throw new IdentityError("identity-unavailable");
+      return createDevelopmentIdentityParts({
+        config,
+        store,
+        clock: identityClock,
+        issuance,
+        users,
+      });
+    },
     createIdentity({
       config,
       store,

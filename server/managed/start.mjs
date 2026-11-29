@@ -3,6 +3,30 @@ import { resolve } from "node:path";
 import { createManagedServer, shutdownManagedServer } from "./app.mjs";
 import { loadManagedConfig } from "./config.mjs";
 import { logSafely, structuredLogger } from "./http.mjs";
+import {
+  IdentityProviderKindError,
+  identityProviderKind,
+} from "./identity-port/contract.mjs";
+
+// Composition failed: only a code, plus the configured identity adapter kind
+// when that kind was the reason (a D2 provider-shaped kind, else its type).
+function compositionFailed(logger, error) {
+  const kind =
+    error instanceof IdentityProviderKindError
+      ? {
+          reason: "identity-provider",
+          ...(error.identityProvider !== null
+            ? { identityProvider: error.identityProvider }
+            : { identityProviderType: error.identityProviderType }),
+        }
+      : {};
+  logSafely(logger, {
+    event: "managed-services-unavailable",
+    code: "composition-failed",
+    ...kind,
+  });
+  return { dependencies: {}, close: async () => {} };
+}
 
 /**
  * Composes managed services only when the deployment configured them. The
@@ -12,6 +36,13 @@ import { logSafely, structuredLogger } from "./http.mjs";
  */
 export async function composeFromConfig(config, logger, compose) {
   const services = config.services;
+  // A configured identity adapter kind is checked even when nothing else is
+  // configured, so an unknown kind is always logged by name.
+  try {
+    identityProviderKind(services?.identityProvider);
+  } catch (error) {
+    return compositionFailed(logger, error);
+  }
   if (!services?.store && !services?.identity)
     return { dependencies: {}, close: async () => {} };
   try {
@@ -45,12 +76,8 @@ export async function composeFromConfig(config, logger, compose) {
     if (typeof composed?.startDailyJobs === "function")
       void composed.startDailyJobs();
     return composed;
-  } catch {
-    logSafely(logger, {
-      event: "managed-services-unavailable",
-      code: "composition-failed",
-    });
-    return { dependencies: {}, close: async () => {} };
+  } catch (error) {
+    return compositionFailed(logger, error);
   }
 }
 

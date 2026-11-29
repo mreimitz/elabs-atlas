@@ -111,6 +111,8 @@ Every variable the app gets ([managed-server.md](managed-server.md#composition-a
 | `ATLAS_COMMIT`                       | the image (DG-389)                            | Full commit SHA of the build; `release.commit` of `GET /api/version` unless `ATLAS_RELEASE_COMMIT` is set, which wins.                                   |
 | `ATLAS_MCP_ENABLED`                  | parameter `mcpEnabled` (true)                 | `true` or `false`; on by default (owner decision 2026-10-05). `false` answers 503 `mcp-disabled`.                                                        |
 
+The template does not set `ATLAS_IDENTITY_PROVIDER`; unset, the server uses the Entra identity adapter, which is what this deployment runs ([managed-identity.md](managed-identity.md#identity-port-contract-d-dg-395)).
+
 Identity parameters have no meaningful default. A missing or invalid value leaves identity unconfigured: readiness stays 503 and sign-in answers 503. Nothing falls back to a weaker mode. `main.parameters.example.json` shows the shape with placeholder values only, taken from the managed image smoke test.
 
 ## Key Vault secrets

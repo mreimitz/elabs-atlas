@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Illustration kit: camera as a parameter and exact curves"
 description: "The illustration kit projects solids for any azimuth and elevation, offers the 2:1 view beside the 30 degree isometric view, and can write circles and rounded corners as exact arcs. Every existing fixture and saved asset keeps its bytes."
 tags: ["roadmap", "DG-470"]
-timestamp: "2026-11-29T16:52:13Z"
-status: "planned"
+timestamp: "2026-11-29T18:10:00Z"
+status: "active"
 depends_on: []
 release: "unscheduled"
 mcp: "n/a: kit geometry and serialisation only; no hosted capability is added or changed"

@@ -148,6 +148,20 @@ Any failed step stops the run before the push; Ctrl-C ends it with exit 130. `--
 
 The workflow `.github/workflows/release-artifacts.yml` is the same command on a runner: a manual trigger only, its job switched off (`if: false`), its steps a checkout, Node, the pinned dependencies, the registry sign-in through a secret reference, and `node scripts/release/release.mjs`. GitHub Actions stay off until the owner asks; a fresh runner has no proof stamp, so the proof evidence for a workflow run is still an open owner decision.
 
+Refusals before the build: a registry or staging registry that is not `<host[:port]/namespace>`, a staging registry equal to the release registry, a `--changes` file that cannot be read, a used `--out-dir`, a dirty tree, a missing proof stamp and a version not newer than the previous one. The proof stamp is a plain file in trusted local state: whoever can write the stamps directory can write one, so it guards against releasing untested code by mistake, not against forged evidence.
+
+The workflow takes `staging_registry`, `previous_release_runs` and one input per contract key (`contract_change_pack`, `_api`, `_mcp`, `_environment`) besides the rest. Before it is enabled, a runner needs QEMU for the arm64 build from 1.0.0 (`docker/setup-qemu-action`), a staging registry it can reach, and an owner decision on proof evidence; `--changes` and several changes of one key are not inputs.
+
+### Live proof against a throwaway registry
+
+`scripts/release/live-proof.sh` is the proof that the scripts work against a real registry. It is run by hand, once, with the owner's go-ahead; no test, gate or release calls it. Docker Desktop's engine runs in a VM and cannot reach a registry published only on the Mac's `127.0.0.1` (the first run, 2026-11-24, failed this way), so the script starts `registry:2` on its own Docker network with the port published on all interfaces, reached as `localhost:<port>`. A preflight push of an empty image stops the run before any build when the engine still cannot reach it. Then: build `rc.1`, push, a second push that must be refused (fixed tags never move), the upgrade check (the new ops image against the same release's runtime image, which exercises the script but is not a real upgrade) and the manifest. Everything it created (container and volume, network, images, work directory) is removed on every exit, and the script reports anything left behind.
+
+```sh
+ATLAS_PROOF_REGISTRY_IMAGE='registry:2@sha256:<pinned digest>' bash scripts/release/live-proof.sh
+```
+
+Run it from a clean checkout of the commit to prove. Exit 0 means every step behaved as expected; 2 means the digest was not given; 3 means the engine cannot reach the registry (nothing built); 4 means a local `<image>:sha-<12 hex>` tag of the commit already exists, which the run would delete on cleanup, so it refuses before starting anything.
+
 Not live-proven yet: a real build, smoke and push into a registry, the multi-platform build through a staging registry, and the workflow. The tests run every command against a recording stand-in for Docker and git.
 
 ## Still planned

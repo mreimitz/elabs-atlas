@@ -3,7 +3,7 @@
 // runner; nothing here starts docker, builds or pushes.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -608,8 +608,14 @@ test("the manifest names the build the images carry, not a second one", () => {
   const manifestScript = fileURLToPath(
     new URL("../release/manifest.mjs", import.meta.url),
   );
+  const leftoverPrefix = "release-build-name-";
+  const before = new Set(
+    readdirSync(tmpdir()).filter((name) => name.startsWith(leftoverPrefix)),
+  );
+  const made = [];
   const manifestOf = (build) => {
     const out = mkdtempSync(join(tmpdir(), "release-build-name-"));
+    made.push(out);
     const result = spawnSync(
       process.execPath,
       [
@@ -633,21 +639,30 @@ test("the manifest names the build the images carry, not a second one", () => {
     );
     return { result, out };
   };
-  const { result, out } = manifestOf(built.build);
-  assert.equal(result.status, 0, result.stderr);
-  const manifest = JSON.parse(
-    readFileSync(join(out, "release-manifest.json"), "utf8"),
+  try {
+    const { result, out } = manifestOf(built.build);
+    assert.equal(result.status, 0, result.stderr);
+    const manifest = JSON.parse(
+      readFileSync(join(out, "release-manifest.json"), "utf8"),
+    );
+    assert.equal(manifest.build, label);
+    assert.equal(manifest.version, built.version);
+    assert.match(
+      readFileSync(join(out, "release-note.md"), "utf8"),
+      /^- Build: 1\.261124\.80910$/m,
+    );
+    // A value that is not a build name is refused, and nothing is written.
+    const refused = manifestOf("1.261124.080910");
+    assert.equal(refused.result.status, 1);
+    assert.deepEqual(readdirSync(refused.out), []);
+  } finally {
+    // The temporary directories are removed even when an assertion above fails.
+    for (const dir of made) rmSync(dir, { recursive: true, force: true });
+  }
+  const leftover = readdirSync(tmpdir()).filter(
+    (name) => name.startsWith("release-build-name-") && !before.has(name),
   );
-  assert.equal(manifest.build, label);
-  assert.equal(manifest.version, built.version);
-  assert.match(
-    readFileSync(join(out, "release-note.md"), "utf8"),
-    /^- Build: 1\.261124\.80910$/m,
-  );
-  // A value that is not a build name is refused, and nothing is written.
-  const refused = manifestOf("1.261124.080910");
-  assert.equal(refused.result.status, 1);
-  assert.deepEqual(readdirSync(refused.out), []);
+  assert.deepEqual(leftover, []);
 });
 
 // push.mjs --source-registry: the multi-platform release is copied from staging.

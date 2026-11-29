@@ -7,10 +7,22 @@
 # has (a checkout, Node, the pinned dependencies, a registry sign-in); none does release work.
 # Inputs reach the command through environment variables, never interpolated into the script.
 #
-# Before enabling: release.mjs refuses without a green `pnpm gate --full` stamp for the
-# commit's tree, which a fresh runner does not have; the proof evidence for a workflow run is
-# an owner decision still open. The registry and its token are repository settings
-# (vars.ATLAS_RELEASE_REGISTRY, secrets.ATLAS_RELEASE_REGISTRY_TOKEN); no value lives here.
+# Before enabling:
+# - Proof: release.mjs refuses without a green `pnpm gate --full` stamp for the commit's tree,
+#   which a fresh runner does not have; the proof evidence for a workflow run is an owner
+#   decision still open.
+# - Settings: the registry and its token are repository settings
+#   (vars.ATLAS_RELEASE_REGISTRY, vars.ATLAS_RELEASE_REGISTRY_HOST,
+#   secrets.ATLAS_RELEASE_REGISTRY_TOKEN); no value lives here.
+# - Arm64 (1.0.0 onwards): the multi-platform build needs QEMU emulation on the runner
+#   (docker/setup-qemu-action) and a staging registry the runner can push to and read from,
+#   given as the staging_registry input; this file sets up neither. Below 1.0.0 the build is
+#   one platform and staging_registry must stay empty.
+# - Inputs that cannot be passed: --changes (a notes file) and several contract changes of
+#   one key are not inputs; a release that needs them runs from a machine.
+#   Contract changes are the four inputs contract_change_<key> (pack, api, mcp, environment),
+#   each written `breaking|added|changed: <text>`.
+# - Migrations: previous_release_runs is required when the commit adds migrations.
 name: Release artifacts
 on:
   workflow_dispatch:
@@ -32,6 +44,24 @@ on:
       previous_ref:
         description: "Previous release's git ref (migrations added)"
         required: true
+      staging_registry:
+        description: "Staging registry host[:port]/namespace (1.0.0 onwards only; must differ from the release registry)"
+        required: false
+      previous_release_runs:
+        description: "true or false: the previous release still runs after the new migrations (required when migrations are added)"
+        required: false
+      contract_change_pack:
+        description: "Pack contract change: breaking|added|changed: <text>"
+        required: false
+      contract_change_api:
+        description: "API contract change: breaking|added|changed: <text>"
+        required: false
+      contract_change_mcp:
+        description: "MCP contract change: breaking|added|changed: <text>"
+        required: false
+      contract_change_environment:
+        description: "Environment contract change: breaking|added|changed: <text>"
+        required: false
       confirm:
         description: "The exact version to publish (owner confirmation)"
         required: true
@@ -64,6 +94,12 @@ jobs:
           PREVIOUS_VERSION: ${{ inputs.previous_version }}
           PREVIOUS_IMAGE: ${{ inputs.previous_image }}
           PREVIOUS_REF: ${{ inputs.previous_ref }}
+          STAGING_REGISTRY: ${{ inputs.staging_registry }}
+          PREVIOUS_RELEASE_RUNS: ${{ inputs.previous_release_runs }}
+          CHANGE_PACK: ${{ inputs.contract_change_pack }}
+          CHANGE_API: ${{ inputs.contract_change_api }}
+          CHANGE_MCP: ${{ inputs.contract_change_mcp }}
+          CHANGE_ENVIRONMENT: ${{ inputs.contract_change_environment }}
           CONFIRM: ${{ inputs.confirm }}
           REGISTRY: ${{ vars.ATLAS_RELEASE_REGISTRY }}
-        run: node scripts/release/release.mjs --channel "$CHANNEL" --registry "$REGISTRY" --out-dir release-out --previous-image "$PREVIOUS_IMAGE" --previous-ref "$PREVIOUS_REF" ${PREVIOUS_VERSION:+--previous-version "$PREVIOUS_VERSION"} ${RC:+--rc "$RC"} --confirm "$CONFIRM"
+        run: node scripts/release/release.mjs --channel "$CHANNEL" --registry "$REGISTRY" --out-dir release-out --previous-image "$PREVIOUS_IMAGE" --previous-ref "$PREVIOUS_REF" ${PREVIOUS_VERSION:+--previous-version "$PREVIOUS_VERSION"} ${RC:+--rc "$RC"} ${STAGING_REGISTRY:+--staging-registry "$STAGING_REGISTRY"} ${PREVIOUS_RELEASE_RUNS:+--previous-release-runs "$PREVIOUS_RELEASE_RUNS"} ${CHANGE_PACK:+--contract-change "pack=$CHANGE_PACK"} ${CHANGE_API:+--contract-change "api=$CHANGE_API"} ${CHANGE_MCP:+--contract-change "mcp=$CHANGE_MCP"} ${CHANGE_ENVIRONMENT:+--contract-change "environment=$CHANGE_ENVIRONMENT"} --confirm "$CONFIRM"

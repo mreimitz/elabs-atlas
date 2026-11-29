@@ -17,8 +17,11 @@
  *      It refuses unless the gate stamps hold a green `pnpm gate --full` for the commit's
  *      tree. scripts/gate.mjs stamps `<git common dir>/atlas-gate/stamps/full-<tree>-<node>.json`
  *      where <tree> is the working tree written as a git tree; for a clean checkout of the
- *      commit that is exactly `git rev-parse <commit>^{tree}`, so the key is reliable and no
- *      hand-written evidence is accepted. The stamp found is recorded in release-run.json.
+ *      commit that is exactly `git rev-parse <commit>^{tree}`, so the stamp is keyed to the
+ *      tree. The stamp is a plain file in trusted local state: whoever can write that
+ *      directory can write one, so this guards against a release of untested code by
+ *      mistake, not against a person who forges evidence. The stamp found is recorded in
+ *      release-run.json.
  *   2. Version: releaseName (scripts/release/version.mjs) from the commit's package.json.
  *      For stable and rc the script proposes major, minor or patch against
  *      --previous-version from the contract changes: any `breaking` change is major, any
@@ -266,7 +269,30 @@ export async function release({
     );
   }
   checkRegistry(registry);
-  if (stagingRegistry !== undefined) checkRegistry(stagingRegistry);
+  if (stagingRegistry !== undefined) {
+    checkRegistry(stagingRegistry);
+    if (stagingRegistry === registry) {
+      throw refuse(
+        "release_staging_is_registry",
+        `--staging-registry ${stagingRegistry} is the release registry: a multi-platform build is staged elsewhere and copied, so the staging registry must differ.`,
+      );
+    }
+  }
+  if (changes !== undefined) {
+    // manifest.mjs reads this file after the push; a missing file must stop the release now.
+    let text = null;
+    try {
+      text = fs.read(resolve(changes));
+    } catch {
+      // reported below
+    }
+    if (text === null) {
+      throw refuse(
+        "release_changes_unreadable",
+        `--changes ${changes} cannot be read; fix the path before anything is built or pushed.`,
+      );
+    }
+  }
   // Paths given on the command line are read from the caller's directory; the child scripts
   // run in the repository root, so they get absolute paths.
   const out = resolve(outDir);

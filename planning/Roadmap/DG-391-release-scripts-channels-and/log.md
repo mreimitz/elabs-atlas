@@ -1,5 +1,9 @@
 # Release scripts, channels and the upgrade check Update Log
 
+## 2026-11-29
+
+* **Reviewer findings closed; live proof prepared, not run (builder DG-391-b).** `release.mjs` now refuses a staging registry equal to the release registry and an unreadable `--changes` file before any build, each with a test that fails without the fix. The workflow (still off) takes `staging_registry`, `previous_release_runs` and four contract-change inputs, and its header names QEMU for arm64, the staging registry and the inputs it cannot take. The proof-stamp comment now says a stamp is trusted local state. `release-build-images.test.mjs` removes its temporary directories. `scripts/release/live-proof.sh` (and "Live proof" in `docs/release-artifacts.md`) is the one-run proof against a throwaway registry on a Docker network; it has not been run.
+
 ## 2026-11-24
 
 * **Built, partly proven, still open (wind-down, next-wp run 2026-11-24-6).** The owner wound the batch down for the weekly token budget: no further fix round or reviewer. All three deliverables passed review and land in one commit. The item stays `active`, because the live push half of the proof did not run.

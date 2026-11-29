@@ -665,6 +665,18 @@ test("checks that would fail after a push are made before the build", async () =
       {},
       "release_out_dir_used",
     ],
+    [
+      "a staging registry equal to the release registry",
+      { packageVersion: "1.0.0" },
+      { previousVersion: "0.9.0", confirm: "1.0.0", stagingRegistry: registry },
+      "release_staging_is_registry",
+    ],
+    [
+      "a --changes file that cannot be read",
+      {},
+      { changes: "/scratch/missing-changes.md" },
+      "release_changes_unreadable",
+    ],
     ["a dirty tree", { dirty: " M x\n" }, {}, "release_tree_dirty"],
     [
       "a version not newer than the previous",

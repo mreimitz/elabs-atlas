@@ -53,7 +53,7 @@
         },
         "releaseNotes": {
           "$ref": "#/$defs/path",
-          "description": "Release history texts the pack words itself (JSON): release version to { field: text }, fields title, summary, important.title, important.detail and changes.<n>; each replaces that text of the core's release notes (src/settings/release-notes.ts) in the About tab and the seeded project's releases.md. docs/organization-pack.md, Wording."
+          "description": "The pack's release history (JSON): { entries, texts }, or the texts alone. entries: whole release entries (date, version, title, summary, important, changes, fixedFeedback, as in src/settings/release-notes.ts) merged into the core's history newest first, an entry replacing the core's of its version. texts: release version to { field: text }, fields title, summary, important.title, important.detail and changes.<n>; each replaces that text of a release entry in the About tab and the seeded project's releases.md. docs/organization-pack.md, Wording."
         }
       }
     },

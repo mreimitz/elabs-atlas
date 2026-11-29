@@ -43,7 +43,7 @@ Schema: `schema/organization-pack.v1.json` (JSON Schema 2020-12). Unknown fields
 | `organization.name`, `organization.shortName`            | yes      | The organization's name and short name as shown to people.                                                                                                                                                                                                                              |
 | `product.name`                                           | yes      | The product name as shown to people.                                                                                                                                                                                                                                                    |
 | `product.wording`                                        | yes      | A flat map of keyed strings. The core holds the default text of every key; the pack overrides keys (layering rule). A key is defined by the change that reads it; an unread key is harmless. May be `{}`.                                                                               |
-| `product.releaseNotes`                                   | no       | A JSON file of release history texts the pack words: release version to `{ <field>: text }`, `field` one of `title`, `summary`, `important.title`, `important.detail`, `changes.<n>`. See "Wording".                                                                                    |
+| `product.releaseNotes`                                   | no       | A JSON file of the pack's release history: whole release entries it adds (`entries`) and texts it words (`texts`: release version to `{ <field>: text }`), or the texts alone. See "Wording".                                                                                           |
 | `theme.schemes.light`, `theme.schemes.dark`              | yes      | The stored colour scheme names. They are written into saved preferences and content, so a pack keeps the names its production data already uses.                                                                                                                                        |
 | `theme.storagePrefix`                                    | yes      | Prefix of the browser storage keys that belong to the organization (the theme choice among them). Keeping it unchanged keeps saved choices.                                                                                                                                             |
 | `theme.reservedNames`                                    | no       | Theme names no stored theme may take, besides the core's `base` (for example the theme family the base theme is drawn from). The managed server refuses them when a theme is checked or a new theme is started; none when absent.                                                       |
@@ -309,6 +309,40 @@ Core sentences insert the names (`Sign in with your {organization} account`). A 
 | `erd.bestFor`                                             | The data model kind's "best for" line (Create dialog, MCP kind list)                                                        | `Tables, keys and relations, or imported from an app`                                                                                                                                                                                             |
 | `documents.iconRule` (`{set}`: the illustration icon set) | A document block's refusal of an `icon` outside the illustration icon set (`server/managed/document-references.mjs`)        | `icon is an icon of the {set} set such as {set}/cloud: …`; without an illustration set the image slot accepts no icon, and a callout's or feature's icon must be a base line icon (`icon is a base line icon such as lucide/sparkles: …`, DG-356) |
 
+### Release notes
+
+`product.releaseNotes` names a JSON file with the pack's part of Settings → About Atlas, the release history (`src/settings/release-notes.ts`, whose core text is neutral). A fork records its own releases here, never in the core file. The file is an object of two optional parts:
+
+```json
+{
+  "entries": [
+    {
+      "date": "2026-11-19",
+      "version": "1.261119.223246",
+      "title": "Stories and a faster Atlas",
+      "changes": [
+        { "type": "new", "text": "Stories have a page of their own." }
+      ],
+      "fixedFeedback": [
+        {
+          "feedbackId": "80e554f0-7cc5-4194-b030-30b28cfb6944",
+          "issue": 25,
+          "kind": "bug",
+          "title": "Project icon"
+        }
+      ]
+    }
+  ],
+  "texts": { "1.0.0": { "changes.0": "Sign in with your Acme account." } }
+}
+```
+
+- `entries`: whole release entries, each with the fields of a core entry: `date` (`YYYY-MM-DD`, UTC), `version` (the release name; left out only on the one entry drafted for the next release), `title`, optional `summary` and `important` (`{ title, detail }`), `changes` (at least one `{ type: new | improved | fixed, text }`) and optional `fixedFeedback` (at most 1000 `{ feedbackId, issue?, kind: bug | feature, title }`). They merge into the core's history newest first: the unnamed draft (the next, unreleased release) before every named entry whatever its `date`, then named entries by `date` and on one day the later release name first. An entry replaces the core entry of the same `version` (the unnamed one the core's draft). The first start of a release marks the `fixedFeedback` of its entry fixed and tells each sender, whether the entry is the core's or the pack's.
+- `texts`: release version to `{ <field>: text }`, `field` one of `title`, `summary`, `important.title`, `important.detail`, `changes.<n>`; each replaces that text of the entry with that version, core or pack. A version or field the history lacks is ignored.
+- The older form, the `texts` object alone (`{ "1.0.0": { "changes.0": "…" } }`), is still read.
+
+The loader refuses a file that is not such an object, an entry that lacks a field or has one it does not know, a version twice, a second unnamed entry and a submission named fixed twice, naming the entry and what is wrong. The wording rules of the core's entries (newest first, the unnamed draft on top whatever its date, the release name's day as `date`, no work-item codes, file names or commands) are the Settings test's (`scripts/tests/settings-ui.test.mjs`), which checks the merged history under the active pack. The entries and texts reach the app, the content engine and the staged runtime through `packText` (`src/themes/base-theme-data.mjs`), never through the browser's pack data. The field is optional, so the pack contract number is unchanged.
+
 ## Brand
 
 - `brand.logo` (sign-in screen, document covers) and `brand.mark` (sidebar): an SVG file is drawn inline by `src/shell/brand-logo.tsx` and `src/shell/brand-mark.tsx`, so `currentColor` and theme variables (`var(--primary)`) follow the theme. Its root attributes are kept (`data-slot` too; the default is `brand-logo` or `brand-mark`); the app adds `role="img"` and the organization's name as the label. An empty file has no artwork. Another picture format is shown as an image. Without either, the logo is the organization's name and the mark its first letter.
@@ -356,8 +390,6 @@ A history folder's checks follow the same pattern. A test that only makes sense 
 ## Curation tooling
 
 `pack/<id>/curation/` holds the data the catalog curation scripts read; the application never loads it. `settings.json` names the curation files beside it (`metadata`, `review`, `icons`, `inventory`), the collection's subject `folders`, the generated-block `collectionMarker`, the importer's `source` layout and `hint`, the provenance `transformation` text and the artwork paint (`artwork.colorVariables`, `maskPrefix`, `maskAttribute`); the manifest's `catalog.curation` names the collection (vendor, id prefix, icon set, retired folder). `node scripts/curate-pack-catalog.mjs` regenerates the curated collection and `node scripts/import-pack-catalog-icons.mjs <source assets>` reimports its artwork; with no `settings.json` both exit with a message. `curation/ref-first-choices.json`, when present, adds the pack's shipped files to the reference-first upgrade's choices (`scripts/upgrade-workspace.mjs --ref-first`).
-
-`product.releaseNotes` replaces texts of the Settings release history (`src/settings/release-notes.ts`), whose core text is neutral, by release version: for example `{ "1.0.0": { "changes.0": "Sign in with your Acme account." } }`. The texts reach the app, the content engine and the staged runtime through `packText` (`src/themes/base-theme-data.mjs`), never through the browser's pack data. A version or field the history lacks is ignored; a file that is not such an object is refused at load.
 
 ## Guidance
 

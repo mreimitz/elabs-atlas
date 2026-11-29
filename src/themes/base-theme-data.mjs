@@ -58,8 +58,9 @@ export const dialectAliases = aliasesOf(pack);
 export const dialectStyle = styleOf(pack);
 
 /**
- * The pack's texts core modules read wherever they run: `{ wording, iconPacks, releaseNotes }`
- * (`packTexts` in server/organization-pack-plugin.mjs; docs/organization-pack.md, Wording).
+ * The pack's texts core modules read wherever they run: `{ wording, iconPacks, releaseNotes,
+ * releaseEntries }` (`packTexts` in server/organization-pack-plugin.mjs;
+ * docs/organization-pack.md, Wording).
  */
 export const packText = packTexts(pack);
 

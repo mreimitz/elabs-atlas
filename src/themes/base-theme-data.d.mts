@@ -52,10 +52,27 @@ export interface PackTexts {
   readonly wording: Readonly<Record<string, string>>;
   /** The pack's vendor icon packs: catalog vendors with an icon set of the same name. */
   readonly iconPacks: readonly string[];
-  /** `product.releaseNotes`: release version → field (`summary`, `changes.<n>`, …) → text. */
+  /** `product.releaseNotes`' texts: release version → field (`summary`, `changes.<n>`, …) → text. */
   readonly releaseNotes: Readonly<
     Record<string, Readonly<Record<string, string>>>
   >;
+  /** DG-460: `product.releaseNotes`' `entries`, whole release entries the pack adds. */
+  readonly releaseEntries: readonly PackReleaseEntry[];
+}
+/** One release entry a pack adds (the shape of `ReleaseNote` in src/settings/release-notes.ts). */
+export interface PackReleaseEntry {
+  date: string;
+  version?: string;
+  title: string;
+  summary?: string;
+  important?: { title: string; detail: string };
+  changes: { type: "new" | "improved" | "fixed"; text: string }[];
+  fixedFeedback?: {
+    feedbackId: string;
+    issue?: number;
+    kind: "bug" | "feature";
+    title: string;
+  }[];
 }
 export const packText: PackTexts;
 declare const table: Record<string, unknown>;

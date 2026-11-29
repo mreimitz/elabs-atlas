@@ -130,6 +130,13 @@ Settings → About Atlas shows `RELEASE_NOTES` in `src/settings/release-notes.ts
 (owner decision, 2026-10-14). Every release that changes something users notice gets an entry,
 which the owner approves before the release runs.
 
+Where the entry goes: upstream writes it into `src/settings/release-notes.ts`. A fork (a
+`pack/<id>/fork.json` exists) writes it into its pack's release notes file instead, as an item of
+`entries` (the file `product.releaseNotes` names in `pack/<id>/pack.json`;
+`docs/organization-pack.md`, "Release notes"), never into `src/settings/release-notes.ts`,
+which stays equal to upstream. The entry has the same fields, including `fixedFeedback`, and the
+steps below apply to it unchanged; the merged history newest first is what About Atlas shows.
+
 1. The newest entry may still have no `version`. If the live release name (step 1) is not in the
    notes yet, that entry describes the live release: set its `version` to the live name first.
    If the live name is already there, the entry is a draft for a release that never went live:

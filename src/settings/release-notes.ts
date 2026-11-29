@@ -46,9 +46,10 @@ export interface ReleaseNote {
 }
 
 /**
- * The release history in the core's words. A pack words some of its texts itself
- * (`product.releaseNotes`, by release version and field; docs/organization-pack.md, Wording):
- * `RELEASE_NOTES` is this list with those texts in place.
+ * The release history in the core's words. A pack adds whole entries of its own and words some
+ * texts itself (`product.releaseNotes`: `entries`, and `texts` by release version and field;
+ * docs/organization-pack.md, Wording): `RELEASE_NOTES` is this list with the pack's entries
+ * merged in (`withPackReleaseEntries`) and those texts in place.
  */
 const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
   {
@@ -797,8 +798,49 @@ export function withPackReleaseTexts(
   });
 }
 
+/** Release names compared part by part as numbers (`1.261119.223246` after `1.261119.90148`). */
+function compareVersions(a: string, b: string): number {
+  const [x, y] = [a.split("."), b.split(".")];
+  for (let at = 0; at < Math.max(x.length, y.length); at += 1) {
+    const [p, q] = [Number(x[at] ?? 0), Number(y[at] ?? 0)];
+    if (Number.isNaN(p) || Number.isNaN(q))
+      return (x[at] ?? "").localeCompare(y[at] ?? "");
+    if (p !== q) return p - q;
+  }
+  return 0;
+}
+
+/**
+ * Release entries newest first. An entry still waiting for its release name is the next,
+ * unreleased release, so it comes before every named entry whatever its `date` (a fork merging
+ * upstream while upstream's draft is open keeps that draft on top); named entries follow by the
+ * later `date`, then the later release name.
+ */
+export function newerReleaseFirst(a: ReleaseNote, b: ReleaseNote): number {
+  if (!a.version || !b.version) return a.version ? 1 : b.version ? -1 : 0;
+  if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+  return compareVersions(b.version, a.version);
+}
+
+/**
+ * DG-460: `notes` with a pack's own release entries merged in, newest first
+ * (`newerReleaseFirst`). A pack entry replaces the core entry of the same `version`, and an
+ * entry without a version the core's draft. Without pack entries, `notes` as they are.
+ */
+export function withPackReleaseEntries(
+  notes: readonly ReleaseNote[],
+  entries: readonly ReleaseNote[],
+): readonly ReleaseNote[] {
+  if (entries.length === 0) return notes;
+  const own = new Set(entries.map((entry) => entry.version ?? ""));
+  return [
+    ...entries,
+    ...notes.filter((note) => !own.has(note.version ?? "")),
+  ].sort(newerReleaseFirst);
+}
+
 export const RELEASE_NOTES: readonly ReleaseNote[] = withPackReleaseTexts(
-  BASE_RELEASE_NOTES,
+  withPackReleaseEntries(BASE_RELEASE_NOTES, packText.releaseEntries ?? []),
   packText.releaseNotes,
 );
 

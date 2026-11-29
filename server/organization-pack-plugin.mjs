@@ -409,6 +409,161 @@ export function dialectStyle(loaded) {
 /** The release note fields a pack's `product.releaseNotes` may replace (by release version). */
 const RELEASE_NOTE_FIELD =
   /^(?:title|summary|important\.title|important\.detail|changes\.(?:0|[1-9][0-9]{0,3}))$/;
+/** A release version as `product.releaseNotes` names one (`1.<yymmdd>.<hhmmss>`, `1.0.0`). */
+const RELEASE_VERSION = /^\d+\.\d+\.\d+$/;
+/** A submission's Atlas id, as `fixedFeedback` names it (DG-309). */
+const FEEDBACK_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const RELEASE_ENTRY_KEYS = new Set([
+  "date",
+  "version",
+  "title",
+  "summary",
+  "important",
+  "changes",
+  "fixedFeedback",
+]);
+const isPlainObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isText = (value) => typeof value === "string" && value.trim() !== "";
+
+/**
+ * DG-460: what is wrong with `entry`, one release entry of `product.releaseNotes`'s `entries`,
+ * as a phrase, or null when it has the shape of a core entry (`ReleaseNote` in
+ * src/settings/release-notes.ts): a real `date` (`YYYY-MM-DD`), an optional release `version`,
+ * a `title`, an optional `summary` and `important` (`{ title, detail }`), at least one change
+ * (`{ type: new | improved | fixed, text }`) and at most 1000 `fixedFeedback` items
+ * (`{ feedbackId, issue?, kind: bug | feature, title }`, each submission once). Wording rules
+ * (no work-item codes, file names or commands) are the core's test's, over the merged list.
+ */
+function releaseEntryProblem(entry) {
+  if (!isPlainObject(entry)) return "is not an object";
+  const unknown = Object.keys(entry).find(
+    (key) => !RELEASE_ENTRY_KEYS.has(key),
+  );
+  if (unknown)
+    return `has ${JSON.stringify(unknown)}, not a release note field`;
+  const date = entry.date;
+  if (
+    typeof date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    Number.isNaN(Date.parse(`${date}T00:00:00Z`)) ||
+    new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date
+  )
+    return "has no release day (date, YYYY-MM-DD)";
+  if (
+    entry.version !== undefined &&
+    (typeof entry.version !== "string" || !RELEASE_VERSION.test(entry.version))
+  )
+    return "has a version that is not a release version";
+  if (!isText(entry.title)) return "has no title";
+  if (entry.summary !== undefined && !isText(entry.summary))
+    return "has an empty summary";
+  if (
+    entry.important !== undefined &&
+    (!isPlainObject(entry.important) ||
+      Object.keys(entry.important).some(
+        (key) => key !== "title" && key !== "detail",
+      ) ||
+      !isText(entry.important.title) ||
+      !isText(entry.important.detail))
+  )
+    return "has an important note without its title and detail";
+  if (!Array.isArray(entry.changes) || entry.changes.length === 0)
+    return "has no changes";
+  for (const change of entry.changes)
+    if (
+      !isPlainObject(change) ||
+      Object.keys(change).some((key) => key !== "type" && key !== "text") ||
+      !["new", "improved", "fixed"].includes(change.type) ||
+      !isText(change.text)
+    )
+      return "has a change that is not { type: new, improved or fixed, text }";
+  if (entry.fixedFeedback === undefined) return null;
+  if (!Array.isArray(entry.fixedFeedback) || entry.fixedFeedback.length > 1000)
+    return "has fixedFeedback that is not a list of at most 1000 submissions";
+  const ids = new Set();
+  for (const item of entry.fixedFeedback) {
+    if (
+      !isPlainObject(item) ||
+      Object.keys(item).some(
+        (key) => !["feedbackId", "issue", "kind", "title"].includes(key),
+      ) ||
+      typeof item.feedbackId !== "string" ||
+      !FEEDBACK_ID.test(item.feedbackId) ||
+      (item.issue !== undefined &&
+        !(Number.isSafeInteger(item.issue) && item.issue > 0)) ||
+      !["bug", "feature"].includes(item.kind) ||
+      !isText(item.title) ||
+      item.title.length > 200 ||
+      /[\r\n]/.test(item.title)
+    )
+      return "has a fixedFeedback item that is not { feedbackId, issue?, kind: bug or feature, title }";
+    if (ids.has(item.feedbackId))
+      return `names the submission ${item.feedbackId} twice`;
+    ids.add(item.feedbackId);
+  }
+  return null;
+}
+
+/**
+ * `product.releaseNotes` read (DG-352, DG-460): `{ texts, entries }`. The file is either the
+ * texts table alone (release version to `{ <field>: text }`) or `{ "entries": [...], "texts":
+ * {...} }`, both parts optional; `entries` are whole release entries the pack adds to the core's
+ * history. `refuse(problem)` throws.
+ */
+function readPackReleaseNotes(value, refuse) {
+  if (!isPlainObject(value)) refuse("is not an object of releases");
+  const split =
+    Object.hasOwn(value, "entries") || Object.hasOwn(value, "texts");
+  if (split) {
+    const extra = Object.keys(value).find(
+      (key) => key !== "entries" && key !== "texts",
+    );
+    if (extra)
+      refuse(
+        `has ${JSON.stringify(extra)} beside "entries" and "texts"; only those two`,
+      );
+  }
+  const texts = split ? (value.texts ?? {}) : value;
+  if (!isPlainObject(texts)) refuse("texts is not an object of releases");
+  for (const [version, fields] of Object.entries(texts)) {
+    if (!RELEASE_VERSION.test(version) || !isPlainObject(fields))
+      refuse(
+        `names ${JSON.stringify(version)}, not a release version with its fields`,
+      );
+    for (const [field, text] of Object.entries(fields))
+      if (!RELEASE_NOTE_FIELD.test(field) || typeof text !== "string" || !text)
+        refuse(
+          `${version}: ${JSON.stringify(field)} is not a release note field with its text`,
+        );
+  }
+  const entries = split ? (value.entries ?? []) : [];
+  if (!Array.isArray(entries))
+    refuse("entries is not a list of release entries");
+  const versions = new Set();
+  const feedback = new Set();
+  entries.forEach((entry, index) => {
+    const where = `entries[${index}]${
+      typeof entry?.version === "string" ? ` (${entry.version})` : ""
+    }`;
+    const problem = releaseEntryProblem(entry);
+    if (problem) refuse(`${where} ${problem}`);
+    // One entry per release; at most one waits for its release name.
+    const key = entry.version ?? "";
+    if (versions.has(key))
+      refuse(
+        `${where} ${entry.version ? "repeats a release" : "is a second entry without a version"}`,
+      );
+    versions.add(key);
+    for (const item of entry.fixedFeedback ?? []) {
+      if (feedback.has(item.feedbackId))
+        refuse(`${where} names the submission ${item.feedbackId} fixed twice`);
+      feedback.add(item.feedbackId);
+    }
+  });
+  return { texts, entries };
+}
 
 /**
  * The `product.wording` keys `packText` carries: only those that modules loaded without the
@@ -419,9 +574,10 @@ const PACK_TEXT_WORDING = ["erd.bestFor", "documents.iconRule"];
 /**
  * The pack's texts that core modules read in every context (the app, the content engine, the
  * staged runtime and plain Node): `illustrationIconSet` (the name of the icon set marked `illustration`, or null), `wording` (the `PACK_TEXT_WORDING` keys of `product.wording`), `iconPacks` (each catalog
- * vendor of `catalog.vendors` that also has an icon set of that name, in manifest order) and
- * `releaseNotes` (`product.releaseNotes`: release version to `{ <field>: text }`, the release
- * history's texts the pack words; docs/organization-pack.md, Wording).
+ * vendor of `catalog.vendors` that also has an icon set of that name, in manifest order),
+ * `releaseNotes` (`product.releaseNotes`' texts: release version to `{ <field>: text }`, the
+ * release history's texts the pack words) and (DG-460) `releaseEntries` (its `entries`, whole
+ * release entries the pack adds to the history; docs/organization-pack.md, Wording).
  */
 export function packTexts(loaded) {
   const sets = new Set(
@@ -431,6 +587,7 @@ export function packTexts(loaded) {
     .map((file) => file.slice(file.lastIndexOf("/") + 1).replace(/\.yaml$/, ""))
     .filter((vendor) => sets.has(vendor));
   let releaseNotes = {};
+  let releaseEntries = [];
   const file = loaded.files["product.releaseNotes"];
   if (file) {
     const refuse = (problem) => {
@@ -440,29 +597,16 @@ export function packTexts(loaded) {
         problem,
       );
     };
+    let value;
     try {
-      releaseNotes = JSON.parse(readFileSync(file, "utf8"));
+      value = JSON.parse(readFileSync(file, "utf8"));
     } catch {
       refuse("is not valid JSON");
     }
-    const isObject = (value) =>
-      value !== null && typeof value === "object" && !Array.isArray(value);
-    if (!isObject(releaseNotes)) refuse("is not an object of releases");
-    for (const [version, fields] of Object.entries(releaseNotes)) {
-      if (!/^\d+\.\d+\.\d+$/.test(version) || !isObject(fields))
-        refuse(
-          `names ${JSON.stringify(version)}, not a release version with its fields`,
-        );
-      for (const [field, text] of Object.entries(fields))
-        if (
-          !RELEASE_NOTE_FIELD.test(field) ||
-          typeof text !== "string" ||
-          !text
-        )
-          refuse(
-            `${version}: ${JSON.stringify(field)} is not a release note field with its text`,
-          );
-    }
+    ({ texts: releaseNotes, entries: releaseEntries } = readPackReleaseNotes(
+      value,
+      refuse,
+    ));
   }
   return {
     illustrationIconSet:
@@ -475,6 +619,7 @@ export function packTexts(loaded) {
     ),
     iconPacks,
     releaseNotes,
+    releaseEntries,
   };
 }
 

@@ -48,6 +48,8 @@ async function sandbox(run) {
     );
     // DG-347: the shipped catalog is catalog/ with the organization pack layered over it.
     await fs.cp(join(app, "pack"), join(dir, "pack"), { recursive: true });
+    // DG-392: the loader checks a pack's atlas range against its checkout's package.json version.
+    await fs.copyFile(join(app, "package.json"), join(dir, "package.json"));
     for (const shared of ["src", "schema"])
       await fs.symlink(join(app, shared), join(dir, shared));
     await fs.mkdir(join(dir, "public/icons"), { recursive: true });

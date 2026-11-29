@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-29T10:45:36Z"
+timestamp: "2026-11-29T12:16:24Z"
 status: "current"
 ---
 
@@ -759,6 +759,20 @@ Completed 2026-11-29. Roadmap item: [DG-463](/Roadmap/completed/DG-463-marketect
 - `src/layout/families/`
 - `src/nodes/marketecture/`
 - `src/spec/compile/compile-marketecture.ts`
+
+### DG-468 — Frameless diagram canvas and one frame per embed
+
+Completed 2026-11-29. Roadmap item: [DG-468](/Roadmap/completed/DG-468-frameless-diagram-canvas/item.md).
+
+**Shipped:** style.canvas accepts none for architecture and marketecture (v0 and v1); other kinds refuse it with not-for-kind. The generated schema says default draws a framed ground panel, dark a dark one, none no panel. canvas none draws no ground panel, border, radius or shadow; regions and tiles draw on the host surface in light and dark. One frame per embed (owner decision 2026-11-29, One frame everywhere): an embed whose document frame is plain or card draws the diagram without its ground panel; with frame=none the diagram's own canvas is the only frame. The guide's write rules name canvas none and the rule; MCP tool contract 4.13.0. Proof: diagramFrameWalk (a canvas-none marketecture alone and embedded with frame=none, computed-style and edge-pixel checks in light and dark) and the diagram-fills unit tests. Landed in fb104ff3 and d39632bd.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The published viewer and export drawing of canvas none is proven by unit tests and code reading, not by a browser step.
+
+**Where the code lives:**
+
+- `src/spec/dialect/definitions.ts`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

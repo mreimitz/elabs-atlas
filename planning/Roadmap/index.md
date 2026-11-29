@@ -75,9 +75,6 @@
 * [Pilot acceptance: the steps only the owner or a live system can do](DG-456-pilot-acceptance/) - Browse pilot acceptance: the steps only the owner or a live system can do.
 * [Readiness accepts a newer add-only database schema](DG-457-readiness-accepts-a-newer/) - Browse readiness accepts a newer add-only database schema.
 * [Core tests pass under an organization pack](DG-462-core-tests-under-pack/) - Browse core tests pass under an organization pack.
-* [Document chooses the frame around a diagram embed](DG-467-embed-frame-choice/) - Browse document chooses the frame around a diagram embed.
-* [Frameless diagram canvas and one frame per embed](DG-468-frameless-diagram-canvas/) - Browse frameless diagram canvas and one frame per embed.
-* [Stale embed pins are shown to the author and can be updated](DG-469-stale-embed-pins/) - Browse stale embed pins are shown to the author and can be updated.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

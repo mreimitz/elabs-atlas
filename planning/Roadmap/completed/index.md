@@ -340,6 +340,9 @@
 * [Story slide layout: stretching columns, middle tiles, region-fit diagrams](DG-464-story-slide-layout-stretching/) - Browse story slide layout: stretching columns, middle tiles, region-fit diagrams.
 * [Story render: first call answers, image links last their lifetime](DG-465-story-render-first-call/) - Browse story render: first call answers, image links last their lifetime.
 * [MCP schema read for story designs](DG-466-mcp-schema-read-for/) - Browse mcp schema read for story designs.
+* [Document chooses the frame around a diagram embed](DG-467-embed-frame-choice/) - Browse document chooses the frame around a diagram embed.
+* [Frameless diagram canvas and one frame per embed](DG-468-frameless-diagram-canvas/) - Browse frameless diagram canvas and one frame per embed.
+* [Stale embed pins are shown to the author and can be updated](DG-469-stale-embed-pins/) - Browse stale embed pins are shown to the author and can be updated.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

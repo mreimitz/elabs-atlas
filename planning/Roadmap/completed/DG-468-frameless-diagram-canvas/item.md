@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Frameless diagram canvas and one frame per embed"
 description: "Architecture and marketecture diagrams take style.canvas: none, which draws no ground panel, border, radius or shadow, so regions and tiles sit on the host surface; and an embed never draws two frames: whenever the document draws its figure frame (plain or card), the embedded diagram drops its own ground panel inside it."
 tags: ["roadmap", "DG-468"]
-timestamp: "2026-11-29T10:05:00Z"
-status: "active"
+timestamp: "2026-11-29T12:16:24Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,11 +20,11 @@ Owner report 2026-11-29: style.canvas offers only default and dark, both of whic
 
 ## Milestones
 
-- [ ] Dialect: canvas accepts none for architecture and marketecture in v0 and v1; the generated schema's canvas description says plainly that default draws a framed ground panel, dark a dark one, none none; other kinds refuse none with a diagnostic
-- [ ] Drawing: canvas none draws no ground panel, border, radius or shadow in the diagram viewer, live view, published viewer and export; regions and tiles draw directly on the host surface in light and dark app themes
-- [ ] One frame per embed (owner decision 2026-11-29, 'One frame everywhere'): an embed whose document frame is plain or card draws the diagram without its ground panel; with frame=none the diagram's own canvas is the only frame; the rule is written in the canvas key's description and docs/dialect-v1.md
-- [ ] MCP: the guide's write rules for architecture and marketecture name canvas none and the one-frame rule; tool contract version bumped
-- [ ] Browser proof: a marketecture diagram with canvas none, embedded with frame=none, renders with no panel around it in the diagram viewer and in the document (walk step with computed-style and screenshot checks)
+- [x] Dialect: canvas accepts none for architecture and marketecture in v0 and v1; the generated schema's canvas description says plainly that default draws a framed ground panel, dark a dark one, none none; other kinds refuse none with a diagnostic
+- [x] Drawing: canvas none draws no ground panel, border, radius or shadow in the diagram viewer, live view, published viewer and export; regions and tiles draw directly on the host surface in light and dark app themes
+- [x] One frame per embed (owner decision 2026-11-29, 'One frame everywhere'): an embed whose document frame is plain or card draws the diagram without its ground panel; with frame=none the diagram's own canvas is the only frame; the rule is written in the canvas key's description and docs/dialect-v1.md
+- [x] MCP: the guide's write rules for architecture and marketecture name canvas none and the one-frame rule; tool contract version bumped
+- [x] Browser proof: a marketecture diagram with canvas none, embedded with frame=none, renders with no panel around it in the diagram viewer and in the document (walk step with computed-style and screenshot checks)
 
 ## Linked research
 

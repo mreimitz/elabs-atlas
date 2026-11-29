@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Export and publishing"
 description: "Image export and the self-contained interactive HTML viewer."
 tags: ["documentation", "DC-06"]
-timestamp: "2026-11-24T09:49:52Z"
+timestamp: "2026-11-29T12:15:47Z"
 status: "current"
 ---
 
@@ -339,6 +339,20 @@ Recorded complete in the 2026-10-02 completion archive. Roadmap item: [DG-43](..
 **Planned vs delivered:** Completion applies to the accepted or slimmed scope recorded in the archive, not every broad historical idea in the item.
 
 **Evidence:** DG-43.md (in the source repository)
+
+### DG-467 — Document chooses the frame around a diagram embed
+
+Completed 2026-11-29. Roadmap item: [DG-467](/Roadmap/completed/DG-467-embed-frame-choice/item.md).
+
+**Shipped:** A ::diagram embed takes frame=none|plain|card (card, today's frame, stays the default); a document design's figures.diagram-frame sets the default and the embed's own frame wins. none draws edge to edge with the caption, Open in Atlas, the draft badge and the expand control kept as overlays; plain draws a hairline border and radius without fill; on paper none and plain draw unframed and card keeps the DG-167 white card. The document guide and the skill's document reference list the values; MCP tool contract 4.13.0. Proof: diagramFrameWalk (computed styles and an edge-pixel check per frame, light and dark, 20 of 20) and the web-figures and document-references unit tests. Landed in fb104ff3 and d39632bd.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The walk's edge-pixel check was never run against an embed that does draw a panel, so its sensitivity rests on the computed-style check before it and on arithmetic.
+
+**Where the code lives:**
+
+- `src/managed/figures/web-figure-frame.tsx`
 
 ### DG-91 — Diagram kind spine: kind key, layout family registry, Create dialog
 

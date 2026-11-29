@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-29T10:45:51Z"
+timestamp: "2026-11-29T12:16:42Z"
 status: "current"
 ---
 
@@ -2522,6 +2522,21 @@ Completed 2026-11-29. Roadmap item: [DG-465](/Roadmap/completed/DG-465-story-ren
 - `server/managed/mcp/`
 - `server/managed/story-render-images.mjs`
 - `server/managed/routes/mcp.mjs`
+
+### DG-469 — Stale embed pins are shown to the author and can be updated
+
+Completed 2026-11-29. Roadmap item: [DG-469](/Roadmap/completed/DG-469-stale-embed-pins/item.md).
+
+**Shipped:** A writer of a document sees, once in the document bar, 'N embed(s) changed since this revision pinned it' with an Update pins action; it re-saves the stored text with every stale ws/ embed pinned to its current readable head as one new revision on the review base with If-Match, and a concurrent edit shows the reload message. The server answer lists stale pins (reference, pinned and head revision ids and times) to writers only and never names an unreadable head; proposals list the stale embeds by target document id. MCP: document_write repin changes no text (docs/managed-mcp.md row, skill reference, tool contract 4.14.0; API contract 1.23.0); document_read view=pinned then returns the head. Proof: managed-stale-pins and managed-stale-pins-ui unit tests, the managed-document-resolution DB case (12 of 12), and stalePinsWalk (12 of 12). Landed in fad3dbd9 and 8436b45a.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Embeds inside view blocks, story roots and pins to a publication are not flagged as stale; review rows name a stale embed by ws/ id, not by title.; Update pins on a published shared document is proven by unit and DB tests, not by a browser step.
+
+**Where the code lives:**
+
+- `src/managed/stale-pins.ts`
+- `server/managed/document-resolution.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

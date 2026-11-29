@@ -16,6 +16,7 @@ import {
   Bell,
   BellOff,
   BookCheck,
+  ClipboardCopy,
   Copy,
   Download,
   FileUp,
@@ -128,6 +129,8 @@ export const ACTION_MENU_LABELS = {
   replaceContent: "Replace content…",
   /** Owner 2026-10-24: a document's counterpart of Replace content (DG-201). */
   replaceFromMarkdown: "Replace from Markdown…",
+  /** Owner 2026-11-29: the document's flattened Markdown to the clipboard. */
+  copyMarkdown: "Copy Markdown",
   /** The folder menu's submenu of things to create. */
   newSubmenu: "New",
 } as const;
@@ -150,6 +153,7 @@ export type ItemActionId =
   | "show-in-explorer"
   | "open-catalog"
   | "copy-link"
+  | "copy-markdown"
   | "rename"
   | "properties"
   | "copy"
@@ -215,6 +219,15 @@ export const ITEM_ACTIONS: readonly ItemActionDefinition[] = [
     label: MANAGED_FILE_LABELS.copyLink,
     Icon: Link,
     dialog: false,
+  },
+  // Owner 2026-11-29: moved here from the Web view's masthead; a document's flattened Markdown.
+  {
+    id: "copy-markdown",
+    group: "open",
+    label: ACTION_MENU_LABELS.copyMarkdown,
+    Icon: ClipboardCopy,
+    dialog: false,
+    kinds: ["doc"],
   },
   {
     id: "rename",
@@ -359,6 +372,7 @@ export type ItemSurface =
 
 /** Entries that act on the document open on the page, so only its title menu has them. */
 const PAGE_ONLY: readonly ItemActionId[] = [
+  "copy-markdown",
   "properties",
   "export",
   "replace-content",

@@ -70,7 +70,7 @@
   }
 }
 
-/* The trust strip: one line that wraps; the actions take the line's end. */
+/* The trust strip: one line that wraps. */
 [data-presentation="web"]
   .atlas-web-hero[data-position="main"][data-variant="masthead"]
   [data-part="strip"] {
@@ -83,11 +83,6 @@
   .atlas-web-hero[data-position="main"][data-variant="masthead"]
   [data-field="owner"] {
   font-weight: 600;
-}
-[data-presentation="web"]
-  .atlas-web-hero[data-position="main"][data-variant="masthead"]
-  [data-field="actions"] {
-  margin-inline-start: auto;
 }
 
 /* DG-379: "N sections changed since you read this on (date)", under the strip, only when the

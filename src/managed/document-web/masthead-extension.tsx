@@ -20,10 +20,10 @@
  *
  * DG-374 fix round 3 (RS-33 contract 2 §3): the masthead is drawn from the first paint with what
  * the text gives (eyebrow, the front matter's title, dek); its title from the page's name and its
- * strip's facts (owner, date, references chip, copy actions) come with the page's document and
- * references. Until both are there, the masthead of a page (`place`, the page's document path)
- * holds the height it was last drawn at (`useRememberedBox`, under `masthead|d:<digest of the
- * path>`), so a repeat visit does not push the body down when they arrive.
+ * strip's facts (owner, date) come with the page's document. Until it is there, the masthead of
+ * a page (`place`, the page's document path) holds the height it was last drawn at
+ * (`useRememberedBox`, under `masthead|d:<digest of the path>`), so a repeat visit does not push
+ * the body down when they arrive.
  */
 import { useRef, type ReactNode } from "react";
 import {
@@ -185,7 +185,7 @@ function WebMasthead({
   const held = useRememberedBox(
     ref,
     mastheadSizeKey(place),
-    !facts || facts.embeds === null || !masthead.title,
+    !facts || !masthead.title,
   );
   const drawn: ReactNode[] = Array.isArray(parts)
     ? parts

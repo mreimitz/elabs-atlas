@@ -3,27 +3,22 @@
  * from the page: the trust strip and the picture check.
  *
  * The trust strip is one line that wraps, in this order: the owner (avatar and name), the
- * publication state with its number, the date of the latest revision, the reading time, the
- * references chip (`referencesChip`), then Copy link and Copy Markdown. The page hands its facts
- * and actions down (`useMastheadFacts`, through the layout extension); without them (a page that
- * has none) a field is left out, never invented. The reading time and the publication state are
- * always written: a document without a publication is a draft.
+ * publication state with its number, the date of the latest revision and the reading time. The
+ * page hands its facts down (`useMastheadFacts`, through the layout extension); without them (a
+ * page that has none) a field is left out, never invented. The reading time and the publication
+ * state are always written: a document without a publication is a draft. Owner 2026-11-29: the
+ * strip holds no references chip and no buttons; Copy link and Copy Markdown are the document
+ * bar's More menu entries (`ITEM_ACTIONS`).
  *
  * A picture the masthead could draw is checked against `heroPicture` once its size is known: it
  * stays hidden until then, and is dropped when it is a sliver or too small for the wide track.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Badge, Button } from "@elabs-ai/components-ui";
-import { Link2, Copy } from "lucide-react";
+import { Badge } from "@elabs-ai/components-ui";
 import { coverFields } from "../document-export/cover-fields";
 import { PersonAvatar } from "../person-avatar";
 import { heroPicture } from "./hero-picture";
 import { readingMinutes } from "./reading-time";
-import {
-  referencesChip,
-  type ChipEmbed,
-  type ChipTone,
-} from "./references-chip";
 
 /** What the page tells its masthead. */
 export interface MastheadFacts {
@@ -33,10 +28,6 @@ export interface MastheadFacts {
   publicationNumber?: number | null;
   /** When the shown text was made (ISO): the latest revision, or the shown publication. */
   updatedAt?: string | null;
-  /** The document's resolved embeds, as the references answer gives them. */
-  embeds?: readonly ChipEmbed[] | null;
-  copyLink?: (() => void) | null;
-  copyMarkdown?: (() => void) | null;
   /** The words the document's includes add (`useIncludedWords`); absent: none read yet. */
   includedWords?: number | null;
   /** Tests fix these; default: the browser's. */
@@ -50,16 +41,8 @@ export const MASTHEAD_LABELS = {
   version: (version: string) => `Version ${version}`,
   updated: (date: string) => `Updated ${date}`,
   minutes: (n: number) => `${n} min read`,
-  copyLink: "Copy link",
-  copyMarkdown: "Copy Markdown",
   strip: "About this document",
 } as const;
-
-const CHIP_BADGE: Record<ChipTone, "secondary" | "info" | "warning"> = {
-  calm: "secondary",
-  notice: "info",
-  warning: "warning",
-};
 
 /** The publication state and its number, as the strip writes it (the cover's version rule). */
 export function publicationLabel(
@@ -114,7 +97,6 @@ export function TrustStrip({
           timeZone: facts?.timeZone,
         }).date
       : null;
-  const chip = facts?.embeds ? referencesChip(facts.embeds) : null;
   const owner = facts?.owner;
   return (
     <div
@@ -139,29 +121,6 @@ export function TrustStrip({
       </span>
       {date ? <span data-field="updated">{L.updated(date)}</span> : null}
       <span data-field="reading">{L.minutes(minutes)}</span>
-      {chip ? (
-        <span data-field="references">
-          <Badge variant={CHIP_BADGE[chip.tone]} data-tone={chip.tone}>
-            {chip.text}
-          </Badge>
-        </span>
-      ) : null}
-      {facts?.copyLink || facts?.copyMarkdown ? (
-        <span data-field="actions" className="inline-flex items-center gap-2">
-          {facts.copyLink ? (
-            <Button variant="outline" size="sm" onClick={facts.copyLink}>
-              <Link2 aria-hidden="true" />
-              {L.copyLink}
-            </Button>
-          ) : null}
-          {facts.copyMarkdown ? (
-            <Button variant="outline" size="sm" onClick={facts.copyMarkdown}>
-              <Copy aria-hidden="true" />
-              {L.copyMarkdown}
-            </Button>
-          ) : null}
-        </span>
-      ) : null}
     </div>
   );
 }

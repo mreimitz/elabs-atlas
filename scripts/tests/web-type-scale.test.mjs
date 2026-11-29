@@ -186,14 +186,9 @@ test("Web headings: chapter h2, section h3, subsection h4 at the tokens' sizes a
     }
     const chapter = heading("h2", "A chapter to measure");
     assert.equal(style(chapter).letterSpacing, tracking.chapter);
-    assert.equal(
-      px(chapter, "padding-block-start"),
-      spacing.chapterRuleToNumber,
-    );
-    assert.equal(
-      style(chapter).getPropertyValue("border-block-start"),
-      "1px solid var(--border)",
-    );
+    // Owner 2026-11-29: no hairline above a chapter, so no room kept for one.
+    assert.equal(style(chapter).getPropertyValue("padding-block-start"), "");
+    assert.equal(style(chapter).getPropertyValue("border-block-start"), "");
   }
 });
 

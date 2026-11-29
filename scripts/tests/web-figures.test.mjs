@@ -2046,19 +2046,17 @@ test("DG-374: the masthead is drawn from the first render and holds its remember
         assert.ok(first, "the masthead is there before the page's facts");
         assert.equal(first.querySelector("h1")?.textContent, "Reload");
         assert.equal(first.style.minHeight, "280px");
-        // The facts, without the references' answer yet: still held.
+        // The page's facts: whole (owner 2026-11-29: the strip waits for no references answer,
+        // it has no references chip), so nothing is held and its drawn box is remembered for
+        // the next visit.
         const facts = {
           owner: null,
           publicationNumber: null,
           includedWords: 0,
           updatedAt: null,
-          embeds: null,
         };
         await rerender(page(facts));
         assert.equal(masthead(pane), first, "the same box, not a new one");
-        assert.equal(first.style.minHeight, "280px");
-        // Whole: nothing held, its drawn box remembered for the next visit.
-        await rerender(page({ ...facts, embeds: [] }));
         assert.equal(masthead(pane).style.minHeight, "");
         assert.deepEqual(
           { ...ui.memory.rememberedFigureSize(key) },

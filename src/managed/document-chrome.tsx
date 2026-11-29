@@ -46,6 +46,7 @@ import { prepareProperties } from "./prepare-properties";
 import { openAction } from "./action-host";
 import { canMakeCopy, copyMenuLabel, makeCopy } from "./copy-document";
 import { copyDocumentLink } from "./copy-document-link";
+import { copyDocumentMarkdown } from "./document-web/copy-markdown";
 import { documentRequests } from "./folder-actions";
 import {
   itemActionEntries,
@@ -190,6 +191,11 @@ export function managedFileMenuEntries(
     inPersonal: false,
     suggest: false,
   },
+  /**
+   * Owner 2026-11-29: Copy Markdown of the page's document (`copyDocumentMarkdown`), offered for
+   * a Markdown document only; absent: not offered.
+   */
+  copyMarkdown: (() => void) | null = null,
 ): ManagedFileEntry[] {
   const { permissions, head, settled } = shown;
   // The callbacks run on a loaded document; the render tests only read the entries' words.
@@ -199,6 +205,7 @@ export function managedFileMenuEntries(
   const draftReason = refusal ? { disabledReason: refusal } : {};
   const offers: ItemActionOffers = {
     "copy-link": { run: () => void copyDocumentLink(full.document) },
+    ...(copyMarkdown ? { "copy-markdown": { run: copyMarkdown } } : {}),
     access: { run: () => managedDocumentActions.openDialog("access") },
     // DG-190: History, Published versions and Used in open the Details panel on their tab.
     publications: { run: () => showDetails(full.document, "published") },
@@ -359,6 +366,19 @@ export function ManagedFileItems({ path }: { path: string }) {
         folders,
       ),
     },
+    shown.document.kind === "doc"
+      ? () =>
+          copyDocumentMarkdown({
+            path,
+            documentId: shown.document.id,
+            name: shown.document.title,
+            // The export cover's author rule: the reader's own name when they own the document.
+            ownerName:
+              session?.subject && session.subject.id === shown.document.ownerId
+                ? session.subject.displayName
+                : null,
+          })
+      : null,
   );
   const reason = shown.permissions.readOnlyReason;
   return (

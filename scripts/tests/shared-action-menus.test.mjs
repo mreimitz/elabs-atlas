@@ -47,6 +47,7 @@ const ITEM_ORDER = [
   "show-in-explorer",
   "open-catalog",
   "copy-link",
+  "copy-markdown",
   // Edit
   "rename",
   "properties",

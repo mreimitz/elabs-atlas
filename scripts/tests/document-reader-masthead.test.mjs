@@ -1,8 +1,8 @@
 /**
  * DG-373 (RS-33 contract 3 §2 and §3 "Reading time"): the masthead's rules against the RS-33
- * fixtures, every case: when the hero draws a picture (`masthead/hero-picture.cases.json`), the
- * references chip (`masthead/references-chip.cases.json`) and the reading time
- * (`outline/reading-time.cases.json`). The fixtures are the definition of done; they are generated
+ * fixtures, every case: when the hero draws a picture (`masthead/hero-picture.cases.json`) and the
+ * reading time (`outline/reading-time.cases.json`). The references chip is gone (owner
+ * 2026-11-29); its fixture stays as the spike generated it. The fixtures are the definition of done; they are generated
  * by `scripts/spikes/rs33/fixtures/gen.mjs` and never edited here.
  */
 import assert from "node:assert/strict";
@@ -23,9 +23,6 @@ const cases = (name) =>
 const { heroPicture, HERO_PICTURE_MIN } = await load(
   "src/managed/document-web/hero-picture.ts",
 );
-const { referencesChip } = await load(
-  "src/managed/document-web/references-chip.ts",
-);
 const { readingMinutes, minutesLeft, bodyWords } = await load(
   "src/managed/document-web/reading-time.ts",
 );
@@ -36,13 +33,6 @@ test("heroPicture: every case of masthead/hero-picture.cases.json", () => {
   for (const c of all) assert.deepEqual(heroPicture(c.art), c.expected, c.name);
   // The box is the wide track (608 + 40 + 280) at 16:7, at 1.5x.
   assert.deepEqual({ ...HERO_PICTURE_MIN }, { width: 1392, height: 609 });
-});
-
-test("referencesChip: every case of masthead/references-chip.cases.json", () => {
-  const all = cases("masthead/references-chip.cases.json");
-  assert.ok(all.length >= 6);
-  for (const c of all)
-    assert.deepEqual(referencesChip(c.embeds), c.expected, c.name);
 });
 
 test("readingMinutes and minutesLeft: every case of outline/reading-time.cases.json", () => {

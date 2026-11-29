@@ -366,8 +366,8 @@
  * uniform 16 px gap (DG-285). Every block has `--atlas-space-before` above it: 20 px between
  * paragraphs and most blocks; 40 px above a figure, a table or a tinted band (and so 20 px
  * below it, the next block's own space); 12 px from a heading to its content. A heading's space
- * is its own element's margin: 72 px before a chapter, then a 1 px hairline and 26 px to the
- * title; 48 px before a section; 32 px before a subsection. R1 (a breakout right after another
+ * is its own element's margin: 72 px before a chapter (no hairline above it, owner 2026-11-29);
+ * 48 px before a section; 32 px before a subsection. R1 (a breakout right after another
  * breakout) adds one paragraph step. */
 :where(
     [data-presentation="web"]
@@ -450,8 +450,6 @@
   > [data-web-block]
   > h2 {
   margin-block-start: 4.5rem;
-  padding-block-start: 1.625rem;
-  border-block-start: 1px solid var(--border);
   font-size: 1.875rem;
   line-height: 2.25rem;
   letter-spacing: -0.012em;
@@ -478,7 +476,7 @@
   font-size: 1rem;
   line-height: 1.5rem;
 }
-/* A heading that opens the document, or follows another heading, has no space or hairline. */
+/* A heading that opens the document, or follows another heading, has no space above it. */
 [data-presentation="web"]
   [data-slot="documentation-prose"][data-variant="document"]
   > :is(
@@ -488,8 +486,6 @@
   )
   > :is(h2, h3, h4, h5, h6) {
   margin-block-start: 0;
-  padding-block-start: 0;
-  border-block-start: 0;
 }
 @container atlas-web (width < 40rem) {
   [data-presentation="web"]

@@ -165,6 +165,41 @@ test("the File menu leaves out Export YAML for a document and keeps it for every
   assert.ok(!ids("diagram").includes("replace-markdown"));
 });
 
+test("the File menu offers Copy Markdown after Copy link for a document only (owner 2026-11-29)", () => {
+  let copied = 0;
+  const entries = (kind, copy) =>
+    ui.managedFileMenuEntries(
+      {
+        document: { publicationId: null, kind },
+        head: revision(),
+        permissions: PERMISSIONS,
+        settled: true,
+      },
+      true,
+      false,
+      null,
+      { inPersonal: false, suggest: false },
+      copy,
+    );
+  const doc = entries("doc", () => (copied += 1));
+  assert.deepEqual(
+    doc.slice(0, 2).map((entry) => [entry.id, entry.label]),
+    [
+      ["copy-link", "Copy link"],
+      ["copy-markdown", "Copy Markdown"],
+    ],
+  );
+  doc.find((entry) => entry.id === "copy-markdown").run(null);
+  assert.equal(copied, 1, "the entry runs the page's copy");
+  // Without the page's copy, and for every other kind, it is not offered.
+  assert.ok(!entries("doc").some((entry) => entry.id === "copy-markdown"));
+  for (const kind of ["diagram", "story", "component"])
+    assert.ok(
+      !entries(kind, () => {}).some((entry) => entry.id === "copy-markdown"),
+      kind,
+    );
+});
+
 test("the File menu offers Watch and Mute once the state is known, each toggling its own", () => {
   // DG-210: the state is read when the menu first opens; until then neither entry shows.
   const entries = (watch) =>

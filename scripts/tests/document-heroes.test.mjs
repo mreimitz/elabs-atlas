@@ -568,7 +568,7 @@ test("DG-373: the masthead is on the wide track for every kind, so its text star
   }
 });
 
-test("DG-373: the trust strip says who, what state, when, how long and what it cites, then the two copies", async () => {
+test("DG-373: the trust strip says who, what state, when and how long; no references chip and no buttons (owner 2026-11-29)", async () => {
   const text = [
     "---",
     "title: T",
@@ -582,6 +582,7 @@ test("DG-373: the trust strip says who, what state, when, how long and what it c
     owner: { id: "u-1", name: "Ada Owner" },
     publicationNumber: 3,
     updatedAt: "2026-10-20T09:00:00Z",
+    // What the strip used to draw a chip and two buttons from (owner 2026-11-29: no longer).
     embeds: [
       { state: "published", changedSinceApproval: false },
       { state: "draft", changedSinceApproval: false },
@@ -598,14 +599,9 @@ test("DG-373: the trust strip says who, what state, when, how long and what it c
     /^data-part="strip" role="group" aria-label="About this document"/,
   );
   const fields = [...strip.matchAll(/data-field="([a-z]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(fields, [
-    "owner",
-    "publication",
-    "updated",
-    "reading",
-    "references",
-    "actions",
-  ]);
+  assert.deepEqual(fields, ["owner", "publication", "updated", "reading"]);
+  assert.doesNotMatch(strip, /<button/, "the strip holds no buttons");
+  assert.doesNotMatch(strip, /live reference|Copy link|Copy Markdown/);
   const said = (field) =>
     strip
       .match(
@@ -633,17 +629,6 @@ test("DG-373: the trust strip says who, what state, when, how long and what it c
   assert.match(strip, /data-state="published"/);
   assert.match(strip, /data-field="updated">Updated 20 October 2026</);
   assert.match(strip, /data-field="reading">1 min read</);
-  const { referencesChip } = await load(
-    "src/managed/document-web/references-chip.ts",
-  );
-  const chip = referencesChip(facts.embeds);
-  assert.ok(chip, "two live references give a chip");
-  assert.equal(said("references"), chip.text);
-  assert.match(strip, new RegExp(`data-tone="${chip.tone}"`));
-  assert.match(
-    strip,
-    /data-field="actions"[\s\S]*>Copy link<\/button>[\s\S]*>Copy Markdown<\/button>/,
-  );
   // Without the page's facts, nothing is invented: a draft and its reading time.
   const bare = heroOf(await drawWeb(text, { name: "t" })).section;
   assert.deepEqual(

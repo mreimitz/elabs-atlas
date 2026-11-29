@@ -74,6 +74,11 @@
 * [A follower device and a phone remote for a story](DG-455-phone-presenter-remote/) - Browse a follower device and a phone remote for a story.
 * [Pilot acceptance: the steps only the owner or a live system can do](DG-456-pilot-acceptance/) - Browse pilot acceptance: the steps only the owner or a live system can do.
 * [Readiness accepts a newer add-only database schema](DG-457-readiness-accepts-a-newer/) - Browse readiness accepts a newer add-only database schema.
+* [Render grants for people in many directory groups](DG-458-render-grant-many-groups/) - Browse render grants for people in many directory groups.
+* [Starter run survives a renamed product that holds its catalog entry](DG-459-starter-product-catalog-bound/) - Browse starter run survives a renamed product that holds its catalog entry.
+* [An organization pack adds its own release entries](DG-460-pack-release-entries/) - Browse an organization pack adds its own release entries.
+* [Tests red on main after DG-343 and recent landings](DG-461-red-tests-after-dg343/) - Browse tests red on main after dg-343 and recent landings.
+* [Core tests pass under an organization pack](DG-462-core-tests-under-pack/) - Browse core tests pass under an organization pack.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

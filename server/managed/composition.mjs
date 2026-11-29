@@ -71,7 +71,8 @@ import { tagsAdapter } from "./routes/tags.mjs";
 import { themeArtworkAdapter } from "./routes/theme-artwork.mjs";
 import { createThemeArtworkServices } from "./theme-artwork-services.mjs";
 import { createTagServices } from "./tag-services.mjs";
-import { createDailyJobs } from "./daily-jobs.mjs";
+import { createDatabaseJobLedger } from "./daily-jobs.mjs";
+import { createScheduler } from "./scheduler.mjs";
 import { pruneAccessMarks } from "./access-mark-prune.mjs";
 import { announceRelease as announceReleaseOnce } from "./release-announcement.mjs";
 import { locksAdapter } from "./routes/locks.mjs";
@@ -126,7 +127,7 @@ import { createProfileServices } from "./profile-services.mjs";
 import { createComponentServices } from "./component-services.mjs";
 import { componentAdapter, replaceFailure } from "./routes/components.mjs";
 import { createAssetServices } from "./asset-services.mjs";
-import { createDatabaseByteStore } from "./byte-store.mjs";
+import { createByteStore } from "./byte-store.mjs";
 import { createImageAssetServices } from "./image-asset-services.mjs";
 import { createImageFetch } from "./image-fetch.mjs";
 import { createTemplateImportServices } from "./template-import-services.mjs";
@@ -791,9 +792,19 @@ function composeWith({
   let eventHub = null;
   // DG-309: set once the feedback services are composed.
   let feedbackServices = null;
-  const dailyJobs = (seams.createDailyJobs ?? createDailyJobs)({
+  // DG-403: the scheduler port, its adapter chosen by ATLAS_SCHEDULER
+  // (unset: in-process, the DG-217 timer). Its jobs register only where the
+  // services compose (an identity and a store), so only there does it get
+  // the database job ledger every process of the deployment shares. The
+  // run-due trigger is not mounted (owner 2026-11-29), so `external` logs
+  // scheduler-trigger-not-mounted at start.
+  const dailyJobs = (seams.createDailyJobs ?? createScheduler)({
+    config: services?.scheduler,
     clock,
     logger: (event) => logSafely(logger ?? (() => {}), event),
+    ...(identityConfig && store
+      ? { ledger: createDatabaseJobLedger({ store }) }
+      : {}),
   });
   /**
    * DG-245: search index rows for documents that predate it (and rows
@@ -960,6 +971,9 @@ function composeWith({
   // DG-388: the convert service's settings, read once; its status is reported below.
   const convertConfig = convertServiceConfigFrom(services?.convertService);
   if (identityConfig && store) {
+    // DG-403: the byte store port, its adapter chosen by ATLAS_STORAGE
+    // (unset: database, the only adapter; config.mjs refuses any other).
+    const byteStore = createByteStore({ config: services?.storage, store });
     const identity = provider
       ? provider.createIdentity({
           config: identityConfig,
@@ -1279,17 +1293,17 @@ function composeWith({
       });
       // DG-139 step 5 document images: staged uploads and the authorized
       // byte reads, with the bytes in the database (owner decision
-      // 2026-10-15). No configuration selects another byte store.
+      // 2026-10-15), the only adapter of the byte store port (DG-403).
       dependencies.assets = (seams.createAssetServices ?? createAssetServices)({
         ...serviceConfig,
-        byteStore: createDatabaseByteStore({ store }),
+        byteStore,
       });
       // DG-157 document Media: the pictures and folders of a Markdown
       // document, stored as the image uploads above store their bytes.
       dependencies.media = mediaAdapter(
         (seams.createMediaServices ?? createMediaServices)({
           ...serviceConfig,
-          byteStore: createDatabaseByteStore({ store }),
+          byteStore,
         }),
       );
       // DG-313 and DG-335: one guarded picture downloader (image-fetch.mjs:
@@ -1320,7 +1334,7 @@ function composeWith({
             ...serviceConfig,
             contentServices,
             readServices,
-            byteStore: createDatabaseByteStore({ store }),
+            byteStore,
             fetchImage: imageFetch,
           }),
         });
@@ -1353,7 +1367,7 @@ function composeWith({
       )({
         ...catalogConfig,
         convertService: dependencies.convertService,
-        byteStore: createDatabaseByteStore({ store }),
+        byteStore,
         fetchFile: (seams.createFileFetch ?? createImageFetch)({
           contentTypes: FILE_FETCH_TYPES,
           limits: FILE_FETCH_LIMITS,
@@ -1499,7 +1513,7 @@ function composeWith({
                       ...serviceConfig,
                       contentServices,
                       readServices,
-                      byteStore: createDatabaseByteStore({ store }),
+                      byteStore,
                     }),
                     releaseIcon: releaseIconReader(iconRoot),
                   })

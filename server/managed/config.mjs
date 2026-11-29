@@ -109,6 +109,27 @@ export const CONVERT_SERVICE_ENVIRONMENT = Object.freeze({
   url: "ATLAS_CONVERT_SERVICE_URL",
   token: "ATLAS_CONVERT_SERVICE_TOKEN",
 });
+/**
+ * DG-403 scheduler port (contract E2, server/managed/scheduler.mjs): the
+ * adapter (`in-process`, the default, or `external`) and, for `external`,
+ * the bearer token the platform's schedule presents to
+ * `POST /internal/jobs/run-due` (a deployment secret, 32 to 512 visible
+ * ASCII characters). Neither set: today's in-process timer. Composition
+ * validates them; a setting that is not usable leaves the daily jobs
+ * unscheduled and logs `scheduler-unavailable`, and never stops the server.
+ */
+export const SCHEDULER_ENVIRONMENT = Object.freeze({
+  adapter: "ATLAS_SCHEDULER",
+  token: "ATLAS_SCHEDULER_TOKEN",
+});
+/**
+ * DG-403 storage port (contract E3, server/managed/byte-store.mjs): where
+ * uploaded image bytes live. Only `database` exists (owner decision
+ * 2026-11-21); unset means the same. Storage is the one port whose bad
+ * setting stops the server: any other value fails `loadManagedConfig`.
+ */
+export const STORAGE_ENVIRONMENT = "ATLAS_STORAGE";
+export const STORAGE_ADAPTERS = Object.freeze(["database"]);
 /** Every variable that selects the managed PostgreSQL store. */
 export const STORE_ENVIRONMENT = Object.freeze([
   "ATLAS_DATABASE_URL",
@@ -186,7 +207,22 @@ function servicesFrom(env) {
         token: env[CONVERT_SERVICE_ENVIRONMENT.token] ?? "",
       }
     : null;
+  // DG-403: present only when one of their keys is set, so a deployment
+  // that sets none composes exactly as before.
+  const scheduler = Object.values(SCHEDULER_ENVIRONMENT).some((name) =>
+    present(env[name]),
+  )
+    ? {
+        adapter: env[SCHEDULER_ENVIRONMENT.adapter] ?? "",
+        token: env[SCHEDULER_ENVIRONMENT.token] ?? "",
+      }
+    : null;
+  const storage = present(env[STORAGE_ENVIRONMENT])
+    ? { adapter: env[STORAGE_ENVIRONMENT] }
+    : null;
   return Object.freeze({
+    ...(scheduler ? { scheduler } : {}),
+    ...(storage ? { storage } : {}),
     store,
     identity,
     // DG-395: the identity adapter kind (ATLAS_IDENTITY_PROVIDER); unset, blank
@@ -257,6 +293,13 @@ export function loadManagedConfig(env = process.env) {
     releaseCommit: releaseMetadata(env, "ATLAS_RELEASE_COMMIT"),
     release: releaseFromEnv(env),
   };
+  // DG-403: storage is the one port whose bad setting stops the server.
+  if (
+    env[STORAGE_ENVIRONMENT] !== undefined &&
+    env[STORAGE_ENVIRONMENT] !== "" &&
+    !STORAGE_ADAPTERS.includes(env[STORAGE_ENVIRONMENT])
+  )
+    throw new Error("ATLAS_STORAGE accepts only database.");
   // Non-enumerable: service inputs carry secrets and must never be serialized,
   // spread into logs, or copied by accident.
   Object.defineProperty(config, "services", {

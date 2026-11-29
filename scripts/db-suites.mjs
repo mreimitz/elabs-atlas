@@ -3,6 +3,8 @@
 // ones left (a migration suite checks the state before its migration).
 export const DB_SUITES = [
   "scripts/integration/managed-store.test.mjs",
+  "scripts/integration/managed-byte-store.test.mjs",
+  "scripts/integration/managed-scheduled-jobs.test.mjs",
   "scripts/integration/managed-identity.test.mjs",
   "scripts/integration/managed-seals.test.mjs",
   "scripts/integration/managed-catalog-store.test.mjs",

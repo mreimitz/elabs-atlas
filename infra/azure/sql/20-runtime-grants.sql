@@ -503,6 +503,16 @@ GRANT SELECT, INSERT ON public.document_import_sources TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON public.file_import_jobs TO atlas_runtime;
 GRANT UPDATE (state, lease_until, document_id, revision_id, result, error, finished_at) ON public.file_import_jobs TO atlas_runtime;
 
+-- Scheduled job days (DG-403, schema 102): the last successful UTC day of
+-- each daily job (server/managed/repositories/scheduled-jobs.mjs). The
+-- scheduler reads the days of its jobs and records a day with one upsert
+-- (INSERT ... ON CONFLICT DO UPDATE SET last_day): SELECT, INSERT and UPDATE
+-- of last_day only. No DELETE or TRUNCATE; the backup role has no access (a
+-- job's day is not a record worth restoring: a lost one only runs the
+-- repeat-safe job again).
+GRANT SELECT, INSERT ON public.scheduled_job_days TO atlas_runtime;
+GRANT UPDATE (last_day) ON public.scheduled_job_days TO atlas_runtime;
+
 -- Invoker CHECK-constraint helpers of the catalog tables (schema 3); the
 -- server's bounded preflight also calls canonical_catalog_json.
 GRANT EXECUTE ON FUNCTION public.valid_catalog_descriptor(text, text) TO atlas_runtime;

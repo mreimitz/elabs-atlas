@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import pg from "pg";
 import * as oidc from "openid-client";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import { createDatabaseJobLedger } from "../../server/managed/daily-jobs.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import {
   createManagedServer,
@@ -1119,6 +1120,40 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
         await rt.query("ROLLBACK");
         await rt.end();
       }
+    },
+  );
+
+  // DG-403: the job ledger's upsert needs only UPDATE (last_day).
+  await t.test(
+    "atlas_runtime records a job day twice, the later day stays",
+    async () => {
+      const ledger = createDatabaseJobLedger({ store: pgStore });
+      await ledger.record("db-roles-check", "2026-11-29");
+      await ledger.record("db-roles-check", "2026-11-28");
+      await ledger.record("db-roles-check", "2026-11-30");
+      assert.deepEqual(
+        [...(await ledger.lastDays(["db-roles-check"]))],
+        [["db-roles-check", "2026-11-30"]],
+      );
+      const rt = new pg.Client({ connectionString: runtimeUrl });
+      await rt.connect();
+      try {
+        await assert.rejects(
+          rt.query(
+            "UPDATE public.scheduled_job_days SET job = 'renamed' WHERE job = 'db-roles-check'",
+          ),
+          { code: "42501" },
+        );
+        await assert.rejects(
+          rt.query("DELETE FROM public.scheduled_job_days"),
+          { code: "42501" },
+        );
+      } finally {
+        await rt.end();
+      }
+      await appSu.query(
+        "DELETE FROM public.scheduled_job_days WHERE job = 'db-roles-check'",
+      );
     },
   );
 

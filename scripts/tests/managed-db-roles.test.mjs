@@ -791,6 +791,8 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "file_import_jobs.result": "UPDATE",
     "file_import_jobs.revision_id": "UPDATE",
     "file_import_jobs.state": "UPDATE",
+    // DG-403: a daily job's last day moves forward in its upsert only.
+    "scheduled_job_days.last_day": "UPDATE",
     "folder_grants.role": "UPDATE",
     "folder_publications.batch_count": "UPDATE",
     "folder_publications.decision_actor_id": "UPDATE",

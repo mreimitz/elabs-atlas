@@ -3,9 +3,9 @@ type: "Roadmap Item"
 title: "Mail, scheduler and storage ports"
 description: "The three places where Atlas depends on one platform become interfaces with a choice of adapters: mail (the person's Microsoft mailbox, SMTP, or none), daily jobs (in-process timer or an outside trigger) and binary storage (database, S3-compatible bucket or a directory)."
 tags: ["roadmap", "DG-403"]
-timestamp: "2026-11-29T13:30:00Z"
+timestamp: "2026-11-29T17:10:00Z"
 status: "active"
-mcp: "n/a: internal ports; no hosted capability added or changed"
+mcp: "n/a: internal ports add no hosted capability; the run-due trigger route (POST /internal/jobs/run-due) is built but not mounted, pending the owner's MCP disposition of it (owner 2026-11-29), and this field changes when it is recorded"
 ---
 
 # Mail, scheduler and storage ports
@@ -42,6 +42,7 @@ None.
 
 - The three ports are independent and may be split into three items when work starts.
 - Open question of contract E for the owner: is object storage needed in the first public version, or only the port with the database adapter?
+- Owner 2026-11-29: the run-due trigger route's MCP disposition is undecided; the route is not mounted until it is recorded, and the item stays open until then.
 
 ## Owner decisions (2026-11-21, question round)
 

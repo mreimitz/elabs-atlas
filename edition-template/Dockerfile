@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # The edition image (contract C3, DG-393). Build it with ./build.sh: it reads every argument
 # below from atlas.edition.json, the pack and the builder (`atlas edition args`), and this
 # build refuses an argument that differs from them. The build context holds only this file,
@@ -6,6 +5,9 @@
 #   ATLAS_BUILDER   atlas.builder: the atlas-builder image by digest
 #   ATLAS_RUNTIME   atlas.runtime: the runtime base by digest, as `atlas version` prints it
 #   LABEL_*         the labels of contracts A4 and C3, see the runtime stage
+#   ATLAS_BUILDER_LOCAL  set by build.sh only for a local builder; an edge builder needs it
+# No `# syntax=` line: Docker's built-in Dockerfile frontend builds this file, so nothing is
+# pulled besides the two pinned base images.
 ARG ATLAS_BUILDER
 ARG ATLAS_RUNTIME
 
@@ -31,6 +33,7 @@ ARG LABEL_PACK
 ARG LABEL_EDITION
 ARG LABEL_EDITION_VERSION
 ARG LABEL_EDITION_ATLAS_RANGE
+ARG ATLAS_BUILDER_LOCAL
 RUN atlas pack check --edition /edition --in-build
 
 # The runtime, as the core's runtime stage: the staged files, root-owned, run as node.

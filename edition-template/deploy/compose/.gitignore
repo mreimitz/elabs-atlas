@@ -1,0 +1,2 @@
+# The filled-in copy of env.example holds secrets; it is never committed.
+.env

@@ -33,7 +33,6 @@
 !scripts/pack-checks.mjs
 !scripts/edition-check.mjs
 !scripts/edition-image.mjs
-!edition-template/
 !edition-template/atlas.edition.schema.json
 !scripts/register-css-test-loader.mjs
 !scripts/css-test-loader.mjs

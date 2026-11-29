@@ -1,0 +1,7 @@
+{
+  "$comment": "deploy/compose (contract C4, DG-393): names and addresses for this target. No secrets; those are in .env (see env.example).",
+  "target": "compose",
+  "project": "acme-atlas",
+  "publicOrigin": "https://atlas.example",
+  "port": 8080
+}

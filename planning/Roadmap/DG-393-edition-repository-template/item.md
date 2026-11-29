@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Edition repository template"
 description: "A small template repository, holding no Atlas source, from which an organization builds its own edition: a declaration file, a Dockerfile on the builder image, the pack, and one deploy folder per target."
 tags: ["roadmap", "DG-393"]
-timestamp: "2026-11-30T00:30:00Z"
+timestamp: "2026-11-30T14:00:00Z"
 status: "active"
 depends_on: ["DG-390", "DG-391", "DG-392"]
 mcp: "n/a: build and packaging, no hosted capability"
@@ -45,7 +45,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 
 ## Notes
 
-- The template lives in `edition-template/` (declaration, schema, Dockerfile, `.dockerignore` and `build.sh`; the deploy folders move in with their milestone).
+- The template lives in `edition-template/` (declaration, schema, Dockerfile, `.dockerignore`, `build.sh` and `deploy/compose/`). The fixture deploy folder is gone; further deploy targets are later work.
 - Starting point: `scripts/tests/fixtures/edition-repository/` (the compose file there was written, not run).
 - Open question 1 of contract C (template as a folder in this repository or as its own repository) is the owner's and is decided before this item starts.
 

@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -96,7 +97,8 @@ const CREATED = "2026-11-29T12:00:00.000Z";
 const argMap = (pairs) => Object.fromEntries(pairs);
 
 test("the template Dockerfile: the builder by digest, step 1, the build, then the runtime base", () => {
-  assert.ok(dockerfile.startsWith("# syntax=docker/dockerfile:1\n"));
+  // No `# syntax=` directive (DG-393 N7): the built-in frontend builds it, nothing else is pulled.
+  assert.doesNotMatch(dockerfile, /^#\s*syntax\s*=/im);
   // The two base images have no default: a build without build.sh's arguments fails at FROM.
   assert.deepEqual(parsed.global, ["ARG ATLAS_BUILDER", "ARG ATLAS_RUNTIME"]);
   assert.deepEqual(
@@ -116,10 +118,12 @@ test("the template Dockerfile: the builder by digest, step 1, the build, then th
   // No build argument is in scope before the build, so a new build time reuses its layer.
   const buildAt = build.indexOf(runs[1]);
   assert.deepEqual(argsOf(build.slice(0, buildAt)), []);
-  // The in-build check sees every argument it compares.
+  // The in-build check sees every argument it compares, and whether build.sh built with a
+  // local builder (the only way an edge builder passes).
   assert.deepEqual(argsOf(build.slice(buildAt, build.indexOf(runs[2]))), [
     ...FROM_ARGS,
     ...EDITION_LABELS.map(({ arg }) => arg),
+    "ATLAS_BUILDER_LOCAL",
   ]);
   const runtime = stage("runtime").lines;
   assert.ok(
@@ -288,8 +292,8 @@ test("inBuildProblems: exact arguments pass; a missing, changed or malformed one
 });
 
 test("builderProblems: the builder must be the release atlas.edition.json names", () => {
-  const ok = (decl, facts, runningVersion = "1.4.2") =>
-    builderProblems({ declaration: decl, facts, runningVersion });
+  const ok = (decl, facts, runningVersion = "1.4.2", localBuilder = "") =>
+    builderProblems({ declaration: decl, facts, runningVersion, localBuilder });
   assert.deepEqual(ok(declaration(), FACTS), []);
   const other = ok(declaration(), { ...FACTS, version: "1.4.3" });
   assert.equal(other.length, 1);
@@ -306,13 +310,27 @@ test("builderProblems: the builder must be the release atlas.edition.json names"
     runtime[0],
     /atlas\.runtime ".*" is not this builder's runtime base/,
   );
-  // An edge builder names no release; it stands for the package version it was built from.
+  // An edge builder names no release; with a local builder (ATLAS_BUILDER_LOCAL) it stands
+  // for the package version it was built from.
   const edge = { ...FACTS, version: "0.0.0-edge.0123456789ab" };
   const declared = declaration({
     atlas: { ...declaration().atlas, version: "0.1.0" },
   });
-  assert.deepEqual(ok(declared, edge, "0.1.0"), []);
-  assert.match(ok(declared, edge, "0.2.0")[0], /an edge build of 0\.2\.0/);
+  assert.deepEqual(ok(declared, edge, "0.1.0", "atlas-builder-test"), []);
+  assert.match(
+    ok(declared, edge, "0.2.0", "atlas-builder-test")[0],
+    /an edge build of 0\.2\.0/,
+  );
+  // Without ATLAS_BUILDER_LOCAL an edge builder is refused (DG-393 N5): it never yields a
+  // release tag such as -atlas0.1.0.
+  for (const local of ["", undefined]) {
+    const refused = ok(declared, edge, "0.1.0", local);
+    assert.equal(refused.length, 1);
+    assert.match(
+      refused[0],
+      /edge build 0\.0\.0-edge\.0123456789ab, not an Atlas release; an edge builder builds only with ATLAS_BUILDER_LOCAL set/,
+    );
+  }
   // A release candidate is its own release: the base version does not stand for it.
   assert.equal(
     ok(declaration(), { ...FACTS, version: "1.4.2-rc.1" }).length,
@@ -473,8 +491,16 @@ test("atlas build --edition builds the pack the declaration names", () => {
   assert.equal(refused, 1);
 });
 
-/** A fake docker on PATH: logs each call's arguments (NUL-separated) and answers the builder. */
-function fakeDocker(dir) {
+const declaredBuilder = () =>
+  JSON.parse(readFileSync(join(template, "atlas.edition.json"), "utf8")).atlas
+    .builder;
+
+/**
+ * A fake docker on PATH: logs each call's arguments (NUL-separated) and answers the builder.
+ * `argsBuilder` is the ATLAS_BUILDER line `atlas edition args` prints (the declared builder by
+ * default); `fail` is `[pattern, status]`: a call whose arguments match exits with that status.
+ */
+function fakeDocker(dir, { argsBuilder = declaredBuilder(), fail } = {}) {
   const bin = join(dir, "bin");
   mkdirSync(bin);
   const log = join(dir, "docker.log");
@@ -485,15 +511,15 @@ printf '%s\\0' "$@" >> "${log}"
 printf '\\n' >> "${log}"
 case "$*" in
   *"edition tag /edition"*) echo "registry.example/acme/acme-atlas:2.3.0-atlas1.4.2" ;;
-  *"edition args /edition"*) printf 'ATLAS_BUILDER=b@sha256:1\\nLABEL_EDITION_ATLAS_RANGE=>=0.1.0 <1.0.0\\n' ;;
+  *"edition args /edition"*) printf 'ATLAS_BUILDER=${argsBuilder}\\nLABEL_EDITION_ATLAS_RANGE=>=0.1.0 <1.0.0\\n' ;;
 esac
-`,
+${fail ? `case "$*" in ${fail[0]}) exit ${fail[1]} ;; esac\n` : ""}`,
   );
   chmodSync(join(bin, "docker"), 0o755);
   return { bin, log };
 }
 
-function runBuildScript(env = {}) {
+function runBuildScript(env = {}, { docker = {}, edition } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "atlas-edition-build-"));
   made.push(dir);
   const repo = join(dir, "edition");
@@ -505,12 +531,14 @@ function runBuildScript(env = {}) {
     "atlas.edition.json",
   ])
     cpSync(join(template, file), join(repo, file));
-  const { bin, log } = fakeDocker(dir);
+  if (edition !== undefined)
+    writeFileSync(join(repo, "atlas.edition.json"), edition);
+  const { bin, log } = fakeDocker(dir, docker);
   const result = spawnSync("sh", [join(repo, "build.sh"), "--no-cache"], {
     encoding: "utf8",
     env: { PATH: `${bin}:/usr/bin:/bin`, ...env },
   });
-  const calls = readFileSync(log, "utf8")
+  const calls = (existsSync(log) ? readFileSync(log, "utf8") : "")
     .split("\0\n")
     .filter(Boolean)
     .map((call) => call.split("\0"));
@@ -544,7 +572,7 @@ test("build.sh: step 1 and the arguments in the declared builder without a netwo
       "none",
       "--no-cache",
       "--build-arg",
-      "ATLAS_BUILDER=b@sha256:1",
+      `ATLAS_BUILDER=${builder}`,
       "--build-arg",
       "LABEL_EDITION_ATLAS_RANGE=>=0.1.0 <1.0.0",
       "--tag",
@@ -566,12 +594,23 @@ test("build.sh with ATLAS_BUILDER_LOCAL: the local builder stands in for the dec
   const builder = JSON.parse(
     readFileSync(join(template, "atlas.edition.json"), "utf8"),
   ).atlas.builder;
-  for (const call of calls.slice(0, 3))
-    assert.equal(call[6], "atlas-builder-test");
+  // Each atlas command runs in the local image and is told so (an edge builder needs it).
+  for (const call of calls.slice(0, 3)) {
+    const at = call.indexOf("atlas");
+    assert.deepEqual(call.slice(at - 3, at), [
+      "-e",
+      "ATLAS_BUILDER_LOCAL=atlas-builder-test",
+      "atlas-builder-test",
+    ]);
+  }
   const build = calls[3];
   const at = build.indexOf("--build-context");
   assert.ok(at > 0);
   assert.equal(build[at + 1], `${builder}=docker-image://atlas-builder-test`);
+  assert.deepEqual(build.slice(at + 2, at + 4), [
+    "--build-arg",
+    "ATLAS_BUILDER_LOCAL=atlas-builder-test",
+  ]);
   assert.match(
     stderr,
     /atlas\.builder replaced by the local image atlas-builder-test; the declared digest is not used/,
@@ -608,6 +647,150 @@ test("build.sh stops at a failed step 1 and builds nothing", () => {
   });
   assert.equal(none.status, 2);
   assert.match(none.stderr, /names no atlas\.builder/);
+});
+
+test("build.sh refuses an atlas.builder line that is not the builder the declaration names (DG-393 N3)", () => {
+  const declared = readFileSync(join(template, "atlas.edition.json"), "utf8");
+  const other = `registry.example/other/atlas-builder:9.9.9@sha256:${"f".repeat(64)}`;
+  // A second "builder" key on the runtime line: sed reads the first, a JSON parser the last.
+  const twice = declared.replace(
+    /("runtime":\s*"[^"]*")/,
+    `$1, "builder": "${other}"`,
+  );
+  assert.notEqual(twice, declared);
+  assert.equal(JSON.parse(twice).atlas.builder, other);
+  const { status, stderr, calls } = runBuildScript(
+    {},
+    {
+      edition: twice,
+      docker: { argsBuilder: JSON.parse(twice).atlas.builder },
+    },
+  );
+  assert.equal(status, 1);
+  assert.match(
+    stderr,
+    /atlas\.builder is ".*9\.9\.9@sha256:f+" to the builder but ".*" in the "builder" line this script reads/,
+  );
+  assert.equal(calls.length, 3, "no docker build");
+  assert.ok(calls.every((call) => call[0] === "run"));
+  // With a local builder too: the build context would not replace the FROM image.
+  const local = runBuildScript(
+    { ATLAS_BUILDER_LOCAL: "atlas-builder-test" },
+    { edition: twice, docker: { argsBuilder: other } },
+  );
+  assert.equal(local.status, 1);
+  assert.equal(local.calls.length, 3, "no docker build");
+  // Two "builder" lines: no single line to read; nothing runs.
+  const lines = declared.replace(
+    /^(\s*)("builder":\s*"[^"]*",?)$/m,
+    `$1$2\n$1"builder": "${other}",`,
+  );
+  assert.notEqual(lines, declared);
+  const two = runBuildScript({}, { edition: lines });
+  assert.equal(two.status, 2);
+  assert.match(two.stderr, /more than one "builder" line/);
+  assert.deepEqual(two.calls, []);
+});
+
+test("build.sh exits 1 for any failed step, whatever status Docker or the builder gave (DG-393 N4)", () => {
+  for (const [pattern, status, step] of [
+    [
+      '*"pack check --edition /edition"*',
+      125,
+      /step 1, atlas pack check --edition failed \(status 125\)/,
+    ],
+    ['*"edition tag /edition"*', 2, /atlas edition tag failed \(status 2\)/],
+    ['*"edition args /edition"*', 2, /atlas edition args failed \(status 2\)/],
+    [
+      '"build --network none"*',
+      17,
+      /step 2, docker build failed \(status 17\)/,
+    ],
+  ]) {
+    const result = runBuildScript({}, { docker: { fail: [pattern, status] } });
+    assert.equal(result.status, 1, pattern);
+    assert.match(result.stderr, step);
+    assert.doesNotMatch(result.stdout, /acme-atlas:/, "no tag printed");
+  }
+});
+
+test("atlas edition args and --in-build refuse an edge builder unless ATLAS_BUILDER_LOCAL is set (DG-393 N5)", () => {
+  const version = JSON.parse(text("package.json")).version;
+  const dir = editionFolder(
+    declaration({
+      atlas: { ...declaration().atlas, version, runtime: runtimeBase() },
+    }),
+  );
+  const edge = { ...BAKED, ATLAS_VERSION: "0.0.0-edge.0123456789ab" };
+  const refused = run(["edition", "args", dir], edge);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.stdout, "");
+  assert.match(
+    refused.stderr,
+    /an edge builder builds only with ATLAS_BUILDER_LOCAL set/,
+  );
+  const local = { ...edge, ATLAS_BUILDER_LOCAL: "atlas-builder-test" };
+  const printed = run(["edition", "args", dir], local);
+  assert.equal(printed.code, 0, printed.stderr);
+  const args = Object.fromEntries(
+    printed.stdout
+      .trim()
+      .split("\n")
+      .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
+  );
+  const inBuild = (env) =>
+    run(["pack", "check", "--edition", dir, "--in-build"], env);
+  assert.equal(inBuild({ ...local, ...args }).code, 0);
+  const bare = inBuild({ ...edge, ...args });
+  assert.equal(bare.code, 1);
+  assert.match(
+    bare.stderr,
+    /edge build 0\.0\.0-edge\.0123456789ab, not an Atlas release/,
+  );
+  // inBuildProblems reads the build argument itself.
+  const facts = { ...FACTS, version: "0.0.0-edge.0123456789ab" };
+  const decl = declaration({
+    atlas: { ...declaration().atlas, version: "0.1.0" },
+  });
+  const env = argMap(
+    editionBuildArgs({
+      declaration: decl,
+      range: RANGE,
+      facts,
+      created: CREATED,
+    }),
+  );
+  const problems = (extra) =>
+    inBuildProblems({
+      declaration: decl,
+      range: RANGE,
+      facts,
+      env: { ...env, ...extra },
+      runningVersion: "0.1.0",
+    });
+  assert.deepEqual(problems({ ATLAS_BUILDER_LOCAL: "atlas-builder-test" }), []);
+  assert.equal(problems({}).length, 1);
+  assert.equal(problems({ ATLAS_BUILDER_LOCAL: "" }).length, 1);
+});
+
+test("the core .dockerignore admits only the declaration schema of edition-template/ (DG-393 N6)", () => {
+  const ignore = text(".dockerignore").split("\n");
+  assert.ok(
+    parity.dockerignoreAdmits(
+      ignore,
+      "edition-template/atlas.edition.schema.json",
+    ),
+  );
+  for (const path of [
+    "edition-template/build.sh",
+    "edition-template/Dockerfile",
+    "edition-template/.dockerignore",
+    "edition-template/atlas.edition.json",
+    "edition-template/deploy/compose/compose.yaml",
+    "edition-template/deploy/compose/env.example",
+  ])
+    assert.ok(!parity.dockerignoreAdmits(ignore, path), `${path} stays out`);
+  assert.ok(!ignore.includes("!edition-template/"));
 });
 
 test("templateDeclaration: the local builder by image ID, the version it stands for, the pinned runtime", () => {

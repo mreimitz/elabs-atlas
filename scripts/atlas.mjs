@@ -484,6 +484,7 @@ export function main(argv, deps = {}) {
       declaration,
       facts,
       runningVersion: runningAtlasVersion({ env }),
+      localBuilder: env.ATLAS_BUILDER_LOCAL,
     });
     if (problems.length) {
       for (const problem of problems) stderr(`${problem}\n`);

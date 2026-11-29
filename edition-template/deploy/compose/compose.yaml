@@ -1,0 +1,199 @@
+# The reference deploy target of an edition (contract C4, DG-393): the edition image, the
+# core's operations (atlas-ops) and render (atlas-render) images of the same Atlas release, and
+# PostgreSQL 16, on one machine. Step 3 of contract C5:
+#
+#   cp env.example .env            then fill it in (.env is never committed)
+#   docker compose up --wait       from this folder
+#   curl -fsS http://127.0.0.1:${EDITION_PORT}/health/ready
+#
+# Steps run in order, each only after the previous one succeeded: tls (once), db, db-roles-init,
+# migrate, db-grants, then render and atlas. Only the app's port is published, on 127.0.0.1;
+# people reach Atlas through an https reverse proxy at ATLAS_PUBLIC_ORIGIN. Every service runs
+# with a read-only root file system, no capabilities and no-new-privileges, as the core's
+# Docker stack does, except the database and the one-shot certificate step.
+name: ${COMPOSE_PROJECT_NAME:-atlas-edition}
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-job: &job
+  <<: *hardened
+  image: ${ATLAS_OPS_IMAGE:?set ATLAS_OPS_IMAGE in .env}
+  restart: "no"
+  volumes:
+    - type: volume
+      source: tls
+      target: /run/atlas-tls
+      read_only: true
+      volume: { subpath: client }
+
+services:
+  # A private CA and a certificate for the host `db`, created once in the volume `tls`, never
+  # replaced; the CA key is discarded. PostgreSQL accepts network connections only over TLS,
+  # and every client verifies it against this CA (the core refuses plain connections).
+  tls:
+    image: postgres:16
+    restart: "no"
+    network_mode: none
+    entrypoint: ["/bin/sh", "/init-tls.sh"]
+    volumes:
+      - ./init-tls.sh:/init-tls.sh:ro
+      - tls:/tls
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on:
+      tls: { condition: service_completed_successfully }
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/atlas-tls/server.crt
+      - -c
+      - ssl_key_file=/run/atlas-tls/server.key
+      - -c
+      - hba_file=/run/atlas-tls/pg_hba.conf
+    environment:
+      POSTGRES_PASSWORD: ${ATLAS_DB_ADMIN_PASSWORD:?set ATLAS_DB_ADMIN_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - type: volume
+        source: tls
+        target: /run/atlas-tls
+        read_only: true
+        volume: { subpath: postgres }
+    healthcheck:
+      # Over TCP, so the image's first-start initialization server does not count.
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "postgres",
+          "-d",
+          "postgres",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # The release's database jobs: accounts, tables, least-privilege grants.
+  db-roles-init:
+    <<: *job
+    depends_on:
+      db: { condition: service_healthy }
+    command: ["node", "scripts/db-roles-managed.mjs", "--phase=roles"]
+    environment: &roles
+      ATLAS_DB_ADMIN_URL: postgresql://postgres:${ATLAS_DB_ADMIN_PASSWORD}@db:5432/postgres
+      ATLAS_DB_ADMIN_CA: /run/atlas-tls/ca.crt
+      ATLAS_DB_MIGRATOR_PASSWORD: ${ATLAS_DB_MIGRATOR_PASSWORD:?set ATLAS_DB_MIGRATOR_PASSWORD in .env}
+      ATLAS_DB_RUNTIME_PASSWORD: ${ATLAS_DB_RUNTIME_PASSWORD:?set ATLAS_DB_RUNTIME_PASSWORD in .env}
+      ATLAS_DB_BACKUP_PASSWORD: ${ATLAS_DB_BACKUP_PASSWORD:?set ATLAS_DB_BACKUP_PASSWORD in .env}
+  migrate:
+    <<: *job
+    depends_on:
+      db-roles-init: { condition: service_completed_successfully }
+    command: ["node", "scripts/migrate-managed.mjs"]
+    environment:
+      ATLAS_MIGRATION_DATABASE_URL: postgresql://atlas_migrator:${ATLAS_DB_MIGRATOR_PASSWORD}@db:5432/atlas
+      ATLAS_MIGRATION_DATABASE_CA: /run/atlas-tls/ca.crt
+  db-grants:
+    <<: *job
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    command: ["node", "scripts/db-roles-managed.mjs", "--phase=grants"]
+    environment: *roles
+
+  # Story PDFs and scene thumbnails. No published port; only the app calls it, with the token.
+  render:
+    <<: *hardened
+    image: ${ATLAS_RENDER_IMAGE:?set ATLAS_RENDER_IMAGE in .env}
+    restart: unless-stopped
+    environment:
+      ATLAS_RENDER_SERVICE_TOKEN: ${ATLAS_RENDER_SERVICE_TOKEN:?set ATLAS_RENDER_SERVICE_TOKEN in .env}
+      ATLAS_RENDER_ALLOWED_ORIGINS: ${ATLAS_PUBLIC_ORIGIN:?set ATLAS_PUBLIC_ORIGIN in .env}
+    tmpfs:
+      - /tmp:rw,nosuid,size=536870912
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "--input-type=module",
+          "-e",
+          "const r=await fetch('http://127.0.0.1:8090/healthz',{signal:AbortSignal.timeout(4000)});process.exit(r.status===200?0:1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+
+  # The edition: connects as atlas_runtime over verified TLS.
+  atlas:
+    <<: *hardened
+    image: ${EDITION_IMAGE:?set EDITION_IMAGE in .env}
+    restart: unless-stopped
+    depends_on:
+      db-grants: { condition: service_completed_successfully }
+      render: { condition: service_healthy }
+    # Each key from .env, named one by one: this container gets only its own. A `:?` key is
+    # one the server needs for readiness; compose refuses to start without it.
+    environment:
+      ATLAS_DATABASE_URL: postgresql://atlas_runtime:${ATLAS_DB_RUNTIME_PASSWORD}@db:5432/atlas
+      ATLAS_DATABASE_TLS: verify
+      NODE_EXTRA_CA_CERTS: /run/atlas-tls/ca.crt
+      ATLAS_PUBLIC_ORIGIN: ${ATLAS_PUBLIC_ORIGIN}
+      ATLAS_CURSOR_KEYS: ${ATLAS_CURSOR_KEYS:?set ATLAS_CURSOR_KEYS in .env}
+      ATLAS_API_KEY_PEPPER: ${ATLAS_API_KEY_PEPPER:?set ATLAS_API_KEY_PEPPER in .env}
+      ATLAS_RENDER_SERVICE_URL: http://render:8090
+      ATLAS_RENDER_SERVICE_TOKEN: ${ATLAS_RENDER_SERVICE_TOKEN}
+      ATLAS_ENTRA_TENANT_ID: ${ATLAS_ENTRA_TENANT_ID:?set ATLAS_ENTRA_TENANT_ID in .env}
+      ATLAS_ENTRA_CLIENT_ID: ${ATLAS_ENTRA_CLIENT_ID:?set ATLAS_ENTRA_CLIENT_ID in .env}
+      ATLAS_ENTRA_CLIENT_SECRET: ${ATLAS_ENTRA_CLIENT_SECRET:?set ATLAS_ENTRA_CLIENT_SECRET in .env}
+      ATLAS_ENTRA_ELIGIBILITY_GROUP_IDS: ${ATLAS_ENTRA_ELIGIBILITY_GROUP_IDS:?set ATLAS_ENTRA_ELIGIBILITY_GROUP_IDS in .env}
+      ATLAS_ENTRA_MEMBERSHIP_MODE: ${ATLAS_ENTRA_MEMBERSHIP_MODE:?set ATLAS_ENTRA_MEMBERSHIP_MODE in .env}
+      ATLAS_ENTRA_READINESS_OBJECT_ID: ${ATLAS_ENTRA_READINESS_OBJECT_ID:?set ATLAS_ENTRA_READINESS_OBJECT_ID in .env}
+      ATLAS_ENTRA_DIRECTORY_ACCESS: ${ATLAS_ENTRA_DIRECTORY_ACCESS:-}
+      ATLAS_ENTRA_PRINCIPAL_SEARCH: ${ATLAS_ENTRA_PRINCIPAL_SEARCH:-false}
+      ATLAS_SESSION_ABSOLUTE_MS: ${ATLAS_SESSION_ABSOLUTE_MS:?set ATLAS_SESSION_ABSOLUTE_MS in .env}
+      ATLAS_SESSION_IDLE_MS: ${ATLAS_SESSION_IDLE_MS:?set ATLAS_SESSION_IDLE_MS in .env}
+      ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS: ${ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS:?set ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS in .env}
+      ATLAS_LOGIN_ATTEMPT_TTL_MS: ${ATLAS_LOGIN_ATTEMPT_TTL_MS:?set ATLAS_LOGIN_ATTEMPT_TTL_MS in .env}
+      ATLAS_IDENTITY_NETWORK_TIMEOUT_MS: ${ATLAS_IDENTITY_NETWORK_TIMEOUT_MS:?set ATLAS_IDENTITY_NETWORK_TIMEOUT_MS in .env}
+      ATLAS_GRAPH_MAX_PAGES: ${ATLAS_GRAPH_MAX_PAGES:?set ATLAS_GRAPH_MAX_PAGES in .env}
+      ATLAS_GRAPH_MAX_RESULTS: ${ATLAS_GRAPH_MAX_RESULTS:?set ATLAS_GRAPH_MAX_RESULTS in .env}
+      ATLAS_GRAPH_MAX_RESPONSE_BYTES: ${ATLAS_GRAPH_MAX_RESPONSE_BYTES:?set ATLAS_GRAPH_MAX_RESPONSE_BYTES in .env}
+      ATLAS_MCP_ENABLED: ${ATLAS_MCP_ENABLED:-false}
+    ports:
+      - 127.0.0.1:${EDITION_PORT:?set EDITION_PORT in .env}:8080
+    volumes:
+      - type: volume
+        source: tls
+        target: /run/atlas-tls
+        read_only: true
+        volume: { subpath: client }
+    healthcheck:
+      # Readiness, not liveness: `up --wait` returns once the database, identity and policy
+      # probes report ready (the image's own health check tests only liveness).
+      test:
+        [
+          "CMD",
+          "node",
+          "--input-type=module",
+          "-e",
+          "const r=await fetch('http://127.0.0.1:8080/health/ready',{signal:AbortSignal.timeout(4000)});process.exit(r.status===200?0:1)",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+
+volumes:
+  pgdata:
+  tls:

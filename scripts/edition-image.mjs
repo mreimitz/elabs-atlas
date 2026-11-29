@@ -107,10 +107,18 @@ export function editionTag(declaration) {
 /**
  * Whether the builder these facts describe is the Atlas release the declaration names.
  * A release or release-candidate builder must carry exactly `atlas.version`. An edge builder
- * (`0.0.0-edge.<commit>`) names no release; like the pack loader (`runningAtlasVersion`), it
- * stands for the package version it was built from, `runningVersion`. Returns problems.
+ * (`0.0.0-edge.<commit>`) names no release: it is accepted only for a local build, with
+ * `localBuilder` (ATLAS_BUILDER_LOCAL, which build.sh passes into the builder and the build),
+ * and then, like the pack loader (`runningAtlasVersion`), it stands for the package version it
+ * was built from, `runningVersion`. Without it an edge builder never yields a release tag.
+ * Returns problems.
  */
-export function builderProblems({ declaration, facts, runningVersion }) {
+export function builderProblems({
+  declaration,
+  facts,
+  runningVersion,
+  localBuilder = "",
+}) {
   const problems = [];
   const missing = missingFacts(facts);
   if (missing.length) {
@@ -120,10 +128,16 @@ export function builderProblems({ declaration, facts, runningVersion }) {
     return problems;
   }
   const declared = declaration.atlas.version;
+  const edge = EDGE.test(facts.version);
+  const local = typeof localBuilder === "string" && localBuilder !== "";
+  if (edge && !local)
+    problems.push(
+      `this builder is the edge build ${facts.version}, not an Atlas release; an edge builder builds only with ATLAS_BUILDER_LOCAL set (build.sh), never under a release tag`,
+    );
   const matches =
     declared === facts.version ||
-    (EDGE.test(facts.version) && declared === runningVersion);
-  if (!matches)
+    (edge && local && declared === runningVersion);
+  if (!matches && !(edge && !local))
     problems.push(
       `${EDITION_FILE}: atlas.version "${declared}" is not this builder's Atlas ${facts.version}${EDGE.test(facts.version) ? ` (an edge build of ${runningVersion})` : ""}; atlas.builder names another release`,
     );
@@ -137,7 +151,9 @@ export function builderProblems({ declaration, facts, runningVersion }) {
 /**
  * The check the template's build stage runs (`atlas pack check --edition <path> --in-build`):
  * the builder is the release the declaration names, and every build argument in `env` equals
- * the value `editionBuildArgs` gives (the build time: its shape only). Returns problems.
+ * the value `editionBuildArgs` gives (the build time: its shape only). An edge builder passes
+ * only with the build argument ATLAS_BUILDER_LOCAL, which build.sh sets with its local builder.
+ * Returns problems.
  */
 export function inBuildProblems({
   declaration,
@@ -146,7 +162,12 @@ export function inBuildProblems({
   env,
   runningVersion,
 }) {
-  const problems = builderProblems({ declaration, facts, runningVersion });
+  const problems = builderProblems({
+    declaration,
+    facts,
+    runningVersion,
+    localBuilder: env.ATLAS_BUILDER_LOCAL,
+  });
   if (missingFacts(facts).length) return problems;
   const expected = editionBuildArgs({
     declaration,

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-29T12:16:42Z"
+timestamp: "2026-11-29T21:52:31Z"
 status: "current"
 ---
 
@@ -2192,6 +2192,20 @@ Completed 2026-11-24. Roadmap item: [DG-390](/Roadmap/completed/DG-390-builder-i
 - `scripts/dev-managed.mjs`
 - `scripts/smoke-builder-image.mjs`
 - `scripts/builder-parity.mjs`
+
+### DG-391 — Release scripts, channels and the upgrade check
+
+Completed 2026-11-29. Roadmap item: [DG-391](/Roadmap/completed/DG-391-release-scripts-channels-and/item.md).
+
+**Shipped:** Release scripts run contract A7's six steps locally (build four labelled images, push with fixed tags that never move and rc/stable moving tags that keep the pushed digest, upgrade check, manifest) with a disabled workflow running the same commands; live proof at 7a8074cc passed all six steps against a throwaway registry with clean cleanup; landed 865cc09c, gate green (392 s).
+
+**Planned vs delivered:** The first live proof (2026-11-24) could not push from the Docker Desktop VM to a loopback registry and the second (2026-11-29, 24b9704a) failed because a single-source imagetools copy re-wrapped the index; fix round wp/DG-391-c added --prefer-index=false and prefix-tag cleanup.
+
+**Known gaps:** Upgrade guarantee is enforced from 1.0.0 (owner decision 2026-11-21): the check ran unenforced against the same release, so a real previous-minor upgrade is first proven at the first release after 1.0.0.; Nothing published to a public registry and the workflow stays disabled until the owner asks; multi-arch builds from 1.0.0.; live-proof.sh cleanup and refusal have no automated test (reviewer non-blocking finding).
+
+**Where the code lives:**
+
+- `scripts/release/`
 
 ### DG-408 — Heading ids on the remaining write paths
 

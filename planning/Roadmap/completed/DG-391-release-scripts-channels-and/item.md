@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Release scripts, channels and the upgrade check"
 description: "One set of scripts builds, tags and pushes the four images for a release, moves the channel tags, and proves the previous minor release still runs on the migrated database, with no dependency on GitHub Actions."
 tags: ["roadmap", "DG-391"]
-timestamp: "2026-11-29T22:40:00Z"
-status: "active"
+timestamp: "2026-11-29T21:52:31Z"
+status: "done"
 depends_on: ["DG-389", "DG-390"]
 mcp: "n/a: release tooling, no hosted capability"
 ---

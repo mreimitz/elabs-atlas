@@ -12,6 +12,7 @@
   - Still open: the full live proof (lead, one run).
 
 * **Reviewer findings closed; live proof prepared, not run (builder DG-391-b).** `release.mjs` now refuses a staging registry equal to the release registry and an unreadable `--changes` file before any build, each with a test that fails without the fix. The workflow (still off) takes `staging_registry`, `previous_release_runs` and four contract-change inputs, and its header names QEMU for arm64, the staging registry and the inputs it cannot take. The proof-stamp comment now says a stamp is trusted local state. `release-build-images.test.mjs` removes its temporary directories. `scripts/release/live-proof.sh` (and "Live proof" in `docs/release-artifacts.md`) is the one-run proof against a throwaway registry on a Docker network; it has not been run.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-11-24
 

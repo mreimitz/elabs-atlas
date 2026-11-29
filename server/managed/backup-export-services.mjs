@@ -1628,12 +1628,11 @@ async function readReviews(tx, { documents, liveFolderIds, tenantId }) {
     },
   );
   // Every open folder publication request of a live folder, with the
-  // folders and documents it captured.
+  // folders and documents it captured. Each statement is one plain string,
+  // so the backup role review (managed-db-roles.test.mjs) reads it.
   const folderPublications = new Map();
-  const liveSource =
-    "JOIN folders s ON s.id=p.source_folder_id AND s.deleted_at IS NULL WHERE p.status IN ('submitted','publishing')";
   await pages(
-    `SELECT p.id, p.tenant_id, p.mode, p.status, p.requester_id, p.source_folder_id, p.destination_folder_id, p.public_folder_id, p.summary, p.created_at FROM folder_publications p ${liveSource} AND ($1::uuid IS NULL OR p.id>$1) ORDER BY p.id LIMIT $2`,
+    "SELECT p.id, p.tenant_id, p.mode, p.status, p.requester_id, p.source_folder_id, p.destination_folder_id, p.public_folder_id, p.summary, p.created_at FROM folder_publications p JOIN folders s ON s.id=p.source_folder_id AND s.deleted_at IS NULL WHERE p.status IN ('submitted','publishing') AND ($1::uuid IS NULL OR p.id>$1) ORDER BY p.id LIMIT $2",
     (r) => [r?.id ?? null],
     (r) => {
       tenantOf(r.tenant_id);
@@ -1668,7 +1667,7 @@ async function readReviews(tx, { documents, liveFolderIds, tenantId }) {
     return record;
   };
   await pages(
-    `SELECT f.folder_publication_id, f.source_folder_id, f.public_folder_id, f.public_parent_id, f.action, f.name, f.depth FROM folder_publication_folders f JOIN folder_publications p ON p.id=f.folder_publication_id ${liveSource} AND ($1::uuid IS NULL OR (f.folder_publication_id, f.source_folder_id)>($1::uuid, $2::uuid)) ORDER BY f.folder_publication_id, f.source_folder_id LIMIT $3`,
+    "SELECT f.folder_publication_id, f.source_folder_id, f.public_folder_id, f.public_parent_id, f.action, f.name, f.depth FROM folder_publication_folders f JOIN folder_publications p ON p.id=f.folder_publication_id JOIN folders s ON s.id=p.source_folder_id AND s.deleted_at IS NULL WHERE p.status IN ('submitted','publishing') AND ($1::uuid IS NULL OR (f.folder_publication_id, f.source_folder_id)>($1::uuid, $2::uuid)) ORDER BY f.folder_publication_id, f.source_folder_id LIMIT $3",
     (r) => [r?.folder_publication_id ?? null, r?.source_folder_id ?? null],
     (r) => {
       const name = textOrNull(r.name);
@@ -1684,7 +1683,7 @@ async function readReviews(tx, { documents, liveFolderIds, tenantId }) {
     },
   );
   await pages(
-    `SELECT i.folder_publication_id, i.position, i.source_document_id, i.source_revision_id, i.source_folder_id, i.public_document_id, i.action, i.kind, i.title, i.content_hash FROM folder_publication_items i JOIN folder_publications p ON p.id=i.folder_publication_id ${liveSource} AND ($1::uuid IS NULL OR (i.folder_publication_id, i.position)>($1::uuid, $2::int)) ORDER BY i.folder_publication_id, i.position LIMIT $3`,
+    "SELECT i.folder_publication_id, i.position, i.source_document_id, i.source_revision_id, i.source_folder_id, i.public_document_id, i.action, i.kind, i.title, i.content_hash FROM folder_publication_items i JOIN folder_publications p ON p.id=i.folder_publication_id JOIN folders s ON s.id=p.source_folder_id AND s.deleted_at IS NULL WHERE p.status IN ('submitted','publishing') AND ($1::uuid IS NULL OR (i.folder_publication_id, i.position)>($1::uuid, $2::int)) ORDER BY i.folder_publication_id, i.position LIMIT $3",
     (r) => [r?.folder_publication_id ?? null, r?.position ?? null],
     (r) => {
       if (!CONTENT_HASH.test(r.content_hash ?? "")) throw inconsistent();

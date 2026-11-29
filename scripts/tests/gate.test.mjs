@@ -35,9 +35,10 @@ const fixture = {
   "src/glob.ts":
     'export const all = import.meta.glob("../workspace/starters/*/*.yaml");\n',
   "src/orphan.ts": "export const orphan = 1;\n",
-  // Help text naming a folder word is not a path: no dependency on src/lazy/.
+  // Help text naming a folder word is not a path: no dependency on src/lazy/. Nor is a folder
+  // in the reader's home (`~/.claude/hooks/`): no dependency on this repository's .claude/hooks/.
   "src/prose.ts":
-    'export const hint = "A part saved under lazy/ loads later.";\n',
+    'export const hint = "A part saved under lazy/ loads later.";\nexport const home = "Add it to your hooks (~/.claude/hooks/).";\n',
   "workspace/starters/x/one.yaml": "a: 1\n",
   "scripts/fixtures/data/one.json": "{}",
   "scripts/tests/helper.mjs": "export const helper = 1;\n",
@@ -97,6 +98,7 @@ test("dynamic imports, CSS, globs, joined paths and fixture folders count; prose
   assert.deepEqual(files(["scripts/tests/unrelated.test.mjs"]), [
     "scripts/tests/unrelated.test.mjs",
   ]);
+  assert.deepEqual(files([".claude/hooks/h.mjs"]), []);
 });
 
 test("toolchain files, deleted code and wide changes run the whole suite", () => {

@@ -525,6 +525,14 @@ test("every statement of the backup modules is covered by 30-backup-role.sql, co
   ])
     assert.ok(columnsOf[table]?.has(column), `${table}.${column}`);
   const backupCode = backupSources.map((s) => s.text).join("\n");
+  // The statement reader below reads double-quoted strings only, so a statement in a template
+  // literal (or built from one) would escape the review: every statement is one plain string.
+  for (const m of backupCode.matchAll(/`[^`]*`/g))
+    assert.doesNotMatch(
+      m[0],
+      /\b(?:SELECT|INSERT|WITH|FROM|JOIN|WHERE)\b/,
+      `a backup statement in a template literal escapes this review: ${m[0].slice(0, 80)}`,
+    );
   assert.doesNotMatch(
     backupCode,
     /\b(?:UPDATE\s+(?:public\.)?[a-z_]+\s+SET|DELETE FROM|TRUNCATE|FOR (?:UPDATE|SHARE|NO KEY UPDATE|KEY SHARE))\b/,

@@ -15,7 +15,8 @@ export type StoryCode =
   | "L-410"
   | "L-411"
   | "L-412"
-  | "L-413";
+  | "L-413"
+  | "L-414";
 
 export interface StoryCodeInfo {
   severity: "error" | "warn";

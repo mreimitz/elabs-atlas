@@ -98,6 +98,8 @@ function referencesOf(code, test) {
     const token = match[0].replace(/\.+$/, "");
     const end = match.index + match[0].length;
     if (text.startsWith("${", end)) continue; // `${root}src/${path}`: only a prefix
+    // `~/.claude/skills/` is a folder in the reader's home, never one of this repository's.
+    if (text[match.index - 1] === "~") continue;
     if (/^[./]*$/.test(token)) continue;
     if (!token.includes("/") && !TARGET.test(token)) continue;
     out.add(token);

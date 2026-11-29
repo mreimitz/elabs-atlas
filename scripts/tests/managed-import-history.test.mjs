@@ -1092,10 +1092,21 @@ test("git reading stays out of the request-serving runtime", () => {
     names.some((n) => n.includes("/")),
     "nested files are scanned",
   );
+  // A module specifier: the name starts the string or follows a path separator, so a value
+  // that merely ends in the words (the backup's `history: "backup-repository-git-history"`
+  // scope) is not an import.
+  const reference = /["'/]git-history(?:\.mjs)?["']/;
+  for (const specifier of [
+    'from "./git-history.mjs"',
+    "import('../git-history.mjs')",
+    'from "git-history"',
+  ])
+    assert.match(specifier, reference, specifier);
+  assert.doesNotMatch('"backup-repository-git-history"', reference);
   for (const name of names)
     assert.doesNotMatch(
       readFileSync(new URL(name, dir), "utf8"),
-      /git-history(?:\.mjs)?["']/,
+      reference,
       name,
     );
 });

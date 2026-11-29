@@ -1181,6 +1181,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // advisory lock and then gates with c.authenticate(tx) before reading
     // receipts) and the private-draft create (guard(tx) first, the same way).
     "markdown-import-services.mjs": 3,
+    // DG-343 (D4c) MCP retry key: the find and the record of a key's first
+    // answer (each gates directly with c.authenticate(tx, actor) before the
+    // key's lock and the idempotency store read).
+    "mcp-retries.mjs": 2,
     // DG-204 draft lock: read (with presence), acquire, release, takeover
     // request, answer and takeover; each gates through enter(tx), which calls
     // c.authenticate(tx) first.
@@ -1204,6 +1208,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-143 reader change marks: the visit (gates directly with
     // c.authenticate(tx)).
     "reader-marks-services.mjs": 1,
+    // DG-80 operator restore: one item per transaction (gates directly with
+    // c.authenticate(tx, actor), then the administrator check, before the
+    // source lock and any repository call).
+    "restore-services.mjs": 1,
     "review-services.mjs": 1,
     // DG-245 search index backfill: missing rows and the repair of
     // unextracted rows (reviewed exemption).

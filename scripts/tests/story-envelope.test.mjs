@@ -58,6 +58,7 @@ test("each story code has one lint fixture that reports that code alone, with it
     "L-411",
     "L-412",
     "L-413",
+    "L-414",
   ]);
   assert.deepEqual(
     lint.map((f) => f.name.slice("lint/".length, "lint/".length + 5)),

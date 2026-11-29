@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-414",
+    "severity": "warn",
+    "stage": "story",
+    "message": "Scene sc-picture: duration 301 is not a whole number of seconds from 1 to 300.",
+    "line": 13,
+    "sceneId": "sc-picture",
+    "repair": "Write the seconds as a whole number from 1 to 300, or remove the duration to use the story's default."
+  }
+]

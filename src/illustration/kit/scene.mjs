@@ -1,8 +1,10 @@
 /**
- * The renderer: orders parts (depth sort in iso, role order in flat), wraps
- * each in a `g` carrying the contract's part attributes, sizes the view box
- * to the drawing plus padding, and serialises SVG plus its sidecar meta.
+ * The renderer: orders parts (depth sort along the camera's view in iso, role
+ * order in flat), wraps each in a `g` carrying the contract's part
+ * attributes, sizes the view box to the drawing plus padding, and serialises
+ * SVG plus its sidecar meta.
  */
+import { iso } from "./camera.mjs";
 import { CELL, CLOCK, FONT, LEVEL } from "./tokens.mjs";
 import { geometry, rectOf, unionRect } from "./svg.mjs";
 
@@ -18,34 +20,51 @@ const ROLE_RANK = {
   label: 3,
 };
 
-/** Is world box `a` drawn behind `b`? true, false, or null (no separating axis). */
-export function behind(a, b) {
+// DG-470: depth comes from a camera's view direction (`camera.mjs`); without one, the iso view.
+const ISO_VIEW = iso().view;
+
+/**
+ * Is world box `a` drawn behind `b` for the view direction `view` (default iso)? true, false,
+ * or null (no separating axis).
+ */
+export function behind(a, b, view = ISO_VIEW) {
   for (let i = 0; i < 3; i += 1) {
-    if (a[i + 3] <= b[i] + 1e-6) return true;
-    if (b[i + 3] <= a[i] + 1e-6) return false;
+    if (view[i] === 0) continue;
+    // Wholly lower on an axis is farther when the viewer is on its + side.
+    if (a[i + 3] <= b[i] + 1e-6) return view[i] > 0;
+    if (b[i + 3] <= a[i] + 1e-6) return view[i] < 0;
   }
   return null;
 }
 
-const centreSum = (b) => (b[0] + b[3] + b[1] + b[4] + b[2] + b[5]) / 2;
+/** A box centre's nearness along `v` (larger is nearer). */
+const centreSum = (b, v) =>
+  (b[0] * v[0] +
+    b[3] * v[0] +
+    b[1] * v[1] +
+    b[4] * v[1] +
+    b[2] * v[2] +
+    b[5] * v[2]) /
+  2;
 const overlaps = (r, s) =>
   r.x0 < s.x1 && s.x0 < r.x1 && r.y0 < s.y1 && s.y0 < r.y1;
 
 /**
- * Depth-sort items `{ box, rect }` (world box, screen rect): only pairs
- * whose screen rectangles overlap constrain the order; ties keep the input
- * order; a cycle breaks at the farthest remaining item.
+ * Depth-sort items `{ box, rect }` (world box, screen rect) for the view
+ * direction `view` (default iso): only pairs whose screen rectangles overlap
+ * constrain the order; ties keep the input order; a cycle breaks at the
+ * farthest remaining item.
  */
-export function depthSort(items) {
+export function depthSort(items, view = ISO_VIEW) {
   const n = items.length;
   const after = Array.from({ length: n }, () => new Set());
   const indegree = new Array(n).fill(0);
   for (let i = 0; i < n; i += 1)
     for (let j = i + 1; j < n; j += 1) {
       if (!overlaps(items[i].rect, items[j].rect)) continue;
-      let order = behind(items[i].box, items[j].box);
+      let order = behind(items[i].box, items[j].box, view);
       if (order === null)
-        order = centreSum(items[i].box) <= centreSum(items[j].box);
+        order = centreSum(items[i].box, view) <= centreSum(items[j].box, view);
       const [first, second] = order ? [i, j] : [j, i];
       if (!after[first].has(second)) {
         after[first].add(second);
@@ -64,8 +83,8 @@ export function depthSort(items) {
     if (pick < 0) {
       let best = Infinity;
       for (let i = 0; i < n; i += 1)
-        if (!done[i] && centreSum(items[i].box) < best) {
-          best = centreSum(items[i].box);
+        if (!done[i] && centreSum(items[i].box, view) < best) {
+          best = centreSum(items[i].box, view);
           pick = i;
         }
     }
@@ -139,7 +158,7 @@ export function serialize(node, depth = 0) {
 
 // --------------------------------------------------------------- render
 
-function partNode(p) {
+function partNode(p, view) {
   const attrs = { "data-part": p.id, "data-role": p.role };
   if (p.hover && p.hover !== "none") attrs["data-hover"] = p.hover;
   if (p.axis) attrs["data-axis"] = p.axis;
@@ -147,7 +166,7 @@ function partNode(p) {
   if (p.motion) attrs["data-motion"] = p.motion;
   const children = [
     ...p.elements,
-    ...orderChildren(p.parts ?? []).map(partNode),
+    ...orderChildren(p.parts ?? [], view).map((c) => partNode(c, view)),
   ];
   return { name: "g", attrs, children, text: "" };
 }
@@ -157,7 +176,7 @@ function partNode(p) {
  * depth-sorted like the top level (DG-182: a scene group holds a plinth, a
  * hero and floating cards that overlap on screen), then the rest in order.
  */
-function orderChildren(parts) {
+function orderChildren(parts, view) {
   const decor = parts.filter((p) => p.role === "decor");
   const boxed = parts.filter((p) => p.box && p.role !== "decor");
   const rest = parts.filter((p) => !decor.includes(p) && !boxed.includes(p));
@@ -165,8 +184,9 @@ function orderChildren(parts) {
     boxed.map((p) => ({
       part: p,
       box: p.box,
-      rect: nodeRect(partNode(p)) ?? { x0: 0, y0: 0, x1: 0, y1: 0 },
+      rect: nodeRect(partNode(p, view)) ?? { x0: 0, y0: 0, x1: 0, y1: 0 },
     })),
+    view,
   ).map((i) => i.part);
   return [...decor, ...sorted, ...rest];
 }
@@ -195,15 +215,42 @@ function collect(parts, parent, out = []) {
   return out;
 }
 
+/**
+ * The sidecar's camera. iso keeps its fixed record. DG-470: another 3D camera (the 2:1
+ * `dimetric` one, or any `orthographic` one) records its kind, cells, the screen angle of its
+ * x ground axis below the horizontal (degrees, two decimals; 26.57 for 2:1) and the azimuth
+ * and elevation it was made with.
+ */
 function cameraMeta(camera) {
-  return camera.kind === "iso"
-    ? {
-        kind: "iso",
-        cell: camera.cell ?? CELL,
-        level: camera.level ?? LEVEL,
-        angle: 30,
-      }
-    : { kind: "flat", grid: camera.grid };
+  if (camera.kind === "iso")
+    return {
+      kind: "iso",
+      cell: camera.cell ?? CELL,
+      level: camera.level ?? LEVEL,
+      angle: 30,
+    };
+  if (camera.kind === "flat" || !camera.view)
+    return { kind: "flat", grid: camera.grid };
+  const [ax, ay] = camera.axes.x;
+  const angle = (Math.atan2(Math.abs(ay), Math.abs(ax)) * 180) / Math.PI;
+  return {
+    kind: camera.kind,
+    cell: camera.cell ?? CELL,
+    level: camera.level ?? LEVEL,
+    angle: Number(angle.toFixed(2)),
+    azimuth: camera.azimuth,
+    elevation: camera.elevation,
+  };
+}
+
+/**
+ * The sidecar's projection: the space its parts live in, `flat` (the page) or `iso` (the 3D
+ * world in cells and levels, parts placed by world boxes). DG-470: every 3D camera draws in the
+ * `iso` space, the 2:1 one too; `camera.kind` in the sidecar names the camera itself. The
+ * vocabulary stays the two values the dialect and the audit know.
+ */
+function projectionOf(camera) {
+  return camera.kind === "flat" || !camera.view ? camera.kind : "iso";
 }
 
 /**
@@ -234,10 +281,12 @@ export function render(
     if (seen.has(part.id)) throw new Error(`duplicate part id "${part.id}"`);
     seen.add(part.id);
   }
-  const nodes = new Map(parts.map((p) => [p, partNode(p)]));
+  // A 3D camera depth-sorts along its view; group children of a flat drawing keep the iso order.
+  const view = camera.kind === "flat" ? null : camera.view;
+  const nodes = new Map(parts.map((p) => [p, partNode(p, view ?? ISO_VIEW)]));
   const rects = new Map(parts.map((p) => [p, nodeRect(nodes.get(p))]));
   let ordered;
-  if (camera.kind === "iso") {
+  if (view) {
     const boxed = parts.filter((p) => p.box);
     const rest = parts.filter((p) => !boxed.includes(p));
     const sorted = depthSort(
@@ -246,6 +295,7 @@ export function render(
         box: p.box,
         rect: rects.get(p) ?? { x0: 0, y0: 0, x1: 0, y1: 0 },
       })),
+      view,
     ).map((i) => i.part);
     rest.sort((a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role]);
     ordered = [
@@ -305,7 +355,7 @@ export function render(
     contract: CONTRACT,
     title,
     family,
-    projection: camera.kind,
+    projection: projectionOf(camera),
     camera: cameraMeta(camera),
     size: { width, height },
     viewBox: [x0, y0, width, height],

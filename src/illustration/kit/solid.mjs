@@ -6,9 +6,16 @@
  * shape turns: silhouettes (one neighbour hidden) and creases (two faces of different smooth
  * groups). Details (`decals`) are drawn flat onto a face in that face's projection.
  *
- * World units are pixels, z up; the viewer looks along (-1, -1, -1) as in `camera.mjs`.
+ * World units are pixels, z up. DG-470: which faces are seen, which way a side turns and what
+ * is nearer all come from the camera (`view`, `right` in `camera.mjs`); the helpers that take no
+ * camera use the iso camera's.
+ * DG-470: `drawSolids(cam, solids, { arcs: true })` writes circular footprints, rounded corners
+ * and circular face details as exact elliptical arc commands, with the silhouette lines of a
+ * curved side at the arcs' tangent points. The option is off by default: without it every path
+ * is the polyline the kit has always written, byte for byte.
  * Nothing here names a raw colour: fills and strokes are tokens, painted by `paint`.
  */
+import { iso } from "./camera.mjs";
 import { iconElementFrom } from "./icon-core.mjs";
 import { STROKE, FONT, paint } from "./tokens.mjs";
 
@@ -18,7 +25,19 @@ const unit = (v) => {
   const l = Math.hypot(v[0], v[1], v[2]) || 1;
   return [v[0] / l, v[1] / l, v[2] / l];
 };
-const VIEW = [1, 1, 1];
+const ISO = iso();
+
+/**
+ * DG-470: the exact curves behind sampled outlines, for the arc option. A profile made by
+ * `circleProfile` or `roundRectProfile` maps to its pieces in the profile plane (`arc`: centre
+ * `c`, radius `r`, parameters `t0` to `t1`; `line`: `p0` to `p1`); a curved solid maps to the
+ * pieces of its side (radius `[low, high]`), its axis, its two levels `a` and its side slope.
+ * Weak maps keep the polylines and solids exactly the plain data they have always been.
+ * The curves are keyed on the profile array itself, so treat a profile as immutable: a profile
+ * moved or edited in place keeps its old curves and would draw arcs at the old position.
+ */
+const CURVES = new WeakMap();
+const SOLID_CURVES = new WeakMap();
 
 /** Default face tones, by orientation. */
 export const FACE_TONES = Object.freeze({
@@ -27,14 +46,17 @@ export const FACE_TONES = Object.freeze({
   right: "shade",
 });
 
-/** Does the viewer see a face with normal `n`? */
-export const facesViewer = (n) => dot(n, VIEW) > EPS;
+/** Does the viewer of camera `cam` (default iso) see a face with normal `n`? */
+export const facesViewer = (n, cam = ISO) => dot(n, cam.view) > EPS;
 
-/** The orientation class of a normal: `top`, `bottom`, `left` (+y) or `right` (+x). */
-export function orientation(n) {
+/**
+ * The orientation class of a normal in camera `cam` (default iso): `top`, `bottom`, or the
+ * screen side a side face turns to, `left` (in iso the +y face) or `right` (the +x face).
+ */
+export function orientation(n, cam = ISO) {
   if (n[2] > 0.5) return "top";
   if (n[2] < -0.5) return "bottom";
-  return n[1] >= n[0] ? "left" : "right";
+  return dot(n, cam.right) <= 0 ? "left" : "right";
 }
 
 function face(pts, n, smooth) {
@@ -109,15 +131,29 @@ export function extrudeSolid(profile, axis, a0, a1, o = {}) {
     const n = axisVector(axis, q1 - q0, -(p1 - p0), 0);
     faces.push(face([low[i], low[j], high[j], high[i]], n, group));
   }
-  return finish(faces, o, { convex: convex2d(pts) });
+  const solid = finish(faces, o, { convex: convex2d(pts) });
+  // A smooth side over a known curve (not reversed, so its pieces run as its points do).
+  const pieces = pts === profile && o.smooth ? CURVES.get(profile) : null;
+  if (pieces)
+    SOLID_CURVES.set(solid, {
+      axis,
+      a: [a0, a1],
+      slope: 0,
+      pieces: pieces.map((p) =>
+        p.kind === "arc" ? { ...p, r: [p.r, p.r] } : p,
+      ),
+    });
+  return solid;
 }
 
 /** A ring of `seg` points around (cx, cy). */
 export function circleProfile(cx, cy, r, seg = 40) {
-  return Array.from({ length: seg }, (_, i) => {
+  const out = Array.from({ length: seg }, (_, i) => {
     const a = (i / seg) * Math.PI * 2;
     return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
   });
+  CURVES.set(out, [{ kind: "arc", c: [cx, cy], r, t0: 0, t1: Math.PI * 2 }]);
+  return out;
 }
 
 /** A rectangle with corners rounded by `r` (`seg` points per corner). */
@@ -142,6 +178,23 @@ export function roundRectProfile(x, y, w, d, r, seg = 6) {
       const a = ((a0 + (90 * s) / seg) * Math.PI) / 180;
       out.push([cx + rr * Math.cos(a), cy + rr * Math.sin(a)]);
     }
+  const pieces = [];
+  corners.forEach(([cx, cy, a0], i) => {
+    const t0 = (a0 * Math.PI) / 180;
+    pieces.push({ kind: "arc", c: [cx, cy], r: rr, t0, t1: t0 + Math.PI / 2 });
+    const [nx, ny, n0] = corners[(i + 1) % 4];
+    const p0 = [
+      cx + rr * Math.cos(t0 + Math.PI / 2),
+      cy + rr * Math.sin(t0 + Math.PI / 2),
+    ];
+    const p1 = [
+      nx + rr * Math.cos((n0 * Math.PI) / 180),
+      ny + rr * Math.sin((n0 * Math.PI) / 180),
+    ];
+    if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) > EPS)
+      pieces.push({ kind: "line", p0, p1 });
+  });
+  CURVES.set(out, pieces);
   return out;
 }
 
@@ -181,7 +234,14 @@ export function frustumSolid(cx, cy, z0, z1, r0, r1, o = {}) {
       r1 > EPS ? [low[i], low[j], high[j], high[i]] : [low[i], low[j], high[i]];
     faces.push(face(pts, n, group));
   }
-  return finish(faces, o, { convex: true });
+  const solid = finish(faces, o, { convex: true });
+  SOLID_CURVES.set(solid, {
+    axis: "z",
+    a: [z0, z1],
+    slope,
+    pieces: [{ kind: "arc", c: [cx, cy], r: [r0, r1], t0: 0, t1: Math.PI * 2 }],
+  });
+  return solid;
 }
 
 function finish(faces, o, { convex }) {
@@ -261,15 +321,17 @@ const pointText = ([x, y]) => `${r2(x)} ${r2(y)}`;
 const ringPath = (pts) => `M${pts.map(pointText).join("L")}Z`;
 const linePath = (pts) => `M${pts.map(pointText).join("L")}`;
 
-const toneOf = (solid, f) => {
-  const o = orientation(f.n);
+const toneOf = (solid, f, cam) => {
+  const o = orientation(f.n, cam);
   return solid.tones[o === "bottom" ? "top" : o];
 };
-const depth = (pts) =>
-  pts.reduce((s, p) => s + p[0] + p[1] + p[2], 0) / pts.length;
+/** Mean nearness of `pts` along the view direction `v` (larger is nearer). */
+const depth = (pts, v) =>
+  pts.reduce((s, p) => s + p[0] * v[0] + p[1] * v[1] + p[2] * v[2], 0) /
+  pts.length;
 
 /** Edges of a solid worth an outline: silhouettes and creases between smooth groups. */
-function outlineEdges(solid) {
+function outlineEdges(solid, cam) {
   const key = (p) => p.map((v) => v.toFixed(3)).join(",");
   const edges = new Map();
   solid.faces.forEach((f) =>
@@ -283,7 +345,7 @@ function outlineEdges(solid) {
   );
   const out = [];
   for (const e of edges.values()) {
-    const seen = e.faces.filter((f) => facesViewer(f.n));
+    const seen = e.faces.filter((f) => facesViewer(f.n, cam));
     if (!seen.length) continue;
     const [f, g] = e.faces;
     const turn =
@@ -297,23 +359,26 @@ function outlineEdges(solid) {
 }
 
 /**
- * The SVG nodes for `solids` in the iso camera `cam`, back to front within this list (the
- * caller depth-sorts parts). `icons` resolves an icon decal (as in `primitives.mjs`).
+ * The SVG nodes for `solids` in the 3D camera `cam` (`iso`), back to front within this list
+ * (the caller depth-sorts parts). `icons` resolves an icon decal (as in `primitives.mjs`).
  */
-export function drawSolids(cam, solids, { icons } = {}) {
-  if (cam.kind !== "iso") throw new Error("solids need the iso camera");
+export function drawSolids(cam, solids, { icons, arcs = false } = {}) {
+  if (cam.kind === "flat" || !cam.view)
+    throw new Error("solids need a 3D camera such as iso");
   const out = [];
-  for (const solid of orderSolids(solids))
-    out.push(...drawSolid(cam, solid, icons));
+  for (const solid of orderSolids(solids, cam))
+    out.push(...drawSolid(cam, solid, icons, arcs));
   return out;
 }
 
-function drawSolid(cam, solid, icons) {
+function drawSolid(cam, solid, icons, arcs) {
+  if (arcs && SOLID_CURVES.has(solid))
+    return drawCurvedSolid(cam, solid, SOLID_CURVES.get(solid), icons);
   const out = [];
   const seen = solid.faces
-    .filter((f) => facesViewer(f.n))
-    .sort((a, b) => depth(a.pts) - depth(b.pts));
-  const edges = outlineEdges(solid);
+    .filter((f) => facesViewer(f.n, cam))
+    .sort((a, b) => depth(a.pts, cam.view) - depth(b.pts, cam.view));
+  const edges = outlineEdges(solid, cam);
   const P = (p) => cam.project(p);
   const edgePath = (list) =>
     list.map((e) => linePath([P(e.a), P(e.b)])).join("");
@@ -321,7 +386,7 @@ function drawSolid(cam, solid, icons) {
     // One path per run of faces in the same tone, then all outlines.
     let run = null;
     for (const f of seen) {
-      const tone = toneOf(solid, f);
+      const tone = toneOf(solid, f, cam);
       if (!run || run.tone !== tone) out.push((run = { tone, d: [] }));
       run.d.push(ringPath(f.pts.map(P)));
     }
@@ -344,7 +409,7 @@ function drawSolid(cam, solid, icons) {
   } else {
     // A concave solid can hide its own edges: each face with its outline, back to front.
     for (const f of seen) {
-      const tone = toneOf(solid, f);
+      const tone = toneOf(solid, f, cam);
       out.push(
         node("path", {
           d: ringPath(f.pts.map(P)),
@@ -364,21 +429,40 @@ function drawSolid(cam, solid, icons) {
     }
   }
   for (const { where, shapes } of solid.decals)
-    out.push(...decalNodes(cam, faceFrame(solid.box, where), shapes, icons));
+    out.push(
+      ...decalNodes(
+        cam,
+        faceFrame(solid.box, where),
+        shapes,
+        icons,
+        arcs ? { arcs } : undefined,
+      ),
+    );
   return out;
 }
 
-/** Order solids back to front by their world boxes (a separating axis, else the centre sum). */
-export function orderSolids(solids) {
+/**
+ * Order solids back to front for camera `cam` (default iso) by their world boxes: a separating
+ * axis the view runs along, else the centre's nearness along the view.
+ */
+export function orderSolids(solids, cam = ISO) {
+  const v = cam.view;
   const left = [...solids];
   const out = [];
   const before = (a, b) => {
     for (let i = 0; i < 3; i += 1) {
-      if (a.box[i + 3] <= b.box[i] + EPS) return true;
-      if (b.box[i + 3] <= a.box[i] + EPS) return false;
+      if (v[i] === 0) continue;
+      // Wholly lower on an axis is farther when the viewer is on its + side.
+      if (a.box[i + 3] <= b.box[i] + EPS) return v[i] > 0;
+      if (b.box[i + 3] <= a.box[i] + EPS) return v[i] < 0;
     }
     const c = (x) =>
-      x.box[0] + x.box[3] + x.box[1] + x.box[4] + x.box[2] + x.box[5];
+      x.box[0] * v[0] +
+      x.box[3] * v[0] +
+      x.box[1] * v[1] +
+      x.box[4] * v[1] +
+      x.box[2] * v[2] +
+      x.box[5] * v[2];
     return c(a) <= c(b);
   };
   while (left.length) {
@@ -386,6 +470,294 @@ export function orderSolids(solids) {
     if (i < 0) i = 0;
     out.push(...left.splice(i, 1));
   }
+  return out;
+}
+
+// -------------------------------------------------------------- exact arcs
+
+const QUARTER = Math.PI / 2;
+
+/**
+ * Path commands along the ellipse `centre + a cos t + b sin t` (screen) from parameter `t0` to
+ * `t1`: one arc command per quarter turn or less, so no command spans a half turn, where a
+ * rounded radius would move the centre a reader computes. An ellipse seen edge on is a segment
+ * and is written as lines.
+ */
+function arcCommands(centre, a, b, t0, t1) {
+  const at = (t) => [
+    centre[0] + a[0] * Math.cos(t) + b[0] * Math.sin(t),
+    centre[1] + a[1] * Math.cos(t) + b[1] * Math.sin(t),
+  ];
+  // The principal radii and rotation from the conjugate half diameters a and b.
+  const qxx = a[0] * a[0] + b[0] * b[0];
+  const qyy = a[1] * a[1] + b[1] * b[1];
+  const qxy = a[0] * a[1] + b[0] * b[1];
+  const mean = (qxx + qyy) / 2;
+  const spread = Math.hypot((qxx - qyy) / 2, qxy);
+  const rx = Math.sqrt(mean + spread);
+  const ry = Math.sqrt(Math.max(0, mean - spread));
+  const n = Math.max(1, Math.ceil(Math.abs(t1 - t0) / QUARTER - 1e-9));
+  let out = "";
+  if (rx < EPS) return out;
+  if (ry < 1e-3) {
+    for (let s = 1; s <= n * 4; s += 1)
+      out += `L${pointText(at(t0 + ((t1 - t0) * s) / (n * 4)))}`;
+    return out;
+  }
+  const phi = (Math.atan2(2 * qxy, qxx - qyy) * 90) / Math.PI;
+  // Rising t turns the positive way on screen (y down) when a turns to b positively.
+  const cross = a[0] * b[1] - a[1] * b[0];
+  const sweep = cross > 0 === t1 > t0 ? 1 : 0;
+  for (let s = 1; s <= n; s += 1)
+    out += `A${r2(rx)} ${r2(ry)} ${r2(phi)} 0 ${sweep} ${pointText(at(t0 + ((t1 - t0) * s) / n))}`;
+  return out;
+}
+
+const segStart = (s) =>
+  s.kind === "line"
+    ? s.p0
+    : [s.c[0] + s.r * Math.cos(s.t0), s.c[1] + s.r * Math.sin(s.t0)];
+
+/** Commands (no move) along pieces of a plane drawn by the affine map `proj`. */
+function chainCommands(segs, proj) {
+  let out = "";
+  for (const s of segs) {
+    if (s.kind === "line") {
+      out += `L${pointText(proj(s.p1))}`;
+      continue;
+    }
+    if (s.r < EPS) continue;
+    const c = proj(s.c);
+    const a = sub2(proj([s.c[0] + s.r, s.c[1]]), c);
+    const b = sub2(proj([s.c[0], s.c[1] + s.r]), c);
+    out += arcCommands(c, a, b, s.t0, s.t1);
+  }
+  return out;
+}
+
+/** A closed path along pieces of a plane; a last straight piece is the close itself. */
+function curvePath(segs, proj) {
+  const body = segs.at(-1)?.kind === "line" ? segs.slice(0, -1) : segs;
+  return `M${pointText(proj(segStart(segs[0])))}${chainCommands(body, proj)}Z`;
+}
+
+/** Roots of `f` on [t0, t1] (sign changes on a half-degree grid, then bisection). */
+function roots(f, t0, t1) {
+  const n = Math.max(4, Math.ceil((t1 - t0) / (Math.PI / 360)));
+  const out = [];
+  let prev = f(t0);
+  for (let k = 1; k <= n; k += 1) {
+    const t = t0 + ((t1 - t0) * k) / n;
+    const v = f(t);
+    if (v === 0 && k < n) out.push(t);
+    else if (prev !== 0 && Math.sign(prev) * Math.sign(v) < 0) {
+      let lo = t0 + ((t1 - t0) * (k - 1)) / n;
+      let hi = t;
+      for (let i = 0; i < 60; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (Math.sign(f(mid)) === Math.sign(prev)) lo = mid;
+        else hi = mid;
+      }
+      out.push((lo + hi) / 2);
+    }
+    prev = v;
+  }
+  return out;
+}
+
+/**
+ * A curved convex solid (`SOLID_CURVES`) drawn with exact arcs: its caps as closed curves, the
+ * seen part of its side as one region per tone between its two rings, outlined along the seen
+ * caps, the rings below the seen side and the silhouette lines where the side turns away (the
+ * tangent points, found from the camera's view).
+ */
+function drawCurvedSolid(cam, solid, curve, icons) {
+  const { axis, a, slope, pieces } = curve;
+  const right = cam.right ?? ISO.right;
+  const proj = (k) => (p) => cam.project(axisPoint(axis, p[0], p[1], a[k]));
+  const P = [proj(0), proj(1)];
+  const world = (k, p) => axisPoint(axis, p[0], p[1], a[k]);
+  const pointOf = (piece, k, t) =>
+    piece.kind === "line"
+      ? [
+          piece.p0[0] + (piece.p1[0] - piece.p0[0]) * t,
+          piece.p0[1] + (piece.p1[1] - piece.p0[1]) * t,
+        ]
+      : [
+          piece.c[0] + piece.r[k] * Math.cos(t),
+          piece.c[1] + piece.r[k] * Math.sin(t),
+        ];
+  const normalOf = (piece, t) =>
+    piece.kind === "line"
+      ? unit(
+          axisVector(
+            axis,
+            piece.p1[1] - piece.p0[1],
+            -(piece.p1[0] - piece.p0[0]),
+            0,
+          ),
+        )
+      : unit(axisVector(axis, Math.cos(t), Math.sin(t), slope));
+  // The side split where it turns away, changes screen side or tips past top or bottom.
+  const spans = [];
+  for (const piece of pieces) {
+    const [t0, t1] = piece.kind === "line" ? [0, 1] : [piece.t0, piece.t1];
+    let cuts = [t0, t1];
+    if (piece.kind === "arc") {
+      const n = (t) => normalOf(piece, t);
+      cuts = [
+        t0,
+        ...[
+          (t) => dot(n(t), cam.view),
+          (t) => dot(n(t), right),
+          (t) => n(t)[2] - 0.5,
+          (t) => n(t)[2] + 0.5,
+        ]
+          .flatMap((f) => roots(f, t0, t1))
+          .filter((t) => t > t0 + 1e-9 && t < t1 - 1e-9)
+          .sort((x, y) => x - y),
+        t1,
+      ];
+    }
+    for (let i = 0; i + 1 < cuts.length; i += 1) {
+      if (cuts[i + 1] - cuts[i] < 1e-9) continue;
+      const n = normalOf(piece, (cuts[i] + cuts[i + 1]) / 2);
+      spans.push({
+        piece,
+        from: cuts[i],
+        to: cuts[i + 1],
+        seen: facesViewer(n, cam),
+        tone: toneOf(solid, { n }, cam),
+      });
+    }
+  }
+  const seg = (s, k, back = false) => {
+    const [from, to] = back ? [s.to, s.from] : [s.from, s.to];
+    if (s.piece.kind === "line")
+      return {
+        kind: "line",
+        p0: pointOf(s.piece, k, from),
+        p1: pointOf(s.piece, k, to),
+      };
+    return { kind: "arc", c: s.piece.c, r: s.piece.r[k], t0: from, t1: to };
+  };
+  const forward = (list, k) =>
+    chainCommands(
+      list.map((s) => seg(s, k)),
+      P[k],
+    );
+  const backward = (list, k) =>
+    chainCommands(
+      [...list].reverse().map((s) => seg(s, k, true)),
+      P[k],
+    );
+  const startOf = (s, k) => P[k](pointOf(s.piece, k, s.from));
+  const endOf = (s, k) => P[k](pointOf(s.piece, k, s.to));
+  // Runs of seen spans, in order around the side.
+  const allSeen = spans.every((s) => s.seen);
+  const runs = [];
+  if (allSeen) runs.push(spans);
+  else {
+    const first = spans.findIndex((s) => !s.seen);
+    let run = null;
+    for (let i = 1; i <= spans.length; i += 1) {
+      const s = spans[(first + i) % spans.length];
+      if (!s.seen) run = null;
+      else {
+        if (!run) runs.push((run = []));
+        run.push(s);
+      }
+    }
+  }
+  const nearness = (pts) => depth(pts, cam.view);
+  const fills = [];
+  for (const run of runs) {
+    let group = null;
+    const groups = [];
+    for (const s of run) {
+      if (!group || group.tone !== s.tone)
+        groups.push((group = { tone: s.tone, spans: [] }));
+      group.spans.push(s);
+    }
+    for (const g of groups) {
+      const f = g.spans[0];
+      const l = g.spans.at(-1);
+      fills.push({
+        tone: g.tone,
+        d: `M${pointText(startOf(f, 0))}${forward(g.spans, 0)}L${pointText(endOf(l, 1))}${backward(g.spans, 1)}Z`,
+        depth: nearness(
+          g.spans.flatMap((s) =>
+            [0, 1].flatMap((k) => [
+              world(k, pointOf(s.piece, k, s.from)),
+              world(k, pointOf(s.piece, k, s.to)),
+            ]),
+          ),
+        ),
+      });
+    }
+  }
+  // The caps: a level whose ring has a size, facing its own way along the axis.
+  const caps = [0, 1].map((k) => {
+    const exists = pieces.some((p) => p.kind === "line" || p.r[k] > EPS);
+    const n = axisVector(axis, 0, 0, k ? 1 : -1);
+    return { k, exists, n, seen: exists && facesViewer(n, cam) };
+  });
+  const ringSegs = (k) => spans.map((s) => seg(s, k));
+  for (const cap of caps)
+    if (cap.seen)
+      fills.push({
+        tone: toneOf(solid, cap, cam),
+        d: curvePath(ringSegs(cap.k), P[cap.k]),
+        depth: nearness(
+          spans.map((s) => world(cap.k, pointOf(s.piece, cap.k, s.from))),
+        ),
+      });
+  fills.sort((x, y) => x.depth - y.depth);
+  const out = [];
+  let merged = null;
+  for (const f of fills) {
+    if (!merged || merged.tone !== f.tone)
+      out.push((merged = { tone: f.tone, d: [] }));
+    merged.d.push(f.d);
+  }
+  for (let i = 0; i < out.length; i += 1) {
+    const { tone, d } = out[i];
+    out[i] = node("path", {
+      d: d.join(""),
+      fill: paint(tone),
+      ...stroke(tone, STROKE.detail),
+    });
+  }
+  // Outlines: the seen caps whole; for each run, its silhouette lines and the rings of the caps
+  // not seen along it.
+  let line = "";
+  const [low, high] = caps;
+  if (!allSeen)
+    for (const run of runs) {
+      const f = run[0];
+      const l = run.at(-1);
+      line += `M${pointText(startOf(f, 1))}L${pointText(startOf(f, 0))}`;
+      line += low.seen ? `M${pointText(endOf(l, 0))}` : forward(run, 0);
+      line += `L${pointText(endOf(l, 1))}`;
+      if (!high.seen) line += backward(run, 1);
+    }
+  for (const cap of caps)
+    if (cap.seen || (allSeen && cap.exists))
+      line += curvePath(ringSegs(cap.k), P[cap.k]);
+  if (line)
+    out.push(
+      node("path", {
+        d: line,
+        fill: "none",
+        ...stroke(solid.line.stroke, solid.line.weight),
+      }),
+    );
+  for (const { where, shapes } of solid.decals)
+    out.push(
+      ...decalNodes(cam, faceFrame(solid.box, where), shapes, icons, {
+        arcs: true,
+      }),
+    );
   return out;
 }
 
@@ -425,7 +797,7 @@ function localRoundRect(u, v, w, h, r) {
  * - `{ screen: [u, v, w, h] }`: an inset display.
  * - `{ icon: "name", at: [u, v], size: 24 }`: an illustration icon (needs `icons`).
  */
-export function decalNodes(cam, frame, shapes, icons) {
+export function decalNodes(cam, frame, shapes, icons, { arcs = false } = {}) {
   const at = (u, v) =>
     cam.project([
       frame.o[0] + frame.u[0] * u + frame.v[0] * v,
@@ -444,7 +816,10 @@ export function decalNodes(cam, frame, shapes, icons) {
     } = {},
   ) =>
     node("path", {
-      d: (closed ? ringPath : linePath)(pts.map(([u, v]) => at(u, v))),
+      d:
+        arcs && closed && CURVES.has(pts)
+          ? curvePath(CURVES.get(pts), ([u, v]) => at(u, v))
+          : (closed ? ringPath : linePath)(pts.map(([u, v]) => at(u, v))),
       fill: paint(fill),
       ...(line === "none" ? {} : stroke(line, weight)),
       "stroke-dasharray": dash,

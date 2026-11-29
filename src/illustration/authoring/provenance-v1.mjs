@@ -62,7 +62,7 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/kit/camera.mjs": {
     source: "src/illustration/kit/camera.mjs",
-    sha256: "cf0c3c009e9c9f90b6c109bbb99cc82cc59a167c38376d41ab738c146d7d9a40",
+    sha256: "5602b1015339108f0091778973ddae47c54744c3b78023b017bc630470d6ccbf",
   },
   "src/illustration/kit/file.mjs": {
     source: "src/illustration/kit/file.mjs",
@@ -74,15 +74,15 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/kit/primitives.mjs": {
     source: "src/illustration/kit/primitives.mjs",
-    sha256: "83445c0c66104079811724bf771495933fff8f8753eaa038ac79b47118074647",
+    sha256: "3f6ab04120155e669295b5c51b96af47b79c272e8dc44d77e7e98b0b684b7ea1",
   },
   "src/illustration/kit/scene.mjs": {
     source: "src/illustration/kit/scene.mjs",
-    sha256: "e2411c85b80bcb4f3d45da6be437ceee296d4f3c377769c4490b1bf0d9338f9a",
+    sha256: "d1215bc234b93d8798dd3b462fb27444fde36cbc78f96ec2db9c910cd0e3438a",
   },
   "src/illustration/kit/solid.mjs": {
     source: "src/illustration/kit/solid.mjs",
-    sha256: "dcfb419f08d5d2c9f1c91ac26c3115b4482b1a7a1bc1c42a6da02988689281f7",
+    sha256: "9f630bec1292c21e2be28cdd88e6773e49abfe8a0f53fed8617e71cfe3c945fa",
   },
   "src/illustration/kit/svg.mjs": {
     source: "src/illustration/kit/svg.mjs",

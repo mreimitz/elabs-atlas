@@ -9,6 +9,9 @@
  * Positions: flat `at` is `[x, y]` pixels on the 8 px grid, sizes are
  * pixels; iso `at` is `[col, row, level]` cells, sizes are cells (width,
  * depth) and levels (height). Colours are token names only.
+ *
+ * DG-470: what this file says of iso holds for the 2:1 `dimetric()` camera too: the solid
+ * primitives (marked "iso only") draw in any 3D camera that sees the +x, +y and +z faces.
  */
 import { applyMatrix, multiply } from "./camera.mjs";
 import {
@@ -203,11 +206,7 @@ export function part(
   if (!HOVERS.has(h)) throw new Error(`part ${id}: unknown hover "${h}"`);
   const a =
     axis ??
-    (h === "lift" || h === "float"
-      ? cam.kind === "iso"
-        ? "z"
-        : "y"
-      : undefined);
+    (h === "lift" || h === "float" ? (is3d(cam) ? "z" : "y") : undefined);
   if (a != null && !["x", "y", "z"].includes(a))
     throw new Error(`part ${id}: unknown axis "${a}"`);
   if (slot != null && !SLOTS.has(slot))
@@ -400,9 +399,34 @@ function withDetails(solid, details) {
   return solid;
 }
 
+/**
+ * DG-470: true for a 3D camera (`iso`, the 2:1 `dimetric` or any `orthographic` one), false
+ * for `flat`.
+ */
+function is3d(cam) {
+  return cam.kind !== "flat" && Boolean(cam.view);
+}
+
+/**
+ * True when the primitives draw solids for `cam`, false for the flat camera. The primitives
+ * name the +y face `left` and the +x face `right` and draw the +z face as `top`, so a 3D
+ * camera must see all three (`iso` and `dimetric` do: azimuth 45); another one is refused.
+ */
+function solid3d(cam, what) {
+  if (!is3d(cam)) return false;
+  if (cam.kind === "iso") return true;
+  if (!cam.view.every((v) => v > 0))
+    throw new Error(
+      `${what} draws the +x, +y and +z faces; this camera (azimuth ${cam.azimuth}, elevation ${cam.elevation}) does not see all three`,
+    );
+  return true;
+}
+
 function isoOnly(cam, what) {
-  if (cam.kind !== "iso")
-    throw new Error(`${what} is a solid; it needs the iso camera`);
+  if (!solid3d(cam, what))
+    throw new Error(
+      `${what} is a solid; it needs a 3D camera (iso or dimetric)`,
+    );
 }
 
 /** A part drawn from solids; it lifts on hover (tint would flatten its shading). */
@@ -455,7 +479,7 @@ export const roundRect = (x, y, w, h, o = {}) =>
  */
 export function slab(cam, o) {
   const line = outline(o);
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "slab")) {
     const h = o.thickness != null ? o.thickness * cam.level : SLAB;
     const box = isoBox(cam, o.at, o.size, h);
     const [x0, y0, x1, y1, z1] = [box[0], box[1], box[3], box[4], box[5]];
@@ -502,7 +526,7 @@ export function slab(cam, o) {
  */
 export function stack(cam, o) {
   const layers = o.layers.map((layer, i) => {
-    if (cam.kind === "iso") {
+    if (solid3d(cam, "stack")) {
       const t = (layer.thickness ?? SLAB / cam.level) + (o.gap ?? 1);
       return slab(cam, {
         size: o.size,
@@ -534,7 +558,7 @@ export function stack(cam, o) {
 /** A card: flat, a rounded panel with an optional title; iso, a sheet on the floor. */
 export function card(cam, o) {
   const line = outline(o);
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "card")) {
     const box = isoBox(cam, o.at, o.size, 0);
     const [x0, y0, z0, x1, y1] = box;
     const elements = [
@@ -572,7 +596,7 @@ export function card(cam, o) {
  */
 export function screen(cam, o) {
   const line = outline(o);
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "screen")) {
     const [x0, y0, z0] = cam.place(o.at);
     const w = cam.span(o.size[0], "width");
     const h = o.size[1] * cam.level;
@@ -632,7 +656,7 @@ export function screen(cam, o) {
 /** A cube: iso, a prism `size` cells on a side; flat, a front face with an oblique top and side. */
 export function cube(cam, o) {
   const line = outline(o);
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "cube")) {
     const s = cam.span(o.size);
     const box = isoBox(cam, o.at, [o.size, o.size], s);
     const solid = withDetails(
@@ -722,7 +746,7 @@ function cylinderShapes(cam, center, radius, z0, z1, line, faces) {
  */
 export function cylinder(cam, o) {
   const line = outline(o);
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "cylinder")) {
     const [cx, cy, z0] = cam.place(o.at);
     const r = cam.span(o.radius, "radius");
     const z1 = z0 + o.height * cam.level;
@@ -750,7 +774,7 @@ export function discStack(cam, o) {
   const line = outline(o);
   const count = o.count ?? 3;
   const elements = [];
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "discStack")) {
     const [cx, cy, z0] = cam.place(o.at);
     const r = cam.span(o.radius, "radius");
     const t = (o.thickness ?? 0.5) * cam.level;
@@ -805,7 +829,7 @@ function hexPoints(cx, cy, r, pointy) {
  */
 export function hexagon(cam, o) {
   const line = outline(o);
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "hexagon")) {
     const [cx, cy, z0] = cam.place(o.at);
     const r = cam.span(o.radius, "radius");
     const z1 = z0 + (o.height ?? 0.5) * cam.level;
@@ -868,7 +892,7 @@ export function ring(cam, o) {
   const n = o.segments.length;
   const gap = ((o.gapDeg ?? 4) * Math.PI) / 180;
   const start = ((o.startDeg ?? -90) * Math.PI) / 180;
-  const iso = cam.kind === "iso";
+  const iso = solid3d(cam, "ring");
   const centre = cam.place(o.at);
   const R = iso ? cam.span(o.radius, "radius") : o.radius;
   const T = iso ? cam.span(o.thickness, "thickness") : o.thickness;
@@ -1113,7 +1137,7 @@ export function leader(cam, o) {
 
 /** A dotted surface on a flat rectangle or the iso floor at `at` (role `prop`). */
 export function dottedSurface(cam, o) {
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "dottedSurface")) {
     const box = isoBox(cam, o.at, o.size, 0);
     const [x0, y0, z0, x1, y1] = box;
     return part(cam, {
@@ -1273,7 +1297,7 @@ export function connector(cam, o) {
     ...heads,
   ];
   let box;
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "connector")) {
     const xs = route.map((p) => p[0]);
     const ys = route.map((p) => p[1]);
     const zs = route.map((p) => p[2]);
@@ -1386,7 +1410,7 @@ export function freehand(cam, o) {
     el("g", { transform: `matrix(${m.join(" ")})` }, o.shapes.map(shapeFrom)),
   ];
   let box;
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "freehand")) {
     const [u0, v0, u1, v1] = localBounds(o.shapes);
     const [x, y, z] = origin;
     const face = o.face ?? "top";
@@ -1438,7 +1462,7 @@ export function icon(cam, o) {
     iconElement(o, o.name, m, { weight: o.weight ?? STROKE.hairline }),
   ];
   let box;
-  if (cam.kind === "iso") {
+  if (solid3d(cam, "icon")) {
     const [x, y, z] = origin;
     const face = o.face ?? "top";
     box =

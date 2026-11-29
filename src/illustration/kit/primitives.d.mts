@@ -75,7 +75,7 @@ export declare const dottedSurface: Primitive;
 export declare const connector: Primitive;
 export declare const freehand: Primitive;
 export declare const icon: Primitive;
-/** DG-182 solids (iso only). */
+/** DG-182 solids (a 3D camera that sees the +x, +y and +z faces: iso or dimetric). */
 export declare const block: Primitive;
 export declare const extrusion: Primitive;
 export declare const cone: Primitive;

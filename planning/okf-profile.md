@@ -31,8 +31,9 @@ Scaffold profile 1.1.0, adapted for Atlas).
   sets a disjoint range in its own registry (for example `[5000, null]`), so its tags never
   collide with upstream's. A used-up range refuses to allocate.
 - `Roadmap/plans/` holds program-level `Roadmap` concepts that span many items.
-- `runs/` holds one `Run Log` concept per `next-wp` batch (`runs/YYYY-MM-DD.md`, status
-  `draft` while the batch runs, `final` after). Run logs are append-only history.
+- Run logs (one `Run Log` concept per `next-wp` batch, status `draft` while the batch runs,
+  `final` after) are not in the bundle: they live in the git-ignored `.local/runs/` on the
+  maintainer's machine (DG-405). Older ones stay in git history.
 - `repository_root` lets links reach code and contract documents elsewhere in the repository; a
   link outside the repository is still an error.
 - The tool, profile, tag registry and templates live in the repository's `.claude/okf/`, not in

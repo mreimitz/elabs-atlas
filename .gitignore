@@ -43,3 +43,7 @@ __pycache__/
 output/
 .playwright-mcp/
 .superpowers/
+
+# Run logs and hand-off notes live on this machine only (DG-405, owner decision 8): never
+# tracked, never published. /next-wp writes .local/runs/, builders write .local/handoff/.
+.local/

@@ -29,7 +29,7 @@ green; a branch reaches main **only** with a reviewer `PASS`.
 - Order: the "Ordered delivery" table in `planning/Roadmap/plans/current.md`; dependencies win.
 - Rules: `planning/Roadmap/plans/execution-guidance.md`, `.claude/rules/platform-plan.md`,
   `.claude/rules/managed-server.md`, and the area rules for the files touched.
-- Run history: one `planning/runs/YYYY-MM-DD.md` (`type: "Run Log"`) per batch.
+- Run history: one `.local/runs/YYYY-MM-DD.md` (`type: "Run Log"`) per batch. The folder is git-ignored and local to this machine; never `git add -f` it (`pnpm lint:claude` fails on a tracked run log).
 
 ## Workflow
 
@@ -71,7 +71,7 @@ checks it). Create one task per deliverable. **One agent = one bounded deliverab
 commit**, not one whole item; an L item fans out into foundation-first, then disjoint files, then
 the shared seam solo and last.
 
-Create `planning/runs/YYYY-MM-DD.md` (add `-2`, `-3` for a second batch that day) now, status
+Create `.local/runs/YYYY-MM-DD.md` (add `-2`, `-3` for a second batch that day) now, status
 `draft`, and fill it as the batch goes (step 8 has the shape).
 
 ### 3. Pick each agent's model
@@ -115,7 +115,7 @@ when the Agent tool offers it). Use the specialist agents where they fit (`platf
 7. Report: branch + SHA, files, the test files you ran and their result, each criterion pass/fail, every
    test-weakening warning you saw and what you did, and what you could not verify.
 8. Budget **150 tool calls**; count tool calls, not replies. At the cap: commit WIP, write
-   `.claude/handoff/<DG-NN>-<n>.md` (done, left, files, next step, unverified), report
+   `.local/handoff/<DG-NN>-<n>.md` (git-ignored) (done, left, files, next step, unverified), report
    `needs-continuation`. A fresh agent continues from the handoff.
 
 Every call re-sends the agent's whole context, so cost grows with call count, not with file
@@ -214,7 +214,7 @@ software now does>`, a short body listing the changes, and the reviewer verdict.
 
 ### 8. Close the run log and report
 
-Finish `planning/runs/YYYY-MM-DD.md` and set it `final`. Shape:
+Finish `.local/runs/YYYY-MM-DD.md` and set it `final`. Shape:
 
 ```markdown
 ---

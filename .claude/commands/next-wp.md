@@ -18,5 +18,5 @@ Invoke the `next-wp` skill with `$ARGUMENTS` and follow it end to end:
    test fails without the fix. At most 3 fix rounds, then the item is parked with a blocker.
 5. Merge passing branches to main one at a time: rebase, `pnpm gate`, fast-forward, clean up.
 6. Prove merged main once, retire finished items with `complete-roadmap`, never `done` by hand.
-7. Write `planning/runs/<date>.md` and summarize merged, parked, retired and blocked, leading
+7. Write `.local/runs/<date>.md` (git-ignored) and summarize merged, parked, retired and blocked, leading
    with what is unverified.

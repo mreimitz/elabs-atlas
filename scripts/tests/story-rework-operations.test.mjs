@@ -76,7 +76,7 @@ function newCodes(before, after) {
 /** The diagnostics the contracts keep (see the header). */
 const KEPT = /^\S+ (L-003|L-405) /;
 /**
- * Open fixture/contract contradictions, recorded for the owner in planning/runs/2026-11-21.md:
+ * Open fixture/contract contradictions, recorded for the owner in run log 2026-11-21 (local):
  * build-set sets `exit: "shrink"`, but motion contract section 1 gives a design without `exits`
  * (the shipped corporate design) only `disappear`, so the compiler keeps this L-007.
  */

@@ -17,7 +17,7 @@ Place a document with the first test that matches:
 4. A commitment about one item of work? `planning/Roadmap/DG-NN-slug/item.md`; finished items move to `planning/Roadmap/completed/`.
 5. A plan or delivery order spanning many items? `planning/Roadmap/plans/` (start with `current.md`; superseded plans have status `archived`).
 6. A record of what shipped versus what was planned? `planning/Docu/DC-NN-slug/doc.md`.
-7. A record of one `/next-wp` batch (merged, parked, reviewer findings, gate time)? `planning/runs/YYYY-MM-DD.md` (`type: "Run Log"`).
+7. A record of one `/next-wp` batch (merged, parked, reviewer findings, gate time)? `.local/runs/YYYY-MM-DD.md` (`type: "Run Log"`). It is git-ignored and stays on this machine; a hand-off note goes in `.local/handoff/`. Neither is ever tracked (`scripts/check-public-tree.mjs`, run by `pnpm lint:claude`).
 
 `planning/` is an Open Knowledge Format (OKF v0.1) bundle with no Claude controls of its own: its tool, profile, templates and tests live in `.claude/okf/` (its tag registry is the bundle's own, `planning/tag-registry.json`), its commands in `.claude/commands/`, its intake skill in `.claude/skills/research-intake/`. The file rules load from `.claude/rules/planning-bundle.md` when you work in it. Always:
 

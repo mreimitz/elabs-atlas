@@ -2,7 +2,7 @@
 
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import YAML from "yaml";
 
 const claudeRoot = path.resolve(
@@ -21,7 +21,6 @@ const HISTORY_FOLDERS = [
   "docs/findings/",
   "docs/releases/",
   "Claude outputs/",
-  ".claude/handoff/",
   "mcp/evaluation/",
 ];
 
@@ -86,6 +85,14 @@ async function validateReferences(file, source) {
       fail(file, `broken Markdown link: ${target}`);
     }
   }
+}
+
+// DG-405: run logs and hand-off notes are local to the maintainer's machine; none may be tracked.
+if (await exists(path.join(repoRoot, "scripts/check-public-tree.mjs"))) {
+  const { checkPublicTree } = await import(
+    pathToFileURL(path.join(repoRoot, "scripts/check-public-tree.mjs")).href
+  );
+  errors.push(...checkPublicTree(repoRoot));
 }
 
 const entry = path.join(claudeRoot, "CLAUDE.md");

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Line look profile for object figures"
 description: "An author builds a still object figure in a fine line look: every face filled with the ground, one 1 px outline, a 0.5 px crease ring, four line tones, one hero part drawn as an accent line by default, fitted to a 5:4 plate. It is a valid illustration asset everywhere Atlas shows one, and no existing asset changes."
 tags: ["roadmap", "DG-471"]
-timestamp: "2026-11-29T18:30:00Z"
-status: "blocked"
+timestamp: "2026-11-29T18:40:00Z"
+status: "active"
 depends_on: ["DG-470"]
 release: "unscheduled"
 mcp: "in-item"
@@ -22,7 +22,7 @@ Owner decisions of 2026-11-29 (RS-15): the line look is the target for object fi
 
 ## Milestones
 
-- [ ] Two line tokens `ink-edge` and `ink-mid` with theme roles, in every closed token list at once (files: the list in the RS-15 line look profile, rule 3; check: contract tests; an asset naming only the seven old tokens is valid and unchanged; contrast of each line role measured on rendered pixels per registered theme, inside the targets)
+- [ ] Three line tokens `ink-edge`, `ink-mid` and a flat-mark tone for line figures (owner decision 2026-11-29, below) with theme roles, in every closed token list at once (files: the list in the RS-15 line look profile, rule 3; check: contract tests; an asset naming only the seven old tokens is valid and unchanged; contrast of each line role measured on rendered pixels per registered theme, inside the targets)
 - [ ] A fourth stroke weight, 0.5 px, scoped to the line profile (files: `src/illustration/kit/tokens.mjs`, `primitives.mjs`, `icon-core.mjs`, `src/illustration/authoring/audit-v1.mjs`, `.claude/skills/atlas-illustration/kit/audit.mjs`; check: the shaded profiles still refuse 0.5; the spike run with THIN=0.5 has zero findings under the line profile)
 - [ ] Crease option on a solid, computed by the kit and painted with the solid in its depth order; none on repeated or thin solids (files: `src/illustration/kit/solid.mjs`, `primitives.mjs`; check: unit tests for the inset bound, the dense rule and the thin rule)
 - [ ] The profile: ground-filled faces and a 1 px outline by default, a 5:4 plate fit over every declared pose, the three hero drawings (accent line by default; dark line and solid accent part selectable), and its audit rules (files: `src/illustration/authoring/profiles-v1.mjs`, `contract.mjs`, `audit-v1.mjs`, `src/illustration/kit/scene.mjs`, the kit audit; check: unit tests per rule, including one hero only and no text in the figure)
@@ -53,6 +53,8 @@ Each milestone above is one bounded deliverable that ends in a commit. Implement
 ## Decisions already taken (owner, 2026-11-29)
 
 The crease returns for line figures. The thin line is 0.5 px. The hero is an accent line by default; the dark line and the solid accent part are selectable. Do not re-ask these.
+
+Owner decision 2026-11-29 (milestone 1 stop): line figures take their flat marks from their own new tone, set per theme to meet the 2 to 2.5 target; the existing `ink-faint` keeps its values, so existing pictures do not change. Rule 3's targets are the pass condition, not its suggested sources: `ink-edge` and `ink-mid` take the theme colours that meet them (measured: `--muted-foreground` and `--border-strong`).
 
 ## Boundaries
 

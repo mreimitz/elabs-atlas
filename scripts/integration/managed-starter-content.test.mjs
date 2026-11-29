@@ -5448,3 +5448,142 @@ test("a starter saved while a catalog file it pins is registered but not yet app
   });
   assert.equal(refusals.length, 1, JSON.stringify(refusals));
 });
+
+// DG-459: two starter products of the suite's own, bound to base entries every pack has:
+// `lambda-starter` (aws/lambda) and inside it `glue-starter` (aws/glue). Neither has an icon.
+const RENAMED_PARENT_KEY = "products/lambda-starter/product.yaml";
+const RENAMED_CHILD_KEY = "products/lambda-starter/glue-starter/product.yaml";
+async function addRenamableStarterProducts(root) {
+  await mkdir(join(root, "products/lambda-starter/glue-starter"), {
+    recursive: true,
+  });
+  await writeFile(
+    join(root, RENAMED_PARENT_KEY),
+    "name: Lambda Starter\nslug: lambda-starter\nsummary: The starter's Lambda product.\ncatalog: catalog/aws/lambda\nhelp: https://docs.aws.amazon.com/lambda/\n",
+  );
+  await writeFile(
+    join(root, RENAMED_CHILD_KEY),
+    "name: Glue Starter\nslug: glue-starter\nsummary: The starter's Glue product.\ncatalog: catalog/aws/glue\nhelp: https://docs.aws.amazon.com/glue/\n",
+  );
+}
+// The Public product people renamed from the starter `lambda-starter`: published, it binds
+// aws/lambda under another slug. Answers its document id.
+async function renamedStarterProduct(s, who) {
+  const actor = await s.identity.authenticate({ sessionToken: who.token });
+  const { reads, review, projects, images } = fromCatalogServices(s);
+  await createFolderServices({
+    store: s.pgStore,
+    tenantId,
+    directory: s.directory,
+    administratorEvidence: s.groupSeam,
+  }).ensurePublicArea({ actor, requestId: `it-${randomUUID()}` });
+  const made = await createProductFromCatalog({
+    actor,
+    input: {
+      parentFolderId: await publicProductsFolder(s.db),
+      name: "Lambda Cloud",
+      slug: "lambda-cloud",
+    },
+    entry: {
+      catalog: "catalog/aws/lambda",
+      help: "https://docs.aws.amazon.com/lambda/",
+      icon: null,
+    },
+    services: { projects, images },
+    requestId: `it-${randomUUID()}`,
+  });
+  await proposeAndApprove(
+    review,
+    actor,
+    await reads.authoringDocument({ actor, documentId: made.documentId }),
+  );
+  return made.documentId;
+}
+// The renamed product holds the starter's place; the sub-product is below it.
+const RENAMED_TREE = [
+  {
+    slug: "lambda-cloud",
+    catalog: "catalog/aws/lambda",
+    icon: null,
+    children: [
+      {
+        slug: "glue-starter",
+        catalog: "catalog/aws/glue",
+        icon: null,
+        children: [],
+      },
+    ],
+  },
+];
+const deliveredDocument = async (db, key) =>
+  (
+    await db.query(
+      "SELECT document_id FROM starter_deliveries WHERE item_key=$1",
+      [key],
+    )
+  ).rows[0]?.document_id ?? null;
+
+// DG-459: people renamed a Public starter product (its slug changed). The run finds nothing under
+// the starter slug and the create is refused (`product-catalog-bound`): that product is the
+// starter, recorded `existing`, and the run completes with its design defaults. Before, the
+// refusal stopped every run at that product, so no default was ever written.
+test("DG-459: a starter run completes and records its design defaults when a renamed Public product already holds a starter product's entry", async (t) => {
+  const s = await stack(t);
+  assert.equal((await s.composed.seedCatalog()).seeded, true);
+  await addStarterDesigns(s.root, s.dir, { story: true });
+  await addRenamableStarterProducts(s.root);
+  const gail = await s.employee("Gail Admin", [groupId, s.adminGroup]),
+    bob = await s.employee("Bob");
+  const gailActor = await s.identity.authenticate({ sessionToken: gail.token });
+  const renamed = await renamedStarterProduct(s, gail);
+
+  const last = (await s.drive(gail)).at(-1);
+  assert.equal(last.status, 200, `${last.status} ${last.body}`);
+  assert.equal(last.json.state, "complete");
+  assert.deepEqual(await firstDefaults(s.db), shippedDefaults(gailActor.id));
+  assert.deepEqual(await productDeliveries(s.db), {
+    [RENAMED_CHILD_KEY]: "delivered:published",
+    [RENAMED_PARENT_KEY]: "delivered:existing",
+  });
+  assert.equal(await deliveredDocument(s.db, RENAMED_PARENT_KEY), renamed);
+  // No second Lambda product; the sub-product found its parent by the entry it binds.
+  assert.deepEqual(await productTree(s, bob), RENAMED_TREE);
+  assert.deepEqual(await documentsTitled(s.db, "Lambda Starter"), []);
+
+  // A later Public read delivers nothing more (once the catalog is converted).
+  await convertCatalog(s, gail);
+  const before = await contentCounts(s.db);
+  assert.equal((await s.get(gail, "/api/v1/public")).status, 200);
+  assert.deepEqual(await contentCounts(s.db), before);
+});
+
+// DG-459: the same for the later-release delivery (`deliverNewStarters`) on an administrator's
+// Public read: it records the renamed product `existing` instead of failing the read.
+test("DG-459: a server whose starter content completed before the products shipped records a renamed Public product as the starter and delivers its sub-product", async (t) => {
+  const holder = {};
+  const s = await stack(t, { seed: legacySeed(holder) });
+  assert.equal((await s.composed.seedCatalog()).seeded, true);
+  holder.root = await legacyRelease(s.root, s.dir);
+  await addRenamableStarterProducts(s.root);
+  const gail = await s.employee("Gail Admin", [groupId, s.adminGroup]),
+    bob = await s.employee("Bob");
+  assert.equal((await s.drive(gail)).at(-1).json.state, "complete");
+  const renamed = await renamedStarterProduct(s, gail);
+
+  for (
+    let visit = 0;
+    Object.keys(await productDeliveries(s.db)).length < 2;
+    visit++
+  ) {
+    assert.ok(visit < 20, JSON.stringify(await productDeliveries(s.db)));
+    const area = await s.get(gail, "/api/v1/public");
+    assert.equal(area.status, 200, area.body);
+  }
+  assert.deepEqual(await productDeliveries(s.db), {
+    [RENAMED_CHILD_KEY]: "delivered:published",
+    [RENAMED_PARENT_KEY]: "delivered:existing",
+  });
+  assert.equal(await deliveredDocument(s.db, RENAMED_PARENT_KEY), renamed);
+  assert.deepEqual(await productTree(s, bob), RENAMED_TREE);
+  assert.deepEqual(await documentsTitled(s.db, "Lambda Starter"), []);
+});

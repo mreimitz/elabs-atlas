@@ -18,13 +18,16 @@ import {
  *
  * `seedStarterProduct` creates one in Public › Products through the real
  * services, acting as the seeding administrator: the groups above it are
- * found by name or created, its parent product is found by its Public slug,
- * then the product is created from its catalog entry
- * (product-from-catalog.mjs, the create action's own path), its icon Image
- * asset and the product file are published through the person's own
+ * found by name or created, its parent product is found by its Public slug
+ * (else, DG-459, by the Public product that binds the parent's catalog
+ * entry: people renamed it), then the product is created from its catalog
+ * entry (product-from-catalog.mjs, the create action's own path), its icon
+ * Image asset and the product file are published through the person's own
  * approval. Idempotent by Public slug: a published product with the slug is
  * never changed; an unpublished one (an earlier run died in between) is
- * finished.
+ * finished. DG-459: a starter whose entry another Public product already
+ * binds (people renamed the starter's product, so its slug changed) is that
+ * product: recorded `existing`, nothing written.
  */
 
 /** The item key (`starter_deliveries.item_key`, migration 052) of a starter product. */
@@ -49,7 +52,9 @@ const mapOrEmpty = (yaml) => {
  * trail, icon, entry }`: `trail` the folders above it below Public › Products
  * (`{ group: true, name }` or `{ slug }` of a parent product), `icon` the
  * staged icon `{ path, declaredType }` or null, `entry` the staged release
- * text of its catalog entry `{ vendor, key, text }` or null.
+ * text of its catalog entry `{ vendor, key, text }` or null. A parent
+ * product's step is `{ slug, catalog }`, `catalog` its `catalog` reference
+ * (or null), by which a renamed parent is found (DG-459).
  */
 export async function readStarterProducts(root) {
   const out = [];
@@ -97,7 +102,10 @@ export async function readStarterProducts(root) {
         });
         await walk(folder, path, [
           ...trail,
-          { slug: typeof raw.slug === "string" ? raw.slug : name },
+          {
+            slug: typeof raw.slug === "string" ? raw.slug : name,
+            catalog: typeof raw.catalog === "string" ? raw.catalog : null,
+          },
         ]);
         continue;
       }
@@ -131,8 +139,11 @@ function* nodes(tree) {
  * (optional) is asked before the first write, `addEntry(entry)` (optional;
  * the review services' `addCatalogEntry`) adds a staged catalog entry the
  * tenant's published catalog lacks before the product binds it. Returns
- * `{ result, documentId }`: `existing` (a published product with the slug;
- * nothing changed), `published`, `skipped-dependency` (its parent product
+ * `{ result, documentId }`: `existing` (a published product with the slug,
+ * or, DG-459, another Public product that already binds the file's catalog
+ * entry, `product-catalog-bound`: `documentId` that product when the tree
+ * shows it under the same reference, else null; nothing changed),
+ * `published`, `skipped-dependency` (its parent product
  * is not there yet, or a concurrent catalog change stopped its entry: the
  * next delivery retries), `invalid` (the file or one of its parts was
  * refused), or `paused`.
@@ -164,6 +175,15 @@ export async function seedStarterProduct({
   const bySlug = async (slug) => {
     for (const node of nodes(await tree()))
       if (!node.group && node.slug === slug) return node;
+    return null;
+  };
+  // DG-459: the Public product whose file names `reference` as its entry. One
+  // Public product binds an entry (RS-22 §3), so it is the one that stands for
+  // a starter people renamed.
+  const byCatalog = async (reference) => {
+    if (typeof reference !== "string") return null;
+    for (const node of nodes(await tree()))
+      if (!node.group && node.catalog === reference) return node;
     return null;
   };
   let node = await bySlug(raw.slug);
@@ -245,7 +265,9 @@ export async function seedStarterProduct({
               })
             ).value.id;
         } else {
-          const parent = await bySlug(step.slug);
+          // DG-459: a parent people renamed is found by the entry it binds.
+          const parent =
+            (await bySlug(step.slug)) ?? (await byCatalog(step.catalog));
           if (!parent) return { result: "skipped-dependency" };
           parentFolderId = parent.folderId;
         }
@@ -278,6 +300,13 @@ export async function seedStarterProduct({
     await approve(await head(made.documentId));
     return { result: "published", documentId: made.documentId };
   } catch (error) {
+    // DG-459: another Public product already binds the entry (people renamed
+    // the starter's product, so the slug above found nothing). That product
+    // is this starter: recorded delivered, never retried, nothing changed.
+    if (error?.code === "product-catalog-bound") {
+      const holder = await byCatalog(raw.catalog);
+      return { result: "existing", documentId: holder?.documentId ?? null };
+    }
     if (refused(error))
       return {
         result: "invalid",

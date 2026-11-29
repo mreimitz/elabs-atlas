@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-29T18:52:36Z"
+timestamp: "2026-11-29T20:32:09Z"
 status: "active"
 ---
 
@@ -92,7 +92,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-399-enterprise-single-sign-on](DG-399-enterprise-single-sign-on/item.md) — Enterprise single sign-on over OIDC or SAML · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-400-scim-provisioning](DG-400-scim-provisioning/item.md) — SCIM provisioning · `planned`
-* [DG-401-setup-wizard-on-an](DG-401-setup-wizard-on-an/item.md) — Setup wizard on an empty database · `planned`
+* [DG-401-setup-wizard-on-an](DG-401-setup-wizard-on-an/item.md) — Setup wizard on an empty database · `active`
 * [DG-402-deploy-kit-with-the](DG-402-deploy-kit-with-the/item.md) — Deploy kit with the compose and Azure targets · `planned`
 * [DG-403-mail-scheduler-and-storage](DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `active`
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`

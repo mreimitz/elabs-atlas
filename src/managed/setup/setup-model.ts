@@ -1,0 +1,215 @@
+/**
+ * DG-401 (design prototype): the setup wizard's rules without React, so a test reads them
+ * directly. Which steps exist, what each needs before Continue, and how the drafts start from
+ * the server's settings.
+ */
+import type {
+  IdentityKind,
+  MailDraft,
+  OrganizationDraft,
+  ProbeResult,
+  SetupCapabilities,
+  SetupSetting,
+  SetupState,
+  SignInDraft,
+  AdministratorDraft,
+} from "./setup-fixtures";
+
+export const SETUP_STEPS = [
+  { id: "organization", title: "Organization" },
+  { id: "sign-in", title: "Sign-in" },
+  { id: "email", title: "Email" },
+  { id: "administrator", title: "Administrator" },
+] as const;
+
+export type SetupStepId = (typeof SETUP_STEPS)[number]["id"];
+
+/** A field the server fixed by an environment key: shown, never editable. */
+export const isFixed = (setting: SetupSetting<unknown>): boolean =>
+  setting.source.kind === "environment";
+
+/** The environment key that fixes a setting, or `null`. */
+export const fixedKey = (setting: SetupSetting<unknown>): string | null =>
+  setting.source.kind === "environment" ? setting.source.key : null;
+
+/** The sign-in methods offered, in order. A method whose item has not landed is left out. */
+export function offeredProviders(
+  capabilities: SetupCapabilities,
+): IdentityKind[] {
+  return (["entra", "better-auth", "enterprise-sso"] as const).filter(
+    (kind) => capabilities.identity[kind],
+  );
+}
+
+export function organizationDraft(state: SetupState): OrganizationDraft {
+  const { name, shortName, logo } = state.organization;
+  return { name: name.value, shortName: shortName.value, logo: logo.value };
+}
+
+export function signInDraft(state: SetupState): SignInDraft {
+  const { provider, admission, domains, entra, personal } = state.signIn;
+  return {
+    provider: provider.value,
+    admission: admission.value,
+    domains: domains.value,
+    entra: {
+      tenantId: entra.tenantId.value,
+      clientId: entra.clientId.value,
+      clientSecret: "",
+      eligibilityGroupIds: entra.eligibilityGroupIds.value,
+      nestedGroups: entra.nestedGroups.value,
+      directoryAccess: entra.directoryAccess.value,
+      peopleSearch: entra.peopleSearch.value,
+      readinessObjectId: entra.readinessObjectId.value,
+    },
+    personal: {
+      emailPassword: personal.emailPassword.value,
+      requireVerifiedEmail: personal.requireVerifiedEmail.value,
+    },
+  };
+}
+
+export function mailDraft(state: SetupState): MailDraft {
+  const { adapter, smtp } = state.mail;
+  return {
+    adapter: adapter.value,
+    smtp: {
+      host: smtp.host.value,
+      port: smtp.port.value,
+      security: smtp.security.value,
+      username: smtp.username.value,
+      password: "",
+      sender: smtp.sender.value,
+    },
+  };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DOMAIN = /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
+
+/** Field errors in plain words, keyed by field; an empty object means the step is complete. */
+export type FieldErrors = Readonly<Record<string, string>>;
+
+export function organizationErrors(draft: OrganizationDraft): FieldErrors {
+  const errors: Record<string, string> = {};
+  if (!draft.name.trim()) errors.name = "Enter the organization’s name.";
+  if (!draft.shortName.trim())
+    errors.shortName = "Enter a short name, for example the first word.";
+  else if (draft.shortName.trim().length > 24)
+    errors.shortName = "Keep the short name to 24 characters or fewer.";
+  return errors;
+}
+
+/**
+ * The provider form's errors. A secret already held by the server counts as given, so a
+ * person who reopens the form need not paste it again.
+ */
+export function signInErrors(
+  draft: SignInDraft,
+  secretHeld: boolean,
+): FieldErrors {
+  const errors: Record<string, string> = {};
+  if (draft.provider === "entra") {
+    const { entra } = draft;
+    if (!UUID.test(entra.tenantId.trim()))
+      errors.tenantId =
+        "Paste the directory (tenant) ID from the app registration’s overview.";
+    if (!UUID.test(entra.clientId.trim()))
+      errors.clientId =
+        "Paste the application (client) ID from the app registration’s overview.";
+    if (!entra.clientSecret && !secretHeld)
+      errors.clientSecret = "Paste the client secret’s value, not its ID.";
+    if (draft.admission === "directory-groups") {
+      const ids = splitList(entra.eligibilityGroupIds);
+      if (ids.length === 0)
+        errors.eligibilityGroupIds =
+          "Name at least one group by its object ID.";
+      else if (!ids.every((id) => UUID.test(id)))
+        errors.eligibilityGroupIds =
+          "Each group is an object ID, separated by commas.";
+    }
+  }
+  if (draft.admission === "domain") {
+    const domains = splitList(draft.domains);
+    if (domains.length === 0)
+      errors.domains = "Name at least one email domain.";
+    else if (!domains.every((domain) => DOMAIN.test(domain)))
+      errors.domains = "Write domains like example.org, separated by commas.";
+  }
+  return errors;
+}
+
+export function mailErrors(draft: MailDraft, secretHeld: boolean): FieldErrors {
+  const errors: Record<string, string> = {};
+  if (draft.adapter !== "smtp") return errors;
+  const { smtp } = draft;
+  if (!smtp.host.trim()) errors.host = "Enter the mail server’s address.";
+  const port = Number(smtp.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    errors.port = "Enter a port between 1 and 65535, usually 587.";
+  if (!EMAIL.test(smtp.sender.trim()))
+    errors.sender = "Enter the address messages are sent from.";
+  if (smtp.username.trim() && !smtp.password && !secretHeld)
+    errors.password = "Enter the password for this user name.";
+  return errors;
+}
+
+export function administratorErrors(draft: AdministratorDraft): FieldErrors {
+  const errors: Record<string, string> = {};
+  if (!draft.displayName.trim()) errors.displayName = "Enter a name.";
+  if (!EMAIL.test(draft.email.trim()))
+    errors.email = "Enter the email address this person signs in with.";
+  return errors;
+}
+
+/** The admission forms a provider can use (D3: groups need complete group evidence). */
+export function admissionFormsFor(
+  provider: IdentityKind,
+): readonly SignInDraft["admission"][] {
+  return provider === "entra"
+    ? ["directory-groups", "invitation", "domain"]
+    : ["invitation", "domain", "open"];
+}
+
+/** Whether the person's own mailbox is a choice: only through Entra's delegated access (E1). */
+export const ownMailboxOffered = (draft: SignInDraft): boolean =>
+  draft.provider === "entra" && draft.entra.directoryAccess === "delegated";
+
+/**
+ * Whether Continue is offered on a step. Sign-in needs a passed test of the form as it stands;
+ * email needs a passed test unless no email is sent.
+ */
+export function canContinue(
+  step: SetupStepId,
+  input: {
+    organization: OrganizationDraft;
+    signInTested: ProbeResult | null;
+    mail: MailDraft;
+    mailErrors: FieldErrors;
+    mailTested: ProbeResult | null;
+    administrator: AdministratorDraft;
+  },
+): boolean {
+  switch (step) {
+    case "organization":
+      return Object.keys(organizationErrors(input.organization)).length === 0;
+    case "sign-in":
+      return input.signInTested?.kind === "success";
+    case "email":
+      return (
+        input.mail.adapter === "none" ||
+        (Object.keys(input.mailErrors).length === 0 &&
+          input.mailTested?.kind === "success")
+      );
+    case "administrator":
+      return Object.keys(administratorErrors(input.administrator)).length === 0;
+  }
+}
+
+function splitList(text: string): string[] {
+  return text
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}

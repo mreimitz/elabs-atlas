@@ -1647,18 +1647,22 @@ async function openSidebar(page) {
   const sidebar = page.locator('[data-slot="sidebar"][data-state]').first();
   // The shell starts on the icon rail and may remount once while the first load settles (seen
   // on the slower CI runner), which returns it to the rail. Open it until it stays open; a
-  // sidebar that keeps collapsing still fails.
+  // sidebar that keeps collapsing still fails. Decide by the sidebar's own state: on the rail
+  // the Personal row's actions button is still laid out (opacity 0), which Playwright counts as
+  // visible.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (
-      !(await personal.isVisible().catch(() => false)) &&
       (await sidebar.getAttribute("data-state", { timeout: 30000 })) ===
-        "collapsed"
+      "collapsed"
     )
       await page.getByRole("button", { name: "Open sidebar" }).click();
+    await expect(sidebar).toHaveAttribute("data-state", "expanded", {
+      timeout: 30000,
+    });
     await expect(personal).toBeVisible({ timeout: 30000 });
     await page.waitForTimeout(1000);
-    // Still open a moment later: the Personal row is still shown.
-    if (await personal.isVisible().catch(() => false)) return;
+    // Still open a moment later.
+    if ((await sidebar.getAttribute("data-state")) === "expanded") return;
   }
   throw new Error(
     "The sidebar returned to the icon rail three times after opening",
@@ -7215,8 +7219,9 @@ async function componentLinkWalk(origin, page, name) {
 
   // A reference to a document nobody has: no pin is sent, the editor says what local mode
   // says for a missing file, and the server refuses the shared diagram's save (422) as before.
-  // A reload keeps the document's mode: open the editor only when it is not open yet.
-  if ((await edit.innerText()).trim().startsWith("Edit"))
+  // A reload keeps the document's mode: open the editor only when it is not open yet. In View
+  // the button is a bare pencil named by its label (DG-454), in Edit it is the named Done.
+  if ((await edit.getAttribute("aria-label")) !== "Done")
     await edit.click({ timeout: 60000 });
   await expect(page.locator(".monaco-editor").first()).toBeVisible({
     timeout: 60000,
@@ -62731,29 +62736,44 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
     await dana.reload({ waitUntil: "domcontentloaded" });
     return (await answer.catch(() => null))?.status() ?? null;
   })();
-  // v2 draft: the checkout service added, saved against v1.
-  const saved = await apiAgain(
-    chris,
-    "POST",
-    `/api/v1/documents/${id}/revisions`,
-    {
-      expectedRevisionId: published.body?.headRevisionId,
-      yaml: yamlOf([orders, checkout]),
-      schemaVersion: "1",
-      summary: "Added the checkout service",
-      reviewBasePublicationId: pub1,
-    },
-    { "If-Match": published.etag },
-  );
-  const rev2 = saved.body?.id;
+  // Saves `yaml` as Chris's next revision of the document, against v1.
+  const save = async (yaml, summary) => {
+    const head = await read(chris);
+    return apiAgain(
+      chris,
+      "POST",
+      `/api/v1/documents/${id}/revisions`,
+      {
+        expectedRevisionId: head.body?.headRevisionId,
+        yaml,
+        schemaVersion: "1",
+        summary,
+        reviewBasePublicationId: pub1,
+      },
+      { "If-Match": head.etag },
+    );
+  };
   // More proposals than one page of To review (PROPOSAL_PAGE_LIMIT, 20), each with a word of
-  // its own; the server pages them in id order, so some are never on the first page.
+  // its own; the server pages them in id order, so some are never on the first page. A
+  // revision is in at most one open proposal (DG-343, `revision-already-proposed`), so each
+  // of these proposes a revision of its own: v1 with a comment line naming it.
   const token = (n) => `seek${stamp}n${String(n).padStart(2, "0")}z`;
+  const proposeOwn = async (summary) => {
+    const own = await save(`${yamlOf([orders])}\n# ${summary}\n`, summary);
+    return propose(own.body?.id, pub1, summary);
+  };
   const fillers = [];
   for (let n = 1; n <= 22; n++)
-    fillers.push(await propose(rev2, pub1, `Filler ${token(n)}`));
-  const sendBack = await propose(rev2, pub1, `Send back ${stamp}sendback`);
-  const withdrawMe = await propose(rev2, pub1, `Withdraw ${stamp}withdraw`);
+    fillers.push(await proposeOwn(`Filler ${token(n)}`));
+  const sendBack = await proposeOwn(`Send back ${stamp}sendback`);
+  const withdrawMe = await proposeOwn(`Withdraw ${stamp}withdraw`);
+  // v2: the checkout service added to v1, saved last, so it is the head the main proposal
+  // proposes and its review is the one-line change from v1.
+  const saved = await save(
+    yamlOf([orders, checkout]),
+    "Added the checkout service",
+  );
+  const rev2 = saved.body?.id;
   const main = await propose(rev2, pub1, `Main proposal ${stamp}main`);
   const danaSaw = await danaVisit;
   const fillerIds = fillers.map((f) => f.body?.id);
@@ -84221,17 +84241,23 @@ async function storyKeyboardWalk(origin, { admin }) {
     await openRouteMapAt(admin, origin, id, route.id);
     const routeMap = admin.locator('[data-slot="explore-route-map"]');
     await expect(routeMap).toBeVisible({ timeout: 30000 });
+    // Opened at its address the map is a first load, which keeps the page's own focus; opened
+    // in the app it focuses its title (explore.tsx). Start where the app puts the focus: from
+    // the top of the page the search would cross every sidebar row and open tab earlier steps
+    // left, more than its 80 presses. Back to story is the stop just before the title.
+    await routeMap.locator("h1").focus();
     ok = await reach(
       "route map back",
       '[data-slot="explore-route-map"] [data-explore="back-to-story"]',
+      "Shift+Tab",
     );
-    await admin.keyboard.press("Enter");
-    await expect(opening).toBeVisible({ timeout: 30000 });
     check(
       "Keyboard: on a route's map, Tab and Enter on Back to story return to the story page, with a focus ring",
       ok,
       reached.join(", "),
     );
+    await admin.keyboard.press("Enter");
+    await expect(opening).toBeVisible({ timeout: 30000 });
 
     // DG-411: each route's line is one Tab stop; the Scenes tab is reached by keyboard, its card
     // for a scene off the route takes Tab and Enter and opens that scene alone, and Back to story

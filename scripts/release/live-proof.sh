@@ -18,12 +18,16 @@
 # throwaway registry is empty. Exit codes: 0 only when every step behaved as expected;
 # 1 a step misbehaved or something was left behind; 2 no pinned registry digest given; 3 the
 # engine cannot reach the registry (nothing built); 4 a local release image tag of this
-# commit already exists (nothing started); 130 interrupted.
+# commit, or a local tag under the run's registry prefix, already exists (nothing started);
+# 130 interrupted.
 #
 # Cleanup (always, on exit or interrupt): the registry container and its volume, the Docker
-# network, the preflight image, the release images built by this run and the work directory.
-# The release images are removed only because the run verified, before starting, that none of
-# their tags existed. Everything else is found by the label org.atlas.liveproof=<run id>; nothing else is touched.
+# network, the preflight image, the release images built by this run, every local tag under
+# this run's registry prefix localhost:<port>/dg391-proof/ (push.mjs tags each image there
+# before its docker push) and the work directory. The release images and the prefix tags are
+# removed only because the run verified, before starting, that none of them existed. The
+# container and network are found by the label org.atlas.liveproof=<run id>; nothing else is
+# touched. Cleanup exits 1 if anything the run created is still present afterwards.
 set -euo pipefail
 
 registry_image="${ATLAS_PROOF_REGISTRY_IMAGE:-}"
@@ -41,6 +45,13 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/atlas-liveproof.XXXXXX")"
 port="$(node -e 'const s=require("node:net").createServer().listen(0,()=>{process.stdout.write(String(s.address().port));s.close()})')"
 registry="localhost:$port/dg391-proof"
 built_images=()
+own_prefix=0
+
+# Local tags under this run's registry prefix (push.mjs creates them with docker tag).
+prefix_tags() {
+  { docker image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true; } |
+    awk -v p="$registry/" 'index($0, p) == 1'
+}
 
 say() { echo "[live-proof $run_id] $*" >&2; }
 
@@ -52,9 +63,20 @@ cleanup() {
   docker network rm "$name" >/dev/null 2>&1 || true
   docker image rm -f "probe-$run_id:1" "localhost:$port/dg391-proof/probe:1" >/dev/null 2>&1 || true
   if ((${#built_images[@]} > 0)); then docker image rm -f "${built_images[@]}" >/dev/null 2>&1 || true; fi
+  if ((own_prefix)); then
+    while IFS= read -r ref; do docker image rm -f "$ref" >/dev/null 2>&1 || true; done < <(prefix_tags)
+  fi
   rm -rf "$work"
   left="$( (docker ps -aq --filter "label=$label"; docker network ls -q --filter "label=$label") | wc -l | tr -d ' ')"
   [[ "$left" == "0" ]] || { say "LEFT BEHIND: $left labelled resource(s) for $label"; status=1; }
+  if ((own_prefix)); then
+    leftover_tags="$(prefix_tags)"
+    [[ -z "$leftover_tags" ]] || { say "LEFT BEHIND: local tags under $registry/:"; echo "$leftover_tags" >&2; status=1; }
+  fi
+  for ref in "probe-$run_id:1" ${built_images[@]+"${built_images[@]}"}; do
+    if docker image inspect "$ref" >/dev/null 2>&1; then say "LEFT BEHIND: local image $ref"; status=1; fi
+  done
+  [[ ! -e "$work" ]] || { say "LEFT BEHIND: work dir $work"; status=1; }
   exit "$status"
 }
 trap cleanup EXIT
@@ -69,6 +91,13 @@ for image in atlas atlas-ops atlas-render atlas-builder; do
     exit 4
   fi
 done
+# Cleanup removes every local tag under the registry prefix; refuse if one already exists.
+if [[ -n "$(prefix_tags)" ]]; then
+  echo "Refused: local tags under $registry/ already exist and the run would delete them on cleanup:" >&2
+  prefix_tags >&2
+  exit 4
+fi
+own_prefix=1
 
 say "commit $commit; registry $registry; work dir $work"
 docker network create --label "$label" "$name" >/dev/null

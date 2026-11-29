@@ -57,8 +57,12 @@
  *
  * Registry reads and tag moves use `docker buildx imagetools`: it reads multi-platform
  * indexes (A1 publishes linux/amd64 and linux/arm64) straight from the registry with no local
- * manifest cache, and `imagetools create --tag <ref> <repo>@<digest>` points a tag at an
- * existing digest without pushing the image again.
+ * manifest cache, and `imagetools create --prefer-index=false --tag <ref> <repo>@<digest>`
+ * points a tag at an existing digest without pushing the image again. `--prefer-index=false`
+ * is required: with one source, buildx otherwise wraps a single-platform manifest (what a
+ * local `docker push` stores) in a new index with another digest, and the digest check after
+ * every tag move refuses it (live proof 2026-11-29). With the flag a single source, manifest
+ * or index, is copied byte for byte, so the staging copy keeps the staged index's digest too.
  *
  * Stdout on success: one JSON line {"<image>": "sha256:<hex>", ...}, the input to
  * manifest.mjs --digests. Progress and skipped tags go to stderr. Exit 0 on success, 1 on a
@@ -554,6 +558,7 @@ export function pushRelease({
       "buildx",
       "imagetools",
       "create",
+      "--prefer-index=false",
       "--tag",
       ref,
       `${repo(image)}@${digests[image]}`,
@@ -576,6 +581,7 @@ export function pushRelease({
         "buildx",
         "imagetools",
         "create",
+        "--prefer-index=false",
         "--tag",
         first,
         sources[image],

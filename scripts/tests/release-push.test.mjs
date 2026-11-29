@@ -40,6 +40,11 @@ function refused(fn, code) {
  * `platforms` maps a ref to its [linux/amd64, linux/arm64] version labels. `drift` maps a ref
  * to the digest `imagetools create` lands it on instead of the one asked for.
  */
+/** The ref a `buildx imagetools create` call tags. */
+const tagOf = (args) =>
+  args.includes("--tag") ? args[args.indexOf("--tag") + 1] : "";
+const WRAPPED_INDEX = "sha256:" + "d".repeat(64);
+
 function fakeDocker({
   version,
   remote = {},
@@ -100,10 +105,16 @@ function fakeDocker({
       return { status: 0, stdout: `digest: ${DIGESTS[image]}`, stderr: "" };
     }
     if (a === "buildx" && b === "imagetools" && c === "create") {
-      const [repo, digest] = args[5].split("@");
+      const [repo, digest] = ref.split("@");
       const image = repo.slice(registry.length + 1);
       assert.equal(digest, DIGESTS[image]);
-      tags.set(args[4], { version, digest: drift[args[4]] ?? digest });
+      const target = tagOf(args);
+      // Like buildx: one source that is a single-platform manifest (what `docker push`
+      // stores) is wrapped in a new index with another digest unless --prefer-index=false.
+      const landed = args.includes("--prefer-index=false")
+        ? digest
+        : WRAPPED_INDEX;
+      tags.set(target, { version, digest: drift[target] ?? landed });
       return { status: 0, stdout: "", stderr: "" };
     }
     throw new Error(`unexpected docker call ${JSON.stringify(args)}`);
@@ -138,6 +149,7 @@ const create = (ref, image) => [
   "buildx",
   "imagetools",
   "create",
+  "--prefer-index=false",
   "--tag",
   ref,
   `${registry}/${image}@${DIGESTS[image]}`,
@@ -252,10 +264,10 @@ test("a full stable release pushes every fixed tag before any moving tag, by dig
   assert.deepEqual(result.digests, DIGESTS);
   assert.deepEqual(result.skipped, []);
   const movingAt = writes(fake.calls).findIndex((args) =>
-    /:(1\.4|1|stable)$/.test(args[4] ?? ""),
+    /:(1\.4|1|stable)$/.test(tagOf(args)),
   );
   const lastFixedAt = writes(fake.calls).findLastIndex(
-    (args) => args[0] === "push" || /:1\.4\.2$/.test(args[4] ?? ""),
+    (args) => args[0] === "push" || /:1\.4\.2$/.test(tagOf(args)),
   );
   assert.ok(
     lastFixedAt < movingAt,
@@ -840,6 +852,47 @@ test("a moving tag that lands on another digest refuses the release", () => {
   );
   assert.ok(stop > 0);
   assert.deepEqual(fake.calls, all.slice(0, stop + 1));
+});
+
+test("a release candidate pushed from the local store moves rc onto the pushed digest, copied as-is", () => {
+  // Live proof 2026-11-29: without --prefer-index=false buildx wrapped the pushed manifest in
+  // a new index, rc landed on another digest and the release was refused.
+  const fake = fakeDocker({ version: "1.5.0-rc.1" });
+  const result = pushRelease({
+    channel: "rc",
+    version: "1.5.0-rc.1",
+    commit,
+    registry,
+    runner: fake.runner,
+  });
+  assert.deepEqual(result.digests, DIGESTS);
+  const creates = fake.calls.filter((args) => args[2] === "create");
+  assert.deepEqual(
+    creates,
+    IMAGE_ORDER.map((image) => create(`${registry}/${image}:rc`, image)),
+  );
+  for (const args of creates) assert.ok(args.includes("--prefer-index=false"));
+});
+
+test("every tag move of a stable release copies its single source as-is", () => {
+  const fake = fakeDocker({ version: "1.4.2" });
+  pushRelease({
+    channel: "stable",
+    version: "1.4.2",
+    commit,
+    registry,
+    runner: fake.runner,
+  });
+  const creates = fake.calls.filter((args) => args[2] === "create");
+  assert.equal(creates.length, IMAGE_ORDER.length * 3);
+  for (const args of creates) {
+    assert.equal(args[3], "--prefer-index=false");
+    assert.equal(
+      args.length,
+      7,
+      "one source only, so the copy is byte for byte",
+    );
+  }
 });
 
 test("a moving tag whose platforms carry different versions refuses before any push", () => {

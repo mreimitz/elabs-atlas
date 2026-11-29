@@ -699,11 +699,11 @@ function fakeDocker({ labels = {} } = {}) {
         return { status: 0, stdout: JSON.stringify({ digest: found }) };
     }
     if (args[0] === "buildx" && args[2] === "create") {
-      const source = args[5];
+      const source = ref;
       const image = source.includes("@")
         ? source.split("@")[0].split("/").at(-1)
         : source.split("/").at(-1).split(":")[0];
-      tags.set(args[4], digest(image));
+      tags.set(args[args.indexOf("--tag") + 1], digest(image));
       return { status: 0, stdout: "" };
     }
     throw new Error(`unexpected docker call ${JSON.stringify(args)}`);
@@ -728,6 +728,7 @@ test("push --source-registry checks every staged platform, then copies each inde
       "buildx",
       "imagetools",
       "create",
+      "--prefer-index=false",
       "--tag",
       `${registry}/${image}:1.2.0`,
       `${staging}/${image}:${sha}`,
@@ -752,6 +753,24 @@ test("push --source-registry checks every staged platform, then copies each inde
     result.digests,
     Object.fromEntries(IMAGE_ORDER.map((image) => [image, digest(image)])),
   );
+});
+
+test("push --source-registry copies each staged index and moves every tag as-is, never re-wrapped", () => {
+  const fake = fakeDocker();
+  pushRelease({
+    channel: "stable",
+    version: "1.2.0",
+    commit,
+    registry,
+    sourceRegistry: staging,
+    runner: fake.runner,
+  });
+  const creates = fake.calls.filter((args) => args[2] === "create");
+  assert.equal(creates.length, IMAGE_ORDER.length * 4);
+  for (const args of creates) {
+    assert.equal(args[3], "--prefer-index=false");
+    assert.equal(args.length, 7);
+  }
 });
 
 test("push --source-registry refuses a staged platform of another commit with zero writes", () => {

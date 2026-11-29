@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Release scripts, channels and the upgrade check"
 description: "One set of scripts builds, tags and pushes the four images for a release, moves the channel tags, and proves the previous minor release still runs on the migrated database, with no dependency on GitHub Actions."
 tags: ["roadmap", "DG-391"]
-timestamp: "2026-11-24T17:15:00Z"
+timestamp: "2026-11-29T22:40:00Z"
 status: "active"
 depends_on: ["DG-389", "DG-390"]
 mcp: "n/a: release tooling, no hosted capability"
@@ -21,9 +21,9 @@ GitHub Actions are disabled, so the release path must work as plain commands; th
 
 ## Milestones
 
-- [ ] Release script for the six steps of contract A7, runnable on a machine with Docker and a registry sign-in
-- [ ] Fixed tags are never overwritten; moving tags and the channels stable, rc and edge follow contract A2
-- [ ] Upgrade check: the previous minor release's smoke test passes against a database migrated by the new release
+- [x] Release script for the six steps of contract A7, runnable on a machine with Docker and a registry sign-in
+- [x] Fixed tags are never overwritten; moving tags and the channels stable, rc and edge follow contract A2
+- [x] Upgrade check: the previous minor release's smoke test passes against a database migrated by the new release
 - [x] A workflow file that runs the same commands, left disabled
 
 ## Acceptance

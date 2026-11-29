@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Setup wizard on an empty database"
 description: "A new deployment is configured in the browser: organization and branding, the way people sign in with a test sign-in, email with a test message, and the first administrator, protected by a one-time token printed in the server log."
 tags: ["roadmap", "DG-401"]
-timestamp: "2026-11-29T20:32:09Z"
+timestamp: "2026-11-29T21:22:53Z"
 status: "active"
 depends_on: ["DG-397", "DG-403"]
 mcp: "n/a: runs before any person or API key exists; no capability for a signed-in person"

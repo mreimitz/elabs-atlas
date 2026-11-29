@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Personal sign-in with Better Auth"
 description: "A deployment without any corporate identity provider works for one person: an owner account with a password and, optionally, a passkey, through a Better Auth adapter of the identity port."
 tags: ["roadmap", "DG-397"]
-timestamp: "2026-11-21T17:16:59Z"
+timestamp: "2026-11-29T21:22:53Z"
 status: "planned"
 depends_on: ["DG-395", "DG-396"]
 mcp: "excluded: sign-in and administration are not offered over MCP (owner 2026-11-08)"
@@ -24,6 +24,7 @@ An open-source Atlas must start on a laptop or a small server without a Microsof
 - [ ] Better Auth adapter: the six needs of contract D6 (UUID identifiers, registered kind, route mount, pool rule, own table schema, sign-out rule)
 - [ ] Owner account with email and password; sign-in ends in an Atlas session with the standard cookies
 - [ ] Optional passkey for the owner account
+- [ ] Optional sign-in with Google (owner 2026-11-29): on when `ATLAS_AUTH_GOOGLE_CLIENT_ID` and `ATLAS_AUTH_GOOGLE_CLIENT_SECRET` are both set; a deployment without them starts with email and password only
 - [ ] Browser proof of sign-in, sign-out and account deletion
 
 ## Acceptance
@@ -36,6 +37,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 4. Contract D, criterion 6: the engine's tables are in their own schema; `public` gains no table from it.
 5. Contract D, criterion 9: personal API keys work the same under this adapter and stop when the person is no longer admitted.
 6. Sign-in, sign-out and a passkey sign-in are shown in a browser (spike S2 ran without a browser and with email and password only).
+7. Google sign-in (owner 2026-11-29): with both Google keys set, a Google sign-in through the engine's callback route ends in an Atlas session with the standard three cookies and the subject key `better-auth` plus the engine's user ID; with neither key set the server starts and offers email and password only; with exactly one of the two set, the server refuses to start and names the missing key. The callback path is written into the identity contract, so the setup wizard can show it.
 
 ## Dependencies
 
@@ -52,6 +54,10 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 - One person belongs to exactly one sign-in method in the first version; accounts are not linked across providers.
 - Atlas keeps its own administrator list: the first account is the administrator and can make others administrators. People search for sharing lists the people who already have an account.
 - The organization's identifier for a deployment without Entra is created by the setup wizard (DG-401), not by an environment key.
+
+## Owner decisions (2026-11-29)
+
+- Google sign-in is built in this item and is optional: a deployment without a Google client still starts, with email and password only (owner, 2026-11-29, answering the setup prototype's question).
 
 ## Test / gate
 

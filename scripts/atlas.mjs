@@ -15,6 +15,7 @@ import {
   loadOrganizationPack,
   OrganizationPackError,
 } from "../server/organization-pack.mjs";
+import { checkEdition } from "./edition-check.mjs";
 import {
   packCheckFiles,
   packCheckLinks,
@@ -34,6 +35,8 @@ export const USAGE = `Usage: atlas <command> [options]
 
 Commands:
   pack check [--pack <id>]     validate the organization pack and run its checks
+  pack check --edition <path> [--manifest <file>]
+                               check an edition repository's atlas.edition.json and its pack
   build [--pack <id>] [--out <dir>] [--ops] [--ops-out <dir>]
                                build the managed app and stage /runtime (and /ops)
   dev [--pack <id>] [--port <n>] [--no-seed]
@@ -47,7 +50,11 @@ Exit codes: 0 success, 1 a failed check, 2 wrong usage.
 class UsageError extends Error {}
 
 const OPTIONS = {
-  "pack check": { "--pack": "value" },
+  "pack check": {
+    "--pack": "value",
+    "--edition": "value",
+    "--manifest": "value",
+  },
   build: {
     "--pack": "value",
     "--out": "value",
@@ -96,6 +103,12 @@ export function parseAtlasArgs(argv) {
       throw new UsageError(`${flag} needs a value.`);
     options[flag.slice(2)] = value;
     i += 1;
+  }
+  if (command === "pack check") {
+    if (options.manifest !== undefined && options.edition === undefined)
+      throw new UsageError("--manifest needs --edition.");
+    if (options.edition !== undefined && options.pack !== undefined)
+      throw new UsageError("--edition and --pack cannot be combined.");
   }
   if (command === "dev" && options.port !== undefined) {
     if (
@@ -380,6 +393,24 @@ export function main(argv, deps = {}) {
   const { command, options } = parsed;
   if (command === "version") {
     stdout(`${JSON.stringify(versionFacts({ env, git }))}\n`);
+    return 0;
+  }
+  if (command === "pack check" && options.edition !== undefined) {
+    const result = checkEdition({
+      path: options.edition,
+      manifestFile: options.manifest,
+    });
+    for (const problem of result.problems) stderr(`${problem}\n`);
+    if (!result.ok) {
+      stderr(
+        `Edition ${result.edition ?? options.edition}: ${result.problems.length} problem${result.problems.length === 1 ? "" : "s"}.\n`,
+      );
+      return 1;
+    }
+    const caveat = result.notes.length ? ` (${result.notes.join("; ")})` : "";
+    stdout(
+      `Edition ${result.edition}: declaration and pack are valid${caveat}.\n`,
+    );
     return 0;
   }
   if (command === "pack check") {

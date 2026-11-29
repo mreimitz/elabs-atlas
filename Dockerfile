@@ -78,6 +78,9 @@ COPY infra/azure/sql/ ./infra/azure/sql/
 COPY Dockerfile ./
 COPY scripts/atlas.mjs scripts/pack-checks.mjs scripts/register-css-test-loader.mjs scripts/css-test-loader.mjs ./scripts/
 COPY scripts/release/version.mjs ./scripts/release/
+# `atlas pack check --edition` (DG-393) reads the declaration schema at this path.
+COPY scripts/edition-check.mjs ./scripts/
+COPY edition-template/atlas.edition.schema.json ./edition-template/
 # `atlas dev` (scripts/dev-managed.mjs --external-database) and what it imports beyond the
 # build: local settings and the viewer plugin of its Vite. illustration-author.mjs is the
 # authoring CLI the illustration provenance table names as data (src/illustration/authoring/);

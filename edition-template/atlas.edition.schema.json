@@ -1,13 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "PROPOSAL (RS-35, contract draft C). No Atlas release reads this schema yet.",
+  "$comment": "Contract C2, docs/edition-repository.md. Read by `atlas pack check --edition`.",
   "title": "Atlas edition declaration",
   "type": "object",
   "additionalProperties": false,
   "required": ["edition", "version", "atlas", "pack", "image"],
   "properties": {
-    "$schema": { "type": "string" },
-    "$comment": { "type": "string" },
+    "$schema": {
+      "type": "string"
+    },
+    "$comment": {
+      "type": "string"
+    },
     "edition": {
       "description": "The edition's ID; equals the pack ID.",
       "type": "string",
@@ -54,7 +58,10 @@
       "description": "The deploy folders that exist under deploy/.",
       "type": "array",
       "uniqueItems": true,
-      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" }
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]{0,31}$"
+      }
     }
   }
 }

@@ -31,6 +31,9 @@
 # The atlas command of the builder target (contract A3, DG-390) and the modules it imports.
 !scripts/atlas.mjs
 !scripts/pack-checks.mjs
+!scripts/edition-check.mjs
+!edition-template/
+!edition-template/atlas.edition.schema.json
 !scripts/register-css-test-loader.mjs
 !scripts/css-test-loader.mjs
 # atlas dev in the builder (DG-390)

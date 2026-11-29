@@ -1,6 +1,6 @@
 {
   "$schema": "./atlas.edition.schema.json",
-  "$comment": "PROPOSAL (RS-35, contract draft C). Example for the fictional acme edition. The builder digest is a placeholder: no builder image is published yet.",
+  "$comment": "Template declaration for the fictional acme edition. Copy this folder, then replace every value. The builder digest is a placeholder: no builder image is published yet.",
   "edition": "acme",
   "version": "2.3.0",
   "atlas": {

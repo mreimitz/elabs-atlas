@@ -256,10 +256,21 @@ test("composed managed server runs the session lifecycle against real PostgreSQL
   await t.test(
     "persisted idle expiry is refused over HTTP on another slot",
     async () => {
-      const next = await signIn(portA, h);
-      await admin.query(
-        "UPDATE sessions SET idle_expires_at=clock_timestamp()-interval '1 second' WHERE revoked_at IS NULL",
+      // A session past its absolute lifetime, as one signed in before a long run is by the
+      // time the run gets here: an idle expiry set on every session would break its
+      // idle_expires_at<=absolute_expires_at check, so only this test's session moves.
+      const old = await signIn(portA, h);
+      const aged = await admin.query(
+        "UPDATE sessions SET absolute_expires_at=clock_timestamp()-interval '1 minute', idle_expires_at=clock_timestamp()-interval '2 minutes' WHERE token_hash=$1 AND revoked_at IS NULL",
+        [h.digest(old.session)],
       );
+      assert.equal(aged.rowCount, 1);
+      const next = await signIn(portA, h);
+      const expired = await admin.query(
+        "UPDATE sessions SET idle_expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=$1 AND revoked_at IS NULL",
+        [h.digest(next.session)],
+      );
+      assert.equal(expired.rowCount, 1);
       const response = await call(portB, "/api/session", {
         headers: { Cookie: `__Host-atlas_session=${next.session}` },
       });

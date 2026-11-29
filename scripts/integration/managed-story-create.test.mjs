@@ -142,10 +142,21 @@ async function serveMcp(t, dependencies) {
   return server.address().port;
 }
 
-/** A tool error without its per-request id: what two answers must share. */
+/** An error body without its per-request id: what two answers must share. */
 const withoutRequestId = ({ requestId, ...rest }) => {
   assert.equal(typeof requestId, "string");
   return rest;
+};
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/**
+ * A create tool's error without its per-call ids: the request id, and a retry key, which a
+ * keyed create answers with an error too (DG-343; generated per call when the call sends
+ * none), a UUID.
+ */
+const withoutCallIds = ({ idempotencyKey, ...rest }) => {
+  if (idempotencyKey !== undefined) assert.match(idempotencyKey, UUID);
+  return withoutRequestId(rest);
 };
 
 const MINIMAL = readFileSync(
@@ -699,13 +710,15 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
       assert.equal(genericMcp.ok, false);
       assert.equal(unknownMcp.ok, false);
       assert.equal(viaMcp.value.code, "not-found");
+      // document_create keys every create itself (DG-343), so its refusal names the key.
+      assert.match(genericMcp.value.idempotencyKey, UUID);
       assert.deepEqual(
-        withoutRequestId(viaMcp.value),
-        withoutRequestId(genericMcp.value),
+        withoutCallIds(viaMcp.value),
+        withoutCallIds(genericMcp.value),
       );
       assert.deepEqual(
-        withoutRequestId(viaMcp.value),
-        withoutRequestId(unknownMcp.value),
+        withoutCallIds(viaMcp.value),
+        withoutCallIds(unknownMcp.value),
       );
       assert.equal(await storyCount(), before, "nothing was written");
     },

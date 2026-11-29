@@ -136,9 +136,16 @@ async function serveMcp(t, dependencies) {
   return server.address().port;
 }
 
-/** A tool error without its per-request id: what two answers must share. */
-const withoutRequestId = ({ requestId, ...rest }) => {
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/**
+ * A tool error without its per-call ids: what two answers must share. The request id is a
+ * string; a retry key, which a keyed write answers with every error too (DG-343; generated per
+ * call when the call sends none), is a UUID.
+ */
+const withoutCallIds = ({ requestId, idempotencyKey, ...rest }) => {
   assert.equal(typeof requestId, "string");
+  if (idempotencyKey !== undefined) assert.match(idempotencyKey, UUID);
   return rest;
 };
 
@@ -454,10 +461,23 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
     assert.equal(hidden.ok, false, `${toolName}: hidden`);
     assert.equal(hidden.value.code, "not-found", JSON.stringify(hidden.value));
     assert.deepEqual(
-      withoutRequestId(hidden.value),
-      withoutRequestId(missing.value),
+      withoutCallIds(hidden.value),
+      withoutCallIds(missing.value),
       toolName,
     );
+    // Both answer a retry key, or neither does; each call made its own.
+    assert.equal(
+      hidden.value.idempotencyKey === undefined,
+      missing.value.idempotencyKey === undefined,
+      toolName,
+    );
+    if (hidden.value.idempotencyKey !== undefined)
+      assert.notEqual(
+        hidden.value.idempotencyKey,
+        missing.value.idempotencyKey,
+        toolName,
+      );
+    return hidden.value;
   };
   const save = async (who, documentId, text) => {
     const { reads, writes } = composed.dependencies;
@@ -909,11 +929,13 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
         http(reader, theirs.id),
         "submit reader",
       );
-      await sameNotFound(
+      // DG-343: proposal_submit answers its retry key with an error too.
+      const hiddenSubmit = await sameNotFound(
         "proposal_submit",
         (id) => args(theirs.id, { targetDocumentId: id }),
         doc.id,
       );
+      assert.match(hiddenSubmit.idempotencyKey, UUID);
       const mine = await save(owner, doc.id, "# Propose me\n\nMine.\n");
       const stale = await refusedBoth(
         owner,

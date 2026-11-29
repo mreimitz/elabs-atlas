@@ -782,8 +782,23 @@ export function createReviewServices(config) {
       throw new StoreError("not-found");
     return authorDto(f.proposals[proposalId]);
   }
+  /**
+   * Submits a proposal as `actor`. `besideOpen: true` is the design fold's
+   * alone (design-fold.mjs `proposeAndApprove`; no route or MCP tool passes
+   * it): its own proposal of the theme's head is not refused because a
+   * person's proposal of that revision is open, since the fold approves it at
+   * once and leaves theirs open (owner decision 2026-11-29, DG-461).
+   */
   async function submit(args) {
-    closedInput(args, ["actor", "input", "requestId", "idempotencyKey"]);
+    closedInput(args, [
+      "actor",
+      "input",
+      "requestId",
+      "idempotencyKey",
+      "besideOpen",
+    ]);
+    if (args.besideOpen !== undefined && args.besideOpen !== true)
+      throw new StoreError("invalid-input");
     const { actor, requestId } = args,
       input = structuredClone(validateRequest("CreateProposal", args.input));
     commandAudit(actor, "proposal.submit", requestId);
@@ -822,10 +837,11 @@ export function createReviewServices(config) {
       // a decidable open proposal counts: a legacy one with unavailable
       // display metadata is never approved, so it does not block (B4).
       if (
-        await tx.folderPublications.revisionProposed(
+        args.besideOpen !== true &&
+        (await tx.folderPublications.revisionProposed(
           input.submittedDocumentId,
           input.submittedRevisionId,
-        )
+        ))
       )
         throw Object.assign(new StoreError("conflict"), {
           rule: REVISION_PROPOSED_RULE,

@@ -1252,13 +1252,19 @@ test("Public area and fixed area folders on PostgreSQL", async (t) => {
       };
       const propose = (who, input) => post("/api/v1/proposals", who, input);
       const review = async (who, id) => get(`/api/v1/proposals/${id}`, who);
-      const approve = (who, id, ifMatch, key = randomUUID()) =>
+      const approve = (
+        who,
+        id,
+        ifMatch,
+        key = randomUUID(),
+        submittedRevisionId = doc.headRevisionId,
+      ) =>
         post(
           `/api/v1/proposals/${id}/approve`,
           who,
           {
             expectedPublicationId: null,
-            submittedRevisionId: doc.headRevisionId,
+            submittedRevisionId,
             comment: "Welcome to Public.",
           },
           { "If-Match": ifMatch, "Idempotency-Key": key },
@@ -1325,7 +1331,36 @@ test("Public area and fixed area folders on PostgreSQL", async (t) => {
       await fails(await propose(alice, body(diagrams)), 404, "not-found");
       assert.deepEqual(await snapshot(), before);
 
-      // One open proposal per document and folder; another folder is fine.
+      // One open proposal per revision (DG-343): a revision proposed into one folder is
+      // refused a second proposal, into that folder or another, with the rule named, and
+      // nothing is written. Its next revision goes to another folder.
+      const firstRevision = doc.headRevisionId;
+      const elsewhere = await propose(henry, body(templates));
+      assert.equal(elsewhere.status, 201, elsewhere.body);
+      const proposed = await snapshot();
+      for (const folder of [templates, diagrams]) {
+        const again = await propose(henry, body(folder));
+        await fails(again, 409, "conflict");
+        assert.equal(again.json.rule, "revision-already-proposed", again.body);
+      }
+      assert.deepEqual(await snapshot(), proposed);
+      const revised = (
+        await content.save({
+          actor: henry.actor,
+          documentId: doc.id,
+          input: {
+            expectedRevisionId: firstRevision,
+            yaml: 'diagram: "1"\ntitle: Payments\nnodes:\n  - id: a\n  - id: c\n',
+            schemaVersion: "1",
+            summary: "Add c",
+          },
+          ifMatch: (await get(`/api/v1/documents/${doc.id}`, henry)).headers
+            .etag,
+          requestId: randomUUID(),
+        })
+      ).value;
+      // From here on the document's head is the revised revision.
+      doc.headRevisionId = revised.id;
       const submitted = await propose(henry, body(diagrams));
       assert.equal(submitted.status, 201, submitted.body);
       validateManagedModel("Proposal", submitted.json);
@@ -1334,9 +1369,9 @@ test("Public area and fixed area folders on PostgreSQL", async (t) => {
       assert.equal(submitted.json.createdDocumentId, null);
       assert.equal(submitted.json.status, "submitted");
       const id = submitted.json.id;
-      await fails(await propose(henry, body(diagrams)), 409, "conflict");
-      const elsewhere = await propose(henry, body(templates));
-      assert.equal(elsewhere.status, 201, elsewhere.body);
+      const twice = await propose(henry, body(diagrams));
+      await fails(twice, 409, "conflict");
+      assert.equal(twice.json.rule, "revision-already-proposed", twice.body);
 
       // The author and the administrators see the destination path; any
       // other person sees nothing.
@@ -1455,7 +1490,13 @@ test("Public area and fixed area folders on PostgreSQL", async (t) => {
       const staleView = await review(other, elsewhere.json.id);
       assert.equal(staleView.json.baseStatus, "stale");
       await fails(
-        await approve(other, elsewhere.json.id, staleView.headers.etag),
+        await approve(
+          other,
+          elsewhere.json.id,
+          staleView.headers.etag,
+          undefined,
+          firstRevision,
+        ),
         400,
         "invalid-request",
       );

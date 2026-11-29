@@ -138,9 +138,16 @@ async function serveMcp(t, dependencies) {
   return server.address().port;
 }
 
-/** A tool error without its per-request id: what two answers must share. */
-const withoutRequestId = ({ requestId, ...rest }) => {
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/**
+ * A write tool's error without its per-call ids: what two answers must share. Each is checked
+ * here: the request id, and the retry key every write answer returns, an error too (DG-343;
+ * generated per call when the call sends none).
+ */
+const withoutCallIds = ({ requestId, idempotencyKey, ...rest }) => {
   assert.equal(typeof requestId, "string");
+  assert.match(idempotencyKey, UUID);
   return rest;
 };
 
@@ -586,8 +593,8 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
       });
       const denied = await tool(outsider, "document_write", args);
       assert.deepEqual(
-        withoutRequestId(denied.value),
-        withoutRequestId(missing.value),
+        withoutCallIds(denied.value),
+        withoutCallIds(missing.value),
       );
       const staleEtag = `"${"x".repeat(43)}"`;
       sameAsRoute(
@@ -725,7 +732,7 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
     "every id that is not a readable published template is the same not-found",
     async () => {
       const answer = async (who, templateDocumentId) =>
-        withoutRequestId(
+        withoutCallIds(
           await refused(
             who,
             "document_create",
@@ -762,8 +769,8 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
       const missing = await tool(reader, "document_create", args(unknown));
       assert.equal(outside.ok, false);
       assert.deepEqual(
-        withoutRequestId(outside.value),
-        withoutRequestId(missing.value),
+        withoutCallIds(outside.value),
+        withoutCallIds(missing.value),
       );
     },
   );

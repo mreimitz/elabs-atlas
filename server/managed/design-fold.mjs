@@ -276,6 +276,9 @@ async function proposeAndApprove({
       })
     ).headRevisionId;
   }
+  // A person's own proposal of this head (another summary) stays open beside the fold's, which
+  // is approved at once (owner decision 2026-11-29, DG-461): `besideOpen` lifts DG-343's one
+  // open proposal per revision for this submit only.
   proposalId ??= (
     await review.submit({
       actor,
@@ -287,6 +290,7 @@ async function proposeAndApprove({
         summary,
       },
       requestId: requestId(),
+      besideOpen: true,
     })
   ).id;
   const current = await review.proposal({ actor, proposalId });

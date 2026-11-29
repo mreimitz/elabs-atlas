@@ -935,6 +935,20 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("release announcement at start");
         continue;
       }
+      // DG-403: the database job ledger's day record. No person or session;
+      // the scheduler runs it after a daily job ran, and it writes only that
+      // job's name and its last UTC day (scheduled_job_days, migration 102,
+      // an upsert keeping the later day); it reads no content and grants no
+      // access. Matched by its exact body.
+      if (
+        file === "daily-jobs.mjs" &&
+        /^\s*\(tx\)\s*=>\s*tx\.scheduledJobs\.record\(name, day\),?\s*$/.test(
+          args,
+        )
+      ) {
+        exempted.push("daily job ledger day record");
+        continue;
+      }
       // DG-210: the notifier's delivery. It runs after the comment, lock or
       // review command that caused it committed (that command gated itself),
       // as no person, and writes only inbox rows (notification_entries); each
@@ -1108,6 +1122,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "access-mark-prune.mjs": 1,
     // DG-339: the release announcement at start (reviewed exemption above).
     "release-announcement.mjs": 1,
+    // DG-403: the database job ledger's day record (reviewed exemption above).
+    "daily-jobs.mjs": 1,
     // DG-308 user feedback: submit, resend and settings save (each gates
     // with c.authenticate(tx) first); the list read's status refresh and the
     // filing worker's claim, release, screenshot, issue-requested, issue and
@@ -1239,8 +1255,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   });
   // DG-309 added two: the release start's marking and the fix notice claim
   // give-back. DG-319 added one: the project tag adoption. DG-339 added
-  // two: the access mark pruning and the release announcement.
-  assert.equal(exempted.length, 34);
+  // two: the access mark pruning and the release announcement. DG-403 added
+  // one: the daily job ledger's day record.
+  assert.equal(exempted.length, 35);
 });
 
 test("evidence time is taken before the first directory request", async () => {

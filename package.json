@@ -88,6 +88,7 @@
     "micromark-extension-directive": "4.0.0",
     "modern-screenshot": "4.7.0",
     "monaco-editor": "0.55.1",
+    "nodemailer": "10.6.1",
     "openid-client": "6.8.8",
     "pagedjs": "0.4.3",
     "pg": "8.23.1",

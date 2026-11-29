@@ -128,6 +128,7 @@ import { createComponentServices } from "./component-services.mjs";
 import { componentAdapter, replaceFailure } from "./routes/components.mjs";
 import { createAssetServices } from "./asset-services.mjs";
 import { createByteStore } from "./byte-store.mjs";
+import { createMail } from "./mail.mjs";
 import { createImageAssetServices } from "./image-asset-services.mjs";
 import { createImageFetch } from "./image-fetch.mjs";
 import { createTemplateImportServices } from "./template-import-services.mjs";
@@ -1129,6 +1130,15 @@ function composeWith({
         roleMaps,
         onCatalogChange: () => catalogChanged(),
       };
+      // DG-403: the mail port, its adapter chosen by ATLAS_MAIL (unset:
+      // graph-delegated with Entra sign-in, else none). The services send
+      // invitation, share, fix notice and announcement emails through it.
+      const mail = (seams.createMail ?? createMail)({
+        config: services?.mail,
+        identityKind: selectedIdentity.kind,
+        directory: identity.principals,
+        logger: (event) => logSafely(logger ?? (() => {}), event),
+      });
       // DG-259: a product icon its catalog entry draws already writes no
       // catalog revision; only the review services and the starter seed
       // project a product's icon, so only they receive the reader.
@@ -1220,6 +1230,7 @@ function composeWith({
       )({
         ...serviceConfig,
         directory: identity.principals,
+        mail,
         administratorEvidence,
         principalSearchLimiter,
         // Owner decision 2026-10-11 (DG-133): the sharing email links the
@@ -1602,6 +1613,7 @@ function composeWith({
         keys: cursors.keys,
         github: feedbackGitHub,
         directory: identity.principals,
+        mail,
         origin: identityConfig.origin,
         emailLimit: invitationEmailLimit,
         logger: (event) => logSafely(logger ?? (() => {}), event),
@@ -1622,6 +1634,7 @@ function composeWith({
         )({
           ...serviceConfig,
           directory: identity.principals,
+          mail,
           origin: identityConfig.origin,
           releases: announcementReleases,
           logger: (event) => logSafely(logger ?? (() => {}), event),
@@ -1829,6 +1842,7 @@ function composeWith({
           credentialRevocations,
           // DG-130 invitations: the same directory as sign-in and sharing.
           directory: identity.principals,
+          mail,
           principalSearchLimiter,
           // Owner decision 2026-10-11: the invitation email names the
           // configured public origin (the callback's), never a request header.

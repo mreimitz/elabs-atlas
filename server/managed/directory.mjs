@@ -161,7 +161,12 @@ const MAIL_IMAGES_MAX = 8,
   imageId = /^[a-z0-9-]{1,64}$/,
   imageName = /^[a-z0-9-]{1,64}\.png$/,
   base64 = /^(?:[A-Za-z0-9+/]{4})+(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-function inlineImages(attachments) {
+/**
+ * Whether `attachments` are valid inline images of an HTML message (the
+ * shape and bounds above). Shared with the mail port (mail.mjs, DG-403), so
+ * every adapter accepts exactly what the Graph send accepts.
+ */
+export function inlineImages(attachments) {
   if (!Array.isArray(attachments) || attachments.length > MAIL_IMAGES_MAX)
     return false;
   const ids = new Set();

@@ -290,6 +290,52 @@ const DESCRIPTION = wording(
 const strong = (text) =>
   `<strong class="ink" style="color:${L.ink};font-weight:600;">${esc(text)}</strong>`;
 
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
+const decodeEntity = (entity, name) =>
+  name[0] === "#"
+    ? String.fromCodePoint(
+        name[1] === "x" || name[1] === "X"
+          ? parseInt(name.slice(2), 16)
+          : parseInt(name.slice(1), 10),
+      )
+    : (ENTITIES[name.toLowerCase()] ?? entity);
+/**
+ * DG-403 (contract E1): the plain-text form of a message this module
+ * composed, for the mail port's `text` (a mail program without HTML shows
+ * it; SMTP sends both forms). Same words and links as the HTML: the head,
+ * comments (Outlook's conditional markup) and images are left out, a link
+ * becomes "label: URL", every block ends a line.
+ */
+export function emailPlainText(html) {
+  if (typeof html !== "string") throw new TypeError("Invalid message.");
+  return (
+    html
+      .replace(/^[\s\S]*?<body[^>]*>/i, "")
+      // The hidden preheader repeats the opening line for the inbox list.
+      .replace(
+        /<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;[^"]*">[^<]*<\/div>/,
+        "",
+      )
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<(style|head|title)[^>]*>[\s\S]*?<\/\1>/gi, "")
+      .replace(
+        /<a\b[^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi,
+        (_, href, label) => {
+          const words = label.replace(/<[^>]*>/g, "").trim();
+          return words && words !== href ? `${words}: ${href}` : href;
+        },
+      )
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|h1|h2|h3|div|tr|li|table)>/gi, "\n")
+      .replace(/<[^>]*>/g, "")
+      .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, decodeEntity)
+      .split("\n")
+      .map((row) => row.replace(/\s+/g, " ").trim())
+      .filter(Boolean)
+      .join("\n\n")
+  );
+}
+
 /** One message: `{subject, html, attachments}` for directory.mjs `sendMail`. */
 const message = (subject, parts) => ({
   subject,

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
+import { canSendMail, mailOf, senderFor, sendThroughMail } from "./mail.mjs";
 import { directorySignInRequired, IdentityError } from "./identity-errors.mjs";
 import {
   requireUuid,
@@ -1035,6 +1036,9 @@ export function createFolderServices(config) {
       notifier = null,
     } = config,
     c = createServiceContext(config),
+    // DG-403: the mail port (mail.mjs); without one, today's Graph send
+    // through `directory`.
+    mailer = mailOf(config),
     { store, settings, clock } = c,
     // Per-credential and process-wide bound on directory searches; the
     // composition shares one instance with the administration directory
@@ -2785,7 +2789,11 @@ export function createFolderServices(config) {
       }
       let outcome;
       try {
-        outcome = await directory.sendMail({ objectId, ...messages[index] });
+        outcome = await sendThroughMail(mailer, {
+          from: senderFor(mailer, actor.id),
+          to: { objectId },
+          message: messages[index],
+        });
       } catch (error) {
         if (error?.code === "consent-required") {
           release();
@@ -3145,8 +3153,7 @@ export function createFolderServices(config) {
           })),
         }),
       });
-      if (typeof directory?.sendMail !== "function" || !shareEmailOrigin)
-        return notSent();
+      if (!canSendMail(mailer) || !shareEmailOrigin) return notSent();
       let messages;
       try {
         messages = target.recipients.map((r) =>
@@ -3508,8 +3515,7 @@ export function createFolderServices(config) {
           })),
         }),
       });
-      if (typeof directory?.sendMail !== "function" || !shareEmailOrigin)
-        return notSent();
+      if (!canSendMail(mailer) || !shareEmailOrigin) return notSent();
       let messages;
       try {
         messages = target.recipients.map((r) =>

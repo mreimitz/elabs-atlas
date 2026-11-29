@@ -1,3 +1,4 @@
+import { canSendMail, mailOf, senderFor, sendThroughMail } from "./mail.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { createServiceContext, validateRequest } from "./service-context.mjs";
@@ -199,10 +200,13 @@ export function createAnnouncementServices(config) {
     return state;
   }
 
+  // DG-403: the mail port (mail.mjs); without one, today's Graph send
+  // through the directory.
+  const mail = mailOf(config);
   const mailer = () => {
-    if (typeof config.directory?.sendBulkMail !== "function" || !config.origin)
+    if (!canSendMail(mail, { bulk: true }) || !config.origin)
       throw refusal("unavailable", "email");
-    return config.directory;
+    return mail;
   };
 
   /** The release `version` as the email takes it, else invalid-input. */
@@ -310,11 +314,11 @@ export function createAnnouncementServices(config) {
       const left = claim.recipientIds.length - bcc.length;
       let outcome;
       try {
-        outcome = await directory.sendBulkMail({
+        outcome = await sendThroughMail(directory, {
+          from: senderFor(directory, actor.id),
+          to: { sender: true },
           bcc,
-          subject: message.subject,
-          html: message.html,
-          attachments: message.attachments,
+          message,
         });
       } catch (error) {
         const reason =
@@ -405,9 +409,7 @@ export function createAnnouncementServices(config) {
             tenantId,
             senderId: actor.id,
           }),
-          email:
-            typeof config.directory?.sendBulkMail === "function" &&
-            Boolean(config.origin),
+          email: canSendMail(mail, { bulk: true }) && Boolean(config.origin),
           releases: notes.map((note) => ({
             version: note.version,
             date: note.date ?? null,
@@ -520,11 +522,11 @@ export function createAnnouncementServices(config) {
       const message = email(draft, notes, started.name, true);
       let outcome;
       try {
-        outcome = await directory.sendBulkMail({
+        outcome = await sendThroughMail(directory, {
+          from: senderFor(directory, actor.id),
+          to: { sender: true },
           bcc: [],
-          subject: message.subject,
-          html: message.html,
-          attachments: message.attachments,
+          message,
         });
       } catch (error) {
         if (

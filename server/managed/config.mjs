@@ -129,6 +129,28 @@ export const SCHEDULER_ENVIRONMENT = Object.freeze({
  * setting stops the server: any other value fails `loadManagedConfig`.
  */
 export const STORAGE_ENVIRONMENT = "ATLAS_STORAGE";
+/**
+ * DG-403 mail port (contract E1, server/managed/mail.mjs): `ATLAS_MAIL`
+ * picks the adapter (`graph-delegated`, the default with Entra sign-in;
+ * `smtp`; `none`, the default otherwise) and the `ATLAS_MAIL_SMTP_*` keys
+ * configure the system sender: host, port (default by TLS mode: 587, 465,
+ * 25), TLS (`starttls`, the default; `implicit`; `none`, with credentials
+ * only on a loopback host), user and password (both or neither; the
+ * password is a deployment secret) and the sender address. With Entra
+ * sign-in, usable SMTP settings only add the system sender: a message a
+ * person triggers still goes from their own mailbox or not at all. None set:
+ * today's behaviour. A setting that is not usable sends nothing, logs
+ * `mail-unavailable` with a reason, and never stops the server.
+ */
+export const MAIL_ENVIRONMENT = Object.freeze({
+  adapter: "ATLAS_MAIL",
+  host: "ATLAS_MAIL_SMTP_HOST",
+  port: "ATLAS_MAIL_SMTP_PORT",
+  tls: "ATLAS_MAIL_SMTP_TLS",
+  user: "ATLAS_MAIL_SMTP_USER",
+  password: "ATLAS_MAIL_SMTP_PASSWORD",
+  from: "ATLAS_MAIL_SMTP_FROM",
+});
 export const STORAGE_ADAPTERS = Object.freeze(["database"]);
 /** Every variable that selects the managed PostgreSQL store. */
 export const STORE_ENVIRONMENT = Object.freeze([
@@ -220,8 +242,14 @@ function servicesFrom(env) {
   const storage = present(env[STORAGE_ENVIRONMENT])
     ? { adapter: env[STORAGE_ENVIRONMENT] }
     : null;
+  const mail = Object.values(MAIL_ENVIRONMENT).some((name) =>
+    present(env[name]),
+  )
+    ? mailSettingsFrom(env)
+    : null;
   return Object.freeze({
     ...(scheduler ? { scheduler } : {}),
+    ...(mail ? { mail } : {}),
     ...(storage ? { storage } : {}),
     store,
     identity,
@@ -239,6 +267,25 @@ function servicesFrom(env) {
     feedbackGitHubApi,
     renderService,
     convertService,
+  });
+}
+
+// The mail settings; the SMTP password is non-enumerable, as `services`.
+function mailSettingsFrom(env) {
+  const value = (key) => env[MAIL_ENVIRONMENT[key]] ?? "";
+  const smtpKeys = ["host", "port", "tls", "user", "password", "from"];
+  const smtp = smtpKeys.some((key) => present(env[MAIL_ENVIRONMENT[key]]))
+    ? Object.fromEntries(
+        smtpKeys
+          .filter((key) => key !== "password")
+          .map((key) => [key, value(key)]),
+      )
+    : null;
+  if (smtp)
+    Object.defineProperty(smtp, "password", { value: value("password") });
+  return Object.freeze({
+    adapter: value("adapter"),
+    ...(smtp ? { smtp } : {}),
   });
 }
 

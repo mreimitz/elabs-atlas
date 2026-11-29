@@ -85,6 +85,9 @@ importers:
       monaco-editor:
         specifier: 0.55.1
         version: 0.55.1(patch_hash=okmr7oliosjf6g2t36kqfla52q)
+      nodemailer:
+        specifier: 10.6.1
+        version: 10.6.1
       openid-client:
         specifier: 6.8.8
         version: 6.8.8
@@ -3515,6 +3518,10 @@ packages:
   node-releases@2.0.57:
     resolution: {integrity: sha512-kQK9LGGFiHtrWiNhZtA7Qbw17AQz+dmsEKODRIVTXA9+e5MS/2gZEBhYJt13GrAz5/IOZKddH/0Z3TP/Zgo+yw==}
     engines: {node: '>=18'}
+
+  nodemailer@10.6.1:
+    resolution: {integrity: sha512-d7kfFfS/tR4Aca+SBvRaQ+MXKNv7d2JiRe5TxaRcFT/kYMh4GGPnW9aKksTIEvyEbA7d/7HYWE4YPDEHxzJj/g==}
+    engines: {node: '>=20.0.0'}
 
   number-flow@0.5.12:
     resolution: {integrity: sha512-CIs21h2JkfYG4rfgERaUNAk0Cz+Ef14fNJfSCbGGhgRgconQc9b7rcCQfi9SZ36kNjVXmsl2BrzDbjGtEgumAA==}
@@ -8601,6 +8608,8 @@ snapshots:
       semver: 6.3.1
 
   node-releases@2.0.57: {}
+
+  nodemailer@10.6.1: {}
 
   number-flow@0.5.12:
     dependencies:

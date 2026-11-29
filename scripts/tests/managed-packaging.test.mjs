@@ -557,6 +557,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "node_modules/ajv-formats/package.json": pkg("ajv-formats", {
         peerDependencies: { ajv: "1" },
       }),
+      "node_modules/nodemailer/package.json": pkg("nodemailer"),
     });
     const result = await stageManagedRuntime({ outDir: output, from: source });
     assert.deepEqual(
@@ -565,6 +566,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
         "ajv-formats@1.0.0",
         "ajv@1.0.0",
         "jose@1.0.0",
+        "nodemailer@1.0.0",
         "openid-client@1.0.0",
         "pg-types@1.0.0",
         "pg@1.0.0",
@@ -579,6 +581,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "node_modules/ajv-formats/package.json",
       "node_modules/ajv/package.json",
       "node_modules/jose/package.json",
+      "node_modules/nodemailer/package.json",
       "node_modules/openid-client/package.json",
       "node_modules/pg-types/package.json",
       "node_modules/pg/index.js",
@@ -1105,6 +1108,7 @@ test("staged ops tree holds only the CLIs, their imports, the data files and the
       "node_modules/openid-client/package.json": pkg("openid-client"),
       "node_modules/ajv/package.json": pkg("ajv"),
       "node_modules/ajv-formats/package.json": pkg("ajv-formats"),
+      "node_modules/nodemailer/package.json": pkg("nodemailer"),
     });
     const result = await stageManagedOps({ outDir: output, from: source });
     assert.deepEqual(result.data, [
@@ -1121,6 +1125,7 @@ test("staged ops tree holds only the CLIs, their imports, the data files and the
         "infra/azure/sql/20-runtime-grants.sql",
         "node_modules/ajv-formats/package.json",
         "node_modules/ajv/package.json",
+        "node_modules/nodemailer/package.json",
         "node_modules/openid-client/package.json",
         "node_modules/pg-types/package.json",
         "node_modules/pg/index.js",

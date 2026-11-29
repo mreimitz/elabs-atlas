@@ -517,6 +517,8 @@ test("administration shares one administrator group seam and one credential revo
     // notice email.
     "invitationEmailLimit",
     "invitationOrigin",
+    // DG-403: the mail port (contract E1) the invitation email goes through.
+    "mail",
     "onCatalogChange",
     "principalSearchLimiter",
     "roleMaps",

@@ -188,6 +188,8 @@ export async function writeReleaseIcons({ from = root, outDir, palette }) {
 export const RUNTIME_DEPENDENCIES = Object.freeze([
   "ajv",
   "ajv-formats",
+  // DG-403: the smtp mail adapter (server/managed/mail-smtp.mjs), MIT-0.
+  "nodemailer",
   "openid-client",
   "pg",
   "yaml",

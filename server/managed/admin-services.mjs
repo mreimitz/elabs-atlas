@@ -3,6 +3,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import contract from "./managed-contract.mjs";
 import { StoreError } from "./store-errors.mjs";
+import { canSendMail, mailOf, senderFor, sendThroughMail } from "./mail.mjs";
 import { directorySignInRequired } from "./identity-errors.mjs";
 import { createCredentialRevocations } from "./identity.mjs";
 import {
@@ -598,11 +599,15 @@ export function createAdminServices(config) {
     // directory search limit shared with people search. Without a directory
     // the invitation methods answer `unavailable`.
     directory,
+    // DG-403: the mail port (mail.mjs); without one, today's Graph send
+    // through `directory`.
+    mail: configuredMail,
     principalSearchLimiter,
     invitationOrigin,
     invitationEmailLimit,
     ...serviceConfig
   } = config;
+  const mailer = mailOf({ mail: configuredMail }, directory);
   const c = createServiceContext({ ...serviceConfig, administratorEvidence }),
     { store, settings } = c,
     tenantId = settings.tenantId,
@@ -1274,7 +1279,7 @@ export function createAdminServices(config) {
         if (!person || !inviter) throw new StoreError("not-found");
         return { objectId: person.objectId, inviterName: inviter.displayName };
       });
-      const mail = requireDirectory("sendMail");
+      if (!canSendMail(mailer)) throw new StoreError("unavailable");
       let message;
       try {
         message = invitationEmail({
@@ -1291,11 +1296,10 @@ export function createAdminServices(config) {
       if (!release) throw new StoreError("capacity-exceeded");
       let outcome;
       try {
-        outcome = await mail.sendMail({
-          objectId: target.objectId,
-          subject: message.subject,
-          html: message.html,
-          attachments: message.attachments,
+        outcome = await sendThroughMail(mailer, {
+          from: senderFor(mailer, actor.id),
+          to: { objectId: target.objectId },
+          message,
         });
       } catch (error) {
         if (error?.code === "consent-required") {

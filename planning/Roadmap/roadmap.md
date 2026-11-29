@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-29T22:15:16Z"
+timestamp: "2026-11-29T22:16:23Z"
 status: "active"
 ---
 
@@ -82,7 +82,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-388-file-import-convert-service](DG-388-file-import-convert-service/item.md) — File import in the app through a convert service · `active`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-392-pack-contract-2-and](DG-392-pack-contract-2-and/item.md) — Pack contract 2 and the pack test kit · `active`
-* [DG-393-edition-repository-template](DG-393-edition-repository-template/item.md) — Edition repository template · `planned`
+* [DG-393-edition-repository-template](DG-393-edition-repository-template/item.md) — Edition repository template · `active`
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
 * [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `active`
 * [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `active`
@@ -105,7 +105,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-457-readiness-accepts-a-newer](DG-457-readiness-accepts-a-newer/item.md) — Readiness accepts a newer add-only database schema · `planned`
 * [DG-462-core-tests-under-pack](DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `planned`
-* [DG-471-line-look-profile-for](DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `blocked`
+* [DG-471-line-look-profile-for](DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `active`
 * [DG-472-figure-model-an-object](DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `planned`
 * [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `active`
 * [DG-474-live-figures-assembly-hero](DG-474-live-figures-assembly-hero/item.md) — Live figures: assembly, hero response, turn and zoom · `planned`

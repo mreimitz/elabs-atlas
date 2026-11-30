@@ -128,11 +128,12 @@ publishing, retained URLs and future playback need separate implemented handlers
 and proof. Runtime behavior still needs dedicated service tests; attaching
 metadata does not establish implementation correctness.
 
-The enabled illustration builder advertises `atlas-legacy/1` and the opt-in
-`atlas-brand/1` profile as separate `profile` entries (`id` excludes `/1`,
-`versions` contains `"1"`). Discovery tests compare advertised profiles against
-each registered builder tool's input schema. Neither profile is advertised when
-the builder is disabled, and an unlisted profile version fails compatibility.
+The enabled illustration builder advertises `atlas-legacy/1`, the opt-in
+`atlas-brand/1` profile and (tool contract 4.15.0, DG-471) the line look
+`atlas-line/1` as separate `profile` entries (`id` excludes `/1`, `versions`
+contains `"1"`). Discovery tests compare advertised profiles against each
+registered builder tool's input schema. No profile is advertised when the
+builder is disabled, and an unlisted profile version fails compatibility.
 
 ## Verification boundary
 

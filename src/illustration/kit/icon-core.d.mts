@@ -17,7 +17,7 @@ export declare function colourToken(value: unknown, palette?: Palette): string;
 export declare function iconFromText(
   svgText: string,
   label: string,
-  options?: { weight?: number; palette?: Palette },
+  options?: { weight?: number; palette?: Palette; profile?: string },
 ): ConvertedIcon;
 export declare function iconElementFrom(
   icon: ConvertedIcon,

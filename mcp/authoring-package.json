@@ -6,7 +6,7 @@
   "dependencies": {
     "installer": "Node.js >=20; built-in modules only",
     "service": "Existing authenticated hosted Atlas MCP; configured separately",
-    "toolkit": "Bundled atlas-illustration-build/1, toolkit 1.1.0 (backup colours passed in, 1.0.0 input accepted), atlas-legacy/1 and opt-in atlas-brand/1; no npm dependencies"
+    "toolkit": "Bundled atlas-illustration-build/1, toolkit 1.1.0 (backup colours passed in, 1.0.0 input accepted), atlas-legacy/1, opt-in atlas-brand/1 and the line look atlas-line/1; no npm dependencies"
   },
   "sources": [
     "docs/illustration-authoring.md",

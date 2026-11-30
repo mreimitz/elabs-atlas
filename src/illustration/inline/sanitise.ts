@@ -23,7 +23,11 @@ import {
   type FigureStyle,
 } from "../../../server/managed/svg-contract.mjs";
 
-/** The seven colour tokens a contract asset may name (`ILLUSTRATION_TOKENS` on the server). */
+/**
+ * The eleven colour tokens a contract asset may name (`ILLUSTRATION_TOKENS` on the server): the
+ * seven of every drawing and, DG-471, the three line tones of a line figure and the side tone of
+ * its solid accent hero.
+ */
 export const ILLUSTRATION_TOKEN_NAMES = [
   "ink",
   "ink-faint",
@@ -32,6 +36,10 @@ export const ILLUSTRATION_TOKEN_NAMES = [
   "shade",
   "accent",
   "accent-2",
+  "ink-edge",
+  "ink-mid",
+  "ink-mark",
+  "accent-side",
 ] as const;
 export type IllustrationTokenName = (typeof ILLUSTRATION_TOKEN_NAMES)[number];
 

@@ -424,6 +424,7 @@ import { runSlideKeysWalk } from "./helpers/slide-keys-walk.mjs";
 import { runDetourKeysWalk } from "./helpers/detour-keys-walk.mjs";
 import { runBuildModeWalk } from "./helpers/build-mode-walk.mjs";
 import { runIllustrationStoryWalk } from "./helpers/illustration-story-walk.mjs";
+import { runLineIllustrationWalk } from "./helpers/line-illustration-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
 import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
@@ -58295,6 +58296,33 @@ async function illustrationStoryWalk(origin, people) {
 }
 
 /**
+ * Step 21v, continued (DG-471 milestone 7): the three line fixtures (`atlas-line/1`) and one shaded
+ * fixture on the canvas, in a document, in the print capture and in the published viewer, and the
+ * theme editor's preview of the line tones (`helpers/line-illustration-walk.mjs`).
+ */
+async function lineIllustrationWalk(origin, people) {
+  return runLineIllustrationWalk(origin, people, {
+    api,
+    apiAgain,
+    check,
+    record,
+    verify,
+    shot,
+    root,
+    out,
+    openDocumentEditor,
+    preferTheme,
+    keepTheme,
+    restoreTheme,
+    appliedTheme,
+    LIGHT,
+    DARK,
+    PACK_ILLUSTRATION,
+    PACK_ILLUSTRATION_DARK,
+  });
+}
+
+/**
  * Step 21v, continued (DG-171): the Catalog page has an "Illustration Primitives" folder of its
  * own, and its eight drawings (the illustration kit's ready-made figures) are drawn, on the shelf
  * and on the folder's own page.
@@ -92316,6 +92344,8 @@ function walkSteps(origin) {
     // their stories.
     admin(illustrationKindWalk),
     admin(illustrationStoryWalk),
+    // DG-471 (milestone 7): line figures on every surface; existing figures unchanged.
+    admin(lineIllustrationWalk),
     // DG-324 (H12): a drawing in a story takes the story's theme; alone it does not.
     admin(themedDiagramWalk),
     // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,

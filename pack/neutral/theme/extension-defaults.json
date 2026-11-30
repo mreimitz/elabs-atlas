@@ -74,7 +74,10 @@
       "ink-faint": "brand.muted",
       "accent": "brand.accent",
       "accent-2": "brand.accent-2",
-      "shade": "brand.rule"
+      "shade": "brand.rule",
+      "ink-edge": "--muted-foreground",
+      "ink-mid": "--border-strong",
+      "ink-mark": "--rule-strong"
     }
   },
   "follows": {

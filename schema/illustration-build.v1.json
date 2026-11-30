@@ -11,7 +11,7 @@
       "enum": ["1.0.0", "1.1.0"]
     },
     "themeProfile": {
-      "enum": ["atlas-legacy/1", "atlas-brand/1"]
+      "enum": ["atlas-legacy/1", "atlas-brand/1", "atlas-line/1"]
     },
     "title": {
       "type": "string",
@@ -32,6 +32,12 @@
       "items": {
         "$ref": "#/definitions/part"
       }
+    },
+    "hero": {
+      "enum": ["accent-line", "dark-line", "solid-accent"]
+    },
+    "dense": {
+      "type": "boolean"
     }
   },
   "required": [

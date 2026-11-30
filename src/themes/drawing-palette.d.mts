@@ -9,6 +9,11 @@ export type DrawingPalette = Readonly<
   >
 >;
 
+/** DG-471: the three line tones of a line figure as backup colours, each `#RRGGBB`. */
+export type DrawingLinePalette = Readonly<
+  Record<"ink-edge" | "ink-mid" | "ink-mark", string>
+>;
+
 export interface DrawingPaletteOptions {
   /** Any theme `illustrationRoles` reads; absent, the pack's content theme. */
   theme?: ContentThemeInput | null;
@@ -20,11 +25,18 @@ export interface DrawingPaletteOptions {
 /** A colour as `#RRGGBB`, or null when it is not one opaque colour. */
 export function hexColour(text: unknown): string | null;
 export function drawingPalette(options?: DrawingPaletteOptions): DrawingPalette;
+export function drawingLinePalette(
+  options?: DrawingPaletteOptions,
+): DrawingLinePalette;
+/** DG-471: `drawingPalette`, plus the line tones under the line profile `atlas-line/1`. */
+export function drawingFilePalette(
+  options?: DrawingPaletteOptions,
+): DrawingPalette & Partial<DrawingLinePalette>;
 export function drawingPalettes(
   options?: Omit<DrawingPaletteOptions, "scheme">,
 ): Readonly<{ light: DrawingPalette; dark: DrawingPalette }>;
 /** `svgText` with each role token's backup colour set to `palette`'s; nothing else changes. */
 export function repaintDrawingFallbacks(
   svgText: string,
-  palette: DrawingPalette,
+  palette: DrawingPalette & Partial<DrawingLinePalette>,
 ): string;

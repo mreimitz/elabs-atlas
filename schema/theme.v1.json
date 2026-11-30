@@ -766,7 +766,7 @@
       }
     },
     "illustration": {
-      "description": "The illustration kit's seven roles.",
+      "description": "The illustration kit's ten roles: the seven every drawing names, and the three line tones of line figures (`ink-edge` the silhouette, `ink-mid` the inner line, `ink-mark` a flat mark).",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
@@ -790,6 +790,15 @@
           "$ref": "#/$defs/scheme-colour"
         },
         "shade": {
+          "$ref": "#/$defs/scheme-colour"
+        },
+        "ink-edge": {
+          "$ref": "#/$defs/scheme-colour"
+        },
+        "ink-mid": {
+          "$ref": "#/$defs/scheme-colour"
+        },
+        "ink-mark": {
           "$ref": "#/$defs/scheme-colour"
         }
       }

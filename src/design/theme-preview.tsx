@@ -416,6 +416,19 @@ function IllustrationSample() {
         d="M232 52 l10 -10 M244 64 l14 -2 M222 40 l2 -14"
         style={stroke("illustration-accent-2", 2.5)}
       />
+      {/* DG-471: the line tones of a line figure: silhouette, inner line, dashed guide. */}
+      <path
+        d="M216 70 l14 -8 v74 l-14 8"
+        style={stroke("illustration-ink-edge", 1.5)}
+      />
+      <path d="M216 82 l14 -8" style={stroke("illustration-ink-mid", 1)} />
+      <path
+        d="M60 166 H 260"
+        style={{
+          ...stroke("illustration-ink-mark", 1),
+          strokeDasharray: "4 4",
+        }}
+      />
     </svg>
   );
 }
@@ -536,7 +549,10 @@ export const SAMPLE_ROLES_READ = {
     "illustration-accent",
     "illustration-accent-2",
     "illustration-ink",
+    "illustration-ink-edge",
     "illustration-ink-faint",
+    "illustration-ink-mark",
+    "illustration-ink-mid",
     "illustration-paper",
     "illustration-shade",
     "illustration-wash",

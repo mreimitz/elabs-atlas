@@ -12,6 +12,9 @@ import {
   BRAND_LIGHT,
   BRAND_PROFILE,
   BRAND_SCREEN_VARIABLES,
+  sideTone,
+  LINE_SCREEN_VARIABLES,
+  LINE_THEMES,
   readFilePalette,
 } from "../kit/file-palette.mjs";
 
@@ -23,15 +26,22 @@ export const PROFILE_ATTRIBUTE = "data-illustration-profile";
 export const PROFILE_RADIUS = Object.freeze({
   "atlas-legacy/1": 4,
   "atlas-brand/1": 4,
+  "atlas-line/1": 4,
 });
 export function brandScreenTokens(dark) {
   const fallback = dark ? BRAND_DARK : BRAND_LIGHT;
-  return Object.fromEntries(
-    Object.entries(BRAND_SCREEN_VARIABLES).map(([key, variable]) => [
+  // DG-471: the line tones paint the screen tokens their theme roles default to.
+  const lines = dark ? LINE_THEMES.dark : LINE_THEMES.light;
+  return Object.fromEntries([
+    ...Object.entries(BRAND_SCREEN_VARIABLES).map(([key, variable]) => [
       key,
       `var(--${variable}, ${fallback[key]})`,
     ]),
-  );
+    ...Object.entries(LINE_SCREEN_VARIABLES).map(([key, variable]) => [
+      key,
+      `var(--${variable}, ${lines[key]})`,
+    ]),
+  ]);
 }
 /** Profile serialization adjusts only fallbacks/closed marker after the native renderer. */
 export function applyBuildProfile(svg, profile) {
@@ -43,8 +53,10 @@ export function applyBuildProfile(svg, profile) {
       const value = node.attrs[key];
       if (typeof value !== "string") continue;
       node.attrs[key] = value.replace(
-        /^var\(--(ink-faint|accent-2|ink|paper|wash|shade|accent), #[0-9A-Fa-f]{6}\)$/,
-        (_, token) => `var(--${token}, ${BRAND_LIGHT[token]})`,
+        /^var\(--(ink-faint|ink-edge|ink-mid|ink-mark|accent-2|ink|paper|wash|shade|accent-side|accent), #[0-9A-Fa-f]{6}\)$/,
+        // A line tone (DG-471) follows the same screen token in either profile.
+        (_, token) =>
+          `var(--${token}, ${BRAND_LIGHT[token] ?? LINE_THEMES.light[token] ?? sideTone(BRAND_LIGHT.accent)})`,
       );
     }
   });
@@ -52,7 +64,7 @@ export function applyBuildProfile(svg, profile) {
 }
 
 const FALLBACK =
-  /(\s(?:fill|stroke|color)=")var\(--(ink-faint|accent-2|ink|paper|wash|shade|accent), #[0-9A-Fa-f]{6}\)"/g;
+  /(\s(?:fill|stroke|color)=")var\(--(ink-faint|ink-edge|ink-mid|ink-mark|accent-2|ink|paper|wash|shade|accent-side|accent), #[0-9A-Fa-f]{6}\)"/g;
 
 /**
  * DG-358 (toolkit 1.1.0): `svg` with every token fallback (`var(--role, #RRGGBB)` in a fill,
@@ -62,8 +74,13 @@ const FALLBACK =
  */
 export function applyFilePalette(svg, palette) {
   const colours = readFilePalette(palette);
-  return svg.replace(
-    FALLBACK,
-    (_, attribute, token) => `${attribute}var(--${token}, ${colours[token]})"`,
+  // A palette of the seven roles leaves a line tone's backup (DG-471) as built; the hero's side
+  // tone is always the palette accent's (`sideTone`), as no palette names it.
+  return svg.replace(FALLBACK, (match, attribute, token) =>
+    token === "accent-side"
+      ? `${attribute}var(--${token}, ${sideTone(colours.accent)})"`
+      : Object.hasOwn(colours, token)
+        ? `${attribute}var(--${token}, ${colours[token]})"`
+        : match,
   );
 }

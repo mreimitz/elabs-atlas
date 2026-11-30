@@ -29,6 +29,13 @@ export declare function render(
     bleed?: boolean;
     padding?: number;
     motion?: { mode: string; steps?: string[][] };
+    /** DG-471: the line look and its own options. */
+    profile?: string;
+    hero?: string;
+    fit?: number;
+    poses?: Record<string, [number, number, number]>[];
+    plateWidth?: number;
+    dense?: boolean;
   },
 ): { svg: string; meta: RenderMeta };
 export declare function metaJson(value: unknown): string;

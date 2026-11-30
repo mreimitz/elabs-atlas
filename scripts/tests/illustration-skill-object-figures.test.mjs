@@ -103,7 +103,11 @@ test("the sentences the proposal changes now say the new thing", () => {
     /Do not turn every logical service into fictional hardware\./,
   );
   assert.match(assemblies, /place for a marked metaphor/);
-  assert.match(skill, /shaded profile, the only one Atlas hosts today/);
+  // DG-471: the line profile is hosted now, so the shaded rule names its two profiles.
+  assert.match(
+    skill,
+    /In the shaded profiles \(`atlas-legacy\/1`, `atlas-brand\/1`\)/,
+  );
 });
 
 test("the skill teaches nothing Atlas cannot host and names no outside source", () => {

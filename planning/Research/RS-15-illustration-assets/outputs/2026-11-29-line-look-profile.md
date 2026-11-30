@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Line look: a proposed profile for the existing SVG kit"
 description: "Specification proposal for a versioned line-look profile on the current illustration kit and standard: ground-filled faces, one line width, four line tones, a crease ring, a 2:1 camera, a fitted 5:4 plate and exact curves; the spike that drew it with the unchanged kit, the files each change touches, the audit rules and the acceptance evidence."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-11-29T17:20:00Z"
+timestamp: "2026-11-29T23:06:25Z"
 status: "review"
 ---
 
@@ -156,6 +156,61 @@ Steps 1 and 2 change no contract and can land first. Step 4 holds both contract 
 
 Motion, turning, the assembly intro and hero states: these belong to the live figure. Face shading, labels and technical recipes: these stay in the existing profiles.
 
+## Measurements on three line fixtures (2026-11-29)
+
+Three fixtures now draw under the profile, one per hero drawing: a compute block with a store (accent line hero, 12 solids), a crate (dark line hero, 10 solids) and a gauge (solid accent hero, 8 solids). A test builds each twice and checks that the builds match, that both audits return nothing, that each has 8 to 12 solids and exactly one hero, that every crease inset is at least 1.56 % of the object's width, and that the committed files equal the built ones.
+
+### Correction to section 4
+
+Section 4 says the spike uses insets of 2.2 and 1.4 model units on a 156-unit object. 2.2 is 1.41 %, but 1.4 is 0.90 %, below the 1 % floor this profile sets. The spike's smaller crease therefore breaks its own rule. The fixtures use at least 1.56 %, and their test enforces it.
+
+### Contact sheet
+
+Each fixture was captured in headless Chromium in the corporate and event themes, light and dark, at plate widths 320 and 960, with four-times crops of every junction (where two parts meet, and each crease corner).
+
+- One defect was found and fixed: the gauge's dial was a disc one unit thick, and at 320 px its top and bottom edges drew as a doubled ring. The dial is gone; the ticks are now marks on the housing top.
+- After that fix, no crop shows a doubled line, a visible facet or a line showing through a fill.
+- The crease rings read as an intended inner ring at both widths, not as a double line.
+- The crate's label mark is barely visible in dark at 320 px. That matches the thin-line finding below.
+
+### Contrast per role
+
+Method: for each role, every other line and fill is painted paper, the figure is rendered, and each pixel that differs from paper is measured against the paper colour. The table gives the peak contrast, the lowest over the fixtures that draw that role, at device pixel ratio 1 and 2; where 320 and 960 differ, both are given as a range. The median is in the JSON file. It is lower than the peak because anti-aliased edge pixels count too, so it is not the line's own contrast.
+
+Screen colours are the page tokens of each theme and scheme. The print rows use the print tokens in the light scheme, plain and with the whitepaper variables. The print columns were measured again after the line print accent (below); only the corporate plain accent and accent-side cells changed.
+
+| Role (target) | Corporate light | Corporate dark | Event light | Event dark | Print corporate plain | Print corporate whitepaper | Print event plain | Print event whitepaper |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ink, dark line hero (9+) | 9.08–9.22 / 9.22 | 15.04–15.31 / 15.31 | 13.50–13.69 / 13.69 | 13.64–13.89 / 13.89 | 12.92–13.10 / 13.10 | 12.92–13.10 / 13.10 | 12.92–13.10 / 13.10 | 12.92–13.10 / 13.10 |
+| ink-edge (5 to 8) | 5.97 / 5.97–6.05 | 7.13 / 7.13 | 5.97 / 5.97–6.05 | 6.47 / 6.47 | 5.71 / 5.71–5.79 | 5.71 / 5.71–5.79 | 5.71 / 5.71–5.79 | 5.71 / 5.71–5.79 |
+| ink-mid (3 to 4.5) | **1.67** / 3.24 | **1.75** / 3.49 | **1.67** / 3.24 | **1.71** / 3.17 | **1.65** / 3.11 | **1.65** / 3.11 | **1.65** / 3.11 | **1.65** / 3.11 |
+| ink-mark (2 to 2.5) | **1.45–1.47** / 2.30–2.31 | **1.45–1.47** / 2.35 | **1.45–1.47** / 2.30–2.31 | **1.42** / 2.13 | **1.43–1.44** / 2.21 | **1.43–1.44** / 2.21 | **1.43–1.44** / 2.21 | **1.43–1.44** / 2.21 |
+| accent line (4.5+) | 7.51 / 7.51 | 12.41 / 12.41 | 8.05 / 8.05 | 5.44 / 5.44 | 5.05 / 5.05 | 7.19 / 7.19 | 7.70 / 7.70 | 7.70 / 7.70 |
+| accent-side (4.5+) | 9.97 / 9.97 | 7.95 / 7.95 | 10.63 / 10.57–10.72 | **3.63** / **3.63** | 7.14–7.22 / 7.14–7.25 | 9.54 / 9.54 | 10.17 / 10.12–10.25 | 10.17 / 10.12–10.25 |
+
+Each cell is "pixel ratio 1 / pixel ratio 2". Bold marks a miss against the target in the first column.
+
+### Findings
+
+1. The half-pixel lines miss at pixel ratio 1 in every theme, scheme and print context. A 0.5 px line covers half a device pixel and blends into the paper, so ink-mid peaks at 1.65–1.75 against 3 to 4.5, and ink-mark at 1.42–1.47 against 2 to 2.5. At pixel ratio 2 both land in their bands (ink-mid 3.11–3.49, ink-mark 2.13–2.35). The owner decided this on 2026-11-29 (below): it is a known limit, not a defect.
+2. In event dark, accent-side peaks at 3.63, below 4.5, at both widths and both ratios. The accent line in the same scheme passes at 5.44. The lead judges accent-side a fill role: the solid hero's outline is the colour of its side faces, so the 3:1 graphics threshold and the milestone 4b target of 3 apply, not the 4.5 line target. That is a lead judgement, not an owner decision. Against 3, 3.63 passes.
+3. In print, the corporate theme without the whitepaper variables gave accent 1.36 and accent-side 2.12–2.14. Plain print maps accent to the page's primary colour, which in the corporate light base is a light lime. With the whitepaper variables, corporate print passes (7.19 and 9.54). The owner decided on 2026-11-29 that a line figure prints a darker accent of its own in this mode (below); with it, the corporate plain accent measures 5.05 and accent-side 7.14–7.25.
+4. The dark line hero's ink in corporate light is 9.08 at 320 px and pixel ratio 1, and 9.22 elsewhere. It passes, but with no margin.
+5. Ink-edge stays in its 5 to 8 band everywhere (5.71–7.13). Accent stays at 4.5 or above everywhere, the corporate plain print case included since the line print accent.
+
+### Owner decisions 2026-11-29 (milestone 5 stop)
+
+As written in the roadmap item: "the 0.5 px lines keep their width and tones; on an ordinary-resolution screen they read lighter than rule 3's targets, which they meet at device pixel ratio 2, and this is recorded as a known limit, not a defect. In print without the whitepaper design, a line figure prints its accent in a darker shade of the theme's accent of its own, in that print mode only, so its hero line meets 4.5 against the paper; every existing picture keeps its print colours."
+
+- Known limit: the ink-mid and ink-mark rows at pixel ratio 1 above (finding 1) stay as measured. Nothing was changed for them.
+- Line print accent: under `atlas-line/1` in the plain print design, `accent` is `color-mix(in oklab, var(--primary) 60%, black)` ([print tokens](../../../../src/illustration/inline/print-tokens.ts), `LINE_PRINT_ACCENT_MIX`). It is the same form as the side tone: it keeps the accent's hue and scales its OKLCH lightness and chroma to 60 %. The side tone follows it, because it is computed from `--accent`. In the corporate theme the primary `oklch(0.875 0.148 116.5)` becomes `#677130`: 5.06 against the paper by calculation, side tone 7.12, and 1.41 between the two.
+- Why 60 %: 63 % is the weakest mix that reaches 4.5 in the corporate theme (4.53). 60 % leaves a margin (5.06) and keeps the side tone 1.41 apart from the accent, above the 1.2 floor. A stronger mix brings the two closer together.
+- Scope: whitepaper print, the screen and every other profile are unchanged. A brand or profile-less asset's sanitised tree, screen maps, print maps and rendered markup were compared with the milestone 5 head in the corporate, corporate fixture and event themes, and all were identical. A theme that writes its own illustration accent keeps it in print for brand and profile-less assets and in the whitepaper design; under a line figure in the plain design it keeps it when it already meets 4.5 (see Covered). The event theme writes `#7B2D8E`, which meets it, so its print rows did not change (7.70).
+- How a drawing is known to be a line figure: a line file names its profile only in its sidecar, so the inline drawing reads it from its tones. Any element painted with `ink-edge`, `ink-mid`, `ink-mark` or `accent-side` marks a line figure, since the audit refuses those tones outside `atlas-line/1`. No saved file changed: the three line fixtures keep their bytes, and their `var()` fallback for the accent stays `#4F5A00`, a dark olive, for a reader without the page variables.
+- Covered (lead decision in the fix round, option 1): a theme that writes its own illustration accent. Under `atlas-line/1` in the plain (or an unknown) design, a theme's own `#hex` accent below 4.5:1 on the plain print paper (`#FFFFFF`, WCAG formula) takes the same 60 % OKLab mix toward black; one that already meets 4.5 keeps the theme's value, so its side tone stays at least 1.2 apart from it; a non-literal own accent (a `var()`, a colour function) is left as it is. With no own accent the 60 % mix of `var(--primary)` applies unconditionally. The corporate design fixture (`tests/fixtures/design/corporate.theme.yaml`, measured as `saved-own-accent`, print only) writes `#009845`: 3.77 on white (3.61 on the corporate paper), so it darkens to `#004A1E` (10.51 on white by calculation), and plain print measures accent 10.06 and accent-side 12.43 at device pixel ratio 1 and 2. The event accent `#7B2D8E` is 8.05 on white and stays (plain print 7.70 on its paper, unchanged); darkening it would have put it 1.11 from its side tone. Still not covered: in the whitepaper design, which this decision leaves unchanged, the same fixture's accent measures 3.60 and its accent-side 5.30.
+
+Print rows measured again with `2026-11-29-line-fixtures-sheet.mjs --print-only`. That mode replaces only the print rows of the JSON file. The script now also paints every shape element (not only paths) when it isolates a role, and it refuses a paint on any other element.
+
 # Citations
 
 - [Direction and evidence note](../notes/2026-11-29-line-figure-direction-and-evidence.md)
@@ -169,3 +224,14 @@ Motion, turning, the assembly intro and hero states: these belong to the live fi
 - [Kit camera](../../../../src/illustration/kit/camera.mjs)
 - [Kit scene](../../../../src/illustration/kit/scene.mjs)
 - [Kit audit](../../../../.claude/skills/atlas-illustration/kit/audit.mjs)
+- [Line fixtures contact sheet, 320 px](2026-11-29-line-fixtures-320.png)
+- [Line fixtures contact sheet, 960 px](2026-11-29-line-fixtures-960.png)
+- [Line fixtures junction crops, compute block and store](2026-11-29-line-fixtures-junctions-line-compute-store.png)
+- [Line fixtures junction crops, crate](2026-11-29-line-fixtures-junctions-line-crate.png)
+- [Line fixtures junction crops, gauge](2026-11-29-line-fixtures-junctions-line-gauge.png)
+- [Line fixtures contrast measurements](2026-11-29-line-fixtures-contrast.json)
+- [Line fixtures capture and measurement script](2026-11-29-line-fixtures-sheet.mjs)
+- [Line fixture, compute block and store](../../../../.claude/skills/atlas-illustration/fixtures/line-compute-store.mjs)
+- [Line fixture, crate](../../../../.claude/skills/atlas-illustration/fixtures/line-crate.mjs)
+- [Line fixture, gauge](../../../../.claude/skills/atlas-illustration/fixtures/line-gauge.mjs)
+- [Line fixtures test](../../../../scripts/tests/illustration-line-fixtures.test.mjs)

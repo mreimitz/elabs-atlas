@@ -8,7 +8,8 @@ import {
   applyBuildProfile,
   applyFilePalette,
 } from "./profiles-v1.mjs";
-import { THEMES, readFilePalette } from "../kit/file-palette.mjs";
+import { LINE_THEMES, THEMES, readFilePalette } from "../kit/file-palette.mjs";
+import { DEFAULT_HERO, LINE_LOOK, LINE_PROFILE } from "../kit/tokens.mjs";
 import { schemaDiagnostics } from "./validation.mjs";
 import { iso } from "../kit/camera.mjs";
 import { group } from "../kit/primitives.mjs";
@@ -17,8 +18,10 @@ import {
   BUILD_SCHEMA_VERSION,
   TOOLKIT_VERSION,
   TOOLKIT_VERSIONS,
-  THEME_PROFILE,
   BUILD_LIMITS,
+  BUILD_PROFILES,
+  LINE_BUILD_OPTIONS,
+  LINE_REFUSED_RECIPES,
 } from "./contract.mjs";
 import { RECIPE_COST, recipeV1 } from "./recipes-v1.mjs";
 import { SOURCE_PINS } from "./provenance-v1.mjs";
@@ -32,6 +35,7 @@ export {
   TOOLKIT_VERSIONS,
   THEME_PROFILE,
   BUILD_LIMITS,
+  BUILD_PROFILES,
 } from "./contract.mjs";
 const bytes = (s) => new TextEncoder().encode(s).length;
 const compare = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -137,12 +141,12 @@ export function validateBuildInput(input) {
     data &&
     typeof data === "object" &&
     Object.hasOwn(data, "themeProfile") &&
-    ![THEME_PROFILE, BRAND_PROFILE].includes(data.themeProfile)
+    !BUILD_PROFILES.includes(data.themeProfile)
   )
     return failure(
       "unsupported-version",
       "/themeProfile",
-      `Supported theme profiles: ${THEME_PROFILE}, ${BRAND_PROFILE}.`,
+      `Supported theme profiles: ${BUILD_PROFILES.join(", ")}.`,
     );
   const schemaErrors = schemaDiagnostics(data);
   if (schemaErrors.length)
@@ -155,6 +159,16 @@ export function validateBuildInput(input) {
   const diagnostics = [];
   const add = (code, path, message) =>
     diagnostics.push({ code, path, message });
+  // DG-471: the line options belong to the line profile, which draws no dashboard.
+  const line = data.themeProfile === LINE_PROFILE;
+  if (!line)
+    for (const key of LINE_BUILD_OPTIONS)
+      if (Object.hasOwn(data, key))
+        add(
+          "profile-option",
+          `/${key}`,
+          `${key} is an option of ${LINE_PROFILE} only.`,
+        );
   const normalize = (items, depth, path) =>
     items
       .map((item, i) => {
@@ -180,6 +194,12 @@ export function validateBuildInput(input) {
           };
         leaves++;
         cost += RECIPE_COST[item.recipe];
+        if (line && LINE_REFUSED_RECIPES.includes(item.recipe))
+          add(
+            "line-recipe",
+            `${here}/recipe`,
+            `Recipe ${item.recipe} carries text and charts; a figure under ${LINE_PROFILE} stays wordless.`,
+          );
         if (item.emphasis) emphasis++;
         return {
           id: item.id,
@@ -209,6 +229,18 @@ export function validateBuildInput(input) {
     );
   if (emphasis > 1)
     add("emphasis-limit", "/parts", "Only one recipe may carry emphasis.");
+  if (line && emphasis === 0)
+    add(
+      "line-hero",
+      "/parts",
+      `A figure under ${LINE_PROFILE} has one hero: set emphasis on one recipe.`,
+    );
+  if (line && cost > LINE_LOOK.solids && data.dense !== true)
+    add(
+      "line-dense",
+      "/dense",
+      `${cost} solids is more than ${LINE_LOOK.solids}: a figure under ${LINE_PROFILE} that dense must say so (dense: true).`,
+    );
   if (diagnostics.length)
     return { ok: false, normalizedInput: null, diagnostics };
   return {
@@ -218,11 +250,27 @@ export function validateBuildInput(input) {
       schemaVersion: BUILD_SCHEMA_VERSION,
       toolkitVersion: TOOLKIT_VERSION,
       themeProfile: data.themeProfile,
+      // DG-471: a line build records its hero drawing and its dense flag; no other profile has them.
+      ...(line
+        ? { hero: data.hero ?? DEFAULT_HERO, dense: data.dense ?? false }
+        : {}),
       title: data.title,
       source: data.source,
       parts,
     },
   };
+}
+
+/** The recipe of the leaf `id` among normalized `parts`. */
+function findRecipe(parts, id) {
+  for (const n of parts) {
+    if (n.id === id) return n.recipe;
+    if (n.children) {
+      const found = findRecipe(n.children, id);
+      if (found) return found;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -242,7 +290,9 @@ export function buildIllustration(input, options = {}) {
       options?.palette ??
         (normalizedInput.themeProfile === BRAND_PROFILE
           ? BRAND_LIGHT
-          : THEMES.light),
+          : normalizedInput.themeProfile === LINE_PROFILE
+            ? { ...THEMES.light, ...LINE_THEMES.light }
+            : THEMES.light),
     );
   } catch (error) {
     return {
@@ -289,12 +339,30 @@ export function buildIllustration(input, options = {}) {
             sidecar: null,
           };
       }
+    const line = normalizedInput.themeProfile === LINE_PROFILE;
     const { svg: nativeSvg, meta } = render(parts, {
       camera,
       title: normalizedInput.title,
       family: "technical-assembly",
       source: normalizedInput.source,
+      // DG-471: a line build is drawn by `render` alone, which counts the solids it draws.
+      ...(line
+        ? {
+            profile: LINE_PROFILE,
+            hero: normalizedInput.hero,
+            dense: normalizedInput.dense,
+          }
+        : {}),
     });
+    // The sidecar's solid count is what the audit's dense rule reads: it must be the recipes' own.
+    const solids = leaves.reduce(
+      (n, p) => n + RECIPE_COST[findRecipe(normalizedInput.parts, p.id)],
+      0,
+    );
+    if (line && meta.line?.solids !== solids)
+      throw new Error(
+        `the line record counts ${meta.line?.solids} solids, the recipes ${solids}`,
+      );
     const svg = applyFilePalette(
       applyBuildProfile(nativeSvg, normalizedInput.themeProfile),
       palette,

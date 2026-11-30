@@ -37,6 +37,7 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
     { category: "schema", id: "atlas-illustration-build", version: "1" },
     { category: "profile", id: "atlas-legacy", version: "1" },
     { category: "profile", id: "atlas-brand", version: "1" },
+    { category: "profile", id: "atlas-line", version: "1" },
     ...definitions.part.oneOf.flatMap(({ properties }) => {
       if (!properties.recipe) return [];
       const ids = properties.recipe.enum ?? [properties.recipe.const];
@@ -63,7 +64,7 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
       whenNot: "only checking; use illustration_validate.",
       errors: ["invalid-request", "request-too-large", "forbidden"],
       result:
-        "Inline SVG, sidecar, normalized input and diagnostics; no saved artifact",
+        "Inline SVG, sidecar, normalized input and diagnostics; no saved artifact. themeProfile atlas-line/1 (the line look) alone takes hero and dense",
       operation:
         "Bounded builder; session authorization before and after computation",
     },

@@ -3,11 +3,19 @@ import { checkSvgText } from "./svg-contract-v1.mjs";
 import {
   CLEARANCE,
   CLOCK,
+  HERO_DRAWINGS,
   LIMITS,
+  LINE_HEROES,
+  LINE_LOOK,
+  LINE_PROFILE,
+  LINE_TONES,
   MOTION_LIMITS,
   MOTION_MODES,
-  STROKE_WEIGHTS,
+  REGISTERED_PROFILES,
+  THIN_STROKE,
   TOKENS,
+  strokeWeightsOf,
+  weightWords,
 } from "../kit/tokens.mjs";
 import {
   geometry,
@@ -160,6 +168,13 @@ export function auditIllustration(svgText, { meta = null } = {}) {
   const add = (rule, part, message) =>
     findings.push({ rule, part: part ?? null, message });
   const bytes = new TextEncoder().encode(svgText);
+  // DG-471: the sidecar's profile chooses the weights; only `atlas-line/1` adds the thin 0.5.
+  const weights = strokeWeightsOf(meta?.authoring?.themeProfile);
+  // DG-471: the line tones, and the line look's rules, belong to the line profile alone.
+  const line = meta?.authoring?.themeProfile === LINE_PROFILE;
+  // Every rule of the line look applies to every figure under the line profile; the checks that
+  // read the line record `render` writes report a missing record as a meta finding.
+  const look = line;
 
   const validation = checkSvgText(svgText);
   if (!validation.ok)
@@ -202,13 +217,10 @@ export function auditIllustration(svgText, { meta = null } = {}) {
     }
     for (const key of COLOUR_KEYS) {
       const v = own[key];
-      if (
-        v == null ||
-        v === "none" ||
-        TOKEN_VAR.test(v.trim()) ||
-        /^url\(#[^)]+\)$/.test(v.trim())
-      )
+      if (v == null || v === "none" || /^url\(#[^)]+\)$/.test(v.trim()))
         continue;
+      const tone = TOKEN_VAR.exec(v.trim())?.[1];
+      if (tone && (line || !LINE_TONES.includes(tone))) continue;
       add(
         "colour",
         part,
@@ -217,13 +229,41 @@ export function auditIllustration(svgText, { meta = null } = {}) {
     }
     if (
       own["stroke-width"] != null &&
-      !STROKE_WEIGHTS.includes(Number.parseFloat(own["stroke-width"]))
+      !weights.includes(Number.parseFloat(own["stroke-width"]))
     )
       add(
         "stroke-weight",
         part,
-        `stroke-width ${own["stroke-width"]} on <${name}>; only 0.75, 1 and 1.5 are allowed`,
+        `stroke-width ${own["stroke-width"]} on <${name}>; only ${weightWords(weights, "and")} are allowed`,
       );
+    if (look && (name === "text" || name === "tspan"))
+      add("line-look", part, `<${name}> in a line figure: it stays wordless`);
+    // No wash or shade anywhere, the decor included (the floor grid has no fill); the decor
+    // keeps its own weights, which the faded grid's 0.75 needs.
+    const fill = look ? TOKEN_VAR.exec((own.fill ?? "").trim())?.[1] : null;
+    if (fill === "wash" || fill === "shade")
+      add(
+        "line-look",
+        part,
+        `fill ${fill} on <${name}>: a line figure's faces are ${LINE_LOOK.face}, with no wash or shade`,
+      );
+    if (look && !inDecor(ctx)) {
+      const w =
+        own["stroke-width"] == null
+          ? null
+          : Number.parseFloat(own["stroke-width"]);
+      if (
+        w != null &&
+        w !== LINE_LOOK.outline &&
+        w !== THIN_STROKE &&
+        !(w === LINE_LOOK.seam && own.stroke === own.fill)
+      )
+        add(
+          "line-look",
+          part,
+          `stroke-width ${w} on <${name}> in a line figure: outlines are ${LINE_LOOK.outline} px and thin lines ${THIN_STROKE} px; ${LINE_LOOK.seam} is only a seam, stroked in its face's fill`,
+        );
+    }
     for (const key of OPACITY_KEYS)
       if (own[key] != null && !inDecor(ctx))
         add(
@@ -482,7 +522,15 @@ export function auditIllustration(svgText, { meta = null } = {}) {
     for (const id of metaIds)
       if (!partIds.has(id))
         add("meta", id, "sidecar names a part the SVG does not have");
+    const profile = meta.authoring?.themeProfile;
+    if (profile != null && !REGISTERED_PROFILES.includes(profile))
+      add(
+        "meta",
+        null,
+        `sidecar themeProfile ${JSON.stringify(profile)} is not a registered profile (${REGISTERED_PROFILES.join(", ")})`,
+      );
   }
+  if (look) lineFindings(root, meta, shapes, partIds, add);
 
   // DG-237: the static frame shows every part; the motion sequence keeps to the clock.
   for (const [id, node] of partIds) {
@@ -495,6 +543,321 @@ export function auditIllustration(svgText, { meta = null } = {}) {
     findings,
     stats: { bytes: bytes.length, elements, parts: partIds.size },
   };
+}
+
+// ---------------------------------------------------------------- the line look (DG-471)
+
+/** The outermost parts with the accent slot: the hero, or each of one family of identical parts. */
+function heroNodes(node, inHero = false, out = []) {
+  for (const c of node.children ?? []) {
+    const isHero = !inHero && c.attrs?.["data-slot"] === "accent";
+    if (isHero) out.push(c);
+    heroNodes(c, inHero || isHero, out);
+  }
+  return out;
+}
+
+const shapeRect = (shapes) => {
+  let r = null;
+  for (const s of shapes)
+    for (const sp of s.subpaths) r = unionRect(r, rectOf(sp.pts));
+  return r;
+};
+
+/** A shape's drawing and its points relative to `[x, y]`, to compare two parts moved apart. */
+const shapeTrace = (s, [x, y]) => ({
+  kind: [
+    localName(s.node),
+    s.node.attrs.fill,
+    s.node.attrs.stroke,
+    s.node.attrs["stroke-width"],
+  ].join("|"),
+  pts: s.subpaths.flatMap((sp) => sp.pts.map(([p, q]) => [p - x, q - y])),
+});
+
+const sameTraces = (a, b) =>
+  a.length === b.length &&
+  a.every(
+    (t, i) =>
+      t.kind === b[i].kind &&
+      t.pts.length === b[i].pts.length &&
+      t.pts.every(
+        ([p, q], j) =>
+          Math.abs(p - b[i].pts[j][0]) <= 0.05 &&
+          Math.abs(q - b[i].pts[j][1]) <= 0.05,
+      ),
+  );
+
+/**
+ * DG-471: the line look's figure rules (RS-15 line look, rule 8), checked only under
+ * `atlas-line/1`: a 5:4 plate with no background, the figure's recorded bounds taking its share of
+ * the width and centred, no label part, one hero (or one family of identical parts) outlined in its
+ * hero drawing's token, no crease on congruent solids, and the solid cap unless the sidecar says
+ * the figure is dense.
+ */
+function lineFindings(root, meta, shapes, partIds, add) {
+  for (const [id, node] of partIds)
+    if (node.attrs["data-role"] === "label")
+      add("line-look", id, "a label part in a line figure: it stays wordless");
+
+  // The plate: its ratio and no background, read from the drawing alone.
+  const [pw, ph] = LINE_LOOK.plate;
+  const vb = (root.attrs.viewBox ?? "")
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  const plateOk =
+    vb.length === 4 &&
+    vb.every(Number.isFinite) &&
+    Math.abs(vb[2] * ph - vb[3] * pw) < 1e-6 &&
+    Math.abs(Number(root.attrs.width) * ph - Number(root.attrs.height) * pw) <
+      1e-6;
+  if (!plateOk)
+    add(
+      "plate",
+      null,
+      `viewBox "${root.attrs.viewBox}" at ${root.attrs.width} x ${root.attrs.height} is not the ${pw}:${ph} plate`,
+    );
+  else {
+    const [vx, vy, vw, vh] = vb;
+    for (const s of shapes) {
+      const r = shapeRect([s]);
+      if (r && r.x0 <= vx && r.y0 <= vy && r.x1 >= vx + vw && r.y1 >= vy + vh)
+        add(
+          "plate",
+          nameOf(partOf(s)),
+          `<${localName(s.node)}> covers the whole plate: a line figure has no background`,
+        );
+    }
+  }
+
+  // The hero: one part, or one family of identical parts, read from the drawing alone.
+  const heroes = heroNodes(root);
+  if (!heroes.length)
+    add(
+      "hero",
+      null,
+      "a line figure has no hero: one part, or one family of identical parts, takes the accent slot",
+    );
+  const traces = heroes.map((h) => {
+    const own = shapes.filter((s) => s.parts.includes(h));
+    const r = shapeRect(own) ?? { x0: 0, y0: 0 };
+    return own.map((s) => shapeTrace(s, [r.x0, r.y0]));
+  });
+  if (traces.some((t) => !sameTraces(t, traces[0])))
+    add(
+      "hero",
+      null,
+      `a line figure has one hero, or one family of identical parts: ${heroes.map((h) => `"${nameOf(h)}"`).join(", ")} are not the same part`,
+    );
+
+  // The dense rule: a crease on congruent solids.
+  const creases = shapes.filter(
+    (s) =>
+      TOKEN_VAR.exec((s.node.attrs.stroke ?? "").trim())?.[1] === "ink-mid" &&
+      Number.parseFloat(s.node.attrs["stroke-width"]) === THIN_STROKE,
+  );
+  const groups = [];
+  for (const s of creases) {
+    const first = s.subpaths[0]?.pts[0] ?? [0, 0];
+    const trace = [shapeTrace(s, first)];
+    const g = groups.find((x) => sameTraces(x.trace, trace));
+    if (g) g.shapes.push(s);
+    else groups.push({ trace, shapes: [s] });
+  }
+  for (const g of groups)
+    if (g.shapes.length > 1)
+      add(
+        "dense",
+        nameOf(partOf(g.shapes[0])),
+        `a crease on ${g.shapes.length} congruent solids (${g.shapes.map((s) => `"${nameOf(partOf(s))}"`).join(", ")}): repeated parts carry no crease (the dense rule)`,
+      );
+
+  // The checks below read the line record `render` writes.
+  const line = meta?.line;
+  if (line === null || typeof line !== "object" || Array.isArray(line)) {
+    add("meta", null, "sidecar line is not a line record (hero, fit, bounds)");
+    return;
+  }
+  if (!HERO_DRAWINGS.includes(line.hero))
+    add(
+      "meta",
+      null,
+      `sidecar line.hero ${JSON.stringify(line.hero)} is not a hero drawing (${HERO_DRAWINGS.join(", ")})`,
+    );
+  if (
+    typeof line.solids === "number" &&
+    line.solids > LINE_LOOK.solids &&
+    line.dense !== true
+  )
+    add(
+      "dense",
+      null,
+      `${line.solids} solids is more than ${LINE_LOOK.solids} and the sidecar does not say the figure is dense`,
+    );
+
+  // The figure's recorded bounds: its share of the plate width, centred, holding the drawing.
+  if (plateOk) {
+    const [vx, vy, vw, vh] = vb;
+    const b = line.bounds;
+    if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite))
+      add("meta", null, "sidecar line.bounds is not [x, y, width, height]");
+    else {
+      const [lo, hi] = LINE_LOOK.fits;
+      const share = b[2] / vw;
+      if (share < lo - 1e-9 || share > hi + 1e-9)
+        add(
+          "plate",
+          null,
+          `the figure takes ${(share * 100).toFixed(1)} % of the plate width; it must take ${lo * 100} to ${hi * 100} %`,
+        );
+      if (
+        Math.abs(b[0] + b[2] / 2 - (vx + vw / 2)) > 1 ||
+        Math.abs(b[1] + b[3] / 2 - (vy + vh / 2)) > 1
+      )
+        add("plate", null, "the figure is not centred on the plate");
+      const drawn = shapeRect(shapes);
+      if (
+        drawn &&
+        (drawn.x0 < b[0] - TOL ||
+          drawn.y0 < b[1] - TOL ||
+          drawn.x1 > b[0] + b[2] + TOL ||
+          drawn.y1 > b[1] + b[3] + TOL)
+      )
+        add("plate", null, "the drawing reaches outside its recorded bounds");
+    }
+  }
+
+  // The hero's outline in its hero drawing's token.
+  const want = LINE_HEROES[line.hero]?.line;
+  if (want)
+    for (const h of heroes)
+      for (const s of shapes.filter((x) => x.parts.includes(h))) {
+        const tone = TOKEN_VAR.exec((s.node.attrs.stroke ?? "").trim())?.[1];
+        if (
+          Number.parseFloat(s.node.attrs["stroke-width"]) ===
+            LINE_LOOK.outline &&
+          tone !== want
+        )
+          add(
+            "hero",
+            nameOf(h),
+            `the hero's outline is ${tone}, not ${want} (hero drawing ${line.hero})`,
+          );
+      }
+
+  // The tints: accent and accent-side fill only a solid accent hero's faces, its tops accent and
+  // its sides accent-side; every other face stays paper (wash and shade are refused above). A face
+  // is a shape stroked in its own fill (the seam); a mark on a hero face (a dot, a slot) keeps its
+  // own fill in every hero drawing, as the kit draws it (rule 9: the drawing is how a figure is
+  // shown, not its model). In a solid accent hero a paper fill is a face left paper whether or not
+  // it is drawn with its seam, so it is refused either way.
+  const faces = LINE_HEROES[line.hero]?.faces;
+  const tints = ["accent", "accent-side"];
+  const paintOf = (node, key) => {
+    let v = node.attrs[key];
+    for (const decl of (node.attrs.style ?? "").split(";")) {
+      const at = decl.indexOf(":");
+      if (at > 0 && decl.slice(0, at).trim() === key) v = decl.slice(at + 1);
+    }
+    return TOKEN_VAR.exec((v ?? "").trim())?.[1] ?? null;
+  };
+  const fillOf = (node) => paintOf(node, "fill");
+  const isFace = (node) =>
+    fillOf(node) != null && fillOf(node) === paintOf(node, "stroke");
+  for (const s of shapes) {
+    const fill = fillOf(s.node);
+    if (fill == null || fill === "wash" || fill === "shade") continue;
+    const hero = heroes.find((h) => s.parts.includes(h));
+    const name = localName(s.node);
+    if (!hero) {
+      if (tints.includes(fill))
+        add(
+          "hero",
+          nameOf(partOf(s)),
+          `fill ${fill} on <${name}> outside the hero: only a solid accent hero's faces are tinted`,
+        );
+    } else if (!faces) {
+      if (tints.includes(fill))
+        add(
+          "hero",
+          nameOf(hero),
+          `fill ${fill} on <${name}> in the hero: hero drawing ${line.hero} fills nothing accent or accent-side; only a solid accent hero is tinted`,
+        );
+    } else if (
+      (isFace(s.node) || fill === LINE_LOOK.face) &&
+      fill !== faces.top &&
+      fill !== faces.side
+    )
+      add(
+        "hero",
+        nameOf(hero),
+        `fill ${fill} on <${name}> in the hero: hero drawing ${line.hero} fills its tops ${faces.top} and its sides ${faces.side}`,
+      );
+  }
+  if (faces)
+    for (const h of heroes)
+      for (const tone of [faces.top, faces.side]) {
+        const own = shapes.filter((s) => s.parts.includes(h));
+        if (!own.some((s) => isFace(s.node) && fillOf(s.node) === tone))
+          add(
+            "hero",
+            nameOf(h),
+            `the hero has no face filled ${tone}: hero drawing ${line.hero} fills its tops ${faces.top} and its sides ${faces.side}`,
+          );
+      }
+
+  // The top above its sides: where a face filled the top tone and one filled the side tone meet
+  // (an edge, two or more shared points), the top lies above that edge on the plate, as a solid's
+  // top face lies above the edges its sides hang from (a solid stacked on it stands on its top, so
+  // its side rises from the edge too). A swap of the two tones puts the top below and is refused.
+  if (faces)
+    for (const h of heroes) {
+      const rings = (tone) =>
+        shapes
+          .filter(
+            (s) =>
+              s.parts.includes(h) && isFace(s.node) && fillOf(s.node) === tone,
+          )
+          .flatMap((s) =>
+            s.subpaths.filter((sp) => sp.closed && sp.pts.length),
+          );
+      const tops = rings(faces.top);
+      const sides = rings(faces.side);
+      const near = ([p, q], [u, v]) =>
+        Math.abs(p - u) <= 0.05 && Math.abs(q - v) <= 0.05;
+      const mean = (pts, i) => pts.reduce((n, p) => n + p[i], 0) / pts.length;
+      let below = 0;
+      for (const t of tops)
+        for (const s of sides) {
+          const edge = t.pts
+            .filter((p) => s.pts.some((q) => near(p, q)))
+            .sort((p, q) => p[0] - q[0]);
+          if (edge.length < 2) continue;
+          // The top's centre against the edge at its own x: along the edge where the edge spans
+          // it (a curved rim), else on the chord between the edge's outermost points.
+          const [ax, ay] = edge[0];
+          const [bx, by] = edge.at(-1);
+          if (bx - ax < 0.5) continue;
+          const x = mean(t.pts, 0);
+          const i = edge.findIndex(([p]) => p >= x);
+          const [[px, py], [qx, qy]] =
+            i > 0 && edge[i][0] - edge[i - 1][0] > 1e-9
+              ? [edge[i - 1], edge[i]]
+              : [
+                  [ax, ay],
+                  [bx, by],
+                ];
+          if (mean(t.pts, 1) > py + ((x - px) * (qy - py)) / (qx - px) + 0.05)
+            below++;
+        }
+      if (below)
+        add(
+          "hero",
+          nameOf(h),
+          `${below} ${below === 1 ? "face" : "faces"} filled ${faces.top} ${below === 1 ? "lies" : "lie"} below the edge ${below === 1 ? "it shares" : "they share"} with a face filled ${faces.side}: hero drawing ${line.hero} fills a solid's top ${faces.top}, above its sides ${faces.side}`,
+        );
+    }
 }
 
 // ---------------------------------------------------------------- motion

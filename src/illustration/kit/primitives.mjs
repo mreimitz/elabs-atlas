@@ -23,9 +23,11 @@ import {
   FONT,
   RADIUS,
   SLAB,
+  LINE_PROFILE,
   STROKE,
-  STROKE_WEIGHTS,
   paint,
+  strokeWeightsOf,
+  weightWords,
 } from "./tokens.mjs";
 import { iconElementFrom } from "./icon-core.mjs";
 import {
@@ -34,6 +36,8 @@ import {
   decal,
   drawSolids,
   extrudeSolid,
+  recordSolids,
+  recordStageDefault,
   frustumSolid,
   roundRectProfile,
 } from "./solid.mjs";
@@ -60,7 +64,17 @@ function iconElement(o, name, matrix, options = {}) {
   return ink === "paper" ? repaint(element, ink) : element;
 }
 
-const INKS = ["ink", "ink-faint", "accent", "accent-2"].map((t) => paint(t));
+// Every ink token, the line tones of a line figure and the hero's side tone (DG-471) included.
+const INKS = [
+  "ink",
+  "ink-faint",
+  "accent",
+  "accent-2",
+  "ink-edge",
+  "ink-mid",
+  "ink-mark",
+  "accent-side",
+].map((t) => paint(t));
 
 /** A copy of `node` with every ink paint (fill and stroke) replaced by `token`. */
 export function repaint(node, token) {
@@ -83,11 +97,19 @@ export function el(name, attrs = {}, children = [], text = "") {
   return { name, attrs: clean, children, text };
 }
 
-/** Stroke attributes for a token at one of the three weights. */
-export function strokeOf(token = "ink", weight = STROKE.hairline) {
+/**
+ * Stroke attributes for a token at one of the three weights. DG-471: under `profile`
+ * `LINE_PROFILE` ("atlas-line/1") the thin 0.5 is a fourth; any other profile keeps the three.
+ */
+export function strokeOf(token = "ink", weight = STROKE.hairline, profile) {
   if (token === "none") return { stroke: "none" };
-  if (!STROKE_WEIGHTS.includes(weight))
-    throw new Error(`stroke weight must be 0.75, 1 or 1.5, not ${weight}`);
+  const weights = strokeWeightsOf(profile);
+  if (!weights.includes(weight))
+    throw new Error(
+      profile === LINE_PROFILE
+        ? `stroke weight must be ${weightWords(weights, "or")} under ${LINE_PROFILE}, not ${weight}`
+        : `stroke weight must be 0.75, 1 or 1.5, not ${weight}`,
+    );
   return {
     stroke: paint(token),
     "stroke-width": weight,
@@ -198,6 +220,11 @@ export function part(
     box,
     elements = [],
     parts = [],
+    solids,
+    icons,
+    arcs,
+    profile,
+    object,
   },
 ) {
   if (!ID.test(id ?? "")) throw new Error(`part id "${id}" must match ${ID}`);
@@ -215,6 +242,26 @@ export function part(
     throw new Error(
       `part ${id}: unknown motion "${motion}" (draw, flow or pulse, space separated)`,
     );
+  if (solids != null) {
+    // DG-471: a part drawn from its solids, so `render`'s line look can draw them again.
+    if (!Array.isArray(solids) || !solids.length)
+      throw new Error(`part ${id}: solids must be a list of solids`);
+    if (elements.length)
+      throw new Error(`part ${id}: give solids or elements, not both`);
+    const made = {
+      id,
+      role,
+      hover: h,
+      axis: a,
+      slot,
+      ...(motion != null ? { motion } : {}),
+      for: target,
+      box: box ?? unionBox(solids.map((x) => x.box)),
+      elements: [],
+      parts,
+    };
+    return drawnFrom(cam, made, solids, { icons, arcs, profile, object });
+  }
   return {
     id,
     role,
@@ -227,6 +274,37 @@ export function part(
     elements,
     parts,
   };
+}
+
+/**
+ * DG-471: draw `made`'s solids and record them. A creased part given no `object` box, under the
+ * line profile or no profile, is drawn by `render` under the line profile, which takes the box
+ * from the whole figure: reading its elements anywhere else refuses it, so a crease is never
+ * dropped. A part given its box (the direct kit call) is drawn now, as before.
+ */
+function drawnFrom(cam, made, solids, options, after = []) {
+  const record = { solids, options, after };
+  recordSolids(made, record);
+  const later =
+    solids.some((x) => x.crease) &&
+    options.object == null &&
+    (options.profile == null || options.profile === LINE_PROFILE);
+  if (!later) {
+    made.elements = [...drawSolids(cam, solids, options), ...after];
+    // What was drawn, as text, so `render` can tell a part whose elements changed afterwards.
+    record.drawn = JSON.stringify(made.elements);
+    return made;
+  }
+  Object.defineProperty(made, "elements", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      throw new Error(
+        `part ${made.id}: a crease is drawn only under the line profile, which takes the object's box from the whole figure: render it with profile "${LINE_PROFILE}", or pass profile and object to draw it here`,
+      );
+    },
+  });
+  return made;
 }
 
 /** A group of parts (role `group`). */
@@ -392,6 +470,34 @@ const solidLine = (o) => ({
   weight: STROKE.emphasis,
 });
 
+/**
+ * DG-471: a primitive's `crease` (inset px) for its solid, or nothing. The ring is drawn only
+ * when the primitive also names `profile: "atlas-line/1"` and the whole object's world box as
+ * `object` (`drawOptions`); `solid.mjs` checks the rules and refuses a crease that breaks one.
+ */
+const creaseOf = (o) => (o.crease != null ? { crease: o.crease } : {});
+
+/** The `drawSolids` options of a primitive: its icons, and the line profile's crease inputs. */
+const drawOptions = (o) => ({
+  icons: o.icons,
+  profile: o.profile,
+  object: o.object,
+});
+
+/** A crease asked of a primitive that gives none of its solids one is refused, not dropped. */
+function noCrease(o, solids) {
+  if (o.crease != null && !solids.some((s) => s.crease))
+    throw new Error(`part ${o.id}: this primitive draws no crease`);
+}
+
+/** The flat camera draws no solid, so a crease asked of a part it draws is refused, not dropped. */
+function flatNoCrease(o) {
+  if (o.crease != null)
+    throw new Error(
+      `part ${o.id}: a flat camera draws no solid, so this part carries no crease`,
+    );
+}
+
 /** Face details `{ top, left, right }` (lists of `solid.mjs` details) on a solid. */
 function withDetails(solid, details) {
   for (const where of ["top", "left", "right"])
@@ -431,15 +537,18 @@ function isoOnly(cam, what) {
 
 /** A part drawn from solids; it lifts on hover (tint would flatten its shading). */
 function solidPart(cam, o, solids, extra = {}) {
-  return part(cam, {
+  noCrease(o, solids);
+  const made = part(cam, {
     ...o,
     role: o.role ?? "prop",
     hover: o.hover ?? "lift",
     slot: slotOf(o),
     box: unionBox(solids.map((x) => x.box)),
-    elements: drawSolids(cam, solids, { icons: o.icons }),
+    elements: [],
+    solids: undefined,
     ...extra,
   });
+  return drawnFrom(cam, made, solids, drawOptions(o));
 }
 
 function isoBox(cam, at, size, heightPx) {
@@ -484,20 +593,28 @@ export function slab(cam, o) {
     const box = isoBox(cam, o.at, o.size, h);
     const [x0, y0, x1, y1, z1] = [box[0], box[1], box[3], box[4], box[5]];
     const solid = withDetails(
-      boxSolid(box, { radius: o.radius, faces: o.faces, ...solidLine(o) }),
+      boxSolid(box, {
+        radius: o.radius,
+        faces: o.faces,
+        ...solidLine(o),
+        ...creaseOf(o),
+      }),
       o.details,
     );
-    const elements = drawSolids(cam, [solid], { icons: o.icons });
-    if (o.texture)
-      elements.push(...dots(dotGrid(x0, y0, x1, y1, z1, cam.project)));
-    return part(cam, {
+    const after = o.texture
+      ? dots(dotGrid(x0, y0, x1, y1, z1, cam.project))
+      : [];
+    const made = part(cam, {
       ...o,
       role: o.role ?? "slab",
       slot: slotOf(o),
       box,
-      elements,
+      elements: [],
+      solids: undefined,
     });
+    return drawnFrom(cam, made, [solid], drawOptions(o), after);
   }
+  flatNoCrease(o);
   const [x, y, w, h] = flatRect(cam, o.at, o.size);
   const elements = [];
   if (o.drop === true)
@@ -525,6 +642,11 @@ export function slab(cam, o) {
  * a group whose layers lift along z (iso) or y (flat).
  */
 export function stack(cam, o) {
+  // DG-471: a stack's layers are repeated slabs, so the dense rule gives them no crease.
+  if (o.crease != null || o.layers.some((layer) => layer.crease != null))
+    throw new Error(
+      `part ${o.id}: a stack's layers are repeated parts, so they carry no crease (the dense rule)`,
+    );
   const layers = o.layers.map((layer, i) => {
     if (solid3d(cam, "stack")) {
       const t = (layer.thickness ?? SLAB / cam.level) + (o.gap ?? 1);
@@ -557,6 +679,7 @@ export function stack(cam, o) {
 
 /** A card: flat, a rounded panel with an optional title; iso, a sheet on the floor. */
 export function card(cam, o) {
+  noCrease(o, []);
   const line = outline(o);
   if (solid3d(cam, "card")) {
     const box = isoBox(cam, o.at, o.size, 0);
@@ -616,15 +739,19 @@ export function screen(cam, o) {
       "left",
       front,
     );
-    return part(cam, {
+    noCrease(o, [solid]);
+    const made = part(cam, {
       ...o,
       role: o.role ?? "prop",
       hover: o.hover ?? "lift",
       slot: o.slot ?? (o.icon ? "icon" : slotOf(o)),
       box,
-      elements: drawSolids(cam, [solid], { icons: o.icons }),
+      elements: [],
+      solids: undefined,
     });
+    return drawnFrom(cam, made, [solid], { icons: o.icons });
   }
+  flatNoCrease(o);
   const [x, y, w, h] = flatRect(cam, o.at, o.size);
   const elements = [
     polygon(
@@ -660,11 +787,17 @@ export function cube(cam, o) {
     const s = cam.span(o.size);
     const box = isoBox(cam, o.at, [o.size, o.size], s);
     const solid = withDetails(
-      boxSolid(box, { radius: o.radius, faces: o.faces, ...solidLine(o) }),
+      boxSolid(box, {
+        radius: o.radius,
+        faces: o.faces,
+        ...solidLine(o),
+        ...creaseOf(o),
+      }),
       o.details,
     );
     return solidPart(cam, o, [solid]);
   }
+  flatNoCrease(o);
   const [x, y] = cam.place(o.at);
   const s = cam.span(o.size);
   const k = cam.grid;
@@ -751,11 +884,16 @@ export function cylinder(cam, o) {
     const r = cam.span(o.radius, "radius");
     const z1 = z0 + o.height * cam.level;
     const solid = withDetails(
-      cylinderSolid([cx, cy], r, z0, z1, { faces: o.faces, ...solidLine(o) }),
+      cylinderSolid([cx, cy], r, z0, z1, {
+        faces: o.faces,
+        ...solidLine(o),
+        ...creaseOf(o),
+      }),
       o.details,
     );
     return solidPart(cam, o, [solid]);
   }
+  flatNoCrease(o);
   const [cx, cy] = cam.place(o.at);
   const elements = cylinderShapes(
     cam,
@@ -783,6 +921,8 @@ export function discStack(cam, o) {
       cylinderSolid([cx, cy], r, z0 + i * (t + g), z0 + i * (t + g) + t, {
         faces: o.faces,
         ...solidLine(o),
+        // DG-471: the discs of a stack are repeated parts (the dense rule): no crease.
+        ...(o.crease != null ? { crease: o.crease, repeated: true } : {}),
       }),
     );
     // Opt-in top placement mounts the entire LED inside the circular face.
@@ -796,6 +936,7 @@ export function discStack(cam, o) {
     }
     return solidPart(cam, o, discs);
   }
+  flatNoCrease(o);
   const [cx, cy] = cam.place(o.at);
   const t = o.thickness ?? 8;
   const g = o.gap ?? 4;
@@ -835,11 +976,16 @@ export function hexagon(cam, o) {
     const z1 = z0 + (o.height ?? 0.5) * cam.level;
     const base = hexPoints(cx, cy, r, o.pointy);
     const solid = withDetails(
-      extrudeSolid(base, "z", z0, z1, { faces: o.faces, ...solidLine(o) }),
+      extrudeSolid(base, "z", z0, z1, {
+        faces: o.faces,
+        ...solidLine(o),
+        ...creaseOf(o),
+      }),
       o.details,
     );
     return solidPart(cam, o, [solid]);
   }
+  flatNoCrease(o);
   const [cx, cy] = cam.place(o.at);
   const ink = inkOn(o.fill);
   const elements = [
@@ -1137,6 +1283,7 @@ export function leader(cam, o) {
 
 /** A dotted surface on a flat rectangle or the iso floor at `at` (role `prop`). */
 export function dottedSurface(cam, o) {
+  noCrease(o, []);
   if (solid3d(cam, "dottedSurface")) {
     const box = isoBox(cam, o.at, o.size, 0);
     const [x0, y0, z0, x1, y1] = box;
@@ -1495,6 +1642,7 @@ export function block(cam, o) {
     radius: o.radius,
     faces: o.faces,
     ...solidLine(o),
+    ...creaseOf(o),
   });
   return solidPart(cam, o, [withDetails(solid, o.details)]);
 }
@@ -1517,6 +1665,7 @@ export function extrusion(cam, o) {
       smooth: o.smooth,
       faces: o.faces,
       ...solidLine(o),
+      ...creaseOf(o),
     },
   );
   return solidPart(cam, o, [withDetails(solid, o.details)]);
@@ -1541,6 +1690,7 @@ export function cone(cam, o) {
     {
       faces: o.faces,
       ...solidLine(o),
+      ...creaseOf(o),
     },
   );
   return solidPart(cam, o, [solid]);
@@ -1628,6 +1778,7 @@ export function plinth(cam, o) {
     radius: o.radius ?? 12,
     faces: o.faces,
     ...solidLine(o),
+    ...creaseOf(o),
   });
   return solidPart(cam, { role: "slab", hover: "none", ...o }, [
     withDetails(solid, o.details),
@@ -1718,13 +1869,18 @@ export function stage(cam, o) {
       plinth(cam, { id: `${o.id}-plinth`, size: floor.size, ...opts, at }),
     );
   }
+  // DG-471: a line figure stands on nothing: no grid and no float unless asked for.
+  const line = o.profile === LINE_PROFILE;
+  const still = o.float === false || (line && o.float !== true);
   const scene = group(cam, {
     id: o.id,
     parts: inner,
-    hover: o.float === false ? "none" : "float",
-    axis: o.float === false ? undefined : "z",
+    hover: still ? "none" : "float",
+    axis: still ? undefined : "z",
   });
-  if (o.grid === false) return [scene];
+  // What a stage without the line profile adds unasked, which the line profile refuses.
+  if (!line && o.float === undefined) recordStageDefault(scene, "float");
+  if (o.grid === false || (line && !o.grid)) return [scene];
   if (!floor) throw new Error("stage: the floor grid needs a floor");
   const m = o.grid?.margin ?? 3;
   const [c, r, l] = ground;
@@ -1735,6 +1891,7 @@ export function stage(cam, o) {
     size: [w + 2 * m, d + 2 * m],
     pitch: o.grid?.pitch,
   });
+  if (!line && o.grid === undefined) recordStageDefault(grid, "grid");
   return [grid, scene];
 }
 

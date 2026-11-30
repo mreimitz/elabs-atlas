@@ -19,6 +19,7 @@ export {
 export { buildChildren } from "../../../src/illustration/inline/build-dom";
 export {
   accentOverride,
+  ownLineAccent,
   resolveIllustrationTokens,
   resolvePrintTokens,
   tokenStyle,

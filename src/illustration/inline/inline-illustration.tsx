@@ -51,6 +51,7 @@ import { attachIllustrationMotion } from "../runtime/motion";
 import { IllustrationStoryContext } from "../runtime/story-context";
 import { useIllustrationRuntime } from "../runtime/use-illustration-runtime";
 import {
+  drawingProfile,
   resolveIllustrationTokens,
   resolvePrintTokens,
   tokenStyle,
@@ -208,7 +209,8 @@ export function InlineIllustration({
     return printing ? stillTree(scoped) : scoped;
   }, [base, slots, iconTree, prefix, printing]);
   const ratio = tree ? ratioOf(tree) : null;
-  const profile = base?.attrs["data-illustration-profile"];
+  // DG-471: a line figure is known by its tones (its file names its profile only in its sidecar).
+  const profile = useMemo(() => drawingProfile(base), [base]);
   const contentTheme = useContentTheme();
   const tokens = useMemo(
     () =>

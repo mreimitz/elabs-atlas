@@ -88,6 +88,7 @@ export declare function stage(cam: Camera, o: Options): Part[];
 export declare function strokeOf(
   token?: string,
   weight?: number,
+  profile?: string,
 ): Record<string, string | number>;
 export declare function polygon(
   points: readonly (readonly number[])[],

@@ -13,11 +13,23 @@
  * and circular face details as exact elliptical arc commands, with the silhouette lines of a
  * curved side at the arcs' tangent points. The option is off by default: without it every path
  * is the polyline the kit has always written, byte for byte.
+ * DG-471: a solid built with `crease: <inset px>` carries one crease ring, its top outline inset
+ * by that distance, which `drawSolids` paints at the thin weight in `ink-mid` with the solid, in
+ * its depth order, and only under the line profile (see `CREASE`). A solid without it draws as
+ * before.
  * Nothing here names a raw colour: fills and strokes are tokens, painted by `paint`.
  */
 import { iso } from "./camera.mjs";
 import { iconElementFrom } from "./icon-core.mjs";
-import { STROKE, FONT, paint } from "./tokens.mjs";
+import {
+  FONT,
+  LINE_LOOK,
+  LINE_PROFILE,
+  STROKE,
+  THIN_STROKE,
+  paint,
+  strokeWeightsOf,
+} from "./tokens.mjs";
 
 const EPS = 1e-6;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -143,6 +155,21 @@ export function extrudeSolid(profile, axis, a0, a1, o = {}) {
         p.kind === "arc" ? { ...p, r: [p.r, p.r] } : p,
       ),
     });
+  if (o.repeated) solid.repeated = true;
+  if (o.crease != null) {
+    if (axis !== "z")
+      throw new Error(
+        `a crease rings a solid's top; this solid runs along ${axis}, and only an upright (z) solid has a top`,
+      );
+    const top = [solid.box[3] - solid.box[0], solid.box[4] - solid.box[1]];
+    const d = creaseInset(o, top);
+    solid.crease = {
+      inset: d,
+      top,
+      z: a1,
+      ring: insetRing(pts, pts === profile, d, solid.convex),
+    };
+  }
   return solid;
 }
 
@@ -153,7 +180,7 @@ export function circleProfile(cx, cy, r, seg = 40) {
     return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
   });
   CURVES.set(out, [{ kind: "arc", c: [cx, cy], r, t0: 0, t1: Math.PI * 2 }]);
-  return out;
+  return frozen(out);
 }
 
 /** A rectangle with corners rounded by `r` (`seg` points per corner). */
@@ -195,7 +222,16 @@ export function roundRectProfile(x, y, w, d, r, seg = 6) {
       pieces.push({ kind: "line", p0, p1 });
   });
   CURVES.set(out, pieces);
-  return out;
+  return frozen(out);
+}
+
+/**
+ * DG-471: a profile whose exact curves are known is frozen, points and all: its curves are keyed
+ * on the array, so an edit after the fact would draw arcs that no longer match its points.
+ */
+function frozen(profile) {
+  for (const p of profile) Object.freeze(p);
+  return Object.freeze(profile);
 }
 
 /** A box solid from its world box `[x0, y0, z0, x1, y1, z1]`; `radius` rounds the upright edges. */
@@ -241,7 +277,108 @@ export function frustumSolid(cx, cy, z0, z1, r0, r1, o = {}) {
     slope,
     pieces: [{ kind: "arc", c: [cx, cy], r: [r0, r1], t0: 0, t1: Math.PI * 2 }],
   });
+  if (o.repeated) solid.repeated = true;
+  if (o.crease != null) {
+    if (!(r1 > EPS))
+      throw new Error("a cone has no top, so it carries no crease");
+    const d = creaseInset(o, [2 * r1, 2 * r1]);
+    solid.crease = {
+      inset: d,
+      top: [2 * r1, 2 * r1],
+      z: z1,
+      ring: circleProfile(cx, cy, r1 - d, seg),
+    };
+  }
   return solid;
+}
+
+/**
+ * DG-471: the crease rule of the line profile (`atlas-line/1`, RS-15 line look, rule 4). A solid
+ * may carry one crease ring, its top outline inset by `crease` world pixels, drawn at the thin
+ * weight in `ink-mid`. The inset is `share` (1 to 2.5 %) of the object's width and under half the
+ * solid's shorter top side; a solid marked `repeated` (keys, slats, fins: the dense rule) and a
+ * solid whose shorter top side is drawn under `thin` pixels carry none. A crease that breaks a
+ * rule is refused with an error, never dropped, so the author sees the mistake.
+ */
+export const CREASE = Object.freeze({
+  tone: "ink-mid",
+  share: Object.freeze([0.01, 0.025]),
+  thin: 4,
+});
+
+/** The checked inset of `o.crease` on a solid whose top is `top` [w, d] world pixels. */
+function creaseInset(o, top) {
+  const d = o.crease;
+  if (typeof d !== "number" || !Number.isFinite(d) || !(d > 0))
+    throw new Error(
+      `crease must be a positive inset in world pixels, not ${JSON.stringify(d)}`,
+    );
+  if (o.repeated)
+    throw new Error(
+      "a repeated solid carries no crease (the dense rule: keys, slats and fins keep their top outline alone)",
+    );
+  const side = Math.min(top[0], top[1]);
+  if (!(d < side / 2))
+    throw new Error(
+      `crease ${d} must be under half the solid's shorter top side (${r2(side)} px): under ${r2(side / 2)}`,
+    );
+  return d;
+}
+
+/**
+ * The top outline `pts` (counter-clockwise) inset by `d`, as a new profile: a circle or rounded
+ * rectangle the kit made (`exact`, so its curves are known) gives the same shape smaller, with
+ * its own curves for the arc option; any other convex outline has each side moved in by `d`.
+ * The solid's own profile is never changed (its curves are keyed on it).
+ */
+function insetRing(pts, exact, d, convex) {
+  const pieces = exact ? CURVES.get(pts) : null;
+  const arcs = pieces?.filter((p) => p.kind === "arc") ?? [];
+  if (pieces && pieces.length === 1 && arcs.length === 1) {
+    const [{ c, r }] = arcs;
+    return circleProfile(c[0], c[1], r - d, pts.length);
+  }
+  if (pieces && arcs.length === 4) {
+    const r = arcs[0].r;
+    const xs = arcs.map((a) => a.c[0]);
+    const ys = arcs.map((a) => a.c[1]);
+    const x0 = Math.min(...xs) - r;
+    const y0 = Math.min(...ys) - r;
+    const x1 = Math.max(...xs) + r;
+    const y1 = Math.max(...ys) + r;
+    return roundRectProfile(
+      x0 + d,
+      y0 + d,
+      x1 - x0 - 2 * d,
+      y1 - y0 - 2 * d,
+      Math.max(0, r - d),
+      pts.length / 4 - 1,
+    );
+  }
+  if (!convex) throw new Error("a crease needs a convex top outline");
+  const n = pts.length;
+  const inward = (i) => {
+    const p = pts[i];
+    const q = pts[(i + 1) % n];
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (l < EPS)
+      throw new Error("a crease needs a top outline without repeated points");
+    return [-(q[1] - p[1]) / l, (q[0] - p[0]) / l];
+  };
+  const out = pts.map((p, i) => {
+    const a = inward((i - 1 + n) % n);
+    const b = inward(i);
+    const k = d / (1 + a[0] * b[0] + a[1] * b[1]);
+    return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
+  });
+  for (let i = 0; i < n; i += 1) {
+    const j = (i + 1) % n;
+    const e = sub2(pts[j], pts[i]);
+    const f = sub2(out[j], out[i]);
+    if (!(e[0] * f[0] + e[1] * f[1] > EPS))
+      throw new Error(`crease ${d} is too deep for this top outline`);
+  }
+  return out;
 }
 
 function finish(faces, o, { convex }) {
@@ -362,18 +499,186 @@ function outlineEdges(solid, cam) {
  * The SVG nodes for `solids` in the 3D camera `cam` (`iso`), back to front within this list
  * (the caller depth-sorts parts). `icons` resolves an icon decal (as in `primitives.mjs`).
  */
-export function drawSolids(cam, solids, { icons, arcs = false } = {}) {
+export function drawSolids(
+  cam,
+  solids,
+  { icons, arcs = false, profile, object, scale = 1 } = {},
+) {
   if (cam.kind === "flat" || !cam.view)
     throw new Error("solids need a 3D camera such as iso");
+  const creased = solids.filter((s) => s.crease);
+  const crease = creased.length
+    ? creaseLine(cam, creased, profile, object, scale)
+    : null;
   const out = [];
   for (const solid of orderSolids(solids, cam))
-    out.push(...drawSolid(cam, solid, icons, arcs));
+    out.push(...drawSolid(cam, solid, icons, arcs, crease));
   return out;
 }
 
-function drawSolid(cam, solid, icons, arcs) {
+/**
+ * DG-471: check the creases of one `drawSolids` call against the line profile's rules and
+ * return the stroke they are drawn with. `profile` must be `LINE_PROFILE` (the thin weight
+ * exists nowhere else) and `object` the whole object's world box, whose width (its larger
+ * ground extent) bounds the inset; each solid's shorter top side is measured as this camera
+ * draws it.
+ */
+function creaseLine(cam, creased, profile, object, scale) {
+  if (profile !== LINE_PROFILE)
+    throw new Error(
+      `a crease is drawn only under the line profile: pass profile "${LINE_PROFILE}"${profile == null ? "" : `, not "${profile}"`}`,
+    );
+  const weight = strokeWeightsOf(profile).find((w) => w === THIN_STROKE);
+  if (weight == null)
+    throw new Error(
+      `the thin weight ${THIN_STROKE} is not allowed under ${profile}`,
+    );
+  if (!facesViewer([0, 0, 1], cam))
+    throw new Error(
+      "a crease rings a solid's top; this camera does not see tops",
+    );
+  if (
+    !Array.isArray(object) ||
+    object.length !== 6 ||
+    !object.every(Number.isFinite)
+  )
+    throw new Error(
+      "a crease needs the object's world box (object: [x0, y0, z0, x1, y1, z1]) for its inset bound",
+    );
+  for (const { box } of creased)
+    if (!box.every((v, i) => (i < 3 ? v >= object[i] : v <= object[i])))
+      throw new Error(
+        `a creased solid must lie inside its object's box: box [${box.map(r2).join(", ")}] is not inside object [${object.map(r2).join(", ")}]`,
+      );
+  const width = Math.max(object[3] - object[0], object[4] - object[1]);
+  const [lo, hi] = CREASE.share;
+  const o = cam.project([0, 0, 0]);
+  // DG-471: `scale` is drawn pixels per world pixel (1, or the plate's after `render`'s fit).
+  if (!(Number.isFinite(scale) && scale > 0))
+    throw new Error(
+      `scale must be a positive number, not ${JSON.stringify(scale)}`,
+    );
+  const drawn = (v) => Math.hypot(...sub2(cam.project(v), o)) * scale;
+  for (const { crease: c } of creased) {
+    const share = c.inset / width;
+    if (!(share >= lo - 1e-9 && share <= hi + 1e-9))
+      throw new Error(
+        `crease ${c.inset} is ${r2(share * 100)} % of the object's width (${r2(width)} px); it must be ${lo * 100} to ${hi * 100} %: ${r2(lo * width)} to ${r2(hi * width)}`,
+      );
+    const side = Math.min(drawn([c.top[0], 0, 0]), drawn([0, c.top[1], 0]));
+    if (side < CREASE.thin)
+      throw new Error(
+        `a thin solid carries no crease: its shorter top side is drawn ${r2(side)} px, under ${CREASE.thin}`,
+      );
+  }
+  return stroke(CREASE.tone, weight);
+}
+
+/**
+ * DG-471: `solid` in the line look (RS-15 line look, rules 1 to 3): every face filled `paper`, the
+ * outline at 1 px in `line`, and flat marks on its faces in `ink-mark` at the thin weight unless a
+ * mark names its own stroke or weight. A new solid: `solid` itself, its profile and its curves are
+ * not touched (curves are keyed on the profile and the solid, so the copy shares them). A face
+ * detail a line figure does not carry (`LINE_LOOK.details`) is refused. `faces` (`{ top, side }`)
+ * fills a solid accent hero's tops and sides instead of `paper`.
+ */
+export function lineSolid(solid, line, { crease = true, faces } = {}) {
+  // DG-471: a filled hero (`LINE_HEROES[...].faces`) takes its top and side tones instead.
+  const top = faces?.top ?? LINE_LOOK.face;
+  const side = faces?.side ?? LINE_LOOK.face;
+  const out = {
+    ...solid,
+    tones: { top, left: side, right: side },
+    line: { stroke: line, weight: LINE_LOOK.outline },
+    decals: solid.decals.map(({ where, shapes }) => ({
+      where,
+      shapes: shapes.map((shape) => {
+        const kind = LINE_LOOK.details.find((k) => Object.hasOwn(shape, k));
+        if (kind)
+          throw new Error(
+            `a line figure carries no "${kind}" face detail: it stays wordless and its faces plain`,
+          );
+        if (shape.icon || shape.led) return shape;
+        return {
+          ...shape,
+          stroke: shape.stroke ?? (shape.fill ? undefined : LINE_LOOK.mark),
+          weight: shape.weight ?? THIN_STROKE,
+        };
+      }),
+    })),
+  };
+  if (!crease) delete out.crease;
+  if (SOLID_CURVES.has(solid)) SOLID_CURVES.set(out, SOLID_CURVES.get(solid));
+  return out;
+}
+
+/**
+ * DG-471: the solids a part is drawn from, kept beside the part, never on it, so a part stays the
+ * plain data it has always been; `render` redraws them under the line profile.
+ */
+const PART_SOLIDS = new WeakMap();
+
+/**
+ * Record `made`'s solids (`{ solids, options, after }`, plus `drawn`, the elements drawn then as
+ * JSON text, when they were drawn at once); the primitives call it.
+ */
+export function recordSolids(made, record) {
+  PART_SOLIDS.set(made, record);
+}
+
+/** The solids record of a part (`{ solids, options, after, drawn? }`), or null when it has none. */
+export function solidsOf(made) {
+  return PART_SOLIDS.get(made) ?? null;
+}
+
+/**
+ * DG-471: what a stage built without the line profile added unasked (`"grid"`, its floor grid, or
+ * `"float"`, its floating group), kept beside the part like its solids; a line figure stands on
+ * nothing and floats only when asked, so `render` refuses it under the line profile.
+ */
+const STAGE_DEFAULTS = new WeakMap();
+
+/** Record that a stage added `made` unasked (`"grid"` or `"float"`); `stage` calls it. */
+export function recordStageDefault(made, what) {
+  STAGE_DEFAULTS.set(made, what);
+}
+
+/** What a stage added unasked in `made` (`"grid"` or `"float"`), or null. */
+export function stageDefaultOf(made) {
+  return STAGE_DEFAULTS.get(made) ?? null;
+}
+
+/**
+ * DG-471: a solid's shape as text, its points relative to its box's low corner (2 decimals), with
+ * its crease and face details: two solids with the same text are the same part moved.
+ */
+export function solidShape(solid) {
+  const [x0, y0, z0] = solid.box;
+  return JSON.stringify([
+    solid.faces.map((f) =>
+      f.pts.map(([x, y, z]) => [r2(x - x0), r2(y - y0), r2(z - z0)]),
+    ),
+    solid.crease ? r2(solid.crease.inset) : null,
+    solid.decals,
+  ]);
+}
+
+/** The crease ring of a solid as one path in camera `cam`, exact arcs where its curves are known. */
+function creaseNode(cam, { ring, z }, line, arcs) {
+  const proj = ([p, q]) => cam.project([p, q, z]);
+  return node("path", {
+    d:
+      arcs && CURVES.has(ring)
+        ? curvePath(CURVES.get(ring), proj)
+        : ringPath(ring.map(proj)),
+    fill: "none",
+    ...line,
+  });
+}
+
+function drawSolid(cam, solid, icons, arcs, crease) {
   if (arcs && SOLID_CURVES.has(solid))
-    return drawCurvedSolid(cam, solid, SOLID_CURVES.get(solid), icons);
+    return drawCurvedSolid(cam, solid, SOLID_CURVES.get(solid), icons, crease);
   const out = [];
   const seen = solid.faces
     .filter((f) => facesViewer(f.n, cam))
@@ -428,6 +733,8 @@ function drawSolid(cam, solid, icons, arcs) {
         );
     }
   }
+  if (crease && solid.crease)
+    out.push(creaseNode(cam, solid.crease, crease, arcs));
   for (const { where, shapes } of solid.decals)
     out.push(
       ...decalNodes(
@@ -571,7 +878,7 @@ function roots(f, t0, t1) {
  * caps, the rings below the seen side and the silhouette lines where the side turns away (the
  * tangent points, found from the camera's view).
  */
-function drawCurvedSolid(cam, solid, curve, icons) {
+function drawCurvedSolid(cam, solid, curve, icons, crease) {
   const { axis, a, slope, pieces } = curve;
   const right = cam.right ?? ISO.right;
   const proj = (k) => (p) => cam.project(axisPoint(axis, p[0], p[1], a[k]));
@@ -752,6 +1059,8 @@ function drawCurvedSolid(cam, solid, curve, icons) {
         ...stroke(solid.line.stroke, solid.line.weight),
       }),
     );
+  if (crease && solid.crease)
+    out.push(creaseNode(cam, solid.crease, crease, true));
   for (const { where, shapes } of solid.decals)
     out.push(
       ...decalNodes(cam, faceFrame(solid.box, where), shapes, icons, {
@@ -771,6 +1080,10 @@ const DETAIL_TOKENS = new Set([
   "shade",
   "accent",
   "accent-2",
+  "ink-edge",
+  "ink-mid",
+  "ink-mark",
+  "accent-side",
 ]);
 function token(value, fallback) {
   const t = value ?? fallback;

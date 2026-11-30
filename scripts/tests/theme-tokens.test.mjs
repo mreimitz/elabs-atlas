@@ -153,11 +153,15 @@ test("every extension default resolves to a base property without a cycle", () =
 test("the role sets match the concept's consumers", () => {
   assert.equal(extensionRoles("brand").length, 17);
   assert.equal(extensionRoles("slide").length, 14);
+  // DG-471: the three line tones of a line figure join the seven.
   assert.deepEqual(extensionRoles("illustration").sort(), [
     "accent",
     "accent-2",
     "ink",
+    "ink-edge",
     "ink-faint",
+    "ink-mark",
+    "ink-mid",
     "paper",
     "shade",
     "wash",

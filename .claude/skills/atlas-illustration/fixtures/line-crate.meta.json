@@ -1,0 +1,72 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A crate with a lid",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "dimetric",
+    "cell": 32,
+    "level": 16,
+    "angle": 26.57,
+    "azimuth": 45,
+    "elevation": 30
+  },
+  "size": {
+    "width": 495,
+    "height": 396
+  },
+  "viewBox": [-247, -257, 495, 396],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/line-crate.mjs",
+  "slots": {
+    "accent": ["lid"]
+  },
+  "hover": {
+    "lift": ["lid"]
+  },
+  "parts": [
+    {
+      "id": "feet",
+      "role": "prop",
+      "box": [-134.4, -86.4, -12, 134.4, 86.4, 0]
+    },
+    {
+      "id": "body",
+      "role": "prop",
+      "box": [-144, -96, 0, 144, 96, 115.2]
+    },
+    {
+      "id": "latches",
+      "role": "prop",
+      "box": [-105.6, 96, 72, 105.6, 103.2, 105.6]
+    },
+    {
+      "id": "grip",
+      "role": "prop",
+      "box": [144, -33.6, 72, 151.2, 33.6, 91.2]
+    },
+    {
+      "id": "lid",
+      "role": "prop",
+      "hover": "lift",
+      "axis": "z",
+      "slot": "accent",
+      "box": [-151.2, -103.2, 115.2, 151.2, 103.2, 148.8]
+    }
+  ],
+  "authoring": {
+    "themeProfile": "atlas-line/1"
+  },
+  "line": {
+    "hero": "dark-line",
+    "fit": 0.7,
+    "share": 0.703,
+    "bounds": [-173.93, -205.94, 347.86, 294.4],
+    "plate": [495, 396],
+    "drawnWidth": 495,
+    "solids": 10,
+    "dense": false,
+    "poses": 0
+  }
+}

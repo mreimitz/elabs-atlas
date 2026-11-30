@@ -1,0 +1,77 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A gauge with a pointer",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "dimetric",
+    "cell": 32,
+    "level": 16,
+    "angle": 26.57,
+    "azimuth": 45,
+    "elevation": 30
+  },
+  "size": {
+    "width": 510,
+    "height": 408
+  },
+  "viewBox": [-255, -203, 510, 408],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/line-gauge.mjs",
+  "slots": {
+    "accent": ["pointer"]
+  },
+  "hover": {
+    "lift": ["pointer"]
+  },
+  "parts": [
+    {
+      "id": "base",
+      "role": "prop",
+      "box": [-144, -120, -14.4, 144, 120, 0]
+    },
+    {
+      "id": "terminal",
+      "role": "prop",
+      "box": [-124.8, -105.6, 0, -72, -81.6, 21.6]
+    },
+    {
+      "id": "lug",
+      "role": "prop",
+      "box": [112.8, -24, 0, 136.8, 14.4, 12]
+    },
+    {
+      "id": "knobs",
+      "role": "prop",
+      "box": [-132, 84, 0, -76.8, 108, 16.8]
+    },
+    {
+      "id": "housing",
+      "role": "prop",
+      "box": [-72, -100.8, 0, 110.4, 81.6, 33.6]
+    },
+    {
+      "id": "pointer",
+      "role": "prop",
+      "hover": "lift",
+      "axis": "z",
+      "slot": "accent",
+      "box": [5.44, -46.77, 33.6, 72.28, 0.04, 42]
+    }
+  ],
+  "authoring": {
+    "themeProfile": "atlas-line/1"
+  },
+  "line": {
+    "hero": "solid-accent",
+    "fit": 0.7,
+    "share": 0.697,
+    "bounds": [-177.74, -100.42, 355.48, 202.26],
+    "plate": [510, 408],
+    "drawnWidth": 510,
+    "solids": 8,
+    "dense": false,
+    "poses": 0
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "contract": "atlas-illustration/1",
+  "title": "A store beside a compute block",
+  "family": "fixture",
+  "projection": "iso",
+  "camera": {
+    "kind": "dimetric",
+    "cell": 32,
+    "level": 16,
+    "angle": 26.57,
+    "azimuth": 45,
+    "elevation": 30
+  },
+  "size": {
+    "width": 595,
+    "height": 476
+  },
+  "viewBox": [-297, -265, 595, 476],
+  "anchor": "centre",
+  "bleed": false,
+  "source": "fixtures/line-compute-store.mjs",
+  "slots": {
+    "accent": ["lid"]
+  },
+  "hover": {
+    "lift": ["lid"]
+  },
+  "parts": [
+    {
+      "id": "base",
+      "role": "prop",
+      "box": [-187.2, -124.8, -19.2, 187.2, 124.8, 0]
+    },
+    {
+      "id": "compute",
+      "role": "prop",
+      "box": [-158.4, -72, 0, -14.4, 96, 124.8]
+    },
+    {
+      "id": "feed",
+      "role": "prop",
+      "box": [-14.4, -25.2, 18, 37.92, -3.6, 39.6]
+    },
+    {
+      "id": "store",
+      "role": "prop",
+      "box": [38.4, -76.8, 0, 163.2, 48, 86.4]
+    },
+    {
+      "id": "lid",
+      "role": "prop",
+      "hover": "lift",
+      "axis": "z",
+      "slot": "accent",
+      "box": [38.4, -76.8, 93.6, 163.2, 48, 117.6]
+    }
+  ],
+  "authoring": {
+    "themeProfile": "atlas-line/1"
+  },
+  "line": {
+    "hero": "accent-line",
+    "fit": 0.7,
+    "share": 0.698,
+    "bounds": [-207.7, -174.59, 415.4, 295.57],
+    "plate": [595, 476],
+    "drawnWidth": 595,
+    "solids": 12,
+    "dense": false,
+    "poses": 0
+  }
+}

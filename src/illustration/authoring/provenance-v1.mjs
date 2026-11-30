@@ -6,11 +6,11 @@
 export const SOURCE_PINS = Object.freeze({
   "server/managed/svg-contract.mjs": {
     source: "server/managed/svg-contract.mjs",
-    sha256: "205420eceec26356173c85c34e289b342926ae06985c80912ba0660eae4c1ea9",
+    sha256: "7622087826a3867ba42bd6ba1d7a591c7dfa9bf18544e460c741c3402980f246",
   },
   ".claude/skills/atlas-illustration/kit/audit.mjs": {
     source: ".claude/skills/atlas-illustration/kit/audit.mjs",
-    sha256: "9b19992f770143411b6b2ee00d83ca71ea15c3ab91d7b95c827e360568f9f661",
+    sha256: "8496504cc0c4b816c9a58eb37e18b43ebe7ab36d33d436664408d212946f5346",
   },
   ".claude/skills/atlas-illustration/kit/technical-parts.mjs": {
     source: ".claude/skills/atlas-illustration/kit/technical-parts.mjs",
@@ -18,11 +18,11 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/authoring/audit-v1.mjs": {
     source: "src/illustration/authoring/audit-v1.mjs",
-    sha256: "13c4924e60717b6d442f247d7332c30d5a86ac7523534c81ef0aaa96f0f6cdbb",
+    sha256: "de7f222458bb804314f995a51eccc0a3347c1b7aba0d988c37a5646a74c2bd09",
   },
   "src/illustration/authoring/contract.mjs": {
     source: "src/illustration/authoring/contract.mjs",
-    sha256: "7b90776412c9c104823c5eac78db553dda5524af33d7616813e20038d0a98467",
+    sha256: "37591eec54c39ac1c17099a5db4ff2236d5996d5d645baa58e4c3d18cd9e777e",
   },
   "src/illustration/authoring/hash.mjs": {
     source: "src/illustration/authoring/hash.mjs",
@@ -30,7 +30,7 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/authoring/index.mjs": {
     source: "src/illustration/authoring/index.mjs",
-    sha256: "d31de23a9953f58ea99586192bc18291e27312d4a6e1b00e6c4fd2d9f6e9a2d9",
+    sha256: "2c9ae4c95242a13ade4c4db3fbfc39f8d4c0ec66b30183949afdc8e6de41592d",
   },
   "src/illustration/authoring/native-file.mjs": {
     source: "src/illustration/authoring/native-file.mjs",
@@ -38,15 +38,15 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/authoring/profiles-v1.d.mts": {
     source: "src/illustration/authoring/profiles-v1.d.mts",
-    sha256: "7f188055473f71c2f75c97c1e19bc045b6aa06edfefef87b8e5ab0ce4ff9286d",
+    sha256: "f9bee803741de018fa55b37c6fda9c68472e00b3c59469133e08966181e80ead",
   },
   "src/illustration/authoring/profiles-v1.mjs": {
     source: "src/illustration/authoring/profiles-v1.mjs",
-    sha256: "10c42cac7ddab2f40f88238700b53422ab65157d5e0143df47777a3ddc11d46a",
+    sha256: "64dc524b71cfd24fd9a459ab81d5f118a7fa5105a5dc7437f5816e8df421c4ac",
   },
   "src/illustration/authoring/recipes-v1.mjs": {
     source: "src/illustration/authoring/recipes-v1.mjs",
-    sha256: "21bdd6ec3205e8698a56c23021725b9101c7e706b5c6ee2cb0191ee6f359311a",
+    sha256: "1422dce3f345fde5bb5cda2df006fae2ce5f75e49234174c5eff680dfaaad453",
   },
   "src/illustration/authoring/samples.mjs": {
     source: "src/illustration/authoring/samples.mjs",
@@ -54,7 +54,7 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/authoring/svg-contract-v1.mjs": {
     source: "src/illustration/authoring/svg-contract-v1.mjs",
-    sha256: "b5d230d8c6169641fab545eb181b1d370452547fc91399a1850322499e72d859",
+    sha256: "7a81674c7e45673265c85370e49d487bb15f5660d5f9645747a59f1c041a1bb4",
   },
   "src/illustration/authoring/validation.mjs": {
     source: "src/illustration/authoring/validation.mjs",
@@ -70,19 +70,19 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/kit/icon-core.mjs": {
     source: "src/illustration/kit/icon-core.mjs",
-    sha256: "c23d97b9b8a5555ce2913fba81dbeae311800ae510e48045fca97aebe7d8d998",
+    sha256: "c019ce46a17c88cb0e3265e21132c077c4ed8a6b0ead86d16e7cf9d9464155bb",
   },
   "src/illustration/kit/primitives.mjs": {
     source: "src/illustration/kit/primitives.mjs",
-    sha256: "3f6ab04120155e669295b5c51b96af47b79c272e8dc44d77e7e98b0b684b7ea1",
+    sha256: "3117922e8287019a2f08d4b2fbe51b5fbe58d1dc68109d68cdc40869128b6e1e",
   },
   "src/illustration/kit/scene.mjs": {
     source: "src/illustration/kit/scene.mjs",
-    sha256: "d1215bc234b93d8798dd3b462fb27444fde36cbc78f96ec2db9c910cd0e3438a",
+    sha256: "a9106d7406d54ea4dcb49f3c8e288318780223339a1a546a1c9db95e999beb1c",
   },
   "src/illustration/kit/solid.mjs": {
     source: "src/illustration/kit/solid.mjs",
-    sha256: "9f630bec1292c21e2be28cdd88e6773e49abfe8a0f53fed8617e71cfe3c945fa",
+    sha256: "2399307f243a85ccb7f56d0c9aa360a570d7534bc0c2874ac684eedcf2de45c9",
   },
   "src/illustration/kit/svg.mjs": {
     source: "src/illustration/kit/svg.mjs",
@@ -90,15 +90,15 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/kit/file-palette.mjs": {
     source: "src/illustration/kit/file-palette.mjs",
-    sha256: "09562b015cc8de6f6201cccdf6f7572dc09ebf6cf8776879dd92dcccfec895b7",
+    sha256: "fe2ddc5b4265152f47a66a1634973aa68147ae02b27667f459266337799178e1",
   },
   "src/illustration/kit/tokens.mjs": {
     source: "src/illustration/kit/tokens.mjs",
-    sha256: "8cc5dd1c63549b79702dfb876787f57dd1f54337ac371555c3891f2b6f468d99",
+    sha256: "5f0d8b14ce691abd2b46821641253f04393edc79758662586abac6f2666fbab5",
   },
   "schema/illustration-build.v1.json": {
     source: "schema/illustration-build.v1.json",
-    sha256: "4beac235a0f4fd7bb8db13f6022fd18b55c58900555809f208a6ff4836d4c8eb",
+    sha256: "32e33b4fb4c7d28062de5a76c52b18d36cef601e1a31641c4c5cf49b43acd06b",
   },
   "scripts/illustration-author.mjs": {
     source: "scripts/illustration-author.mjs",
@@ -106,15 +106,15 @@ export const SOURCE_PINS = Object.freeze({
   },
   "src/illustration/inline/tokens.ts": {
     source: "src/illustration/inline/tokens.ts",
-    sha256: "64d2720c3ec7c0254fabd383f18a3a10b4db46e251a47f55ff8b36814d720e1a",
+    sha256: "9489e79af1d128390f72a2e47589d163b05aaf118f0316171bf7b282316243d7",
   },
   "src/illustration/inline/sanitise.ts": {
     source: "src/illustration/inline/sanitise.ts",
-    sha256: "bef85148bcd27be11dc74465964f57a88877c47366a6303b4292ba10be1ae1b7",
+    sha256: "95a6763939e75c1a4480ec7bb934b5c6e93155105557374555bea9907ccc1281",
   },
   "src/illustration/inline/inline-illustration.tsx": {
     source: "src/illustration/inline/inline-illustration.tsx",
-    sha256: "c82619e15de36dbd0fdbba45e6d12a1e4608295b552737bd8adb8ab4da6ec187",
+    sha256: "e1409cf42b1424d58e2503882627499cb7cbbc80af6a3f1a45c047cd42278fdc",
   },
   "src/illustration/authoring/provenance-v1.mjs": {
     source: "src/illustration/authoring/provenance-v1.mjs",

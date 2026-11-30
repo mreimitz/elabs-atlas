@@ -445,6 +445,14 @@ test("real builder factory is discovered only behind the enabled service gate", 
     ]).canProceed,
     false,
   );
+  // DG-471 (tool contract 4.15.0): the line look is advertised and accepted by every build tool.
+  assert.ok(advertisedProfiles.includes("atlas-line/1"));
+  assert.equal(
+    checkAuthoringRequirements(value, [
+      { category: "profile", id: "atlas-line", version: "1" },
+    ]).canProceed,
+    true,
+  );
   assert.ok(!value.unavailable.includes("tool:illustration_build"));
   assert.ok(!value.entries.some(({ category }) => category === "playback"));
 });

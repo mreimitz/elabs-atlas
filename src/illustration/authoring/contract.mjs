@@ -1,9 +1,23 @@
 /** Versioned authoring contract. JSON schema is a checked-in serialization of this value. */
+import { LINE_HEROES, LINE_PROFILE } from "../kit/tokens.mjs";
 export const TOOLKIT_VERSION = "1.1.0";
 /** DG-358: the input versions this toolkit reads; 1.1.0 changed only where a file's colours come from. */
 export const TOOLKIT_VERSIONS = Object.freeze(["1.0.0", TOOLKIT_VERSION]);
 export const BUILD_SCHEMA_VERSION = "atlas-illustration-build/1";
 export const THEME_PROFILE = "atlas-legacy/1";
+/**
+ * DG-471: the theme profiles a build input may name, in this order. `atlas-line/1` draws the
+ * recipes in the line look and alone takes the root `hero` and `dense` options.
+ */
+export const BUILD_PROFILES = Object.freeze([
+  THEME_PROFILE,
+  "atlas-brand/1",
+  LINE_PROFILE,
+]);
+/** DG-471: the root options only a line build takes. */
+export const LINE_BUILD_OPTIONS = Object.freeze(["hero", "dense"]);
+/** DG-471: recipes a line figure cannot draw (the dashboard carries text and charts). */
+export const LINE_REFUSED_RECIPES = Object.freeze(["dashboard"]);
 export const BUILD_LIMITS = Object.freeze({
   inputBytes: 32768,
   inputDepth: 12,
@@ -68,19 +82,31 @@ const common = {
 export const BUILD_SCHEMA = {
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: "https://atlas.local/schema/illustration-build.v1.json",
-  ...obj({
-    schemaVersion: { const: BUILD_SCHEMA_VERSION },
-    toolkitVersion: { enum: [...TOOLKIT_VERSIONS] },
-    themeProfile: { enum: [THEME_PROFILE, "atlas-brand/1"] },
-    title: text(160),
-    source: text(512),
-    parts: {
-      type: "array",
-      minItems: 1,
-      maxItems: 12,
-      items: { $ref: "#/definitions/part" },
+  ...obj(
+    {
+      schemaVersion: { const: BUILD_SCHEMA_VERSION },
+      toolkitVersion: { enum: [...TOOLKIT_VERSIONS] },
+      themeProfile: { enum: [...BUILD_PROFILES] },
+      title: text(160),
+      source: text(512),
+      parts: {
+        type: "array",
+        minItems: 1,
+        maxItems: 12,
+        items: { $ref: "#/definitions/part" },
+      },
+      hero: { enum: Object.keys(LINE_HEROES) },
+      dense: { type: "boolean" },
     },
-  }),
+    [
+      "schemaVersion",
+      "toolkitVersion",
+      "themeProfile",
+      "title",
+      "source",
+      "parts",
+    ],
+  ),
   definitions: {
     part: {
       oneOf: [

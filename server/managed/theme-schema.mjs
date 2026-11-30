@@ -55,7 +55,8 @@ const groupDescriptions = {
   document: "Document roles: headings, table header, bullets and the band.",
   diagram:
     "Diagram roles: ground, role fills, pills, typography, the five zone accents and the infrastructure fill.",
-  illustration: "The illustration kit's seven roles.",
+  illustration:
+    "The illustration kit's ten roles: the seven every drawing names, and the three line tones of line figures (`ink-edge` the silhouette, `ink-mid` the inner line, `ink-mark` a flat mark).",
 };
 
 export default {

@@ -11,6 +11,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { subject } from "../../.claude/skills/atlas-illustration/fixtures/line-compute-store.mjs";
 import { audit } from "../../.claude/skills/atlas-illustration/kit/audit.mjs";
 import {
   DIMETRIC_ELEVATION,
@@ -28,7 +29,6 @@ import { render } from "../../src/illustration/kit/scene.mjs";
 import {
   boxSolid,
   cylinderSolid,
-  decal,
   drawSolids,
   facesViewer,
   orderSolids,
@@ -334,108 +334,11 @@ test("the sidecar records the 2:1 camera; iso keeps its record", () => {
 
 // ------------------------------------------------- the RS-15 line look spike subject at 2:1
 
-const S = 2.4; // world pixels per model unit
-const THIN = 0.75;
-const PLATE = { top: "paper", left: "paper", right: "paper" };
-
-/** The spike subject (a compute block, a three-disc store with a lid, a pipe, a base plate). */
-function spikeSubject(cam) {
-  const rbox = (
-    [x0, y0, z0, x1, y1, z1],
-    r,
-    { tone = "ink-faint", inset = 2.2, crease = true } = {},
-  ) => {
-    const s = boxSolid([x0 * S, y0 * S, z0 * S, x1 * S, y1 * S, z1 * S], {
-      radius: r * S,
-      faces: PLATE,
-      stroke: tone,
-      weight: 1,
-    });
-    if (crease) {
-      const i = inset * S;
-      decal(s, "top", [
-        {
-          rect: [i, i, (x1 - x0) * S - 2 * i, (y1 - y0) * S - 2 * i],
-          r: Math.max(0.5, r * S - i),
-          stroke: "ink-faint",
-          weight: THIN,
-        },
-      ]);
-    }
-    return s;
-  };
-  const disc = (
-    [cx, cy],
-    r,
-    z0,
-    z1,
-    { tone = "ink-faint", inset = 2 } = {},
-  ) => {
-    const s = cylinderSolid([cx * S, cy * S], r * S, z0 * S, z1 * S, {
-      faces: PLATE,
-      stroke: tone,
-      weight: 1,
-      segments: 72,
-    });
-    decal(s, "top", [
-      {
-        circle: [r * S, r * S, (r - inset) * S],
-        stroke: "ink-faint",
-        weight: THIN,
-      },
-    ]);
-    return s;
-  };
-  const solidPart = (id, solids, extra = {}) =>
-    part(cam, {
-      id,
-      role: "prop",
-      hover: "none",
-      box: [
-        Math.min(...solids.map((s) => s.box[0])),
-        Math.min(...solids.map((s) => s.box[1])),
-        Math.min(...solids.map((s) => s.box[2])),
-        Math.max(...solids.map((s) => s.box[3])),
-        Math.max(...solids.map((s) => s.box[4])),
-        Math.max(...solids.map((s) => s.box[5])),
-      ],
-      elements: drawSolids(cam, solids),
-      ...extra,
-    });
-  return [
-    solidPart("base", [rbox([-78, -52, -8, 78, 52, 0], 14)]),
-    solidPart("compute", [
-      rbox([-66, -30, 0, -6, 40, 46], 7, { crease: false }),
-      rbox([-58, -22, 46, -14, 32, 50], 5, { inset: 1.4 }),
-      ...[0, 1, 2, 3].map((i) =>
-        rbox([-52 + i * 9, -14, 50, -47 + i * 9, 24, 52], 1.5, {
-          crease: false,
-        }),
-      ),
-    ]),
-    solidPart("feed", [
-      cylinderSolid([-6 * S, 12 * S], 4.5 * S, -6 * S, 15.8 * S, {
-        axis: "x",
-        faces: PLATE,
-        stroke: "ink-faint",
-        weight: 1,
-        segments: 48,
-      }),
-    ]),
-    solidPart(
-      "store",
-      [0, 1, 2].map((i) => disc([42, -6], 26, i * 13, i * 13 + 10)),
-    ),
-    solidPart(
-      "lid",
-      [disc([42, -6], 26, 39, 49, { tone: "ink", inset: 2.6 })],
-      {
-        hover: "lift",
-        slot: "accent",
-      },
-    ),
-  ];
-}
+/**
+ * The spike subject (a compute block, a three-disc store with a lid, a pipe, a base plate), in
+ * the spike's own drawing: the fixture module's builder with `look: "spike"`.
+ */
+const spikeSubject = (cam) => subject(cam, { look: "spike" });
 
 test("the RS-15 line look spike subject drawn at 2:1 has zero audit findings", async () => {
   const cam = dimetric();

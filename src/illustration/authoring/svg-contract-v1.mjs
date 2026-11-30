@@ -249,6 +249,12 @@ export const ILLUSTRATION_TOKENS = Object.freeze([
   "shade",
   "accent",
   "accent-2",
+  // DG-471: the three line tones of a line figure (silhouette, inner line, flat mark).
+  "ink-edge",
+  "ink-mid",
+  "ink-mark",
+  // DG-471: the side tone of a solid accent hero, one step darker than accent.
+  "accent-side",
 ]);
 export const ILLUSTRATION_ATTRIBUTES = Object.freeze({
   "data-part": /^[A-Za-z][A-Za-z0-9_-]{0,63}$/,

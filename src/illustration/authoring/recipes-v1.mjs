@@ -6,6 +6,7 @@
  */
 import { part, unionBox } from "../kit/primitives.mjs";
 import { boxSolid, drawSolids } from "../kit/solid.mjs";
+import { LINE_PROFILE } from "../kit/tokens.mjs";
 
 function assembly(cam, o, build) {
   if (cam.kind !== "iso")
@@ -28,6 +29,18 @@ function assembly(cam, o, build) {
     solids.push(shape);
   };
   build(add);
+  // DG-471: under the line profile the part keeps its solids, so `render` draws it again in the
+  // line look, and the emphasised recipe is the hero (the accent slot). The shaded profiles draw
+  // it here, as they always have.
+  if (o.profile === LINE_PROFILE)
+    return part(cam, {
+      id: o.id,
+      role: "prop",
+      hover: o.hover ?? "none",
+      motion: o.motion,
+      slot: o.slot,
+      solids,
+    });
   return part(cam, {
     id: o.id,
     role: "prop",
@@ -95,6 +108,15 @@ export function recipeV1(cam, item, themeProfile = "atlas-legacy/1") {
     emphasis: item.emphasis,
     hover: item.hover,
     ...(item.motion ? { motion: item.motion } : {}),
+    // DG-471: under the line profile emphasis names the hero (the accent slot) and paints
+    // nothing itself: the hero drawing chooses its tones.
+    ...(themeProfile === LINE_PROFILE
+      ? {
+          profile: LINE_PROFILE,
+          emphasis: false,
+          ...(item.emphasis ? { slot: "accent" } : {}),
+        }
+      : {}),
   };
   switch (item.recipe) {
     case "processor":

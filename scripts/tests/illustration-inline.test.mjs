@@ -137,10 +137,23 @@ test("the seven tokens come from the theme on screen and from the design in prin
   // DG-357: the screen tokens follow the active pack's content theme; the literal pack palette is
   // pinned in the pack's illustration-screen-palette check.
   const roles = CORPORATE_THEME.illustration;
+  // DG-471: the corporate theme writes the seven; its three line tones follow the screen tokens
+  // their roles default to (pack extension defaults), resolved through the base theme.
+  const line = {
+    "ink-edge": "--muted-foreground",
+    "ink-mid": "--border-strong",
+    "ink-mark": "--rule-strong",
+  };
   assert.deepEqual(
     a,
     Object.fromEntries(
-      M.ILLUSTRATION_TOKEN_NAMES.map((name) => [name, roles[name].light]),
+      M.ILLUSTRATION_TOKEN_NAMES.map((name) => [
+        name,
+        // DG-471 milestone 4b: the hero's side tone is computed from the accent in use.
+        name === "accent-side"
+          ? "color-mix(in oklab, var(--accent) 85%, black)"
+          : (roles[name]?.light ?? SHIPPED_BASE.tokens.light[line[name]]),
+      ]),
     ),
   );
   assert.equal(b["accent-2"], roles["accent-2"].dark);

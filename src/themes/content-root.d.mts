@@ -26,7 +26,16 @@ export interface ContentThemeRoot {
 }
 
 export type IllustrationRole =
-  "ink" | "ink-faint" | "paper" | "wash" | "shade" | "accent" | "accent-2";
+  | "ink"
+  | "ink-faint"
+  | "paper"
+  | "wash"
+  | "shade"
+  | "accent"
+  | "accent-2"
+  | "ink-edge"
+  | "ink-mid"
+  | "ink-mark";
 
 export declare const CONTENT_THEME: ContentThemeDocument;
 export function deltaProperty(group: string, role: string): string;

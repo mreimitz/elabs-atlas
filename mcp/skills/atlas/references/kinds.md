@@ -371,7 +371,10 @@ never combined with `elements`, `arrows`, `projection` or `scene`. `guide` (verb
   `targets`, `callouts` and `notes` name these ids, and a step also lights the parts drawn inside
   the one it names.
 - Paint with `var(--ink | ink-faint | paper | wash | shade | accent | accent-2)` so the drawing
-  follows the light and dark theme. `data-hover` (`lift | tint | glow | float | none`) sets a
+  follows the light and dark theme. A line figure (profile `atlas-line/1`) may also use the line
+  tones `var(--ink-edge)` for its silhouette, `var(--ink-mid)` for an inner line and
+  `var(--ink-mark)` for a flat mark or dashed guide, and `var(--accent-side)` for the side faces
+  of a solid accent hero: eleven tokens in all. `data-hover` (`lift | tint | glow | float | none`) sets a
   part's hover.
 - Motion Atlas plays: `data-motion="draw"` (draw the line on at load), `"flow"` (dashes run
   along it), `"pulse"` (a light pulses); combine them, as `"draw flow"`. The drawing may also

@@ -1,8 +1,8 @@
 # Illustration standard
 
-The look every Atlas illustration asset shares: flat line art or isometric solids on a small set of colour tokens, three stroke weights and one grid. The upload validator ([server/managed/asset-validation.mjs](../server/managed/asset-validation.mjs)) enforces the file contract; the authoring kit and its audits ([.claude/skills/atlas-illustration](../.claude/skills/atlas-illustration/SKILL.md)) enforce the rest of this standard. Research and the decision record: [RS-15](../planning/Research/RS-15-illustration-assets/topic.md); delivery: [DG-171](../planning/Roadmap/completed/DG-171-illustration-authoring-skill-kit/item.md); the solid isometric style: [DG-182](../planning/Roadmap/completed/DG-182-solid-isometric-illustrations/item.md).
+The look every Atlas illustration asset shares: flat line art or isometric solids on a small set of colour tokens, three stroke weights (four in the line profile, below) and one grid. The upload validator ([server/managed/asset-validation.mjs](../server/managed/asset-validation.mjs)) enforces the file contract; the authoring kit and its audits ([.claude/skills/atlas-illustration](../.claude/skills/atlas-illustration/SKILL.md)) enforce the rest of this standard. Research and the decision record: [RS-15](../planning/Research/RS-15-illustration-assets/topic.md); delivery: [DG-171](../planning/Roadmap/completed/DG-171-illustration-authoring-skill-kit/item.md); the solid isometric style: [DG-182](../planning/Roadmap/completed/DG-182-solid-isometric-illustrations/item.md).
 
-Status: the kit, the audits and the twenty-one fixtures implement this standard. Atlas paints the tokens per theme and in print and plays hover and story parts ([illustration runtime](illustration-runtime.md)); the illustration diagram kind draws figures in this standard, flat and isometric ([dialect v2, sections 14 and 15](dialect-v2.md#14-the-illustration-kind-dg-174)).
+Status: the kit, the audits and the twenty-four fixtures implement this standard (three of them, `line-*`, in the line profile). Atlas paints the tokens per theme and in print and plays hover and story parts ([illustration runtime](illustration-runtime.md)); the illustration diagram kind draws figures in this standard, flat and isometric ([dialect v2, sections 14 and 15](dialect-v2.md#14-the-illustration-kind-dg-174)).
 
 ## Colour tokens
 
@@ -18,18 +18,41 @@ An asset names colour only as `var(--<token>, <light hex>)`, `none` or `url(#id)
 | `accent`    | The one emphasised part or path in a figure       | `#4F5A00`               | `#D0E268`    |
 | `accent-2`  | A second emphasis, used sparingly beside `accent` | `#006696`               | `#4EB8F4`    |
 
+A line figure (profile `atlas-line/1`, below) may also paint with four line tones; any other figure that names one is refused by the audits. The hosted validator accepts all eleven tokens.
+
+| Token         | Meaning                                                | Default light and print | Default dark |
+| ------------- | ------------------------------------------------------ | ----------------------- | ------------ |
+| `ink-edge`    | A line figure's outlines (its silhouette and creases)  | `#5F646A`               | `#A1A5AB`    |
+| `ink-mid`     | An inner line or crease                                | `#8C8F94`               | `#6A6F77`    |
+| `ink-mark`    | A flat mark or dashed guide on a face                  | `#A8ABAF`               | `#51565C`    |
+| `accent-side` | The side faces of a solid accent hero, one step darker | computed from `accent`  | computed     |
+
+The three `ink-*` tones are theme roles like the seven (a theme's `illustration` roles, else the screen tokens `muted-foreground`, `border-strong` and `rule-strong`); a hosted line build writes the theme's values as their fallbacks. `accent-side` is never written by a theme: it is `accent` mixed with black in OKLab (`color-mix(in oklab, var(--accent) 85%, black)`), so it follows whatever accent is in use.
+
 The owner approved the seven tokens on 2026-10-18 and added `shade` on 2026-10-20 (DG-182). The hex values are not fixed: since toolkit 1.1.0 (DG-358) a file's fallback colours are the `illustration` roles of the theme in use, written as six-digit hex ([src/themes/drawing-palette.mjs](../src/themes/drawing-palette.mjs)). Every Atlas caller passes them: the hosted build service (and through it the MCP build tools), the command-line author (`--palette`), the skill kit's icon conversion, and the screen and print fallbacks. The table shows the defaults a build without a palette writes, which are the neutral default component theme's colours; an organization pack whose theme names hex roles gets exactly those values in its files. On a page the theme paints every token directly; the fallback matters only where nothing defines the tokens. The kit's print capture uses the light values.
 
 ## Strokes, grid and corners
 
-- Exactly three stroke weights: **0.75 px** (detail: lines drawn onto a face, and the seam between a face and its neighbour), **1 px** (hairline: texture, leaders, secondary edges, the floor grid) and **1.5 px** (emphasis: outlines, connectors). Every stroked shape carries `vector-effect="non-scaling-stroke"`, so the weight holds at any display size. Line joins and caps are round.
+- Exactly three stroke weights in the shaded profiles, four in the line profile: **0.5 px** (thin, the line profile only: its crease ring and its flat marks), **0.75 px** (detail: lines drawn onto a face, and the seam between a face and its neighbour), **1 px** (hairline: texture, leaders, secondary edges, the floor grid) and **1.5 px** (emphasis: outlines, connectors). Every stroked shape carries `vector-effect="non-scaling-stroke"`, so the weight holds at any display size. Line joins and caps are round.
 - An 8 px grid for flat positions and sizes; corner radius 4 px; at least 4 px clear space between parts that do not nest.
 - No shadows: a solid's right face in `shade` is its only darkness. No gradients, filters, blur or images inside an illustration.
 
 ## Cameras
 
 - **Flat** places parts at `[x, y]` pixels on the 8 px grid.
+- **Camera and projection.** The sidecar's `projection` names the space the parts live in: `flat` (the page) or `iso` (3D world boxes in cells, whatever the camera). The sidecar's `camera` records how that space was drawn. `iso` records `{kind: "iso", cell, level, angle: 30}`. Every other 3D camera is orthographic and records `{kind, cell, level, angle, azimuth, elevation}`: its kind (`dimetric` or `orthographic`), the cell and level sizes, `angle` the screen angle of the x ground axis below the horizontal (degrees, two decimals) and the azimuth and elevation (degrees) it was made with. The 2:1 `dimetric` camera is azimuth 45°, elevation 30°, angle 26.57 (two across for one down); it sees the same three faces as `iso`. A flat figure records `{kind: "flat", grid}`.
 - **Isometric** uses a 30° projection: screen `x = (x - y)·cos 30°`, screen `y = (x + y)·0.5 - z`. Positions are `[col, row, level]` cells, a cell 32 px across and a level 16 px high. Every face takes its tone from the way it faces: tops `paper`, faces turned to the left `wash`, faces turned to the right `shade`. Outlines are drawn only on a solid's silhouette and its creases (where two faces meet at an angle); a curved surface shows no seams. Parts are drawn back to front by their world boxes, inside a group too.
+
+## The line profile (`atlas-line/1`, DG-471)
+
+A versioned second look on the same kit, recorded in the sidecar's `authoring.themeProfile` and its `line` record; the file itself carries no profile marker. It draws the same solids as a fine line figure:
+
+- Faces are filled `paper` (the ground), not toned by the way they face. One outline of **1 px** in `ink-edge` draws each solid's silhouette and creases; a **0.5 px** crease ring and flat marks on a face use the thin weight (`ink-mid`, `ink-mark`); the seam between a solid's own faces keeps 0.75 px in the face's fill.
+- Exactly **one hero**, the part in the `accent` slot, drawn one of three ways (`line.hero`): `accent-line` (the default, its outline in `accent`), `dark-line` (its outline in `ink`) or `solid-accent` (its tops filled `accent`, its sides `accent-side`, outlined in `accent-side`). Under `solid-accent` the audits refuse a top face that lies below the edge it shares with a side face.
+- The figure sits centred on a **5:4 plate**, its bounds taking 0.7 of the plate's width (0.6 to 0.75 allowed). More than 16 solids needs `dense: true`. No labels, text, charts, wash or shade decor: a line figure is wordless.
+- Hosted builds (`illustration_build`, tool contract 4.15.0) take `themeProfile: "atlas-line/1"` with `hero` and `dense`; the emphasised recipe is the hero, and the `dashboard` recipe is refused ([illustration authoring](illustration-authoring.md)).
+- **Known limit (owner decision 2026-11-29).** On an ordinary-resolution screen (device pixel ratio 1) the 0.5 px lines are anti-aliased and read lighter than their target contrast; they meet it at device pixel ratio 2. This is accepted, not a defect to fix in the file.
+- **Plain print.** In the plain print design a line figure prints its accent one fixed step darker: `color-mix(in oklab, <accent> 60%, black)`, so the hero line reaches at least 4.5:1 on the white print paper. A theme that writes its own `#hex` accent below 4.5:1 on that paper (a translucent one measured composited on it) takes the same mix; one that already meets 4.5:1 keeps its value. The whitepaper design, the screen and every other profile keep their colours.
 
 ## Shapes
 

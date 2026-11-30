@@ -22,9 +22,19 @@ import {
   BRAND_LIGHT,
   BRAND_PROFILE,
   BRAND_SCREEN_VARIABLES,
+  LINE_ROLES,
+  LINE_SCREEN_VARIABLES,
+  LINE_THEMES,
   PALETTE_ROLES,
+  sideTone,
   THEMES,
 } from "../illustration/kit/file-palette.mjs";
+
+/**
+ * DG-471: the line profile (`LINE_PROFILE` in `src/illustration/kit/tokens.mjs`), named here so this
+ * module keeps the hosted build's short import list (it reads only the file palette's data).
+ */
+const LINE_PROFILE = "atlas-line/1";
 
 const HEX6 = /^#[0-9A-F]{6}$/;
 const VARIABLE = /^var\(\s*(--[A-Za-z0-9-]+)\s*(?:,\s*(.+))?\)$/;
@@ -95,6 +105,47 @@ export function drawingPalette({ theme, scheme = "light", profile } = {}) {
   return palette;
 }
 
+/**
+ * DG-471: the three line tones of a line figure as backup colours, `{ "ink-edge", "ink-mid",
+ * "ink-mark" }`, each `#RRGGBB`, with the same options as `drawingPalette`. Apart from it, so the
+ * seven-role palette every existing caller and sidecar records stays what it was. The standard
+ * profile takes the theme's `illustration` roles; the brand profile the screen tokens they default
+ * to (`LINE_SCREEN_VARIABLES`) in the base theme.
+ */
+export function drawingLinePalette({ theme, scheme = "light", profile } = {}) {
+  const mode = scheme === "dark" ? "dark" : "light";
+  const key = `line|${profile === BRAND_PROFILE ? BRAND_PROFILE : ""}|${mode}`;
+  const packDefault = theme == null || profile === BRAND_PROFILE;
+  if (packDefault && cache.has(key)) return cache.get(key);
+  const defaults = LINE_THEMES[mode];
+  const roles =
+    profile === BRAND_PROFILE ? null : illustrationRoles(mode, theme);
+  const out = {};
+  for (const role of LINE_ROLES)
+    out[role] = roleHex(
+      roles ? roles[role] : `var(--${LINE_SCREEN_VARIABLES[role]})`,
+      mode,
+      defaults[role],
+    );
+  for (const value of Object.values(out))
+    if (!HEX6.test(value)) throw new Error(`not a backup colour: ${value}`);
+  const palette = Object.freeze(out);
+  if (packDefault) cache.set(key, palette);
+  return palette;
+}
+
+/**
+ * DG-471: the whole file palette a build of `profile` carries: the seven roles of `drawingPalette`,
+ * and, under the line profile (`atlas-line/1`) alone, the three line tones of `drawingLinePalette`
+ * after them, from the same theme and scheme. Every other profile gets exactly `drawingPalette`, so
+ * its builds and sidecars stay what they were.
+ */
+export function drawingFilePalette(options = {}) {
+  const roles = drawingPalette(options);
+  if (options.profile !== LINE_PROFILE) return roles;
+  return Object.freeze({ ...roles, ...drawingLinePalette(options) });
+}
+
 /** Both schemes of `drawingPalette`, for a caller that writes light and dark fallbacks. */
 export function drawingPalettes(options = {}) {
   return Object.freeze({
@@ -103,9 +154,9 @@ export function drawingPalettes(options = {}) {
   });
 }
 
-/** A backup colour behind one of the seven role tokens: `var(--role, #RRGGBB)`. */
+/** A backup colour behind one of the role tokens or line tones: `var(--role, #RRGGBB)`. */
 const FALLBACK =
-  /var\(--(ink-faint|ink|paper|wash|shade|accent-2|accent),(\s*)#[0-9A-Fa-f]{6}\)/g;
+  /var\(--(ink-faint|ink-edge|ink-mid|ink-mark|ink|paper|wash|shade|accent-2|accent-side|accent),(\s*)#[0-9A-Fa-f]{6}\)/g;
 
 /**
  * `svgText` with every role token's backup colour (`var(--role, #RRGGBB)`) set to `palette`'s,
@@ -116,8 +167,14 @@ export function repaintDrawingFallbacks(svgText, palette) {
   for (const role of PALETTE_ROLES)
     if (!HEX6.test(palette?.[role] ?? ""))
       throw new Error(`not a backup colour for ${role}: ${palette?.[role]}`);
-  return String(svgText).replace(
-    FALLBACK,
-    (_, role, space) => `var(--${role},${space}${palette[role]})`,
+  // DG-471: a line tone is repainted when the palette carries all three, else left as written.
+  const lines = LINE_ROLES.every((role) => HEX6.test(palette?.[role] ?? ""));
+  // The hero's side tone (DG-471) is always the palette accent's, computed (`sideTone`).
+  return String(svgText).replace(FALLBACK, (match, role, space) =>
+    role === "accent-side"
+      ? `var(--${role},${space}${sideTone(palette.accent)})`
+      : !lines && LINE_ROLES.includes(role)
+        ? match
+        : `var(--${role},${space}${palette[role]})`,
   );
 }

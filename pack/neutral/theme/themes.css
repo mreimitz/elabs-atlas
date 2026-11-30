@@ -64,6 +64,9 @@
   --atlas-brand-illustration-accent: oklch(0.44 0.14 116.5);
   --atlas-brand-illustration-accent-2: oklch(0.482 0.114 237.3);
   --atlas-brand-illustration-shade: oklch(0.88 0.004 257);
+  --atlas-brand-illustration-ink-edge: oklch(0.5 0.012 257);
+  --atlas-brand-illustration-ink-mid: oklch(0.65 0.008 257);
+  --atlas-brand-illustration-ink-mark: oklch(0.74 0.006 257);
   --atlas-brand-fonts-display: system-ui, -apple-system, "Segoe UI", Roboto, var(--font-cjk-sans), "Helvetica Neue", Arial, sans-serif;
   --atlas-brand-fonts-body: system-ui, -apple-system, "Segoe UI", Roboto, var(--font-cjk-sans), "Helvetica Neue", Arial, sans-serif;
 }

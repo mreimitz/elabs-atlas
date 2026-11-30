@@ -33,6 +33,9 @@ export const FIXTURES = Object.freeze([
   "stacked-cards",
   "exploded-stack",
   "layered-platform",
+  "line-compute-store",
+  "line-crate",
+  "line-gauge",
 ]);
 
 export const FIXTURE_DIR = dirname(fileURLToPath(import.meta.url));

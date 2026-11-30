@@ -12,7 +12,14 @@
  * the file from `public/icons/<illustration set>/`; the app and the viewer pass
  * the text they fetched (RS-15 / DG-174).
  */
-import { THEMES, TOKENS, STROKE_WEIGHTS, paint } from "./tokens.mjs";
+import {
+  LINE_PROFILE,
+  THEMES,
+  paint,
+  strokeWeightsOf,
+  weightWords,
+} from "./tokens.mjs";
+import { PALETTE_ROLES } from "./file-palette.mjs";
 import { localName, parseSvg, styleDecls } from "./svg.mjs";
 import { multiply } from "./camera.mjs";
 
@@ -90,7 +97,8 @@ export function colourToken(value, palette = THEMES.light) {
   const [r, g, b] = rgb(full);
   let best = "ink";
   let bestD = Infinity;
-  for (const t of TOKENS) {
+  // The seven roles of the icon's palette only: a line tone (DG-471) is never a nearest match.
+  for (const t of PALETTE_ROLES) {
     const [R, G, B] = rgb(palette[t]);
     const d = (r - R) ** 2 + (g - G) ** 2 + (b - B) ** 2;
     if (d < bestD) {
@@ -135,15 +143,20 @@ const PAINT_KEYS = [
  * Convert an icon's SVG text and return `{ viewBox: [x, y, w, h], children }`:
  * contract elements (the node shape `{ name, attrs, children, text }`) in the
  * icon's own coordinates. `label` names the icon in errors; `weight` is the
- * stroke weight for every stroked shape.
+ * stroke weight for every stroked shape; `profile` `LINE_PROFILE` (DG-471) also allows 0.5.
  */
 export function iconFromText(
   svgText,
   label,
-  { weight = 1, palette = THEMES.light } = {},
+  { weight = 1, palette = THEMES.light, profile } = {},
 ) {
-  if (!STROKE_WEIGHTS.includes(weight))
-    throw new Error(`icon stroke weight must be 1 or 1.5, not ${weight}`);
+  const weights = strokeWeightsOf(profile);
+  if (!weights.includes(weight))
+    throw new Error(
+      profile === LINE_PROFILE
+        ? `icon stroke weight must be ${weightWords(weights, "or")} under ${LINE_PROFILE}, not ${weight}`
+        : `icon stroke weight must be 1 or 1.5, not ${weight}`,
+    );
   const root = parseSvg(svgText);
   const viewBox = (root.attrs.viewBox ?? "0 0 48 48")
     .trim()

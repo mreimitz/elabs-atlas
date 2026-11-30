@@ -133,11 +133,15 @@ if (!isMainThread && workerData?.kind === "atlas-illustration-build-v1") {
   }
 }
 
-/** DG-358: the pack's backup colours for a profile, loaded on the main thread only. */
+/**
+ * DG-358: the pack's backup colours for a profile, loaded on the main thread only. DG-471: under
+ * the line profile they include the three line tones (`drawingFilePalette`), so a line build's
+ * fallbacks follow the theme in use as the seven roles do.
+ */
 async function packPalette(themeProfile) {
-  const { drawingPalette } =
+  const { drawingFilePalette } =
     await import("../../src/themes/drawing-palette.mjs");
-  return drawingPalette({ profile: themeProfile });
+  return drawingFilePalette({ profile: themeProfile });
 }
 
 // Shared across service instances and API keys, keyed by tenant + subject.
@@ -161,7 +165,8 @@ const defaultWorker = (input, palette) =>
  * authorize is the existing policy-checked sessions.read adapter, called
  * before computation and before disclosure (revocation during work wins).
  * workerFactory/timeoutMs are server-owned test seams, never request fields.
- * DG-358: `palette(themeProfile)` gives the seven backup colours a built file carries, from the
+ * DG-358: `palette(themeProfile)` gives the backup colours a built file carries (the seven roles,
+ * and the three line tones under `atlas-line/1`, DG-471), from the
  * theme in use (the pack's content theme); it runs here, on the main thread, so the worker still
  * imports only the pure toolkit and receives the colours as data. Never a request field.
  */

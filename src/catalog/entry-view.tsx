@@ -14,7 +14,6 @@ import {
   useCopyToClipboard,
 } from "@elabs-ai/components-ui";
 import { Copy, CopyPlus, ExternalLink, FileText, Package } from "lucide-react";
-import { CreateComponentButton } from "../components/component-workflow";
 import { CLONE_LABELS, cloneCatalogFile } from "../managed/clone-catalog-file";
 import {
   HostedCreateComponentButton,
@@ -173,9 +172,7 @@ export function CatalogEntryActions({
       >
         {managed ? (
           <HostedCreateComponentButton entry={entry} variant="default" />
-        ) : (
-          <CreateComponentButton entry={entry} variant="default" />
-        )}
+        ) : null}
         <EntryActions
           entry={entry}
           onDeleted={onDeleted}

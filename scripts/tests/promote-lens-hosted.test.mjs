@@ -397,6 +397,6 @@ test("one control: the hosted gates are gone, and local mode still writes a work
     `${root}/src/visual/promote-lens-control.tsx`,
     "utf8",
   );
-  assert.match(control, /createUniqueFile\(\s*result\.folder,/);
+  assert.doesNotMatch(control, /createUniqueFile/, "no local file target");
   assert.match(control, /hostedPromoteTarget\(/);
 });

@@ -1,7 +1,7 @@
 import { DocumentationReaderAction } from "../documentation/documentation-reader";
 import { CatalogEntryActions, EntryProduct } from "../catalog/entry-view";
 import { useCatalogEntryEditable } from "../catalog/use-catalog-editable";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import {
   Badge,
   Button,
@@ -15,18 +15,13 @@ import { Copy, ExternalLink, FilePlus } from "lucide-react";
 import { ArchMark } from "../nodes/arch-mark";
 import { entrySnippets } from "../catalog/entry-snippet";
 import { CompiledPreview } from "../interaction/component-preview";
-import { activateSearchIndex, indexStore } from "../workspace/search-index";
-import { componentStem } from "./component-usage";
 import { assetKind, kindListIcon } from "../managed/asset-kinds";
 import { useBrowseCompiled } from "./browser-compiled";
-import { toHash } from "../routes/use-hash";
 import { isManagedPath, managedDocumentId } from "../state/managed-path";
 import { makeCopy, templateCopySource } from "../managed/copy-document";
 import { useManagedNav } from "../managed/store";
 import { openDoc } from "../shell/mode-store";
 import { useGateSession } from "../shell/sign-in-screen";
-import { useWorkspace } from "../workspace/workspace-store";
-import { createAndOpen, copyTemplate } from "./start-from";
 import type { BrowseItem } from "./browser-model";
 import {
   hasBrowseDocumentation,
@@ -38,10 +33,6 @@ import {
 const LABELS = {
   alsoKnownAs: "Also known as",
   newTab: "(opens in a new tab)",
-  usage: "Used in",
-  noUsage: "Not used in any indexed diagrams.",
-  usageLoading: "Finding component usage…",
-  usagePartial: "Some files could not be read; this list may be incomplete.",
   noProductIcon: "No product icon",
   copyReference: "Copy reference",
   openDocs: "Open docs",
@@ -139,74 +130,6 @@ function DocumentPreview({
   );
 }
 
-function ComponentUsage({ path }: { path: string }) {
-  const index = useSyncExternalStore(indexStore.subscribe, indexStore.get);
-  useEffect(() => {
-    activateSearchIndex();
-  }, []);
-  const reference = `ws/components/${componentStem(path)}`;
-  const usage = index.entries.filter(
-    (entry) =>
-      entry.path !== path &&
-      entry.boxes.some(
-        (box) =>
-          (box.ref ?? box.component ?? "").replace(/\.ya?ml$/i, "") ===
-          reference,
-      ),
-  );
-  return (
-    <section className="flex flex-col gap-3">
-      <Heading level={3} size="subtitle">
-        {LABELS.usage}
-        {index.ready
-          ? ` ${usage.length} ${usage.length === 1 ? "diagram" : "diagrams"}`
-          : ""}
-      </Heading>
-      {!index.ready ? (
-        <Text role="status" variant="caption" tone="muted">
-          {LABELS.usageLoading}
-        </Text>
-      ) : usage.length === 0 ? (
-        <Text variant="caption" tone="muted">
-          {LABELS.noUsage}
-        </Text>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {usage.map((entry) => (
-            <li key={entry.path}>
-              <a
-                href={toHash({ kind: "doc", path: entry.path })}
-                onClick={(event) => {
-                  if (
-                    !event.metaKey &&
-                    !event.ctrlKey &&
-                    !event.shiftKey &&
-                    !event.altKey
-                  ) {
-                    event.preventDefault();
-                    openDoc(entry.path, { mode: "view" });
-                  }
-                }}
-                className="focus-ring block rounded-sm text-body underline underline-offset-4"
-              >
-                {entry.title}
-              </a>
-              <Text variant="meta" tone="muted">
-                {entry.folder || "Workspace"}
-              </Text>
-            </li>
-          ))}
-        </ul>
-      )}
-      {index.errors.length > 0 ? (
-        <Text variant="caption" tone="muted">
-          {LABELS.usagePartial}
-        </Text>
-      ) : null}
-    </section>
-  );
-}
-
 export function BrowserPreview({
   item,
   onDeleted,
@@ -215,7 +138,6 @@ export function BrowserPreview({
   /** A catalog entry was deleted from the drawer: the caller closes it. */
   onDeleted?: () => void;
 }) {
-  const tree = useWorkspace((state) => state.tree);
   const [pending, setPending] = useState(false);
   const catalog = item.source === "catalog" ? item.catalog : null;
   // DG-129: in the hosted Mine view, Edit is offered on the person's own catalog files only.
@@ -246,23 +168,6 @@ export function BrowserPreview({
         void makeCopy(templateSource).finally(() => setPending(false));
       }
     : undefined;
-  const useTemplate = () => {
-    if (pending || item.source !== "workspace") return;
-    const file = tree?.files.find((file) => file.path === item.path);
-    if (!file) {
-      toast.error("Template is no longer available");
-      return;
-    }
-    setPending(true);
-    void createAndOpen(() =>
-      copyTemplate({
-        file,
-        label: item.title,
-        description: item.description,
-        text: null,
-      }),
-    ).finally(() => setPending(false));
-  };
   return (
     <div data-slot="entry-view" className="flex min-w-0 flex-col gap-6">
       {catalog ? (
@@ -314,12 +219,9 @@ export function BrowserPreview({
           documentation={catalog?.documentation}
           target={
             // A hosted document has no documentation source yet (its listing says none).
-            hosted
-              ? undefined
-              : {
-                  kind: item.source === "catalog" ? "catalog" : "workspace",
-                  id: item.source === "catalog" ? item.referenceId : item.path,
-                }
+            item.source === "catalog"
+              ? { kind: "catalog", id: item.referenceId }
+              : undefined
           }
         />
       </div>
@@ -350,13 +252,9 @@ export function BrowserPreview({
         {catalog ? <EntryProduct entry={catalog} /> : null}
       </div>
       {item.source === "workspace" && item.kind === "component" ? (
-        <>
-          <Badge variant="outline">
-            {item.file.componentState === "published" ? "Published" : "Draft"}
-          </Badge>
-          {/* Usage comes from the local content index; hosted has no index of diagram text. */}
-          {hosted ? null : <ComponentUsage path={item.path} />}
-        </>
+        <Badge variant="outline">
+          {item.file.componentState === "published" ? "Published" : "Draft"}
+        </Badge>
       ) : null}
       {catalog ? (
         <>
@@ -442,11 +340,11 @@ export function BrowserPreview({
             );
           })}
         </>
-      ) : hosted && item.kind === "template" && !copyHostedTemplate ? null : (
+      ) : item.kind === "template" && !copyHostedTemplate ? null : (
         <Button
           onClick={
             item.kind === "template"
-              ? (copyHostedTemplate ?? useTemplate)
+              ? copyHostedTemplate
               : () => {
                   if (item.source === "workspace")
                     openDoc(item.path, { mode: "view" });

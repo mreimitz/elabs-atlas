@@ -14,7 +14,6 @@ import { diagramKind } from "../spec/dialect/types";
 import { currentDetailLevel } from "../shell/detail-level-store"; // DG-234
 import { catalogVersion } from "../catalog/catalog-bundle";
 import { catalogService } from "../catalog/catalog-service";
-import { readReference } from "../workspace/client";
 import { currentComponentFiles } from "../state/component-files";
 import { isManagedPath } from "../state/managed-path";
 import { ICON_NAMES } from "../icons/icon-names";
@@ -86,9 +85,9 @@ export async function publishDiagram({
     );
   const styleRevision = styleConfigVersion();
   const catalogRevision = catalogVersion();
-  const files = new Map<string, Awaited<ReturnType<typeof readReference>>>();
   // 2026-10-06: a managed document's references come from its revision's pinned snapshot
-  // (immutable, already loaded), never from the local workspace.
+  // (immutable, already loaded). Any other document (a share link) has none: DG-113 slice 7b
+  // removed local mode's workspace reads.
   const managed = isManagedPath(sourcePath);
   const pinned = currentComponentFiles();
   const pinnedCatalog = pinnedDocumentCatalog();
@@ -129,16 +128,11 @@ export async function publishDiagram({
     workspaceStyles: currentStyleConfig(),
     iconNames: ICON_NAMES,
     loadDocument: async (path) => {
-      if (managed) {
-        const file = pinned.get(path);
-        if (!file || "error" in file)
-          throw Object.assign(new Error(`${path} is not in this revision.`), {
-            status: 404,
-          });
-        return file.text;
-      }
-      const file = await readReference(path);
-      files.set(path, file);
+      const file = managed ? pinned.get(path) : undefined;
+      if (!file || "error" in file)
+        throw Object.assign(new Error(`${path} is not in this revision.`), {
+          status: 404,
+        });
       return file.text;
     },
     loadIcon: (name) => icon(name, managed),
@@ -149,13 +143,6 @@ export async function publishDiagram({
       "The offline viewer could not be built. Try publishing again.",
     );
   const template = (await response.json()) as ViewerTemplate;
-  for (const [path, original] of managed ? [] : files) {
-    const current = await readReference(path);
-    if (current.mtime !== original.mtime || current.text !== original.text)
-      throw new Error(
-        "A referenced diagram changed while publishing. Please retry.",
-      );
-  }
   const current = diagramStore.get();
   if (
     current.text !== text ||

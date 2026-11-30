@@ -494,10 +494,11 @@ export function BrowserResourceCard({
           documentation={
             item.source === "catalog" ? item.catalog.documentation : undefined
           }
-          target={{
-            kind: item.source,
-            id: item.source === "catalog" ? item.referenceId : item.path,
-          }}
+          target={
+            item.source === "catalog"
+              ? { kind: "catalog", id: item.referenceId }
+              : undefined
+          }
         />
       }
     />

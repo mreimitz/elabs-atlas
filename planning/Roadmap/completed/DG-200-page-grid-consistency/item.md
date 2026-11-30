@@ -56,7 +56,7 @@ Each criterion is checked by a step in the hosted browser proof unless it names 
 - [app.tsx](../../../../src/app.tsx)
 - [explorer-columns.tsx](../../../../src/explorer/explorer-columns.tsx)
 - [create-dialog.tsx](../../../../src/home/create-dialog.tsx)
-- [start-from.tsx](../../../../src/home/start-from.tsx)
+- `src/home/start-from.tsx` (removed by DG-113 slice 7b)
 
 Source areas: `src/managed`, `src/app.tsx` and `src/shell`, `src/explorer`, `src/home`.
 

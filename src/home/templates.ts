@@ -1,10 +1,9 @@
 /**
- * DG-23 — which files are templates, and how a copy is titled. No React import — `start-from.tsx`
- * copies a template, `recents.ts` imports `TEMPLATES_FOLDER` so "a template is never a recent" has
- * one definition, not two literals.
+ * DG-23 — which files are templates, and how a copy is titled. No React import, so the
+ * hosted create and copy paths share one definition of the templates folder and the copy title.
  */
 import { CST, Parser, isAlias, isScalar, parseDocument, visit } from "yaml";
-import type { WorkspaceFile } from "../workspace/client";
+import type { WorkspaceFile } from "../workspace/workspace-file";
 
 /** Every template lives directly under this folder, a sibling of `examples/` and `customers/`. */
 export const TEMPLATES_FOLDER = "templates";

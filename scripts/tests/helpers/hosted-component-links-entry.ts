@@ -10,7 +10,6 @@ export {
   currentComponentFiles,
   putComponentFiles,
 } from "../../../src/state/component-files";
-export { workspaceStore } from "../../../src/workspace/workspace-store";
 export { snapshotComponentFiles } from "../../../src/managed/component-files";
 export { managedPath } from "../../../src/state/managed-path";
 export { managedNavStore } from "../../../src/managed/store";

@@ -124,9 +124,8 @@ export function CardBody({
   const documentationTarget = !navigable
     ? undefined
     : details.componentPath
-      ? managed
-        ? undefined
-        : { kind: "workspace" as const, id: details.componentPath }
+      ? // A component's documentation is read from its own document: none in hosted Atlas yet.
+        undefined
       : details.catalog
         ? {
             kind: "catalog" as const,

@@ -29,8 +29,7 @@
  * after create and revoke and on window focus; and every Settings section keeps its content
  * clear of the scrollbar (`managedLayout`).
  *
- * Local mode runs against a real local dev server and writes nothing but the theme choice to
- * localStorage. Managed mode mocks `/api/session`, `/api/auth/csrf` and `/api/v1/*` with bodies
+ * DG-113 slice 7b removed the local-mode step (the app refuses a local session). Managed mode mocks `/api/session`, `/api/auth/csrf` and `/api/v1/*` with bodies
  * built by the test fixtures and validated against schema/managed-api.v1.json or the agreed
  * shapes (helpers/settings-ui-shapes.mjs); it fails if a managed page calls a local
  * `/api/workspace|catalog|components` route. Not part of `pnpm test` (it needs a browser and
@@ -40,7 +39,7 @@
  *   pnpm exec vite --port <any free port> --strictPort &
  *   ATLAS_URL=http://localhost:5261 ATLAS_EVIDENCE=.local/evidence/settings node scripts/tests/settings-browser.mjs
  *
- * ONLY=localMode,managedEmployee,… runs a subset; report.json lands beside the screenshots.
+ * ONLY=managedEmployee,signInNotices,… runs a subset; report.json lands beside the screenshots.
  */
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 import assert from "node:assert/strict";
@@ -252,180 +251,7 @@ async function keysLanding(page) {
   });
 }
 
-// ── Local mode ────────────────────────────────────────────────────────────────────────────
-
-async function localMode(browser) {
-  for (const [size, theme] of [
-    ["desktop", LIGHT_THEME],
-    ["desktop", DARK_THEME],
-    ["phone", LIGHT_THEME],
-    ["phone", DARK_THEME],
-  ]) {
-    const label = `local-${size}-${theme === DARK_THEME ? "dark" : "bright"}`;
-    const page = await newPage(browser, size, theme);
-    await page.goto(`${base}/#home`);
-    const account = /Local workspace Not signed in/;
-    const dialog = await openSettings(page, account);
-    // Focus starts on the selected section's tab.
-    const focused = await page.evaluate(() => ({
-      role: document.activeElement?.getAttribute("role"),
-      text: document.activeElement?.textContent?.trim(),
-    }));
-    check(
-      `${label}: focus starts on the Personal tab`,
-      focused.role === "tab" && focused.text === "Personal",
-      JSON.stringify(focused),
-    );
-    const { names } = await measureTabs(page, dialog, label);
-    check(
-      `${label}: four sections, no Administration`,
-      names.join("|") ===
-        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas",
-      names.join("|"),
-    );
-    if (size === "phone") {
-      await scrollOwnership(page, dialog, "Access", label);
-    } else {
-      // At 1440x900 every local section fits; a shorter desktop window makes them scroll.
-      const fits = await page.evaluate(() => {
-        const pane = document.querySelector("[data-settings-pane]");
-        return pane.scrollHeight <= pane.clientHeight;
-      });
-      report.measurements.push({
-        label: `${label} content fits at 1440x900`,
-        fits,
-      });
-      await page.setViewportSize({ width: 1440, height: 700 });
-      await page.waitForTimeout(300);
-      await measureTabs(page, dialog, `${label}-1440x700`);
-      await scrollOwnership(page, dialog, "Shortcuts", `${label}-1440x700`);
-      await page.setViewportSize(SIZES.desktop);
-      await page.waitForTimeout(300);
-    }
-    if (size === "phone") {
-      const strip = await page.evaluate(() => {
-        const list = document.querySelector(
-          '[data-slot="settings-nav"] [role="tablist"]',
-        );
-        return {
-          orientation: list.getAttribute("aria-orientation"),
-          scrollable: list.scrollWidth > list.clientWidth,
-          dialogWidth: document
-            .querySelector('[data-slot="settings-dialog"]')
-            .getBoundingClientRect().width,
-        };
-      });
-      check(
-        `${label}: horizontal tab bar on a phone`,
-        strip.orientation === "horizontal",
-        JSON.stringify(strip),
-      );
-      check(
-        `${label}: dialog fits the phone width`,
-        strip.dialogWidth <= 390,
-        `${strip.dialogWidth}`,
-      );
-    } else {
-      // Keyboard: arrows move between sections (automatic activation), Home/End jump.
-      // Radix moves roving focus on a zero-delay timer, so each key gets a moment.
-      await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
-      await page.waitForTimeout(150);
-      await page.keyboard.press("ArrowDown");
-      await page.waitForTimeout(150);
-      const next = await page.evaluate(() =>
-        document.activeElement?.textContent?.trim(),
-      );
-      const selected = await dialog
-        .getByRole("tab", { selected: true })
-        .innerText();
-      check(
-        `${label}: ArrowDown moves to the next section`,
-        next === "MCP connection" && selected === "MCP connection",
-        `${next}/${selected}`,
-      );
-      await page.keyboard.press("End");
-      await page.waitForTimeout(150);
-      const last = await page.evaluate(() =>
-        document.activeElement?.textContent?.trim(),
-      );
-      check(
-        `${label}: End reaches the last section`,
-        last === "About Atlas",
-        last,
-      );
-      await page.keyboard.press("Tab");
-      await page.waitForTimeout(100);
-      const panel = await page.evaluate(() =>
-        document.activeElement?.getAttribute("role"),
-      );
-      check(
-        `${label}: Tab from the tab list goes to the panel`,
-        panel === "tabpanel",
-        panel,
-      );
-    }
-    // Personal in local mode explains keys instead of an editor.
-    await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
-    const keysNote = await dialog
-      .getByText("needs no key", { exact: false })
-      .isVisible();
-    check(`${label}: local Personal explains where API keys live`, keysNote);
-    // Theme radios still switch the theme.
-    if (size === "desktop" && theme === LIGHT_THEME) {
-      await dialog.getByRole("radio", { name: /Dark/ }).click();
-      await page.waitForTimeout(900);
-      const applied = await page.evaluate(
-        () => document.documentElement.dataset.theme,
-      );
-      check(
-        `${label}: choosing Dark applies it`,
-        applied === DARK_THEME,
-        applied,
-      );
-      await dialog.getByRole("radio", { name: /Light/ }).click();
-      await page.waitForTimeout(900);
-    }
-    if (size === "desktop")
-      await dialog.getByRole("tab", { name: "Shortcuts", exact: true }).click();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
-    if (size === "desktop") {
-      const back = await page.evaluate(() =>
-        document.activeElement?.getAttribute("aria-label"),
-      );
-      check(
-        `${label}: Escape closes and focus returns to the account button`,
-        /Local workspace/.test(back ?? ""),
-        back,
-      );
-      // Reopened, Settings starts on Personal again, with focus on its tab.
-      const again = await openSettings(page, account);
-      const reopened = await page.evaluate(() => ({
-        focused: document.activeElement?.textContent?.trim(),
-        selected: document
-          .querySelector(
-            '[data-slot="settings-dialog"] [role="tab"][aria-selected="true"]',
-          )
-          ?.textContent?.trim(),
-      }));
-      check(
-        `${label}: reopening starts on Personal with focus on it`,
-        reopened.focused === "Personal" && reopened.selected === "Personal",
-        JSON.stringify(reopened),
-      );
-      await page.keyboard.press("Escape");
-      await expect(again).toBeHidden();
-    }
-    check(
-      `${label}: no page errors`,
-      page.errors.length === 0,
-      page.errors.join(" | "),
-    );
-    await page.context().close();
-  }
-}
-
-// ── Local mode: the Settings preview with sample data (review round 2) ────────────────────
+// ── The Settings preview with sample data (review round 2) ────────────────────
 
 /**
  * `#dev/settings-preview` in a development build: the real Settings dialog with a sample
@@ -3848,7 +3674,6 @@ const browser = await chromium.launch();
 try {
   const only = process.env.ONLY;
   const steps = {
-    localMode,
     localPreview,
     signInNotices,
     managedEmployee,

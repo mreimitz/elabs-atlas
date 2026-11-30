@@ -19,7 +19,6 @@
  */
 import { isMap, parseDocument } from "yaml";
 import { isPresentationTemplateManifest } from "../../server/managed/story-template-shape.mjs";
-import { yamlFileName } from "../io/file-name";
 import {
   DIALECT_VERSION,
   IMPLEMENTED_KINDS,
@@ -255,22 +254,6 @@ export interface StarterEntry {
   builtIn: boolean;
   /** The file could not be read: it cannot be created from. */
   unreadable: boolean;
-}
-
-/** The starter paths of a kind in the tree's file list. */
-export function starterPaths(
-  files: readonly { path: string }[],
-  kind: DiagramKind,
-): string[] {
-  const prefix = `${STARTERS_FOLDER}/${kind}/`;
-  return files
-    .map((file) => file.path)
-    .filter(
-      (path) =>
-        path.startsWith(prefix) &&
-        /\.ya?ml$/i.test(path) &&
-        !path.slice(prefix.length).includes("/"),
-    );
 }
 
 function parsed(text: string | null): Record<string, unknown> {
@@ -577,30 +560,6 @@ const under = (path: string, root: string) =>
   path === root || path.startsWith(`${root}/`);
 
 /**
- * The directory a role writes into. A component stays under `components/` and a template under
- * `templates/`, subfolders included; the base folder is the default. A diagram goes where it was
- * asked (the workspace root is `""`).
- */
-export function roleDirectory(role: CreateRole, folder: string): string {
-  if (role === "component")
-    return under(folder, COMPONENTS_FOLDER) ? folder : COMPONENTS_FOLDER;
-  if (role === "template")
-    return under(folder, TEMPLATES_FOLDER) ? folder : TEMPLATES_FOLDER;
-  return folder;
-}
-
-/** Where the new file goes before a free name is picked: `<directory>/<slug>.yaml`. */
-export function targetPath(
-  role: CreateRole,
-  name: string,
-  folder: string,
-): string {
-  const file = yamlFileName(name.trim());
-  const directory = roleDirectory(role, folder);
-  return directory === "" ? file : `${directory}/${file}`;
-}
-
-/**
  * What a folder saves a new file as: everything under `components/` is a component, everything
  * under `templates/` a template, anything else (the workspace root included) a diagram.
  */
@@ -691,11 +650,6 @@ export function folderAncestors(path: string): string[] {
 
 // ── Writing ─────────────────────────────────────────────────────────────────────────────
 
-/** The one filesystem call a create needs; the app passes `createUniqueFile`. */
-export interface WriteIo {
-  createUniqueFile(folder: string, stem: string, text: string): Promise<string>;
-}
-
 export interface WriteInput {
   kind: string;
   role: CreateRole;
@@ -721,23 +675,6 @@ export function textFor(input: WriteInput): string {
     starterText: starter?.text ?? null,
     link: input.link ?? null,
   });
-}
-
-/**
- * Write the new file once, exclusively, and return its path: a free name in the role's directory
- * (`createUniqueFile` never overwrites). Components, diagrams and templates share this one write.
- */
-export async function writeNew(
-  input: WriteInput,
-  io: WriteIo,
-): Promise<string> {
-  const text = textFor(input);
-  const stem = yamlFileName(input.name.trim()).replace(/\.yaml$/, "");
-  return io.createUniqueFile(
-    roleDirectory(input.role, input.folder),
-    stem,
-    text,
-  );
 }
 
 /**

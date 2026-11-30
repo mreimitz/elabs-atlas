@@ -2,7 +2,7 @@
  * DG-22 — the shell's view state (plan V7, §3.3–3.4): the open document tabs, each document's
  * mode (`view` by default, `edit` slides the editor in), the editor's width, the
  * phone's Editor/Canvas pane, the ⌘K palette, and the two confirmations the shell asks. View
- * state, not document state: the text and its file live in `diagram-store` / `workspace-store`.
+ * state, not document state: the text and its path live in `diagram-store`.
  * It folds DG-02's `editor-visibility.tsx` ("Canvas only" is now view mode).
  *
  * `inspectorOpen` stays DG-14's field in the diagram store (the inspector reads it there);
@@ -30,7 +30,6 @@ import {
   useExternalDocuments,
 } from "../state/external-documents";
 import { navigate, parseRoute, useRoute, type Route } from "../routes/use-hash";
-import { useWorkspace, workspaceStore } from "../workspace/workspace-store";
 import { focusWorkspace } from "./focus"; // DG-22 review
 import { currentSavePending, hasUnsavedChanges } from "./save-pending";
 import { viewOverrideActions } from "./view-overrides-store"; // view mode overrides (maintainer 2026-09-27)
@@ -282,8 +281,7 @@ export function fileTitle(path: string): string {
 
 /**
  * A document's best-known title, outside a component (`syncDocRoute`'s toast, a dialog that
- * only has the path): the shown document's own live title, else the tree's, else the file
- * name. The same rule `useOpenDocs` uses for a tab, so a toast or a confirmation names the
+ * only has the path): the shown document's own live title, else the file name. The same rule `useOpenDocs` uses for a tab, so a toast or a confirmation names the
  * document the way its tab already does, not the file slug. // DG-22 review 2 (n10)
  */
 export function docTitle(path: string): string {
@@ -292,8 +290,7 @@ export function docTitle(path: string): string {
     const live = drawn.ast?.title?.trim();
     if (live) return live;
   }
-  const file = workspaceStore.get().tree?.files.find((f) => f.path === path);
-  return file?.title?.trim() || fileTitle(path);
+  return fileTitle(path);
 }
 
 /** `path` itself, or a path inside the folder `path`. */
@@ -831,7 +828,6 @@ export function openDoc(
 /** The strip's tabs, with live titles and the shown document's unsaved state. */
 export function useOpenDocs(): OpenDoc[] {
   const openPaths = useMode((s) => s.openPaths);
-  const files = useWorkspace((s) => s.tree?.files);
   const shownPath = useDiagram((s) => s.path);
   const shownTitle = useDiagram((s) => s.drawn.ast?.title);
   // Managed documents (2026-10-06): titles and save state from the managed modules.
@@ -845,9 +841,7 @@ export function useOpenDocs(): OpenDoc[] {
           const managed = isManagedPath(path);
           const title =
             (!managed && shown ? shownTitle?.trim() : undefined) ||
-            (managed
-              ? external[path]?.title?.trim()
-              : files?.find((file) => file.path === path)?.title?.trim()) ||
+            (managed ? external[path]?.title?.trim() : undefined) ||
             fileTitle(path);
           const dirty =
             managed &&
@@ -855,7 +849,7 @@ export function useOpenDocs(): OpenDoc[] {
             Boolean(external[path]?.dirty || external[path]?.failed);
           return { path, title, dirty };
         }),
-    [openPaths, files, shownPath, shownTitle, external],
+    [openPaths, shownPath, shownTitle, external],
   );
 }
 

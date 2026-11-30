@@ -11,7 +11,6 @@ import { editorKind } from "./editor-kind";
 import { ENTRY_SNIPPETS, entrySnippetsFor } from "./snippets";
 import type { DiagramKind } from "../spec/dialect/types";
 import { diagramStore } from "../state/diagram-store";
-import { workspaceStore } from "../workspace/workspace-store";
 import { yamlContext } from "./yaml-context";
 import { endpointMetadata, type EndpointMetadata } from "./endpoint-metadata";
 import { referenceEndpoints } from "./reference-endpoints";
@@ -91,7 +90,7 @@ function pinnedTitle(path: string, text: string): string {
  * A hosted (managed) document compiles with the components its saved revision pins (its render
  * snapshot, `putComponentFiles`), offered first. DG-110 step 4: then every diagram and component
  * in the loaded hosted listings a save can pin (published, or a draft this person may edit), as
- * `ws/<document id>`; a browser save pins a newly typed one (`hosted-references.ts`). A local document resolves any workspace file.
+ * `ws/<document id>`; a browser save pins a newly typed one (`hosted-references.ts`). Any other document has none.
  */
 export function referenceTargets(): ReferenceTarget[] {
   const shown = diagramStore.get().path;
@@ -118,10 +117,7 @@ export function referenceTargets(): ReferenceTarget[] {
         })),
     ];
   }
-  return (workspaceStore.get().tree?.files ?? []).map((file) => ({
-    path: file.path,
-    title: file.title ?? file.path,
-  }));
+  return [];
 }
 
 /** Parse the current buffer, rather than waiting for a successful debounced compile. */

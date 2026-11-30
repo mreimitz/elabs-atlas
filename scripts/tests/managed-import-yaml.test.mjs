@@ -4,7 +4,6 @@
  * document is editable, and the text reaches the server byte for byte.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
@@ -191,16 +190,6 @@ test("the imported text is sent to the server byte for byte, into Personal", asy
   assert.equal(sent[0].title, "My Landscape");
   assert.equal(sent[0].kind, "diagram");
   assert.equal(ui.importTitle("a.yaml"), "a");
-});
-
-test("local Import is unchanged: it still creates a workspace file", () => {
-  assert.equal(typeof ui.importYamlFile, "function");
-  const controls = readFileSync(`${root}/src/io/document-controls.tsx`, "utf8");
-  assert.match(controls, /importYamlFile\(file, currentFolder\(\)\)/);
-  // Its entry takes the hosted name (owner requirement 2026-11-24); local mode has no
-  // convert service, so it stays YAML only.
-  assert.match(controls, /open: "Import file…"/);
-  assert.match(controls, /accept=\{YAML_ACCEPT\}/);
 });
 
 // DG-131: the reference check, the review and links between files imported together.

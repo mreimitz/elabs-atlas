@@ -1,8 +1,7 @@
 import { catalogEntryNames } from "../../server/catalog-hierarchy.mjs";
-/** Opened items only. A migrated path has unknown time; no date is invented for it. */
+/** Opened items only; an item without a valid time keeps `null`, no date is invented for it. */
 import { useSyncExternalStore } from "react";
 import { createStore } from "../state/create-store";
-import { workspaceStore } from "../workspace/workspace-store";
 
 export type BrowseId = `workspace:${string}` | `catalog:${string}`;
 export interface OpenedItem {
@@ -28,11 +27,11 @@ export function historyStorageKey(
   return `${KEY_PREFIX}${pathname}`;
 }
 
-/** Pure, defensive migration of the old newest-first workspace path list. */
-export function parseOpenedHistory(
-  raw: string | null,
-  oldPaths: readonly string[] = [],
-): OpenedItem[] {
+/**
+ * Pure, defensive read of the stored history. DG-113 slice 7b dropped the migration of local
+ * mode's newest-first path list (`atlas.workspace.recents`).
+ */
+export function parseOpenedHistory(raw: string | null): OpenedItem[] {
   let parsed: unknown;
   try {
     parsed = raw === null ? null : JSON.parse(raw);
@@ -40,13 +39,9 @@ export function parseOpenedHistory(
     parsed = null;
   }
   const source: unknown[] = Array.isArray(parsed) ? parsed : [];
-  const migrated = oldPaths.map((path) => ({
-    id: `workspace:${path}`,
-    openedAt: null,
-  }));
   const seen = new Set<string>();
   const out: OpenedItem[] = [];
-  for (const candidate of [...source, ...migrated]) {
+  for (const candidate of source) {
     if (candidate === null || typeof candidate !== "object") continue;
     const { id, openedAt } = candidate as Record<string, unknown>;
     if (!validId(id) || seen.has(id)) continue;
@@ -66,12 +61,9 @@ export function parseOpenedHistory(
 
 function readHistory(): OpenedItem[] {
   try {
-    return parseOpenedHistory(
-      localStorage.getItem(historyStorageKey()),
-      workspaceStore.get().recents,
-    );
+    return parseOpenedHistory(localStorage.getItem(historyStorageKey()));
   } catch {
-    return parseOpenedHistory(null, workspaceStore.get().recents);
+    return [];
   }
 }
 

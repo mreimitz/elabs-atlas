@@ -1,23 +1,9 @@
 /** Read-only, deliberate documentation lookup. The offline viewer replaces this leaf. */
-import { isMap, parseDocument } from "yaml";
-import { readFile } from "../workspace/client";
 import type { DocumentationTarget } from "./documentation-reader";
 
 export async function readDocumentation(
   target: DocumentationTarget,
 ): Promise<string> {
-  if (target.kind === "workspace") {
-    const { text } = await readFile(target.id);
-    const document = parseDocument(text);
-    if (document.errors.length || !isMap(document.contents))
-      throw Error(
-        "Documentation could not be read because this file contains YAML errors.",
-      );
-    const value = document.get("documentation");
-    if (value != null && typeof value !== "string")
-      throw Error("Documentation must be Markdown text.");
-    return typeof value === "string" ? value : "";
-  }
   const response = await fetch(
     `/api/catalog/documentation?ref=${encodeURIComponent(target.id)}`,
     {

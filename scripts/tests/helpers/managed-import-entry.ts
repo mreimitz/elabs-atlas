@@ -18,4 +18,3 @@ export {
   requestImportReview,
 } from "../../../src/managed/import-review-store";
 export { configureManaged, managedNavStore } from "../../../src/managed/store";
-export { importYamlFile } from "../../../src/io/files";

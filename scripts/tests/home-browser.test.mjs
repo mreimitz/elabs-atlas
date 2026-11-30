@@ -1,7 +1,6 @@
 /** Run from apps/diagram: node --test scripts/tests/home-browser.test.mjs */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
@@ -12,12 +11,9 @@ const plugins = [
     name: "browser-model-test-stores",
     enforce: "pre",
     resolveId(id) {
-      if (id.endsWith("workspace-store")) return "\0test-workspace-store";
       if (id.endsWith("catalog-service")) return "\0test-catalog-service";
     },
     load(id) {
-      if (id === "\0test-workspace-store")
-        return "export const workspaceStore={get:()=>({recents:[],tree:null}),subscribe:()=>()=>{}};export const useWorkspace=()=>null";
       if (id === "\0test-catalog-service")
         return "export const useCatalog=()=>({entries:new Map(),loaded:true,problems:[]})";
     },
@@ -36,10 +32,29 @@ async function imported(path) {
 const model = await imported("home/browser-model.ts");
 const history = await imported("home/browser-history.ts");
 const state = await imported("home/browser-state.ts");
-const index = await imported("workspace/search-index.ts");
+const shapes = await imported("workspace/diagram-shape.ts");
 
 function file(path, title, kind = "diagram") {
   return { path, title, kind, mtime: 100, size: 200, hasThumb: false };
+}
+/**
+ * Document items as the browser lists them. DG-113 slice 7b removed the local tree that built
+ * these; hosted documents reach the browser in the same shape.
+ */
+function documents(files) {
+  return files.map((entry) => ({
+    id: `workspace:${entry.path}`,
+    source: "workspace",
+    kind: entry.path.startsWith("templates/") ? "template" : entry.kind,
+    title: entry.title,
+    description: "",
+    path: entry.path,
+    folder: entry.path.includes("/")
+      ? entry.path.slice(0, entry.path.lastIndexOf("/"))
+      : "",
+    mtime: entry.mtime,
+    file: entry,
+  }));
 }
 function catalog(name, label, more = {}) {
   const [vendor, slug] = name.split("/");
@@ -59,42 +74,27 @@ function view(patch = {}) {
   return { ...state.DEFAULT_BROWSER_STATE, ...patch };
 }
 
-test("migrated recents keep their order and unknown timestamps; corrupt storage is safe", () => {
-  const old = [
-    "customers/cafe.yaml",
-    "components/icon.yaml",
-    "customers/cafe.yaml",
-  ];
-  assert.deepEqual(history.parseOpenedHistory("broken json", old), [
-    { id: "workspace:customers/cafe.yaml", openedAt: null },
-    { id: "workspace:components/icon.yaml", openedAt: null },
-  ]);
+test("recents keep their order and drop malformed timestamps; corrupt storage is safe", () => {
+  assert.deepEqual(history.parseOpenedHistory("broken json"), []);
   const raw = JSON.stringify([
     { id: "catalog:aws/lambda", openedAt: 123 },
     { id: "workspace:bad.yaml", openedAt: "yesterday" },
   ]);
   assert.deepEqual(
-    history.parseOpenedHistory(raw, old).map((item) => item.id),
-    [
-      "catalog:aws/lambda",
-      "workspace:customers/cafe.yaml",
-      "workspace:components/icon.yaml",
-    ],
+    history.parseOpenedHistory(raw).map((item) => item.id),
+    ["catalog:aws/lambda"],
   );
 });
 
 test("recent contains opened existing workspace documents only: no catalog entries, no templates", () => {
-  const items = model.buildBrowseItems(
-    {
-      folders: ["templates"],
-      files: [
-        file("a.yaml", "A"),
-        file("b.yaml", "B"),
-        file("templates/blank.yaml", "Blank"),
-      ],
-    },
-    [catalog("aws/lambda", "Lambda")],
-  );
+  const items = [
+    ...documents([
+      file("a.yaml", "A"),
+      file("b.yaml", "B"),
+      file("templates/blank.yaml", "Blank"),
+    ]),
+    ...model.catalogBrowseItems([catalog("aws/lambda", "Lambda")]),
+  ];
   const opened = [
     { id: "catalog:aws/lambda", openedAt: 200 },
     { id: "workspace:templates/blank.yaml", openedAt: 180 },
@@ -112,53 +112,23 @@ test("recent contains opened existing workspace documents only: no catalog entri
   assert.equal(result.total, 2);
 });
 
-test("accent, indexed content, catalog alias/capability/description use AND words with explanations", () => {
-  const tree = {
-    folders: ["customers"],
-    files: [file("customers/cafe.yaml", "Café Integration")],
-  };
-  const indexed = [
-    {
-      path: "customers/cafe.yaml",
-      fileName: "cafe.yaml",
-      stem: "cafe",
-      folder: "customers",
-      title: "Café Integration",
-      description: "Connects internal services",
-      mtime: 100,
-      boxes: [
-        {
-          id: "nebula",
-          title: "NebulaContentNeedle",
-          ref: "catalog/quark/data-gateway",
-        },
-      ],
-    },
-  ];
-  const items = model.buildBrowseItems(
-    tree,
-    [
+test("accent, catalog alias/capability/description use AND words with explanations", () => {
+  const items = [
+    ...documents([file("customers/cafe.yaml", "Café Integration")]),
+    ...model.catalogBrowseItems([
       catalog("aws/lambda", "Lambda", {
         aliases: ["Cloud Function"],
         capability: "Compute",
         description: "Event-driven execution",
       }),
-    ],
-    indexed,
-  );
+    ]),
+  ];
   assert.equal(
     model.searchBrowseItems(items, "cafe")[0].item.id,
     "workspace:customers/cafe.yaml",
   );
-  const content = model.searchBrowseItems(items, "nebulaContentNeedle");
-  assert.equal(content[0].item.id, "workspace:customers/cafe.yaml");
-  assert.equal(content[0].match.reasons[0].text, "NebulaContentNeedle");
   assert.equal(
     model.searchBrowseItems(items, "cafe.yaml")[0].item.id,
-    "workspace:customers/cafe.yaml",
-  );
-  assert.equal(
-    model.searchBrowseItems(items, "data-gateway")[0].item.id,
     "workspace:customers/cafe.yaml",
   );
   assert.equal(
@@ -188,10 +158,7 @@ test("1,000 mixed items page at 48, with scoped folders and catalog facets", () 
       tags: n % 2 ? ["serverless"] : ["storage"],
     }),
   );
-  const items = model.buildBrowseItems(
-    { folders: ["customers", "components", "templates"], files },
-    entries,
-  );
+  const items = [...documents(files), ...model.catalogBrowseItems(entries)];
   assert.equal(items.length, 1002);
   const diagrams = model.browseResults(
     items,
@@ -272,31 +239,6 @@ test("browser params restore collection, scope, sort, facets and page; layout st
   );
 });
 
-test("content reads use at most eight concurrent workers and preserve tree order", async () => {
-  const tree = {
-    folders: [],
-    files: Array.from({ length: 64 }, (_, n) =>
-      file(`bounded-${n}.yaml`, `Bounded ${n}`),
-    ),
-  };
-  let active = 0;
-  let peak = 0;
-  const read = async (path) => {
-    active++;
-    peak = Math.max(active, peak);
-    await delay(2);
-    active--;
-    return { text: `description: ${path}`, mtime: 100 };
-  };
-  const entries = await index.buildIndex(tree, read);
-  assert.equal(entries.length, 64);
-  assert.ok(peak <= 8, `peak concurrency ${peak}`);
-  assert.deepEqual(
-    entries.map((entry) => entry.path),
-    tree.files.map((entry) => entry.path),
-  );
-});
-
 test("nested catalog folders include descendants and old recents resolve once", () => {
   const entries = [
     catalog("quark/analytics/ai/automl", "Predict", {
@@ -310,7 +252,7 @@ test("nested catalog folders include descendants and old recents resolve once", 
       folder: "quark/integration",
     }),
   ];
-  const items = model.buildBrowseItems(null, entries);
+  const items = model.catalogBrowseItems(entries);
   for (const folder of ["quark/analytics", "quark/analytics/ai"]) {
     const result = model.browseResults(
       items,
@@ -338,20 +280,6 @@ test("nested catalog folders include descendants and old recents resolve once", 
   assert.equal(recent[0].item.id, "catalog:quark/analytics/ai/automl");
 });
 
-test("component covers use the authored short summary and preserve a root summary override", () => {
-  const component = file("components/tenant.yaml", "Tenant", "component");
-  const fallback = index.buildEntry(
-    component,
-    "component:\n  description: A reusable tenant architecture\nnodes: []\n",
-  );
-  assert.equal(fallback.description, "A reusable tenant architecture");
-  const overridden = index.buildEntry(
-    component,
-    "description: Customer context\ncomponent:\n  description: Generic tenant\nnodes: []\n",
-  );
-  assert.equal(overridden.description, "Customer context");
-});
-
 test("DG-84: catalog shelves rank vendors by size and curated entries first; curated filters the grid", () => {
   const entries = [
     catalog("aws/zeta", "Zeta", { curated: false, description: "A service" }),
@@ -360,7 +288,7 @@ test("DG-84: catalog shelves rank vendors by size and curated entries first; cur
     catalog("quark/cloud", "Quark Cloud", { curated: true }),
     catalog("lucide/box", "Box"),
   ];
-  const items = model.buildBrowseItems(null, entries);
+  const items = model.catalogBrowseItems(entries);
   const shelves = model.catalogShelves(items, 2);
   assert.deepEqual(
     shelves.map((shelf) => [shelf.vendor, shelf.count, shelf.curatedCount]),
@@ -389,7 +317,7 @@ test("DG-84: catalog shelves rank vendors by size and curated entries first; cur
 });
 
 test("DG-84: shelves follow the catalog display order, then size", () => {
-  const items = model.buildBrowseItems(null, [
+  const items = model.catalogBrowseItems([
     catalog("aws/a", "A"),
     catalog("aws/b", "B"),
     catalog("quark/cloud", "Cloud"),
@@ -408,7 +336,7 @@ test("DG-84: shelves follow the catalog display order, then size", () => {
   );
 });
 
-test("DG-85: the index records a diagram's shape — zones by depth, nodes, flows — tolerantly and bounded", async () => {
+test("DG-85: a diagram's shape — zones by depth, nodes, flows — tolerantly and bounded", async () => {
   const yaml = `diagram: "1"
 title: Shape
 zones:
@@ -439,7 +367,7 @@ flows:
   - { "quark -> wh": Query }
   - 7
 `;
-  const entry = index.buildEntry(file("shape.yaml", "Shape"), yaml);
+  const entry = { shape: shapes.shapeOfYaml(yaml) };
   assert.deepEqual(
     entry.shape.zones.map((zone) => [
       zone.id,
@@ -459,14 +387,13 @@ flows:
   assert.equal(entry.shape.zones[1].marks[0].ref, "catalog/aws/databases/rds");
   assert.equal(entry.shape.flows, 4);
   assert.equal(entry.shape.truncated, false);
-  assert.equal(entry.boxes.length, 8, "walkBoxes is untouched");
 
   const many = `zones:\n${Array.from({ length: 14 }, (_, n) => `  - id: z${n}\n    kind: subnet\n    children:\n      - id: n${n}\n`).join("")}flows: 7\n`;
-  const capped = index.buildEntry(file("many.yaml", "Many"), many).shape;
-  assert.equal(capped.zones.length, index.SHAPE_MAX_ZONES);
+  const capped = shapes.shapeOfYaml(many);
+  assert.equal(capped.zones.length, shapes.SHAPE_MAX_ZONES);
   assert.equal(capped.truncated, true);
   assert.equal(capped.flows, 0, "a malformed flows value counts nothing");
-  const broken = index.buildEntry(file("bad.yaml", "Bad"), "zones: [").shape;
+  const broken = shapes.shapeOfYaml("zones: [");
   assert.ok(
     broken === undefined || (broken.zones.length === 0 && broken.flows === 0),
     "a broken document yields no shape or an empty one, never a throw",

@@ -104,7 +104,6 @@ const localSession = {
 
 function prepare() {
   ui.configureManaged({});
-  ui.workspaceStore.set({ tree: null, treeError: null });
   ui.managedNavStore.set({
     personal: { status: "idle", area: null, error: null },
     shared: { status: "ready", error: null, folders: [], cursor: null },
@@ -228,28 +227,4 @@ test("a copy answered 404 or 401 does not open anything", async () => {
     assert.equal(await ui.makeCopy(published), false);
     assert.equal(window.location.hash, "#home");
   }
-});
-
-test("local mode keeps its own template action", () => {
-  prepare();
-  const file = {
-    path: "templates/t.yaml",
-    title: "Local template",
-    kind: "diagram",
-    mtime: 0,
-    size: 1,
-    hasThumb: false,
-  };
-  const item = {
-    id: "workspace:templates/t.yaml",
-    source: "workspace",
-    kind: "template",
-    title: "Local template",
-    description: "",
-    path: file.path,
-    folder: "templates",
-    mtime: 0,
-    file,
-  };
-  assert.match(renderItem(item, localSession), BUTTON);
 });

@@ -128,7 +128,6 @@ function prepare({ withComponents = true, ready = true, fetcher } = {}) {
   ui.configureManaged(
     fetcher ? { client: ui.createManagedClient(fetcher) } : {},
   );
-  ui.workspaceStore.set({ tree: null, treeError: null });
   ui.managedNavStore.set({
     personal: {
       status: ready ? "ready" : "idle",
@@ -160,7 +159,7 @@ function prepare({ withComponents = true, ready = true, fetcher } = {}) {
 }
 
 const catalogItem = () => {
-  const item = ui.buildBrowseItems(null, [ENTRY]).at(0);
+  const item = ui.catalogBrowseItems([ENTRY]).at(0);
   assert.equal(item?.source, "catalog");
   return item;
 };
@@ -292,9 +291,6 @@ test("creating sends kind component, the folder, and the text local mode writes 
   ui.setManagedRoutes(true);
   const { sources } = await ui.managedCreateTarget.load();
   const hostedInitial = ui.componentFromEntry(ENTRY, personal.id);
-  // Local mode's own prefill and its write path (one exclusive create of `textFor`'s text).
-  const localInitial = dialogProps({}).initial;
-  assert.equal(localInitial.folder, "");
   for (const kind of ["architecture", "sequence", "marketecture", "process"]) {
     const hosted = dialogInput(
       ui.managedCreateTarget,
@@ -302,22 +298,6 @@ test("creating sends kind component, the folder, and the text local mode writes 
       kind,
       sources,
     );
-    const local = {
-      ...dialogInput(ui.localCreateTarget, localInitial, kind, sources),
-      // The same starter text on both sides: hosted bundles the shipped starters.
-      starter: hosted.starter,
-    };
-    assert.equal(local.folder, "components");
-    assert.equal(local.role, "component");
-    const written = [];
-    await ui.writeNew(local, {
-      createUniqueFile: async (dir, stem, text) => {
-        written.push({ dir, text });
-        return `${dir}/${stem}.yaml`;
-      },
-    });
-    assert.equal(written[0].dir, "components");
-
     const before = sent.length;
     const result = await ui.managedCreateTarget.create(hosted);
     assert.equal(sent.length, before + 1, kind);
@@ -325,8 +305,8 @@ test("creating sends kind component, the folder, and the text local mode writes 
     assert.equal(body.kind, "component", kind);
     assert.equal(body.folderId, personal.id, kind);
     assert.equal(body.title, ENTRY.label, kind);
-    // Byte for byte what local mode writes for the same entry, starter and kind.
-    assert.equal(body.yaml, written[0].text, kind);
+    // Byte for byte the starter text for the same entry, starter and kind.
+    assert.equal(body.yaml, ui.textFor(hosted), kind);
     const component = parse(body.yaml).component;
     assert.equal(component.icon, ENTRY.icon, kind);
     assert.equal(component.catalog, REFERENCE, kind);
@@ -349,23 +329,4 @@ test("creating sends kind component, the folder, and the text local mode writes 
   assert.equal(sent.at(-1).folderId, analytics.id);
   assert.equal(parse(sent.at(-1).yaml).component.catalog, REFERENCE);
   ui.setManagedRoutes(false);
-});
-
-test("local mode is unchanged: the same button, local dialog, components/ and the entry's link", () => {
-  assert.match(drawer(localSession), BUTTON);
-  assert.match(drawer(null), BUTTON);
-  const { initial } = dialogProps({});
-  assert.deepEqual(initial, {
-    role: "component",
-    folder: "",
-    name: ENTRY.label,
-    description: ENTRY.description,
-    link: { catalog: REFERENCE, icon: ENTRY.icon, label: ENTRY.label },
-  });
-  assert.equal(ui.localCreateTarget.initialFolder(initial), "components");
-  // The default dialog is local mode's own Create dialog (closed: nothing rendered).
-  const markup = renderToStaticMarkup(
-    h(ui.CreateComponentButton, { entry: ENTRY }),
-  );
-  assert.match(markup, BUTTON);
 });

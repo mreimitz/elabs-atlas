@@ -10,7 +10,6 @@ export { configureManaged, managedNavStore } from "../../../src/managed/store";
 export { recentManagedStore } from "../../../src/managed/recent";
 export { ManagedApiError } from "../../../src/managed/client";
 export { documentEntry, PaletteItem } from "../../../src/shell/command-palette";
-export { paletteFiles } from "../../../src/shell/palette-files";
 export {
   PALETTE_GROUP_LIMIT,
   PALETTE_GROUPS,

@@ -61,7 +61,7 @@ Changed:
 
 - The asset panel tabs delivered by [DG-190](../DG-190-details-panel-loader-timeouts/item.md) (add Activity).
 - [settings-tabs.ts](../../../../src/settings/settings-tabs.ts) (Activity tab) and [admin/users-tab.tsx](../../../../src/managed/admin/users-tab.tsx) (link to Statistics).
-- [recent-card.tsx](../../../../src/home/recent-card.tsx), [explorer-columns.tsx](../../../../src/explorer/explorer-columns.tsx) (view count).
+- `src/home/recent-card.tsx` (removed by DG-113 slice 7b), [explorer-columns.tsx](../../../../src/explorer/explorer-columns.tsx) (view count).
 
 Shared (additive): [routes/index.mjs](../../../../server/managed/routes/index.mjs), [managed-api.v1.json](../../../../schema/managed-api.v1.json), [managed-platform-contract.md](../../../../docs/managed-platform-contract.md), [managed-contract.test.mjs](../../../../scripts/tests/managed-contract.test.mjs), [managed-e2e-browser.mjs](../../../../scripts/tests/managed-e2e-browser.mjs).
 
@@ -75,7 +75,7 @@ Source areas: `server/managed`, `src/stats`, `src/settings`, `src/home`, `src/ex
 
 - [DG-190](../DG-190-details-panel-loader-timeouts/item.md): blocked-by. The Activity tab goes into its rebuilt panel.
 - [DG-198](../DG-198-users-table-invite/item.md): must rebase on [settings-tabs.ts](../../../../src/settings/settings-tabs.ts) and [admin/users-tab.tsx](../../../../src/managed/admin/users-tab.tsx), which it reworks.
-- [DG-187](../DG-187-shared-item-folder-menus/item.md): must rebase on [recent-card.tsx](../../../../src/home/recent-card.tsx).
+- [DG-187](../DG-187-shared-item-folder-menus/item.md): must rebase on `src/home/recent-card.tsx` (removed by DG-113 slice 7b).
 - [DG-200](../DG-200-page-grid-consistency/item.md): must rebase on [explorer-columns.tsx](../../../../src/explorer/explorer-columns.tsx).
 - [DG-201](../DG-201-markdown-folder-import/item.md): must rebase for the contract document only.
 - Independent of every other item in DG-186 to DG-202.

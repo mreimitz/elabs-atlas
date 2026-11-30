@@ -15,17 +15,13 @@ import {
 } from "../managed/editing/kept-edits";
 import type {
   AtlasSession,
-  LocalSession,
   ManagedCapability,
   ManagedCapabilityName,
   ManagedDeploymentRole,
   ManagedSession,
-  SessionCapabilityName,
 } from "../workspace/client";
 
 const LABELS = {
-  localMode: "Local workspace",
-  localModeHint: `No ${organizationName} sign-in or user roles are active. The local server permits workspace access from this computer.`,
   managedMode: `${organizationName} workspace`,
   permissions: "Effective capabilities",
   managedPermissionsHint:
@@ -43,15 +39,6 @@ const LABELS = {
   signingOut: "Signing out…",
   signOutError: "Sign-out failed. You are still signed in. Try again.",
 } as const;
-
-const CAPABILITY_LABELS: readonly [SessionCapabilityName, string][] = [
-  ["workspace.read", "Read workspace"],
-  ["workspace.write", "Edit workspace"],
-  ["catalog.read", "Read catalog"],
-  ["catalog.documentation.write", "Edit catalog documentation"],
-  ["mcp.connect", "Connect through MCP"],
-  ["role.manage", "Manage roles"],
-];
 
 /** The two company-wide roles (owner decision of 2026-10-04): Employee and Administrator. */
 const MANAGED_ROLE_LABELS: Record<ManagedDeploymentRole, string> = {
@@ -239,55 +226,6 @@ function CapabilityList({
   );
 }
 
-/** Version 1 (local dev server) session: the display is unchanged from the local model. */
-function LocalAccess({
-  session,
-  onSignedOut,
-  signOutAction,
-}: {
-  session: LocalSession;
-  onSignedOut: () => void;
-  signOutAction: () => Promise<void>;
-}) {
-  const managed = session.mode === "managed" && session.subject !== null;
-  return (
-    <>
-      <div className="rounded-md border border-border p-4">
-        <Text as="div" className="font-medium">
-          {managed ? LABELS.managedMode : LABELS.localMode}
-        </Text>
-        {managed && session.subject ? (
-          <>
-            <Identity
-              displayName={session.subject.displayName}
-              id={session.subject.id}
-              role={session.deploymentRole ?? ""}
-            />
-            <SignOutControl
-              onSignedOut={onSignedOut}
-              signOutAction={signOutAction}
-            />
-          </>
-        ) : (
-          <Text tone="muted">{LABELS.localModeHint}</Text>
-        )}
-      </div>
-      <Text as="div" className="mt-5 font-medium">
-        {LABELS.permissions}
-      </Text>
-      <CapabilityList
-        rows={CAPABILITY_LABELS.map(([name, label]) => ({
-          name,
-          label,
-          status: session.capabilities[name].allowed
-            ? LABELS.allowed
-            : LABELS.unavailable,
-        }))}
-      />
-    </>
-  );
-}
-
 /** Version 2 (managed server) session: identity, deployment role and the server's capabilities. */
 function ManagedAccess({
   session,
@@ -365,14 +303,8 @@ export function AccessSection({
   onSignedOut?: () => void;
   signOutAction?: () => Promise<void>;
 }) {
-  return session.version === 2 ? (
+  return (
     <ManagedAccess
-      session={session}
-      onSignedOut={onSignedOut}
-      signOutAction={signOutAction}
-    />
-  ) : (
-    <LocalAccess
       session={session}
       onSignedOut={onSignedOut}
       signOutAction={signOutAction}

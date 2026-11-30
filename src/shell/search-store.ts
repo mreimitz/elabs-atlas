@@ -16,7 +16,6 @@
  */
 import { useSyncExternalStore } from "react";
 import { createStore } from "../state/create-store";
-import { activateSearchIndex } from "../workspace/search-index";
 
 interface SearchState {
   query: string;
@@ -78,8 +77,6 @@ export function useSearchFocusToken(): number {
 
 export const searchActions = {
   setQuery(query: string) {
-    // Lazy: the index is built on the first real search, not on every app load.
-    if (query !== "") activateSearchIndex();
     searchStore.set({ query });
   },
   clear() {
@@ -92,7 +89,6 @@ export const searchActions = {
   /** Ask for the sidebar (or the mobile sheet) to open if it is not already, and the input to
    * focus once it is on screen. */
   requestFocus() {
-    activateSearchIndex();
     pendingFocus = true;
     opener?.();
     searchStore.set((s) => ({ focusToken: s.focusToken + 1 }));

@@ -9,7 +9,6 @@ export {
   clearComponentFiles,
   putComponentFiles,
 } from "../../../src/state/component-files";
-export { workspaceStore } from "../../../src/workspace/workspace-store";
 export { snapshotComponentFiles } from "../../../src/managed/component-files";
 export { checkText } from "../../../src/spec/check-text";
 export { managedPath } from "../../../src/state/managed-path";

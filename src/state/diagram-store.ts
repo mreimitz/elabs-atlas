@@ -189,7 +189,7 @@ export const diagramActions = {
   loadText(text: string) {
     diagramActions.load(text, null);
   },
-  /** DG-21: open a document with its workspace path (`workspace/workspace-store.ts` `open`). */
+  /** DG-21: open a document with its path (the hosted document view loads it here). */
   load(text: string, path: string | null) {
     clearTimeout(pending);
     pending = undefined;

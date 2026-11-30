@@ -1,6 +1,6 @@
 /**
  * DG-111 step 6: the searchable fields of one Atlas document and the query matcher, shared by
- * local sidebar search (`src/workspace/search-index.ts`), the hosted browser and the managed
+ * the hosted browser and the managed
  * server's full-text search (through the private content engine). Pure and React-free: no
  * workspace, network or store access. A "box" is any object in the document carrying an `id`,
  * `title`, `subtitle`, `description`, `icon`, `ref` or `component` string, found by walking

@@ -860,37 +860,3 @@ test("a reader is offered a component they may read only as published, and its s
       .compiled.issues.some((issue) => issue.code === "ref-missing"),
   );
 });
-
-test("a local document keeps its workspace targets, makes no hosted reads and is never marked", async () => {
-  showLibrary();
-  ui.clearComponentFiles();
-  ui.workspaceStore.set({
-    tree: { files: [{ path: "components/edge.yaml", title: "Edge" }] },
-  });
-  const text = DOC("ws/components/absent", "ws/");
-  ui.diagramStore.set({ path: "examples/checkout.yaml", text });
-  ui.diagramActions.recompile();
-  ambient.length = 0;
-  const items = await complete(DOC("ws/"));
-  assert.deepEqual(
-    items.map((item) => item.label),
-    ["ws/components/edge"],
-    "published hosted components are not a local document's targets",
-  );
-  assert.deepEqual(
-    ui.referenceTargets().map((target) => target.path),
-    ["components/edge.yaml"],
-  );
-  // The browser's one editing session, bound to the real stores: with no hosted document
-  // open, its reference check leaves local mode's component files alone.
-  const before = ui.currentComponentFiles();
-  ui.managedEditing();
-  ui.diagramActions.recompile();
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(ui.currentComponentFiles(), before);
-  assert.deepEqual(
-    hostedReads(),
-    [],
-    "no hosted listing, document or snapshot read",
-  );
-});

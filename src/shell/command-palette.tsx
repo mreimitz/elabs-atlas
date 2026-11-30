@@ -76,7 +76,6 @@ import {
   managedPath,
 } from "../state/managed-path";
 import { flushAuthoring } from "../state/authoring-flush";
-import { useWorkspace } from "../workspace/workspace-store";
 import {
   activeElement,
   focusDocTab,
@@ -107,7 +106,6 @@ import {
   type PaletteEntry,
   type PaletteGroupId,
 } from "./palette-model";
-import { paletteFiles } from "./palette-files";
 import { HighlightedText, MatchLine } from "./search-evidence";
 import { takePaletteQuery } from "./search-store";
 import { useGateSession } from "./sign-in-screen";
@@ -799,7 +797,6 @@ function usePaletteItems({
   run: (action: () => void, focusAfter?: () => void) => void;
 }): PaletteRowEntry[] {
   const tabs = useOpenDocs();
-  const files = useWorkspace((s) => s.tree?.files);
   const recent = useRecentManaged();
   const known = useKnownFolders();
   const catalog = useCatalog();
@@ -831,12 +828,7 @@ function usePaletteItems({
       for (const doc of hostedDocs)
         if (searching || recentIds.has(doc.id))
           out.push(document(doc.path, doc.title, doc));
-    } else if (searching)
-      for (const file of paletteFiles({
-        files,
-        open: new Set(tabs.map((tab) => tab.path)),
-      }))
-        out.push(document(file.path, file.title));
+    }
     if (searching)
       for (const hit of searchManaged(query, {
         folders: hosted ? known : [],
@@ -890,7 +882,6 @@ function usePaletteItems({
     open,
     hosted,
     tabs,
-    files,
     recent,
     known,
     catalog.entries,

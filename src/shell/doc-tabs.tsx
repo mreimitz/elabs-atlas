@@ -44,7 +44,7 @@ import { BROWSER_COLLECTIONS } from "../home/browser-navigation";
 import { workspaceCollection } from "./workspace-tree-model";
 import { splitCopySuffix } from "../home/templates";
 import { useRoute } from "../routes/use-hash";
-import { folderOf } from "../workspace/workspace-store";
+import { folderOf } from "../workspace/workspace-file";
 import type { ManagedFolder } from "../managed/guards";
 import { managedNavActions, useKnownFolders } from "../managed/store";
 import { allocateTabs, collidingTitles, TAB_PHONE_BELOW } from "./tab-widths";

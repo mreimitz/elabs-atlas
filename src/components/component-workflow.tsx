@@ -18,7 +18,7 @@ import { Boxes, Upload } from "lucide-react";
 import type { CatalogEntry } from "../catalog/catalog-entry";
 import { DialogShell } from "../shell/dialog-shell";
 import { PUBLISH_COPY } from "../shell/copy";
-import { CreateDialog, type CreateDialogProps } from "../home/create-dialog";
+import type { CreateDialogProps } from "../home/create-dialog";
 import { currentCatalog } from "../catalog/catalog-bundle";
 
 const message = (error: unknown) =>
@@ -64,14 +64,15 @@ export function componentFromEntry(
 export function CreateComponentButton({
   entry,
   folder = "",
-  dialog: View = CreateDialog,
+  dialog: View,
   variant = "outline",
 }: {
   entry: CatalogEntry;
   /** The entry panel's primary action is the filled button (DG-190). */
   variant?: "outline" | "default";
   folder?: string;
-  dialog?: ComponentType<Omit<CreateDialogProps, "target">>;
+  /** The Create dialog with its target (hosted: `HostedCreateDialog`). */
+  dialog: ComponentType<Omit<CreateDialogProps, "target">>;
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);

@@ -76,7 +76,7 @@ None among the new items; it may run in parallel with [DG-203](../DG-203-comment
 ## Parallel work
 
 - [DG-201](../DG-201-markdown-folder-import/item.md): must rebase for the contract document only.
-- Independent of every other item in DG-186 to DG-202: no shared files. The card counts that would touch [recent-card.tsx](../../../../src/home/recent-card.tsx) (DG-187) and [explorer-columns.tsx](../../../../src/explorer/explorer-columns.tsx) (DG-200) were moved to DG-217 for that reason.
+- Independent of every other item in DG-186 to DG-202: no shared files. The card counts that would touch `src/home/recent-card.tsx` (removed by DG-113 slice 7b) (DG-187) and [explorer-columns.tsx](../../../../src/explorer/explorer-columns.tsx) (DG-200) were moved to DG-217 for that reason.
 
 ## Gates
 

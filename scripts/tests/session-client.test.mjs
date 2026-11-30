@@ -298,25 +298,6 @@ test("a refused (not outage) action is unavailable without the read-only notice"
   assert.doesNotMatch(html, /Editing is paused/);
 });
 
-test("managed v1 session keeps its existing display", () => {
-  const html = render(managedV1());
-  assert.match(html, new RegExp(`${ORG} workspace`));
-  assert.match(html, /oid-1234/);
-  assert.match(html, /<dd>viewer<\/dd>/);
-  assert.match(html, /Edit catalog documentation/);
-  assert.match(html, /Sign out/);
-  assert.doesNotMatch(html, /Local workspace/);
-});
-
-test("local session keeps the honest no-sign-in state and no sign out", () => {
-  const html = render(local());
-  assert.match(html, /Local workspace/);
-  assert.match(html, new RegExp(`No ${ORG} sign-in or user roles are active`));
-  assert.match(html, /Edit catalog documentation/);
-  assert.doesNotMatch(html, /Sign out/);
-  assert.doesNotMatch(html, /Signed in as/);
-});
-
 const panel = (state, gateSession = null) =>
   renderToStaticMarkup(
     createElement(AccessPanel, { state, gateSession, onRetry: () => {} }),
@@ -324,18 +305,6 @@ const panel = (state, gateSession = null) =>
 const ready = (body) => ({ status: "ready", session: parseSession(body) });
 const LOCAL_ONLY =
   /User and role management is planned|Planned deployment roles|Viewer|Publisher/;
-
-test("the Access tab keeps the local-only wording for local sessions", () => {
-  const html = panel({ status: "ready", session: local() }, local());
-  assert.match(html, /User and role management is planned/);
-  assert.match(html, /Planned deployment roles/);
-  // Owner decisions of 2026-10-04: Employee and Administrator; access per folder.
-  assert.match(html, /<dt[^>]*>Employee<\/dt>/);
-  assert.match(html, /<dt[^>]*>Administrator<\/dt>/);
-  assert.match(html, new RegExp(`Every signed-in ${ORG} colleague`));
-  assert.match(html, /Reader, Contributor or Co-owner/);
-  assert.doesNotMatch(html, /Viewer|Publisher|commenter/);
-});
 
 test("the Access tab drops the local-only wording for managed v2 sessions", () => {
   for (const body of [managedFresh(), managedGrace(), managedAdministrator()]) {

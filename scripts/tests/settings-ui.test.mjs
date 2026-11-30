@@ -519,9 +519,6 @@ test("the hosted MCP snippets carry the endpoint and a placeholder, never a key"
 });
 
 test("Access and Shortcuts keep their content", () => {
-  const access = sheet(local, { tab: "access" });
-  assert.match(access, /Local workspace/);
-  assert.match(access, /Planned deployment roles/);
   const managedAccess = sheet(administrator, { tab: "access" });
   assert.match(managedAccess, /<dd>Administrator<\/dd>/);
   const shortcuts = sheet(local, { tab: "shortcuts" });

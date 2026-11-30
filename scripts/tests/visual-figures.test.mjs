@@ -281,7 +281,6 @@ test("canvas: what it draws does not depend on the page's lens, diagram, story o
     "lens-store",
     "diagram-store",
     "story-store",
-    "workspace-store",
     "component-files",
     "document-catalog",
     "catalog-bundle",

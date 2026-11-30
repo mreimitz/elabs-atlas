@@ -85,7 +85,7 @@ import {
   useDiagram,
 } from "../state/diagram-store";
 import { docKey, overrideDocKey } from "../state/override-key";
-import { folderOf } from "../workspace/workspace-store";
+import { folderOf } from "../workspace/workspace-file";
 import { setThemeChoice, useThemeChoice } from "./theme-preference";
 import { lensActions, useLens, type Lens } from "./lens-store"; // maintainer 2026-09-27 (lens switch)
 import {

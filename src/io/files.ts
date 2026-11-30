@@ -4,7 +4,6 @@
  * after the diagram's title. React-free. DG-21 turns them into Import and Export (below).
  */
 import { MAX_DOC_BYTES } from "./share-url";
-import { createUniqueFile } from "../workspace/client"; // DG-21
 import { flushAuthoring } from "../state/authoring-flush";
 
 /** The file input's `accept`. */
@@ -38,23 +37,9 @@ export function downloadYaml(text: string, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url));
 }
 
-// ── DG-21: Open/Save become Import/Export ───────────────────────────────────────────────
-// With the workspace (plan V5, V6) a document is a file on disk that autosaves, so a local
-// `.yaml` is imported into the workspace (it becomes a new workspace file) and a download is
-// an export. `readYamlFile` / `downloadYaml` stay: they are the two halves' file I/O.
-
-/** Import: `file` becomes a new workspace file in `folder` (a free name). Returns its path. */
-export async function importYamlFile(
-  file: File,
-  folder: string,
-): Promise<string> {
-  const text = await readYamlFile(file);
-  return createUniqueFile(
-    folder,
-    yamlFileName(file.name.replace(/\.ya?ml$/i, "")),
-    text,
-  );
-}
+// ── DG-21: Export ────────────────────────────────────────────────────────────────────────
+// A download is an export; hosted import lives in `src/managed/import-yaml.ts`. DG-113 slice 7b
+// removed local mode's import into a workspace file.
 
 /** Export: download `text` named after the diagram's `title`, byte for byte. */
 export function exportYaml(text: string, title: string | undefined): void {

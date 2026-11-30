@@ -23,6 +23,5 @@ export {
 export { managedNavStore, configureManaged } from "../../../src/managed/store";
 export { createManagedClient } from "../../../src/managed/client";
 export { textFor } from "../../../src/home/starters";
-export { localCreateTarget } from "../../../src/home/create-dialog";
 export { modeStore } from "../../../src/shell/mode-store";
 export { setManagedRoutes } from "../../../src/routes/use-hash";

@@ -29,15 +29,11 @@ const {
   groupStarter,
   initialForBrowse,
   listStarters,
-  roleDirectory,
   roleOfFolder,
   starterGroup,
-  starterPaths,
   startersInGroup,
-  targetPath,
   textFor,
   withoutStarters,
-  writeNew,
 } = starters;
 const { starterBody, starterMeta } = await load(
   "src/workspace/starters-core.ts",
@@ -169,47 +165,6 @@ test("a starter's own title, description and starter-only flags are replaced, th
   assert.equal(
     applyIdentity('diagram: "1"\nnodes: []\n', "N", ""),
     'diagram: "1"\ntitle: "N"\nnodes: []\n',
-  );
-});
-
-test("components and templates keep their subfolder; a foreign folder falls back to the base", () => {
-  assert.equal(
-    targetPath("component", "Tenant", "components/Orbit/SaaS"),
-    "components/Orbit/SaaS/tenant.yaml",
-  );
-  assert.equal(
-    targetPath("template", "T", "templates/Demo"),
-    "templates/Demo/t.yaml",
-  );
-  assert.equal(roleDirectory("component", "examples"), "components");
-  assert.equal(roleDirectory("template", "components/x"), "templates");
-  assert.equal(roleDirectory("diagram", "customers/acme"), "customers/acme");
-});
-
-test("the name-to-file-name rule is today's slug, never an overwrite of a blank name", () => {
-  assert.equal(
-    targetPath("diagram", "Orbit AI platform overview", "examples"),
-    "examples/orbit-ai-platform-overview.yaml",
-  );
-  assert.equal(
-    targetPath("diagram", "  Spaced   Out!  ", ""),
-    "spaced-out.yaml",
-  );
-  assert.equal(
-    targetPath("diagram", "???", "customers"),
-    "customers/diagram.yaml",
-  );
-  assert.equal(
-    targetPath("component", "Tenant", "examples"),
-    "components/tenant.yaml",
-  );
-  assert.equal(
-    targetPath("template", "My T", "examples"),
-    "templates/my-t.yaml",
-  );
-  assert.equal(
-    targetPath("diagram", "x".repeat(100), "").length,
-    60 + ".yaml".length,
   );
 });
 
@@ -542,16 +497,13 @@ test("the base starters directory lists Blank and the Deployment starter for arc
   }
 });
 
-test("starter paths are found per kind and hidden from the library tree", () => {
+test("starter paths are hidden from the library tree", () => {
   const files = [
     file("starters/architecture/blank.yaml"),
     file("starters/architecture/nested/x.yaml"),
     file("starters/process/blank.yaml"),
     file("examples/a.yaml"),
   ];
-  assert.deepEqual(starterPaths(files, "architecture"), [
-    "starters/architecture/blank.yaml",
-  ]);
   const tree = {
     folders: ["examples", "starters", "starters/architecture", "customers"],
     files,
@@ -782,7 +734,7 @@ test("architecture output is v1 whatever the starter says (dialect:upgrade --kin
   );
 });
 
-// ── Writing: once, exclusively, in the role's own directory ───────────────────────────────
+// ── The written text ───────────────────────────────
 
 const input = (over = {}) => ({
   kind: "architecture",
@@ -796,59 +748,12 @@ const input = (over = {}) => ({
   ...over,
 });
 
-test("a component is written once through the exclusive create, into its subfolder", async () => {
-  const calls = [];
-  const io = {
-    createUniqueFile: async (folder, stem, text) => {
-      calls.push({ folder, stem, text });
-      return `${folder}/${stem}.yaml`;
-    },
-  };
-  const path = await writeNew(
-    input({ role: "component", folder: "components/Orbit/SaaS" }),
-    io,
-  );
-  assert.equal(path, "components/Orbit/SaaS/tenant.yaml");
-  assert.equal(calls.length, 1, "exactly one write");
-  assert.equal(
-    calls[0].text,
-    'diagram: "1"\ntitle: "Tenant"\ndescription: "d"\ncomponent:\n  description: "d"\n',
-  );
-  await writeNew(input({ role: "template", folder: "templates/Demo" }), io);
-  assert.equal(calls[1].folder, "templates/Demo");
-  await writeNew(input({ role: "diagram", folder: "customers/acme" }), io);
-  assert.equal(calls[2].folder, "customers/acme");
-});
-
-test("a failed write surfaces its error and nothing else is attempted", async () => {
-  let attempts = 0;
-  const io = {
-    createUniqueFile: async () => {
-      attempts += 1;
-      throw new Error("disk full");
-    },
-  };
-  await assert.rejects(
-    writeNew(input({ role: "component", folder: "components" }), io),
-    /disk full/,
-  );
-  assert.equal(attempts, 1);
-});
-
 test("an unreadable starter is refused with a message about the file, not the name", async () => {
   const broken = listStarters("architecture", [
     { path: "templates/gone.yaml", text: null, title: "Gone" },
   ]).find((e) => e.id === "templates/gone.yaml");
   assert.throws(() => textFor(input({ starter: broken })), StarterTextError);
   assert.throws(() => textFor(input({ starter: broken })), /could not read/);
-  let wrote = false;
-  await assert.rejects(
-    writeNew(input({ starter: broken }), {
-      createUniqueFile: async () => (wrote = true),
-    }),
-    StarterTextError,
-  );
-  assert.equal(wrote, false);
   // A starter whose YAML is not a mapping blames the starter, and a good one never blames the name.
   const bad = { ...broken, unreadable: false, text: "- just\n- a list\n" };
   assert.throws(
@@ -858,17 +763,6 @@ test("an unreadable starter is refused with a message about the file, not the na
   assert.doesNotThrow(() =>
     textFor(input({ name: 'Name with "quotes": and # hashes\nand a newline' })),
   );
-});
-
-test("the preview text is the written text: textFor feeds both", async () => {
-  let written = "";
-  await writeNew(input(), {
-    createUniqueFile: async (_folder, _stem, text) => (
-      (written = text),
-      "x.yaml"
-    ),
-  });
-  assert.equal(written, textFor(input()));
 });
 
 // ── Refine round 2 ───────────────────────────────────────────────────────────────────────
@@ -974,13 +868,6 @@ test("the Home toolbar preselects the browsed folder for the role it creates", (
     role: "component",
     folder: "",
   });
-  assert.equal(
-    roleDirectory(
-      "component",
-      initialForBrowse("diagram", "components", "").folder,
-    ),
-    "components",
-  );
   assert.deepEqual(initialForBrowse("diagram", "recent", "examples"), {
     role: "diagram",
     folder: "",

@@ -8,8 +8,9 @@ import {
 } from "@elabs-ai/components-ui";
 import { DialogShell } from "../shell/dialog-shell";
 import { DocumentationMarkdown } from "./documentation-markdown";
+/** A catalog entry's documentation (DG-113 slice 7b removed the local workspace file's). */
 export interface DocumentationTarget {
-  kind: "workspace" | "catalog";
+  kind: "catalog";
   id: string;
 }
 export interface DocumentationActionProps {

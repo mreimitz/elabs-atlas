@@ -11,8 +11,8 @@ export {
   DEFAULT_BROWSER_STATE,
 } from "../../../src/home/browser-state";
 export {
-  buildBrowseItems,
   catalogBrowseItem,
+  catalogBrowseItems,
   hostedBrowseItems,
   searchBrowseItems,
 } from "../../../src/home/browser-model";
@@ -24,7 +24,6 @@ export {
   hostedCreateFolder,
 } from "../../../src/managed/library-collections";
 export { configureManaged, managedNavStore } from "../../../src/managed/store";
-export { workspaceStore } from "../../../src/workspace/workspace-store";
 export { GateSessionProvider } from "../../../src/shell/sign-in-screen";
 export { managedPath } from "../../../src/state/managed-path";
 export { SidebarProvider, TooltipProvider } from "@elabs-ai/components-ui";

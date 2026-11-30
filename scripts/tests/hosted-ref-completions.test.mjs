@@ -140,11 +140,6 @@ function fakeEditor(text) {
 
 function showHosted() {
   ui.diagramStore.set({ path: HOSTED_PATH });
-  ui.workspaceStore.set({
-    tree: {
-      files: [{ path: "examples/local-only.yaml", title: "Local only" }],
-    },
-  });
   pinComponents();
 }
 
@@ -163,10 +158,6 @@ test("a hosted document is offered exactly its pinned components, by title", asy
       [GATEWAY_REF, "components/data-gateway.yaml"],
       [TENANT_REF, "Qbit Cloud tenant"],
     ],
-  );
-  assert.ok(
-    !items.some((item) => item.label.includes("local-only")),
-    "the local tree is not a hosted document's reference source",
   );
   for (const item of items)
     assert.ok(!item.label.includes("atlas:managed:"), item.label);
@@ -218,77 +209,18 @@ test("hover over a pinned reference names the component, not an internal path", 
   );
 });
 
-test("a local document keeps its workspace files, without itself", async () => {
-  ui.diagramStore.set({ path: "examples/checkout.yaml" });
-  ui.workspaceStore.set({
-    tree: {
-      files: [
-        { path: "examples/checkout.yaml", title: "Checkout" },
-        { path: "components/edge.yaml", title: "Edge" },
-        { path: "examples/untitled.yaml", title: null },
-      ],
-    },
-  });
-  pinComponents();
-  const text = DOC("ws/");
-  const editor = fakeEditor(text);
-  const items = (await editor.complete(text.length)).filter((item) =>
-    item.label.startsWith("ws/"),
-  );
-  editor.release();
-  const linked = DOC("ws/components/edge");
-  const hovering = fakeEditor(linked);
-  const hover = await hovering.hover(linked.length - 2);
-  hovering.release();
-  assert.deepEqual(
-    items.map((item) => [item.label, item.detail, item.documentation]),
-    [
-      ["ws/components/edge", "Edge", "Workspace diagram: Edge"],
-      [
-        "ws/examples/untitled",
-        "examples/untitled.yaml",
-        "Workspace diagram: examples/untitled.yaml",
-      ],
-    ],
-  );
-  assert.equal(hover.contents[0].value, "Edge\n\ncomponents/edge\\.yaml");
-  assert.deepEqual(
-    ui.referenceTargets().map((target) => target.path),
-    [
-      "examples/checkout.yaml",
-      "components/edge.yaml",
-      "examples/untitled.yaml",
-    ],
-  );
-});
-
 const FLOW_DOC = (ref) =>
   `diagram: "1"\ntitle: Checkout\nnodes: [{ id: api }, { id: db }]\nflows:\n  - api -> db:\n      protocolRef: ${ref}`;
 
 test("DG-114: protocolRef offers workspace diagrams and every catalog item, protocol-tagged first", async () => {
-  ui.diagramStore.set({ path: "examples/checkout.yaml" });
-  ui.workspaceStore.set({
-    tree: {
-      files: [
-        { path: "examples/checkout.yaml", title: "Checkout" },
-        { path: "components/edge.yaml", title: "Edge" },
-      ],
-    },
-  });
+  showHosted();
   await ui.catalogService.ready();
   const text = FLOW_DOC("");
   const editor = fakeEditor(text);
   const items = await editor.complete(text.length);
   editor.release();
   const labels = items.map((item) => item.label);
-  assert.ok(
-    labels.includes("ws/components/edge"),
-    labels.slice(0, 20).join(","),
-  );
-  assert.ok(
-    !labels.includes("ws/examples/checkout"),
-    "never the document itself",
-  );
+  assert.ok(labels.includes(TENANT_REF), labels.slice(0, 20).join(","));
   const tags = new Map(
     ui.catalogService.all().map((e) => [`catalog/${e.name}`, e.tags]),
   );
@@ -336,9 +268,9 @@ test("DG-114: protocolRef offers workspace diagrams and every catalog item, prot
     catalogOnly.slice(0, 5).join(","),
   );
 
-  const linked = FLOW_DOC("ws/components/edge");
+  const linked = FLOW_DOC(TENANT_REF);
   const hovering = fakeEditor(linked);
   const hover = await hovering.hover(linked.length - 2);
   hovering.release();
-  assert.equal(hover.contents[0].value, "Edge\n\ncomponents/edge\\.yaml");
+  assert.match(hover.contents[0].value, /^Qbit Cloud tenant/);
 });

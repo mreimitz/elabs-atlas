@@ -142,9 +142,8 @@ function prepare(fetcher = async () => respond(500, {})) {
   });
 }
 
-test("the Document step exists in the hosted target and not in the local one", () => {
+test("the Document step exists in the hosted target", () => {
   assert.equal(typeof ui.managedCreateTarget.documents?.create, "function");
-  assert.equal(ui.localCreateTarget.documents, undefined);
 });
 
 test("a new document is a level-1 heading with its name", () => {

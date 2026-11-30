@@ -2,7 +2,7 @@
 import { useHostedSearch } from "../managed/full-text-search";
 import { hitMatch } from "../managed/library-collections";
 import type { SearchHit as ServerSearchHit } from "../managed/guards";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo } from "react";
 import type { CatalogEntry } from "../catalog/catalog-entry";
 import { useCatalog } from "../catalog/catalog-service";
 import type { ManagedFolder } from "../managed/guards";
@@ -22,18 +22,15 @@ import {
 } from "../managed/store";
 import { useGateSession } from "../shell/sign-in-screen";
 import { isManagedPath, managedPath } from "../state/managed-path";
-import type { WorkspaceFile, WorkspaceTree } from "../workspace/client";
+import type { WorkspaceFile } from "../workspace/workspace-file";
 import {
-  activateSearchIndex,
-  indexStore,
   matchEntry,
   normalizeText,
   queryWords,
   type EntryMatch,
-  type IndexEntry,
   type MatchRange,
-} from "../workspace/search-index";
-import { useWorkspace } from "../workspace/workspace-store";
+  type SearchEntry,
+} from "../spec/search-fields";
 import {
   type BrowseId,
   type OpenedItem,
@@ -44,7 +41,6 @@ import {
   useBrowserState,
   type BrowserState,
 } from "./browser-state";
-import { thumbSrc } from "./thumbnail";
 
 export type BrowseKind = "diagram" | "component" | "template" | "catalog";
 /**
@@ -80,7 +76,6 @@ export interface WorkspaceBrowseItem extends BrowseBase {
   serverMatch?: EntryMatch;
   thumbnail?: string;
   file: WorkspaceFile;
-  index?: IndexEntry;
 }
 export interface CatalogBrowseItem extends BrowseBase {
   source: "catalog";
@@ -141,46 +136,20 @@ export interface BrowserResults {
   pageCount: number;
 }
 
-const folderOf = (path: string) =>
-  path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const stemOf = (path: string) =>
   (path.split("/").pop() ?? path).replace(/\.ya?ml$/i, "");
-const visibleWorkspace = (file: WorkspaceFile) =>
-  file.path !== "_trash" && !file.path.startsWith("_trash/");
 
-export function buildBrowseItems(
-  tree: WorkspaceTree | null,
+/** The catalog's entries as the browser lists them (Lucide's plain icons are not products). */
+export function catalogBrowseItems(
   catalogEntries: Iterable<CatalogEntry>,
-  indexEntries: readonly IndexEntry[] = [],
   vendorLabels: Readonly<Record<string, string>> = {},
-): BrowseItem[] {
-  const indexed = new Map(indexEntries.map((entry) => [entry.path, entry]));
-  const workspace: WorkspaceBrowseItem[] = (tree?.files ?? [])
-    .filter(visibleWorkspace)
-    .map((file) => {
-      const entry = indexed.get(file.path);
-      const index = entry?.mtime === file.mtime ? entry : undefined;
-      const kind = file.path.startsWith("templates/") ? "template" : file.kind;
-      return {
-        id: `workspace:${file.path}`,
-        source: "workspace",
-        kind,
-        title: file.title?.trim() || stemOf(file.path),
-        description: index?.description ?? "",
-        path: file.path,
-        folder: folderOf(file.path),
-        mtime: file.mtime,
-        thumbnail: thumbSrc(file.path, file.hasThumb, file.mtime),
-        file,
-        ...(index ? { index } : {}),
-      };
-    });
+): CatalogBrowseItem[] {
   const catalog: CatalogBrowseItem[] = [];
   for (const entry of catalogEntries) {
     if (entry.vendor === "lucide") continue;
     catalog.push(catalogBrowseItem(entry, vendorLabels));
   }
-  return [...workspace, ...catalog];
+  return catalog;
 }
 
 /** One catalog entry as the browser lists it (the explorer's detail card draws it the same). */
@@ -419,25 +388,23 @@ function catalogMatch(
 export function hasBrowseDocumentation(item: BrowseItem): boolean {
   return item.source === "catalog"
     ? Boolean(item.catalog.documentation?.trim())
-    : item.index?.hasDocumentation === true;
+    : false;
 }
 
 /** A hosted document's name is its title: its reserved path is never searchable text. */
 const nameOf = (item: WorkspaceBrowseItem) =>
   isManagedPath(item.path) ? item.title : stemOf(item.path);
 
-function fallbackIndex(item: WorkspaceBrowseItem): IndexEntry {
+/** What `matchEntry` reads of a listed document: its name, folder and title, no contents. */
+function searchEntry(item: WorkspaceBrowseItem): SearchEntry {
   const hosted = isManagedPath(item.path);
   return {
     path: item.path,
     fileName: hosted ? item.title : (item.path.split("/").pop() ?? item.path),
-    stem: nameOf(item),
     // No folder: `matchEntry` would otherwise offer the reserved path as a match.
     folder: hosted ? "" : item.folder,
     title: item.title,
     description: item.description,
-    hasDocumentation: false,
-    mtime: item.mtime,
     boxes: [],
   };
 }
@@ -477,7 +444,7 @@ export function searchBrowseItems(
         item.source === "workspace"
           ? (item.serverMatch ??
             (matchEntry(
-              item.index ?? fallbackIndex(item),
+              searchEntry(item),
               item.folder.split("/").filter(Boolean),
               words,
             ) as EntryMatch | null))
@@ -750,70 +717,37 @@ function useHostedDocuments(enabled: boolean): {
   };
 }
 
+const NO_FOLDERS: readonly string[] = [];
+
 export function useBrowserItems(): {
   items: BrowseItem[];
   folders: readonly string[];
-  /** The documents' source answered: the workspace tree, or the hosted listings. */
+  /** The hosted listings answered. */
   documentsLoaded: boolean;
-  indexReady: boolean;
-  indexErrors: readonly string[];
   catalogLoaded: boolean;
   catalogLive: boolean;
   catalogError: string | null;
   catalogProblems: readonly string[];
-  treeError: string | null;
 } {
-  const tree = useWorkspace((state) => state.tree);
-  const treeError = useWorkspace((state) => state.treeError);
   const catalog = useCatalog();
-  const index = useSyncExternalStore(indexStore.subscribe, indexStore.get);
   // Data-source selection (DG-111 step 2): a hosted session lists the managed server's
-  // documents, not a local workspace. It has no file contents to index, so its search matches
-  // titles and folders.
+  // documents. It has no file contents to index, so its search matches titles and folders.
   const hosted = useGateSession()?.version === 2;
   const hostedDocuments = useHostedDocuments(hosted);
-  useEffect(() => {
-    // Covers and excerpts need the same bounded, mtime-cached read model as search.
-    activateSearchIndex();
-  }, []);
   const items = useMemo(
-    () =>
-      hosted
-        ? [
-            ...hostedDocuments.items,
-            ...buildBrowseItems(
-              null,
-              catalog.entries.values(),
-              [],
-              catalog.labels,
-            ),
-          ]
-        : buildBrowseItems(
-            tree,
-            catalog.entries.values(),
-            index.entries,
-            catalog.labels,
-          ),
-    [
-      hosted,
-      hostedDocuments.items,
-      tree,
-      catalog.entries,
-      index.entries,
-      catalog.labels,
+    () => [
+      ...(hosted ? hostedDocuments.items : []),
+      ...catalogBrowseItems(catalog.entries.values(), catalog.labels),
     ],
+    [hosted, hostedDocuments.items, catalog.entries, catalog.labels],
   );
   return {
     items,
-    folders: hosted ? [] : (tree?.folders ?? []),
-    documentsLoaded: hosted ? hostedDocuments.loaded : tree !== null,
-    indexReady: hosted || index.ready,
-    indexErrors: hosted ? [] : index.errors,
+    folders: NO_FOLDERS,
+    documentsLoaded: hosted && hostedDocuments.loaded,
     catalogLoaded: catalog.loaded,
     catalogLive: catalog.live,
     catalogError: catalog.error,
     catalogProblems: catalog.problems,
-    // The local workspace's error and its Retry; the hosted listings show theirs in the sidebar.
-    treeError: hosted ? null : treeError,
   };
 }

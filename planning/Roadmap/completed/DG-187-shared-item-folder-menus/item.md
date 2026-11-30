@@ -30,7 +30,7 @@ Four different item-action menus for the same object and six folder variants (fi
 
 Folders: sidebar context menu [03], [05]; Personal root `…` [08] (no right-click [04]); Explorer tree [26]; Explorer New [22], [90]; Catalog `+` [93].
 
-The code already has a shared resolver ([item-context-menu.tsx](../../../../src/explorer/item-context-menu.tsx), `useItemMenuResolver`) and entry lists ([menu-entries.tsx](../../../../src/managed/menu-entries.tsx)), and [DG-153](../DG-153-sidebar-sash-and-explorer/item.md) plans one action host for the Explorer with a surface argument. The title menus ([document-chrome.tsx](../../../../src/managed/document-chrome.tsx), [document-controls.tsx](../../../../src/io/document-controls.tsx)) and the Home card ([recent-card.tsx](../../../../src/home/recent-card.tsx)) do not go through it.
+The code already has a shared resolver ([item-context-menu.tsx](../../../../src/explorer/item-context-menu.tsx), `useItemMenuResolver`) and entry lists ([menu-entries.tsx](../../../../src/managed/menu-entries.tsx)), and [DG-153](../DG-153-sidebar-sash-and-explorer/item.md) plans one action host for the Explorer with a surface argument. The title menus ([document-chrome.tsx](../../../../src/managed/document-chrome.tsx), [document-controls.tsx](../../../../src/io/document-controls.tsx)) and the Home card (`src/home/recent-card.tsx` (removed by DG-113 slice 7b)) do not go through it.
 
 ## Acceptance criteria
 
@@ -58,7 +58,7 @@ Each criterion is checked by a step in the hosted browser proof unless it names 
 - [item-actions-menu.tsx](../../../../src/explorer/item-actions-menu.tsx)
 - [document-chrome.tsx](../../../../src/managed/document-chrome.tsx)
 - [document-controls.tsx](../../../../src/io/document-controls.tsx)
-- [recent-card.tsx](../../../../src/home/recent-card.tsx)
+- `src/home/recent-card.tsx` (removed by DG-113 slice 7b)
 - [navigation.tsx](../../../../src/managed/navigation.tsx)
 - [folder-tile-menu.tsx](../../../../src/managed/folder-tile-menu.tsx)
 - [folder-actions.ts](../../../../src/managed/folder-actions.ts)

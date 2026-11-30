@@ -19,14 +19,7 @@
  * holds them, and is the More menu there (`registerFileMenuTrigger`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Download,
-  EllipsisVertical,
-  FolderOpen,
-  Link,
-  Redo2,
-  Undo2,
-} from "lucide-react";
+import { Download, EllipsisVertical, Link, Redo2, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   Button,
@@ -50,9 +43,7 @@ import {
   historyActions,
   useHistoryCounts,
 } from "../state/history";
-import { exportYaml, importYamlFile, YAML_ACCEPT } from "./files";
-import { currentFolder, workspaceActions } from "../workspace/workspace-store";
-import { openDoc } from "../shell/mode-store";
+import { exportYaml } from "./files";
 import { WithTooltip } from "../shell/with-tooltip";
 import {
   decodeDoc,
@@ -66,11 +57,6 @@ import {
 const DOCUMENT_LABELS = {
   undo: "Undo",
   redo: "Redo",
-  /**
-   * "Import file…", the name hosted folders use (owner requirement 2026-11-24, DG-388). Local
-   * mode has no convert service, so its picker still takes YAML only.
-   */
-  open: "Import file…",
   save: "Export YAML",
   share: "Copy share link",
   /** The toolbar's More menu: the File items (DG-284, owner decision M1). */
@@ -183,7 +169,6 @@ function load(doc: IncomingDoc) {
 }
 
 /** Opens the platform file picker: the always-mounted `DocumentControls` registers it. */
-let pickFile: (() => void) | null = null;
 /** The More menu's trigger (the File items), where a dialog it caused returns focus. */
 let fileMenuTrigger: HTMLElement | null = null;
 
@@ -237,7 +222,6 @@ export function DocumentControls({
 }: DocumentControlsProps) {
   const { undo, redo } = useHistoryCounts();
   const [pending, setPending] = useState<IncomingDoc | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   // P4: library gap — ConfirmDialog has no trigger, so Radix returns focus to none and it
   // lands on <body> (DG-13's workaround, docs/findings/DG-13-examples-review.md).
   const returnFocusTo = useRef<HTMLElement | null>(null);
@@ -299,13 +283,6 @@ export function DocumentControls({
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [open]);
 
-  useEffect(() => {
-    pickFile = () => fileInput.current?.click();
-    return () => {
-      pickFile = null;
-    };
-  }, []);
-
   return (
     <>
       {/* P4: library gap — IconButton has no shortcut hint (a Kbd in its tooltip); the
@@ -336,28 +313,6 @@ export function DocumentControls({
           />
         </>
       ) : null}
-      {/* The platform file picker; "Import file…" clicks it. */}
-      <input
-        ref={fileInput}
-        type="file"
-        accept={YAML_ACCEPT}
-        hidden
-        onChange={(event) => {
-          const file = event.currentTarget.files?.[0];
-          event.currentTarget.value = ""; // the same file can be picked again
-          if (!file) return;
-          importYamlFile(file, currentFolder()).then(
-            (path) => {
-              void workspaceActions.refreshTree().catch(() => {});
-              openDoc(path);
-            },
-            (error: unknown) =>
-              toast.error(DOCUMENT_LABELS.openFailed(file.name), {
-                description: error instanceof Error ? error.message : undefined,
-              }),
-          );
-        }}
-      />
       <ConfirmDialog
         open={pending !== null}
         onOpenChange={(isOpen) => {
@@ -425,14 +380,10 @@ export function FileMenu({ items, actions }: FileMenuProps) {
   );
 }
 
-/** Import file…, Export YAML and Copy share link: the File menu's items, in either bar. */
+/** Export YAML and Copy share link: the File menu's items, in either bar. */
 function FileItems() {
   return (
     <>
-      <DropdownMenuItem onSelect={() => pickFile?.()}>
-        <FolderOpen aria-hidden="true" />
-        {DOCUMENT_LABELS.open}
-      </DropdownMenuItem>
       <DropdownMenuItem onSelect={exportCurrentYaml}>
         <Download aria-hidden="true" />
         {DOCUMENT_LABELS.save}

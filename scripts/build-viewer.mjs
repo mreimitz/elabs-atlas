@@ -23,7 +23,6 @@ export const VIEWER_ADAPTERS = Object.freeze({
   "catalog/catalog-service": "catalog",
   "state/component-files": "components",
   "shell/mode-store": "mode",
-  "workspace/workspace-store": "workspace",
   "shell/diagram-shell": "shell",
   "icons/icon-names": "icons",
   "icons/register-packs": "icons",

@@ -19,8 +19,8 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CREATE_LABELS, CreateDialog } from "./create-dialog";
-import { initialForBrowse, type CreateRole } from "./starters";
+import { CREATE_LABELS } from "./create-dialog";
+import type { CreateRole } from "./starters";
 import { hostedCreateInitial } from "../managed/library-collections";
 import { isAdministratorSession } from "../settings/settings-tabs";
 import { offered, useManagedSession } from "../managed/session";
@@ -397,18 +397,7 @@ function LocalBrowserToolbarControls({ hosted }: { hosted: boolean }) {
             returnFocus={() => newButton.current}
           />
         ) : null
-      ) : (
-        <CreateDialog
-          open={createRole !== null}
-          onOpenChange={(open) => !open && setCreateRole(null)}
-          initial={initialForBrowse(
-            createRole ?? "diagram",
-            state.collection,
-            state.folder,
-          )}
-          returnFocus={() => newButton.current}
-        />
-      )}
+      ) : null}
     </div>
   );
 }

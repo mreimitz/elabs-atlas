@@ -19,12 +19,12 @@
  * say "Coming next", cannot be selected and are skipped by the arrow keys, and nothing here ever
  * writes them. Architecture is written as today's dialect (`diagram: "1"`, no `kind:`); every
  * other kind as its starter says (`diagram: "2"` + `kind:`). The preview is exactly the file text.
- * A new file is never an overwrite (`createUniqueFile`); it opens in Edit like "New diagram" did.
+ * A new document opens in Edit like "New diagram" did.
  *
  * Owner decision of 2026-10-06: hosted (managed) Atlas uses this same dialog. Where a new diagram
  * is saved, which folders and starters there are, and how it is created and opened come from a
- * `CreateTarget`: workspace files by default (`localCreateTarget`), the managed server's folders,
- * bundled starters and Public/Templates' diagrams in hosted mode (`managed/create-target.ts`).
+ * `CreateTarget`: the managed server's folders, bundled starters and Public/Templates' diagrams
+ * (`managed/create-target.ts`). DG-113 slice 7b removed local mode's workspace-file target.
  */
 import {
   useCallback,
@@ -61,7 +61,7 @@ import {
   cn,
   toast,
 } from "@elabs-ai/components-ui";
-import { ChevronRight, FilePlus, Keyboard } from "lucide-react";
+import { ChevronRight, Keyboard } from "lucide-react";
 import { ChoiceCards, type ChoiceCard } from "./choice-cards";
 import { FolderPicker } from "./folder-picker";
 import {
@@ -87,26 +87,18 @@ import { MORE_BELOW_FADE, useMoreBelow } from "./more-below";
 import { StarterChoice } from "./starter-choice";
 import {
   BLANK_STARTER,
-  folderAncestors,
   groupStarter,
-  folderTrail,
-  folderTree,
   isCreatableKind,
   listStarters,
   listText,
-  roleDirectory,
-  roleOfFolder,
-  starterPaths,
-  targetPath,
   textFor,
-  writeNew,
   type CatalogLink,
   type CreateRole,
   type FolderNode,
   type StarterGroup,
   type StarterSource,
+  type WriteInput,
 } from "./starters";
-import { templateFiles } from "./templates";
 import { KIND_BEST_FOR, KIND_LABELS } from "../chrome/kind-chrome";
 import { wording } from "../pack/wording";
 import {
@@ -135,22 +127,13 @@ import {
 } from "../managed/design-default";
 import { setDesignName } from "../story-player/compare/template-pin";
 import { DialogShell } from "../shell/dialog-shell";
-import { focusDocTab } from "../shell/focus";
-import { openDoc } from "../shell/mode-store";
 import {
   DEFAULT_DIAGRAM_KIND,
   DIAGRAM_KINDS,
   IMPLEMENTED_KINDS,
 } from "../spec/dialect/types";
 import type { DiagramKind } from "../spec/dialect/types";
-import {
-  createUniqueFile,
-  getTree,
-  readFile,
-  type WorkspaceFile,
-  type WorkspaceTree,
-} from "../workspace/client";
-import { workspaceActions } from "../workspace/workspace-store";
+import type { WorkspaceFile } from "../workspace/workspace-file";
 
 /** The dialog's strings, in one place (`conventions/i18n-strings`). */
 export const CREATE_LABELS = {
@@ -332,43 +315,6 @@ const KIND_COPY: Record<DiagramKind, KindCopy> = {
   },
 };
 
-/**
- * What "Start from" is built from, read once per opening: every creatable kind's starters and
- * all templates (`listStarters` then keeps the selected kind's), so switching kinds reads nothing.
- */
-async function loadStarterSources(): Promise<{
-  tree: WorkspaceTree;
-  sources: StarterSource[];
-}> {
-  const tree = await getTree();
-  const paths = [
-    ...IMPLEMENTED_KINDS.flatMap((kind) => starterPaths(tree.files, kind)),
-    ...templateFiles(tree.files).map((file) => file.path),
-  ];
-  const sources = await Promise.all(
-    paths.map(async (path): Promise<StarterSource> => {
-      const text = await readFile(path)
-        .then((result) => result.text)
-        .catch(() => null);
-      const title = tree.files.find((file) => file.path === path)?.title;
-      return { path, text, title };
-    }),
-  );
-  return { tree, sources };
-}
-
-/**
- * Write the new file (one exclusive write, see `writeNew`) and refresh the tree. Returns its
- * path; the dialog's `open` then shows it.
- */
-export async function createFromDialog(
-  input: Parameters<typeof writeNew>[0],
-): Promise<string> {
-  const path = await writeNew(input, { createUniqueFile });
-  void workspaceActions.refreshTree().catch(() => undefined);
-  return path;
-}
-
 // ── Where a new diagram goes ────────────────────────────────────────────────────────────
 
 /** What one opening of the dialog reads: the starters, and the folders it can save into. */
@@ -406,7 +352,7 @@ export interface CreateTarget {
   /** The line under Folder: what a document saved there is. */
   savesAs(role: CreateRole): string;
   /** Create it. Throws, with nothing created, when it cannot be. */
-  create(input: Parameters<typeof writeNew>[0]): Promise<CreateResult>;
+  create(input: WriteInput): Promise<CreateResult>;
   /**
    * The Document step (DG-136). Absent where the target stores no documents: the retiring local
    * mode offers none.
@@ -487,38 +433,6 @@ export interface FileImportCreation {
   }): Promise<CreateResult>;
 }
 
-/** Workspace files: the dialog as local mode has always used it. */
-export const localCreateTarget: CreateTarget = {
-  initialFolder: (initial) =>
-    roleDirectory(initial?.role ?? "diagram", initial?.folder ?? ""),
-  async load() {
-    const { tree, sources } = await loadStarterSources().catch(() => ({
-      tree: { folders: [], files: [] } as WorkspaceTree,
-      sources: [] as StarterSource[],
-    }));
-    return {
-      sources,
-      files: tree.files,
-      folders: (selected) => folderTree(tree.folders, [selected]),
-    };
-  },
-  roleOf: roleOfFolder,
-  trail: folderTrail,
-  ancestors: folderAncestors,
-  location: (role, name, folder) => targetPath(role, name, folder),
-  nameHint: CREATE_LABELS.nameHint,
-  savesAs: (role) => CREATE_LABELS.savesAs[role],
-  async create(input) {
-    const path = await createFromDialog(input);
-    return {
-      open: () => {
-        openDoc(path, { mode: "edit" });
-        focusDocTab(path);
-      },
-    };
-  },
-};
-
 // ── The dialog ──────────────────────────────────────────────────────────────────────────
 
 export interface CreateDialogProps {
@@ -541,8 +455,8 @@ export interface CreateDialogProps {
   };
   /** Where focus goes back to when the dialog closes without creating. */
   returnFocus?: () => HTMLElement | null;
-  /** Where the new document goes: workspace files unless hosted mode passes its own. */
-  target?: CreateTarget;
+  /** Where the new document goes (hosted: `managed/create-target.ts`). */
+  target: CreateTarget;
 }
 
 /**
@@ -598,7 +512,7 @@ export function CreateDialog({
   onOpenChange,
   initial,
   returnFocus,
-  target = localCreateTarget,
+  target,
 }: CreateDialogProps) {
   // Mounted per open: every opening starts from the entry point's own preselection.
   // While a create is in flight nothing may close the dialog (Escape, a click outside, the close
@@ -1709,27 +1623,3 @@ function KindPicker({
 }
 
 // ── Entry points ────────────────────────────────────────────────────────────────────────
-
-/** A button that opens the dialog: Home's hero and empty state. */
-export function CreateButton({ variant }: { variant?: "default" | "outline" }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  return (
-    <>
-      <Button
-        ref={button}
-        variant={variant}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-      >
-        <FilePlus aria-hidden="true" />
-        {CREATE_LABELS.create}
-      </Button>
-      <CreateDialog
-        open={open}
-        onOpenChange={setOpen}
-        returnFocus={() => button.current}
-      />
-    </>
-  );
-}

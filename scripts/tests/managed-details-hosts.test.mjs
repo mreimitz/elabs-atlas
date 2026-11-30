@@ -170,7 +170,10 @@ test("the tabs render outside a document page: the host's own facts fill the Det
   assert.match(tabs({ tab: "versions" }), /data-slot="managed-history"/);
 });
 
-test("the catalog entry's panel actions: Create component is the primary button, the rest is in the menu", () => {
+// Create component, the primary button beside this menu, needs a hosted session and its
+// Personal area: `hosted-home-collections.test.mjs` (DG-190) checks it there. DG-113 slice 7b
+// removed the local button this test used to find without a session.
+test("the catalog entry's panel actions: everything but Create component is in the menu", () => {
   assert.deepEqual(
     ui.entryMenuIds({ docs: true, clone: false, file: false, edit: true }),
     ["copy-reference", "open-docs", "edit", "delete"],
@@ -193,7 +196,6 @@ test("the catalog entry's panel actions: Create component is the primary button,
     h(ui.CatalogEntryActions, { entry, readOnly: false }),
   );
   assert.match(html, /data-slot="entry-actions"/);
-  assert.match(html, /Create component/);
   // The menu button names its entries; Delete entry and Open docs are among them.
   assert.match(
     html,

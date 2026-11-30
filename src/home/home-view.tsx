@@ -22,11 +22,9 @@ import {
   LayoutTemplate,
   Library,
 } from "lucide-react";
-import { useWorkspace, workspaceActions } from "../workspace/workspace-store";
 import { activeElement, workspaceElement } from "../shell/focus";
 import { openDoc } from "../shell/mode-store";
 import { catalogService, useCatalogRoots } from "../catalog/catalog-service";
-import { refreshSearchIndex } from "../workspace/search-index";
 import { navigate, toHash, type Route } from "../routes/use-hash";
 import {
   browseResults,
@@ -57,17 +55,10 @@ const LABELS = {
   catalogOffline: "Showing the bundled catalog",
   catalogStale: "Showing the last available catalog",
   retryCatalog: "Retry catalog",
-  retryContents: "Retry content search",
   searchEverything: "Search everything",
   catalogIsPartiallyAvailableSomeEntriesCould:
     "Catalog is partially available. Some entries could not be loaded.",
-  someDocumentContentsCouldNotBeSearched:
-    "Some document contents could not be searched. Matching names remain available.",
   browseCatalog: "Browse catalog",
-  workspaceUnavailable: "Workspace unavailable",
-  retryWorkspace: "Retry workspace",
-  searchingContentsResultsMayStillBeArriving:
-    "Searching contents… Results may still be arriving.",
   workspace: "Workspace",
   browseDiagrams: "Browse diagrams",
   exploreTemplates: "Explore templates",
@@ -127,15 +118,11 @@ export function HomeView({ route }: { route?: Route }) {
     items,
     folders,
     documentsLoaded,
-    indexReady,
-    indexErrors,
     catalogLoaded,
     catalogProblems,
     catalogError,
     catalogLive,
-    treeError,
   } = useBrowserItems();
-  const tree = useWorkspace((s) => s.tree);
   const history = useBrowserHistory();
   const [previewId, setPreviewId] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -174,9 +161,9 @@ export function HomeView({ route }: { route?: Route }) {
         )),
   );
   const searching = state.query.trim() !== "";
-  // The documents' source: the workspace tree locally, the hosted listings (DG-111 step 2).
+  // The documents' source: the hosted listings (DG-111 step 2).
   const loading =
-    (!documentsLoaded && !treeError && state.collection !== "catalog") ||
+    (!documentsLoaded && state.collection !== "catalog") ||
     (!catalogLoaded && (state.collection === "catalog" || searching));
 
   useEffect(() => {
@@ -319,28 +306,6 @@ export function HomeView({ route }: { route?: Route }) {
               </Text>
             </div>
           ) : null}
-          {searching && indexErrors.length > 0 ? (
-            <div
-              role="status"
-              className="rounded-md bg-surface-muted px-3 py-2"
-            >
-              <Text variant="caption">
-                {LABELS.someDocumentContentsCouldNotBeSearched}
-              </Text>
-              <Text variant="meta" tone="muted">
-                {indexErrors.join(" · ")}
-              </Text>
-              {tree ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void refreshSearchIndex(tree)}
-                >
-                  {LABELS.retryContents}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
           {catalogDetail && catalogLoaded && !selected ? (
             <StatePanel
               kind="empty"
@@ -355,38 +320,6 @@ export function HomeView({ route }: { route?: Route }) {
                 </Button>
               }
             />
-          ) : null}
-          {treeError ? (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-surface-muted px-3 py-2"
-            >
-              <div>
-                <Text>{LABELS.workspaceUnavailable}</Text>
-                <Text variant="caption" tone="muted">
-                  {treeError}
-                </Text>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void workspaceActions.refreshTree().catch(() => undefined)
-                }
-              >
-                {LABELS.retryWorkspace}
-              </Button>
-            </div>
-          ) : null}
-          {searching && !indexReady ? (
-            <Text
-              role="status"
-              aria-live="polite"
-              variant="caption"
-              tone="muted"
-            >
-              {LABELS.searchingContentsResultsMayStillBeArriving}
-            </Text>
           ) : null}
         </div>
         <div
@@ -405,7 +338,7 @@ export function HomeView({ route }: { route?: Route }) {
             {designFolder ? null : shelves && !loading && results.total > 0 ? (
               <CatalogShelves items={items} state={state} onOpen={openItem} />
             ) : results.total === 0 ? (
-              loading || (searching && !indexReady) ? (
+              loading ? (
                 <StatePanel kind="loading" title={LABELS.findingYourLibrary} />
               ) : (
                 <StatePanel

@@ -192,62 +192,6 @@ test("the hosted palette shows titles and folders, never the internal path", () 
   assert.ok(!markup.includes(ui.MANAGED_PATH_PREFIX), markup);
 });
 
-test("local mode still lists the closed workspace files with their paths", () => {
-  const files = ui.paletteFiles({
-    files: [
-      { path: "examples/lakehouse-aws.yaml", title: "Lakehouse" },
-      { path: "examples/untitled.yaml", title: null },
-      { path: "examples/open.yaml", title: "Open" },
-    ],
-    open: new Set(["examples/open.yaml"]),
-  });
-  assert.deepEqual(files, [
-    {
-      path: "examples/lakehouse-aws.yaml",
-      value: "file examples/lakehouse-aws.yaml",
-      keywords: ["Lakehouse"],
-      title: "Lakehouse",
-      detail: "examples/lakehouse-aws.yaml",
-    },
-    {
-      path: "examples/untitled.yaml",
-      value: "file examples/untitled.yaml",
-      keywords: ["untitled"],
-      title: "untitled",
-      detail: "examples/untitled.yaml",
-    },
-  ]);
-  const runOpen = () => {};
-  const entries = [{ path: "examples/open.yaml", title: "Open" }, ...files].map(
-    (file) =>
-      ui.documentEntry({
-        path: file.path,
-        title: file.title,
-        doc: undefined,
-        folders: [],
-        runOpen,
-      }),
-  );
-  assert.deepEqual(
-    entries.map((entry) => [entry.id, entry.group, entry.location]),
-    [
-      ["doc:examples/open.yaml", "diagrams", "examples/open.yaml"],
-      [
-        "doc:examples/lakehouse-aws.yaml",
-        "diagrams",
-        "examples/lakehouse-aws.yaml",
-      ],
-      ["doc:examples/untitled.yaml", "diagrams", "examples/untitled.yaml"],
-    ],
-  );
-  const markup = renderRows(entries);
-  assert.ok(
-    markup.includes("examples/open.yaml"),
-    "a local tab shows its path",
-  );
-  assert.ok(markup.includes("examples/lakehouse-aws.yaml"));
-});
-
 /** A recording fake of the client and area source the hosted store uses. */
 function fakeHosted(f, { missing = new Set() } = {}) {
   const calls = [];

@@ -37,7 +37,6 @@ export {
   builtInBlankText,
   isCreatableKind,
   listStarters,
-  starterPaths,
 } from "../../../src/home/starters";
 export { diagramRefsOf } from "../../../src/spec/dialect/ids";
 export { drillRefOf } from "../../../src/interaction/drill-refs";

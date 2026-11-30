@@ -81,15 +81,7 @@ const ui = (
   })
 ).module;
 
-const localSession = {
-  version: 1,
-  mode: "local",
-  user: null,
-  role: "admin",
-  capabilities: {},
-};
-
-// ── Fixtures: the same titles in both sources ─────────────────────────────────────────────
+// ── Fixtures ─────────────────────────────────────────────────────────────────────────
 
 const personalRoot = folder({ name: "Personal", ownerIds: [SUBJECT] });
 const project = folder({
@@ -149,27 +141,8 @@ for (const body of [...hostedFolders, team])
 for (const body of Object.values(hostedDocs).flat())
   assert.equal(managedValidator("Document")(body), true);
 
-const localFiles = [
-  ["payments-platform.yaml", "Payments platform", "diagram"],
-  ["project/lakehouse.yaml", "Lakehouse", "diagram"],
-  ["components/event-bus.yaml", "Event bus", "component", "published"],
-  ["templates/three-tier.yaml", "Three-tier web app", "diagram"],
-  ["examples/checkout-flow.yaml", "Checkout flow", "diagram"],
-  ["components/cache-tier.yaml", "Cache tier", "component", "draft"],
-].map(([path, title, kind, state]) => ({
-  path,
-  title,
-  kind,
-  // Hosted listings carry no edit time; a local file with none shows none either.
-  mtime: 0,
-  size: 100,
-  hasThumb: false,
-  ...(state ? { componentState: state } : {}),
-}));
-
 function prepareHosted() {
   ui.configureManaged({});
-  ui.workspaceStore.set({ tree: null, treeError: null });
   ui.managedNavStore.set({
     personal: {
       status: "ready",
@@ -213,24 +186,6 @@ function prepareHosted() {
   });
 }
 
-function prepareLocal() {
-  ui.managedNavStore.set({
-    personal: { status: "idle", area: null, error: null },
-    shared: { status: "idle", error: null, folders: [], cursor: undefined },
-    public: { status: "idle", area: null, error: null },
-    index: { status: "idle", error: null, folders: [] },
-    expanded: new Set(),
-    documents: {},
-  });
-  ui.workspaceStore.set({
-    tree: {
-      folders: ["components", "examples", "project", "templates"],
-      files: localFiles,
-    },
-    treeError: null,
-  });
-}
-
 function browse(collection, layout = "grid") {
   ui.browserStateStore.set({
     ...ui.DEFAULT_BROWSER_STATE,
@@ -254,18 +209,6 @@ function render(element, session) {
   );
 }
 
-const KEPT = new Set(["class", "data-slot", "role", "type"]);
-/** Tags, attribute names, and the values that make up a layout; no text, links or IDs. */
-function structure(html) {
-  return (html.match(/<[^>]+>/g) ?? []).map((tag) =>
-    tag.replace(/\s([a-zA-Z:-]+)(?:="([^"]*)")?/g, (_all, name, value) =>
-      KEPT.has(name) && value !== undefined
-        ? ` ${name}="${value}"`
-        : ` ${name}`,
-    ),
-  );
-}
-
 /** What a person sees or follows: text, links, tooltips and accessible names. */
 function visible(html) {
   const attributes = [
@@ -273,11 +216,6 @@ function visible(html) {
   ].map((m) => m[1]);
   return [...attributes, html.replace(/<[^>]+>/g, " ")].join("\n");
 }
-
-const titles = (html) =>
-  [...html.matchAll(/data-slot="card-title"[^>]*>(?:<[^>]+>)*([^<]+)/g)].map(
-    (m) => m[1],
-  );
 
 // ── Hosted Home: the four collection entries ──────────────────────────────────────────────
 
@@ -384,13 +322,7 @@ const EXPECTED = {
 
 for (const collection of ["diagrams", "components", "templates", "catalog"])
   for (const layout of ["grid", "table"])
-    test(`hosted ${collection} (${layout}) renders local mode's page with the same structure`, () => {
-      prepareLocal();
-      browse(collection, layout);
-      const local = render(
-        h(ui.HomeView, { route: { kind: "home" } }),
-        localSession,
-      );
+    test(`hosted ${collection} (${layout}) renders its collection page`, () => {
       prepareHosted();
       browse(collection, layout);
       const hosted = render(
@@ -398,14 +330,12 @@ for (const collection of ["diagrams", "components", "templates", "catalog"])
         managedSession(),
       );
       assert.match(hosted, /data-slot="home-browser"/);
-      assert.deepEqual(structure(hosted), structure(local));
       // The internal document path is an identity, never text or a link.
       assert.doesNotMatch(visible(hosted), /atlas:managed:/);
       if (collection === "catalog") return;
       assert.doesNotMatch(hosted, /Finding your library/);
       for (const title of EXPECTED[collection]) {
         assert.match(hosted, new RegExp(`>${title}<`));
-        assert.match(local, new RegExp(`>${title}<`));
       }
       // Documents open at their hosted route; templates open the preview drawer (a button).
       for (const docs of Object.values(hostedDocs))
@@ -414,8 +344,6 @@ for (const collection of ["diagrams", "components", "templates", "catalog"])
           if (listed && collection !== "templates")
             assert.match(hosted, new RegExp(`href="#m/doc/${body.id}"`));
         }
-      if (layout === "grid" && collection !== "templates")
-        assert.deepEqual(titles(hosted), titles(local));
     });
 
 test("hosted cards say where a document lives as hosted Home does", () => {
@@ -432,7 +360,7 @@ test("hosted cards say where a document lives as hosted Home does", () => {
   assert.doesNotMatch(hosted, />Workspace</);
 });
 
-test("hosted collection pages carry local mode's toolbar and trail; the landing carries none", () => {
+test("hosted collection pages carry the toolbar and trail; the landing carries none", () => {
   prepareHosted();
   browse("components");
   const toolbar = render(h(ui.BrowserToolbarControls), managedSession());
@@ -445,9 +373,6 @@ test("hosted collection pages carry local mode's toolbar and trail; the landing 
   );
   assert.match(trail, />Home</);
   assert.match(trail, />Components</);
-  prepareLocal();
-  const local = render(h(ui.BrowserToolbarControls), localSession);
-  assert.deepEqual(structure(toolbar), structure(local));
   // Without `document.create` hosted mode offers no New.
   prepareHosted();
   const refused = render(
@@ -648,7 +573,15 @@ function drawerItems() {
     folders: hostedFolders,
     personalRootId: personalRoot.id,
   });
-  const local = ui.buildBrowseItems({ folders: [], files: localFiles }, []);
+  // DG-113 slice 7b: nothing lists a workspace file any more; this one stands for an item
+  // whose path is not a hosted document's.
+  const local = hosted
+    .filter((item) => item.source === "workspace")
+    .map((item) => ({
+      ...item,
+      path: `examples/${item.id}.yaml`,
+      file: { ...item.file, path: `examples/${item.id}.yaml` },
+    }));
   const pick = (items, title) => items.find((item) => item.title === title);
   return { hosted, local, pick };
 }
@@ -661,10 +594,9 @@ test("the preview drawer shows a hosted document; an item that is not a hosted d
     managedSession(),
   );
   // DG-113 slice 7: the local file reader is gone, so a workspace path has no picture source.
-  prepareLocal();
   const localDiagram = render(
     h(ui.BrowserPreview, { item: pick(local, "Payments platform") }),
-    localSession,
+    managedSession(),
   );
   assert.match(localDiagram, /role="alert"/);
   assert.match(localDiagram, /This document is not stored in Atlas\./);
@@ -694,7 +626,7 @@ test('the catalog drawer and the Explorer\'s entry panel draw the same actions: 
     html
       .match(/<div role="group"[^>]*data-slot="entry-actions".*?<\/div>/s)?.[0]
       ?.replace(/ (id|aria-controls)="[^"]*"/g, "");
-  for (const session of [managedSession(), localSession]) {
+  for (const session of [managedSession()]) {
     const drawer = render(
       h(ui.BrowserPreview, { item: ui.catalogBrowseItem(entry) }),
       session,
@@ -713,30 +645,15 @@ test('the catalog drawer and the Explorer\'s entry panel draw the same actions: 
     assert.doesNotMatch(drawer, />Copy reference</);
     assert.doesNotMatch(drawer, />Open docs</);
   }
-  // Create component is the primary button where the session offers it (local mode here).
-  prepareLocal();
-  assert.match(
-    render(
-      h(ui.BrowserPreview, { item: ui.catalogBrowseItem(entry) }),
-      localSession,
-    ),
-    /Create component/,
-  );
 });
 
 test("a hosted template opens read-only: no copy until DG-109's Use template", () => {
-  const { hosted, local, pick } = drawerItems();
+  const { hosted, pick } = drawerItems();
   prepareHosted();
   const hostedTemplate = render(
     h(ui.BrowserPreview, { item: pick(hosted, "Three-tier web app") }),
     managedSession(),
   );
-  prepareLocal();
-  const localTemplate = render(
-    h(ui.BrowserPreview, { item: pick(local, "Three-tier web app") }),
-    localSession,
-  );
-  assert.match(localTemplate, />Create from template</);
   assert.doesNotMatch(hostedTemplate, /Create from template/);
   assert.match(hostedTemplate, />Template</);
   assert.match(hostedTemplate, /data-slot="entry-view"/);

@@ -11,7 +11,7 @@
  * output whatever the file says. `starters/` is data, not library content: `withoutStarters`
  * keeps it out of the tree (a user folder named `starters/` is hidden too).
  */
-import type { WorkspaceTree } from "./client";
+import type { WorkspaceTree } from "./workspace-file";
 
 export const STARTERS_FOLDER = "starters";
 

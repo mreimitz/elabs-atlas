@@ -1,9 +1,8 @@
 /**
  * The YAML part of hosted "Import file…" (DG-111 step 3; one entry for YAML, PDF and Office
- * files since the owner requirement of 2026-11-24, routed by type in `file-import.ts`). Local mode's Import turns a picked `.yaml` into a NEW
- * file in the current folder and opens it (`importYamlFile` in `io/files.ts`). Hosted does the
- * same through the create path: a new document at the person's Personal top, opened for
- * editing. The picker and the size and UTF-8 checks (`readYamlFile`) are local mode's own. A
+ * files since the owner requirement of 2026-11-24, routed by type in `file-import.ts`). A
+ * picked `.yaml` becomes a new document through the create path, at the person's Personal top,
+ * opened for editing (DG-113 slice 7b removed local mode's own Import). A
  * folder menu's "Import file…" takes several files at once into that folder and opens none of
  * them. DG-131: before anything is created, every reference of every file is checked
  * (`import-scan.ts`); broken ones go to one review (`import-review.tsx`), picks are written into

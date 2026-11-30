@@ -2,15 +2,14 @@
  * DG-93 D4b — the "Promote lens to marketecture diagram" action: one menu item, in the wide bar's
  * More menu and the compact bar's options menu (DG-284, owner decision 2026-11-01: the toolbar
  * icon left the canvas controls). It reads the visual lens exactly as the canvas
- * draws it (`visualSnapshot`, the file's style), writes a **new** marketecture file next to the
- * source with `createUniqueFile` (never an overwrite: `-2`, `-3`, … when the name is taken) and
- * opens it. The source document, its text and its history are never touched, so the action is
+ * draws it (`visualSnapshot`, the file's style), writes a **new** marketecture document (never an
+ * overwrite) and opens it. The source document, its text and its history are never touched, so the action is
  * available in Edit and View and in either lens; it needs a compiled, current architecture file
  * that has a path (an untitled draft has no folder and nothing a tile could reference).
  *
- * DG-111 step 4: the write is a `PromoteTarget`. A workspace file gets the local target below; a
- * hosted document gets `hostedPromoteTarget`, which creates a new document pinned to the
- * source's saved revision. The control, its gates and `promoteLens` are the same for both.
+ * DG-111 step 4: the write is a `PromoteTarget`. A hosted document gets `hostedPromoteTarget`,
+ * which creates a new document pinned to the source's saved revision. DG-113 slice 7b removed
+ * local mode's workspace-file target; any other document cannot be promoted.
  */
 import { PresentationIcon } from "lucide-react";
 import { DropdownMenuItem, toast } from "@elabs-ai/components-ui";
@@ -20,8 +19,6 @@ import { diagramKind } from "../spec/dialect/types";
 import { useResolvedStyle } from "../style/react-style";
 import type { ResolvedStyle } from "../style/types";
 import { ICON_NAMES } from "../icons/icon-names";
-import { createUniqueFile } from "../workspace/client";
-import { workspaceActions } from "../workspace/workspace-store";
 import { openDoc } from "../shell/mode-store";
 import { focusDocTab } from "../shell/focus";
 import { useRoute } from "../routes/use-hash";
@@ -39,23 +36,6 @@ const LABELS = {
   created: (path: string) => `Created ${path}`,
 } as const;
 
-/** Local mode: a new workspace file next to the source (`-2`, `-3`, … when the name is taken). */
-function localTarget(path: string, title: string | undefined): PromoteTarget {
-  return {
-    sourcePath: path,
-    title,
-    async write(result) {
-      const created = await createUniqueFile(
-        result.folder,
-        result.stem,
-        result.text,
-      );
-      void workspaceActions.refreshTree().catch(() => undefined);
-      return { path: created, label: created };
-    },
-  };
-}
-
 /** Where the shown document's promotion goes, or null when it cannot be written now. */
 function targetFor(
   path: string,
@@ -63,7 +43,7 @@ function targetFor(
   title: string | undefined,
   shown: ShownManagedDocument | null,
 ): PromoteTarget | null {
-  if (!isManagedPath(path)) return localTarget(path, title);
+  if (!isManagedPath(path)) return null;
   return hostedPromoteTarget(shown?.path === path ? shown : null, text, title);
 }
 

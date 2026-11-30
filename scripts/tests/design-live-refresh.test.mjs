@@ -93,7 +93,7 @@ test("an open page picks up an administrator's change and its undo; unchanged is
     removeEventListener: events.remove,
   };
   mock.timers.enable({ apis: ["setInterval"] });
-  M.setCatalogHosted(true);
+  M.setCatalogSession(true);
   let told = 0;
   let off = () => undefined;
   try {
@@ -149,6 +149,6 @@ test("an open page picks up an administrator's change and its undo; unchanged is
     globalThis.fetch = realFetch;
     delete globalThis.document;
     delete globalThis.window;
-    M.setCatalogHosted(false);
+    M.setCatalogSession(false);
   }
 });

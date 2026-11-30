@@ -4,6 +4,6 @@ export {
   sharedPollCadence,
   SHARED_POLL_MS,
 } from "../../../src/state/poll-cadence";
-export { setCatalogHosted } from "../../../src/catalog/catalog-source";
+export { setCatalogSession } from "../../../src/catalog/catalog-source";
 export { catalogService } from "../../../src/catalog/catalog-service";
 export { designOverrides } from "../../../src/catalog/design-overrides";

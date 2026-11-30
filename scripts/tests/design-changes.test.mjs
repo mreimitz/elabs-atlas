@@ -536,7 +536,7 @@ test("added and retired pieces: the live list, the art URLs and the decorations 
       headers: { "Content-Type": "application/json" },
     });
   };
-  M.setCatalogHosted(true);
+  M.setCatalogSession(true);
   M.setDesignArtResolver(M.designArtUrl);
   try {
     // Before the tenant's state loads, the release's pieces.
@@ -573,7 +573,7 @@ test("added and retired pieces: the live list, the art URLs and the decorations 
     );
   } finally {
     globalThis.fetch = realFetch;
-    M.setCatalogHosted(false);
+    M.setCatalogSession(false);
     M.setDesignArtResolver(null);
   }
 });
@@ -616,7 +616,7 @@ test("a decoration naming a retired piece is flagged once in the problems; an ad
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
-  M.setCatalogHosted(true);
+  M.setCatalogSession(true);
   try {
     await M.designOverrides.load();
     const text = [
@@ -685,7 +685,7 @@ test("a decoration naming a retired piece is flagged once in the problems; an ad
     assert.deepEqual(M.documentProblems(text, [], true), []);
   } finally {
     globalThis.fetch = realFetch;
-    M.setCatalogHosted(false);
+    M.setCatalogSession(false);
   }
 });
 
@@ -721,7 +721,7 @@ test("the document body's extensions are built again once an administrator adds 
       ),
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
-  M.setCatalogHosted(true);
+  M.setCatalogSession(true);
   const install = async (added, retired) => {
     body = { pieces: [], layouts: {}, added, retired, editable: true };
     // DG-328: the state is read again and installed when it changed (the poll's step); the
@@ -760,6 +760,6 @@ test("the document body's extensions are built again once an administrator adds 
     assert.match(after, /data-src="design\/swoosh"/);
   } finally {
     globalThis.fetch = realFetch;
-    M.setCatalogHosted(false);
+    M.setCatalogSession(false);
   }
 });

@@ -3,8 +3,8 @@
  * the server refuses every write to them (409 `design-moved`, "Design changes now go through
  * Design"): artwork changes in a theme draft and a page design's pictures in a document design
  * draft (DG-328), so this module only reads the state the server answers from (frozen layouts and
- * the default theme's published artwork). Hosted only (`GET /api/catalog/design`); local mode has
- * no changes and draws the release's own pictures and layouts.
+ * the default theme's published artwork) through `GET /api/catalog/design`. Without a session
+ * (DG-113: it could not be loaded) the state is never read and stays not loaded.
  *
  * One instance for the app. The paged view and the PDF wait for it (`designOverrides.ready`)
  * before laying out, read a design's layout from it (`designPlacementsOf`; DG-328: the published
@@ -23,7 +23,7 @@ import {
 import { sharedPollCadence, type PollWake } from "../state/poll-cadence";
 import { setDesignArtResolver } from "../managed/document-export/designs/page-art";
 import type { DesignPlacement } from "../managed/document-export/designs/types";
-import { catalogHosted } from "./catalog-source";
+import { catalogSession } from "./catalog-source";
 import { DESIGN_PIECES, setDesignPieces, type DesignPiece } from "./design-catalog";
 
 export interface DesignPieceChange {
@@ -198,8 +198,7 @@ setDesignArtResolver(designArtUrl);
  *    resolves to (`designs/zones.ts`, `zonePlacements`), so only an approved, published version
  *    reaches a document. An empty list is an answer: that design places no art.
  * 3. `fallback` (the code family's placements), when there is neither (null `published`: a
- *    tenant whose Design area holds no document design of that name, the read failed, or local
- *    mode).
+ *    tenant whose Design area holds no document design of that name, or the read failed).
  */
 export function designPlacementsOf(
   id: string,
@@ -260,12 +259,12 @@ async function read(conditional: boolean): Promise<void> {
 }
 
 let loading: Promise<void> | null = null;
-/** Loads the changes once (hosted); local mode settles at once with none. */
+/**
+ * Loads the changes once. Without a session it reads nothing and leaves the state not loaded
+ * (DG-113): settling it as "no changes" would draw the pages without the tenant's design.
+ */
 function load(): Promise<void> {
-  if (!catalogHosted()) {
-    if (!state.loaded) set({ loaded: true });
-    return Promise.resolve();
-  }
+  if (!catalogSession()) return Promise.resolve();
   loading ??= read(false)
     .then(() => {
       // A view that subscribed before the session was known starts refreshing now.
@@ -281,11 +280,11 @@ function load(): Promise<void> {
 
 let refreshing: Promise<void> | null = null;
 /**
- * Reads the state again (hosted, after the first load) and installs it when it changed. A failed
+ * Reads the state again (after the first load) and installs it when it changed. A failed
  * refresh keeps what is on screen; the next one tries again. Never after a 401.
  */
 function refresh(): Promise<void> {
-  if (!catalogHosted() || refreshStopped) return Promise.resolve();
+  if (!catalogSession() || refreshStopped) return Promise.resolve();
   if (!state.loaded || state.error !== null || !installedText) return load();
   refreshing ??= read(true)
     .catch(() => undefined)
@@ -306,7 +305,7 @@ function pollNow(): void {
   if (document.visibilityState === "visible") void refresh();
 }
 function startPolling(): void {
-  if (stopCadence !== null || typeof document === "undefined" || !catalogHosted()) return;
+  if (stopCadence !== null || typeof document === "undefined" || !catalogSession()) return;
   if (refreshStopped) return;
   // DG-339: a new tenant default (`design.changed`) or a new publication, which may be a theme
   // or design version the state answers from (`publication.created`; no `design.changed` is sent
@@ -325,14 +324,18 @@ export const designOverrides = {
   load,
   /** Reads the state again and installs it when it changed (the poll's step). */
   refresh,
-  /** Settles once the changes loaded, failed, or `timeoutMs` passed (the release's design then). */
+  /**
+   * Settles once the changes loaded, failed, or `timeoutMs` passed (the release's design then).
+   * Without a session only the timeout settles it, as for a server that does not answer.
+   */
   ready(timeoutMs = 4000): Promise<void> {
-    return Promise.race([load(), new Promise<void>((done) => setTimeout(done, timeoutMs))]);
+    const timeout = new Promise<void>((done) => setTimeout(done, timeoutMs));
+    return catalogSession() ? Promise.race([load(), timeout]) : timeout;
   },
   get state(): DesignOverridesState {
     return state;
   },
-  /** A view using the changes: while any is subscribed, the state is refreshed (hosted). */
+  /** A view using the changes: while any is subscribed, the state is refreshed (with a session). */
   subscribe(fn: () => void): () => void {
     listeners.add(fn);
     startPolling();

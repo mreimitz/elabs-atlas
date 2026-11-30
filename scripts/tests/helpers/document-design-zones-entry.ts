@@ -24,6 +24,6 @@ export {
   designOverrides,
   designPlacementsOf,
 } from "../../../src/catalog/design-overrides";
-export { setCatalogHosted } from "../../../src/catalog/catalog-source";
+export { setCatalogSession } from "../../../src/catalog/catalog-source";
 export { ManagedApiError } from "../../../src/managed/client";
 export { coverFields } from "../../../src/managed/document-export/cover-fields";

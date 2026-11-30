@@ -1,8 +1,9 @@
 /**
- * Where the catalog comes from. Hosted mode (a version 2 session) has no `/api/catalog`: the
- * session gate turns the live source off, so the editor's completions and hovers read the
- * bundled catalog without asking (`catalog-service.ts`). Local mode keeps the default. A
- * module of its own so the gate does not import the catalog service and its workspace graph.
+ * Where the catalog comes from, and whether a session exists. A module of its own so the session
+ * gate does not import the catalog service and its workspace graph.
+ *
+ * `live` (on by default) reads the server's catalog (`/api/catalog`); a test turns it off to read
+ * the bundled catalog without asking (`catalog-service.ts`).
  */
 let live = true;
 
@@ -14,13 +15,16 @@ export function catalogLive(): boolean {
   return live;
 }
 
-/** A hosted host (version 2 session): writes carry a CSRF token, changes are polled. */
-let hosted = false;
+/**
+ * DG-113: whether the session gate has a session. Without one (the probe failed) the catalog's
+ * revision is not polled and the design state is not read: it stays "not loaded".
+ */
+let session = false;
 
-export function setCatalogHosted(next: boolean): void {
-  hosted = next;
+export function setCatalogSession(next: boolean): void {
+  session = next;
 }
 
-export function catalogHosted(): boolean {
-  return hosted;
+export function catalogSession(): boolean {
+  return session;
 }

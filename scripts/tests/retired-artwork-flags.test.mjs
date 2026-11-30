@@ -60,12 +60,12 @@ before(async () => {
       status: 200,
       headers: { "Content-Type": "application/json", ETag: `"${++tag}"` },
     });
-  M.setCatalogHosted(true);
+  M.setCatalogSession(true);
   await M.designOverrides.load();
 });
 after(async () => {
   globalThis.fetch = realFetch;
-  M.setCatalogHosted(false);
+  M.setCatalogSession(false);
   await server.close();
 });
 

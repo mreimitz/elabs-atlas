@@ -27,7 +27,7 @@ import {
   designOverrides,
   designPlacementsOf,
 } from "../catalog/design-overrides";
-import { catalogHosted } from "../catalog/catalog-source";
+import { catalogSession } from "../catalog/catalog-source";
 import type { DesignPlacement } from "./document-export/designs/types";
 import type { DocumentDesignReader } from "./document-export/designs/zones";
 import type { defaultDesignName } from "./design-default";
@@ -40,7 +40,7 @@ import {
 /** The code of a design zone's flag (a decoration's keeps the server's `bad-ref`). */
 export const RETIRED_ART_CODE = "retired-art";
 
-/** The slugs the design state lists as retired (none until it loads, and in local mode). */
+/** The slugs the design state lists as retired (none until it loads). */
 export function retiredSlugs(): ReadonlySet<string> {
   return new Set(designOverrides.state.retired.keys());
 }
@@ -205,7 +205,7 @@ export async function loadDocumentDesignArt(
 }
 
 /**
- * `loadDocumentDesignArt` for the text being edited, hosted only and only while `active`; null
+ * `loadDocumentDesignArt` for the text being edited, only with a session and while `active`; null
  * until read. It reads again when the front matter's design or pin changes.
  */
 export function useDocumentDesignArt(
@@ -224,7 +224,7 @@ export function useDocumentDesignArt(
     art: DocumentDesignArt;
   } | null>(null);
   useEffect(() => {
-    if (key === null || !catalogHosted()) return;
+    if (key === null || !catalogSession()) return;
     let live = true;
     void import("./store")
       .then(({ managedClient }) => loadDocumentDesignArt(text, managedClient()))

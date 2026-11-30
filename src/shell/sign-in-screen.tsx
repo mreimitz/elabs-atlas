@@ -24,7 +24,7 @@ import {
 } from "../workspace/client";
 import type { AtlasSession } from "../workspace/client";
 import { setManagedRoutes } from "../routes/use-hash";
-import { setCatalogHosted, setCatalogLive } from "../catalog/catalog-source";
+import { setCatalogLive, setCatalogSession } from "../catalog/catalog-source";
 import {
   currentStorageAccount,
   setStorageAccount,
@@ -384,9 +384,10 @@ export function SessionGate({
       // DG-56: `#m/…` routes parse only for a signed-in session.
       if (next.kind === "app" && next.session) {
         setManagedRoutes(true);
-        // 2026-10-07: hosted reads the live database catalog.
+        // 2026-10-07: the live database catalog; DG-113: its polling and the design state need
+        // the session.
         setCatalogLive(true);
-        setCatalogHosted(true);
+        setCatalogSession(true);
         // Recent diagrams and open tabs are stored per account (2026-10-06).
         setStorageAccount(next.session.subject);
         // DG-278: from now on a 401 means this session ended (`session-end.ts`), and text

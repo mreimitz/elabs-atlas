@@ -51,7 +51,7 @@ before(async () => {
             id === "\0design-edit-layer-test"
               ? [
                   `export * from "${root}src/managed/design-edit-layer.tsx";`,
-                  `export { setCatalogHosted } from "${root}src/catalog/catalog-source.ts";`,
+                  `export { setCatalogSession } from "${root}src/catalog/catalog-source.ts";`,
                   `export { designOverrides } from "${root}src/catalog/design-overrides.ts";`,
                 ].join("\n")
               : null,
@@ -334,7 +334,7 @@ test(
         headers: { "Content-Type": "application/json", ETag: '"state-1"' },
       });
     };
-    layer.setCatalogHosted(true);
+    layer.setCatalogSession(true);
     try {
       // An earlier test settled the state as local mode's; read it as hosted now.
       await layer.designOverrides.refresh();
@@ -418,7 +418,7 @@ test(
         m.unmount();
       }
     } finally {
-      layer.setCatalogHosted(false);
+      layer.setCatalogSession(false);
       globalThis.fetch = realFetch;
     }
 

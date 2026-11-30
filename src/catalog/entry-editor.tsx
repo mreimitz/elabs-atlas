@@ -1,9 +1,9 @@
 /**
  * Owner round 3 — a catalog entry is editable where it is read: "Edit" opens a small form for
  * the fields the vendor file holds (name, capability, description, docs, tags, aliases,
- * checked), "Delete" removes the entry from `catalog/<vendor>.yaml` (or `parts/`). Both go
- * through the localhost catalog API (`PUT` / `DELETE /api/catalog/entry`), which writes with
- * the YAML Document API so comments and order survive; the catalog reloads afterwards.
+ * checked), "Delete" removes the entry from its catalog file. Both go through the catalog API
+ * (`PUT` / `DELETE /api/catalog/entry`), which keeps the file's comments and order; the catalog
+ * reloads afterwards. Without a session neither is offered (DG-113).
  *
  * DG-97: the form also sets the entry's image — any image in the library or an uploaded SVG or
  * PNG (`image-picker.tsx`). A product's own logo can be replaced and restored; the replacement
@@ -27,8 +27,7 @@ import {
 import { ImageIcon, MoreHorizontal, Pencil, Trash2, Undo2 } from "lucide-react";
 import { ArchMark } from "../nodes/arch-mark";
 import { catalogService, type CatalogEntry } from "./catalog-service";
-import { catalogHosted } from "./catalog-source";
-import { catalogEditorTexts } from "./catalog-access";
+import { CATALOG_EDITOR_TEXTS } from "./catalog-access";
 import { useCatalogAdministrator } from "./use-catalog-editable";
 import { resolveIcon } from "../icons/icon-library";
 import { DialogShell } from "../shell/dialog-shell";
@@ -65,12 +64,6 @@ export const EDITOR_LABELS = {
   deleted: "Entry deleted",
   deleteFailed: "The entry could not be deleted",
 } as const;
-
-function fileOf(entry: CatalogEntry): string {
-  return entry.part
-    ? `catalog/parts/${entry.vendor}.yaml`
-    : `catalog/${entry.vendor}.yaml`;
-}
 
 /** How the entry's image may change: a shipped logo, a product without one, or a part. */
 function imageRole(entry: CatalogEntry): "own" | "generic" | "part" {
@@ -120,7 +113,7 @@ export function EntryActions({
   const deleteButton = useRef<HTMLButtonElement>(null);
   const imageButton = useRef<HTMLButtonElement>(null);
   const [form, setForm] = useState(() => draft(entry));
-  const texts = catalogEditorTexts(fileOf(entry), catalogHosted());
+  const texts = CATALOG_EDITOR_TEXTS;
   const role = imageRole(entry);
 
   const menuButton = useRef<HTMLButtonElement>(null);

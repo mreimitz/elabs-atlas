@@ -2,18 +2,16 @@ import { catalogEntryNames } from "../../server/catalog-hierarchy.mjs";
 /**
  * DG-24 — the catalog read model (plan §4.1, V9). One instance for the whole app: the catalog
  * pages, DG-25's details card, DG-28's language service, DG-29's palette and DG-23's health
- * tile read it. The dev server merges `public/icons/index.json`, `catalog/<vendor>.yaml` and
- * `catalog/parts/<vendor>.yaml` (`server/catalog-fs.mjs`); this module fetches the result and
- * reloads it on the server's `catalog` event. It creates shared folders; product metadata is written by
- * the MCP fill loop and corrected by hand in the YAML.
+ * tile read it. It fetches the server's catalog (`/api/catalog/all`, always with the session's
+ * cookie and never from the HTTP cache) and polls its revision once a session exists.
  *
- * Without the dev server (`vite preview`, a static build) there is no `/api/catalog`: the
- * service falls back to the bundled catalog (DG-26 1b.3: every icon plus the catalog files as
- * built, `live: false`).
+ * When the first load fails (DG-113: without a session the server answers 401 or 503) the
+ * service shows the bundled catalog with the error (DG-26 1b.3: every icon plus the catalog files
+ * as built, `live: false`); nothing is editable then (`catalog-access.ts`).
  *
- * DG-129: a hosted session reads one of two scopes (`setScope`): "public", the published Public
- * catalog (the default), or "mine", that plus the catalog files shared with the person and their
- * own Personal catalog files on top. `files` names the document behind each file of the view.
+ * DG-129: a session reads one of two scopes (`setScope`): "public", the published Public catalog
+ * (the default), or "mine", that plus the catalog files shared with the person and their own
+ * Personal catalog files on top. `files` names the document behind each file of the view.
  */
 import { useMemo, useSyncExternalStore } from "react";
 import { nearestName } from "../spec/dialect/nearest-name";
@@ -21,7 +19,7 @@ import { BUNDLED_CATALOG, BUNDLED_HIERARCHY, setCatalogEntries } from "./catalog
 import type { CatalogEntry } from "./catalog-entry"; // DG-26
 import { syncIconLibrary } from "../icons/library-sync"; // DG-97
 import { sharedPollCadence } from "../state/poll-cadence";
-import { catalogHosted, catalogLive } from "./catalog-source";
+import { catalogLive, catalogSession } from "./catalog-source";
 import {
   catalogProbeNeedsLoad,
   catalogRevisionChanged,
@@ -55,12 +53,12 @@ interface CatalogState {
   problems: readonly string[];
   /** `true` once the first load settled. */
   loaded: boolean;
-  /** `true` once the dev server's merged catalog loaded; `false` on the index fallback. */
+  /** `true` once the server's catalog loaded; `false` on the bundled fallback. */
   live: boolean;
   /** Last live-source failure. Bundled entries may still be usable. */
   error: string | null;
   /**
-   * DG-129, hosted only: the catalog shown ("public" by default, or the person's "mine" view) and
+   * DG-129: the catalog shown ("public" by default, or the person's "mine" view) and
    * the catalog file behind each slot of it. The palette and the editor read the same view.
    */
   scope: CatalogScope;
@@ -88,9 +86,8 @@ function set(next: Partial<CatalogState>) {
 }
 
 /**
- * One catalog write. Hosted: the session-bound CSRF token rides in `X-CSRF-Token` (the browser
- * adds the exact Origin), and a text write in the Mine view changes the person's own file
- * (`?scope=mine`); local: unchanged.
+ * One catalog write. The session-bound CSRF token rides in `X-CSRF-Token` (the browser adds the
+ * exact Origin), and a text write in the Mine view changes the person's own file (`?scope=mine`).
  */
 async function send(
   path: string,
@@ -99,14 +96,12 @@ async function send(
   scoped = true,
 ): Promise<Response> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (catalogHosted()) {
-    const csrf = await fetch("/api/auth/csrf", { cache: "no-store", credentials: "same-origin" });
-    const issued = (await csrf.json().catch(() => null)) as { token?: unknown } | null;
-    if (!csrf.ok || typeof issued?.token !== "string" || !issued.token)
-      throw new Error("The catalog could not confirm your session. Reload the page and try again.");
-    headers["X-CSRF-Token"] = issued.token;
-  }
-  const query = scoped ? catalogScopeQuery(state.scope, catalogHosted()) : "";
+  const csrf = await fetch("/api/auth/csrf", { cache: "no-store", credentials: "same-origin" });
+  const issued = (await csrf.json().catch(() => null)) as { token?: unknown } | null;
+  if (!csrf.ok || typeof issued?.token !== "string" || !issued.token)
+    throw new Error("The catalog could not confirm your session. Reload the page and try again.");
+  headers["X-CSRF-Token"] = issued.token;
+  const query = scoped ? catalogScopeQuery(state.scope) : "";
   return fetch(`${CATALOG_URL}${path}${query}`, {
     method,
     headers,
@@ -138,16 +133,16 @@ function installBundled(error: string | null): void {
 
 async function load(onlyIfChanged = false): Promise<void> {
   const seq = ++loadSeq;
-  // Hosted mode: the bundled catalog, without asking (`catalog-source.ts`).
+  // A test's bundled catalog, without asking (`catalog-source.ts`).
   if (!catalogLive()) {
     if (!state.loaded) installBundled(null);
     return;
   }
   try {
-    const res = await fetch(
-      `${CATALOG_URL}/all${catalogScopeQuery(state.scope, catalogHosted())}`,
-      catalogHosted() ? { cache: "no-store", credentials: "same-origin" } : undefined,
-    );
+    const res = await fetch(`${CATALOG_URL}/all${catalogScopeQuery(state.scope)}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
     if (seq !== loadSeq) return;
     if (!res.ok) throw await errorOf(res);
     const body = (await res.json()) as {
@@ -159,7 +154,7 @@ async function load(onlyIfChanged = false): Promise<void> {
       revision: string;
       /** DG-97: uploaded images, `custom/<slug>` → index entry. */
       images?: Record<string, IconIndexEntry>;
-      /** DG-129, hosted: the catalog file behind each slot. */
+      /** DG-129: the catalog file behind each slot. */
       files?: CatalogFile[];
     };
     if (seq !== loadSeq) return;
@@ -197,8 +192,8 @@ function ensureLoaded(): Promise<void> {
   return first;
 }
 
-// Hosted hosts have no change events: poll the revision on the shared 30 s cadence (visible tab
-// only, DG-338), and on focus.
+// Poll the revision on the shared 30 s cadence (visible tab only, DG-338), and on focus; only
+// once a session exists (DG-113).
 let stopCadence: (() => void) | null = null;
 // The last probed catalog version: `/api/catalog/revision` reads one row, `/all` the whole
 // catalog, which is fetched only when the version differs.
@@ -221,15 +216,15 @@ async function probe(): Promise<void> {
   }
 }
 function pollNow(): void {
-  if (shouldPollCatalog({ hosted: catalogHosted(), visibility: document.visibilityState }))
+  if (shouldPollCatalog({ signedIn: catalogSession(), visibility: document.visibilityState }))
     void probe();
 }
 function startPolling(): void {
-  if (stopCadence !== null || typeof document === "undefined" || !catalogHosted()) return;
+  if (stopCadence !== null || typeof document === "undefined" || !catalogSession()) return;
   // DG-339: a `catalog.changed` event (each catalog revision bump) probes at once.
   stopCadence = sharedPollCadence.register(
     () => {
-      if (catalogHosted()) return probe();
+      if (catalogSession()) return probe();
     },
     { wake: [{ type: "catalog.changed" }] },
   );
@@ -317,12 +312,12 @@ export const catalogService = {
     if (!res.ok) throw await errorOf(res);
     await load();
   },
-  /** Resolves once the first load settled (merged catalog, or the index fallback). */
+  /** Resolves once the first load settled (the server's catalog, or the bundled fallback). */
   ready(): Promise<void> {
     return ensureLoaded();
   },
   /**
-   * DG-129, hosted: show `scope` ("public" or "mine") and reload. Resolves once the new view
+   * DG-129: show `scope` ("public" or "mine") and reload. Resolves once the new view
    * loaded; when it fails, the last view stays on screen with its error and its scope.
    */
   async setScope(scope: CatalogScope): Promise<void> {

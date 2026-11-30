@@ -34,7 +34,7 @@ export {
   designPiece,
   designPieces,
 } from "../../../src/catalog/design-catalog";
-export { setCatalogHosted } from "../../../src/catalog/catalog-source";
+export { setCatalogSession } from "../../../src/catalog/catalog-source";
 export { artUrl } from "../../../src/illustration/inline/art-source";
 export {
   documentProblems,

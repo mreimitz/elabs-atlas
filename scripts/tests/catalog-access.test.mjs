@@ -1,11 +1,11 @@
-// Catalog editing visibility and the hosted polling trigger (pure rules).
+// Catalog editing visibility and the polling trigger (pure rules).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   catalogCloneSource,
   catalogCommentsModerated,
   catalogEditable,
-  catalogEditorTexts,
+  CATALOG_EDITOR_TEXTS,
   catalogEntryEditable,
   catalogFileOf,
   catalogFoldersEditable,
@@ -21,26 +21,22 @@ const hosted = (deploymentRole) => ({
   deploymentRole,
 });
 
-test("editing is offered with no known session", () => {
-  assert.equal(catalogEditable(null), true);
-});
-
-test("hosted: only a platform administrator edits", () => {
+test("only a platform administrator edits", () => {
   assert.equal(catalogEditable(hosted("platform-administrator")), true);
   assert.equal(catalogEditable(hosted("employee")), false);
 });
 
-test("polling runs only on a hosted host with a visible tab", () => {
+test("polling runs only with a session and a visible tab", () => {
   assert.equal(
-    shouldPollCatalog({ hosted: true, visibility: "visible" }),
+    shouldPollCatalog({ signedIn: true, visibility: "visible" }),
     true,
   );
   assert.equal(
-    shouldPollCatalog({ hosted: true, visibility: "hidden" }),
+    shouldPollCatalog({ signedIn: true, visibility: "hidden" }),
     false,
   );
   assert.equal(
-    shouldPollCatalog({ hosted: false, visibility: "visible" }),
+    shouldPollCatalog({ signedIn: false, visibility: "visible" }),
     false,
   );
 });
@@ -58,17 +54,16 @@ test("the poll fetches the full catalog only when the probed revision differs", 
   assert.equal(catalogProbeNeedsLoad("3", "4"), true);
 });
 
-test("the entry editor names the file locally and 'the catalog' when hosted", () => {
-  const local = catalogEditorTexts("catalog/acme.yaml", false);
-  assert.match(local.description, /written to catalog\/acme\.yaml/);
-  assert.match(local.deleteDescription, /removed from catalog\/acme\.yaml/);
-  const hosted = catalogEditorTexts("catalog/acme.yaml", true);
-  assert.match(hosted.description, /Saved to the catalog/);
-  assert.match(hosted.deleteDescription, /removed from the catalog/);
-  assert.doesNotMatch(JSON.stringify(hosted), /yaml/);
+test("the entry editor names 'the catalog', never a file", () => {
+  assert.match(CATALOG_EDITOR_TEXTS.description, /Saved to the catalog/);
+  assert.match(
+    CATALOG_EDITOR_TEXTS.deleteDescription,
+    /removed from the catalog/,
+  );
+  assert.doesNotMatch(JSON.stringify(CATALOG_EDITOR_TEXTS), /yaml/);
 });
 
-// DG-129: the hosted catalog page's Public and Mine scopes.
+// DG-129: the catalog page's Public and Mine scopes.
 const file = (role, vendor, origin, publicationId = "p-" + vendor) => ({
   role,
   vendor,
@@ -78,10 +73,40 @@ const file = (role, vendor, origin, publicationId = "p-" + vendor) => ({
   origin,
 });
 
-test("only a hosted Mine view names its scope", () => {
-  assert.equal(catalogScopeQuery("mine", true), "?scope=mine");
-  assert.equal(catalogScopeQuery("public", true), "");
-  assert.equal(catalogScopeQuery("mine", false), "");
+test("only the Mine view names its scope", () => {
+  assert.equal(catalogScopeQuery("mine"), "?scope=mine");
+  assert.equal(catalogScopeQuery("public"), "");
+});
+
+test("DG-113: without a session nothing in the catalog is editable", () => {
+  assert.equal(catalogEditable(null), false);
+  const own = file("vendor", "aws", "own"),
+    marked = { ...file("vendor", "acme", "public"), editable: true };
+  // Even with every other input saying yes: an administrator flag, a file the server marked
+  // editable, the person's own file and folder tree.
+  for (const scope of ["public", "mine"])
+    for (const f of [own, marked, undefined]) {
+      assert.equal(
+        catalogEntryEditable({
+          signedIn: false,
+          editable: true,
+          scope,
+          file: f,
+        }),
+        false,
+        `${scope} ${f?.origin}`,
+      );
+      assert.equal(
+        catalogFoldersEditable({
+          signedIn: false,
+          editable: true,
+          scope,
+          files: [file("hierarchy", null, "own")],
+        }),
+        false,
+        scope,
+      );
+    }
 });
 
 test("an entry's file is its vendor's parts file for a part, else its icons file", () => {
@@ -98,23 +123,23 @@ test("an entry's file is its vendor's parts file for a part, else its icons file
   assert.equal(catalogFileOf(files, { vendor: "acme" }), undefined);
 });
 
-test("Mine offers Edit only on the person's own file; Public and local follow the session", () => {
+test("Mine offers Edit only on the person's own file; Public follows the session", () => {
   const own = file("vendor", "aws", "own"),
     shared = file("vendor", "aws", "shared"),
     pub = file("vendor", "aws", "public");
   for (const editable of [true, false]) {
     assert.equal(
       catalogEntryEditable({
-        hosted: false,
+        signedIn: false,
         editable,
         scope: "mine",
         file: own,
       }),
-      editable,
+      false,
     );
     assert.equal(
       catalogEntryEditable({
-        hosted: true,
+        signedIn: true,
         editable,
         scope: "public",
         file: own,
@@ -124,7 +149,7 @@ test("Mine offers Edit only on the person's own file; Public and local follow th
     // An administrator's Mine view still edits only their own files (the server answers 409).
     assert.equal(
       catalogEntryEditable({
-        hosted: true,
+        signedIn: true,
         editable,
         scope: "mine",
         file: own,
@@ -133,7 +158,7 @@ test("Mine offers Edit only on the person's own file; Public and local follow th
     );
     assert.equal(
       catalogEntryEditable({
-        hosted: true,
+        signedIn: true,
         editable,
         scope: "mine",
         file: shared,
@@ -142,7 +167,7 @@ test("Mine offers Edit only on the person's own file; Public and local follow th
     );
     assert.equal(
       catalogEntryEditable({
-        hosted: true,
+        signedIn: true,
         editable,
         scope: "mine",
         file: pub,
@@ -151,7 +176,7 @@ test("Mine offers Edit only on the person's own file; Public and local follow th
     );
     assert.equal(
       catalogEntryEditable({
-        hosted: true,
+        signedIn: true,
         editable,
         scope: "mine",
         file: undefined,
@@ -167,7 +192,7 @@ test("DG-299: the Public view offers Edit per file the server marks editable, an
     unmarked = file("vendor", "gamma", "public");
   // A Catalog folder owner (no administrator): Edit on the file they curate, on no other.
   const curator = (f, scope = "public") =>
-    catalogEntryEditable({ hosted: true, editable: false, scope, file: f });
+    catalogEntryEditable({ signedIn: true, editable: false, scope, file: f });
   assert.equal(curator(owned), true);
   assert.equal(curator(other), false);
   assert.equal(curator(unmarked), false);
@@ -178,17 +203,17 @@ test("DG-299: the Public view offers Edit per file the server marks editable, an
   for (const f of [owned, other, unmarked, undefined])
     assert.equal(
       catalogEntryEditable({
-        hosted: true,
+        signedIn: true,
         editable: true,
         scope: "public",
         file: f,
       }),
       true,
     );
-  // Local mode ignores the flag: the checkout's owner edits.
+  // Without a session the flag offers nothing (DG-113).
   assert.equal(
     catalogEntryEditable({
-      hosted: false,
+      signedIn: false,
       editable: false,
       scope: "public",
       file: owned,
@@ -215,7 +240,7 @@ test("DG-299: comment moderation follows the own file, the administrator, or the
 });
 
 test("Mine offers New folder only with a folder tree of one's own", () => {
-  const base = { hosted: true, editable: true, scope: "mine" };
+  const base = { signedIn: true, editable: true, scope: "mine" };
   assert.equal(
     catalogFoldersEditable({
       ...base,

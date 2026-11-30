@@ -19,8 +19,8 @@ export function useCatalogAdministrator(): boolean {
 }
 
 /**
- * DG-129: whether `entry`'s Edit and Delete are offered in the catalog view on screen. DG-299: in
- * the hosted Public view per entry, by its file's `editable` (an administrator edits every one).
+ * DG-129: whether `entry`'s Edit and Delete are offered in the catalog view on screen (DG-113:
+ * never without a session). DG-299: in the Public view per entry, by its file's `editable` (an administrator edits every one).
  */
 export function useCatalogEntryEditable(entry: CatalogEntry | undefined): boolean {
   const session = useGateSession();
@@ -28,7 +28,7 @@ export function useCatalogEntryEditable(entry: CatalogEntry | undefined): boolea
   const { scope, files } = useCatalog();
   if (!entry) return false;
   return catalogEntryEditable({
-    hosted: session !== null,
+    signedIn: session !== null,
     editable,
     scope,
     file: catalogFileOf(files, entry),
@@ -44,7 +44,7 @@ export function useCatalogFoldersEditable(): boolean {
   const editable = useCatalogAdministrator();
   const { scope, files } = useCatalog();
   return catalogFoldersEditable({
-    hosted: session !== null,
+    signedIn: session !== null,
     editable,
     scope,
     files,

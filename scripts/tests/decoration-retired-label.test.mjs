@@ -44,12 +44,12 @@ before(async () => {
       status: 200,
       headers: { "Content-Type": "application/json", ETag: '"1"' },
     });
-  C.setCatalogHosted(true);
+  C.setCatalogSession(true);
   await O.designOverrides.load();
 });
 after(async () => {
   globalThis.fetch = realFetch;
-  C.setCatalogHosted(false);
+  C.setCatalogSession(false);
   await server.close();
 });
 

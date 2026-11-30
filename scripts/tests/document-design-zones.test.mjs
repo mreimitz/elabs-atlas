@@ -725,7 +725,7 @@ test("designPlacementsOf: a frozen DG-178 layout the server still lists wins (DG
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   };
-  M.setCatalogHosted(true);
+  M.setCatalogSession(true);
   try {
     await M.designOverrides.load();
     const family = M.documentDesign("whitepaper");
@@ -778,7 +778,7 @@ test("designPlacementsOf: a frozen DG-178 layout the server still lists wins (DG
     );
   } finally {
     globalThis.fetch = realFetch;
-    M.setCatalogHosted(false);
+    M.setCatalogSession(false);
   }
 });
 

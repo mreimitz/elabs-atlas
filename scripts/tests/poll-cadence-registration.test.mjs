@@ -30,14 +30,18 @@ globalThis.fetch = async (url) => {
   });
 };
 
-const { sharedPollCadence, setCatalogHosted, catalogService, designOverrides } =
-  (
-    await runnerImport(`${root}/scripts/tests/helpers/poll-cadence-entry.ts`, {
-      root,
-      configFile: false,
-      logLevel: "error",
-    })
-  ).module;
+const {
+  sharedPollCadence,
+  setCatalogSession,
+  catalogService,
+  designOverrides,
+} = (
+  await runnerImport(`${root}/scripts/tests/helpers/poll-cadence-entry.ts`, {
+    root,
+    configFile: false,
+    logLevel: "error",
+  })
+).module;
 
 /**
  * Records what registers on the shared cadence. `restore` (run in `t.after`) also releases any
@@ -74,11 +78,11 @@ function registrations() {
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test("the hosted catalog revision poller registers one task on the shared cadence", async (t) => {
-  setCatalogHosted(true);
+  setCatalogSession(true);
   const seen = registrations();
   t.after(() => {
     seen.restore();
-    setCatalogHosted(false);
+    setCatalogSession(false);
   });
   const off = catalogService.subscribe(() => {});
   assert.equal(seen.tasks.length, 1, "one task on the shared cadence");
@@ -98,11 +102,11 @@ test("the hosted catalog revision poller registers one task on the shared cadenc
 });
 
 test("the hosted design-state poller registers one task on the shared cadence", async (t) => {
-  setCatalogHosted(true);
+  setCatalogSession(true);
   const seen = registrations();
   t.after(() => {
     seen.restore();
-    setCatalogHosted(false);
+    setCatalogSession(false);
   });
   const off = designOverrides.subscribe(() => {});
   assert.equal(seen.tasks.length, 1, "one task on the shared cadence");

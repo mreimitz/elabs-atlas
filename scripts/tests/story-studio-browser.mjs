@@ -125,7 +125,17 @@ await check(
       /\n {2}layout:\n {4}s-layer: \{x: -?\d+, y: -?\d+\}\n---\n/,
     );
     assert.match(edits[0], /id: rt-default/);
-    assert.equal(body(edits[0]), body(pilot), "the slides are unchanged");
+    // DG-462: the first envelope moves the hidden slides to a Backup route; only their
+    // hidden=true tokens leave the slides.
+    assert.match(
+      edits[0],
+      /- id: rt-backup\n {6}title: "Backup"\n {6}stops:\n {8}- s-appendix\n {8}- s-reason-1\n {8}- s-reason-2\n {8}- s-cost\n {8}- s-estate\n {8}- s-paths\n/,
+    );
+    assert.equal(
+      body(edits[0]),
+      body(pilot).replaceAll(" hidden=true}", "}"),
+      "the slides lose only hidden=true",
+    );
     assert.deepEqual(errors, []);
     await context.close();
   },

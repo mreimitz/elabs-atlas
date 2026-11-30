@@ -4,6 +4,7 @@
  */
 import type { Document } from "yaml";
 import type { ResolveSection, StoryDiagnostic } from "./story-diagnostics.mjs";
+import type { PresentationSourceSlide } from "./story-source.mjs";
 
 export const STORY_ID: RegExp;
 export type StoryElementKind =
@@ -21,6 +22,9 @@ export const STORY_SCENE_TYPES: readonly StorySceneType[];
 export type StoryMeaning = "continue" | "explore" | "goto";
 export const STORY_MEANINGS: readonly StoryMeaning[];
 export const DEFAULT_ROUTE_ID: "rt-default";
+/** DG-462: the route a slides-only story's first envelope lists its hidden slides on. */
+export const BACKUP_ROUTE_ID: "rt-backup";
+export const BACKUP_ROUTE_TITLE: "Backup";
 /** The one exit name that means a section's completion. */
 export const STORY_COMPLETION_EXIT: "done";
 
@@ -204,6 +208,30 @@ export interface StoryFrontMatter {
 
 export function storyFrontMatter(text: string): StoryFrontMatter | null;
 export function storySlides(slides?: readonly StorySlideInput[]): StorySlide[];
+/**
+ * DG-462: a slides-only story's hidden slides as the first envelope writes them: the backup
+ * route's stops in source order (an id-less slide gets one from the seeded id pass) and the
+ * splices that unhide them (and name the id-less ones), or a refusal when `rt-backup` is
+ * already an id of the story.
+ */
+export function backupRoute(
+  text: string,
+  slides: readonly PresentationSourceSlide[],
+  ids: ReadonlySet<string>,
+):
+  | {
+      ok: true;
+      stops: string[];
+      edits: { from: number; to: number; insert: string }[];
+    }
+  | {
+      ok: false;
+      reason: "duplicate-id";
+      message: string;
+      line?: number;
+    };
+/** DG-462: the ids a slides-only story's first envelope writes; none once it has an envelope. */
+export function firstEnvelopeIds(story: Story | null): string[];
 export function compileStory(
   text: string,
   slides?: readonly StorySlideInput[],

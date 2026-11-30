@@ -435,7 +435,7 @@ export const STORY_GUIDE = Object.freeze({
   }),
   routes: Object.freeze({
     summary:
-      "A route is {id, title, audience?, stops, optional?}: the ids a presenter visits in order. Exactly one route is the default (default: true); a new story starts with a route titled Main as its default. optional lists stops a presenter may skip and must be a subset of stops. A source without an envelope is a slides-only story with one implicit route of its visible slides. Make routes with createRoute and addStop, removeStop, moveStop, markStopOptional, markStopEssential and setDefaultRoute; rename one with renameRoute, say who it is for with setRouteAudience and delete one with deleteRoute (its scenes stay; the default route cannot be deleted). A scene no route reaches is the warning L-405.",
+      "A route is {id, title, audience?, stops, optional?}: the ids a presenter visits in order. Exactly one route is the default (default: true); a new story starts with one titled Main. optional lists stops a presenter may skip, a subset of stops. A slides-only story has an implicit route of its visible slides; a first envelope moves hidden ones, unhidden, to route rt-backup. Make routes with createRoute and addStop, removeStop, moveStop, markStopOptional, markStopEssential and setDefaultRoute; rename one with renameRoute, say who it is for with setRouteAudience and delete one with deleteRoute (its scenes stay; the default route cannot be deleted). A scene no route reaches is the warning L-405.",
   }),
   operations: STORY_GUIDE_OPERATIONS,
   operationsExample: Object.freeze({

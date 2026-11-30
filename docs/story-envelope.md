@@ -283,7 +283,20 @@ this route into the source as an explicit route `rt-default` with `default: true
 envelope with routes, `rt-default` among them, `hidden` is retired (RS-32 motion contract
 section 7): a hidden slide is off every route, even one that lists it, and raises the warning
 L-413 instead of L-405; its fix takes the slide off the routes and removes the flag. A story
-without an envelope keeps `hidden` without a diagnostic. The compiled `route.stops` stays as
+without an envelope keeps `hidden` without a diagnostic.
+
+So that first envelope keeps the hidden slides as they were, reachable but off the main route,
+without either warning (DG-462, owner decision): it removes `hidden=true` from each hidden
+slide's header and writes one more route, `rt-backup` titled "Backup" and not the default,
+listing those slides in source order; a hidden slide without an id first gets one from the
+save-time id pass, seeded by the source, so the same source always gets the same id. A story
+without hidden slides gets no such route. The operation is refused, and nothing is written, when
+`rt-backup` is already an id of the story (`duplicate-id`; rename that id first). A header that
+does not parse is edited as far as it parses: when the header repeats `hidden=true`, one token
+stays and that slide still raises L-413; when a later token says `hidden=false`, that token
+stays and the slide goes on the Backup route. Until the envelope exists, a new route, section, scene or connection may
+not take `rt-default`, nor `rt-backup` while a slide is hidden (`duplicate-id`), since the first
+envelope writes those ids. The compiled `route.stops` stays as
 written, unfiltered (the story operations rewrite the source from it); every consumer that
 plays, counts or navigates a route reads `effectiveStops(story)` (story-envelope.mjs), the
 stops less the retired hidden slides.

@@ -95,6 +95,8 @@ export function walkSlide(
   slide: PresentationSourceSlide,
 ): Generator<PresentationSourceNode>;
 export function presentationIdsOf(text: string): string[];
+/** A deterministic `randomId(length)` for `addPresentationIds`, seeded by `seed`. */
+export function seededRandomId(seed: string): (length: number) => string;
 export function addPresentationIds(
   text: string,
   options?: { randomId?: (length: number) => string; reserved?: string[] },

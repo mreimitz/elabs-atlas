@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   fullRegistry,
-  staleReferenceFiles,
+  staleReferenceFilesUnderNeutral,
 } from "../generate-mcp-reference.mjs";
 import {
   addToDescription,
@@ -23,9 +23,11 @@ const tools = fullRegistry();
 const names = tools.map((tool) => tool.name);
 const byName = new Map(tools.map((tool) => [tool.name, tool]));
 
-test("DG-333: the docs table and the skill's tool reference match the registry", async () => {
+// The reference is an upstream artifact (DG-462): generated and compared under the neutral
+// organization, so a fork's pack, which words some tool descriptions differently, still passes.
+test("DG-333: the docs table and the skill's tool reference match the registry", () => {
   assert.deepEqual(
-    await staleReferenceFiles(),
+    staleReferenceFilesUnderNeutral(),
     [],
     "run pnpm mcp:reference and commit the result",
   );

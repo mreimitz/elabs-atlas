@@ -47,6 +47,7 @@ import {
   PUBLICATION_DECISION_HINT,
 } from "../../server/managed/mcp/errors.mjs";
 import { comparesMarkdown } from "../../server/managed/mcp/documents.mjs";
+import { LAYOUT_SUMMARY_BUDGET_MS } from "../../server/managed/mcp/tools.mjs";
 import {
   assertStoredWithIds,
   headingIds,
@@ -2132,6 +2133,7 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       });
       const layoutDoc = created.document.id;
       const read = await ok(alex, "diagram_read", { documentId: layoutDoc });
+      const writeStarted = Date.now();
       const written = await ok(alex, "diagram_write", {
         documentId: layoutDoc,
         etag: read.etag,
@@ -2139,21 +2141,33 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
         yaml: peers,
         schemaVersion: "1",
       });
-      assert.equal(typeof written.layout.summary, "string");
-      assert.ok(written.layout.advisories > 0, JSON.stringify(written));
+      const writeMs = Date.now() - writeStarted;
+      // The layout summary is advice: `diagram_write` drops it when the report is not back
+      // within LAYOUT_SUMMARY_BUDGET_MS (tools.mjs), as on a loaded machine. Dropped, the
+      // write has waited that budget out; given, it is the saved revision's report below.
+      // (Unit: managed-mcp.test.mjs holds the summary given and the budget kept.)
+      const summarised = Object.hasOwn(written, "layout");
+      if (!summarised)
+        assert.ok(
+          writeMs >= LAYOUT_SUMMARY_BUDGET_MS,
+          `the layout summary is missing after ${writeMs} ms, inside its ${LAYOUT_SUMMARY_BUDGET_MS} ms budget`,
+        );
       // The neutral order-platform fixture carries a story, so the write also
       // answers the ids it gave the story steps.
       // DG-343: a write answers the retry key it ran under (generated when none was given).
       assert.match(written.idempotencyKey, /^[0-9a-f-]{36}$/);
-      assert.deepEqual(Object.keys(written).sort(), [
-        "canvasUrl",
-        "etag",
-        "idempotencyKey",
-        "layout",
-        "revision",
-        "stepIds",
-        "viewUrl",
-      ]);
+      assert.deepEqual(
+        Object.keys(written).sort(),
+        [
+          "canvasUrl",
+          "etag",
+          "idempotencyKey",
+          "layout",
+          "revision",
+          "stepIds",
+          "viewUrl",
+        ].filter((key) => summarised || key !== "layout"),
+      );
 
       const before = await counts();
       const fromYaml = await ok(chris, "layout_report", {
@@ -2162,11 +2176,16 @@ test("hosted MCP on PostgreSQL: the person's own permissions through the route a
       });
       assert.equal(fromYaml.valid, true);
       assert.equal(fromYaml.report.sizing, "estimate");
-      assert.equal(fromYaml.report.summary, written.layout.summary);
-      assert.equal(
-        fromYaml.report.advisories.length,
-        written.layout.advisories,
-      );
+      assert.equal(typeof fromYaml.report.summary, "string");
+      assert.ok(fromYaml.report.advisories.length > 0, JSON.stringify(written));
+      if (summarised) {
+        assert.equal(typeof written.layout.summary, "string");
+        assert.equal(fromYaml.report.summary, written.layout.summary);
+        assert.equal(
+          fromYaml.report.advisories.length,
+          written.layout.advisories,
+        );
+      }
       // A saved diagram: its author and a contributor; a reader of the
       // folder and an outsider get not-found, as a validateYaml revision scope.
       for (const who of [alex, bea]) {

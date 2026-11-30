@@ -42,6 +42,7 @@ import {
   STORY_COMPLETION_EXIT,
   STORY_ID,
   compileStory,
+  firstEnvelopeIds,
   storyFrontMatter,
 } from "../../../server/managed/story-envelope.mjs";
 import type {
@@ -465,7 +466,8 @@ function checkNewId(
       "invalid-id",
       `${what} id must be a lower-case letter followed by letters, digits or hyphens.`,
     );
-  if (ctx.ids.has(id))
+  // DG-462: the ids a slides-only story's first envelope writes are taken too.
+  if (ctx.ids.has(id) || firstEnvelopeIds(ctx.story).includes(id))
     return refuse("duplicate-id", `The story already uses the id ${id}.`);
   return null;
 }

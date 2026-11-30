@@ -19,7 +19,10 @@ import {
   SAMPLE_NAMES,
 } from "../../src/illustration/authoring/samples.mjs";
 import { CORPORATE_THEME } from "../../src/themes/corporate/corporate-theme.mjs";
-import { THEMES } from "../../src/illustration/kit/file-palette.mjs";
+import {
+  drawingPalette,
+  drawingPalettes,
+} from "../../src/themes/drawing-palette.mjs";
 import { checkSvgText } from "../../server/managed/svg-contract.mjs";
 import { audit } from "../../.claude/skills/atlas-illustration/kit/audit.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -91,11 +94,18 @@ test("inline, viewer-compatible and print token selection is explicitly opt-in",
   // DG-357: the screen accent follows the active pack's content theme (a bare variable keeps the
   // standard's colour behind it); the literal pack palette is pinned in
   // the pack's illustration-screen-palette check.
+  // DG-462: the backup behind that variable is the active pack's drawing palette (the toolkit's
+  // own under the neutral pack, which pack/neutral/checks/drawing-palette.test.mjs proves). The
+  // brand profile's inline tokens keep the toolkit's backups; only its print palette is the
+  // pack's (`brandLight`).
   const screenAccent = (scheme) => {
     const role = CORPORATE_THEME.illustration.accent[scheme];
     const variable = role.match(/^var\((--[a-z0-9-]+)\)$/)?.[1];
-    return variable ? `var(${variable}, ${THEMES[scheme].accent})` : role;
+    return variable
+      ? `var(${variable}, ${drawingPalettes()[scheme].accent})`
+      : role;
   };
+  const brandLight = drawingPalette({ profile: BRAND_PROFILE });
   assert.equal(
     M.resolveIllustrationTokens(false).accent,
     screenAccent("light"),
@@ -109,7 +119,7 @@ test("inline, viewer-compatible and print token selection is explicitly opt-in",
   }
   assert.deepEqual(
     M.resolvePrintTokens("whitepaper", BRAND_PROFILE),
-    BRAND_LIGHT,
+    brandLight,
   );
   for (const [result, expected] of [
     [legacy, `--accent:${screenAccent("light")}`],
@@ -127,11 +137,12 @@ test("inline, viewer-compatible and print token selection is explicitly opt-in",
       design: "whitepaper",
     }),
   );
-  assert.ok(printed.includes(`--accent:${BRAND_LIGHT.accent}`));
+  assert.ok(printed.includes(`--accent:${brandLight.accent}`));
   assert.ok(!printed.includes("var(--chart-1"));
 });
 
 test("brand print preserves authored accent overrides across print designs", () => {
+  const brandLight = drawingPalette({ profile: BRAND_PROFILE });
   const brand = buildIllustration(branded("dashboard"));
   for (const design of ["plain", "whitepaper"]) {
     const printed = renderToStaticMarkup(
@@ -142,9 +153,9 @@ test("brand print preserves authored accent overrides across print designs", () 
         slots: { accent: "teal" },
       }),
     );
-    assert.ok(printed.includes(`--accent:${BRAND_LIGHT["accent-2"]}`));
-    assert.ok(!printed.includes(`--accent:${BRAND_LIGHT.accent};`));
-    assert.ok(printed.includes(`--paper:${BRAND_LIGHT.paper}`));
+    assert.ok(printed.includes(`--accent:${brandLight["accent-2"]}`));
+    assert.ok(!printed.includes(`--accent:${brandLight.accent};`));
+    assert.ok(printed.includes(`--paper:${brandLight.paper}`));
   }
 });
 

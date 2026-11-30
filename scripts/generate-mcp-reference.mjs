@@ -14,7 +14,14 @@
  * with those two files as written, server/managed/mcp/skill-sources.mjs, the
  * skill texts the hosted server packs and serves (DG-333 "Served skill"). scripts/tests/mcp-tool-reference.test.mjs
  * runs the same comparison.
+ *
+ * The reference is an upstream artifact: it is written and compared under the neutral
+ * organization (DG-462), whichever pack is active. A fork's pack changes served wording, and a
+ * fork does not regenerate the reference. The pack is read by the test loader's own thread
+ * when the process starts, so the pin is a child process with `ATLAS_PACK=neutral`
+ * (`runPinned`); the in-process functions below read whatever pack the process has.
  */
+import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -162,7 +169,43 @@ export async function staleReferenceFiles() {
   return stale;
 }
 
+/**
+ * Runs this script in a child process under the neutral pack (`--pinned` marks the child) and
+ * returns its result. The child keeps the parent's loader options (`process.execArgv`).
+ */
+function runPinned(args, options = {}) {
+  return spawnSync(
+    process.execPath,
+    [...process.execArgv, fileURLToPath(import.meta.url), ...args, "--pinned"],
+    {
+      encoding: "utf8",
+      ...options,
+      env: { ...process.env, ATLAS_PACK: "neutral" },
+    },
+  );
+}
+
+/** `staleReferenceFiles()` under the neutral organization, whichever pack is active. */
+export function staleReferenceFilesUnderNeutral() {
+  const child = runPinned(["--list"]);
+  if (child.status !== 0)
+    throw new Error(
+      `The reference check did not run under the neutral pack: ${child.stderr || child.error}`,
+    );
+  return JSON.parse(
+    child.stdout.split("\n").findLast((line) => line.startsWith("[")),
+  );
+}
+
 async function main() {
+  if (!process.argv.includes("--pinned")) {
+    const child = runPinned(process.argv.slice(2), { stdio: "inherit" });
+    process.exit(child.status ?? 1);
+  }
+  if (process.argv.includes("--list")) {
+    console.log(JSON.stringify(await staleReferenceFiles()));
+    return;
+  }
   if (process.argv.includes("--check")) {
     const stale = await staleReferenceFiles();
     if (stale.length) {

@@ -23,7 +23,9 @@
  * order. Inserting or reordering slides there moves slide blocks in the body; any operation that
  * needs the envelope (a non-slide scene, a connection, a section, a second route) first writes
  * one with the implicit route as an explicit default route `rt-default` (title `Main` unless the
- * caller names it), at the end of the front matter.
+ * caller names it), at the end of the front matter. Its hidden slides lose `hidden=true`, which
+ * an envelope retires (L-413), and go in source order on a second route `rt-backup` titled
+ * `Backup` (DG-462, `backupRoute` in story-envelope.mjs, which the scene operations share).
  *
  * A card's position is the envelope's `layout` entry for its id (owner decision P14), written as
  * `id: {x: …, y: …}` one per line; a move changes only that entry. A route's `optional` lists the
@@ -35,11 +37,15 @@ import type { Node as YamlNode, Pair, YAMLMap, YAMLSeq } from "yaml";
 import { parsePresentation } from "../../../server/managed/story-source.mjs";
 import type { PresentationSourceSlide } from "../../../server/managed/story-source.mjs";
 import {
+  BACKUP_ROUTE_ID,
+  BACKUP_ROUTE_TITLE,
   DEFAULT_ROUTE_ID,
   STORY_COMPLETION_EXIT,
   STORY_ID,
   STORY_MEANINGS,
+  backupRoute,
   compileStory,
+  firstEnvelopeIds,
   storyFrontMatter,
 } from "../../../server/managed/story-envelope.mjs";
 import type {
@@ -377,7 +383,8 @@ function checkNewId(
       "invalid-id",
       `${what} id ${String(id)} is not an id: a lower-case letter, then up to 63 lower-case letters, digits and hyphens.`,
     );
-  if (ctx.ids.has(id))
+  // DG-462: the ids a slides-only story's first envelope writes are taken too.
+  if (ctx.ids.has(id) || firstEnvelopeIds(ctx.story).includes(id))
     return refuse(
       "duplicate-id",
       `The id ${id} is already used in this story.`,
@@ -733,6 +740,9 @@ function withEnvelope(
   const title = options.defaultRouteTitle ?? "Main";
   if (!title.trim() || /[\r\n]/.test(title))
     return refuse("invalid-value", "A route title is one line of text.");
+  // DG-462: the hidden slides lose `hidden=true` and go on a route of their own.
+  const backup = backupRoute(text, ctx.slides, ctx.ids);
+  if (!backup.ok) return refuse(backup.reason, backup.message, backup.line);
   const route = ctx.story.routes[0]!;
   const eol = ctx.eol;
   const block =
@@ -746,10 +756,31 @@ function withEnvelope(
       ],
       4,
       eol,
-    );
+    ) +
+    (backup.stops.length
+      ? blockItem(
+          [
+            ["id", BACKUP_ROUTE_ID],
+            ["title", textValue(BACKUP_ROUTE_TITLE)],
+            ["stops", backup.stops.map(idValue)],
+          ],
+          4,
+          eol,
+        )
+      : "");
   const at = ctx.front.start + ctx.front.source.length;
-  const edit = { from: at, to: at, insert: block };
-  return { text: applyEdits(text, [edit]).text, edit };
+  const written = applyEdits(text, [
+    { from: at, to: at, insert: block },
+    ...backup.edits,
+  ]);
+  // One splice from the end of the front matter to the last header it changed (input offsets).
+  const to = written.changed!.to - (written.text.length - text.length);
+  const edit = {
+    from: at,
+    to,
+    insert: written.text.slice(at, written.changed!.to),
+  };
+  return { text: written.text, edit };
 }
 
 /** Runs `inner` on the source with an envelope and reports both edits as one result. */
@@ -767,12 +798,19 @@ function onEnvelope(
   // Merge the two spans: the envelope's insertion and the operation's edits.
   const envelopeFrom = prepared.edit.from;
   const envelopeTo = envelopeFrom + prepared.edit.insert.length;
-  const changed = result.changed
-    ? {
-        from: Math.min(envelopeFrom, result.changed.from),
-        to: Math.max(envelopeTo, result.changed.to),
-      }
-    : { from: envelopeFrom, to: envelopeTo };
+  if (!result.changed)
+    return { ...result, changed: { from: envelopeFrom, to: envelopeTo } };
+  // The envelope's end in the operation's text: moved by the operation's edits before it
+  // (DG-462: the envelope edit reaches the slide headers, past the operation's own edits).
+  const { from, to } = result.changed;
+  const shift = result.text.length - prepared.text.length;
+  const end =
+    envelopeTo <= from
+      ? envelopeTo
+      : envelopeTo >= to - shift
+        ? envelopeTo + shift
+        : to;
+  const changed = { from: Math.min(envelopeFrom, from), to: Math.max(end, to) };
   return { ...result, changed };
 }
 

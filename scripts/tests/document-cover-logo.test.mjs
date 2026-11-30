@@ -27,17 +27,40 @@ import {
 } from "../../src/themes/corporate/document-designs.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+// DG-462: what the tests below compare the cover with is the active pack's own, not a literal:
+// the organization's name (`aria-label`, `alt`) is `M.organizationName`, and the pack's logo
+// pieces are pinned in the two graphs: `M` has none and `P` names two, whichever pack is active.
+const NO_PIECES_PLUGIN = {
+  name: "pack-without-logo-pieces",
+  enforce: "pre",
+  load: (id) =>
+    id.endsWith("/server/managed/release-design-files.mjs")
+      ? [
+          "export const PACK_DESIGN_FILES = Object.freeze({});",
+          "export const PACK_DESIGN_LOGO = Object.freeze({});",
+          'export const PACK_DESIGN_PACK_ID = "no-pieces";',
+        ].join("\n")
+      : null,
+};
+
 const M = (
   await runnerImport(
     `${root}/scripts/tests/helpers/document-cover-logo-entry.ts`,
-    { root, configFile: false, logLevel: "error" },
+    {
+      root,
+      configFile: false,
+      logLevel: "error",
+      plugins: [NO_PIECES_PLUGIN],
+    },
   )
 ).module;
+const ORGANIZATION = M.organizationName;
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * The same module graph under an organization pack that names logo pieces for light and dark
  * grounds (`decorations.logo`), as a pack with its own logo does; the repository's test pack
- * names none, so `designLogoSrc` is null under `M`.
+ * names none (`M` is pinned to that), so `designLogoSrc` is null under `M`.
  */
 const PACK_LIGHT = "/icons/design/acme-logo.svg";
 const PACK_DARK = "/icons/design/acme-logo-dark.svg";
@@ -371,7 +394,7 @@ test("place: a logo zone's rect paints the logo on the page box, exactly where t
   const [, place, marker, hidden] = markup.match(HEAD) ?? [];
   assert.equal(
     place,
-    '<span data-slot="document-print-logo-place" role="img" aria-label="Atlas" class="block shrink-0 h-10">',
+    `<span data-slot="document-print-logo-place" role="img" aria-label="${ORGANIZATION}" class="block shrink-0 h-10">`,
     markup,
   );
   assert.equal(
@@ -420,7 +443,9 @@ test("place: a logo zone's rect paints the logo on the page box, exactly where t
     renderToStaticMarkup(
       h(M.PrintCover, { fields: fields(), logo: { art: "theme-mark", rect } }),
     ),
-    /<span data-slot="document-print-logo-place" role="img" aria-label="Atlas" class="block shrink-0 h-10"><span data-slot="atlas-decoration" data-src="design\/theme-mark" data-at="top-left" data-size="0\.2" data-bleed="false" data-x="0\.7" data-y="0\.075"/,
+    new RegExp(
+      `<span data-slot="document-print-logo-place" role="img" aria-label="${escapeRegExp(ORGANIZATION)}" class="block shrink-0 h-10"><span data-slot="atlas-decoration" data-src="design/theme-mark" data-at="top-left" data-size="0\\.2" data-bleed="false" data-x="0\\.7" data-y="0\\.075"`,
+    ),
   );
 });
 
@@ -481,7 +506,7 @@ test("picture: an artwork logo whose file does not load draws the lockup", async
       lockup.getAttribute("class"),
       LOCKUP.match(/class="([^"]+)"/)[1],
     );
-    assert.equal(lockup.getAttribute("aria-label"), "Atlas");
+    assert.equal(lockup.getAttribute("aria-label"), ORGANIZATION);
     act(() => reactRoot.unmount());
   } finally {
     for (const name of names)
@@ -563,7 +588,7 @@ test("picture: a placed logo whose file does not load draws the base lockup in t
   );
   // The placeholder still names the organization, now over a drawn logo.
   assert.equal(place.getAttribute("role"), "img");
-  assert.equal(place.getAttribute("aria-label"), "Atlas");
+  assert.equal(place.getAttribute("aria-label"), ORGANIZATION);
 });
 
 test("picture: a placed logo that does not load swaps in the pack's logo piece once; a failing fallback cannot loop (review G1)", () => {
@@ -700,7 +725,7 @@ test("role: an unplaced inverse logo zone without artwork draws the pack's piece
   ).replace(/^<link rel="preload" as="image" href="[^"]*"\/>/, "");
   assert.equal(
     markup,
-    `<img data-slot="document-print-logo" data-logo="lockup" src="${PACK_DARK}" alt="Atlas" class="block w-auto shrink-0 h-10"/>`,
+    `<img data-slot="document-print-logo" data-logo="lockup" src="${PACK_DARK}" alt="${ORGANIZATION}" class="block w-auto shrink-0 h-10"/>`,
   );
   // The editor's sample page draws the same picture for that zone, anchored and placed.
   for (const zone of [

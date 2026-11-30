@@ -18,6 +18,7 @@ import type { PresentationSourceSlide } from "../../../server/managed/story-sour
 import {
   STORY_ID,
   compileStory,
+  firstEnvelopeIds,
   storyFrontMatter,
 } from "../../../server/managed/story-envelope.mjs";
 import type {
@@ -129,9 +130,13 @@ function read(text: unknown): Ctx | SceneStructureRefusal {
   return { text, eol: eolOf(text), story, slides };
 }
 
-/** Every id a new id must avoid: envelope ids, slide ids and the ids written as `{#...}`. */
+/**
+ * Every id a new id must avoid: envelope ids, slide ids, the ids written as `{#...}` and the
+ * ids a slides-only story's first envelope writes (DG-462).
+ */
 function takenIds(ctx: Ctx): Set<string> {
   const ids = new Set<string>(envelopeIdsOf(ctx.text));
+  for (const id of firstEnvelopeIds(ctx.story)) ids.add(id);
   for (const match of ctx.text.matchAll(BRACE_ID)) ids.add(match[1]!);
   for (const scene of ctx.story.scenes) if (scene.id) ids.add(scene.id);
   for (const section of ctx.story.sections) if (section.id) ids.add(section.id);

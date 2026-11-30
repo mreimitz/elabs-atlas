@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { core } from "@atlas/pack-test-kit";
 
-const { drawingPalette, drawingPalettes } = await core("drawing-palette");
+const drawingPaletteModule = await core("drawing-palette");
+const { drawingPalette, drawingPalettes } = drawingPaletteModule;
 const { BRAND_DARK, BRAND_LIGHT, BRAND_PROFILE, THEMES } = await core(
   "illustration-palette",
 );
@@ -36,4 +37,33 @@ test("a build with the neutral theme's colours equals a build with none", () => 
     });
     assert.equal(themed.svg, plain.svg, profile ?? "standard");
   }
+});
+
+test("under the neutral pack a drawing file's backups repaint to themselves, so every served and written primitive is the source byte for byte", () => {
+  // scripts/tests/drawing-palette-shipped.test.mjs proves each path writes the source repainted in
+  // the active pack's palette; here that palette is the toolkit's own (DG-462).
+  const { repaintDrawingFallbacks } = drawingPaletteModule;
+  const text = Object.entries(THEMES.light)
+    .map(([role, colour]) => `<path fill="var(--${role}, ${colour})"/>`)
+    .join("\n");
+  assert.equal(repaintDrawingFallbacks(text, drawingPalette()), text);
+  assert.equal(
+    repaintDrawingFallbacks(text, drawingPalette({ profile: undefined })),
+    text,
+  );
+});
+
+test("the command line's storage sample builds the same bytes with and without the neutral palette handed over as a file", () => {
+  // scripts/tests/drawing-palette-shipped.test.mjs compares the pack-aware command line with the
+  // plain one given the active pack's palette as a file; under the neutral pack that file is the
+  // toolkit's own palette, so the two builds are one (DG-462). The palette goes through JSON, as a
+  // `--palette` file does.
+  const input = sampleInput("storage");
+  const file = JSON.parse(
+    JSON.stringify(drawingPalette({ profile: input.themeProfile })),
+  );
+  const plain = buildIllustration(input);
+  const themed = buildIllustration(input, { palette: file });
+  assert.ok(plain.svg.length > 0);
+  assert.equal(themed.svg, plain.svg);
 });

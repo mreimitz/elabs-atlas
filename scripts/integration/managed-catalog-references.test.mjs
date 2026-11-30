@@ -275,9 +275,16 @@ test("a diagram saves with an entry of every Public/Catalog file", async (t) => 
   assert.equal(seeded.seeded, true);
   const unconverted = () =>
     store.read((tx) => tx.hostedCatalog.unconvertedSources({ tenantId }));
-  for (let visit = 0; visit < 10 && (await unconverted()).length; visit++) {
+  // A visit converts files for at most its read budget (catalog-publisher.mjs,
+  // CONVERT_READ_BUDGET_MS) and always starts the first, so how many visits it takes depends
+  // on the machine's speed and the pack's catalog: visit until none is left, each visit
+  // converting at least one.
+  for (let left = (await unconverted()).length; left > 0;) {
     const visited = await get(gail, "/api/v1/public");
     assert.equal(visited.status, 200, visited.body);
+    const after = (await unconverted()).length;
+    assert.ok(after < left, `a Public read converted none of ${left} files`);
+    left = after;
   }
   assert.deepEqual(await unconverted(), []);
 
@@ -294,30 +301,51 @@ test("a diagram saves with an entry of every Public/Catalog file", async (t) => 
   // goes to the Personal root (before: Personal › Diagrams).
   const diagrams = area.json.root;
   const writes = composed.dependencies.writes;
-  // Directory evidence is short-lived in the harness: authenticate again for every call.
-  const actor = () => identity.authenticate({ sessionToken: bob.token });
+  // Directory evidence is short-lived in the harness (evidenceMaxAgeMs, 10 s): authenticate
+  // again for every call. A call that outlives its evidence, as one save can on a loaded
+  // machine, is refused with authentication-required and writes nothing; a client then
+  // authenticates again and repeats it, and so does `asBob`. It repeats only that refusal,
+  // and only when the evidence it ran with had really expired; any other answer is the
+  // call's own.
+  const asBob = async (run) => {
+    for (let attempt = 1; ; attempt++) {
+      const who = await identity.authenticate({ sessionToken: bob.token });
+      try {
+        return await run(who);
+      } catch (error) {
+        const outlived =
+          error?.code === "authentication-required" &&
+          who.expiresAt <= Date.now();
+        if (!outlived || attempt === 3) throw error;
+      }
+    }
+  };
   const diagram = (title, reference) =>
     `diagram: "1"\ntitle: ${JSON.stringify(title)}\nzones:\n  - id: z\n    owner: customer\n    kind: on-prem\n    title: Zone\n    children:\n      - id: n\n        ref: ${reference}\n`;
   const save = async (title, yaml, dependencySelections) =>
     (
-      await writes.createDocument({
-        actor: await actor(),
-        input: {
-          folderId: diagrams.id,
-          title,
-          kind: "diagram",
-          yaml,
-          schemaVersion: "1",
-          dependencySelections,
-        },
-        requestId: randomUUID(),
-      })
+      await asBob((actor) =>
+        writes.createDocument({
+          actor,
+          input: {
+            folderId: diagrams.id,
+            title,
+            kind: "diagram",
+            yaml,
+            schemaVersion: "1",
+            dependencySelections,
+          },
+          requestId: randomUUID(),
+        }),
+      )
     ).value;
   const validate = async (yaml, dependencySelections) =>
-    query.validate({
-      actor: await actor(),
-      input: { yaml, schemaVersion: "1", dependencySelections },
-    });
+    asBob((actor) =>
+      query.validate({
+        actor,
+        input: { yaml, schemaVersion: "1", dependencySelections },
+      }),
+    );
   const pin = (file) => ({
     descriptor: {
       format: "atlas-catalog-v1",
@@ -478,21 +506,23 @@ test("a diagram saves with an entry of every Public/Catalog file", async (t) => 
           "SELECT (SELECT count(*) FROM documents) AS documents, (SELECT count(*) FROM revisions) AS revisions, (SELECT count(*) FROM revision_catalog_snapshots) AS snapshots, (SELECT count(*) FROM catalog_reference_edges) AS pins, (SELECT count(*) FROM audit) AS audit, (SELECT count(*) FROM event_outbox) AS events",
         )
       ).rows[0];
-    const created = await writes.createDocument({
-      actor: await actor(),
-      input: {
-        folderId: diagrams.id,
-        title: "Connectivity (dry runs)",
-        kind: "diagram",
-        yaml,
-        schemaVersion: "1",
-        dependencySelections: [],
-      },
-      requestId: randomUUID(),
-    });
+    const created = await asBob((actor) =>
+      writes.createDocument({
+        actor,
+        input: {
+          folderId: diagrams.id,
+          title: "Connectivity (dry runs)",
+          kind: "diagram",
+          yaml,
+          schemaVersion: "1",
+          dependencySelections: [],
+        },
+        requestId: randomUUID(),
+      }),
+    );
     const before = await counts();
     const dryCreate = (selections = []) =>
-      actor().then((who) =>
+      asBob((who) =>
         writes.createDocument({
           actor: who,
           input: {
@@ -521,19 +551,21 @@ test("a diagram saves with an entry of every Public/Catalog file", async (t) => 
     const edited = yaml.replace('title: "Connectivity"', "title: Edited");
     assert.notEqual(edited, yaml);
     assert.deepEqual(
-      await writes.saveRevision({
-        actor: await actor(),
-        documentId: created.value.id,
-        input: {
-          yaml: edited,
-          schemaVersion: "1",
-          expectedRevisionId: created.value.headRevisionId,
-          summary: "",
-        },
-        ifMatch: created.etag,
-        requestId: randomUUID(),
-        dryRun: true,
-      }),
+      await asBob((actor) =>
+        writes.saveRevision({
+          actor,
+          documentId: created.value.id,
+          input: {
+            yaml: edited,
+            schemaVersion: "1",
+            expectedRevisionId: created.value.headRevisionId,
+            summary: "",
+          },
+          ifMatch: created.etag,
+          requestId: randomUUID(),
+          dryRun: true,
+        }),
+      ),
       { dryRun: true, valid: true, diagnostics: [] },
     );
     assert.deepEqual(await counts(), before);
@@ -556,18 +588,20 @@ test("a diagram saves with an entry of every Public/Catalog file", async (t) => 
     assert.equal(deferred.stage, "callback");
     assert.equal(reached, false);
     // The same etag and head still save for real: the dry run changed nothing.
-    const saved = await writes.saveRevision({
-      actor: await actor(),
-      documentId: created.value.id,
-      input: {
-        yaml: edited,
-        schemaVersion: "1",
-        expectedRevisionId: created.value.headRevisionId,
-        summary: "",
-      },
-      ifMatch: created.etag,
-      requestId: randomUUID(),
-    });
+    const saved = await asBob((actor) =>
+      writes.saveRevision({
+        actor,
+        documentId: created.value.id,
+        input: {
+          yaml: edited,
+          schemaVersion: "1",
+          expectedRevisionId: created.value.headRevisionId,
+          summary: "",
+        },
+        ifMatch: created.etag,
+        requestId: randomUUID(),
+      }),
+    );
     assert.equal(typeof saved.value.id, "string");
     assert.equal(
       Number((await counts()).revisions),

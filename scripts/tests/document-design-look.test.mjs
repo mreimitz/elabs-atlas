@@ -14,12 +14,28 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+// DG-462: these tests draw a logo zone with no picture, so the lockup shows. Whether the active
+// pack names logo pieces (`decorations.logo`) would change that, so the graph is pinned to a pack
+// that names none, whichever pack is active (document-cover-logo.test.mjs covers pieces).
+const NO_PIECES_PLUGIN = {
+  name: "pack-without-logo-pieces",
+  enforce: "pre",
+  load: (id) =>
+    id.endsWith("/server/managed/release-design-files.mjs")
+      ? [
+          "export const PACK_DESIGN_FILES = Object.freeze({});",
+          "export const PACK_DESIGN_LOGO = Object.freeze({});",
+          'export const PACK_DESIGN_PACK_ID = "no-pieces";',
+        ].join("\n")
+      : null,
+};
 const load = async (path) =>
   (
     await runnerImport(`${root}/${path}`, {
       root,
       configFile: false,
       logLevel: "error",
+      plugins: [NO_PIECES_PLUGIN],
     })
   ).module;
 const Look = await load("src/design/document-look.tsx");

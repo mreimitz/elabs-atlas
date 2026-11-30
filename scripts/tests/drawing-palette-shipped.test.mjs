@@ -4,7 +4,9 @@
  * are served (the dev server, a build that copies `public/`, the managed release's icons), and
  * the pack-aware command line (`scripts/illustration-author-pack.mjs`) hands the toolkit the
  * pack's palette. Each path is checked with a palette that is not the neutral one, and the
- * neutral pack's output is checked to be the source, byte for byte.
+ * output without a palette is checked to be the source repainted in the active pack's palette
+ * (DG-462). That the neutral pack's palette is the toolkit's own, so its output is the source byte
+ * for byte, is pack/neutral/checks/drawing-palette.test.mjs.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -73,18 +75,17 @@ function assertPainted(text, name, palette) {
   );
 }
 
-test("the shipped primitives carry only the neutral backups, which the neutral pack keeps", () => {
+test("the shipped primitives carry only the toolkit's backups, and the active pack's palette repaints exactly those", () => {
   assert.equal(STEMS.length, 8);
-  assert.deepEqual(drawingPalette(), THEMES.light);
+  // The active pack's palette: the toolkit's own under the neutral pack (a pack check proves it).
+  const active = drawingPalette();
+  assert.deepEqual(Object.keys(active), [...PALETTE_ROLES]);
   for (const name of STEMS) {
     for (const [, role, colour] of fallbacks(source(name))) {
       assert.ok(PALETTE_ROLES.includes(role), `${name}: role ${role}`);
       assert.equal(colour, THEMES.light[role], `${name} ${role}`);
     }
-    assert.equal(
-      repaintDrawingFallbacks(source(name), drawingPalette()),
-      source(name),
-    );
+    assertPainted(repaintDrawingFallbacks(source(name), active), name, active);
   }
 });
 
@@ -154,10 +155,11 @@ test("the dev server answers a primitive drawing in the pack's colours", async (
     ).handled,
     false,
   );
-  const neutral = primitivesMiddleware({ publicDir: join(root, "public") });
+  // Without a palette it answers in the active pack's colours (the source itself under neutral).
+  const packed = primitivesMiddleware({ publicDir: join(root, "public") });
   assert.equal(
-    (await call(neutral, `/icons/illustration-primitives/${STEMS[0]}`)).body,
-    source(STEMS[0]),
+    (await call(packed, `/icons/illustration-primitives/${STEMS[0]}`)).body,
+    repaintDrawingFallbacks(source(STEMS[0]), drawingPalette()),
   );
 });
 
@@ -212,14 +214,15 @@ test("the managed release's icons carry the primitives in the pack's colours, th
     readFileSync(join(dir, "painted/icons/design/data-lines.svg"), "utf8"),
     readFileSync(join(root, "public/icons/design/data-lines.svg"), "utf8"),
   );
-  await writeReleaseIcons({ outDir: join(dir, "neutral") });
+  // Without a palette: the active pack's colours (the source itself under neutral).
+  await writeReleaseIcons({ outDir: join(dir, "packed") });
   for (const name of STEMS)
     assert.equal(
       readFileSync(
-        join(dir, "neutral/icons/illustration-primitives", name),
+        join(dir, "packed/icons/illustration-primitives", name),
         "utf8",
       ),
-      source(name),
+      repaintDrawingFallbacks(source(name), drawingPalette()),
     );
 });
 
@@ -271,9 +274,17 @@ test("the pack-aware command line hands the toolkit the pack's palette for the i
     file,
   ]);
   assert.equal(asked.length, before);
-  // Under the neutral pack the entry builds what the toolkit builds.
+  // Without a palette the entry builds what the toolkit builds with the active pack's palette
+  // as a file (the toolkit's own defaults under the neutral pack).
+  const activeFile = join(scratch(t), "active.json");
+  writeFileSync(
+    activeFile,
+    JSON.stringify(
+      drawingPalette({ profile: sampleInput("storage").themeProfile }),
+    ),
+  );
   assert.equal(
     svgOf(t, (argv) => packMain(argv), ["--sample", "storage"]),
-    svgOf(t, main, ["--sample", "storage"]),
+    svgOf(t, main, ["--sample", "storage", "--palette", activeFile]),
   );
 });

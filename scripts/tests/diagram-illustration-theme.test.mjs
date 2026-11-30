@@ -18,6 +18,8 @@ import {
   resolveTheme,
 } from "../../src/spec/theme-resolution.mjs";
 import { brandProperty, emitThemeRoot } from "../../src/spec/theme-css.mjs";
+import { drawingPalette } from "../../src/themes/drawing-palette.mjs";
+import { BRAND_PROFILE } from "../../src/illustration/kit/file-palette.mjs";
 
 // Through the namespace, not named imports: a tree without an export fails the tests that use it
 // and not the whole file's load.
@@ -66,16 +68,21 @@ const eventEffective = () => {
 const ACCENT = { light: "#7B2D8E", dark: "#B784C6" };
 
 test("under the default theme a brand asset and a printed drawing keep their own palettes", async () => {
+  // The brand profile's seven colours are its screen tokens' values in the base theme, so they are
+  // the active pack's (DG-462): the toolkit's own BRAND_LIGHT under the neutral pack, which
+  // pack/neutral/checks/drawing-palette.test.mjs proves.
+  const brandLight = drawingPalette({ profile: BRAND_PROFILE });
   const { resolveIllustrationTokens, resolvePrintTokens } = await load(
     "src/illustration/inline/tokens.ts",
   );
   const { printTokens } = await load("src/illustration/inline/print-tokens.ts");
-  const { BRAND_LIGHT, BRAND_PROFILE, brandScreenTokens } = await load(
+  const { BRAND_PROFILE: profile, brandScreenTokens } = await load(
     "src/illustration/authoring/profiles-v1.mjs",
   );
+  assert.equal(profile, BRAND_PROFILE);
   for (const design of ["plain", "whitepaper"])
     assert.deepEqual(resolvePrintTokens(design), printTokens(design));
-  assert.deepEqual(resolvePrintTokens("plain", BRAND_PROFILE), BRAND_LIGHT);
+  assert.deepEqual(resolvePrintTokens("plain", BRAND_PROFILE), brandLight);
   for (const dark of [false, true])
     assert.deepEqual(
       resolveIllustrationTokens(dark, BRAND_PROFILE),
@@ -86,7 +93,7 @@ test("under the default theme a brand asset and a printed drawing keep their own
     assert.deepEqual(illustrationDelta(scheme, CONTENT_THEME), {});
   assert.deepEqual(
     resolvePrintTokens("plain", BRAND_PROFILE, CONTENT_THEME),
-    BRAND_LIGHT,
+    brandLight,
   );
 });
 

@@ -4,7 +4,7 @@ title: "Core tests pass under an organization pack"
 description: "Every core unit test passes with a fork's pack active as well as with the neutral pack, and no product test depends on upstream's planning bundle."
 tags: ["roadmap", "DG-462"]
 timestamp: "2026-11-29T08:33:35Z"
-status: "planned"
+status: "active"
 mcp: "n/a: test repairs, no hosted capability added"
 ---
 

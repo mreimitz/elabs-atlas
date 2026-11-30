@@ -24,10 +24,14 @@ import type { Node as YamlNode, Pair, YAMLMap, YAMLSeq } from "yaml";
 import { parsePresentation } from "../../../server/managed/story-source.mjs";
 import type { PresentationSourceSlide } from "../../../server/managed/story-source.mjs";
 import {
+  BACKUP_ROUTE_ID,
+  BACKUP_ROUTE_TITLE,
   DEFAULT_ROUTE_ID,
   STORY_COMPLETION_EXIT,
   STORY_ID,
+  backupRoute,
   compileStory,
+  firstEnvelopeIds,
   storyFrontMatter,
 } from "../../../server/managed/story-envelope.mjs";
 import type {
@@ -509,6 +513,9 @@ function withEnvelope(
   const title = options.defaultRouteTitle ?? "Main";
   if (!title.trim() || /[\r\n]/.test(title))
     return refuse("invalid-value", "A route title is one line of text.");
+  // DG-462: the hidden slides lose `hidden=true` and go on a route of their own.
+  const backup = backupRoute(text, ctx.slides, ctx.ids);
+  if (!backup.ok) return refuse(backup.reason, backup.message, backup.line);
   const route = ctx.story.routes[0]!;
   const eol = ctx.eol;
   const block =
@@ -522,10 +529,31 @@ function withEnvelope(
       ],
       4,
       eol,
-    );
+    ) +
+    (backup.stops.length
+      ? blockItem(
+          [
+            ["id", BACKUP_ROUTE_ID],
+            ["title", textValue(BACKUP_ROUTE_TITLE)],
+            ["stops", backup.stops.map(idValue)],
+          ],
+          4,
+          eol,
+        )
+      : "");
   const at = ctx.front.start + ctx.front.source.length;
-  const edit = { from: at, to: at, insert: block };
-  return { text: applyEdits(text, [edit]).text, edit };
+  const written = applyEdits(text, [
+    { from: at, to: at, insert: block },
+    ...backup.edits,
+  ]);
+  // One splice from the end of the front matter to the last header it changed (input offsets).
+  const to = written.changed!.to - (written.text.length - text.length);
+  const edit = {
+    from: at,
+    to,
+    insert: written.text.slice(at, written.changed!.to),
+  };
+  return { text: written.text, edit };
 }
 
 function onEnvelope(
@@ -541,12 +569,19 @@ function onEnvelope(
   if (!result.ok || !prepared.edit) return result;
   const envelopeFrom = prepared.edit.from;
   const envelopeTo = envelopeFrom + prepared.edit.insert.length;
-  const changed = result.changed
-    ? {
-        from: Math.min(envelopeFrom, result.changed.from),
-        to: Math.max(envelopeTo, result.changed.to),
-      }
-    : { from: envelopeFrom, to: envelopeTo };
+  if (!result.changed)
+    return { ...result, changed: { from: envelopeFrom, to: envelopeTo } };
+  // The envelope's end in the operation's text: moved by the operation's edits before it
+  // (DG-462: the envelope edit reaches the slide headers, past the operation's own edits).
+  const { from, to } = result.changed;
+  const shift = result.text.length - prepared.text.length;
+  const end =
+    envelopeTo <= from
+      ? envelopeTo
+      : envelopeTo >= to - shift
+        ? envelopeTo + shift
+        : to;
+  const changed = { from: Math.min(envelopeFrom, from), to: Math.max(end, to) };
   return { ...result, changed };
 }
 
@@ -861,7 +896,11 @@ export function insertSection(
       "invalid-id",
       `The new section's id ${String(id)} is not an id: a lower-case letter, then up to 63 lower-case letters, digits and hyphens.`,
     );
-  if (ctx.ids.has(id) || ctx.story.sections.some((s) => s.id === id))
+  if (
+    ctx.ids.has(id) ||
+    ctx.story.sections.some((s) => s.id === id) ||
+    firstEnvelopeIds(ctx.story).includes(id) // DG-462
+  )
     return refuse(
       "duplicate-id",
       `The id ${id} is already used in this story.`,

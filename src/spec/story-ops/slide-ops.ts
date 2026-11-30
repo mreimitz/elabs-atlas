@@ -36,6 +36,7 @@ import type { Node as YamlNode, Pair, YAMLMap } from "yaml";
 import {
   addPresentationIds,
   parsePresentation,
+  seededRandomId,
   walkSlide,
 } from "../../../server/managed/story-source.mjs";
 import type { PresentationSourceSlide } from "../../../server/managed/story-source.mjs";
@@ -445,30 +446,6 @@ const success = (
 
 // ---------------------------------------------------------------------------------------------
 // New ids (the save-time id pass, seeded by the source and the operation)
-
-const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz";
-
-/** A deterministic `randomId(length)` for `addPresentationIds`, seeded by `seed`. */
-function seededRandomId(seed: string): (length: number) => string {
-  // FNV-1a over the seed, then mulberry32.
-  let state = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i++) {
-    state ^= seed.charCodeAt(i);
-    state = Math.imul(state, 0x01000193) >>> 0;
-  }
-  const next = (): number => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return (length) => {
-    let out = "";
-    while (out.length < length) out += BASE36[Math.floor(next() * 36)]!;
-    return out;
-  };
-}
 
 const ID_VALUE = /^[a-z][a-z0-9]*-[a-z0-9-]{1,62}$/;
 

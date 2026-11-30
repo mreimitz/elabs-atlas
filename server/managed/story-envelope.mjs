@@ -46,7 +46,9 @@
  * default, and it has no sections, connections or beats beyond the slides' own beats. A
  * hidden slide is a scene off that route; the story stage does not run here, so it raises no
  * L-405. Nothing is written back. In an envelope with routes (`rt-default` included),
- * `hidden=true` is retired (L-413): the slide is off every route, whatever the routes list.
+ * `hidden=true` is retired (L-413): the slide is off every route, whatever the routes list. The
+ * first envelope the story operations write moves the hidden slides to a route of their own
+ * (`backupRoute`, DG-462).
  */
 import {
   Document,
@@ -60,6 +62,7 @@ import {
 } from "yaml";
 import { yamlWriteProblem } from "./safe-yaml.mjs";
 import { checkStoryGraph, storyDiagnostic } from "./story-diagnostics.mjs";
+import { addPresentationIds, seededRandomId } from "./story-source.mjs";
 
 export const STORY_ID = /^[a-z][a-z0-9-]{0,63}$/;
 export const STORY_ID_PREFIXES = Object.freeze({
@@ -81,6 +84,9 @@ export const STORY_SCENE_TYPES = Object.freeze([
 ]);
 export const STORY_MEANINGS = Object.freeze(["continue", "explore", "goto"]);
 export const DEFAULT_ROUTE_ID = "rt-default";
+/** DG-462: the route a slides-only story's first envelope lists its hidden slides on. */
+export const BACKUP_ROUTE_ID = "rt-backup";
+export const BACKUP_ROUTE_TITLE = "Backup";
 export const STORY_COMPLETION_EXIT = "done";
 
 // DG-371 (RS-32 autoplay contract section 1): how long a scene shows when a session plays the
@@ -248,6 +254,76 @@ export function storySlides(slides = []) {
       beats: Number.isInteger(slide.beats) && slide.beats > 0 ? slide.beats : 1,
     };
   });
+}
+
+/**
+ * DG-462 (owner decision): what a slides-only story's first envelope does with its hidden
+ * slides. `hidden=true` is retired once the story has routes (L-413), so the envelope writer
+ * removes that token from each hidden slide's header and lists the slides, in source order, on
+ * one more route `BACKUP_ROUTE_ID` titled `BACKUP_ROUTE_TITLE`. A hidden slide without an id
+ * gets one from the save-time id pass (`addPresentationIds`, seeded by the source, so the same
+ * source always gets the same id). `slides` are the parser's (`parsePresentation(text).slides`)
+ * and `ids` every id the story uses. Returns `{ ok: true, stops, edits }`: the backup route's
+ * stops (none when no slide is hidden, and then no route is written) and the splices `{ from,
+ * to, insert }` in `text`. Refuses, writing nothing, when `BACKUP_ROUTE_ID` is already an id of
+ * the story (the route would collide with it). A header that does not parse is edited as far as
+ * it parses: a second `hidden` token, which the parser skips, stays (L-413, as before).
+ */
+export function backupRoute(text, slides, ids) {
+  const stops = [];
+  const edits = [];
+  const reserved = [...ids];
+  const randomId = seededRandomId(`backupRoute\u0000${text}`);
+  for (const slide of slides) {
+    const header = slide.attributes;
+    const hidden = header?.attributes?.find((a) => a.key === "hidden");
+    if (hidden?.value !== "true") continue;
+    const quoted = hidden.valueRange
+      ? text[hidden.valueRange[1]] === '"' || text[hidden.valueRange[1]] === "'"
+      : false;
+    let to = hidden.valueRange
+      ? hidden.valueRange[1] + (quoted ? 1 : 0)
+      : hidden.at + hidden.key.length;
+    let from = hidden.at;
+    if (/[ \t]/.test(text[from - 1] ?? "")) from -= 1;
+    else if (/[ \t]/.test(text[to] ?? "")) to += 1;
+    let id = header.id;
+    if (!id) {
+      id = addPresentationIds("---\n---\n\n---\n", { randomId, reserved })
+        .added[0].id;
+      reserved.push(id);
+      // A hidden slide's header has braces: the id goes first inside them.
+      const open = header.braceRange[0] + 1;
+      const rest =
+        text.slice(open, from) + text.slice(to, header.braceRange[1] - 1);
+      edits.push({
+        from: open,
+        to: open,
+        insert: rest.trim() ? `#${id} ` : `#${id}`,
+      });
+    }
+    stops.push(id);
+    edits.push({ from, to, insert: "" });
+  }
+  if (stops.length && ids.has(BACKUP_ROUTE_ID))
+    return {
+      ok: false,
+      reason: "duplicate-id",
+      message: `The id ${BACKUP_ROUTE_ID} is already used in this story; the first envelope lists the hidden slides on a route of that id. Rename it first.`,
+    };
+  return { ok: true, stops, edits };
+}
+
+/**
+ * The ids a slides-only story's first envelope writes (DG-462): `rt-default`, and `rt-backup`
+ * when a slide is hidden; none once the story has an envelope. A new id must avoid them, or
+ * the first envelope would write it twice (L-401).
+ */
+export function firstEnvelopeIds(story) {
+  if (!story || story.envelope) return [];
+  return story.scenes.some((scene) => scene.type === "slide" && scene.hidden)
+    ? [DEFAULT_ROUTE_ID, BACKUP_ROUTE_ID]
+    : [DEFAULT_ROUTE_ID];
 }
 
 // Beat 0 is the scene's entry, so a slide's beats are 1..beats-1.

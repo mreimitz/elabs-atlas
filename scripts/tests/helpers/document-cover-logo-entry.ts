@@ -29,3 +29,5 @@ export {
   imagesSettled,
   within,
 } from "../../../src/managed/document-export/print-settle";
+// The active pack's organization name, as the cover logo names it (DG-462).
+export { organizationName } from "../../../src/pack/wording";

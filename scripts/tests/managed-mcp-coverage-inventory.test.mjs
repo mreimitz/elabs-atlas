@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
 import { managedRouteFragments } from "../../server/managed/routes/index.mjs";
+import {
+  contractOperations,
+  plannedProblems,
+} from "./helpers/managed-mcp-coverage.mjs";
 
 /**
  * DG-343 (coverage test without blind spots), two checks the operation walk in
@@ -17,26 +21,17 @@ import { managedRouteFragments } from "../../server/managed/routes/index.mjs";
  *    a new route silently. A mounted route needs a contract operation or a
  *    recorded exclusion (`x-managed-mcp.exclusions.browserRoutes`); a recorded
  *    exclusion must be mounted, so the record cannot go stale either.
- * 2. Planned entries. A `x-managed-mcp.exclusions.planned` entry must point at
- *    an open roadmap item whose item.md names every operation of the entry.
+ * 2. Planned entries. A `x-managed-mcp.exclusions.planned` entry must carry a
+ *    roadmap item id and name only contract operations. That the item is open and
+ *    names every operation reads planning/, so it is the history check
+ *    scripts/history-checks/planning/mcp-planned-items.test.mjs (DG-462).
  */
 
 const root = join(import.meta.dirname, "..", "..");
 const contract = JSON.parse(
   readFileSync(join(root, "schema/managed-api.v1.json"), "utf8"),
 );
-const METHODS = ["get", "put", "post", "patch", "delete", "head"];
-
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function contractOperations(spec) {
-  const found = new Map();
-  for (const [path, item] of Object.entries(spec.paths))
-    for (const method of METHODS)
-      if (item[method])
-        found.set(`${method.toUpperCase()} ${path}`, item[method]);
-  return found;
-}
 
 /**
  * The recorded browser-route exclusions: the contract's
@@ -86,49 +81,6 @@ export function inventoryProblems(mounted, spec, exclusions) {
     if (!mountedKeys.has(key))
       problems.push(`${key}: excluded but not mounted`);
   return problems;
-}
-
-/** Problems of the planned entries; `read` returns an item's text for a roadmap id. */
-export function plannedProblems(spec, read) {
-  const problems = [];
-  const operations = new Set(
-    [...contractOperations(spec).values()].map((op) => op.operationId),
-  );
-  for (const entry of spec["x-managed-mcp"].exclusions.planned) {
-    const where = `planned ${entry.family}`;
-    if (!/^DG-\d+$/.test(entry.workItem)) {
-      problems.push(`${where}: ${entry.workItem} is not a roadmap item id`);
-      continue;
-    }
-    const item = read(entry.workItem);
-    if (item === undefined) {
-      problems.push(`${where}: ${entry.workItem} is not an open roadmap item`);
-      continue;
-    }
-    for (const id of entry.operations) {
-      if (!operations.has(id))
-        problems.push(`${where}: ${id} is not a contract operation`);
-      else if (!item.includes(id))
-        problems.push(`${where}: ${entry.workItem} does not name ${id}`);
-    }
-  }
-  return problems;
-}
-
-/**
- * The item.md text of an open roadmap item (not retired, not done or archived).
- * A retired item counts as closed without a status check: /complete-roadmap
- * moves its folder into planning/Roadmap/completed/, which this lookup never
- * reads (it lists only planning/Roadmap's own entries), so it is not found.
- */
-function readOpenItem(id) {
-  const roadmap = join(root, "planning/Roadmap");
-  const dir = readdirSync(roadmap).find((name) => name.startsWith(`${id}-`));
-  const file = dir && join(roadmap, dir, "item.md");
-  if (!file || !existsSync(file)) return undefined;
-  const text = readFileSync(file, "utf8");
-  const status = /^status:\s*"([^"]+)"/m.exec(text)?.[1];
-  return status && !["done", "archived"].includes(status) ? text : undefined;
 }
 
 const mounted = managedRouteFragments.flat();
@@ -222,35 +174,36 @@ test("a mounted route outside the contract and the record fails the inventory (t
   );
 });
 
-test("a planned entry points at an open roadmap item that names its operations (DG-343)", () => {
+test("a planned entry carries a roadmap item id and names contract operations (DG-343)", () => {
   const { planned } = contract["x-managed-mcp"].exclusions;
   assert.ok(planned.length > 0);
-  assert.deepEqual(plannedProblems(contract, readOpenItem), []);
+  assert.deepEqual(plannedProblems(contract), []);
 });
 
-test("a planned entry pointed at an unrelated or closed item fails (the review's second scratch change)", () => {
+test("a planned entry with a malformed item id, no operation or an unknown operation fails (the review's second scratch change)", () => {
   const entry = contract["x-managed-mcp"].exclusions.planned[0];
-  const scratch = (workItem) => ({
+  const scratch = (changes) => ({
     ...contract,
     "x-managed-mcp": {
       ...contract["x-managed-mcp"],
       exclusions: {
         ...contract["x-managed-mcp"].exclusions,
-        planned: [{ ...entry, workItem }],
+        planned: [{ ...entry, ...changes }],
       },
     },
   });
-  // An open item that exists but does not name the operations.
-  const unrelated = plannedProblems(scratch("DG-343"), readOpenItem);
-  assert.equal(unrelated.length, entry.operations.length);
-  assert.match(unrelated[0], /DG-343 does not name /);
-  // An item that does not exist or is retired.
   assert.match(
-    plannedProblems(scratch("DG-335"), readOpenItem)[0],
-    /DG-335 is not an open roadmap item/,
+    plannedProblems(scratch({ workItem: "roadmap-1" }))[0],
+    /roadmap-1 is not a roadmap item id/,
   );
   assert.match(
-    plannedProblems(scratch("DG-999999"), readOpenItem)[0],
-    /not an open roadmap item/,
+    plannedProblems(scratch({ operations: [] }))[0],
+    /names no operation/,
+  );
+  assert.deepEqual(
+    plannedProblems(scratch({ operations: ["scratchUnknownOperation"] })),
+    [
+      `planned ${entry.family}: scratchUnknownOperation is not a contract operation`,
+    ],
   );
 });

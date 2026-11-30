@@ -1113,3 +1113,160 @@ test("DG-411: the page's New section (insertSection, then insertScene into it) e
   assert.deepEqual(newCodes(SECTIONED, result.text), []);
   assert.deepEqual(l501(result.text), []);
 });
+
+/** A slides-only story whose second and fourth slides are hidden (DG-462). */
+const HIDDEN = `---
+kind: customer-pitch
+template: corporate
+title: "Hidden slides"
+customer: ""
+---
+
+--- {#s-open layout=cover}
+# Open
+
+--- {#s-spare layout=title-content hidden=true}
+# Spare
+
+--- {#s-main layout=title-content}
+# Main
+
+--- {#s-extra hidden=true layout=title-content}
+# Extra
+`;
+
+/** The routes of a story, without where they are written. */
+const routesOf = (text) =>
+  storyOf(text).story.routes.map(({ id, title, default: main, stops }) => ({
+    id,
+    title,
+    default: main,
+    stops,
+  }));
+
+test("DG-462: the first envelope puts a slides-only story's hidden slides on a Backup route, without L-413 or L-405", async () => {
+  for (const [name, written] of [
+    ["layoutMove", layoutMove(HIDDEN, { id: "s-open", x: 120, y: 40 })],
+    [
+      "insertSection",
+      insertSection(HIDDEN, { id: "se-new", title: "New", after: "s-main" }),
+    ],
+  ]) {
+    assert.equal(written.ok, true, `${name}: ${written.message}`);
+    assert.doesNotMatch(written.text, /hidden=/, `${name} keeps hidden`);
+    assert.ok(
+      written.text.includes("--- {#s-spare layout=title-content}\n"),
+      `${name}: the header loses only hidden=true`,
+    );
+    assert.ok(
+      written.text.includes("--- {#s-extra layout=title-content}\n"),
+      `${name}: the header loses only hidden=true`,
+    );
+    const [main, backup, ...rest] = routesOf(written.text);
+    assert.equal(main.id, "rt-default", name);
+    assert.equal(main.default, true, name);
+    assert.deepEqual(main.stops.slice(0, 2), ["s-open", "s-main"], name);
+    assert.deepEqual(
+      backup,
+      {
+        id: "rt-backup",
+        title: "Backup",
+        default: false,
+        stops: ["s-spare", "s-extra"],
+      },
+      name,
+    );
+    assert.deepEqual(rest, [], name);
+    const codes = storyDiagnostics(written.text).map((d) => d.code);
+    assert.ok(!codes.includes("L-413"), `${name}: ${codes}`);
+    assert.ok(!codes.includes("L-405"), `${name}: ${codes}`);
+    assert.deepEqual(newCodes(HIDDEN, written.text), [], name);
+    // The reported span holds every edit: outside it the bytes are the input's.
+    const { from, to } = written.changed;
+    assert.equal(written.text.slice(0, from), HIDDEN.slice(0, from), name);
+    assert.equal(
+      written.text.slice(to),
+      HIDDEN.slice(HIDDEN.length - (written.text.length - to)),
+      name,
+    );
+  }
+  // Without hidden slides the first envelope writes no Backup route.
+  const slidesOnly = await read("tests/fixtures/stories/slides-only.md");
+  const moved = layoutMove(slidesOnly, { id: "s-first", x: 0, y: 0 });
+  assert.equal(moved.ok, true, moved.message);
+  assert.deepEqual(
+    routesOf(moved.text).map((r) => r.id),
+    ["rt-default"],
+  );
+});
+
+test("DG-462: a slides-only story that already uses the id rt-backup is refused, and nothing is written", () => {
+  const taken = HIDDEN.replace("#s-main", "#rt-backup");
+  for (const written of [
+    layoutMove(taken, { id: "s-open", x: 120, y: 40 }),
+    insertSection(taken, { id: "se-new", title: "New", after: "s-open" }),
+  ]) {
+    assert.equal(written.ok, false);
+    assert.equal(written.reason, "duplicate-id");
+    assert.match(written.message, /rt-backup/);
+  }
+});
+
+test("DG-462: a new route or section may not take an id the first envelope writes; nothing is written", async () => {
+  const slidesOnly = await read("tests/fixtures/stories/slides-only.md");
+  for (const [name, text, id] of [
+    ["hidden slides", HIDDEN, "rt-backup"],
+    ["hidden slides", HIDDEN, "rt-default"],
+    ["no hidden slide", slidesOnly, "rt-default"],
+  ])
+    for (const [op, written] of [
+      ["createRoute", createRoute(text, { id, title: "Extra" })],
+      ["insertSection", insertSection(text, { id, title: "Extra" })],
+    ]) {
+      const label = `${op} ${id}, ${name}`;
+      assert.equal(written.ok, false, label);
+      assert.equal(written.reason, "duplicate-id", label);
+      assert.match(written.message, new RegExp(id), label);
+      assert.equal(written.text, undefined, label);
+    }
+  // Without hidden slides rt-backup stays free: the envelope writes no such route.
+  const made = createRoute(slidesOnly, {
+    id: "rt-backup",
+    title: "Extra",
+    stops: ["s-first"],
+  });
+  assert.equal(made.ok, true, made.message);
+  assert.deepEqual(
+    routesOf(made.text).map((r) => r.id),
+    ["rt-default", "rt-backup"],
+  );
+});
+
+test("DG-462: a hidden slide without an id gets one from the id pass and goes on the Backup route", () => {
+  const unnamed = HIDDEN.replace(
+    "--- {#s-extra hidden=true layout=title-content}",
+    "--- {hidden=true layout=title-content}",
+  );
+  for (const [name, run] of [
+    ["layoutMove", (t) => layoutMove(t, { id: "s-open", x: 120, y: 40 })],
+    [
+      "insertSection",
+      (t) => insertSection(t, { id: "se-new", title: "New", after: "s-main" }),
+    ],
+  ]) {
+    const written = run(unnamed);
+    assert.equal(written.ok, true, `${name}: ${written.message}`);
+    assert.deepEqual(run(unnamed), written, `${name} is deterministic`);
+    assert.doesNotMatch(written.text, /hidden=/, name);
+    const header =
+      /\n--- \{#(s-[a-z0-9]{3,8}) layout=title-content\}\n# Extra\n/.exec(
+        written.text,
+      );
+    assert.ok(header, `${name}: the slide gains an id`);
+    const backup = routesOf(written.text).find((r) => r.id === "rt-backup");
+    assert.deepEqual(backup?.stops, ["s-spare", header[1]], name);
+    const codes = storyDiagnostics(written.text).map((d) => d.code);
+    assert.ok(!codes.includes("L-413"), `${name}: ${codes}`);
+    assert.ok(!codes.includes("L-405"), `${name}: ${codes}`);
+  }
+});

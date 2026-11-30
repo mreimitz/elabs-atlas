@@ -478,6 +478,31 @@ export function* walkSlide(slide) {
 const BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz";
 let pool = new Uint8Array(0);
 let poolAt = 0;
+/**
+ * A deterministic `randomId(length)` for `addPresentationIds`, seeded by `seed` (FNV-1a over the
+ * seed, then mulberry32): the story operations' new ids, so two callers given the same source
+ * and arguments write the same bytes.
+ */
+export function seededRandomId(seed) {
+  let state = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i++) {
+    state ^= seed.charCodeAt(i);
+    state = Math.imul(state, 0x01000193) >>> 0;
+  }
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return (length) => {
+    let out = "";
+    while (out.length < length) out += BASE36[Math.floor(next() * 36)];
+    return out;
+  };
+}
+
 /** `length` uniformly random base36 characters from the platform's CSPRNG. */
 function cryptoRandomId(length) {
   const crypto = globalThis.crypto;

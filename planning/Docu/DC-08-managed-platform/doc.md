@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-29T21:52:31Z"
+timestamp: "2026-11-30T17:37:06Z"
 status: "current"
 ---
 
@@ -2551,6 +2551,21 @@ Completed 2026-11-29. Roadmap item: [DG-469](/Roadmap/completed/DG-469-stale-emb
 
 - `src/managed/stale-pins.ts`
 - `server/managed/document-resolution.mjs`
+
+### DG-478 — Search: index story slides, diagram narration and flow labels
+
+Completed 2026-11-30. Roadmap item: [DG-478](/Roadmap/completed/DG-478-search-index-missing-content/item.md).
+
+**Shipped:** Search finds a word that occurs only in a story slide's body or speaker notes, a diagram story step, a flow label (every written form) or an image document's alt text, caption or credit. The index and the matcher read the same fields (DG-245 holds). Migration 109 marks existing diagram, component, story and image rows for re-extraction, and the startup backfill rebuilds them. Landed as 867d0f1e on main. The supervisor ran its fast gate, walk steps storySlideSearchWalk, fullTextSearchWalk and paletteWalk, and the DB suites managed-search-index, managed-search, managed-folder-delete-search and managed-better-auth before landing. The rebuild test d4dd1033 seeds schema-108 rows, migrates and backfills; it has fail-without-fix proof.
+
+**Planned vs delivered:** The migration is 109, not the 107 the plan expected: 107 and 108 were taken by other items. It bumps the schema version to 109.; Images are included: their alt text, caption and credit live in the source bytes, so stop condition 3 did not apply.; The end check runs as the walk step storySlideSearchWalk in hosted mode instead of a manual pnpm dev check.
+
+**Known gaps:** Milestone 3 is met through the item's own cases, not the fixture corpus. The three fixture cases this text serves (F1 story slide, F2 flow label, F2 step narration) cannot run against real documents until DG-480's fixture runner loads tests/fixtures/search/corpus.json through the services. Here the same text classes are proven by unit cases (a) to (e) in hosted-full-text-search.test.mjs and the walk step. DG-480 runs all 25 cases through the HTTP route.
+
+**Where the code lives:**
+
+- `src/spec/`
+- `server/managed/migrations/`
 
 ### DG-56 — Folder access and ownership management UI
 

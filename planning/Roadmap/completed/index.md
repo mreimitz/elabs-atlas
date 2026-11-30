@@ -346,6 +346,7 @@
 * [Stale embed pins are shown to the author and can be updated](DG-469-stale-embed-pins/) - Browse stale embed pins are shown to the author and can be updated.
 * [Illustration kit: camera as a parameter and exact curves](DG-470-illustration-kit-camera-as/) - Browse illustration kit: camera as a parameter and exact curves.
 * [Line look profile for object figures](DG-471-line-look-profile-for/) - Browse line look profile for object figures.
+* [Search: index story slides, diagram narration and flow labels](DG-478-search-index-missing-content/) - Browse search: index story slides, diagram narration and flow labels.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

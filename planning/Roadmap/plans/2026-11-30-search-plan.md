@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Search: order and how one orchestrator runs it"
 description: "Delivery order of DG-478 to DG-486 (index the missing text, the part index, the ranked query, MCP find with evidence, the search modal in four items, ranked comments), their dependencies, the batches one orchestrator can run, the wireframe package the modal items build to, the points the owner has not yet confirmed, and the decisions already taken."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-30T14:20:00Z"
+timestamp: "2026-11-30T17:37:06Z"
 status: "planned"
 ---
 
@@ -17,7 +17,7 @@ Research: [RS-38](../../Research/RS-38-search-part-index-ranking-objectives/topi
 
 | # | Item | Needs | What it delivers | MCP |
 | --- | --- | --- | --- | --- |
-| 1 | [DG-478](../DG-478-search-index-missing-content/item.md) Index story slides, diagram narration and flow labels | none | Text the index leaves out today is found by today's search. Worth shipping on its own. | n/a |
+| 1 | [DG-478](../completed/DG-478-search-index-missing-content/item.md) Index story slides, diagram narration and flow labels | none | Text the index leaves out today is found by today's search. Worth shipping on its own. | n/a |
 | 2 | [DG-479](../DG-479-search-part-index/item.md) Part index and word lexicon | DG-478 | Contract 1: weighted vectors, one row per part, the lexicon, the writer, the rebuild. No reader yet. | n/a |
 | 3 | [DG-480](../DG-480-search-ranked-query/item.md) Ranked query and the search answer | DG-479 | Contracts 2 and 3 (HTTP): tiers, ladder, evidence, counts, timeline, tag counts, scope in SQL. | follow-up DG-481 |
 | 4 | [DG-481](../DG-481-search-mcp-find-evidence/item.md) MCP find with evidence | DG-480 | Contract 3 (MCP): `find` with parts, stage, hint, mode, dates, tags. | in-item |

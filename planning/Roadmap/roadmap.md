@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T12:50:22Z"
+timestamp: "2026-11-30T17:37:06Z"
 status: "active"
 ---
 
@@ -93,7 +93,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-400-scim-provisioning](DG-400-scim-provisioning/item.md) — SCIM provisioning · `planned`
 * [DG-401-setup-wizard-on-an](DG-401-setup-wizard-on-an/item.md) — Setup wizard on an empty database · `active`
-* [DG-402-deploy-kit-with-the](DG-402-deploy-kit-with-the/item.md) — Deploy kit with the compose and Azure targets · `planned`
+* [DG-402-deploy-kit-with-the](DG-402-deploy-kit-with-the/item.md) — Deploy kit with the compose and Azure targets · `active`
 * [DG-403-mail-scheduler-and-storage](DG-403-mail-scheduler-and-storage/item.md) — Mail, scheduler and storage ports · `active`
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-405-community-files-and-a](DG-405-community-files-and-a/item.md) — Community files and a public-ready repository tree · `planned`
@@ -112,7 +112,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
 * [DG-477-folder-listings-in-alphabetical](DG-477-folder-listings-in-alphabetical/item.md) — Folder listings in alphabetical order · `planned`
-* [DG-478-search-index-missing-content](DG-478-search-index-missing-content/item.md) — Search: index story slides, diagram narration and flow labels · `planned`
 * [DG-479-search-part-index](DG-479-search-part-index/item.md) — Search: part index and word lexicon · `planned`
 * [DG-480-search-ranked-query](DG-480-search-ranked-query/item.md) — Search: ranked query and the search answer · `planned`
 * [DG-481-search-mcp-find-evidence](DG-481-search-mcp-find-evidence/item.md) — Search: MCP find with evidence · `planned`
@@ -477,6 +476,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-469-stale-embed-pins](completed/DG-469-stale-embed-pins/item.md) — Stale embed pins are shown to the author and can be updated · `done`
 * [DG-470-illustration-kit-camera-as](completed/DG-470-illustration-kit-camera-as/item.md) — Illustration kit: camera as a parameter and exact curves · `done`
 * [DG-471-line-look-profile-for](completed/DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `done`
+* [DG-478-search-index-missing-content](completed/DG-478-search-index-missing-content/item.md) — Search: index story slides, diagram narration and flow labels · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

@@ -7,7 +7,9 @@
  * every object generically, so every dialect (v0 zones/nodes, v1 `ref:`/`component:`) indexes.
  */
 import { parseDocument } from "yaml";
+import { ARROW_RE } from "./dialect/ids";
 import { MARKDOWN_KIND, markdownSearchFields } from "./markdown-search-fields";
+import { STORY_KIND, storySearchSource } from "./story-search-fields";
 
 /** Any object in the document naming a box: a node, a zone, or (v1) a `ref:`/`component:`. */
 export interface IndexedBox {
@@ -65,7 +67,81 @@ function walkBoxes(value: unknown, depth: number, boxes: IndexedBox[]): void {
   }
 }
 
-/** The root description and every box of a parsed document root. */
+function asMap(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * DG-478 (RS-38 finding F2): a diagram's `story` (dialect v1, Stories), walked as `walkBoxes`
+ * walks it except that each step of `steps` is one box with its `id`, its `title` and its `text`
+ * as the description (one box, so a step's title and text never count twice). A step that already
+ * has a `description` keeps it, followed by its text. Anything of another shape is walked as
+ * before.
+ */
+function storyBoxes(story: Record<string, unknown>, boxes: IndexedBox[]): void {
+  const own = pickBox(story);
+  if (own) boxes.push(own);
+  for (const [key, child] of Object.entries(story)) {
+    if (key !== "steps" || !Array.isArray(child)) {
+      walkBoxes(child, 2, boxes);
+      continue;
+    }
+    for (const step of child) {
+      const map = asMap(step);
+      if (!map) {
+        walkBoxes(step, 2, boxes);
+        continue;
+      }
+      const box = pickBox(map) ?? {};
+      const text = asString(map.text);
+      if (text !== undefined)
+        box.description =
+          box.description === undefined ? text : `${box.description}\n${text}`;
+      if (Object.keys(box).length > 0) boxes.push(box);
+      for (const grandchild of Object.values(map))
+        walkBoxes(grandchild, 3, boxes);
+    }
+  }
+}
+
+/**
+ * DG-478 (RS-38 finding F2): one box per labelled flow of `flows`, `id` `from->to` and `title`
+ * the label, in the written forms of dialect v0 §5: `a -> b: label`, `a -> b: { label: … }`
+ * (either with `<-` or `<->`) and `{ from, to, label }`. An unlabelled flow, a key that is no
+ * arrow and an item of any other shape add nothing.
+ */
+function flowBoxes(flows: unknown, boxes: IndexedBox[]): void {
+  if (!Array.isArray(flows)) return;
+  for (const item of flows) {
+    const map = asMap(item);
+    if (!map) continue;
+    let ends: [string, string] | undefined;
+    let label: string | undefined;
+    const from = asString(map.from);
+    const to = asString(map.to);
+    if (from !== undefined && to !== undefined) {
+      ends = [from.trim(), to.trim()];
+      label = scalarText(map.label);
+    } else {
+      const keys = Object.keys(map);
+      const arrow = keys.length === 1 ? ARROW_RE.exec(keys[0]!) : null;
+      if (arrow) {
+        ends = [arrow[1]!, arrow[3]!];
+        const value = map[keys[0]!];
+        label = scalarText(asMap(value)?.label ?? value);
+      }
+    }
+    if (ends && label !== undefined)
+      boxes.push({ id: `${ends[0]}->${ends[1]}`, title: label });
+  }
+}
+
+/**
+ * The root description and every box of a parsed document root. DG-478: besides every object
+ * naming a box, each story step (with its text) and each labelled flow is a box.
+ */
 export function searchFieldsOfRoot(root: Record<string, unknown>): {
   description: string;
   boxes: IndexedBox[];
@@ -79,7 +155,10 @@ export function searchFieldsOfRoot(root: Record<string, unknown>): {
     asString(root.description) ?? asString(component?.description) ?? "";
   for (const [key, value] of Object.entries(root)) {
     if (key === "title" || key === "description") continue;
-    walkBoxes(value, 1, boxes);
+    const story = key === "story" ? asMap(value) : undefined;
+    if (story) storyBoxes(story, boxes);
+    else walkBoxes(value, 1, boxes);
+    if (key === "flows") flowBoxes(value, boxes);
   }
   return { description, boxes };
 }
@@ -149,11 +228,29 @@ export function productSearchFields(root: Record<string, unknown>): string[] {
   return fields;
 }
 
-/** The profile kinds whose files are searched by their own fields, not as diagrams. */
+/**
+ * DG-478 (RS-38 contract 1 §2): the searchable fields of an Image asset descriptor (stored kind
+ * `image`, server/managed/image-descriptor.mjs) besides its title: `alt`, `caption` and
+ * `credit`, each a string. Never its `asset` content hash.
+ */
+export function imageSearchFields(root: Record<string, unknown>): string[] {
+  const fields: string[] = [];
+  for (const key of ["alt", "caption", "credit"]) {
+    const text = asString(root[key]);
+    if (text !== undefined) fields.push(text);
+  }
+  return fields;
+}
+
+/** The kinds whose files are searched by their own fields, not as diagrams. */
 const PROFILE_SEARCH_FIELDS: Record<
   string,
   (root: Record<string, unknown>) => string[]
-> = { project: projectSearchFields, product: productSearchFields };
+> = {
+  project: projectSearchFields,
+  product: productSearchFields,
+  image: imageSearchFields,
+};
 
 /**
  * `searchFieldsOfRoot` of YAML text. Never throws: unreadable text has no fields. A document of
@@ -161,7 +258,9 @@ const PROFILE_SEARCH_FIELDS: Record<
  * `projectSearchFields` or `productSearchFields`, each one a box with only a description.
  * DG-331: a document of `kind` `doc` is Markdown, never read as YAML: its fields are
  * `markdownSearchFields` (each heading a box with its title and `{#id}`, each text block a box
- * with only a description).
+ * with only a description). DG-478: a document of `kind` `story` is read with the story grammar:
+ * its front matter's fields as any YAML root's, then one box per slide (`storySearchSource`);
+ * an `image` descriptor's fields are `imageSearchFields`, each a box with only a description.
  */
 export function searchFieldsOfText(
   text: string,
@@ -173,6 +272,19 @@ export function searchFieldsOfText(
   if (kind === MARKDOWN_KIND)
     try {
       return { description: "", boxes: markdownSearchFields(text) };
+    } catch {
+      return { description: "", boxes: [] };
+    }
+  if (kind === STORY_KIND)
+    try {
+      const { envelope, boxes } = storySearchSource(text);
+      const fields = envelope
+        ? searchFieldsOfRoot(envelope)
+        : { description: "", boxes: [] };
+      return {
+        description: fields.description,
+        boxes: [...fields.boxes, ...boxes],
+      };
     } catch {
       return { description: "", boxes: [] };
     }

@@ -574,3 +574,177 @@ test("DG-216: a comment hit is a Comments row, Comment by <name> on <asset>, ope
   ran[0]();
   assert.equal(window.location.hash, `#m/doc/${id(7)}&comment=${id(201)}`);
 });
+
+// DG-478 (RS-38 findings F1 and F2): text the index left out. Each word below occurs only in
+// the field the case names; `matchDocumentText` must find it with the document's kind and
+// `searchIndexText` must hold it (DG-245: a folded word is in the index text exactly when the
+// matcher finds it in a field).
+const fields = (
+  await runnerImport(`${root}/src/spec/search-fields.ts`, {
+    root,
+    configFile: false,
+    logLevel: "error",
+  })
+).module;
+
+/** The field `word` is found in, after asserting the matcher and the index agree on it. */
+function foundOnlyInContent({ title, text, kind }, word) {
+  const match = fields.matchDocumentText({ title, text, query: word, kind });
+  assert.ok(match, `${word}: the matcher finds it`);
+  assert.equal(match.titleMatch, false, `${word}: not in the title`);
+  assert.ok(
+    fields
+      .searchIndexText(text, kind)
+      .split("\n")
+      .some((line) => line.includes(fields.normalizeText(word))),
+    `${word}: the index text holds it`,
+  );
+  return match.reasons.map((reason) => reason.field);
+}
+
+const story = [
+  "---",
+  "kind: customer-pitch",
+  "template: corporate",
+  "title: Quarterly review",
+  "story:",
+  "  scenes:",
+  "    - type: demo",
+  "      id: sc-demo",
+  "      title: Live console",
+  "      ref: https://example.com/demo",
+  "  routes:",
+  "    - id: rt-main",
+  "      title: Main",
+  "      stops: [s-cover, sc-demo, s-plan]",
+  "---",
+  "",
+  "--- {#s-cover layout=cover}",
+  "# Opening {#h-open}",
+  "## The promise",
+  "",
+  "--- {#s-plan layout=title-content}",
+  "# The roadmap",
+  "We migrate the **ledger** to the Zanzibar cluster.",
+  "",
+  ":::guidance",
+  "Keep it short.",
+  ":::",
+  "::notes",
+  "Mention the Quokka rollout before questions.",
+  "::",
+  "",
+].join("\n");
+
+test("DG-478: a story is found by a word in a slide's body", () => {
+  const doc = { title: "Quarterly review", text: story, kind: "story" };
+  assert.deepEqual(foundOnlyInContent(doc, "zanzibar"), ["description"]);
+  // The slide's heading and id are fields of their own.
+  assert.deepEqual(foundOnlyInContent(doc, "roadmap"), ["boxTitle"]);
+  assert.deepEqual(foundOnlyInContent(doc, "s-plan"), ["id"]);
+  // The envelope the YAML read indexed before (scene and route ids and titles) stays.
+  assert.deepEqual(foundOnlyInContent(doc, "console"), ["boxTitle"]);
+  assert.deepEqual(foundOnlyInContent(doc, "rt-main"), ["id"]);
+});
+
+test("DG-478: a story is found by a word in a slide's speaker notes", () => {
+  const doc = { title: "Quarterly review", text: story, kind: "story" };
+  assert.deepEqual(foundOnlyInContent(doc, "quokka"), ["description"]);
+  // A story that is no story at all still matches its title and never throws.
+  for (const text of ["", "---\n: [\n---\n", "::notes\n", "--- {#}\n:::\n"])
+    assert.equal(
+      fields.matchDocumentText({
+        title: "Odd",
+        text,
+        query: "odd",
+        kind: "story",
+      }).titleMatch,
+      true,
+    );
+});
+
+test("DG-478: a diagram is found by a word in a story step's text", () => {
+  const text = [
+    'diagram: "1"',
+    "title: Orders",
+    "nodes:",
+    "  - id: orders-db",
+    "  - id: cdc",
+    "flows:",
+    "  - orders-db -> cdc",
+    "story:",
+    "  steps:",
+    "    - title: Capture an order",
+    "      id: st-2m1",
+    "      targets: [orders-db, cdc]",
+    "      text: The **Orders DB** publishes changes to the Wombat connector.",
+    "    - title: Second step",
+    "      targets: [cdc]",
+    "",
+  ].join("\n");
+  const doc = { title: "Orders", text, kind: "diagram" };
+  assert.deepEqual(foundOnlyInContent(doc, "wombat"), ["description"]);
+  assert.deepEqual(foundOnlyInContent(doc, "capture"), ["boxTitle"]);
+  assert.deepEqual(foundOnlyInContent(doc, "st-2m1"), ["id"]);
+  // The step is one box: its title, id and text explain one hit together.
+  const index = fields.searchIndexText(text, "diagram").split("\n");
+  assert.equal(index.filter((line) => line === "st-2m1").length, 1);
+  // A story key of the wrong shape adds nothing and never throws.
+  for (const wrong of ["story: 4", "story: { steps: x }", "story: [1, 2]"])
+    assert.equal(
+      fields.matchDocumentText({
+        title: "Orders",
+        text: `diagram: "1"\n${wrong}\n`,
+        query: "orders",
+        kind: "diagram",
+      }).titleMatch,
+      true,
+    );
+});
+
+test("DG-478: a diagram is found by a word in a flow label", () => {
+  // The flow forms of dialect v0 §5, the first as the starter lakehouse-aws.yaml writes it.
+  const text = [
+    'diagram: "1"',
+    "title: Lakehouse",
+    "flows:",
+    "  - dbx-workspace -> dbx-jobs: { label: Schedule and run, kind: control }",
+    "  - dbx-jobs <- s3-curated: Platypus load",
+    "  - { from: snow-wh, to: bi, label: Narwhal query }",
+    "  - snow-db -> snow-wh",
+    "  - 7",
+    "  - not an arrow: Ignored label",
+    "",
+  ].join("\n");
+  const doc = { title: "Lakehouse", text, kind: "diagram" };
+  assert.deepEqual(foundOnlyInContent(doc, "schedule"), ["boxTitle"]);
+  assert.deepEqual(foundOnlyInContent(doc, "platypus"), ["boxTitle"]);
+  assert.deepEqual(foundOnlyInContent(doc, "narwhal"), ["boxTitle"]);
+  assert.deepEqual(foundOnlyInContent(doc, "dbx-workspace->dbx-jobs"), ["id"]);
+  assert.deepEqual(foundOnlyInContent(doc, "snow-wh->bi"), ["id"]);
+  // An unlabelled flow and a key that is no arrow add nothing.
+  const index = fields.searchIndexText(text, "diagram");
+  assert.equal(index.includes("snow-db->snow-wh"), false);
+  assert.equal(index.includes("ignored"), false);
+  assert.equal(
+    fields.matchDocumentText({ title: "Lakehouse", text, query: "ignored" }),
+    null,
+  );
+});
+
+test("DG-478: an image is found by a word in its alt text, caption or credit", () => {
+  const text = [
+    `asset: "sha256:${"a".repeat(64)}"`,
+    'title: "Harbour"',
+    'alt: "A heron on the Kestrel pier"',
+    'caption: "Morning fog over Lyngen"',
+    'credit: "Photo: Ingrid Solberg"',
+    "",
+  ].join("\n");
+  const doc = { title: "Harbour", text, kind: "image" };
+  assert.deepEqual(foundOnlyInContent(doc, "kestrel"), ["description"]);
+  assert.deepEqual(foundOnlyInContent(doc, "lyngen"), ["description"]);
+  assert.deepEqual(foundOnlyInContent(doc, "solberg"), ["description"]);
+  // The content hash is no text a reader searches for.
+  assert.equal(fields.searchIndexText(text, "image").includes("sha256"), false);
+});

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: index story slides, diagram narration and flow labels"
 description: "Text that today's search index leaves out (story slides and speaker notes, a diagram's story steps and flow labels, image descriptions) is found by the existing search."
 tags: ["roadmap", "DG-478"]
-timestamp: "2026-11-30T12:42:05Z"
-status: "planned"
+timestamp: "2026-11-30T16:10:00Z"
+status: "active"
 depends_on: []
 release: "unscheduled"
 mcp: "n/a: find gains no argument or field; it finds text the index did not hold before"

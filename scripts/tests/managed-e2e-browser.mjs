@@ -7717,6 +7717,117 @@ async function fullTextSearchWalk(
   await expect(palette).toBeHidden();
 }
 
+/**
+ * DG-478 (RS-38 finding F1, the item's end check): `adminName` creates a story (POST
+ * /api/v1/stories) with one word only in a slide's body and another only in that slide's
+ * speaker notes: not in its title, a slide or heading id, or its front matter. Pressing ⌘K (Ctrl+K)
+ * and typing either word lists the story: the server's full-text answer holds it, and the
+ * palette shows it as a document hit with the word in its evidence.
+ */
+async function storySlideSearchWalk(origin, { admin, adminName }) {
+  const who = adminName.split(" ")[0];
+  const stamp = randomUUID().slice(0, 8);
+  const title = `E2E story search ${stamp}`;
+  const bodyWord = `e2eslidebody${stamp}`;
+  const notesWord = `e2eslidenotes${stamp}`;
+  const yaml = [
+    "---",
+    "kind: customer-pitch",
+    "template: corporate",
+    `title: "${title}"`,
+    'customer: ""',
+    "story:",
+    "  routes:",
+    "    - id: rt-main",
+    "      title: Main",
+    "      default: true",
+    "      stops: [s-open, s-found]",
+    "---",
+    "",
+    "--- {#s-open layout=cover}",
+    `# ${title}`,
+    "## Found by its slides",
+    "",
+    "--- {#s-found layout=title-content}",
+    "# What the index holds",
+    `The rollout reached ${bodyWord} before the freeze.`,
+    "",
+    "::notes",
+    `Mention ${notesWord} before the questions.`,
+    "::",
+    "",
+  ].join("\n");
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId: await personalRootId(admin),
+    title,
+    yaml,
+  });
+  const storyId = created.body?.id;
+  const [front, slides] = [
+    yaml.slice(0, yaml.indexOf("\n---\n\n")),
+    yaml.slice(yaml.indexOf("\n---\n\n")),
+  ];
+  check(
+    "Setup: a story whose one slide holds a word in its body and another in its notes",
+    created.status === 201 &&
+      Boolean(storyId) &&
+      created.body?.valid !== false &&
+      [bodyWord, notesWord].every(
+        (word) =>
+          !title.includes(word) &&
+          !front.includes(word) &&
+          slides.split(word).length === 2,
+      ),
+    `${created.status} ${created.body?.code ?? ""} valid ${created.body?.valid} ${JSON.stringify(
+      created.status === 201 ? null : created.body,
+    )?.slice(0, 400)}`,
+  );
+
+  await freshHome(admin, origin, adminName);
+  const palette = admin.getByRole("dialog", { name: "Command palette" });
+  for (const [word, where] of [
+    [bodyWord, "a slide's body"],
+    [notesWord, "a slide's speaker notes"],
+  ]) {
+    await admin.keyboard.press("ControlOrMeta+k");
+    await expect(palette).toBeVisible({ timeout: 30000 });
+    // The palette also asks for title matches alone (DG-284, `titleOnly=true`); the full-text
+    // answer is the one this step checks. Both promises are awaited together, so a failed fill
+    // never leaves the response wait to reject unhandled.
+    const [answer] = await Promise.all([
+      admin.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/v1/search" &&
+          new URL(response.url()).searchParams.get("query") === word &&
+          new URL(response.url()).searchParams.get("titleOnly") === null,
+        { timeout: 60000 },
+      ),
+      palette.locator("[cmdk-input]").fill(word),
+    ]);
+    const body = await answer.json().catch(() => null);
+    check(
+      `${who}: the server's search finds the story by a word only in ${where}`,
+      answer.status() === 200 &&
+        body?.items?.length === 1 &&
+        body.items[0].id === storyId,
+      `${answer.status()} ${JSON.stringify(body?.items?.map((i) => [i.id, i.kind, i.source]))}`,
+    );
+    const row = palette.locator('[data-search-hit="document"]', {
+      hasText: title,
+    });
+    await verify(
+      `${who}: ⌘K lists the story for a word only in ${where}, with the word as evidence`,
+      async () => {
+        await expect(row).toBeVisible({ timeout: 30000 });
+        await expect(row).toContainText(word);
+      },
+    );
+    await admin.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+  }
+  await shot(admin, `${who.toLowerCase()}-story-slide-search`);
+}
+
 // ---------------------------------------------------------------------------
 // Step 13: Publish component and the replacement review (DG-110 step 3).
 // ---------------------------------------------------------------------------
@@ -92369,6 +92480,9 @@ function walkSteps(origin) {
       const { admin, adminName } = await w.admin();
       return fullTextSearchWalk(origin, admin, adminName, ...(await dana(w)));
     }),
+    // DG-478: the owner finds a story by a word in a slide's body and one in its notes. Its
+    // story names the corporate design, release starter content: without it the create is 422.
+    admin(storySlideSearchWalk, starter),
     // DG-110 step 5: open a component's own document from its node, and return.
     step(componentOpenWalk, async (w) => {
       const { admin, adminName } = await w.admin();

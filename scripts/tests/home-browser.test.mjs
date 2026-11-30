@@ -33,6 +33,7 @@ const model = await imported("home/browser-model.ts");
 const history = await imported("home/browser-history.ts");
 const state = await imported("home/browser-state.ts");
 const shapes = await imported("workspace/diagram-shape.ts");
+const fields = await imported("spec/search-fields.ts");
 
 function file(path, title, kind = "diagram") {
   return { path, title, kind, mtime: 100, size: 200, hasThumb: false };
@@ -387,6 +388,18 @@ flows:
   assert.equal(entry.shape.zones[1].marks[0].ref, "catalog/aws/databases/rds");
   assert.equal(entry.shape.flows, 4);
   assert.equal(entry.shape.truncated, false);
+  // DG-478: each labelled flow, in each of its written forms, is a search box (id `from->to`,
+  // title the label); an unlabelled flow and a malformed entry add none.
+  assert.deepEqual(
+    fields
+      .searchFieldsOfText(yaml, "diagram")
+      .boxes.filter((box) => box.id.includes("->")),
+    [
+      { id: "okta->quark", title: "SSO" },
+      { id: "s3->wh", title: "Load" },
+      { id: "quark->wh", title: "Query" },
+    ],
+  );
 
   const many = `zones:\n${Array.from({ length: 14 }, (_, n) => `  - id: z${n}\n    kind: subnet\n    children:\n      - id: n${n}\n`).join("")}flows: 7\n`;
   const capped = shapes.shapeOfYaml(many);

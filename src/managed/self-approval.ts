@@ -4,7 +4,7 @@
  * decides every request; a refused approval leaves the proposal submitted. No React, no store.
  */
 import { proposeCopy } from "../shell/copy";
-import type { ManagedSession } from "../workspace/client";
+import type { ManagedSession } from "./session-api";
 import type { ManagedDocument, ManagedFolder } from "./guards";
 
 /**

@@ -1,5 +1,5 @@
 /**
- * Search evidence rows (DG-111 step 6: one component for local and hosted search results): a
+ * Search evidence rows (DG-111 step 6): a
  * title with its matched words highlighted, and one second line per matched field with a
  * bounded snippet. The hosted sidebar search (`src/managed/navigation.tsx`) renders these rows
  * from `FieldMatch` data (local mode's sidebar search left with its tree, DG-113).

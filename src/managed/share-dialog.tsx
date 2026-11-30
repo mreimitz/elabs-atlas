@@ -32,7 +32,7 @@ import type {
 } from "./guards";
 import { namesakeDetails, type PeoplePickerOption } from "./people-picker";
 import { managedClient } from "./store";
-import { loginUrl } from "../workspace/client";
+import { loginUrl } from "./session-api";
 
 export const SHARE_LABELS = {
   title: (name: string) => `Share “${name}”`,

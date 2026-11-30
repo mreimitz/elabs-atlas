@@ -4,7 +4,7 @@
  * and which the reader may still read; this only picks the visit's source, words each change and
  * chooses its action. The marker, the list and the visit call are in `reader-marks-view.tsx`.
  */
-import type { ManagedSession } from "../workspace/client";
+import type { ManagedSession } from "./session-api";
 import type { ViewSource, VisitSource } from "./client";
 import type { DocumentKind, DocumentVisit, PartChange } from "./guards";
 import { usedInHref } from "./used-in";

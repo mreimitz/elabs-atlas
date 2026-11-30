@@ -98,8 +98,8 @@ const MANAGED_PUBLICATION_PREFIX = "m/pub/";
 const MANAGED_BLOCK_SEGMENT = "/block/";
 
 /**
- * DG-56: `#m/…` routes exist only for a managed (version 2) session. The session gate sets
- * this once, before the app mounts; until then (and in local mode) a hand-typed `#m/…` link
+ * DG-56: `#m/…` routes exist only with a session. The session gate sets
+ * this once, before the app mounts; until then (and without a session) a hand-typed `#m/…` link
  * parses as Home, exactly as it did before managed routes existed.
  */
 let managedRoutes = false;
@@ -164,10 +164,10 @@ export type Route =
   | { kind: "dev"; name: string }
   /**
    * DG-56/DG-77/DG-65: a managed-server page (`#m/trash`, `#m/reviews`, `#m/review/<uuid>`).
-   * Parsed only after `setManagedRoutes(true)`; in local mode the hash is Home, as before.
+   * Parsed only after `setManagedRoutes(true)`; before that the hash is Home.
    * A managed document (`#m/doc/<uuid>`) parses as a `doc` route whose path is its reserved
    * text-store path (`state/managed-path.ts`, owner decision of 2026-10-06: the same document
-   * page, bar, tabs, presenting and stories as local mode). `{ view: "document" }` is kept as a
+   * page, bar, tabs, presenting and stories as every document). `{ view: "document" }` is kept as a
    * shorthand that `toHash`/`navigate` accept; `parseRoute` never returns it.
    */
   | { kind: "managed"; view: "document"; id: string }

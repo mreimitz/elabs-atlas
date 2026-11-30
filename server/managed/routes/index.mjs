@@ -95,7 +95,7 @@ const coreRoutes = defineRoutes([
  * tree. `adminRoutes` (DG-72/DG-73 administration, including
  * orphan-owner recovery) answer every non-administrator 404. `apiKeyRoutes`
  * (DG-82) manage the signed-in person's own API keys from a browser session
- * only. `catalogRoutes` (DG-108) are local mode's `/api/catalog/*` over the hosted catalog,
+ * only. `catalogRoutes` (DG-108) are `/api/catalog/*` over the hosted catalog,
  * an explicit exception to the contract-route rule (see routes/catalog.mjs). `profileRoutes`
  * (`/api/me/*`, `/api/avatars/*`) are the same kind of exception (see routes/profile.mjs).
  * `usedInRoutes` (DG-143) list the documents that pin a document, filtered for the caller.

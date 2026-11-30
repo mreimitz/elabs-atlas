@@ -1,5 +1,5 @@
 // DG-112: local MCP's spec_compile and compose_* on the hosted endpoint give
-// what local mode gave for the same text. The hosted side runs the private
+// what the removed local mode gave for the same text. The hosted side runs the private
 // content engine (built here, as the managed image builds it) through the
 // hosted tools; the expected side is what the local tools computed (DG-113
 // removed them), rebuilt from the spec bridge on the app's Vite module
@@ -42,7 +42,7 @@ after(async () => {
 });
 const bridge = createSpecBridge(vite);
 const surface = await bridge.load();
-// The repository catalog as local mode reads it: the same entries feed both
+// The repository catalog as the removed local mode read it: the same entries feed both
 // sides, so any difference is the compile or the edit, not the catalog.
 const local = await localCatalog.readAll(surface.ICON_NAMES);
 const images = Object.fromEntries(

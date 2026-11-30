@@ -1,6 +1,6 @@
 /**
  * DG-110 step 3: Publish component and the replacement review on a hosted component document.
- * The badge, button, dialog and review are local mode's (`PublicationControl` in
+ * The badge, button, dialog and review are the shared ones (`PublicationControl` in
  * `src/components/component-workflow.tsx`); this module is only their hosted data source.
  *
  * The server has no publish route: publishing is `submitProposal`, then, when the person may
@@ -39,7 +39,7 @@ import { OVER_THE_DIALOG, reviewsActions } from "../reviews/reviews-store";
 
 export { mayApprove } from "./self-approval";
 
-/** Local mode has no submit-only publish: the hosted Suggest changes… words (copy table). */
+/** Submit-only publish: the Suggest changes… words (copy table). */
 export const SUBMIT_ONLY_LABELS: PublicationLabels = {
   button: PUBLISH_COPY.propose,
   buttonLabel: PUBLISH_COPY.proposeTitle,
@@ -49,7 +49,7 @@ export const SUBMIT_ONLY_LABELS: PublicationLabels = {
   busy: PROPOSAL_LABELS.sending,
 };
 
-/** Local mode's sentence when the component cannot be saved first. */
+/** The sentence when the component cannot be saved first. */
 export const SAVE_FIRST =
   "Save this component and resolve any file conflict before publishing.";
 
@@ -334,7 +334,7 @@ async function settleEditor(): Promise<boolean> {
 }
 
 /**
- * The top bar's component controls on a hosted document page: local mode's badge and Publish
+ * The top bar's component controls on a hosted document page: the shared badge and Publish
  * button for a component document. Publish component… appears when the person may submit; it
  * reads Suggest changes… when they cannot approve their own proposal.
  */

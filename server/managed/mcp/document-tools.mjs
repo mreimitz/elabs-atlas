@@ -1321,7 +1321,7 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
     result:
       "`search`: `{verb, items, nextCursor, indexed?}`; `parts`: `{verb, document, parts, truncated, notes?}`; `catalog`: `{verb, results}`",
     operation:
-      "`search`: `searchDocuments`, `listDocuments`, `listLibrary`, `getFolder`, the catalog's `readAll`; `parts`: `getPublishedDocument`, `getDocument`, `getRevision`; `catalog`: the local mode's catalog search, over `GET /api/catalog/all?scope=mine`",
+      "`search`: `searchDocuments`, `listDocuments`, `listLibrary`, `getFolder`, the catalog's `readAll`; `parts`: `getPublishedDocument`, `getDocument`, `getRevision`; `catalog`: the catalog search, over `GET /api/catalog/all?scope=mine`",
     title: "Find documents, parts and catalog entries",
     group: "core",
     summary:

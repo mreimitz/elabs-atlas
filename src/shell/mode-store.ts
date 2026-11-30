@@ -145,7 +145,7 @@ export interface ModeState {
   pendingEscape: string | null;
   /** `finishEditing` is waiting for this document's last save before it leaves edit mode. */
   finishing: string | null;
-  /** Documents held in one mode, by path (`lockMode`); local files never have one. */
+  /** Documents held in one mode, by path (`lockMode`). */
   locks: Record<string, ModeLock>;
 }
 

@@ -1,9 +1,9 @@
 /**
- * DG-110 step 2: Catalog's "Create component" in hosted mode. Local mode's drawer button opens
- * the Create dialog in `components/` with the entry's name and description and writes the entry's
- * icon and full `component.catalog` reference. Hosted mode shows the same button, opens the same
+ * DG-110 step 2: Catalog's "Create component" in hosted mode. The drawer button opens
+ * the Create dialog with the entry's name, description, icon and full `component.catalog`
+ * reference. Hosted mode opens the
  * dialog in Personal/Components (found by its slot, DG-127), and sends kind `component`, that
- * folder and exactly the text local mode writes for the same entry. No DOM, no server: static rendering and a scripted fetch.
+ * folder and exactly the text the dialog writes for the same entry. No DOM, no server: static rendering and a scripted fetch.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -259,7 +259,7 @@ test("the dialog is prefilled: the Personal top, the entry's name, description a
   assert.ok(paths(folders(components.id)).includes(components.id));
 });
 
-test("creating sends kind component, the folder, and the text local mode writes for the entry", async () => {
+test("creating sends kind component, the folder, and the text the dialog writes for the entry", async () => {
   const sent = [];
   const fetcher = async (input, init = {}) => {
     const path = new URL(String(input), "http://x").pathname;

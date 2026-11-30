@@ -2425,7 +2425,7 @@ test("DG-110 component operations: implemented, authorized, and the local REST i
   );
 });
 
-// DG-108: local mode's `/api/catalog/*` API, served from the hosted database catalog because the
+// DG-108: the `/api/catalog/*` API (the removed local mode's), served from the hosted database catalog because the
 // browser app already speaks it. It is not part of the `/api/v1` contract, so the test above
 // (which walks the contract's operations) cannot see it; this test enumerates the family so a
 // route cannot join it unreviewed, and keeps every contract rule intact for everything else.

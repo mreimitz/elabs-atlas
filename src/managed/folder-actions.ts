@@ -13,7 +13,7 @@
 import { toast } from "@elabs-ai/components-ui";
 import { isAdministratorSession } from "../settings/settings-tabs";
 import { focusSoon } from "../shell/focus";
-import type { ManagedSession } from "../workspace/client";
+import type { ManagedSession } from "./session-api";
 import {
   openAction,
   type ActionClosed,

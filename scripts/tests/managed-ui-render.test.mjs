@@ -299,7 +299,7 @@ test("actions the session does not grant are not offered", () => {
   assert.match(draggable[0], new RegExp(`data-managed-folder="${team.id}"`));
 });
 
-test("rows the session may move are draggable; folders are drop targets (local mode's tree behaviour)", () => {
+test("rows the session may move are draggable; folders are drop targets (the removed local tree's behaviour)", () => {
   const { shared } = prepare();
   const html = render(h(ui.ManagedNavigation), managedSession());
   assert.match(

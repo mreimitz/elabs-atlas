@@ -69,7 +69,7 @@ export function droppingFiles(data: Pick<DataTransfer, "types">): boolean {
 }
 
 /**
- * A folder row as a drop target, like local mode's tree folders: it highlights while a row that
+ * A folder row as a drop target, like the removed local tree's folders: it highlights while a row that
  * could go here is over it, and a drop hands that row to `actions.drop`. A drop onto itself, a
  * descendant or the row's current parent is ignored, as is a drag that did not start in this
  * page; `null` accepts nothing.

@@ -444,8 +444,8 @@ function RouteView({ route }: { route: Route }) {
       );
     case "story":
       // DG-289: the story player. Present (DG-291) is the stage alone, full viewport, as a
-      // document's presenting is; Explore (DG-292) is a page inside the shell. Hosted only: in
-      // local mode `parseRoute` never gives this route. DG-226: `&print-pdf` is the print page.
+      // document's presenting is; Explore (DG-292) is a page inside the shell. Hosted only: `parseRoute`
+      // gives this route only once the gate set the hosted routes. DG-226: `&print-pdf` is the print page.
       // Rehearse (`&rehearse`) is Present without an audience window, so it is full viewport too,
       // as is the story playing by itself (`&autoplay`, DG-371).
       if (route.print) return <StoryPrintRoute key={route.id} route={route} />;
@@ -475,7 +475,7 @@ function RouteView({ route }: { route: Route }) {
       );
     case "home":
       // Hosted Home is the landing; every collection page (Diagrams, Components, Templates,
-      // Catalog) is local mode's over hosted data (DG-111 step 2, owner rule "One UI").
+      // Catalog) is the shared browser page over hosted data (DG-111 step 2, owner rule "One UI").
       return (
         <DiagramShell>
           {(route.browser?.collection ?? "recent") === "recent" ? (

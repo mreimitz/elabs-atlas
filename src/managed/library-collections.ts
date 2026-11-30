@@ -269,7 +269,7 @@ export function templateDocuments(
 export type HostedCollectionKind = "diagram" | "component" | "template";
 
 /**
- * Where hosted Home's collection pages list a document, as local mode files its workspace: a
+ * Where hosted Home's collection pages list a document: a
  * component is any document of kind `component`, wherever it lives (DG-298: Public/Templates and
  * any Assets folder included); the Public/Templates tree holds the other templates; everything
  * else is a diagram. A document (kind `doc`) lists with the diagrams, or with the templates under

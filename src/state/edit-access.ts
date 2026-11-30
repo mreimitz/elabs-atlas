@@ -3,8 +3,8 @@
  * why. The hosted editor records it when the server refuses a save for good (access revoked:
  * 403; the document deleted: 404); the element edit modal reads it so its Save stops and its
  * staged values stay on screen instead of being written into text that can never be saved.
- * Dependency free, so core modules read it without importing the hosted client. Local files
- * and tests never record anything, so nothing is ever blocked there.
+ * Dependency free, so core modules read it without importing the hosted client. Tests never record
+ * anything, so nothing is ever blocked there.
  */
 import { createStore } from "./create-store";
 

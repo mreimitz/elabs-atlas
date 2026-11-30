@@ -32,7 +32,7 @@ export const DESIGN_PROBLEMS: readonly string[] = Object.freeze(read.problems);
 /**
  * DG-178: the tenant's current pieces (the release's without the retired ones, then the ones an
  * administrator added), installed by the hosted design changes (`design-overrides.ts`). Until
- * they load, and in local mode, the release's.
+ * they load, and without a session, the release's.
  */
 let current: readonly DesignPiece[] = DESIGN_PIECES;
 

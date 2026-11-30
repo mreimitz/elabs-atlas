@@ -3,7 +3,7 @@
  * source it shows (`useReaderVisit`); the answer feeds one small store, read by the page header's
  * "What changed" notice and by the "Updated" marker a changed part's embed carries
  * (`UpdatedMarker`, `usePartUpdated`). A failed visit shows nothing at all. Only a signed-in
- * person on the hosted server visits: local mode has no such server capability.
+ * person visits; without a session nothing is read.
  *
  * The notice is the document page's existing header notice (`source-update.tsx`
  * `SourceUpdateNotice`: the same band, icon and outline Compare button), and Compare opens

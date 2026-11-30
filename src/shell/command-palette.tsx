@@ -4,9 +4,8 @@
  * per item, the typed words highlighted, and a preview of the selected row. Enter opens,
  * ⌘/Ctrl+Enter opens in edit mode, Escape closes only the palette (DG-186's layer contract).
  *
- * One component for both modes ("One UI"): a hosted (version 2) session lists its hosted
- * documents, folders and the catalog from the sidebar's own sources (recents, loaded listings,
- * the server's full-text search); local mode lists its open tabs and workspace files. DG-29's
+ * A session lists its hosted documents, folders and the catalog from the sidebar's own sources
+ * (recents, loaded listings, the server's full-text search). DG-29's
  * registry commands (`usePaletteCommands`) keep their own groups after the fixed ones.
  */
 import {
@@ -972,7 +971,7 @@ function usePaletteSearchStatus(
 }
 
 /**
- * A document's row (a local file: its path is its id, detail and location). A hosted one's: its group by kind (a component by kind, DG-298),
+ * A document's row: its group by kind (a component by kind, DG-298),
  * its folder path, its last edit and the server's evidence when it is a search hit. Its id is the
  * document's id, so a tab, a recent and a hit of the same document are one row; the internal
  * `atlas:managed:` path shows nowhere.
@@ -1006,7 +1005,7 @@ export function documentEntry({
     keywords: doc?.matched ?? [],
     matched: doc?.match !== undefined,
     icon: kindListIcon(kind ?? "diagram"),
-    // A local file shows its path; a hosted one its folder, never its internal path.
+    // A hosted document shows its folder, never its internal path.
     detail: doc?.detail ?? (isManagedPath(path) ? "" : path),
     location: isManagedPath(path)
       ? folderTrail(folderId, folders).join(" / ")

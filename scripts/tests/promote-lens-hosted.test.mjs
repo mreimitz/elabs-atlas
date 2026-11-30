@@ -1,6 +1,6 @@
 /**
  * DG-111 step 4: "Promote lens to marketecture diagram" for a hosted document. The promotion is
- * local mode's own (`promoteLens`); only the write differs. For every architecture example of
+ * the shared `promoteLens`; only the write is hosted. For every architecture example of
  * the frozen corpus (scripts/fixtures/kind-baseline/corpus):
  *
  * - the hosted create call carries `promoteLens`'s text byte for byte, and that text is local
@@ -223,7 +223,7 @@ for (const path of examples) {
     assert.equal(sent[0].title, ui.PROMOTE_UI.title(ast.title));
     assert.equal(written.path, ui.managedPath(NEW_ID));
     assert.equal(written.label, sent[0].title);
-    // Local mode's own promotion: the same text but for the source's name.
+    // The shared promotion alone: the same text but for the source's name.
     const local = ui.promoteLens(
       {
         lens,
@@ -356,10 +356,10 @@ test("offered only for the saved head revision, when the session may create", ()
   assert.equal(ui.hostedSourceRef(SOURCE_ID), `ws/${SOURCE_ID}`);
 });
 
-test("one control: the hosted gates are gone, and local mode still writes a workspace file", () => {
+test("one control: the hosted gates are gone, and no local file target is left", () => {
   const bar = readFileSync(`${root}/src/shell/top-bar.tsx`, "utf8");
   // DG-284 (owner decision 2026-11-01, Q6): the toolbar icon left the canvas controls; the one
-  // menu item sits in the wide bar's More menu (hosted and local alike) and the compact menu.
+  // menu item sits in the wide bar's More menu and the compact menu.
   assert.doesNotMatch(bar, /<PromoteLensButton \/>/);
   const element = "<PromoteLensMenuItem />";
   const sites = [];
@@ -391,7 +391,7 @@ test("one control: the hosted gates are gone, and local mode still writes a work
   assert.equal(
     bar.match(/actions=\{moreActions\}/g)?.length,
     2,
-    "both More menus, hosted and local, carry Promote",
+    "both More menus carry Promote",
   );
   const control = readFileSync(
     `${root}/src/visual/promote-lens-control.tsx`,

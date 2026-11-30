@@ -1,5 +1,5 @@
 /**
- * The managed Home in local Home's design (owner decision of 2026-10-06): what it lists
+ * The managed Home in the landing parts' design (owner decision of 2026-10-06): what it lists
  * (`managed-landing.ts`), the cover shape of any YAML (`diagram-shape.ts`), the recent list kept
  * per signed-in account (`recent.ts` over `account-storage.ts`) and the card
  * loaders (`use-managed-compiled.ts`) against a fake managed client: snapshot first, revision

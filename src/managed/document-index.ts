@@ -1,6 +1,6 @@
 /**
- * DG-111 step 5: the hosted documents the ⌘K palette lists, by title — the hosted data source of
- * the same palette list local mode fills from its workspace tree ("One UI"). Built only from what
+ * DG-111 step 5: the hosted documents the ⌘K palette lists, by title — the palette's data source
+ * for documents ("One UI"). Built only from what
  * the hosted stores already hold: the person's recently opened documents (newest first), then
  * every loaded folder listing (by title). Every entry came from a server answer for this account,
  * so it is readable; a recent document the server now refuses leaves Recent when asked again.

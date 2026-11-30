@@ -1,7 +1,6 @@
 /**
- * DG-109 step 3: "Create from template" in hosted mode. Local mode's drawer offers the button
- * "Create from template" for a template; hosted mode shows the same button for a published
- * template and answers it with a private copy (`POST /api/v1/copies`), then opens the copy.
+ * DG-109 step 3: "Create from template" in hosted mode. The drawer shows the button
+ * "Create from template" for a published template and answers it with a private copy (`POST /api/v1/copies`), then opens the copy.
  * The client sends the publication ID only: the server keeps the template text byte for byte.
  */
 import assert from "node:assert/strict";

@@ -95,7 +95,7 @@ function sourceDocumentId(file: ComponentFile | undefined): string | null {
 /**
  * The document whose uses a node's hover card lists: only in a hosted document, outside embedded
  * previews, and only for a component whose snapshot names its own workspace document. A catalog
- * part carries no such source, and local mode has no hosted documents.
+ * part carries no such source.
  */
 export function usedInCardComponentId(input: {
   managed: boolean;

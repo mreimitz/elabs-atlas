@@ -39,7 +39,7 @@ import {
   type BrowserState,
 } from "./browser-state";
 
-/** Local mode's Create dialog saving to the managed server, loaded when first opened. */
+/** The shared Create dialog saving to the managed server, loaded when first opened. */
 const ManagedCreateDialog = lazy(
   () => import("../managed/managed-create-dialog"),
 );
@@ -119,9 +119,9 @@ function navigate(patch: Partial<BrowserState>, replace = false) {
 }
 
 /**
- * DG-56: a managed (version 2) session's landing is hosted Home (`ManagedHome`), which carries
- * its own actions, so the top bar has none there. Its collection pages (DG-111 step 2) are local
- * mode's and carry the same controls; New saves to the managed server.
+ * DG-56: the landing is hosted Home (`ManagedHome`), which carries its own actions, so the top
+ * bar has none there. Its collection pages (DG-111 step 2) carry these controls; New saves to
+ * the managed server.
  */
 export function BrowserToolbarControls() {
   const managed = useGateSession() !== null;

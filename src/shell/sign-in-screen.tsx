@@ -21,8 +21,8 @@ import {
   isAuthenticationRequired,
   isLocalModeRemoved,
   loginUrl,
-} from "../workspace/client";
-import type { AtlasSession } from "../workspace/client";
+} from "../managed/session-api";
+import type { AtlasSession } from "../managed/session-api";
 import { setManagedRoutes } from "../routes/use-hash";
 import { setCatalogLive, setCatalogSession } from "../catalog/catalog-source";
 import {
@@ -273,7 +273,7 @@ export type GateState =
  *
  * - the managed anonymous answer (401 `authentication-required`) shows the sign-in screen
  *   with the notice, which clears the hash once shown;
- * - a managed session (version 2) opens the app; a notice left in the address is stale (the
+ * - a session (version 2) opens the app; a notice left in the address is stale (the
  *   person is signed in) and is dropped unshown;
  * - a version 1 session (the removed local mode, DG-113) shows the sign-in screen with the
  *   `local-mode-removed` notice and no sign-in button;

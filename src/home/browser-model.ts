@@ -65,7 +65,7 @@ export interface WorkspaceBrowseItem extends BrowseBase {
   folder: string;
   /** When last edited, ms since the epoch; 0 when not known. */
   mtime: number;
-  /** DG-154: when created, ms since the epoch; absent when not known (a local file). */
+  /** DG-154: when created, ms since the epoch; absent when not known. */
   created?: number;
   /**
    * DG-136: set to `doc` for a hosted Markdown document, DG-145 to `image` for an Image asset,
@@ -184,11 +184,11 @@ export interface HostedBrowseInput {
 
 /**
  * DG-111 step 2 ("One UI"): the hosted documents Home's collection pages list, as the items
- * local mode builds from its workspace tree, so the same grid, table, sort and preview drawer
+ * the removed local workspace tree once gave, so the same grid, table, sort and preview drawer
  * show them. `source: "workspace"` means a document (not a catalog entry); its `path` is the
  * reserved managed path `openDoc` and `#m/doc/<id>` take, never shown as text. `folder` is where
  * hosted Home's cards already say a document lives (`folderLabel`). Listings carry no
- * description or thumbnail, so those stay empty, as for a local file without them. DG-154: a
+ * description or thumbnail, so those stay empty. DG-154: a
  * listing's `createdAt` and `updatedAt` (DG-153, migration 031) are its created and last-edited
  * times; an older server's listing without them shows none.
  */

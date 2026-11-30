@@ -330,8 +330,8 @@ export interface CreateSources {
 export type CreateResult = { open: () => void } | { notOpened: string };
 
 /**
- * Where the dialog saves (owner decision of 2026-10-06: local and hosted Atlas share it). A folder
- * value is a workspace path locally and a folder ID in hosted mode; the target names it.
+ * Where the dialog saves (owner decision of 2026-10-06). A folder value is a folder ID; the
+ * target names it.
  */
 export interface CreateTarget {
   initialFolder(initial: CreateDialogProps["initial"]): string;
@@ -354,8 +354,8 @@ export interface CreateTarget {
   /** Create it. Throws, with nothing created, when it cannot be. */
   create(input: WriteInput): Promise<CreateResult>;
   /**
-   * The Document step (DG-136). Absent where the target stores no documents: the retiring local
-   * mode offers none.
+   * The Document step (DG-136). Absent where the target stores no
+   * documents.
    */
   documents?: DocumentCreation;
   /** The Story step (DG-228). Absent where the target creates no stories. */

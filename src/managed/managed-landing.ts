@@ -1,6 +1,6 @@
 /**
  * What the managed Home's landing shows (owner decision of 2026-10-06: the server Home uses
- * local Home's design). Pure and React-free: the "Recently opened" filters, the Public diagrams
+ * the landing parts' design). Pure and React-free: the "Recently opened" filters, the Public diagrams
  * listed before anything was opened, and the folder a document lives in, from data the Home
  * already holds.
  */

@@ -23,7 +23,7 @@ import {
   Text,
 } from "@elabs-ai/components-ui";
 import { SignInFrame } from "../../shell/sign-in-frame";
-import { loginUrl } from "../../workspace/client";
+import { loginUrl } from "../session-api";
 import {
   PERSONAL_SIGN_IN_ERRORS,
   signInWithGoogle,

@@ -15,7 +15,7 @@
  * the hosted MCP JSON and Claude Desktop configurations; and `managedLayout`, the layout guarantees on every
  * section (Administration included) at 1440x900 and 390x844 in Light and Dark.
  *
- * The managed Home has local Home's design (owner decision of 2026-10-06): the welcome with the
+ * The managed Home has the landing parts' design (owner decision of 2026-10-06): the welcome with the
  * sign-in screen's drawing faded on the sheet, never a document (owner request 2026-10-17), the
  * opened documents as cover cards, the library links and the folders; recents survive a reload
  * per account and are stored without titles (`managedHomeLanding`, and the Home step of
@@ -2214,7 +2214,7 @@ async function managedDarkDesktop(browser) {
   await page.context().close();
 }
 
-// ── The managed Home in local Home's design (owner decision of 2026-10-06) ────────────
+// ── The managed Home in the landing parts' design (owner decision of 2026-10-06) ──────
 
 /**
  * Three documents this account opened earlier (stored per account, IDs and times only): all
@@ -2329,7 +2329,7 @@ async function managedHomeLanding(browser) {
       overflow.page <= 0 && overflow.home <= 0,
       JSON.stringify(overflow),
     );
-    // New diagram on the hero opens local mode's Create dialog (2026-10-06): the drawing
+    // New diagram on the hero opens the shared Create dialog (2026-10-06): the drawing
     // never covers the button.
     await hero.evaluate((element) =>
       element.scrollIntoView({ block: "start" }),

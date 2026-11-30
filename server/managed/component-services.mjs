@@ -1,7 +1,7 @@
 /**
- * Hosted component lifecycle (DG-110 step 1b): the server side of local mode's
- * `/api/workspace/components/*` (docs/component-lifecycle.md) over document IDs
- * and revisions instead of paths and mtimes.
+ * Hosted component lifecycle (DG-110 step 1b): the server side of the component
+ * workflow (docs/component-lifecycle.md) over document IDs and revisions (the removed local
+ * mode used paths and mtimes).
  *
  * - status: what local `components/status` reports, for one component document.
  * - matches: ranked catalog suggestions for one component, as local `matches`.
@@ -75,7 +75,7 @@ const normalized = (s) =>
     .trim();
 
 /**
- * `component.catalog`, `component.icon` and `title` of a YAML text, as local mode reads them;
+ * `component.catalog`, `component.icon` and `title` of a YAML text;
  * for component_list the root `kind` and the description (`component.description`, else the
  * root `description`, as the resolver reads it; an empty one counts as none). DG-441: a text
  * past the YAML write bounds (`yamlWriteProblem`, a revision stored before DG-64) is not

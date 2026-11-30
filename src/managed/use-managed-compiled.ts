@@ -1,7 +1,7 @@
 /**
  * The managed Home's pictures: a managed document read through the managed API only and
  * compiled for the read-only canvases of the "Recently opened" cards. Never the
- * local `/api/workspace/*`, `/api/catalog` or `/api/components` services, and never the editor's shared component files (`putComponentFiles`): the pinned
+ * editor's shared component files (`putComponentFiles`): the pinned
  * components of the head's render snapshot are passed to the compiler directly, as the
  * document page's `RevisionBody` does. Nothing is written anywhere.
  *

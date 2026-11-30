@@ -1,5 +1,5 @@
 /**
- * DG-110 step 2: Catalog's "Create component" in hosted mode. Local mode's button and its Create
+ * DG-110 step 2: Catalog's "Create component" in hosted mode: the shared button and Create
  * dialog, prefilled the same way (`componentFromEntry`), starting in Personal/Components (where
  * the folder makes a new document a component, `libraryRoleOf`) and saving through the hosted
  * target (`create-target.ts`): kind `component`, exactly the preview's text, opened for editing.
@@ -9,7 +9,7 @@ import { lazy, Suspense } from "react";
 import type { CatalogEntry } from "../catalog/catalog-entry";
 import { CreateComponentButton } from "../components/component-workflow";
 import type { CreateDialogProps } from "../home/create-dialog";
-import type { AtlasSession } from "../workspace/client";
+import type { AtlasSession } from "./session-api";
 import { entryProductFolder, useFolderActions } from "./folder-actions";
 import { createProductFromEntry } from "./product/create-from-catalog";
 import {
@@ -19,7 +19,7 @@ import {
 import { offered, useManagedSession } from "./session";
 import { useKnownFolders, useManagedNav } from "./store";
 
-/** Local mode's Create dialog saving to the managed server, loaded when first opened. */
+/** The shared Create dialog saving to the managed server, loaded when first opened. */
 const ManagedCreateDialog = lazy(() => import("./managed-create-dialog"));
 
 function HostedCreateDialog(props: Omit<CreateDialogProps, "target">) {

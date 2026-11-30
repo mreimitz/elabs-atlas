@@ -97,7 +97,7 @@ export interface TabPreviewProps {
   title: string;
   /** Under the title: where it lives (a folder trail or a file path), if anything. */
   location?: string;
-  /** A managed document's id: a preview is drawn. Home and local files show the name alone. */
+  /** A managed document's id: a preview is drawn. Home shows the name alone. */
   documentId?: string | null;
   /** The managed document's kind, as far as it is known (a diagram until then). */
   kind?: DocumentKind;

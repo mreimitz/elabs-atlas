@@ -10,7 +10,7 @@
 export interface DiagramExample {
   /** Stable id, the file's basename. */
   id: string;
-  /** The file's path in the workspace (`GET /api/workspace/file?path=`). */
+  /** The example's workspace path. */
   path: string;
   /** The sidebar label (short; the YAML `title` is the long form). */
   label: string;

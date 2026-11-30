@@ -96,7 +96,7 @@ import {
 } from "../managed/shared-with-me-tree";
 import type { SharedDrag } from "../managed/shared-tree";
 import { focusSoon } from "../shell/focus";
-import type { ManagedSession } from "../workspace/client";
+import type { ManagedSession } from "../managed/session-api";
 import { createProductFromEntry } from "../managed/product/create-from-catalog";
 import { productFromEntryReference } from "../managed/product/product-create";
 import { catalogItemHref } from "./explorer-catalog";

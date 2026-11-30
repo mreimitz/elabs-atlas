@@ -8,11 +8,11 @@
  *   the browser catalog rule). Nothing here reads a document, decides access or writes: the
  *   compose tools read and save through the document services, which authorize.
  * - Icon names are the engine's shipped names plus the tenant's uploaded images, the set
- *   the catalog services validate with (local mode: `ICON_NAMES` plus `catalog/images/`).
+ *   the catalog services validate with (`ICON_NAMES` plus the uploaded images).
  * - Diagram references (`ref: ws/...`) resolve only through `components`, the pinned
  *   snapshots of a document the caller already read under its own authorization
  *   (`{reference, yaml}` each; MCP `spec_compile` with `documentId`). A text-only compile has
- *   no pins: the engine answers every reference as local mode answers a missing file.
+ *   no pins: the engine answers every reference as a missing file.
  */
 import { COMPOSE_EDITS, ComposeError } from "../compose-edits.mjs";
 import { StoreError } from "./store-errors.mjs";
@@ -134,7 +134,7 @@ export function createAuthoringServices({ loadEngine, catalog } = {}) {
     /**
      * Local `diagram_create`'s starter (removed by DG-113): the
      * YAML of the bundled release starter `id` of diagram kind `kind`, built by the engine's
-     * `starterBody`, the transform local mode writes (byte for byte). Refusals are
+     * `starterBody`, the transform the removed local tool wrote (byte for byte). Refusals are
      * `StarterRefusal` with local's wording. No filesystem is read.
      */
     async starter({ kind, id }) {

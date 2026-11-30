@@ -1,6 +1,6 @@
 /**
  * Editing a managed diagram in the browser (owner decisions of 2026-10-05: browser editing
- * comes before the first hosted pilot, and it autosaves on change as local mode does). The
+ * comes before the first hosted pilot, and it autosaves on change). The
  * editor, its undo history and the canvas stay the local ones: the document's head revision
  * is opened in the shared text store (`state/diagram-store.ts`) under a reserved path, and
  * every settled change becomes a new revision (`POST /documents/{id}/revisions` under the

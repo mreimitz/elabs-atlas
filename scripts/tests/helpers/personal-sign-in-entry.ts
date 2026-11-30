@@ -13,4 +13,4 @@ export {
   personalSignInPage,
   signInNoticeFrom,
 } from "../../../src/shell/sign-in-screen";
-export { WorkspaceApiError } from "../../../src/workspace/client";
+export { SessionApiError } from "../../../src/managed/session-api";

@@ -13,8 +13,7 @@ import { validateManagedModel } from "../projections.mjs";
 import { StoreError } from "../store-errors.mjs";
 
 /**
- * Hosted component lifecycle (DG-110 step 1b): local mode's
- * `/api/workspace/components/*` over document IDs and revisions
+ * Hosted component lifecycle (DG-110 step 1b) over document IDs and revisions
  * (docs/component-lifecycle.md, docs/managed-platform-contract.md).
  *
  * - GET  /api/v1/documents/{documentId}/component              getComponentStatus

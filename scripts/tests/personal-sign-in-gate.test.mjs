@@ -52,7 +52,7 @@ const { createRoot } = await import("react-dom/client");
 
 const BOTH = { google: true, passkey: true };
 const signedOut = () =>
-  Promise.reject(new ui.WorkspaceApiError(401, "x", "authentication-required"));
+  Promise.reject(new ui.SessionApiError(401, "x", "authentication-required"));
 
 /** Mounts the gate at `hash`, lets the probe and methods settle, and reports what it did. */
 async function gate({ methods, hash = "" }) {

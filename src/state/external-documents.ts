@@ -1,5 +1,5 @@
 /**
- * Documents kept outside the local workspace: managed (server) documents, which open in the
+ * Documents kept outside the workspace store: managed (server) documents, which open in the
  * same tabs and document page as workspace files (owner decision of 2026-10-06). The shell
  * reads workspace files' titles and save state from the workspace store; for these it reads
  * this store, which the managed modules keep up to date, and it saves or drops their edits

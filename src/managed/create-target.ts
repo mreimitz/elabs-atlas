@@ -1,13 +1,12 @@
 /**
- * Hosted (managed) Atlas creates new diagrams with local mode's Create dialog (owner decision of
+ * Hosted Atlas creates new diagrams with the shared Create dialog (owner decision of
  * 2026-10-06; `home/create-dialog.tsx`). This target supplies what differs: the folders are the
  * caller's Personal tree (and the folder an entry point asked for, such as a shared folder's
  * "New diagram…"), named from the navigation store; "Start from" lists the starters bundled with
  * the release (DG-103) as Blank and Example, and under Template the diagrams of Public/Templates
  * the person can read (DG-200, owner decision 2026-10-26), written the same way as an Example
  * (`textFor`); creating sends the preview's exact text to `POST /documents`, with a template's
- * own pins for the components it links (`createPins`), and opens the document for editing. It
- * never calls the local workspace services.
+ * own pins for the components it links (`createPins`), and opens the document for editing.
  */
 import {
   CREATE_LABELS,
@@ -54,7 +53,7 @@ export const MANAGED_CREATE_LABELS = {
   savesAs: "Saved as a diagram in this folder.",
   /**
    * DG-297, DG-298: no hosted folder makes a component; one asked for ("New component…") is
-   * saved where it is chosen, the Personal top included. Local mode's words name Components.
+   * saved where it is chosen, the Personal top included. The dialog's words name Components.
    */
   componentSavesAs: "Saved as a component in this folder.",
   documentSavesAs: "Saved as a document in this folder.",
@@ -370,7 +369,7 @@ export const managedCreateTarget: CreateTarget = {
   },
   nameHint: MANAGED_CREATE_LABELS.nameHint,
   // A diagram and a component are saved in the chosen folder (DG-297, DG-298: no hosted
-  // folder makes a component); Public/Templates makes a template, in local mode's words.
+  // folder makes a component); Public/Templates makes a template, in the dialog's words.
   savesAs: (role) =>
     role === "diagram"
       ? MANAGED_CREATE_LABELS.savesAs

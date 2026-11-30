@@ -96,7 +96,7 @@ export function ReferenceActions({
   /** The diagram's page; absent: the reader may not open it, and neither action is offered. */
   href?: string;
   onOpen: () => void;
-  /** Absent: its uses are not listed anywhere (local mode). */
+  /** Absent: its uses are not listed anywhere. */
   onUsages?: () => void;
 }) {
   if (!href) return null;

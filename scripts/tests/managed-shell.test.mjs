@@ -97,7 +97,7 @@ test("a managed tab's name is its server title, else a plain word, never the res
   assert.equal(shell.fileTitle("examples/lakehouse-aws.yaml"), "lakehouse-aws");
 });
 
-test("a mode lock holds the document in its mode until released; local files never have one", () => {
+test("a mode lock holds the document in its mode until released", () => {
   const path = shell.managedPath(uuid(3));
   shell.diagramActions.load('diagram: "1"\ntitle: T\nnodes: []\n', path);
   window.location.hash = `#m/doc/${uuid(3)}`;

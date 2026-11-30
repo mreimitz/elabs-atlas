@@ -2,7 +2,7 @@
  * A managed document's parts of the shared top bar (owner decision of 2026-10-06: the same bar
  * as a workspace file; the server's actions sit in the File menu on the document's name, not
  * in a second header row). The File menu's entries, the save state and the Shared / Private
- * draft badges. Nothing here calls the local workspace services.
+ * draft badges.
  */
 import {
   Check,

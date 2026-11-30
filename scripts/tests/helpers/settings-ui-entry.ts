@@ -154,7 +154,7 @@ export {
   parseRoute,
   toHash,
 } from "../../../src/routes/use-hash";
-export { loginUrl, parseSession } from "../../../src/workspace/client";
+export { loginUrl, parseSession } from "../../../src/managed/session-api";
 export {
   INVITE_LABELS,
   InviteDialog,

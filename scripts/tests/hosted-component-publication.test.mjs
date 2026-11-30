@@ -1,10 +1,10 @@
 /**
  * DG-110 step 3: Publish component and the replacement review in hosted mode. The top bar shows
- * local mode's Draft/Published badge and Publish button for a hosted component document; Publish
+ * the shared Draft/Published badge and Publish button for a hosted component document; Publish
  * saves, links, submits and (for an owner) approves with an Idempotency-Key; a republish first
- * saves the head with the current publication as its review base; the review is local mode's
- * list, grouped by document, every checkbox unchecked, with partial results as locally. Local
- * mode's control, review and replace body are unchanged. Static rendering and scripted clients.
+ * saves the head with the current publication as its review base; the review is the shared
+ * list, grouped by document, every checkbox unchecked, with partial results. The control,
+ * review and replace body are unchanged. Static rendering and scripted clients.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

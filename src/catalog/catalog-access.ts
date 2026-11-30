@@ -7,7 +7,7 @@
  * (the server enforces the same rule with 403; hiding the actions here is a courtesy, not the
  * control).
  */
-import type { AtlasSession } from "../workspace/client";
+import type { AtlasSession } from "../managed/session-api";
 
 /**
  * `null` = the session could not be loaded (DG-113): nothing is offered, as every write would be

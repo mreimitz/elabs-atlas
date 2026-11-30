@@ -21,7 +21,7 @@ import { isManagedApiError, type ManagedClient } from "./client";
 import { CANONICAL_UUID } from "./uuid";
 import { SHARE_EMAIL_MAX, type Grant, type PrincipalDisplay } from "./guards";
 import { managedClient } from "./store";
-import { loginUrl } from "../workspace/client";
+import { loginUrl } from "./session-api";
 import { productName } from "../pack/wording";
 
 /** A person a save added: who gets the email, and the name the notice uses. */

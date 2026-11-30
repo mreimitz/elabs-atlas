@@ -990,7 +990,7 @@ function home(session = employee) {
   );
 }
 
-test("the managed Home has local Home's design: hero, Recently opened, library, then Personal and Shared with me, from the managed API only", () => {
+test("the managed Home has the landing design: hero, Recently opened, library, then Personal and Shared with me, from the managed API only", () => {
   const rootFolder = folder({ name: "Personal", ownerIds: [SUBJECT] });
   const sub = folder({
     name: "Sketches",
@@ -1140,8 +1140,8 @@ test("the managed Home has local Home's design: hero, Recently opened, library, 
   assert.doesNotMatch(html, /Open Bea Author’s Personal in the explorer/);
   assert.match(html, /aria-label="Restricted folder"/);
   assert.match(html, />New asset</);
-  // DG-111 step 2 (2026-10-10): local Home's collection pages are linked, over hosted data;
-  // still nothing of the local workspace.
+  // DG-111 step 2 (2026-10-10): the collection pages are linked, over hosted data;
+  // nothing of the removed local workspace.
   assert.doesNotMatch(html, /Your workspace/);
   assert.match(html, />Explore templates</);
   assert.match(html, />Explore the catalog</);

@@ -1,8 +1,8 @@
 /**
  * DG-85 — the shape a cover is composed from: a diagram's zones, its nodes as marks and the
  * number of its flows, read tolerantly from the parsed YAML. Pure and React-free, with no
- * workspace or network import, so local Home's search index and the managed Home (which reads
- * only the managed API) share it.
+ * workspace or network import, so the managed Home (which reads only the managed API) and its
+ * cover drawings share it.
  */
 import { parseDocument } from "yaml";
 

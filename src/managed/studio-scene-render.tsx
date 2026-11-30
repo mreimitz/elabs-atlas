@@ -2,7 +2,7 @@
  * Owner report 2026-11-15 ("in the story map i need real rendered slides and not just
  * illustrations"): the story map's cards draw their scene in the browser, the way the slide
  * editor and the document figures already do, instead of waiting on the server's thumbnail
- * service (which a local server does not run, and which only draws the last saved revision).
+ * service (which only draws the last saved revision).
  *
  * - A slide scene is drawn with the shipped slide renderer (`SlideView`) from the deck the page
  *   compiles from the text it holds, so a card shows the next edit at once, saved or not. Every

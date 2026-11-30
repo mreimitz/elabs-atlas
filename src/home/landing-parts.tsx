@@ -554,7 +554,7 @@ export function CoverCard({
   /** The title link, styled with `titleClassName({ card: true, featured })`. */
   title: ReactNode;
   summary?: ReactNode;
-  /** Under the summary (local Home: why a search matched). */
+  /** Under the summary. */
   extra?: ReactNode;
   locationIcon?: ReactNode;
   /**
@@ -565,7 +565,7 @@ export function CoverCard({
   location: string;
   /** Under the location: usually a `CoverWhen`. */
   meta?: ReactNode;
-  /** At the footer's end (local Home: the documentation reader). */
+  /** At the footer's end. */
   action?: ReactNode;
 }) {
   return (
@@ -779,8 +779,8 @@ export interface LibraryLink {
 }
 
 /**
- * Home's collection pages, as the library band links them: local Home and hosted Home (DG-111
- * step 2) offer the same four, with the same words.
+ * Home's collection pages, as the library band links them (DG-111
+ * step 2): the same four, with the same words.
  */
 export const COLLECTION_LINKS = [
   {
@@ -811,7 +811,7 @@ export const COLLECTION_LINKS = [
   id: "diagrams" | "components" | "templates" | "catalog";
 })[];
 
-/** The label of local Home's and hosted Home's "Explore templates" action. */
+/** The label of Home's "Explore templates" action. */
 export const EXPLORE_TEMPLATES = "Explore templates";
 
 /** Home's library band: one framed tile per place to go next. */

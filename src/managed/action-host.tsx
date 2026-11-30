@@ -64,7 +64,7 @@ import { REPLACE_MARKDOWN_LABELS } from "./markdown-import";
 import { REPLACE_CONTENT_LABELS } from "./replace-content";
 import { managedClient, managedNavActions, useKnownFolders } from "./store";
 
-/** Local mode's Create dialog for hosted mode, loaded when first opened (2026-10-06). */
+/** The shared Create dialog, loaded when first opened (2026-10-06). */
 const ManagedCreateDialog = lazy(() => import("./managed-create-dialog"));
 
 /** DG-259: the reference picker, choosing a catalog entry, loaded when first opened. */
@@ -360,7 +360,7 @@ export function actionDialog(
   const close = closer(request);
   switch (request.kind) {
     case "create":
-      // 2026-10-06: local mode's Create dialog, saving into this folder (always unmounted).
+      // 2026-10-06: the shared Create dialog, saving into this folder (always unmounted).
       if (!open) return null;
       return (
         <Suspense fallback={null}>

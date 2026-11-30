@@ -29,7 +29,7 @@ import {
 } from "@elabs-ai/components-ui";
 import { DialogShell } from "../../shell/dialog-shell";
 import { isAbort, isManagedApiError, managedErrorMessage } from "../client";
-import { loginUrl } from "../../workspace/client";
+import { loginUrl } from "../session-api";
 import { managedClient } from "../store";
 import { PersonAvatar } from "../person-avatar";
 import { PeoplePicker } from "../people-picker";

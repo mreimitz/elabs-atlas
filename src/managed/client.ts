@@ -1190,7 +1190,7 @@ export interface ManagedClient {
     idempotencyKey: string,
   ): Promise<Tagged<ManagedDocument>>;
 
-  // DG-110 step 1b: component lifecycle (local /api/workspace/components/* over document IDs).
+  // DG-110 step 1b: component lifecycle over document IDs (docs/component-lifecycle.md).
   // Publishing a component is `submitProposal` then `approveProposal` (owner self-approval).
   /** `GET /documents/{id}/component`; the ETag is present only when the head is readable. */
   getComponentStatus(

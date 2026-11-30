@@ -1,8 +1,9 @@
 /**
- * The session client: `GET /api/session`, sign-out, and `WorkspaceApiError`, which carries the
+ * The session client: `GET /api/session`, sign-out, and `SessionApiError`, which carries the
  * HTTP status and the server's `{ error, code }` of every failure. React-free.
  *
- * DG-113 slice 7b removed local mode's workspace routes (`/api/workspace/*`) from this file.
+ * DG-113 slice 13 moved it here from `src/workspace/client.ts`, whose workspace routes went with
+ * local mode in slice 7b.
  */
 
 const SESSION_URL = "/api/session";
@@ -101,7 +102,7 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]) {
 }
 
 function sessionInvalid() {
-  return new WorkspaceApiError(
+  return new SessionApiError(
     503,
     "The session service returned an invalid response.",
     "session-invalid",
@@ -116,7 +117,7 @@ function sessionInvalid() {
 const LOCAL_MODE_REMOVED = "local-mode-removed";
 
 function localModeRemoved() {
-  return new WorkspaceApiError(
+  return new SessionApiError(
     410,
     "This server runs the removed file-based local mode.",
     LOCAL_MODE_REMOVED,
@@ -125,9 +126,7 @@ function localModeRemoved() {
 
 /** True for a version 1 session, which `parseSession` refuses (DG-113). */
 export function isLocalModeRemoved(error: unknown): boolean {
-  return (
-    error instanceof WorkspaceApiError && error.code === LOCAL_MODE_REMOVED
-  );
+  return error instanceof SessionApiError && error.code === LOCAL_MODE_REMOVED;
 }
 
 /** The managed schema's string bound for every Session string. */
@@ -145,7 +144,9 @@ function boundedString(value: unknown): value is string {
 }
 
 function includes<T extends string>(list: readonly T[], value: unknown) {
-  return typeof value === "string" && (list as readonly string[]).includes(value);
+  return (
+    typeof value === "string" && (list as readonly string[]).includes(value)
+  );
 }
 
 /**
@@ -214,7 +215,7 @@ export function parseSession(value: unknown): AtlasSession {
 /** True for the managed server's anonymous answer: 401 with code `authentication-required`. */
 export function isAuthenticationRequired(error: unknown): boolean {
   return (
-    error instanceof WorkspaceApiError &&
+    error instanceof SessionApiError &&
     error.status === 401 &&
     error.code === "authentication-required"
   );
@@ -230,7 +231,11 @@ const RETURN_PATH = /^\/(?!\/)[\x21-\x5b\x5d-\x7e]{0,1023}$/;
  * first invitation email: Microsoft asks once to allow Atlas to send email for them.
  */
 export function loginUrl(
-  location: { pathname: string; search: string; hash: string } = window.location,
+  location: {
+    pathname: string;
+    search: string;
+    hash: string;
+  } = window.location,
   { consent }: { consent?: "mail" } = {},
 ): string {
   const path = `${location.pathname}${location.search}${location.hash}`;
@@ -238,7 +243,7 @@ export function loginUrl(
   return `/api/auth/login?returnPath=${encodeURIComponent(target)}${consent === "mail" ? "&consent=mail" : ""}`;
 }
 
-/** Fetch effective mode and capabilities; never infer organization access from the local stub. */
+/** Fetch the signed-in person's session and capabilities, strictly parsed (`parseSession`). */
 export async function getSession(signal?: AbortSignal): Promise<AtlasSession> {
   const response = await check(
     await fetch(SESSION_URL, {
@@ -251,11 +256,7 @@ export async function getSession(signal?: AbortSignal): Promise<AtlasSession> {
   try {
     body = await response.json();
   } catch {
-    throw new WorkspaceApiError(
-      503,
-      "The session service returned an invalid response.",
-      "session-invalid",
-    );
+    throw sessionInvalid();
   }
   return parseSession(body);
 }
@@ -263,7 +264,7 @@ export async function getSession(signal?: AbortSignal): Promise<AtlasSession> {
 /**
  * End a managed session: fetch the in-memory CSRF token, then POST the logout with it
  * in `X-CSRF-Token`. The browser adds the exact `Origin`; no body is sent and the token
- * is never stored. Only call this when the session reported `mode: "managed"`.
+ * is never stored. Only call this with a session.
  */
 export async function signOut(signal?: AbortSignal): Promise<void> {
   const csrf = await check(
@@ -280,7 +281,7 @@ export async function signOut(signal?: AbortSignal): Promise<void> {
     !body.token ||
     !exactKeys(body, ["token"])
   ) {
-    throw new WorkspaceApiError(
+    throw new SessionApiError(
       503,
       "The sign-out service returned an invalid response.",
       "csrf-invalid",
@@ -297,12 +298,12 @@ export async function signOut(signal?: AbortSignal): Promise<void> {
   );
 }
 
-export class WorkspaceApiError extends Error {
+export class SessionApiError extends Error {
   readonly status: number;
   readonly code: string | undefined;
   constructor(status: number, message: string, code?: string) {
     super(message);
-    this.name = "WorkspaceApiError";
+    this.name = "SessionApiError";
     this.status = status;
     this.code = code;
   }
@@ -317,7 +318,7 @@ async function check(response: Response): Promise<Response> {
     if (body.error) message = body.error;
     code = body.code;
   } catch {
-    // Not JSON (the dev server is gone, a proxy answered): keep the status line.
+    // Not JSON (the server is gone, a proxy answered): keep the status line.
   }
-  throw new WorkspaceApiError(response.status, message, code);
+  throw new SessionApiError(response.status, message, code);
 }

@@ -14,8 +14,7 @@ import { putDocumentCatalog } from "../state/document-catalog";
  * The head revision's text is opened in the shared text store under the document's reserved
  * path (`state/managed-path.ts`). A document the person may edit goes through the managed
  * editor, which autosaves every settled change as a new revision (`editing/`); one they may
- * not edit is held in view mode with the reason in place of Edit. Nothing here writes the
- * local workspace.
+ * not edit is held in view mode with the reason in place of Edit.
  *
  * DG-136: a Markdown document (kind `doc`) keeps all of this chrome; only its content area
  * differs (`markdown-document-workspace.tsx`: source and live preview). Its text is held in
@@ -128,7 +127,7 @@ import { rememberedDocuments, withOwnSaves } from "./remembered-documents"; // D
 import { forgetRememberedPages } from "./remembered-pages";
 import { isAbort, isManagedApiError, managedErrorMessage } from "./client";
 import type { DocumentKind, ManagedDocument } from "./guards";
-import type { ManagedSession } from "../workspace/client";
+import type { ManagedSession } from "./session-api";
 import { offered, useManagedSession } from "./session";
 import { documentPermissions, editable } from "./document-chrome";
 import { publishesInPlace } from "./document-permissions";
@@ -591,7 +590,7 @@ export function ManagedDocumentPage({
     );
     (async () => {
       // Another managed document's pending edits are saved first; edits that cannot be saved
-      // are never dropped silently (local mode's `UnsavedEditsError` rule). DG-310: with
+      // are never dropped silently (the `UnsavedEditsError` rule). DG-310: with
       // nothing unsaved, a remembered document shows without waiting a turn for that check.
       if (!discard.current && !(remembered && !managedEditing().dirty())) {
         const unsaved = await managedEditing().settle();

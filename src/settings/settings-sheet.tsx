@@ -44,7 +44,7 @@ import {
   cn,
   useIsMobile,
 } from "@elabs-ai/components-ui";
-import type { AtlasSession } from "../workspace/client";
+import type { AtlasSession } from "../managed/session-api";
 import { AccessPanel, writesPausedByOutage } from "../shell/access-section";
 import type { SessionState } from "../shell/access-section";
 import { displayKeys, SHORTCUTS } from "../shell/keymap";

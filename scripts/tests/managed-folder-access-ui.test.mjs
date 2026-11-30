@@ -218,7 +218,7 @@ test("Home folder tile menu follows the sidebar's rules", () => {
     "resource.move": { allowed: false },
   });
   assert.deepEqual(tile.tileMenuItems(refused, mine, false), ["access"]);
-  // Without a session (local mode) nothing but read-only access information.
+  // Without a session (the probe failed) nothing but read-only access information.
   assert.deepEqual(tile.tileMenuItems(null, mine, false), ["access"]);
 });
 

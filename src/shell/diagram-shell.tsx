@@ -151,7 +151,7 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
   const explorerWanted = useExplorer((s) => s.open);
   const explorerOpen = explorerWanted && managed;
   const sidebarCovered = explorerOpen;
-  // Without the hosted library (signed out, the retiring local mode) the shortcut opens nothing.
+  // Without the hosted library (no session) the shortcut opens nothing.
   useEffect(() => {
     if (explorerWanted && !managed) explorerActions.close();
   }, [explorerWanted, managed]);

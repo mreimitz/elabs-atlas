@@ -1,7 +1,7 @@
 import { organizationName } from "../pack/wording";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Button, DialogSection, NavUser, Text } from "@elabs-ai/components-ui";
-import { MANAGED_CAPABILITIES, signOut } from "../workspace/client";
+import { MANAGED_CAPABILITIES, signOut } from "../managed/session-api";
 import { profileActions, useProfile } from "../managed/profile/profile-store";
 import { personInk } from "../comments/marks/ink";
 import { SessionUnavailableNote } from "./session-unavailable";
@@ -20,7 +20,7 @@ import type {
   ManagedCapabilityName,
   ManagedDeploymentRole,
   ManagedSession,
-} from "../workspace/client";
+} from "../managed/session-api";
 
 const LABELS = {
   managedMode: `${organizationName} workspace`,

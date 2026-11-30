@@ -212,7 +212,7 @@ test("the page visits only with a hosted session, for the source its references 
   assert.equal(
     ui.pageVisit(null, shown),
     null,
-    "local mode, a published page, nobody signed in",
+    "no session, a published page, nobody signed in",
   );
   assert.equal(ui.pageVisit(managedSession(), null), null, "nothing shown yet");
   assert.deepEqual(ui.pageVisit(managedSession(), shown), {
@@ -443,7 +443,7 @@ test("the page visits once per source: not on a render, a save, a loading gap or
   await settle();
 });
 
-test("without a hosted session the page never visits (local mode, a published page, nobody signed in)", async () => {
+test("without a session the page never visits (a published page, nobody signed in)", async () => {
   const fake = fakeClient();
   const visits = ui.createReaderVisits(() => fake.client);
   const shown = { documentId: DOC, revisionId: REV_1, publicationId: PUB_1 };

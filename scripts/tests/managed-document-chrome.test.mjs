@@ -119,7 +119,7 @@ test("a document offers no diagram control group; every other kind keeps them al
       kind,
     );
   }
-  // A page whose kind is not known yet, and a local file, keep today's bar.
+  // A page whose kind is not known yet keeps today's bar.
   for (const unknown of [null, undefined])
     assert.equal(ui.barControls(unknown).diagram, true);
 });

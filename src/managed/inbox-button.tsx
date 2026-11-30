@@ -2,8 +2,8 @@
  * DG-143 owner inbox (owner decision 2026-10-15): a bell in the top bar, beside the theme
  * switcher, with an unread badge. It opens a small popover listing the entries, with "Mark read"
  * for one entry and "Mark all read"; there is no other inbox page. Modelled on the old problems
- * button (now `shell/edit-problems.tsx`). Shown only to a signed-in person on the hosted server: local mode
- * has no inbox. No event stream exists, so the count is read when the bar mounts, every 15 seconds
+ * button (now `shell/edit-problems.tsx`). Shown only to a signed-in
+ * person. No event stream exists, so the count is read when the bar mounts, every 15 seconds
  * while the page is visible (DG-210), when the page becomes visible again and when the popover
  * opens; the list when it opens, and the count again after every mark. Rows are grouped by
  * document (DG-210). DG-262: an application to contribute is decided from its row (Approve, or
@@ -726,7 +726,7 @@ export function useInboxShown(): boolean {
   return useManagedSession() !== null;
 }
 
-/** The bell: only for a signed-in person on the hosted server (never local mode). */
+/** The bell: only for a signed-in person. */
 export function InboxButton() {
   return useInboxShown() ? <HostedInboxButton /> : null;
 }

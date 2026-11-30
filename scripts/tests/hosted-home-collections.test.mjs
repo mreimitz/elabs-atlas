@@ -1,9 +1,9 @@
 /**
- * DG-111 step 2: hosted Home offers local Home's collection pages (Diagrams, Components,
- * Templates, Catalog), and hosted mode renders each with local mode's own page (`HomeView`:
+ * DG-111 step 2: hosted Home offers the collection pages (Diagrams, Components,
+ * Templates, Catalog), each the shared browser page (`HomeView`:
  * grid, table, sort, preview drawer) over the managed folder listings ("One UI").
  *
- * The comparison renders the same page twice, once from a local workspace tree and once from
+ * The comparison renders the same page twice, once from a workspace tree and once from
  * hosted listings holding the same titles, and compares the markup's structure: every tag, its
  * attribute names, and its `class`, `data-slot`, `role` and `type` values. Text, links and IDs
  * differ by source and are checked separately. Static markup only: effects do not run, so
@@ -219,7 +219,7 @@ function visible(html) {
 
 // ── Hosted Home: the four collection entries ──────────────────────────────────────────────
 
-test("hosted Home shows local Home's four collection entries, then its own places", () => {
+test("hosted Home shows the four collection entries, then its own places", () => {
   prepareHosted();
   browse("recent");
   const hosted = render(h(ui.ManagedHome), managedSession());
@@ -233,7 +233,7 @@ test("hosted Home shows local Home's four collection entries, then its own place
       .replace(/\s+/g, " ")
       .trim(),
   );
-  // Local Home's four first, with its words; then Personal, Shared, Reviews and Trash as before.
+  // The four first, with their words; then Personal, Shared, Reviews and Trash as before.
   assert.deepEqual(links, [
     ...ui.COLLECTION_LINKS.map((link) => `${link.label} ${link.hint}`),
     // Counts as before: Project and one root diagram; one shared top folder (never Public).
@@ -242,7 +242,7 @@ test("hosted Home shows local Home's four collection entries, then its own place
     "Reviews Proposals to review, and your own.",
     "Trash Restore what was moved to Trash.",
   ]);
-  // Local Home's second action leads to the Templates page here too.
+  // The second action leads to the Templates page.
   assert.match(hosted, />Explore templates</);
   assert.match(hosted, />New asset</);
   // The folders band stays.
@@ -312,7 +312,7 @@ test("Home, Settings and a managed address show the hosted Home for any session 
   );
 });
 
-// ── Each collection page: local mode's page over hosted data ──────────────────────────────
+// ── Each collection page: the shared page over hosted data ───────────────────────────────
 
 const EXPECTED = {
   diagrams: ["Checkout flow", "Lakehouse", "Payments platform"],
@@ -451,7 +451,7 @@ test("the hosted Catalog page's + is the Catalog folder's New menu: never Create
 
 // ── The hosted data source ────────────────────────────────────────────────────────────────
 
-test("hosted documents are filed into collections as local mode files its workspace", () => {
+test("hosted documents are filed into collections as a workspace is filed", () => {
   const folders = hostedFolders;
   const kinds = Object.values(hostedDocs)
     .flat()

@@ -201,7 +201,7 @@ const signed = (who, value) => ({
 });
 const deps = (catalog) => ({ identity, catalog });
 
-test("the catalog routes keep local mode's paths and methods, and only the catalog DELETE takes a body", () => {
+test("the catalog routes keep the removed local mode's paths and methods, and only the catalog DELETE takes a body", () => {
   assert.deepEqual(catalogRoutes.map((r) => `${r.method} ${r.path}`).sort(), [
     "DELETE /api/catalog/entry",
     "GET /api/catalog/all",

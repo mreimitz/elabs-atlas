@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Dialog, cn } from "@elabs-ai/components-ui";
 import { DialogShell } from "./dialog-shell";
-import { getSession, type ManagedSession } from "../workspace/client";
+import { getSession, type ManagedSession } from "../managed/session-api";
 import { type SessionState } from "./access-section";
 import { useGateSession } from "./sign-in-screen";
 import {

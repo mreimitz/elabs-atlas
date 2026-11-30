@@ -233,7 +233,7 @@ test("DG-299: comment moderation follows the own file, the administrator, or the
   assert.equal(moderated(true, false, undefined), false);
   assert.equal(moderated(true, true, other), true);
   assert.equal(moderated(true, false, own), true);
-  // Local mode: only one's own file, never by a flag or an administrator session.
+  // Without a session: only one's own file, never by a flag or an administrator session.
   assert.equal(moderated(false, true, other), false);
   assert.equal(moderated(false, false, owned), false);
   assert.equal(moderated(false, false, own), true);

@@ -118,7 +118,7 @@ export function atlasTargetOf(route: Route): AtlasTarget {
       const id = managedDocumentId(route.path);
       if (id) return { kind: "document", id };
       if (route.path === null) return { kind: "page", page: "present" };
-      // A workspace path (the retiring local mode): named by its file name.
+      // A workspace path (an old local file link): named by its file name.
       return {
         kind: "page",
         page: "workspace",

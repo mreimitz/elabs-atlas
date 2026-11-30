@@ -1,7 +1,7 @@
 /**
- * DG-111 step 4: hosted "Promote lens to marketecture diagram". Local mode writes the promoted
- * file next to the source, and every tile drills into it with `ref: ws/<source path>`. Hosted
- * mode gives the same action this target, which creates a NEW document through the ordinary
+ * DG-111 step 4: hosted "Promote lens to marketecture diagram". The removed local mode wrote the
+ * promoted file next to the source, every tile drilling into it with `ref: ws/<source path>`.
+ * Hosted Atlas gives the same action this target, which creates a NEW document through the ordinary
  * create route (`POST /documents`, as Import file does for YAML) and opens nothing itself:
  *
  * - The folder is the source's own when the source is editable for this session, otherwise
@@ -14,7 +14,7 @@
  *   document has (it is also its `#m/doc/` address), it fits the contract's DiagramReference
  *   pattern, and it cannot clash with a `ws/components/…` path the source's own pins use. The
  *   render snapshot hands the pinned text back under `refFileOf(reference)`
- *   (`component-files.ts`), so the drill-in opens the source as in local mode.
+ *   (`component-files.ts`), so the drill-in opens the source.
  * - It is offered only when the drawn text is exactly the head revision's (every edit saved),
  *   so the pin names what was promoted, and when the session may create documents.
  *
@@ -80,7 +80,7 @@ function promotedFolder(shown: ShownManagedDocument): string {
  * The hosted target for the document on screen, or null when it cannot be promoted now: not
  * loaded, the session may not create documents, or `text` (what the canvas draws) is not the
  * saved head revision. `yamlTitle` is the source's `title`; the document title stands in for
- * it, as the file name does in local mode.
+ * it.
  */
 export function hostedPromoteTarget(
   shown: ShownManagedDocument | null,

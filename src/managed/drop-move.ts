@@ -1,6 +1,6 @@
 /**
  * Drag and drop in the hosted sidebar (owner report 2026-10-07): a diagram or folder row is
- * dragged onto a folder row, as in local mode's tree. React free, so the rules are tested
+ * dragged onto a folder row, as in the removed local tree. React free, so the rules are tested
  * without a browser.
  *
  * A drop never moves anything by itself: it asks the server for the same move preview as

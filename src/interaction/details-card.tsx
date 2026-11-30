@@ -99,7 +99,7 @@ export function CardBody({
     }
   }
   // DG-143: a hosted workspace component (one whose snapshot names its own document) lists where
-  // it is used. Catalog parts, local mode and embedded previews have none.
+  // it is used. Catalog parts and embedded previews have none.
   const componentFile = details.componentPath
     ? currentComponentFiles().get(details.componentPath)
     : undefined;

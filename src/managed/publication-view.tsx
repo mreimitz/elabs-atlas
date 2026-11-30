@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { Link2 } from "lucide-react";
 import { Button, StatePanel, Text, toast } from "@elabs-ai/components-ui";
 import { navigate } from "../routes/use-hash";
-import { loginUrl } from "../workspace/client";
+import { loginUrl } from "./session-api";
 import { isAbort, managedErrorMessage } from "./client";
 import { snapshotCatalog, snapshotComponentFiles } from "./component-files";
 import { DOCUMENT_KINDS, type PublicationSnapshot } from "./guards";

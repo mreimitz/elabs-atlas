@@ -10,7 +10,7 @@ import { openDoc } from "../shell/mode-store";
 import { managedPath } from "../state/managed-path";
 import { isManagedApiError, managedErrorMessage } from "./client";
 import type { ManagedDocument } from "./guards";
-import type { AtlasSession, ManagedSession } from "../workspace/client";
+import type { AtlasSession, ManagedSession } from "./session-api";
 import { allDocuments } from "./library-collections";
 import { offered } from "./session";
 import { managedClient, managedNavActions } from "./store";

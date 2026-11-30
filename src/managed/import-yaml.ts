@@ -165,7 +165,7 @@ async function importFiles(
 
 /**
  * Create a hosted document from `file` in `targetFolderId` (the open editable document's
- * folder, as local mode imports beside the open file) or, with null, at the Personal top, and
+ * folder) or, with null, at the Personal top, and
  * open it for editing. Returns its document ID, or null when the review was cancelled; a file
  * that cannot be imported throws its reason.
  */
@@ -274,7 +274,7 @@ export function folderImportReport(
   };
 }
 
-/** The platform file picker, as local mode's hidden input uses it; none when cancelled. */
+/** The platform file picker, through a hidden input; none when cancelled. */
 function pickFiles(multiple: boolean, accept = YAML_ACCEPT): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");

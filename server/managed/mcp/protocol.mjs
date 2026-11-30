@@ -45,7 +45,7 @@ import { PromptParamsError, getPrompt, listPrompts } from "./prompts.mjs";
  *   requests of a client that negotiated
  *   one of these versions or sends no version header (2025-03-26).
  *
- * Prompts (DG-112 step 3) are local mode's (prompts.mjs), behind the same
+ * Prompts (DG-112 step 3, prompts.mjs) sit behind the same
  * key authentication as tools. No resources, logging, completion,
  * subscriptions, sampling or server-initiated messages are offered, so those
  * methods are `Method not found`, except `resources/list`, answered with an
@@ -373,7 +373,7 @@ const capabilities = () => ({
 
 /**
  * `prompts/get` (both eras): the prompt, or -32602 for an unknown prompt or
- * arguments to correct, as local mode answers (its messages echo no value).
+ * arguments to correct (its messages echo no value).
  */
 function promptOf(params) {
   if (!plain(params) || typeof params.name !== "string")

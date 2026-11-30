@@ -393,7 +393,7 @@ export function createHostedCatalogServices(config) {
   /**
    * DG-258 (RS-22 §9): `entries` with `product`, the Public product the
    * caller may read that binds each vendor entry. An entry nothing binds
-   * keeps no `product` key, so it answers what local mode answers (DG-112).
+   * keeps no `product` key, so it answers as the removed local mode did (DG-112).
    * Frozen as the cached view it is made from (DG-245).
    */
   async function withProducts(tx, actor, state, entries, base) {
@@ -705,7 +705,7 @@ export function createHostedCatalogServices(config) {
     },
     /**
      * DG-112 MCP `catalog_get`: one entry by full path or legacy alias with its reference
-     * snippet, exactly as local mode's tool answers it (`catalogEntryDetail`); unknown is 404.
+     * snippet, exactly as the removed local tool answered it (`catalogEntryDetail`); unknown is 404.
      * DG-168: a `design/<slug>` name is a Design piece with its `::decoration` as `yaml`.
      */
     async readEntry({ actor, name, scope }) {
@@ -741,7 +741,7 @@ export function createHostedCatalogServices(config) {
     },
     /**
      * DG-112 MCP `catalog_missing`: the fill loop's worklist of one existing vendor
-     * (`missingEntries`, the same filter as local mode's `catalog-fs.missing`).
+     * (`missingEntries`, the same filter as `catalog-fs.missing`).
      */
     async readMissing({ actor, vendor, limit, after, scope }) {
       const engine = await engineOf();
@@ -912,12 +912,12 @@ export function createHostedCatalogServices(config) {
         scope,
       ),
     /**
-     * DG-112 MCP `catalog_update`: local mode's metadata fill (`catalog-fs.update`) on the
+     * DG-112 MCP `catalog_update`: the metadata fill (`catalog-fs.update`) on the
      * tenant's vendor source, curators only (the browser's catalog write rule, DG-299). The
      * same pure core: `checkPatchBatch`, `splitPatches`, `applyFillPatches`; a curated entry
      * is never touched. One difference, a security decision: the hosted server never fetches
      * a caller-chosen URL, so every non-empty `docs` is written as `docs_unverified: true`
-     * and listed in `docsUnverified` (local mode fetches it and marks only unreachable ones).
+     * and listed in `docsUnverified` (the removed local tool fetched it and marked only unreachable ones).
      * Returns `{ vendor, written, skippedCurated, docsUnverified, rejected }`.
      */
     fillEntries: ({ actor, vendor, entries, createVendor = false }) =>
@@ -936,7 +936,7 @@ export function createHostedCatalogServices(config) {
           accepted,
           rejected,
           reachable,
-          // Local mode's index: shipped icons plus uploaded images.
+          // The icon index: shipped icons plus uploaded images.
           isShipped: (name) => Boolean(ctx.index[name]),
           known: ctx.known,
         });

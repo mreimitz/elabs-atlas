@@ -336,7 +336,7 @@ test(
     };
     layer.setCatalogSession(true);
     try {
-      // An earlier test settled the state as local mode's; read it as hosted now.
+      // An earlier test left the state without a session; read it with one now.
       await layer.designOverrides.refresh();
       assert.equal(layer.designOverrides.state.editable, true, "the old state");
       // A person who may change the design reads the sentence, and the press adds no second

@@ -11,7 +11,7 @@ import { TRASH_COPY } from "../shell/copy";
 import { publishToPublicOffered } from "./publish-to-public";
 import { PUBLISHED_READ_LABELS } from "./published-read";
 import { offered } from "./session";
-import type { ManagedSession } from "../workspace/client";
+import type { ManagedSession } from "./session-api";
 
 /** The kind as a sentence names it: "this product". */
 const KIND_NOUNS: Readonly<Record<DocumentKind, string>> = {

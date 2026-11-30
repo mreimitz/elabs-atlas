@@ -1,5 +1,5 @@
 /**
- * Hosted New diagram uses local mode's Create dialog (owner decision of 2026-10-06). Its hosted
+ * Hosted New diagram uses the shared Create dialog (owner decision of 2026-10-06). Its hosted
  * target: the folder tree is the caller's Personal tree plus the folder an entry point asked
  * for, folders read by name, and creating sends exactly the preview's text to the server and
  * opens the new document in edit mode. No DOM, no server: a scripted fetch.

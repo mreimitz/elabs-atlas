@@ -1,5 +1,5 @@
 /**
- * Hosted New diagram (owner decision of 2026-10-06): local mode's Create dialog, saving to the
+ * Hosted New diagram (owner decision of 2026-10-06): the shared Create dialog, saving to the
  * managed server (`create-target.ts`). Loaded when first opened: the dialog and its stores are
  * not part of the sidebar's or Home's own module graph.
  */

@@ -1,8 +1,8 @@
 /**
  * DG-110 step 5: "Open diagram" on a reused component opens the component's own hosted document
- * (`#m/doc/<document id>`) wherever local mode offers it, but only when the render snapshot named
+ * (`#m/doc/<document id>`) wherever the card offers it, but only when the render snapshot named
  * that document (`source`, filled by the server only for a reader who may read it). Without a
- * source nothing is offered. Local documents keep opening the component's workspace file.
+ * source nothing is offered. A workspace path keeps opening the component's workspace file.
  * The source reaches the card through the shared component-file store; nothing is fetched.
  */
 import assert from "node:assert/strict";
@@ -166,7 +166,7 @@ test("DG-110 step 5: hosted opens the component's document only where the snapsh
     ui.componentDocumentPath("components/absent.yaml", ui.managedPath(HOST)),
     null,
   );
-  // Local mode: the workspace file, whatever the store holds.
+  // A workspace path: the workspace file, whatever the store holds.
   assert.equal(
     ui.componentDocumentPath(OPEN_PATH, "examples/checkout.yaml"),
     OPEN_PATH,
@@ -200,7 +200,7 @@ test("DG-110 step 5: the hosted drill breadcrumb follows the same rule", () => {
   assert.doesNotMatch(breadcrumb(HIDDEN_PATH), /Open diagram/);
 });
 
-test("DG-110 step 5: local mode is unchanged (card and breadcrumb open the workspace file)", () => {
+test("DG-110 step 5: a workspace path is unchanged (card and breadcrumb open the workspace file)", () => {
   showLocal();
   const html = card("billing.diagram.yaml");
   assert.match(html, />Open diagram</);

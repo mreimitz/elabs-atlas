@@ -4,8 +4,7 @@
  * 2026-10-28), is offered as `ws/<document id>`; a save of a newly typed one sends exactly one
  * pin (`addedDependencySelections`, inherited pins stay with the server): the publication, else
  * the draft's current revision. A shared document is never offered a private draft. A reference
- * that resolves to nothing is never pinned and shows local mode's `ref-missing`. Local documents
- * keep their workspace behaviour. Real managed client over a
+ * that resolves to nothing is never pinned and shows the compiler's `ref-missing`. Real managed client over a
  * scripted fetch; every save body is checked against schema/managed-api.v1.json.
  */
 import assert from "node:assert/strict";
@@ -646,7 +645,7 @@ test("a save of only pinned references reads nothing more", async () => {
   editing.dispose();
 });
 
-test("an unresolvable reference sends no pin and shows local mode's ref-missing", async () => {
+test("an unresolvable reference sends no pin and shows the compiler's ref-missing", async () => {
   showLibrary();
   const scripted = server([privateDraft, readOnlyDraft, note]);
   const { editing, text } = editingSession(scripted);
@@ -715,7 +714,7 @@ test("an unresolvable reference sends no pin and shows local mode's ref-missing"
     .get()
     .compiled.issues.filter((issue) => issue.code === "ref-missing")
     .map((issue) => issue.message);
-  // What local mode shows for a workspace file that does not exist.
+  // What the compiler shows for a workspace file that does not exist.
   const local = (ref) => {
     const file = `${ref.slice(3)}.yaml`;
     return ui

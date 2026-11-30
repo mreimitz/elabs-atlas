@@ -2,10 +2,7 @@ import { isAdministratorSession } from "../settings/settings-tabs";
 import { useGateSession } from "../shell/sign-in-screen";
 import type { ManagedFolder } from "./guards";
 import { coOwnsPublicFolder, inOpenAreaTree } from "./library-collections";
-import type {
-  ManagedCapabilityName,
-  ManagedSession,
-} from "../workspace/client";
+import type { ManagedCapabilityName, ManagedSession } from "./session-api";
 
 /** The gate's session; `null` when the probe failed (503 or network). */
 export function useManagedSession(): ManagedSession | null {

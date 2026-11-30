@@ -1,9 +1,9 @@
 /**
- * DG-26 (1b.3) — the catalog the build ships: the same merge as the dev server's
+ * DG-26 (1b.3) — the catalog the build ships: the same merge as
  * `/api/catalog/all`, from the release catalog sources (DG-103: hosted mode ships them too).
  * First paint, `vite preview`, static builds, hosted mode and the spec-check page compile catalog
- * references against it; in local mode the live catalog (catalog-service.ts) replaces it once it
- * loads.
+ * references against it; with a session the tenant's catalog (catalog-service.ts) replaces it
+ * once it loads.
  */
 import { parse } from "yaml";
 import { applyHierarchy, validateHierarchy } from "../../server/catalog-hierarchy.mjs";

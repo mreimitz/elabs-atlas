@@ -7182,7 +7182,7 @@ test("diagram_write never fails or waits long for its layout summary", async (t)
 
 // DG-112 step 3: local MCP's prompts on the hosted endpoint, both eras, behind
 // the same key authentication as tools.
-test("prompts: local mode's prompts, listed and filled in both eras, only for a key", async (t) => {
+test("prompts: the former local prompts, listed and filled in both eras, only for a key", async (t) => {
   const { mcp, calls, secrets } = build();
   const port = await serve(t, { mcp });
   const listed = await rpc(port, "prompts/list", {});
@@ -7212,7 +7212,7 @@ test("prompts: local mode's prompts, listed and filled in both eras, only for a 
   assert.match(text, /Atlas authoring and reconciliation rules/);
   assert.match(text, /for a reusable component\): Personal\n/);
   // Only hosted tools and identities: no local paths, starters or local-only tools.
-  // (The shared authoring rules are local mode's own text, as in the server
+  // (The shared authoring rules are the former local text, as in the server
   // instructions; only the prompt bodies are checked.)
   for (const prompt of MANAGED_PROMPTS)
     assert.doesNotMatch(

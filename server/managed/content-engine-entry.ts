@@ -64,7 +64,7 @@ export {
 export { layoutSketch } from "../../src/layout/layout-sketch";
 export { layoutGuide } from "../../src/spec/dialect/layout-guide";
 
-// DG-112: the hosted compose_* tools apply the same text write-back as local mode's
+// DG-112: the hosted compose_* tools apply the shared text write-back
 // (`server/compose-edits.mjs` over `src/server-surface.ts`), so untouched lines, comments
 // included, stay byte-identical. DIAGRAM_KINDS and entrySnippet serve the catalog tools.
 export {
@@ -76,13 +76,13 @@ export { flowItem, nodeItem } from "../../src/spec/dialect/entry-text";
 export { DIAGRAM_KINDS, diagramKind } from "../../src/spec/dialect/types";
 export { refHints } from "../../src/spec/dialect/catalog-refs";
 export { entrySnippet } from "../../src/catalog/entry-snippet";
-// DG-110: the catalog occurrences a published component may replace, shared with local mode.
+// DG-110: the catalog occurrences a published component may replace.
 export { componentOccurrences } from "../../src/spec/compose/component-occurrences";
 // component_list: the hosts a component may be referenced from, by the component's kind.
 export { componentUses } from "../../src/spec/compose/component-uses";
 
 // DG-112: the hosted `spec_schema` and `diagram_kinds` read the app's own tables and the
-// release starters, as local mode does through `src/server-surface.ts`.
+// release starters (`src/server-surface.ts`).
 export {
   buildArchSchema,
   buildArchSchemaV2,
@@ -128,7 +128,7 @@ export interface CompiledIssue {
  * DG-112: local `spec_compile` for the hosted endpoint. The same two-pass check as local
  * mode's `checkDiagramResolved` (`src/server-surface.ts`): check with the catalog, load the
  * referenced diagrams, check again with them. `loadFile` answers a `ws/` reference's file;
- * the hosted caller has none (`null`, what local mode answers for a missing file). Returns
+ * the hosted caller has none (`null`, a missing file). Returns
  * local's shape exactly: `{ ok, issues, diagram }`, `diagram` being the resolved AST (null
  * when the text is not a diagram).
  */

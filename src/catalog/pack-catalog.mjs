@@ -1,8 +1,8 @@
 // DG-347: the organization pack's catalog layered over the base catalog (docs/organization-pack.md,
 // "Catalog"). Pure and text-preserving: the release catalog is source text (the hosted seed stores
 // it byte for byte), so a pack that only adds entries yields exactly base text plus pack text.
-// Shared by the browser bundle and the content engine (`release-catalog.ts`), the local file
-// catalog and the tests. No filesystem, no pack loading: callers pass the texts in.
+// Shared by the browser bundle and the content engine (`release-catalog.ts`), the catalog
+// file modules and the tests. No filesystem, no pack loading: callers pass the texts in.
 import { isMap, isScalar, parse, parseDocument, stringify } from "yaml";
 import { layerMap, PackLayerError } from "../spec/pack-layering.mjs";
 

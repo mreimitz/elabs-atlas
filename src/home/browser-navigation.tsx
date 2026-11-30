@@ -120,7 +120,7 @@ function AncestorMenu({
 }
 
 /**
- * Go to a Home collection, as local Home's library links do: the browser state changes first,
+ * Go to a Home collection, as Home's library links do: the browser state changes first,
  * so the page the new hash selects renders that collection at once.
  */
 export function browseCollection(collection: BrowserCollection): void {
@@ -135,8 +135,8 @@ export function browseCollection(collection: BrowserCollection): void {
 
 /**
  * Home (the `recent` collection; hosted mode's landing is `ManagedHome`, DG-56) is "Home" alone
- * (DG-127: there is no Recent collection any more). The collection pages are local mode's
- * (DG-111 step 2) and keep their full trail.
+ * (DG-127: there is no Recent collection any more). The collection pages (the shared
+ * browser page over hosted data, DG-111 step 2) keep their full trail.
  */
 export function BrowserBreadcrumb({ state }: { state: BrowserState }) {
   if (state.collection === "recent")

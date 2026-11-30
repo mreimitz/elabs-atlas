@@ -93,7 +93,7 @@ import type {
   ManagedFolder,
   WatchState,
 } from "./guards";
-import type { ManagedSession } from "../workspace/client";
+import type { ManagedSession } from "./session-api";
 import type { ManagedDocumentPermissions } from "./document-store";
 import { offered, ownsFolder, useManagedSession } from "./session";
 import {
@@ -276,7 +276,7 @@ export function ManagedNavigation() {
 }
 
 /**
- * The catalog's vendor folders, read-only: the same tree as local mode (`CatalogFolderTree`;
+ * The catalog's vendor folders, read-only: the shared catalog tree (`CatalogFolderTree`;
  * hosted has no live source, so it offers no folder actions). The bundled catalog installs when
  * the tree first reads it. A folder opens the Home catalog page; in the explorer's tree it opens
  * in the explorer instead (owner decision 2026-10-18), and the explorer marks the current one.
@@ -295,7 +295,7 @@ function ManagedCatalogTree({ folderId }: { folderId: string }) {
       : DEFAULT_BROWSER_STATE;
   const browser = inExplorer ? exploredBrowser(explored) : page;
   const browsing = inExplorer ? explored !== null : isCatalogBrowsing(route);
-  // The same links local mode's sidebar writes (`#home&collection=catalog&vendor=…`).
+  // The catalog page's links (`#home&collection=catalog&vendor=…`).
   const href = (folder: string, vendor: string) =>
     catalogHref(page, folder, vendor);
   return (

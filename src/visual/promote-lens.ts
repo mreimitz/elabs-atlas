@@ -81,9 +81,8 @@ export interface PromoteWritten {
 }
 
 /**
- * DG-111 step 4: where a promoted file goes, the one seam between local and hosted Atlas. Local
- * mode writes a workspace file next to the source (`promote-lens-control.tsx`); hosted mode
- * creates a new document pinned to the source (`managed/promote-target.ts`). Everything above
+ * DG-111 step 4: where a promoted file goes: hosted Atlas creates a new document pinned to the
+ * source (`managed/promote-target.ts`; the removed local mode wrote a workspace file next to it). Everything above
  * the write, `promoteLens` included, is shared.
  */
 export interface PromoteTarget {

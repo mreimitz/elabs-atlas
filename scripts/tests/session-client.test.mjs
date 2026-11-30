@@ -23,15 +23,14 @@ const load = async (file) =>
     })
   ).module;
 const { parseSession, getSession, signOut } = await load(
-  "src/workspace/client.ts",
+  "src/managed/session-api.ts",
 );
 const { AccessSection, AccessPanel, SessionAccount, accountUser } = await load(
   "src/shell/access-section.tsx",
 );
 
 // Version 1: the removed local dev server (schema/session.v1.schema.json); parseSession
-// refuses it (DG-113). The UI tests below still render its wording until a later slice
-// removes the local screens.
+// refuses it (DG-113).
 const cap = (allowed) => ({ allowed, reason: "granted" });
 const capabilities = (allowed = true) => ({
   "workspace.read": cap(allowed),
@@ -251,9 +250,7 @@ test("getSession accepts the managed v2 body and rejects a guessed one", async (
 const render = (session) =>
   renderToStaticMarkup(
     createElement(AccessSection, {
-      // A version 1 body no longer parses (DG-113); its display stays until the local
-      // screens are removed, so it renders as given.
-      session: session.version === 1 ? session : parseSession(session),
+      session: parseSession(session),
     }),
   );
 

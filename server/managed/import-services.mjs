@@ -139,7 +139,7 @@ const isDocumentPath = (segments) =>
   segments[0] === "documents" &&
   segments.at(-1).endsWith(".md");
 /**
- * A file under components/ is a component by location, as in local mode; a
+ * A file under components/ is a component by location; a
  * `.md` file under documents/ is a Markdown document (DG-136), the path an
  * operator export gives one. Anything else is a diagram.
  */

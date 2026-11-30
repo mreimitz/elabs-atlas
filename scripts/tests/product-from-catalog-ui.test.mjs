@@ -6,7 +6,7 @@
  *   those who create products in Public › Products; it makes the product there;
  * - the Products folder's Create menu offers "From catalog entry…" wherever it offers "New
  *   product…", after it;
- * - without a hosted session (the retiring local mode) neither is offered;
+ * - without a session (the probe failed) neither is offered;
  * - the toast after a create: a plain "Product created.", the catalog icon's note, or the
  *   incomplete create's message;
  * - the picker's catalog mode lists only the entries a product can be made from and searches
@@ -172,8 +172,8 @@ test("an entry's menu makes its product in Public › Products, for those who cr
   );
 });
 
-test("without a hosted session nothing offers a product from an entry", () => {
-  // The retiring local mode has no session and no Public folders.
+test("without a session nothing offers a product from an entry", () => {
+  // Without a session there are no Public folders.
   const local = ui.folderActionSets(null, null);
   assert.equal(ui.entryProductFolder(vendorEntry, [], local), null);
   assert.equal(ui.entryProductFolder(vendorEntry, known, local), null);

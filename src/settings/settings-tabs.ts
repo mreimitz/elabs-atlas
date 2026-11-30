@@ -17,7 +17,7 @@
  *   their route 404 `not-found` where it has no operations service, and the tab is then hidden.
  *   Hidden until that is known, so a tab never appears and vanishes.
  */
-import type { AtlasSession } from "../workspace/client";
+import type { AtlasSession } from "../managed/session-api";
 
 export const GENERAL_TABS = [
   "personal",

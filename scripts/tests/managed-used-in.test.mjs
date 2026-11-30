@@ -267,7 +267,7 @@ test("the card section exists only for a hosted component with a workspace docum
   const id = (managed, previewOnly, file) =>
     ui.usedInCardComponentId({ managed, previewOnly, file });
   assert.equal(id(true, false, withSource), uuid(5));
-  assert.equal(id(false, false, withSource), null, "local mode");
+  assert.equal(id(false, false, withSource), null, "no hosted document");
   assert.equal(id(true, true, withSource), null, "embedded preview");
   assert.equal(id(true, false, plain), null, "catalog or unreadable source");
   assert.equal(id(true, false, undefined), null);

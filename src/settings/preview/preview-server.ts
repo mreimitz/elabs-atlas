@@ -20,7 +20,7 @@
 import type {
   ManagedDeploymentRole,
   ManagedSession,
-} from "../../workspace/client";
+} from "../../managed/session-api";
 import type { AdminUser, OrphanedFolder } from "../../managed/admin/guards";
 import type { ApiKey, ApiKeyValidity } from "../../managed/api-keys/guards";
 

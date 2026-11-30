@@ -1,17 +1,15 @@
 /**
- * Home for a managed (version 2) session (DG-56; owner decisions of 2026-10-04 and 2026-10-06).
- * It has local Home's design, drawn from the same parts (`home/landing-parts.tsx`): 01 the
+ * Home with a session (DG-56; owner decisions of 2026-10-04 and 2026-10-06).
+ * It has Home's landing design, drawn from the shared parts (`home/landing-parts.tsx`): 01 the
  * welcome with the sign-in screen's blueprint drawn on the sheet, the same for everyone (owner
  * request 2026-10-17), 02 "Recently opened" cover cards (before anything was opened, the newest Public
  * diagrams), 03 the places to go next, and 04 the Personal and "Shared with me" folders.
- * It reads only the managed API, never the local `/api/workspace/*`,
- * `/api/catalog` or `/api/components` services: documents, texts and covers come from
+ * It reads only the managed API: documents, texts and covers come from
  * `use-managed-compiled.ts`, the recent list from `recent.ts` (per signed-in account). A folder
  * tile opens the folder in the explorer (DG-153); the Personal and Shared entries of the
  * library band show their area in the sidebar. The library band also
- * links local Home's collection pages (Diagrams, Components, Templates, Catalog), which hosted
- * mode renders with local mode's own page over hosted data (DG-111 step 2). Local mode keeps
- * its own Home.
+ * links Home's collection pages (Diagrams, Components, Templates, Catalog), the shared browser
+ * page over hosted data (DG-111 step 2).
  */
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import {
@@ -116,7 +114,7 @@ import {
 import { assetKind, kindListIcon } from "./asset-kinds";
 import { homeMenuHandlers } from "./home-menu-handlers";
 
-/** Local mode's Create dialog for hosted mode, loaded when first opened (2026-10-06). */
+/** The shared Create dialog, loaded when first opened (2026-10-06). */
 const ManagedCreateDialog = lazy(() => import("./managed-create-dialog"));
 
 export const MANAGED_HOME_LABELS = {
@@ -182,7 +180,7 @@ export const MANAGED_HOME_LABELS = {
 const TILE =
   "group/tile flex min-w-0 items-start gap-3 rounded-md border border-border bg-card p-3 text-start text-card-foreground transition-colors duration-fast hover:border-border-strong focus-ring motion-reduce:transition-none";
 
-/** Cards per "Show more" step, as on local Home. */
+/** Cards per "Show more" step. */
 const PAGE = 6;
 
 type Area = "personal" | "shared";
@@ -403,7 +401,7 @@ function ManagedHomeScreen() {
     });
 
   return (
-    // The padded scroll region local Home's landing sits in: the hero sheet bleeds into it.
+    // The padded scroll region the landing sits in: the hero sheet bleeds into it.
     <PageGrid data-slot="managed-home">
       <div
         data-slot="home-band"
@@ -616,7 +614,7 @@ function ManagedHomeScreen() {
           ) : null}
         </FolderGroup>
       </section>
-      {/* 2026-10-06: local mode's Create dialog, saving to the server (Personal by default). */}
+      {/* 2026-10-06: the shared Create dialog, saving to the server (Personal by default). */}
       {creating ? (
         <Suspense fallback={null}>
           <ManagedCreateDialog

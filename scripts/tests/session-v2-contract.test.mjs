@@ -42,7 +42,7 @@ const {
   MANAGED_CAPABILITIES,
   MANAGED_CAPABILITY_REASONS,
   MANAGED_DEPLOYMENT_ROLES,
-} = await load("src/workspace/client.ts");
+} = await load("src/managed/session-api.ts");
 const { AccessSection, MANAGED_WRITE_ACTIONS, writesPausedByOutage } =
   await load("src/shell/access-section.tsx");
 

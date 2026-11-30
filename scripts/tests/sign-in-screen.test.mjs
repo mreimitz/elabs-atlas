@@ -17,8 +17,8 @@ const load = async (file) =>
       logLevel: "error",
     })
   ).module;
-const { loginUrl, isAuthenticationRequired, WorkspaceApiError, getSession } =
-  await load("src/workspace/client.ts");
+const { loginUrl, isAuthenticationRequired, SessionApiError, getSession } =
+  await load("src/managed/session-api.ts");
 const signIn = await load("scripts/tests/helpers/sign-in-entry.ts");
 const {
   SIGN_IN_LABELS,
@@ -58,7 +58,7 @@ test("loginUrl falls back to / for anything the server would refuse", () => {
 });
 
 test("only 401 authentication-required counts as anonymous", () => {
-  const err = (status, code) => new WorkspaceApiError(status, "x", code);
+  const err = (status, code) => new SessionApiError(status, "x", code);
   assert.equal(
     isAuthenticationRequired(err(401, "authentication-required")),
     true,
@@ -224,7 +224,7 @@ test("a refused or unavailable sign-in reads calmly, without a reason, with Try 
 
 test("the gate shows a notice only on the sign-in screen and refuses the removed local mode", () => {
   // The gate's own error class: one module graph with sign-in-screen.tsx.
-  const { WorkspaceApiError: GateError } = signIn;
+  const { SessionApiError: GateError } = signIn;
   const anonymous = new GateError(
     401,
     "Authentication is required.",

@@ -786,7 +786,7 @@ test("a refused folder cursor restarts the Shared listing", async () => {
   assert.match(shared.error, /from the start/);
 });
 
-test("local mode: hand-typed #m/ links are Home", () => {
+test("before the gate sets the hosted routes, hand-typed #m/ links are Home", () => {
   const id = uuid(0xabcdef);
   setManagedRoutes(false);
   assert.equal(parseRoute(`#m/doc/${id}`).kind, "home");

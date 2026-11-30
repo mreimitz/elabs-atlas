@@ -48,7 +48,7 @@ import { isAbort, isManagedApiError } from "../managed/client";
 import { LoadFailure } from "../managed/load-failure";
 import { PersonAvatar } from "../managed/person-avatar";
 import { formatWhen } from "../managed/session";
-import { loginUrl } from "../workspace/client";
+import { loginUrl } from "../managed/session-api";
 import {
   ANNOUNCEMENT_LIMITS,
   announcementsClient,

@@ -1,7 +1,7 @@
 /**
  * Managed navigation state: the Personal, Shared and Public areas, the expanded folders, and the
  * documents of each opened folder. Everything is loaded on demand, page by page, and kept in
- * memory only. Nothing here talks to the local workspace stores.
+ * memory only.
  */
 import { useSyncExternalStore } from "react";
 import { createStore } from "../state/create-store";

@@ -5,8 +5,8 @@
  * (`document-view.tsx`): the signed-in person's own read of the story's document
  * (`GET /api/v1/documents/{id}`, the author read) through `documentPermissions(…, "head").edit`,
  * which follows the server's `canEdit: false` and the session's write offer. A refused or failed
- * read (a reader of the publication only gets 404) means no link. Without a hosted session (no
- * gate, local mode) nothing is read and there is no link.
+ * read (a reader of the publication only gets 404) means no link. Without a session (the probe
+ * failed, or no gate) nothing is read and there is no link.
  *
  * The story route calls this and hands the answer to the surface as `studioHref`. The answer is
  * kept per session and story for the page's life (`answers`): a hash jump remounts the mode
@@ -16,7 +16,7 @@
 import { useEffect, useState } from "react";
 import { documentPermissions } from "../../managed/document-permissions";
 import { useManagedSession } from "../../managed/session";
-import type { ManagedSession } from "../../workspace/client";
+import type { ManagedSession } from "../../managed/session-api";
 import { managedClient } from "../../managed/store";
 import { usedInHref } from "../../managed/used-in";
 

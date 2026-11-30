@@ -1,8 +1,7 @@
 /**
- * DG-111 step 5 (DG-192's palette): the ⌘K palette in a hosted (managed) session lists the
+ * DG-111 step 5 (DG-192's palette): the ⌘K palette with a session lists the
  * readable hosted documents by title — recents first, then every loaded listing — opens them by their tab
- * identity, and never shows the internal `atlas:managed:<uuid>` path. Local mode keeps its
- * workspace files. The list's loads stay bounded and start only when missing.
+ * identity, and never shows the internal `atlas:managed:<uuid>` path. The list's loads stay bounded and start only when missing.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

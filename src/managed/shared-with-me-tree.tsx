@@ -64,7 +64,7 @@ import { MenuEntryItems, type DrawnMenuEntry } from "./menu-entries";
 import { DestinationList, type DestinationOption } from "./move-dialog";
 import { NameDialog } from "./name-dialog";
 import { offered, useManagedSession } from "./session";
-import type { ManagedSession } from "../workspace/client";
+import type { ManagedSession } from "./session-api";
 import {
   managedNavActions,
   managedNavStore,

@@ -50,7 +50,7 @@ export const MAX_UPLOAD_BODY_BYTES = 16 * 1024 * 1024 + 64 * 1024;
  * Validates and freezes one route fragment (a module's route list). A route
  * that accepts a request body declares `maxBodyBytes` (a positive integer up
  * to MAX_ROUTE_BODY_BYTES); only POST/PUT/PATCH routes may declare one. The
- * one exception is a DELETE that sets `deleteBody: true` (DG-108: local mode's
+ * one exception is a DELETE that sets `deleteBody: true` (DG-108:
  * `DELETE /api/catalog/entry` carries a JSON body); no other DELETE may.
  */
 export function defineRoutes(routes) {

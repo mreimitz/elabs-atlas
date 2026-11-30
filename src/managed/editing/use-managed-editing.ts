@@ -1,7 +1,7 @@
 import type { DocumentKind } from "../guards";
 /**
  * The browser's one managed editing session (`managed-editing.ts`), bound to the shared text
- * store, the managed client and local mode's autosave delay.
+ * store, the managed client and the shared autosave delay.
  *
  * DG-136: a Markdown document (kind `doc`) is held in `markdownTextStore` instead, so the
  * diagram compiler, its completions, references and canvas never see it. While its page shows
@@ -256,8 +256,8 @@ export function mirrorIntoShell(editing: ManagedEditing): void {
 
 /**
  * DG-110 step 4: the open hosted document's unpinned `ws/` references that cannot be resolved
- * show local mode's `ref-missing` (`hosted-references.ts`). Runs for the editing session's
- * document only, so local mode and read-only hosted views are untouched.
+ * show the compiler's `ref-missing` (`hosted-references.ts`). Runs for the editing session's
+ * document only, so read-only views are untouched.
  */
 function bindReferenceCheck(editing: ManagedEditing): void {
   const shown = () => {

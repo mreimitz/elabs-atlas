@@ -689,7 +689,7 @@ function storeFrom(input, createStore) {
  * `administratorEvidence` and `identityProvider` (see identityAdapterFrom).
  * start.mjs never passes it and no environment variable can select it.
  *
- * Hosted catalog (DG-108): with a store and identity, `dependencies.catalog` serves local mode's
+ * Hosted catalog (DG-108): with a store and identity, `dependencies.catalog` serves
  * `/api/catalog/*` from the tenant's database catalog (catalog-services.mjs), and one
  * `createCatalogCompatibility` whose built-in base is that catalog (hosted-catalog-provider.mjs;
  * the engine's release catalog until the tenant is seeded) goes to every service that validates

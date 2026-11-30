@@ -99,8 +99,8 @@ export function CreateComponentButton({
 }
 
 /**
- * What the badge and the Publish dialog show: local mode's component status, or a hosted
- * component document's (DG-110 step 3). Same fields, same meaning.
+ * What the badge and the Publish dialog show: a hosted component document's status
+ * (DG-110 step 3).
  */
 export interface PublicationStatus {
   componentState: "draft" | "published";
@@ -118,7 +118,7 @@ export interface ReviewOccurrence {
 export interface ReviewFile {
   id: string;
   title: string;
-  /** A second line under the title: the local file path; hosted documents have none. */
+  /** A second line under the title; hosted documents have none. */
   detail: string | null;
   kind: string;
   occurrences: ReviewOccurrence[];
@@ -141,8 +141,8 @@ export interface ReviewModel {
   ): Promise<ReplaceOutcome>;
 }
 /**
- * Where the Publish control reads and writes. Local mode passes the workspace API; hosted mode
- * the managed server (`src/managed/component-publication.tsx`). One control for both.
+ * Where the Publish control reads and writes: the managed server
+ * (`src/managed/component-publication.tsx`).
  */
 export interface PublicationSource {
   status(): Promise<PublicationStatus>;

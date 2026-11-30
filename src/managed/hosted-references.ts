@@ -7,7 +7,7 @@
  * - **Alias rule.** A component the document does not pin yet is named `ws/<document ID>`, the
  *   rule Promote lens already uses (`hostedSourceRef`). The render snapshot hands a pinned text
  *   back under `refFileOf(reference)` (`component-files.ts`), so `ws/<id>` is the file `<id>.yaml`
- *   in the compiler's map and the drill-in opens it as in local mode. A document ID is the one
+ *   in the compiler's map and the drill-in opens it. A document ID is the one
  *   stable name a hosted document has; a title is neither unique nor stable. Pins the document
  *   already has (`ws/components/…` from the seed) keep their names.
  * - **Completions** offer the pinned components plus every diagram and component in the hosted
@@ -25,8 +25,8 @@
  *   it). Nothing is sent for a reference that cannot be resolved; the server then reports
  *   `ref-missing` as before.
  * - **Feedback.** An unpinned reference that cannot be resolved is marked missing in the
- *   compiler's file map (`null`, local mode's "file not found"), so the editor shows local
- *   mode's `ref-missing` before the server refuses the save. A resolvable one stays unresolved
+ *   compiler's file map (`null`, "file not found"), so the editor shows its
+ *   `ref-missing` before the server refuses the save. A resolvable one stays unresolved
  *   until the save pins it and the snapshot refresh brings its text.
  *
  * Every answer comes from a server read for this session; no route is added.
@@ -407,7 +407,7 @@ export interface ReferenceCheckBinding {
 type Verdict = "pinnable" | "missing";
 
 /**
- * Keeps local mode's `ref-missing` for every unpinned `ws/` reference of the open hosted document
+ * Keeps the compiler's `ref-missing` for every unpinned `ws/` reference of the open hosted document
  * that cannot be resolved: marks it missing (`null`) in the compiler's file map and recompiles.
  * A snapshot refresh replaces the map; the next change marks it again. Verdicts are kept per
  * document; a resolvable one is never marked, so it is drawn as soon as its pin is saved.

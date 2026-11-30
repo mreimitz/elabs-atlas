@@ -3,7 +3,7 @@
  * page that shows it answer the request itself? A Public item asks its author how to edit
  * (a copy in Personal or live), and a Public reader's Edit makes their copy instead. Dependency
  * free, so `shell/mode-store.ts` imports it without a cycle; the managed document page provides
- * the answer for its document. Without one (local files, tests) every request goes ahead.
+ * the answer for its document. Without one (tests) every request goes ahead.
  */
 
 /** True when the page took the request over (a dialog opened, a copy is being made). */

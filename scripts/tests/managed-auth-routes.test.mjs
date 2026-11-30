@@ -1239,3 +1239,36 @@ test("composed store and policy probes are shared and cached; failed composition
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(closed, 0);
 });
+
+test("DG-397: login redirects over http only to the identity's own origin", async (t) => {
+  // Better Auth's sign-in page is on the deployment's origin; the development
+  // harness serves it on loopback http. Any other http target stays refused.
+  const identityFor = (origin, authorizationUrl) => ({
+    origin,
+    beginLogin: async () => ({
+      authorizationUrl,
+      cookies: [],
+    }),
+  });
+  const own = "http://localhost:43123/sign-in?state=abc";
+  const port = await running(t, {
+    dependencies: { identity: identityFor("http://localhost:43123", own) },
+  });
+  const accepted = await call(port, "/api/auth/login?returnPath=%2Fdiagram");
+  assert.equal(accepted.status, 302, accepted.body);
+  assert.equal(accepted.headers.location, own);
+
+  for (const [origin, target] of [
+    ["http://localhost:43123", "http://localhost:43124/sign-in?state=abc"],
+    ["http://localhost:43123", "http://evil.test/sign-in?state=abc"],
+    ["https://atlas.example.test", "http://atlas.example.test/sign-in"],
+    [undefined, "http://localhost:43123/sign-in?state=abc"],
+  ]) {
+    const refused = await running(t, {
+      dependencies: { identity: identityFor(origin, target) },
+    });
+    const response = await call(refused, "/api/auth/login");
+    assertError(response, 503, "service-unavailable");
+    assert.equal(response.headers.location, undefined);
+  }
+});

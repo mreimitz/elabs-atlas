@@ -6,9 +6,12 @@ import { join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  validateBetterAuthIdentityConfig,
+  validateDevelopmentBetterAuthIdentityConfig,
   validateDevelopmentIdentityConfig,
   validateIdentityConfig,
 } from "../../server/managed/identity-config.mjs";
+import { selectIdentityAdapter } from "../../server/managed/identity-port/index.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import { eligibilityVersion } from "../../server/managed/directory.mjs";
 import { configInput, memoryStore } from "./helpers/identity-harness.mjs";
@@ -24,7 +27,9 @@ const {
   DEVELOPMENT_TENANT_ID,
   DEVELOPMENT_USERS,
   DevelopmentIdentityRefusedError,
+  createDevelopmentBetterAuthAdapter,
   createDevelopmentIdentityProvider,
+  developmentBetterAuthInput,
   developmentIdentityInput,
   isLoopbackHost,
 } = dev;
@@ -52,6 +57,111 @@ test("production identity validation keeps requiring https", () => {
       origin,
     );
   assert.equal(validateIdentityConfig(configInput).origin, configInput.origin);
+});
+
+const AUTH_SECRET = "s".repeat(43);
+
+test("DG-397: Better Auth keeps requiring https; only the harness's validation allows loopback http", () => {
+  for (const origin of [ORIGIN, "http://127.0.0.1:5181", "http://[::1]:5181"]) {
+    assert.throws(
+      () =>
+        validateBetterAuthIdentityConfig(
+          developmentBetterAuthInput(origin, AUTH_SECRET),
+        ),
+      identityError("identity-unavailable"),
+      origin,
+    );
+    assert.equal(
+      validateDevelopmentBetterAuthIdentityConfig(
+        developmentBetterAuthInput(origin, AUTH_SECRET),
+      ).origin,
+      origin,
+    );
+  }
+  for (const origin of [
+    "http://atlas.example.test",
+    "https://atlas.example.test",
+    "http://localhost.example.test:5181",
+    "http://0.0.0.0:5181",
+  ])
+    assert.throws(
+      () =>
+        validateDevelopmentBetterAuthIdentityConfig(
+          developmentBetterAuthInput(origin, AUTH_SECRET),
+        ),
+      identityError("identity-unavailable"),
+      origin,
+    );
+  // Every other rule is the production one: a short secret is refused.
+  assert.throws(
+    () =>
+      validateDevelopmentBetterAuthIdentityConfig(
+        developmentBetterAuthInput(ORIGIN, "short"),
+      ),
+    identityError("identity-unavailable"),
+  );
+  // The re-check numbers of the harness are short and valid.
+  const config = validateDevelopmentBetterAuthIdentityConfig(
+    developmentBetterAuthInput(ORIGIN, AUTH_SECRET),
+  );
+  assert.equal(config.recheckWindowMs, 60000);
+  assert.equal(config.sessionEvidenceReuseMs, 10000);
+});
+
+test("DG-397: the harness's Better Auth adapter keeps the guards and composes only with its kind", async () => {
+  const create = (overrides) =>
+    createDevelopmentBetterAuthAdapter({
+      env: harnessEnv,
+      listenHost: "127.0.0.1",
+      origin: ORIGIN,
+      secret: AUTH_SECRET,
+      ...overrides,
+    });
+  await assert.rejects(
+    create({ env: { ...harnessEnv, NODE_ENV: "production" } }),
+    refused("production"),
+  );
+  await assert.rejects(create({ env: {} }), refused("flag-missing"));
+  await assert.rejects(
+    create({ listenHost: "192.168.1.10" }),
+    refused("non-loopback-host"),
+  );
+  // No container allowance: the throwaway run listens on loopback only.
+  await assert.rejects(
+    create({
+      listenHost: "0.0.0.0",
+      env: { ...harnessEnv, ATLAS_DEV_IDENTITY_CONTAINER: "1" },
+    }),
+    refused("non-loopback-host"),
+  );
+  await assert.rejects(
+    create({ origin: "http://atlas.example.test" }),
+    identityError("identity-unavailable"),
+  );
+  const { adapter, identityInput } = await create();
+  assert.equal(adapter.kind, "better-auth");
+  assert.equal(adapter.development, true);
+  assert.equal(adapter.routes.prefix, "/api/identity/better-auth/");
+  assert.equal(adapter.validateConfig(identityInput).origin, ORIGIN);
+  assert.equal(
+    selectIdentityAdapter({ kind: "better-auth", seam: adapter }),
+    adapter,
+  );
+  for (const kind of [undefined, "entra", "development"])
+    assert.throws(
+      () => selectIdentityAdapter({ kind, seam: adapter }),
+      /^Error: Invalid identity provider seam\.$/,
+      String(kind),
+    );
+  // Without the harness's mark it is no seam at all.
+  assert.throws(
+    () =>
+      selectIdentityAdapter({
+        kind: "better-auth",
+        seam: { ...adapter, development: false },
+      }),
+    /^Error: Invalid identity provider seam\.$/,
+  );
 });
 
 test("development validation allows loopback http origins only", () => {
@@ -341,6 +451,11 @@ test("start, config and composition never select the development provider", () =
     assert.doesNotMatch(text, /from\s+["'][^"']*dev-identity/, file);
     assert.doesNotMatch(text, /import\(\s*["'][^"']*dev-identity/, file);
     assert.doesNotMatch(text, /validateDevelopmentIdentityConfig/, file);
+    assert.doesNotMatch(
+      text,
+      /validateDevelopmentBetterAuthIdentityConfig/,
+      file,
+    );
   }
   // Only the development provider uses the loopback-http validation, and only the
   // harness imports the provider.
@@ -363,6 +478,10 @@ test("start, config and composition never select the development provider", () =
       .filter((file) => pattern.test(readFileSync(join(root, file), "utf8")))
       .sort();
   assert.deepEqual(users(/validateDevelopmentIdentityConfig/), [
+    "server/managed/dev-identity.mjs",
+    "server/managed/identity-config.mjs",
+  ]);
+  assert.deepEqual(users(/validateDevelopmentBetterAuthIdentityConfig/), [
     "server/managed/dev-identity.mjs",
     "server/managed/identity-config.mjs",
   ]);

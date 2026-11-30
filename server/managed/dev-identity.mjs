@@ -4,6 +4,7 @@ import { createGroupAdministratorEvidence } from "./facts.mjs";
 import { failure, initializeResponse, logSafely } from "./http.mjs";
 import {
   objectIdPattern,
+  validateDevelopmentBetterAuthIdentityConfig,
   validateDevelopmentIdentityConfig,
 } from "./identity-config.mjs";
 import { IdentityError } from "./identity-errors.mjs";
@@ -810,6 +811,74 @@ async function readForm(req) {
     chunks.push(chunk);
   }
   return new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+}
+
+/**
+ * Raw Better Auth identity input of `pnpm dev:managed --identity better-auth
+ * --ephemeral` (DG-397), validated by validateDevelopmentBetterAuthIdentityConfig:
+ * the loopback origin, the per-run `secret` (ATLAS_AUTH_SECRET's value) and
+ * short re-check numbers, so a deleted engine account ends its Atlas session
+ * within a minute (`recheckWindowMs` 60 s, a directory check at most every
+ * 10 s, `sessionEvidenceReuseMs`), not the deployment defaults of 15 and 10
+ * minutes. A check here is one engine database read.
+ */
+export function developmentBetterAuthInput(origin, secret) {
+  return {
+    origin,
+    callbackUrl: `${origin}/api/auth/callback`,
+    secret,
+    absoluteSessionMs: 86400000,
+    idleSessionMs: 28800000,
+    evidenceMaxAgeMs: 30000,
+    attemptTtlMs: 600000,
+    recheckWindowMs: 60000,
+    sessionEvidenceReuseMs: 10000,
+  };
+}
+
+/**
+ * The Better Auth adapter for `pnpm dev:managed --identity better-auth
+ * --ephemeral` (DG-397), handed to composeManagedServices as
+ * `seams.identityProvider` beside `services.identityProvider: "better-auth"`
+ * (selectIdentityAdapter takes it only with that kind). It is the real adapter
+ * (identity-port/better-auth.mjs: the engine, its routes and the bridge) with
+ * one difference: its validation admits a loopback http origin
+ * (validateDevelopmentBetterAuthIdentityConfig), because the harness serves
+ * http://localhost:<port>. The same guards as the development provider
+ * apply, except the container allowance: a loopback listen host only.
+ * Resolves to `{adapter, identityInput}`.
+ */
+export async function createDevelopmentBetterAuthAdapter({
+  env = process.env,
+  listenHost,
+  origin,
+  secret,
+} = {}) {
+  assertDevelopmentIdentityAllowed({
+    env,
+    listenHost,
+    requireListenHost: true,
+  });
+  if (!isLoopbackHost(listenHost))
+    throw new DevelopmentIdentityRefusedError("non-loopback-host");
+  const identityInput = Object.freeze(
+    developmentBetterAuthInput(origin, secret),
+  );
+  // Throws for an origin that is not a loopback http(s) origin, or a short secret.
+  validateDevelopmentBetterAuthIdentityConfig(identityInput);
+  const { betterAuthIdentityAdapter } =
+    await import("./identity-port/better-auth.mjs");
+  const adapter = Object.freeze({
+    ...betterAuthIdentityAdapter,
+    development: true,
+    validateConfig: (input) =>
+      validateDevelopmentBetterAuthIdentityConfig(input),
+    createIdentity: (options) => {
+      assertDevelopmentIdentityAllowed({ env });
+      return betterAuthIdentityAdapter.createIdentity(options);
+    },
+  });
+  return { adapter, identityInput };
 }
 
 /**

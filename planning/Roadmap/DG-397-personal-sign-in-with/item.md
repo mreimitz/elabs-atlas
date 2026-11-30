@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Personal sign-in with Better Auth"
 description: "A deployment without any corporate identity provider works for one person: an owner account with a password and, optionally, a passkey, through a Better Auth adapter of the identity port."
 tags: ["roadmap", "DG-397"]
-timestamp: "2026-11-30T20:00:00Z"
+timestamp: "2026-11-30T23:00:00Z"
 status: "active"
 depends_on: ["DG-395", "DG-396"]
 mcp: "excluded: sign-in and administration are not offered over MCP (owner 2026-11-08)"
@@ -49,6 +49,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 - Spike S2 result: `planning/Research/RS-35-open-source-distribution/outputs/2026-11-21-spike-s2-better-auth-bridge.md` (Better Auth 1.7.27; the version is re-checked when the item starts).
 - Until the setup wizard item lands, the owner account is created by the means this item defines for tests; the wizard then becomes the supported way.
 - Until B3, a Google person who was not admitted left a `user` row and a `google` account row in the engine's schema. B3 (branch wp/DG-397-b3) refuses that creation in the engine's `user.create.before` hook: only the owner claim or a verified Google address with an open email invitation gets an engine user. The Atlas admission (subject, DG-130 invitation, consumed email invitation, audit) commits first and the engine insert follows, on two database pools; if the engine insert then fails, a consumed email invitation and an invited subject remain for an object ID no engine user has, and the administrator invites the address again.
+- The Google leg of the browser proof (a Google sign-in through the engine's callback in a browser) needs a real Google client and moves to DG-456 (pilot acceptance); `scripts/tests/managed-personal-sign-in-browser.mjs` covers email and password, the passkey, sign-out, the email invitation and the account deletion (B4).
 - Rollback of migration 110 (`110-email-invitations.sql`, B3): additive, no older code reads the table, so no data change is needed. Deploy the previous release and, as the migrator, `DROP TABLE public.email_invitations`, `DROP FUNCTION public.guard_email_invitation()` and delete the `schema_migrations` row of version 110 (the previous release refuses schema 110 at readiness). Open email invitations are lost; consumed ones already became subject invitations (schema 20), which stay.
 
 ## Owner decisions (2026-11-21, question round)

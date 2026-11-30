@@ -65,7 +65,12 @@ export async function beginLogin({ req, res, dependencies }) {
     ...(consent.length ? { consent: "mail" } : {}),
   });
   const location = new URL(login.authorizationUrl);
-  if (location.protocol !== "https:") throw unavailable();
+  // An external provider is always https. Better Auth's sign-in page (DG-397)
+  // is on the deployment's own origin, which production validation keeps
+  // https; only the development harness serves that origin on loopback http.
+  const ownOrigin =
+    typeof identity.origin === "string" && location.origin === identity.origin;
+  if (location.protocol !== "https:" && !ownOrigin) throw unavailable();
   redirect(req, res, 302, location.href, login.cookies.map(serializeCookie));
 }
 

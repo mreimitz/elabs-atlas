@@ -32,19 +32,32 @@ export { betterAuthIdentityAdapter } from "./better-auth.mjs";
  *   refusals (harness flag, loopback listen host and origin, never in
  *   production); without the seam it is refused.
  * - `better-auth` (DG-397): the Better Auth adapter; a development seam
- *   beside it is refused.
+ *   beside it is refused. The one seam it takes is the harness's own Better
+ *   Auth adapter (`kind: "better-auth"`, `development: true`, built by
+ *   server/managed/dev-identity.mjs after the same guards, for
+ *   `pnpm dev:managed --identity better-auth --ephemeral`): the real adapter
+ *   whose origin may be a loopback http origin. It is refused beside any
+ *   other kind.
  * - Any other kind refuses composition with the kind named.
  *
- * A seam that is not a development adapter fails with "Invalid identity
- * provider seam."
+ * A seam that is neither a development adapter nor that Better Auth one
+ * fails with "Invalid identity provider seam."
  */
 export function selectIdentityAdapter({ kind, seam } = {}) {
   const configured = identityProviderKind(kind);
+  const developmentBetterAuth =
+    seam?.kind === "better-auth" && seam?.development === true;
   if (
     seam !== undefined &&
-    (!isIdentityAdapter(seam) || seam.kind !== "development")
+    (!isIdentityAdapter(seam) ||
+      (seam.kind !== "development" && !developmentBetterAuth))
   )
     throw new Error("Invalid identity provider seam.");
+  if (developmentBetterAuth) {
+    if (configured !== "better-auth")
+      throw new Error("Invalid identity provider seam.");
+    return seam;
+  }
   if (configured === null) return seam ?? entraIdentityAdapter;
   if (configured === "entra") {
     if (seam !== undefined)

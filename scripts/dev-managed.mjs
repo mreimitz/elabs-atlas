@@ -111,6 +111,7 @@ const LABEL = "atlas.dev";
 export const PROXY_PATTERN =
   "^/(?:(?:api|health|mcp)(?:[/?]|$)|icons/custom/[^/?]+(?:\\?|$))";
 const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--no-render] [--no-convert] [--verbose]
+       pnpm dev:managed --ephemeral --identity better-auth [--port <n>] [--json]
        node scripts/dev-managed.mjs --external-database [--port <n>] [--no-seed] [--no-render]
        pnpm dev:managed:reset --yes
 
@@ -124,6 +125,10 @@ const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] 
   --verbose       Log every API request
   --reset --yes   Delete the development database container and volume (all dev data)
   --ephemeral     Throwaway database and state, removed on exit (used by the check)
+  --identity better-auth
+                  Personal sign-in (email and password, passkey; no Google) instead of
+                  the test users; only with --ephemeral. Creates an owner account and no
+                  example content; its email and password are only in the --json ready line
   --external-database
                   Use the PostgreSQL in the environment variable ATLAS_DATABASE_URL
                   (postgresql://...); runs no Docker command, keeps nothing in ~/
@@ -158,6 +163,8 @@ export function parseDevArgs(argv) {
     reset: false,
     yes: false,
     ephemeral: false,
+    // "development": the test users' sign-in; "better-auth" (DG-397): personal sign-in.
+    identity: "development",
     json: false,
     verbose: false,
     help: false,
@@ -206,6 +213,15 @@ export function parseDevArgs(argv) {
         plain();
         options.ephemeral = true;
         break;
+      case "--identity": {
+        const kind = value();
+        if (kind !== "better-auth")
+          throw new DevUsageError(
+            `--identity takes only better-auth (the test users' sign-in is the default).`,
+          );
+        options.identity = kind;
+        break;
+      }
       case "--external-database":
         plain();
         options.externalDatabase = true;
@@ -243,6 +259,12 @@ export function parseDevArgs(argv) {
     throw new DevUsageError("--yes only confirms --reset.");
   if (options.reset && options.ephemeral)
     throw new DevUsageError("--reset and --ephemeral cannot be combined.");
+  // Personal sign-in creates an owner account with a password made up for this run;
+  // the shared development database must never keep one.
+  if (options.identity === "better-auth" && !options.ephemeral)
+    throw new DevUsageError(
+      "--identity better-auth works only with --ephemeral: it creates an owner account in a throwaway database.",
+    );
   if (options.externalDatabase) {
     for (const [other, given] of [
       ["--reset", options.reset],
@@ -940,7 +962,11 @@ async function freePort() {
   });
 }
 
-/** Text lines for people, or JSON lines with --json. Never secrets or tokens. */
+/**
+ * Text lines for people, or JSON lines with --json. Never secrets or tokens, with one
+ * exception: with `--identity better-auth` the ready line carries the throwaway owner's
+ * email and password (DG-397), as the only way to sign in to that run.
+ */
 function createOutput({ json, verbose }) {
   const write = (line) => process.stdout.write(line + "\n");
   const event = (name, fields = {}) =>
@@ -1354,7 +1380,7 @@ async function startVite({ provider, port, apiPort, json }) {
     cacheDir: DEV_DEFAULTS.viteCacheDir,
     optimizeDeps: { include: ["@elabs-ai/components-editor/markdown"] },
     plugins: [
-      developmentSignIn(provider),
+      ...(provider ? [developmentSignIn(provider)] : []),
       // The managed image's frontend: no workspace seed, filesystem catalog or dev views.
       managedBuildBoundary(),
       atlasPack(),
@@ -1380,7 +1406,9 @@ async function startVite({ provider, port, apiPort, json }) {
 }
 
 function banner({ origin, database, provider, seed, services, output }) {
-  const width = Math.max(...provider.users.map((u) => u.displayName.length));
+  const width = provider
+    ? Math.max(...provider.users.map((u) => u.displayName.length))
+    : 0;
   const lines = [
     "",
     "Atlas hosted mode (development) is running.",
@@ -1396,11 +1424,19 @@ function banner({ origin, database, provider, seed, services, output }) {
     "  Open the app in Chrome. Safari drops the secure sign-in cookies on",
     "  http://localhost, so it cannot sign in.",
     "",
-    "  Test users (choose one on the sign-in page; share with the directory object ID):",
-    ...provider.users.map(
-      (u) =>
-        `    ${u.displayName.padEnd(width)}  ${u.objectId}  ${u.key === "alex" ? "administrator" : "employee"}`,
-    ),
+    ...(provider
+      ? [
+          "  Test users (choose one on the sign-in page; share with the directory object ID):",
+          ...provider.users.map(
+            (u) =>
+              `    ${u.displayName.padEnd(width)}  ${u.objectId}  ${u.key === "alex" ? "administrator" : "employee"}`,
+          ),
+        ]
+      : [
+          // DG-397: never the password here; only the --json ready line carries it.
+          "  Personal sign-in (Better Auth): one owner account with a password made up for this",
+          "  run. Its email and password are shown only with --json, in the dev-managed-ready line.",
+        ]),
     "",
   ];
   if (seed)
@@ -1416,6 +1452,61 @@ function banner({ origin, database, provider, seed, services, output }) {
     "",
   );
   for (const line of lines) output.write(line);
+}
+
+/**
+ * DG-397: ATLAS_AUTH_SECRET's value for `--identity better-auth`, made up for this run
+ * and kept beside the other throwaway secrets in the per-run directory (0600), which the
+ * run removes on exit.
+ */
+async function devAuthSecret(runDir) {
+  const secret = randomBytes(32).toString("base64url");
+  await writeFile(join(runDir, "auth-secret"), `${secret}\n`, {
+    mode: 0o600,
+    flag: "wx",
+  });
+  return secret;
+}
+
+/**
+ * DG-397: the Better Auth engine of `--identity better-auth` on the throwaway database,
+ * built as the adapter builds its own (createBetterAuthIdentity: email invitations admit
+ * people) and handed to the composition as `seams.identityEngine`.
+ */
+async function createDevBetterAuthEngine({
+  adapter,
+  identityInput,
+  connectionString,
+  store,
+}) {
+  const { createBetterAuthEngine, createEmailInvitationAdmission } =
+    await import("../server/managed/identity-port/better-auth.mjs");
+  const config = adapter.validateConfig(identityInput);
+  return createBetterAuthEngine({
+    config,
+    database: { connectionString, ssl: false },
+    admission: createEmailInvitationAdmission({
+      store,
+      tenantId: config.tenantId,
+    }),
+  });
+}
+
+/** DG-397: the owner account of `--identity better-auth` (its password is per run). */
+export const DEV_OWNER = Object.freeze({
+  email: "owner@example.test",
+  name: "Olive Owner",
+});
+/**
+ * DG-397: the owner account of `--identity better-auth`, through the engine's
+ * `createOwnerAccount`, the means the item's tests use until the setup wizard (DG-401).
+ * The password is made up for this run and never written anywhere; the caller shows it
+ * only in the --json ready line.
+ */
+async function createDevOwnerAccount(engine) {
+  const password = randomBytes(18).toString("base64url");
+  await engine.createOwnerAccount({ ...DEV_OWNER, password });
+  return { email: DEV_OWNER.email, password };
 }
 
 /**
@@ -1929,13 +2020,27 @@ export async function startDevManaged(
     const listenHost = "127.0.0.1";
     // Set only here, for this process: the development provider refuses to load without it.
     process.env.ATLAS_DEV_IDENTITY = "1";
-    const { createDevelopmentIdentityProvider } =
-      await import("../server/managed/dev-identity.mjs");
-    const provider = createDevelopmentIdentityProvider({
-      listenHost,
-      origin,
-      logger: output.logger,
-    });
+    const {
+      createDevelopmentIdentityProvider,
+      createDevelopmentBetterAuthAdapter,
+    } = await import("../server/managed/dev-identity.mjs");
+    // DG-397: `--identity better-auth` (only with --ephemeral) signs in through the real
+    // Better Auth adapter instead of the test users.
+    const personal =
+      options.identity === "better-auth"
+        ? await createDevelopmentBetterAuthAdapter({
+            listenHost,
+            origin,
+            secret: await devAuthSecret(runDir),
+          })
+        : null;
+    const provider = personal
+      ? null
+      : createDevelopmentIdentityProvider({
+          listenHost,
+          origin,
+          logger: output.logger,
+        });
     const [
       { createPostgresStore },
       { composeManagedServices },
@@ -2020,6 +2125,17 @@ export async function startDevManaged(
       throw new DevError(
         "The development database schema is not ready after migration. Run `pnpm dev:managed:reset --yes`.",
       );
+    // DG-397: the Better Auth engine on this throwaway database, made here so the owner
+    // account can be created through it (as the DB suite does) once the server is composed.
+    const engine = personal
+      ? await createDevBetterAuthEngine({
+          adapter: personal.adapter,
+          identityInput: personal.identityInput,
+          connectionString,
+          store,
+        })
+      : null;
+    if (engine) cleanups.push(() => engine.close());
     // DG-347: the organization pack's icon sets live in its own folder here; the build merges
     // them into the frontend's `icons/`.
     const composed = composeManagedServices({
@@ -2030,7 +2146,8 @@ export async function startDevManaged(
       ],
       services: {
         store: null,
-        identity: provider.identityInput,
+        ...(personal ? { identityProvider: "better-auth" } : {}),
+        identity: personal ? personal.identityInput : provider.identityInput,
         cursorKeys: `dev:${secrets.cursorKey}`,
         apiKeyPepper: secrets.apiKeyPepper,
         // The hosted MCP operator switch (ATLAS_MCP_ENABLED), on here for
@@ -2054,8 +2171,13 @@ export async function startDevManaged(
       logger: output.logger,
       seams: {
         store,
-        identityProvider: provider,
-        administratorEvidence: provider.administratorEvidence,
+        ...(personal
+          ? // The owner is the administrator through the adapter's own owner group.
+            { identityProvider: personal.adapter, identityEngine: engine }
+          : {
+              identityProvider: provider,
+              administratorEvidence: provider.administratorEvidence,
+            }),
         // The staged starter content above: without it the action created three empty
         // folders and completed for good.
         createStarterContentServices: (config) =>
@@ -2084,8 +2206,13 @@ export async function startDevManaged(
     void composed.startDailyJobs();
 
     lifecycle.check();
+    // DG-397: the owner account, by the means the item's tests use until the setup wizard
+    // (DG-401). Its password is made up here, kept in memory and shown only in the --json
+    // ready line.
+    const owner = engine ? await createDevOwnerAccount(engine) : null;
     let seed = null;
-    if (options.seed) {
+    // The example content is signed in as the test users, whom personal sign-in does not have.
+    if (options.seed && !personal) {
       output.log("Creating example content...");
       try {
         seed = await seedDevelopmentContent({ store, provider });
@@ -2143,11 +2270,14 @@ export async function startDevManaged(
         database: database.external
           ? { external: true }
           : { container: database.container, port: database.port },
-        users: provider.users.map((u) => ({
+        identity: personal ? "better-auth" : "development",
+        users: (provider?.users ?? []).map((u) => ({
           key: u.key,
           displayName: u.displayName,
           objectId: u.objectId,
         })),
+        // DG-397: the only place the owner's sign-in is shown.
+        ...(owner ? { owner } : {}),
         seed,
       });
     else

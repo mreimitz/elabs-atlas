@@ -257,6 +257,24 @@ const AUTH_SECRET_MAX = 1024;
  * configuration never starts.
  */
 export function validateBetterAuthIdentityConfig(input) {
+  return validateBetterAuth(input, false);
+}
+
+/**
+ * The Better Auth validation for the development harness only
+ * (`pnpm dev:managed --identity better-auth --ephemeral`, through
+ * server/managed/dev-identity.mjs, which is never staged into the runtime
+ * image). Every rule is the same except the public origin, which, as for the
+ * development identity provider, must be a loopback host and may use plain
+ * http (http://localhost:<port>). Nothing in the production composition calls
+ * it; scripts/tests/managed-dev-identity.test.mjs checks that only the
+ * development module references it.
+ */
+export function validateDevelopmentBetterAuthIdentityConfig(input) {
+  return validateBetterAuth(input, true);
+}
+
+function validateBetterAuth(input, development) {
   try {
     if (!input) throw 0;
     for (const name of [
@@ -273,8 +291,12 @@ export function validateBetterAuthIdentityConfig(input) {
     } else if (input.eligibilityGroupIds !== undefined) throw 0;
     const origin = new URL(input.origin);
     const callback = new URL(input.callbackUrl);
+    const schemeAllowed = development
+      ? ["http:", "https:"].includes(origin.protocol) &&
+        LOOPBACK_ORIGIN_HOSTS.includes(origin.hostname)
+      : origin.protocol === "https:";
     if (
-      origin.protocol !== "https:" ||
+      !schemeAllowed ||
       origin.origin !== input.origin ||
       origin.username ||
       origin.password ||

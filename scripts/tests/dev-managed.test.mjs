@@ -207,6 +207,7 @@ test("command line: defaults, ports, flags and refusals", () => {
     reset: false,
     yes: false,
     ephemeral: false,
+    identity: "development",
     json: false,
     verbose: false,
     help: false,
@@ -236,6 +237,42 @@ test("command line: defaults, ports, flags and refusals", () => {
     ["--port", "1", "--port", "2"],
     ["--no-seed=1"],
     ["serve"],
+  ])
+    assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
+});
+
+test("DG-397: --identity better-auth only with --ephemeral, and no other kind", () => {
+  for (const argv of [
+    ["--identity", "better-auth", "--ephemeral"],
+    ["--ephemeral", "--identity=better-auth", "--port", "0", "--json"],
+  ]) {
+    const options = parseDevArgs(argv);
+    assert.equal(options.identity, "better-auth", argv.join(" "));
+    assert.equal(options.ephemeral, true, argv.join(" "));
+  }
+  // Without --ephemeral it would create an owner account with a made-up password in the
+  // shared development database: refused, in plain words, before anything starts.
+  for (const argv of [
+    ["--identity", "better-auth"],
+    ["--identity", "better-auth", "--port", "0", "--json"],
+    ["--identity", "better-auth", "--reset", "--yes"],
+    ["--identity", "better-auth", "--external-database"],
+  ])
+    assert.throws(
+      () => parseDevArgs(argv),
+      (error) =>
+        error instanceof DevUsageError &&
+        error.message.startsWith(
+          "--identity better-auth works only with --ephemeral",
+        ),
+      argv.join(" "),
+    );
+  for (const argv of [
+    ["--identity", "--ephemeral"],
+    ["--identity", "entra", "--ephemeral"],
+    ["--identity", "development", "--ephemeral"],
+    ["--identity"],
+    ["--identity", "better-auth", "--identity", "better-auth", "--ephemeral"],
   ])
     assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
 });

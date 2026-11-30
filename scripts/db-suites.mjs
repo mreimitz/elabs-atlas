@@ -131,6 +131,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-approved-copy-switch.test.mjs",
   "scripts/integration/managed-held-directory-tokens.test.mjs",
   "scripts/integration/managed-subject-key-migration.test.mjs",
+  // DG-457: its own scratch databases, cloned from one at the current schema.
+  "scripts/integration/managed-rollback-readiness.test.mjs",
   // DG-397: its own database, migrated from 104 to the current schema.
   "scripts/integration/managed-better-auth.test.mjs",
   "scripts/integration/managed-presentation-kinds-migration.test.mjs",

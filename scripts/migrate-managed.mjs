@@ -4,6 +4,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { StoreError, storeError } from "../server/managed/store-errors.mjs";
+import { rollbackMark } from "../server/managed/schema-version.mjs";
 const defaultDirectory = fileURLToPath(
   new URL("../server/managed/migrations/", import.meta.url),
 );
@@ -46,10 +47,19 @@ export async function migrateManaged({
       if (version !== index + 1)
         throw new StoreError("migration-order-invalid");
       const sql = await readFile(resolve(directory, file), "utf8");
+      // DG-457: the optional first-line rollback mark; a malformed one
+      // refuses the whole run before anything is applied.
+      let rollback;
+      try {
+        rollback = rollbackMark(sql);
+      } catch (cause) {
+        throw new StoreError("migration-mark-invalid", { cause });
+      }
       return {
         version,
         file,
         sql,
+        rollback,
         checksum: createHash("sha256").update(sql).digest("hex"),
       };
     }),
@@ -71,6 +81,20 @@ export async function migrateManaged({
     await client.query(
       "CREATE TABLE IF NOT EXISTS schema_migrations(version integer PRIMARY KEY CHECK(version>0),name text NOT NULL,checksum text NOT NULL CHECK(checksum ~ '^[a-f0-9]{64}$'),applied_at timestamptz NOT NULL DEFAULT clock_timestamp())",
     );
+    // DG-457: each row records its migration's rollback mark, so an older
+    // release's readiness can tell an add-only newer schema from one it
+    // must refuse. Nullable: rows recorded before this column, and
+    // migrations without a mark, read NULL ("unknown"). Added only when
+    // missing, so a migrated database takes no ACCESS EXCLUSIVE lock here.
+    const hasRollback = (
+      await client.query(
+        "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='schema_migrations'::regclass AND attname='rollback' AND NOT attisdropped) AS present",
+      )
+    ).rows[0].present;
+    if (!hasRollback)
+      await client.query(
+        "ALTER TABLE schema_migrations ADD COLUMN IF NOT EXISTS rollback text CONSTRAINT schema_migrations_rollback_mark CHECK(rollback IN ('add-only','no-rollback'))",
+      );
     const applied = (
       await client.query("SELECT * FROM schema_migrations ORDER BY version")
     ).rows;
@@ -90,8 +114,13 @@ export async function migrateManaged({
       try {
         await client.query(migration.sql);
         await client.query(
-          "INSERT INTO schema_migrations(version,name,checksum) VALUES($1,$2,$3)",
-          [migration.version, migration.file, migration.checksum],
+          "INSERT INTO schema_migrations(version,name,checksum,rollback) VALUES($1,$2,$3,$4)",
+          [
+            migration.version,
+            migration.file,
+            migration.checksum,
+            migration.rollback,
+          ],
         );
         await client.query("COMMIT");
       } catch (error) {

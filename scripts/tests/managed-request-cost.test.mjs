@@ -207,8 +207,9 @@ function fakeDatabase(t, { fail = () => null, clock } = {}) {
       return {
         rows: [
           {
-            version: SUPPORTED_SCHEMA_VERSION,
-            count: String(SUPPORTED_SCHEMA_VERSION),
+            known: SUPPORTED_SCHEMA_VERSION,
+            newest: SUPPORTED_SCHEMA_VERSION,
+            unsafe: 0,
             epoch: "1",
             sequence: "1",
           },

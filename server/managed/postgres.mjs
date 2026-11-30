@@ -7,7 +7,7 @@ import { measureStatement } from "./request-cost.mjs";
 import { currentCallScope, outsideCallScope } from "./call-scope.mjs";
 import { StoreError, storeError } from "./store-errors.mjs";
 import { postgresPoolOptions } from "./postgres-options.mjs";
-import { SUPPORTED_SCHEMA_VERSION } from "./schema-version.mjs";
+import { SUPPORTED_SCHEMA_VERSION, schemaServable } from "./schema-version.mjs";
 export { SUPPORTED_SCHEMA_VERSION };
 /**
  * DG-152: how often one transaction asks for the policy row lock before its 55P03 lock timeout
@@ -511,12 +511,16 @@ export function createPostgresStore(options = {}) {
           "SELECT EXISTS(SELECT 1 FROM documents d LEFT JOIN document_manifest_seals s ON s.document_id=d.id WHERE s.document_id IS NULL) OR EXISTS(SELECT 1 FROM revisions r LEFT JOIN revision_manifest_seals s ON s.revision_id=r.id WHERE s.revision_id IS NULL) OR EXISTS(SELECT 1 FROM proposals p LEFT JOIN proposal_manifest_seals s ON s.proposal_id=p.id LEFT JOIN proposal_display_metadata m ON m.proposal_id=p.id WHERE s.proposal_id IS NULL OR m.proposal_id IS NULL) OR EXISTS(SELECT 1 FROM publications p LEFT JOIN publication_manifest_seals s ON s.publication_id=p.id LEFT JOIN publication_display_metadata m ON m.publication_id=p.id WHERE s.publication_id IS NULL OR m.publication_id IS NULL) AS missing",
         );
         if (coverage.rows[0]?.missing) return false;
+        // DG-457: exactly this build's schema, or a newer one whose every
+        // newer migration is marked add-only (schemaServable). The mark is
+        // read through to_jsonb so a table the migrator has not yet given
+        // the rollback column still answers (every newer row then counts as
+        // unmarked).
         const result = await probe(
-          "SELECT (SELECT count(*) FROM schema_migrations) AS count,(SELECT max(version) FROM schema_migrations) AS version,(SELECT epoch FROM policy_state WHERE singleton=true) AS epoch,(SELECT sequence FROM event_clock WHERE singleton=true) AS sequence",
+          `SELECT (SELECT count(*) FILTER (WHERE version<=${SUPPORTED_SCHEMA_VERSION})::int FROM schema_migrations) AS known,(SELECT max(version) FROM schema_migrations) AS newest,(SELECT count(*) FILTER (WHERE version>${SUPPORTED_SCHEMA_VERSION} AND (to_jsonb(m)->>'rollback') IS DISTINCT FROM 'add-only')::int FROM schema_migrations m) AS unsafe,(SELECT epoch FROM policy_state WHERE singleton=true) AS epoch,(SELECT sequence FROM event_clock WHERE singleton=true) AS sequence`,
         );
         return (
-          result.rows[0]?.version === SUPPORTED_SCHEMA_VERSION &&
-          result.rows[0]?.count === String(SUPPORTED_SCHEMA_VERSION) &&
+          schemaServable(result.rows[0] ?? {}) &&
           result.rows[0]?.epoch != null &&
           result.rows[0]?.sequence != null
         );

@@ -29,10 +29,12 @@
  * report ready. In this isolated run the identity probe can never succeed
  * (it needs the Entra provider over the network), so `previous-ready` also
  * passes when the endpoint answers 503 and the previous release's own probes
- * say store and policy ready and only identity not. The store probe accepts
- * exactly one schema version (server/managed/schema-version.mjs), so a new
- * release that adds a migration makes the previous release's store not
- * ready: the report names both numbers.
+ * say store and policy ready and only identity not. A previous release
+ * that contains DG-457 keeps its store ready on a newer schema when every
+ * newer migration carries the rollback mark `add-only`
+ * (server/managed/schema-version.mjs, `schemaServable`); an older one, or a
+ * newer migration that is unmarked or marked `no-rollback`, makes the
+ * previous release's store not ready: the report names both numbers.
  *
  * Enforcement (owner decision 2026-11-21): the upgrade guarantee applies from
  * 1.0.0. Below it a failed check is a warning (exit 0, the failure named on
@@ -493,7 +495,7 @@ export function judge(probe, databaseSchema) {
     Number.isInteger(probe.supportedSchema) && Number.isInteger(databaseSchema)
       ? probe.supportedSchema === databaseSchema
         ? `previous release supports schema ${probe.supportedSchema}, database at ${databaseSchema}`
-        : `previous release supports exactly schema ${probe.supportedSchema}, the new release migrated the database to ${databaseSchema}`
+        : `previous release is written for schema ${probe.supportedSchema}, the new release migrated the database to ${databaseSchema}`
       : `database at schema ${databaseSchema ?? "unknown"}, previous release's supported schema unknown`;
   const identityOnly =
     probe.ready === 503 &&

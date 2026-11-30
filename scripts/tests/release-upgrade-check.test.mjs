@@ -739,7 +739,7 @@ test("below 1.0.0 a failed upgrade check warns and exits 0, naming the failure",
     assert.equal(report.status, "warning");
     assert.equal(report.enforced, false);
     assert.deepEqual(report.failures, [
-      "previous-ready: /health/ready answered 503 (store false, policy true, identity false); previous release supports exactly schema 101, the new release migrated the database to 104",
+      "previous-ready: /health/ready answered 503 (store false, policy true, identity false); previous release is written for schema 101, the new release migrated the database to 104",
     ]);
     assert.match(
       lines.log.join("\n"),

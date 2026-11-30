@@ -26,7 +26,10 @@
  *   holding the file (the save and the approval are the ordinary
  *   policy-checked services, so nobody else gets through). A file without a
  *   document yet gets one in the Catalog root, which only an administrator
- *   owns.
+ *   owns. A change whose approval failed after its revision was saved leaves
+ *   that revision as the head, unpublished; it is the curator's own failed
+ *   attempt, not a draft (`stranded` in `slot`), so the next change is made
+ *   on top of it, or approves it when it holds the same text.
  *
  * - `saveOwn` is anyone's change to their own catalog file in Personal (any
  *   folder of their area, DG-297)
@@ -63,6 +66,8 @@ const STALE = new Set([
 ]);
 /** Time the conversion leaves the administrator's request for its own read. */
 const CONVERT_MARGIN_MS = 3000;
+/** The summary of every revision `publish` saves; part of how `slot` recognises a stranded one. */
+const PUBLISH_SUMMARY = "Catalog change by an administrator.";
 /**
  * How long a Public read converts before it starts no further file (DG-220):
  * each file is a create, a proposal and an approval, about half a second, so
@@ -123,7 +128,7 @@ export function createCatalogPublisher(config) {
         submittedDocumentId: documentId,
         submittedRevisionId: revisionId,
         expectedPublicationId: expected,
-        summary: "Catalog change by an administrator.",
+        summary: PUBLISH_SUMMARY,
       },
       requestId: requestId(),
     });
@@ -198,6 +203,10 @@ export function createCatalogPublisher(config) {
       headRevisionId: d.headRevisionId,
       text: r?.yaml ?? null,
       schemaVersion: r?.schemaVersion ?? "1",
+      // Where the head came from, for `slot`'s stranded check.
+      parentRevisionId: r?.parentRevisionId ?? null,
+      summary: r?.summary ?? null,
+      reviewBasePublicationId: r?.reviewBasePublicationId ?? null,
       etag: tags.aggregateEtag({
         tenantId,
         kind: "document",
@@ -215,6 +224,11 @@ export function createCatalogPublisher(config) {
    * approved (DG-129), the publication's revision is that document's and the
    * head keeps the file's older text, which is no draft: Public shows the
    * approved text, and the next change is made from it.
+   *
+   * `stranded` is a head that `publish` saved directly on top of the current
+   * publication, for it, and whose approval then failed: its own summary,
+   * parent and review base say so. It is no draft. Anything saved on top of
+   * it, or with another summary, still is.
    */
   async function slot(actor, role, vendor) {
     return c.store.read(async (tx) => {
@@ -228,22 +242,29 @@ export function createCatalogPublisher(config) {
               (role === "hierarchy" ? true : s.vendor === vendor),
           )?.text ?? null;
       if (holder === null) return { holder: null, text, draft: false };
-      const { text: headText, ...current } = await head(
-        tx,
-        actor,
-        state,
-        holder,
-      );
+      const {
+        text: headText,
+        parentRevisionId,
+        summary,
+        reviewBasePublicationId,
+        ...current
+      } = await head(tx, actor, state, holder);
       const published =
         current.publicationId === null
           ? null
           : await tx.publications.get(current.publicationId);
+      const unpublished =
+        published !== null &&
+        published.revisionDocumentId === holder &&
+        published.revisionId !== current.headRevisionId;
+      const stranded =
+        unpublished &&
+        summary === PUBLISH_SUMMARY &&
+        parentRevisionId === published.revisionId &&
+        reviewBasePublicationId === current.publicationId;
       const draft =
-        headText !== text &&
-        (published === null ||
-          (published.revisionDocumentId === holder &&
-            published.revisionId !== current.headRevisionId));
-      return { holder, text, draft, ...current };
+        headText !== text && !stranded && (published === null || unpublished);
+      return { holder, text, draft, stranded, headText, ...current };
     });
   }
 
@@ -345,23 +366,29 @@ export function createCatalogPublisher(config) {
         await createPublished(actor, role, vendor, text);
         return true;
       }
-      const saved = await content.save({
-        actor,
-        documentId: current.holder,
-        input: {
-          expectedRevisionId: current.headRevisionId,
-          yaml: text,
-          schemaVersion: current.schemaVersion,
-          summary: "Catalog change by an administrator.",
-          reviewBasePublicationId: current.publicationId,
-        },
-        ifMatch: current.etag,
-        requestId: requestId(),
-      });
+      // A stranded head with this very text is approved as it is.
+      const revisionId =
+        current.stranded && current.headText === text
+          ? current.headRevisionId
+          : (
+              await content.save({
+                actor,
+                documentId: current.holder,
+                input: {
+                  expectedRevisionId: current.headRevisionId,
+                  yaml: text,
+                  schemaVersion: current.schemaVersion,
+                  summary: PUBLISH_SUMMARY,
+                  reviewBasePublicationId: current.publicationId,
+                },
+                ifMatch: current.etag,
+                requestId: requestId(),
+              })
+            ).value.id;
       await approveOwn(
         actor,
         current.holder,
-        saved.value.id,
+        revisionId,
         current.publicationId,
       );
       return true;

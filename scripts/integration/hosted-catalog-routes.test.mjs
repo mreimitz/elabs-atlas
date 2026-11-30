@@ -1249,4 +1249,95 @@ test("hosted catalog routes: seed, read, administrator writes, validation from t
     JSON.parse(JSON.stringify(cachedErin)),
     JSON.parse(JSON.stringify(mergeCatalog(erinInput))),
   );
+
+  // A Public change whose approval fails after its revision was saved leaves that revision as
+  // the file's head, unpublished. It is the administrator's own failed attempt, not someone's
+  // draft: the same change sent again publishes it, and so does a different change (it was
+  // 409 "The catalog changed" on every later try). A draft saved on top of it still refuses.
+  const snowflakeHead = () =>
+    pgStore.read(
+      async (tx) =>
+        (
+          await tx.query(
+            "SELECT d.id, d.head_revision_id AS head, p.revision_id AS published, convert_from(h.source_bytes,'UTF8') AS yaml FROM catalog_registrations r JOIN documents d ON d.id=r.document_id JOIN publications p ON p.id=d.publication_id JOIN revisions h ON h.id=d.head_revision_id WHERE r.role='parts' AND r.vendor='snowflake'",
+          )
+        ).rows[0],
+    );
+  const snowflakeDescription = async () =>
+    (await get(bob, "/api/catalog/all")).json.entries.find(
+      (e) => e.vendor === "snowflake" && e.slug === "database",
+    ).description;
+  const describe = (description) =>
+    send(gail, "PUT", "/api/catalog/entry", {
+      vendor: "snowflake",
+      slug: "database",
+      part: true,
+      fields: { description },
+    });
+  /** `description` saved but not approved: returns the stranded head. */
+  const strand = async (description) => {
+    const version = await catalogVersion();
+    state.failProjections = 1;
+    const failed = await describe(description);
+    assert.equal(state.failProjections, 0);
+    assert.notEqual(failed.status, 200, failed.body);
+    const head = await snowflakeHead();
+    assert.notEqual(head.head, head.published, "a saved, unpublished head");
+    assert.ok(head.yaml.includes(description));
+    assert.equal(await catalogVersion(), version);
+    return head;
+  };
+  const strandedPublications = await publications("parts", "snowflake");
+  // The same change again.
+  await strand("Published after a failed approval.");
+  for (const attempt of [1, 2]) {
+    const again = await describe("Published after a failed approval.");
+    assert.equal(again.status, 200, `attempt ${attempt}: ${again.body}`);
+  }
+  assert.equal(
+    await publications("parts", "snowflake"),
+    strandedPublications + 1,
+  );
+  let recovered = await snowflakeHead();
+  assert.equal(recovered.head, recovered.published);
+  assert.equal(
+    await snowflakeDescription(),
+    "Published after a failed approval.",
+  );
+  // A different change.
+  await strand("A change that never published.");
+  const different = await describe("A different change.");
+  assert.equal(different.status, 200, different.body);
+  assert.equal(
+    await publications("parts", "snowflake"),
+    strandedPublications + 2,
+  );
+  recovered = await snowflakeHead();
+  assert.equal(recovered.head, recovered.published);
+  assert.ok(!recovered.yaml.includes("A change that never published."));
+  assert.equal(await snowflakeDescription(), "A different change.");
+  // A draft saved on top of a stranded head is someone's work again.
+  const strandedHead = await strand("Stranded under a draft.");
+  const document = await get(gail, `/api/v1/documents/${strandedHead.id}`);
+  assert.equal(document.status, 200, document.body);
+  const onTop = await send(
+    gail,
+    "POST",
+    `/api/v1/documents/${strandedHead.id}/revisions`,
+    {
+      expectedRevisionId: strandedHead.head,
+      yaml: strandedHead.yaml.replace(
+        "Stranded under a draft.",
+        "A draft on top.",
+      ),
+      schemaVersion: "1",
+      summary: "Draft.",
+    },
+    { "If-Match": document.headers.etag },
+  );
+  assert.equal(onTop.status, 201, onTop.body);
+  const overStranded = await describe("Over the draft.");
+  assert.equal(overStranded.status, 409, overStranded.body);
+  assert.equal(overStranded.json.code, "conflict");
+  assert.equal(await snowflakeDescription(), "A different change.");
 });

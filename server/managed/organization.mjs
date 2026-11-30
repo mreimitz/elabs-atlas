@@ -78,6 +78,24 @@ const data = await loadPackData();
 export const organizationName = data.pack.organization.name;
 /** The organization's short name. */
 export const organizationShortName = data.pack.organization.shortName;
+/**
+ * DG-401 slice C1: the names in effect, the pack's unless the start set an
+ * override (start.mjs, from config.organizationOverride: the environment,
+ * else what the setup wizard stored). Plain text; every reader escapes it.
+ */
+let override = Object.freeze({ name: null, shortName: null });
+export function setOrganizationOverride({
+  name = null,
+  shortName = null,
+} = {}) {
+  override = Object.freeze({ name, shortName });
+}
+export function currentOrganization() {
+  return Object.freeze({
+    name: override.name ?? organizationName,
+    shortName: override.shortName ?? organizationShortName,
+  });
+}
 /** The product's name. */
 export const productName = data.pack.product.name;
 

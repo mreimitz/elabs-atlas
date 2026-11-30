@@ -100,6 +100,61 @@ export function limitedFetch(origins, fetchImpl = globalThis.fetch) {
 }
 
 const success = (message) => Object.freeze({ kind: "success", message });
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A claim as display text: control characters out, at most `max` characters. */
+const shown = (value, max) => {
+  if (typeof value !== "string") return null;
+  const text = [...value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").trim()]
+    .slice(0, max)
+    .join("");
+  return text.isWellFormed() && text ? text : null;
+};
+
+/**
+ * The identity a passed test sign-in proved, from its verified ID token
+ * (lead decision 2026-11-30): the issuer and subject, for Microsoft Entra
+ * also the tenant and object IDs, which are what Atlas matches on; the name
+ * and email address are for display only. Google's email address must be
+ * one Google verified: the identity engine's owner user needs an address.
+ * A string (the plain reason) when the token lacks what Atlas needs.
+ */
+function identityOf(provider, claims) {
+  const issuer = typeof claims?.iss === "string" ? claims.iss : "";
+  const subject = typeof claims?.sub === "string" ? claims.sub : "";
+  if (!issuer || issuer.length > 512 || !subject || subject.length > 255)
+    return "The sign-in did not name the account. Start the test again.";
+  const name = shown(claims.name, 256);
+  if (provider === "entra") {
+    const objectId = claims.oid?.toLowerCase?.();
+    if (!UUID.test(objectId ?? ""))
+      return "The sign-in did not name the account's object ID. Start the test again.";
+    return Object.freeze({
+      issuer,
+      subject,
+      tenantId: claims.tid.toLowerCase(),
+      objectId,
+      name,
+      email: shown(claims.email ?? claims.preferred_username, 320),
+    });
+  }
+  const email =
+    typeof claims.email === "string" &&
+    claims.email.length <= 320 &&
+    /^[^\s@]+@[^\s@]+$/.test(claims.email)
+      ? claims.email.toLowerCase()
+      : null;
+  if (!email || claims.email_verified !== true)
+    return "Google did not give a verified email address for this account, which Atlas needs for the first administrator. Sign in with an account whose address Google has verified.";
+  return Object.freeze({
+    issuer,
+    subject,
+    tenantId: null,
+    objectId: null,
+    name,
+    email,
+  });
+}
 const failure = (message, providerCode) =>
   Object.freeze({
     kind: "failure",
@@ -310,7 +365,9 @@ export function createSetupProbes({
      * held `redirectUri` with the callback's query, so the token request
      * names the address the sign-in began with) with the held `attempt`
      * (`{ connection, redirectUri, nonce, pkceVerifier }`) and the `state`
-     * the callback carried. A ProbeResult.
+     * the callback carried. A ProbeResult; a passed one also carries the
+     * `identity` that signed in (identityOf), which the wizard never shows
+     * as part of the result.
      */
     async completeSignIn(attempt, callbackUrl, state) {
       const { connection } = attempt;
@@ -334,9 +391,14 @@ export function createSetupProbes({
           return failure(
             "The account that signed in belongs to another tenant. Sign in with an account of this tenant.",
           );
-        return success(
-          `Sign-in works: ${label} accepted these settings and signed you in.`,
-        );
+        const identity = identityOf(connection.provider, claims);
+        if (typeof identity === "string") return failure(identity);
+        return Object.freeze({
+          ...success(
+            `Sign-in works: ${label} accepted these settings and signed you in.`,
+          ),
+          identity,
+        });
       } catch (error) {
         return signInFailure(error, connection.provider, attempt.redirectUri);
       }

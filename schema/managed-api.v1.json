@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.41.0",
+    "version": "1.43.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -3306,7 +3306,7 @@
       "put": {
         "operationId": "putSetupOrganization",
         "summary": "Store the organization's name and short name",
-        "description": "DG-401 (setup wizard on an empty database, slice A). Before any person exists, every server start issues a one-time setup token (atlas-setup- and 43 base64url characters), prints it once in the log (event setup-token) and stores only its SHA-256; a restart replaces it and ends its session. Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Stores the trimmed name (1 to 120 characters) and short name (1 to 24), which override the pack's names (owner decision 2026-11-30). A field an environment key fixes may be omitted or sent unchanged; another value for it is 422 validation-failed naming the key. Answers the new state. Applying a stored value at the next start (owner decision 2026-11-30: restart Atlas) is a later DG-401 slice; today only the setup state reads it.",
+        "description": "DG-401 (setup wizard on an empty database, slice A). Before any person exists, every server start issues a one-time setup token (atlas-setup- and 43 base64url characters), prints it once in the log (event setup-token) and stores only its SHA-256; a restart replaces it and ends its session. Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Stores the trimmed name (1 to 120 characters) and short name (1 to 24), which override the pack's names (owner decision 2026-11-30). A field an environment key fixes may be omitted or sent unchanged; another value for it is 422 validation-failed naming the key. Answers the new state. Atlas applies a stored value at its next start once setup is complete (slice C1, owner decision 2026-11-30: restart Atlas); an environment key still wins.",
         "security": [
           {
             "setupSession": []
@@ -3512,7 +3512,7 @@
       "put": {
         "operationId": "putSetupSignIn",
         "summary": "Save the sign-in settings",
-        "description": "DG-401 (setup wizard on an empty database, slice B, contract 1.41.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Body {draft}: the sign-in settings (SetupSignInDraft): the provider (entra or better-auth; enterprise-sso 422 until DG-399), its connection values, the admission (directory-groups for Entra, invitation or domain; open 422, owner decision 2026-11-30) with its domains (lower case) or eligible group IDs, and the provider's other options. A connection value (sign-in: the provider and its client ID, tenant and secret; mail: the SMTP host, port, security, sender, username and password) is saved only when the last passed test tested exactly these values (the SHA-256 digest of them matches, lead decision 2026-11-30); any other is 422 validation-failed with a plain message. Admission, domains, groups and the other options are outside the digest and need no new test. A field an environment key fixes may be omitted or sent unchanged (a fixed secret only as \"\"); another value is 422 validation-failed naming the key. A secret sent as \"\" or omitted keeps the one held; a secret is stored sealed under ATLAS_CURSOR_KEYS and never answered. Answers the new state. Applying a stored value at the next start (owner decision 2026-11-30: restart Atlas) is a later DG-401 slice.",
+        "description": "DG-401 (setup wizard on an empty database, slice B, contract 1.41.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Body {draft}: the sign-in settings (SetupSignInDraft): the provider (entra or better-auth; enterprise-sso 422 until DG-399), its connection values, the admission (directory-groups for Entra, invitation or domain; open 422, owner decision 2026-11-30) with its domains (lower case) or eligible group IDs, and the provider's other options. A connection value (sign-in: the provider and its client ID, tenant and secret; mail: the SMTP host, port, security, sender, username and password) is saved only when the last passed test tested exactly these values (the SHA-256 digest of them matches, lead decision 2026-11-30); any other is 422 validation-failed with a plain message. Admission, domains, groups and the other options are outside the digest and need no new test. A field an environment key fixes may be omitted or sent unchanged (a fixed secret only as \"\"); another value is 422 validation-failed naming the key. A secret sent as \"\" or omitted keeps the one held; a secret is stored sealed under ATLAS_CURSOR_KEYS and never answered. Answers the new state. Atlas applies a stored value at its next start once setup is complete (slice C1, owner decision 2026-11-30: restart Atlas); an environment key still wins.",
         "security": [
           {
             "setupSession": []
@@ -3712,7 +3712,7 @@
       "put": {
         "operationId": "putSetupMail",
         "summary": "Save the mail settings",
-        "description": "DG-401 (setup wizard on an empty database, slice B, contract 1.41.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Body {draft}: the mail settings (SetupMailDraft): adapter graph-delegated (each person's mailbox), smtp (with its server) or none. A connection value (sign-in: the provider and its client ID, tenant and secret; mail: the SMTP host, port, security, sender, username and password) is saved only when the last passed test tested exactly these values (the SHA-256 digest of them matches, lead decision 2026-11-30); any other is 422 validation-failed with a plain message. graph-delegated and none have nothing to test and save directly. A field an environment key fixes may be omitted or sent unchanged (a fixed secret only as \"\"); another value is 422 validation-failed naming the key. A secret sent as \"\" or omitted keeps the one held; a secret is stored sealed under ATLAS_CURSOR_KEYS and never answered. Answers the new state. Applying a stored value at the next start (owner decision 2026-11-30: restart Atlas) is a later DG-401 slice.",
+        "description": "DG-401 (setup wizard on an empty database, slice B, contract 1.41.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 16 KiB) is read. Body {draft}: the mail settings (SetupMailDraft): adapter graph-delegated (each person's mailbox), smtp (with its server) or none. A connection value (sign-in: the provider and its client ID, tenant and secret; mail: the SMTP host, port, security, sender, username and password) is saved only when the last passed test tested exactly these values (the SHA-256 digest of them matches, lead decision 2026-11-30); any other is 422 validation-failed with a plain message. graph-delegated and none have nothing to test and save directly. A field an environment key fixes may be omitted or sent unchanged (a fixed secret only as \"\"); another value is 422 validation-failed naming the key. A secret sent as \"\" or omitted keeps the one held; a secret is stored sealed under ATLAS_CURSOR_KEYS and never answered. Answers the new state. Atlas applies a stored value at its next start once setup is complete (slice C1, owner decision 2026-11-30: restart Atlas); an environment key still wins.",
         "security": [
           {
             "setupSession": []
@@ -3797,6 +3797,112 @@
           },
           "503": {
             "description": "service-unavailable: the store could not be read or written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/complete": {
+      "post": {
+        "operationId": "completeSetup",
+        "summary": "Finish setup and make the tested identity the first administrator",
+        "description": "DG-401 (setup wizard on an empty database, slice C1, contract 1.43.0). Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (an empty JSON object, at most 16 KiB) is read. Needs an organization name (stored or from ATLAS_ORGANIZATION_NAME), saved sign-in settings, and a passed test sign-in of exactly the sign-in settings Atlas would use now; otherwise 422 validation-failed with a plain message. If the sign-in settings changed after that test, the tested identity is cleared and the answer is 422 asking for a new test (lead decision 2026-11-30). In one transaction it makes the identity that signed in during the test the first administrator (Microsoft Entra: a person keyed by the tenant and object IDs, with an Atlas administrator grant through the operator path and an audit row setup.administrator.grant; Google: the identity engine's owner account keyed by the Google subject), marks setup complete, and clears the setup session, the pending test, both tested digests and the tested identity. The name and email address are never used to match anyone. It works once: afterwards setup is closed and this route, as every setup route, answers the uniform 404. The answer clears the setup cookie. Atlas applies the stored settings at its next start (owner decision 2026-11-30: restart Atlas); an environment key still wins.",
+        "security": [
+          {
+            "setupSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "setup.complete",
+        "x-work-item": "DG-401",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupCompleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Setup is complete; restart Atlas.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Clears the setup session cookie (Max-Age=0)."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupCompleted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid-request: the body is not JSON (only with a live setup session).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not-found: every refusal is this one answer (owner decision 2026-11-30): setup is closed (completed, or a person or an owner account exists), no setup service is composed, the token is missing, malformed, wrong or spent, the setup session is missing, repeated, wrong, replaced or expired, the Origin is missing or not the configured one, Sec-Fetch-Site is not same-origin, the content type is not JSON, or the method is another. It never says which state the server is in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "payload-too-large: the body is larger than 16 KiB (only with a live setup session).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "validation-failed: an unknown field, no organization name, no saved sign-in settings, no passed test sign-in, or sign-in settings that changed after the test (the tested identity is then cleared); the message says which in plain words.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service-unavailable: the store could not be read or written; nothing was granted or completed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28848,6 +28954,17 @@
                 "$ref": "#/components/schemas/SetupProbeResult"
               }
             ]
+          },
+          "administrator": {
+            "description": "DG-401 slice C1 (lead decision 2026-11-30): who becomes the first administrator when setup completes: the identity that signed in during the last passed test sign-in, shown read-only. Null until a test of the current sign-in settings passed; a change to the sign-in settings after the test hides it, and finishing setup then clears it. The name and email address are what the provider gave, for display only; Atlas never matches anyone by them.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SetupAdministrator"
+              }
+            ]
           }
         },
         "required": [
@@ -28855,8 +28972,49 @@
           "organization",
           "signIn",
           "mail",
-          "signInTest"
+          "signInTest",
+          "administrator"
         ],
+        "additionalProperties": false
+      },
+      "SetupAdministrator": {
+        "type": "object",
+        "description": "DG-401 slice C1: the identity a passed test sign-in proved, as the wizard shows it. Atlas keeps the provider's issuer and subject (for Microsoft Entra also the tenant and object IDs) and never answers them.",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": ["entra", "better-auth"],
+            "description": "The sign-in it was tested with: Microsoft Entra, or Google through personal sign-in (better-auth)."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "The name the provider gave; empty when it gave none."
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 1280,
+            "description": "The email address the provider gave; empty when it gave none."
+          }
+        },
+        "required": ["provider", "name", "email"],
+        "additionalProperties": false
+      },
+      "SetupCompleteRequest": {
+        "type": "object",
+        "description": "DG-401 slice C1: the body of completeSetup, an empty object.",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "SetupCompleted": {
+        "type": "object",
+        "description": "DG-401 slice C1: setup is complete; restart Atlas so that it applies the stored settings.",
+        "properties": {
+          "restart": {
+            "const": true
+          }
+        },
+        "required": ["restart"],
         "additionalProperties": false
       },
       "SetupOrganizationRequest": {
@@ -47202,6 +47360,11 @@
       "roles": [],
       "condition": "No person: the setup wizard before any person exists (DG-401); decided by the setup route, never by policy. Grants no content access. A live setup session and the configured Origin.",
       "workItem": "DG-401"
+    },
+    "setup.complete": {
+      "roles": [],
+      "condition": "No person: the setup wizard before any person exists (DG-401 slice C1); decided by the setup route, never by policy. A live setup session and the configured Origin. Grants the Atlas administrator role to the identity of the last passed test sign-in, once.",
+      "workItem": "DG-401"
     }
   },
   "x-operation-inventory": [
@@ -49510,7 +49673,8 @@
             "startSetupSignInTest",
             "putSetupSignIn",
             "testSetupMail",
-            "putSetupMail"
+            "putSetupMail",
+            "completeSetup"
           ]
         }
       ],

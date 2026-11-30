@@ -205,6 +205,36 @@ export const CONNECTION_SETTING_KEYS = Object.freeze(
   FIELDS.map((field) => field.key),
 );
 
+/**
+ * DG-401 slice C1: the environment a completed setup's stored settings
+ * stand for, `{ [environment key]: value }`, each in the spelling the
+ * environment uses (nested groups `transitive` or `direct`, people search
+ * `true` or `false`, the SMTP security `tls` as `implicit`). `stored` maps
+ * a stored key to its value, secrets opened. A field without an
+ * environment key (admission, domains, the personal sign-in choices) has
+ * none here.
+ */
+export function environmentFromStored(stored) {
+  const environment = {};
+  for (const field of FIELDS) {
+    if (field.env === undefined || !stored.has(field.key)) continue;
+    const raw = stored.get(field.key);
+    environment[field.env] =
+      field.field === "nestedGroups"
+        ? bool.fromStored(raw)
+          ? "transitive"
+          : "direct"
+        : field.field === "security" && raw === "tls"
+          ? "implicit"
+          : raw;
+  }
+  return environment;
+}
+/** The environment key a stored setting stands for, or undefined. */
+export function environmentKeyOf(key) {
+  return FIELDS.find((field) => field.key === key)?.env;
+}
+
 const fieldOf = (group, name) =>
   FIELDS.find((field) => field.group === group && field.field === name);
 

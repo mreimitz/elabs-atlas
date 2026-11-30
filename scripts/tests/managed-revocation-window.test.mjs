@@ -969,8 +969,14 @@ test("every managed write transaction site is gated or a reviewed identity exemp
       // also requires the live setup session). The token issue and exchange
       // write only setup_state; the organization step writes only
       // deployment_settings. It reads no content and grants no access; once
-      // a person exists every one of these writes is refused. Matched by its
-      // exact opening.
+      // a person exists every one of these writes is refused. Slice C1's
+      // completion is the one that creates a person: behind the same check
+      // and the live session, it makes exactly the identity a passed test
+      // sign-in proved the first administrator (a new subject invited and
+      // granted, or the identity engine's owner user) and closes setup in
+      // the same transaction; migration 117 refuses completion without an
+      // administrator, and no session exists for that person before it.
+      // Matched by its exact opening.
       if (
         file === "setup.mjs" &&
         /^\s*async\s*\(tx\)\s*=>\s*\{\s*(?:\/\/[^\n]*\n\s*)*if \(!\(await (?:tx\.setup\.open\(\)|admitted\(tx, secret\))\)\) return (?:false|null);/.test(
@@ -1172,8 +1178,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // and its settings write, each behind the open-setup check (reviewed
     // exemption above). Slice B added seven: the test sign-in's failure
     // record, hold, spend and result record, the test email's record, and
-    // the sign-in and mail saves.
-    "setup.mjs": 11,
+    // the sign-in and mail saves. Slice C1 added one: completion, which
+    // grants the first administrator.
+    "setup.mjs": 12,
     // DG-308 user feedback: submit, resend and settings save (each gates
     // with c.authenticate(tx) first); the list read's status refresh and the
     // filing worker's claim, release, screenshot, issue-requested, issue and
@@ -1316,7 +1323,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // two connection saves. DG-398 added two: the invitation acceptance's
   // engine transaction (user, password account, then the Atlas admission)
   // and the password reset's sign-out everywhere.
-  assert.equal(exempted.length, 52);
+  // DG-401 slice C1 one more: completion and the first administrator.
+  assert.equal(exempted.length, 53);
 });
 
 test("evidence time is taken before the first directory request", async () => {

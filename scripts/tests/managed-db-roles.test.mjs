@@ -983,8 +983,10 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     // DG-403: a daily job's last day moves forward in its upsert only.
     "scheduled_job_days.last_day": "UPDATE",
     // DG-401: the first row names only the singleton and the token; the
-    // token, session, pending test sign-in, its result and the tested
-    // digests change in place; never completed_at.
+    // token, session, pending test sign-in, its result, the tested digests
+    // and (schema 117) the tested identity change in place; completed_at is
+    // set only by the whole completion guard_setup_state accepts.
+    "setup_state.completed_at": "UPDATE",
     "setup_state.mail_tested": "UPDATE",
     "setup_state.probe_binding_hash": "UPDATE",
     "setup_state.probe_draft": "UPDATE",
@@ -995,6 +997,12 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "setup_state.sign_in_result": "UPDATE",
     "setup_state.sign_in_tested": "UPDATE",
     "setup_state.singleton": "INSERT",
+    "setup_state.tested_email": "UPDATE",
+    "setup_state.tested_issuer": "UPDATE",
+    "setup_state.tested_name": "UPDATE",
+    "setup_state.tested_object_id": "UPDATE",
+    "setup_state.tested_subject": "UPDATE",
+    "setup_state.tested_tenant_id": "UPDATE",
     "setup_state.token_hash": "INSERT,UPDATE",
     "setup_state.token_issued_at": "INSERT,UPDATE",
     "setup_state.token_used_at": "UPDATE",

@@ -1,7 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { createManagedServer, shutdownManagedServer } from "./app.mjs";
-import { ManagedConfigError, loadManagedConfig } from "./config.mjs";
+import {
+  ManagedConfigError,
+  loadManagedConfig,
+  organizationOverride,
+} from "./config.mjs";
+import { setOrganizationOverride } from "./organization.mjs";
 import { logSafely, structuredLogger } from "./http.mjs";
 import {
   IdentityProviderKindError,
@@ -85,12 +90,32 @@ export async function composeFromConfig(config, logger, compose) {
   }
 }
 
+/**
+ * DG-401 slice C1: the configuration a process starts with. With a database
+ * configured, a completed setup's stored settings fill what the environment
+ * leaves unset (setup-apply.mjs, loaded only then); it throws a
+ * ManagedConfigError, and Atlas does not start, when they cannot be read
+ * (after about 30 s of tries) or opened. `options` reach
+ * configWithStoredSetup. Without a database it is the environment's alone,
+ * as before.
+ */
+export async function startupConfig(env = process.env, options = {}) {
+  const base = loadManagedConfig(env);
+  if (!base.services?.store) return base;
+  const { configWithStoredSetup } = await import("./setup-apply.mjs");
+  return configWithStoredSetup(env, options);
+}
+
 export async function startManagedServer({
-  config = loadManagedConfig(),
+  config: given,
   logger = structuredLogger,
   dependencies,
   ...options
 } = {}) {
+  const config = given ?? (await startupConfig());
+  // The organization's names that email (and, with slice C2, the browser)
+  // use instead of the organization pack's.
+  setOrganizationOverride(organizationOverride(config));
   const composed = dependencies
     ? { dependencies, close: async () => {} }
     : await composeFromConfig(config, logger);
@@ -171,9 +196,11 @@ if (
       code: "startup-failed",
       ...(error instanceof ManagedConfigError
         ? {
-            reason: "invalid-setting",
+            reason: error.reason ?? "invalid-setting",
             setting: error.setting,
             ...(error.value !== undefined ? { value: error.value } : {}),
+            // A stored-setup refusal's sentence names only setting keys.
+            ...(error.reason !== undefined ? { message: error.message } : {}),
           }
         : {}),
     });

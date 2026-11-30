@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { request } from "node:http";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -11,7 +11,14 @@ import pg from "pg";
 import * as oidc from "openid-client";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { createDatabaseJobLedger } from "../../server/managed/daily-jobs.mjs";
-import { createSetupService } from "../../server/managed/setup.mjs";
+import {
+  createSetupService,
+  SETUP_ADMINISTRATOR_AUDIT_ACTION,
+} from "../../server/managed/setup.mjs";
+import {
+  CONNECTION_SETTING_KEYS,
+  signInFrom,
+} from "../../server/managed/setup-connections.mjs";
 import {
   DB_TELEMETRY_KEYS,
   recordDatabaseTelemetry,
@@ -22,7 +29,10 @@ import {
   createManagedServer,
   shutdownManagedServer,
 } from "../../server/managed/app.mjs";
-import { loadManagedConfig } from "../../server/managed/config.mjs";
+import {
+  loadManagedConfig,
+  ORGANIZATION_ENVIRONMENT,
+} from "../../server/managed/config.mjs";
 import { createEntraIdentity } from "../../server/managed/identity.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
@@ -1270,9 +1280,10 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
       const rt = new pg.Client({ connectionString: runtimeUrl });
       await rt.connect();
       try {
+        // Completion is the runtime's since schema 117: the guard decides
+        // (the slice C1 test below).
         for (const sql of [
           "DELETE FROM public.setup_state",
-          "UPDATE public.setup_state SET completed_at = now()",
           "DELETE FROM public.deployment_settings",
           "UPDATE public.deployment_settings SET key = 'organization.renamed'",
           "TRUNCATE public.deployment_settings",
@@ -1352,7 +1363,14 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
       assert.equal(await take(11, 12), null);
       // A new hold replaces the old and clears the last result.
       await pgStore.transaction((tx) =>
-        tx.setup.recordSignInResult('{"kind":"success"}', hash(14)),
+        tx.setup.recordSignInResult('{"kind":"success"}', hash(14), {
+          issuer: "https://accounts.google.com",
+          subject: "subject-14",
+          tenantId: null,
+          objectId: null,
+          name: "Ada",
+          email: "ada@example.test",
+        }),
       );
       await pgStore.transaction((tx) => tx.setup.recordMailTested(hash(15)));
       let row = await pgStore.read((tx) => tx.setup.state());
@@ -1385,7 +1403,12 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
       assert.equal(await hold(22, 23), true);
       await appSu.query("BEGIN");
       try {
+        // Since schema 117 completion clears the probe, so this state cannot
+        // arise; forced with the triggers off for this transaction only, the
+        // repository's own conditions still refuse it.
+        await appSu.query("SET LOCAL session_replication_role = replica");
         await appSu.query("UPDATE public.setup_state SET completed_at = now()");
+        await appSu.query("SET LOCAL session_replication_role = origin");
         const repository = setupRepositories({
           query: (...args) => appSu.query(...args),
           write() {},
@@ -1411,17 +1434,429 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
         await appSu.query("ROLLBACK");
       }
       assert.equal(await take(22, 23), "sealed-22");
-      // The runtime writes the test columns, never the token or completion.
+      // The runtime writes the test columns, never the token's first row
+      // with a completion; completing with a session and tests still set
+      // is refused by the guard (schema 117).
       const rt = new pg.Client({ connectionString: runtimeUrl });
       await rt.connect();
       try {
-        for (const sql of [
-          "UPDATE public.setup_state SET completed_at = now()",
-          "INSERT INTO public.setup_state(singleton, completed_at) VALUES (true, now()) ON CONFLICT DO NOTHING",
-        ])
-          await assert.rejects(rt.query(sql), { code: "42501" }, sql);
+        await assert.rejects(
+          rt.query(
+            "INSERT INTO public.setup_state(singleton, completed_at) VALUES (true, now()) ON CONFLICT DO NOTHING",
+          ),
+          { code: "42501" },
+        );
+        await assert.rejects(
+          rt.query("UPDATE public.setup_state SET completed_at = now()"),
+          { code: "23514" },
+        );
       } finally {
         await rt.end();
+      }
+    },
+  );
+
+  // DG-401 slice C1 (schema 117): a passed test records who signed in, as
+  // a whole identity that exists only with its test; completion clears it
+  // with the session and both tests in the one update the guard accepts,
+  // once, and only while an administrator exists. Every completion here is
+  // rolled back, so the shared database's setup row stays open.
+  await t.test(
+    "atlas_runtime records the tested identity and completes setup once, everything cleared, only with an administrator",
+    async () => {
+      const hash = (byte) => Buffer.alloc(32, byte);
+      const at = new Date();
+      const later = new Date(at.getTime() + 60_000);
+      const identity = {
+        issuer: "https://login.microsoftonline.com/tenant/v2.0",
+        subject: "subject-1",
+        tenantId: "11111111-2222-4333-8444-555555555555",
+        objectId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        name: "Ada",
+        email: null,
+      };
+      await pgStore.transaction((tx) => tx.setup.issueToken(hash(30), at));
+      await pgStore.transaction((tx) => tx.setup.useToken(hash(31), later, at));
+      await pgStore.transaction((tx) =>
+        tx.setup.recordSignInResult('{"kind":"success"}', hash(32), identity),
+      );
+      await pgStore.transaction((tx) => tx.setup.recordMailTested(hash(33)));
+      const row = await pgStore.read((tx) => tx.setup.state());
+      assert.deepEqual(
+        [
+          row.tested_issuer,
+          row.tested_subject,
+          row.tested_tenant_id,
+          row.tested_object_id,
+          row.tested_name,
+          row.tested_email,
+        ],
+        [
+          identity.issuer,
+          identity.subject,
+          identity.tenantId,
+          identity.objectId,
+          "Ada",
+          null,
+        ],
+      );
+      // An identity is whole and exists only with its passed test.
+      for (const sql of [
+        "UPDATE public.setup_state SET tested_subject = NULL",
+        "UPDATE public.setup_state SET tested_object_id = NULL",
+        "UPDATE public.setup_state SET sign_in_tested = NULL",
+      ])
+        await assert.rejects(appSu.query(sql), { code: "23514" }, sql);
+      const rt = new pg.Client({ connectionString: runtimeUrl });
+      await rt.connect();
+      const repository = setupRepositories({
+        query: (...args) => rt.query(...args),
+        write() {},
+      }).setup;
+      try {
+        // Completion leaving the session or any test behind is refused.
+        for (const sql of [
+          "UPDATE public.setup_state SET completed_at = now()",
+          "UPDATE public.setup_state SET completed_at = now(), session_hash = NULL, session_expires_at = NULL",
+          "UPDATE public.setup_state SET completed_at = now(), session_hash = NULL, session_expires_at = NULL, sign_in_tested = NULL, tested_issuer = NULL, tested_subject = NULL, tested_tenant_id = NULL, tested_object_id = NULL, tested_name = NULL",
+        ])
+          await assert.rejects(rt.query(sql), { code: "23514" }, sql);
+        // The repository's completion clears everything, once.
+        await rt.query("BEGIN");
+        try {
+          assert.equal(await repository.complete(new Date()), true);
+          const { rows } = await rt.query(
+            "SELECT completed_at, session_hash, probe_state_hash, sign_in_tested, mail_tested, tested_issuer, tested_tenant_id FROM public.setup_state",
+          );
+          const { completed_at: completed, ...rest } = rows[0];
+          assert.ok(completed instanceof Date);
+          assert.ok(Object.values(rest).every((value) => value === null));
+          assert.equal(await repository.complete(new Date()), false);
+          await assert.rejects(
+            rt.query("UPDATE public.setup_state SET token_used_at = NULL"),
+            { code: "23514" },
+          );
+        } finally {
+          await rt.query("ROLLBACK");
+        }
+        // The identity engine's owner, through the runtime's own grants.
+        await rt.query("BEGIN");
+        try {
+          const id = await repository.createGoogleOwner({
+            subject: "google-subject-1",
+            name: "Ada Owner",
+            email: "owner@example.org",
+            at: new Date(),
+          });
+          const { rows } = await rt.query(
+            `SELECT u."atlasOwner", u."emailVerified", a."providerId", a."accountId"
+             FROM auth."user" u JOIN auth.account a ON a."userId" = u.id WHERE u.id = $1`,
+            [id],
+          );
+          assert.deepEqual(rows, [
+            {
+              atlasOwner: true,
+              emailVerified: true,
+              providerId: "google",
+              accountId: "google-subject-1",
+            },
+          ]);
+        } finally {
+          await rt.query("ROLLBACK");
+        }
+      } finally {
+        await rt.end();
+      }
+      // Without an administrator (every one suspended, no owner user) the
+      // guard refuses even a fully cleared completion; with the identity
+      // engine's owner it accepts it.
+      await appSu.query("BEGIN");
+      try {
+        await appSu.query("ALTER TABLE public.subjects DISABLE TRIGGER USER");
+        await appSu.query(
+          `UPDATE public.subjects s SET suspended_at = now(), suspension_reason = 'setup guard test',
+             suspended_by = (SELECT o.id FROM public.subjects o WHERE o.id <> s.id LIMIT 1)
+           WHERE atlas_administrator AND suspended_at IS NULL`,
+        );
+        await appSu.query('DELETE FROM auth."user" WHERE "atlasOwner"');
+        await appSu.query("SAVEPOINT cleared");
+        await assert.rejects(
+          setupRepositories({
+            query: (...args) => appSu.query(...args),
+            write() {},
+          }).setup.complete(new Date()),
+          (error) => {
+            assert.equal(error.code, "23514");
+            assert.match(error.message, /administrator/);
+            return true;
+          },
+        );
+        await appSu.query("ROLLBACK TO SAVEPOINT cleared");
+        await setupRepositories({
+          query: (...args) => appSu.query(...args),
+          write() {},
+        }).setup.createGoogleOwner({
+          subject: "google-subject-2",
+          name: "Ada Owner",
+          email: "owner2@example.org",
+          at: new Date(),
+        });
+        assert.equal(
+          await setupRepositories({
+            query: (...args) => appSu.query(...args),
+            write() {},
+          }).setup.complete(new Date()),
+          true,
+        );
+      } finally {
+        await appSu.query("ROLLBACK");
+      }
+      const open = await pgStore.read((tx) => tx.setup.state());
+      assert.equal(open.completed_at, null);
+      assert.equal(open.tested_issuer, identity.issuer);
+    },
+  );
+
+  // DG-401 slice C1: the whole Microsoft Entra completion chain through the
+  // runtime's pool and grants: the setup service finishes setup in one
+  // policy-mutating transaction (the person, invited, granted through the
+  // operator path, audited, then the guarded completion). People exist in
+  // this database, so the "setup open" check is answered true for this one
+  // transaction, which is then rolled back: the shared row stays open.
+  await t.test(
+    "atlas_runtime runs the Microsoft Entra completion chain: the tested person becomes administrator, audited, setup completes",
+    async () => {
+      const tenantId = randomUUID();
+      const objectId = randomUUID();
+      const environment = {
+        ATLAS_IDENTITY_PROVIDER: "entra",
+        ATLAS_ENTRA_TENANT_ID: tenantId,
+        ATLAS_ENTRA_CLIENT_ID: randomUUID(),
+        // The organization is named by the environment here.
+        [ORGANIZATION_ENVIRONMENT.name]: "Example Org",
+      };
+      const secrets = { ATLAS_ENTRA_CLIENT_SECRET: "entra~db-roles.secret" };
+      const sessionSecret = randomBytes(32).toString("base64url");
+      const requestId = randomUUID();
+      // The store wraps any error a callback throws; this flag tells the
+      // deliberate rollback from a real failure.
+      let rolledBack = false;
+      let outcome;
+      let seen;
+      const store = {
+        read: (fn) => pgStore.read(fn),
+        transaction: (fn, options) =>
+          pgStore
+            .transaction(async (tx) => {
+              const at = new Date();
+              await tx.setup.issueToken(Buffer.alloc(32, 40), at);
+              await tx.setup.useToken(
+                createHash("sha256").update(sessionSecret).digest(),
+                new Date(at.getTime() + 60_000),
+                at,
+              );
+              // Who may sign in has no environment key: stored, as the
+              // wizard saves it, and the tested digest is of exactly the
+              // values the service will read in this transaction.
+              await tx.setup.putSetting(
+                "sign-in.admission",
+                "invitation",
+                false,
+                at,
+              );
+              const stored = new Map();
+              for (const [key, row] of await tx.setup.settings(
+                CONNECTION_SETTING_KEYS,
+              ))
+                if (!row.sealed) stored.set(key, row.value);
+              const { digest } = signInFrom(
+                {},
+                { environment, secrets, stored },
+                { full: true },
+              );
+              await tx.setup.recordSignInResult('{"kind":"success"}', digest, {
+                issuer: `https://login.microsoftonline.com/${tenantId}/v2.0`,
+                subject: "subject-entra-chain",
+                tenantId,
+                objectId,
+                name: "Ada Admin",
+                email: null,
+              });
+              // The repositories are frozen: a copy answers "setup open".
+              outcome = await fn({
+                ...tx,
+                setup: { ...tx.setup, open: async () => true },
+              });
+              // Deferred checks run now, as they would at commit.
+              await tx.checkDeferredConstraints();
+              const subject = await tx.query(
+                "SELECT id, display_name, identity_provider, atlas_administrator FROM subjects WHERE tenant_id = $1 AND object_id = $2",
+                [tenantId, objectId],
+              );
+              const audit = await tx.query(
+                "SELECT actor_id, resource_id, request_id, details FROM audit WHERE action = $1 AND request_id = $2",
+                [SETUP_ADMINISTRATOR_AUDIT_ACTION, requestId],
+              );
+              seen = {
+                subject: subject.rows,
+                audit: audit.rows,
+                state: await tx.setup.state(),
+              };
+              rolledBack = true;
+              throw new Error("roll back the completion chain");
+            }, options)
+            .catch((error) => {
+              if (rolledBack) return outcome;
+              // The store wraps it; the cause is the failure to show.
+              throw error.cause ?? error;
+            }),
+      };
+      const service = createSetupService({
+        store,
+        setup: { publicOrigin: "https://atlas.test", environment, secrets },
+      });
+      assert.deepEqual(
+        await service.completeSetup(sessionSecret, { requestId }),
+        { restart: true },
+      );
+      assert.equal(seen.subject.length, 1);
+      const [person] = seen.subject;
+      assert.equal(person.display_name, "Ada Admin");
+      assert.equal(person.identity_provider, "entra");
+      assert.equal(person.atlas_administrator, true);
+      assert.equal(seen.audit.length, 1);
+      assert.equal(seen.audit[0].actor_id, person.id);
+      assert.equal(seen.audit[0].resource_id, person.id);
+      assert.equal(seen.audit[0].details.authority, "setup");
+      assert.ok(seen.state.completed_at instanceof Date);
+      for (const column of [
+        "session_hash",
+        "sign_in_tested",
+        "tested_issuer",
+        "tested_tenant_id",
+        "tested_object_id",
+      ])
+        assert.equal(seen.state[column], null, column);
+      // Rolled back: no person, no audit record, setup still open.
+      const { rows } = await appSu.query(
+        "SELECT count(*)::int AS n FROM public.subjects WHERE tenant_id = $1",
+        [tenantId],
+      );
+      assert.equal(rows[0].n, 0);
+      assert.equal(
+        (await pgStore.read((tx) => tx.setup.state())).completed_at,
+        null,
+      );
+    },
+  );
+
+  // DG-401 slice C1 (schema 117): nobody invites themselves (020), except
+  // the open setup's tested Microsoft Entra identity, whose invitation lets
+  // the first administrator sign in outside every eligibility group. Each
+  // case is checked by the insert guard at once; all of it is rolled back.
+  await t.test(
+    "a self-invitation is refused unless it is the open setup's tested identity",
+    async () => {
+      const tenantId = randomUUID();
+      const tested = randomUUID();
+      const other = randomUUID();
+      const people = {};
+      const invite = (id) =>
+        appSu.query(
+          "INSERT INTO public.subject_invitations(id, subject_id, invited_by) VALUES ($1, $2, $2)",
+          [randomUUID(), id],
+        );
+      const refused = async (
+        label,
+        id,
+        message = /nobody invites themselves/,
+      ) => {
+        await appSu.query("SAVEPOINT self_invitation");
+        await assert.rejects(
+          invite(id),
+          (error) => {
+            assert.equal(error.code, "23514", label);
+            assert.match(error.message, message, label);
+            return true;
+          },
+          label,
+        );
+        await appSu.query("ROLLBACK TO SAVEPOINT self_invitation");
+      };
+      // The setup row's columns, set past guard_setup_state (which this
+      // test is not about), the subjects' guards and checks still on.
+      const setRow = async (sql, values) => {
+        await appSu.query("SET LOCAL session_replication_role = replica");
+        await appSu.query(sql, values);
+        await appSu.query("SET LOCAL session_replication_role = origin");
+      };
+      await appSu.query("BEGIN");
+      try {
+        for (const [name, tenant, objectId] of [
+          ["tested", tenantId, tested],
+          ["other", tenantId, other],
+          // The tested object ID under another tenant.
+          ["elsewhere", randomUUID(), tested],
+        ])
+          people[name] = (
+            await appSu.query(
+              "INSERT INTO public.subjects(id, tenant_id, object_id, display_name) VALUES ($1, $2, $3, $4) RETURNING id",
+              [randomUUID(), tenant, objectId, name],
+            )
+          ).rows[0].id;
+        await setRow(
+          `UPDATE public.setup_state SET completed_at = NULL, session_hash = $1, session_expires_at = now() + interval '1 hour',
+             sign_in_tested = $1, tested_issuer = 'https://login.microsoftonline.com/t/v2.0', tested_subject = 'subject-self',
+             tested_tenant_id = $2, tested_object_id = $3, tested_name = NULL, tested_email = NULL`,
+          [Buffer.alloc(32, 50), tenantId, tested],
+        );
+        // Another person of the tenant, during that same setup.
+        await refused("another person during setup", people.other);
+        // The tested object ID in another tenant, during that same setup.
+        await refused(
+          "the tested object ID in another tenant",
+          people.elsewhere,
+        );
+        // The tested person, once their session has expired.
+        await appSu.query("SAVEPOINT expired");
+        await setRow(
+          "UPDATE public.setup_state SET session_expires_at = now() - interval '1 minute'",
+        );
+        await refused(
+          "the tested person after the session expired",
+          people.tested,
+        );
+        await appSu.query("ROLLBACK TO SAVEPOINT expired");
+        // The tested person, suspended: 020's first rule still refuses.
+        await appSu.query("SAVEPOINT suspended");
+        await setRow(
+          "UPDATE public.subjects SET suspended_at = now(), suspended_by = $2, suspension_reason = 'test' WHERE id = $1",
+          [people.tested, people.other],
+        );
+        await refused(
+          "the tested person, suspended",
+          people.tested,
+          /must start active for an active person/,
+        );
+        await appSu.query("ROLLBACK TO SAVEPOINT suspended");
+        // The tested person, once setup is complete.
+        await appSu.query("SAVEPOINT completed");
+        await setRow(
+          "UPDATE public.setup_state SET completed_at = now(), session_hash = NULL, session_expires_at = NULL, sign_in_tested = NULL, tested_issuer = NULL, tested_subject = NULL, tested_tenant_id = NULL, tested_object_id = NULL",
+        );
+        await refused("the tested person after completion", people.tested);
+        await appSu.query("ROLLBACK TO SAVEPOINT completed");
+        // The tested person, without a live session.
+        await appSu.query("SAVEPOINT sessionless");
+        await setRow(
+          "UPDATE public.setup_state SET session_hash = NULL, session_expires_at = NULL",
+        );
+        await refused("the tested person without a session", people.tested);
+        await appSu.query("ROLLBACK TO SAVEPOINT sessionless");
+        // The tested person while setup is open: accepted by the guard.
+        await invite(people.tested);
+      } finally {
+        await appSu.query("ROLLBACK");
       }
     },
   );

@@ -486,7 +486,9 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.36.0 (DG-398, landed after 1.41.0) the invitation accept route, the
   // password reset pair and the methods answer's passwordReset, inside the
   // auth MCP exclusion, and the invitation create answer's delivery and link.
-  assert.equal(contract.info.version, "1.41.0");
+  // 1.42.0 is DG-399 B1's. 1.43.0 (DG-401 slice C1) finishing setup
+  // (completeSetup) and the tested administrator in the setup state.
+  assert.equal(contract.info.version, "1.43.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

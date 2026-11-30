@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Added from DG-401 (setup wizard, slice C1)**: the owner confirms that the first administrator is the identity of the passed test sign-in rather than a typed email address (Other section).
+
 * **Added from DG-399 (single sign-on, deliverable A)**: the negative SAML signature tests (unsigned, foreign key, tampered, replayed), in the G-IDENTITY section; SAML stays off, every SAML route answering 404, until they pass.
 
 * **Added from DG-81 (monitoring, slice 1)**: the alert recipients and budget, an alert delivery exercise on Azure, the live checks of the log tables and queries, named owners and escalation, and the owner's answer to the lead decision on daily jobs across replicas (G-OPS section).

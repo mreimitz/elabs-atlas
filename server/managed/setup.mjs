@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { ORGANIZATION_ENVIRONMENT } from "./config.mjs";
+import { ORGANIZATION_ENVIRONMENT, plainName } from "./config.mjs";
 import { failure, json, logRequestFailed, logSafely } from "./http.mjs";
 import { readJsonBody, requireJsonContentType } from "./routes/body.mjs";
 import {
@@ -55,6 +55,16 @@ import {
  * digest match; lead decision 2026-11-30); the admission choices need no
  * new test.
  *
+ * Slice C1: the first administrator and completion. A passed test sign-in
+ * binds the identity that signed in (issuer and subject; for Microsoft
+ * Entra the tenant and object IDs) to the tested values' digest (lead
+ * decision 2026-11-30, migration 117); the name and email address are for
+ * display only. `POST /api/setup/complete` makes exactly that identity the
+ * first administrator and completes setup in one transaction, once, only
+ * while the sign-in values Atlas would use are the tested ones; when they
+ * changed after the test, it clears the test and asks for a new one. The
+ * next start applies the stored settings (setup-apply.mjs).
+ *
  * The setup routes act before any person exists, so they are excluded from
  * MCP by the owner (x-managed-mcp.exclusions, family `setup`) and their
  * actions are decided here, never by policy (outside `POLICY_ACTIONS`).
@@ -71,7 +81,10 @@ export const SETUP_ACTIONS = Object.freeze([
   "setup.sign-in.write",
   "setup.mail.test",
   "setup.mail.write",
+  "setup.complete",
 ]);
+/** The audit action of the first administrator's grant (slice C1). */
+export const SETUP_ADMINISTRATOR_AUDIT_ACTION = "setup.administrator.grant";
 /** The binding cookie of a pending test sign-in (Lax: it rides the return). */
 export const SETUP_PROBE_COOKIE = "__Host-atlas_setup_probe";
 export const SETUP_PROBE_SECONDS = 15 * 60;
@@ -224,9 +237,39 @@ export function createSetupService({
     }
   };
 
+  /**
+   * The sign-in Atlas would use now (stored values, the environment
+   * winning): `{ provider, tested }`, `tested` the keyed digest a passed
+   * test of exactly these values recorded; null while they are incomplete.
+   */
+  const currentSignIn = (sources) => {
+    try {
+      const { connection, digest } = signInFrom({}, sources, { full: true });
+      return { provider: connection.provider, tested: tested(digest) };
+    } catch (error) {
+      if (error instanceof ConnectionError) return null;
+      throw error;
+    }
+  };
+
+  /**
+   * Whether the state row's tested identity belongs to `current`: a passed
+   * test of exactly the values Atlas would use, by the provider's kind of
+   * identity (Microsoft Entra names a tenant and object ID, Google not).
+   */
+  const bound = (row, current) =>
+    Boolean(
+      current &&
+      row?.tested_issuer &&
+      sameDigest(row.sign_in_tested, current.tested) &&
+      (current.provider === "entra") === (row.tested_tenant_id !== null),
+    );
+
   const stateOf = async (tx) => {
     const organization = await storedOrganization(tx);
     const row = await tx.setup.state();
+    const sources = await sourcesOf(tx);
+    const current = currentSignIn(sources);
     return {
       capabilities: {
         // DG-399 (Enterprise single sign-on) has not landed: hidden.
@@ -248,8 +291,17 @@ export function createSetupService({
           source: { kind: "environment", key: "ATLAS_PUBLIC_ORIGIN" },
         },
       },
-      ...connectionState(await sourcesOf(tx)),
+      ...connectionState(sources),
       signInTest: signInTestOf(row),
+      // Who becomes the first administrator: the person whose test sign-in
+      // passed with exactly the settings Atlas would use (read-only).
+      administrator: bound(row, current)
+        ? {
+            provider: current.provider,
+            name: row.tested_name ?? "",
+            email: row.tested_email ?? "",
+          }
+        : null,
     };
   };
 
@@ -264,12 +316,20 @@ export function createSetupService({
     }
   };
 
-  /** Records a test sign-in's result (and the digest it proved, if passed). */
-  const recordSignIn = (tx, result, digest) =>
-    tx.setup.recordSignInResult(
+  /**
+   * Records a test sign-in's result and, when it passed, the digest it
+   * proved and the identity that signed in, which are written and cleared
+   * together. The identity never enters the shown result.
+   */
+  const recordSignIn = (tx, { identity = null, ...result }, digest) => {
+    const passed =
+      result.kind === "success" && digest !== null && identity !== null;
+    return tx.setup.recordSignInResult(
       JSON.stringify(result),
-      result.kind === "success" ? digest : null,
+      passed ? digest : null,
+      passed ? identity : null,
     );
+  };
 
   return Object.freeze({
     publicOrigin,
@@ -367,7 +427,11 @@ export function createSetupService({
         const sources = await sourcesOf(tx);
         return asValidation(() => signInFrom(draft, sources));
       });
-      if (!resolved || !publicOrigin) return null;
+      if (!resolved) return null;
+      if (!publicOrigin)
+        throw new SetupValidationError(
+          "Atlas cannot test sign-in yet: set ATLAS_PUBLIC_ORIGIN, the address people open Atlas at, and restart Atlas.",
+        );
       // The held attempt carries the secret: sealed, as a stored secret.
       if (!seal)
         throw new SetupValidationError(
@@ -465,7 +529,8 @@ export function createSetupService({
           valid ? tested(Buffer.from(attempt.digest, "base64url")) : null,
         );
       });
-      return { result };
+      const { identity: _identity, ...shown } = result;
+      return { result: Object.freeze(shown) };
     },
     /**
      * Sends one test email with `input.draft`'s SMTP values to `input.to`
@@ -545,6 +610,109 @@ export function createSetupService({
         return stateOf(tx);
       });
     },
+    /**
+     * Completes setup (slice C1); null without a live session, so a second
+     * call is the uniform 404. In one transaction: the identity of the
+     * passed test sign-in becomes the first administrator, setup is marked
+     * complete, and the session, the pending test, both tested digests and
+     * the tested identity are cleared (migration 117 refuses any other
+     * completion). When the sign-in values Atlas would use are no longer the
+     * tested ones, the test is cleared instead and a new one is asked for.
+     * `{ restart: true }`: the stored settings apply at the next start.
+     */
+    async completeSetup(secret, { requestId }) {
+      const outcome = await store.transaction(
+        async (tx) => {
+          if (!(await admitted(tx, secret))) return null;
+          const row = await tx.setup.state({ lock: true });
+          // A finish call that waited for the row lock while another one
+          // completed setup answers the same 404 as any later call.
+          if (!row || row.completed_at || !row.session_hash) return null;
+          const organization = await storedOrganization(tx);
+          // An environment name that is blank once made plain (config.mjs)
+          // names nothing, as at start.
+          if (
+            !organization.name &&
+            !plainName(environment[ORGANIZATION_ENVIRONMENT.name])
+          )
+            throw new SetupValidationError(
+              "Name the organization before finishing setup.",
+            );
+          const current = currentSignIn(await sourcesOf(tx));
+          if (!current)
+            throw new SetupValidationError(
+              "Save the sign-in settings before finishing setup.",
+            );
+          if (!bound(row, current)) {
+            // A test of other values (or an identity of another kind) no
+            // longer proves anything: cleared, and this clearing commits.
+            if (row?.sign_in_tested || row?.tested_issuer) {
+              await tx.setup.clearSignInTest();
+              return { retest: true };
+            }
+            throw new SetupValidationError(
+              "Test sign-in before finishing setup: the person who signs in becomes the first administrator.",
+            );
+          }
+          const at = now();
+          if (current.provider === "entra") {
+            const subject = await tx.subjects.upsert({
+              tenantId: row.tested_tenant_id,
+              objectId: row.tested_object_id,
+              displayName:
+                row.tested_name ?? row.tested_email ?? row.tested_object_id,
+              identityProvider: "entra",
+              externalSubject: null,
+            });
+            const locked = await tx.administration.lock({
+              tenantId: row.tested_tenant_id,
+              id: subject.id,
+            });
+            // Invited: eligible outside the eligibility groups (DG-130).
+            const invited = await tx.administration.invite({
+              tenantId: row.tested_tenant_id,
+              id: subject.id,
+              expectedVersion: locked.adminVersion,
+              invitedBy: subject.id,
+            });
+            const change = await tx.administration.grant({
+              tenantId: row.tested_tenant_id,
+              id: subject.id,
+              expectedVersion: invited.version,
+              grantedBy: subject.id,
+              via: "operator",
+            });
+            await tx.audit.append({
+              actorId: subject.id,
+              action: SETUP_ADMINISTRATOR_AUDIT_ACTION,
+              resourceId: subject.id,
+              resourceVersion: change.version,
+              requestId,
+              details: {
+                grantId: change.grantId,
+                invitationId: invited.invitationId,
+                authority: "setup",
+              },
+            });
+          } else
+            await tx.setup.createGoogleOwner({
+              subject: row.tested_subject,
+              name: row.tested_name ?? row.tested_email,
+              email: row.tested_email,
+              at,
+            });
+          if (!(await tx.setup.complete(at)))
+            throw new Error("setup did not complete");
+          return { restart: true };
+        },
+        { policyMutation: true },
+      );
+      if (outcome?.retest)
+        throw new SetupValidationError(
+          "The sign-in settings changed after the test. Test sign-in again; the person who signs in becomes the first administrator.",
+        );
+      return outcome;
+    },
     /** The stored organization override (server start reads it, slice C). */
     storedOrganization() {
       return store.read((tx) => storedOrganization(tx));
@@ -620,7 +788,7 @@ function sameOrigin(req, origin) {
   );
 }
 
-/** The setup routes and their one method each (contract 1.41.0). */
+/** The setup routes and their one method each (contract 1.43.0). */
 export const SETUP_ROUTES = Object.freeze({
   "/api/setup/token": "POST",
   "/api/setup/state": "GET",
@@ -629,6 +797,7 @@ export const SETUP_ROUTES = Object.freeze({
   "/api/setup/sign-in": "PUT",
   "/api/setup/mail/test": "POST",
   "/api/setup/mail": "PUT",
+  "/api/setup/complete": "POST",
 });
 
 /** Where a test sign-in returns: the addresses real sign-ins use. */
@@ -738,6 +907,17 @@ export async function setupRoute({
         return json(req, res, 200, {
           authorizationUrl: begun.authorizationUrl,
         });
+      }
+      if (path === "/api/setup/complete") {
+        bodyOf(body, []);
+        const done = await setup.completeSetup(secret, { requestId });
+        if (!done) return notFound();
+        logSafely(logger ?? (() => {}), { event: "setup-completed" });
+        res.setHeader(
+          "Set-Cookie",
+          `${SETUP_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict`,
+        );
+        return json(req, res, 200, done);
       }
       if (path === "/api/setup/mail/test") {
         const input = bodyOf(body, ["draft", "to"]);

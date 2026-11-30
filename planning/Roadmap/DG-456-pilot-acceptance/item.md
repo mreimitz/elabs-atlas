@@ -144,6 +144,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The project's MCP client config (`.mcp.json`) and the diagram-authoring skill (`.claude/skills/atlas-diagram`) point at the hosted endpoint with a personal API key, and the skill's flow is checked against the hosted server (DG-113 step 4, moved there from DG-112 step 4) (from DG-113)
 - [ ] The owner confirms outbound fetching from production is allowed, if IT approval is needed (from DG-283, check)
 - [ ] The page-error note: a design that always fails keeps the starter check retrying on every administrator Public visit, to watch in the pilot (from DG-328, check)
+- [ ] The owner confirms the lead decision of 2026-11-30 that the setup wizard's first administrator is the person whose test sign-in passed (provider issuer and subject, cleared when the sign-in settings change), replacing the prototype's typed email address (from DG-401)
 - [ ] The S1 comparison across machines: `pnpm builder:parity` run on a second machine for the same pack and commit reports an identical runtime file tree, so builder output is reproducible beyond one machine's Docker cache (from DG-390)
 
 ## Linked research

@@ -270,7 +270,8 @@ const SCHEDULER_TRIGGER_OPERATIONS = Object.freeze(["runDueJobs"]);
  * DG-401 (contract 1.40.0, owner 2026-11-30): the setup wizard before any
  * person exists. The token exchange is public (its one-time token is the
  * credential); the others need the setup session (setupSession); slice B
- * (contract 1.41.0) added the sign-in and mail tests and saves. Writes
+ * (contract 1.41.0) added the sign-in and mail tests and saves, slice C1
+ * (contract 1.43.0) finishing setup. Writes
  * are same-origin (Origin) without a CSRF token: the setup cookie is
  * SameSite=Strict and no person's session is read. Every refusal is 404.
  */
@@ -282,6 +283,7 @@ const SETUP_SESSION_OPERATIONS = Object.freeze([
   "putSetupSignIn",
   "testSetupMail",
   "putSetupMail",
+  "completeSetup",
 ]);
 const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   "betterAuthSignInEmail",
@@ -3325,7 +3327,7 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-403 (contract 1.32.0): the external scheduler's trigger is for the
       // platform's timer, never an assistant (owner decision 2026-11-30).
       "scheduler-trigger": "2026-11-30",
-      // DG-401 (contracts 1.40.0, 1.41.0): the setup wizard runs before any person or
+      // DG-401 (contracts 1.40.0, 1.41.0, 1.43.0): the setup wizard runs before any person or
       // API key exists (owner decision 2026-11-30).
       setup: "2026-11-30",
     },
@@ -5233,7 +5235,7 @@ test("DG-382 render features: the contract says a deployment without a render se
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
 // The exact version is asserted by the DG-401 test below since 1.40.0
-// (slice B: 1.41.0).
+// (slice B: 1.41.0, slice C1: 1.43.0).
 test("DG-403 run-due trigger: one POST outside /api, job token only, the answer the route sends, excluded from MCP", () => {
   const op = contract.paths["/internal/jobs/run-due"].post;
   assert.deepEqual(Object.keys(contract.paths["/internal/jobs/run-due"]), [
@@ -5289,10 +5291,10 @@ test("DG-403 run-due trigger: one POST outside /api, job token only, the answer 
   assert.match(excluded.decision, /^Owner decision 2026-11-30 \(DG-403\)/);
 });
 
-// DG-401 slice A (contract 1.40.0) and slice B (1.41.0), owner decisions
-// 2026-11-30.
-test("DG-401 setup routes: exactly the mounted seven, one uniform 404, the setup cookie, excluded from MCP", () => {
-  assert.equal(contract.info.version, "1.41.0");
+// DG-401 slice A (contract 1.40.0), slice B (1.41.0) and slice C1 (1.43.0),
+// owner decisions 2026-11-30.
+test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup cookie, excluded from MCP", () => {
+  assert.equal(contract.info.version, "1.43.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5398,12 +5400,38 @@ test("DG-401 setup routes: exactly the mounted seven, one uniform 404, the setup
       ]),
     },
     signInTest: null,
+    administrator: null,
   };
   validateManagedModel("SetupState", state);
   validateManagedModel("SetupState", {
     ...state,
     signInTest: { kind: "failure", message: "x", providerCode: "AADSTS50011" },
   });
+  // Slice C1: the bound administrator, display fields only.
+  validateManagedModel("SetupState", {
+    ...state,
+    administrator: { provider: "entra", name: "Ada", email: "" },
+  });
+  for (const administrator of [
+    undefined,
+    { provider: "entra", name: "Ada" },
+    { provider: "entra", name: "Ada", email: "", subject: "s" },
+    { provider: "enterprise-sso", name: "Ada", email: "" },
+  ])
+    assert.throws(() =>
+      validateManagedModel("SetupState", { ...state, administrator }),
+    );
+  validateManagedModel("SetupCompleteRequest", {});
+  assert.throws(() =>
+    validateManagedModel("SetupCompleteRequest", { email: "a@b.test" }),
+  );
+  validateManagedModel("SetupCompleted", { restart: true });
+  assert.throws(() =>
+    validateManagedModel("SetupCompleted", { restart: false }),
+  );
+  const complete = contract.paths["/api/setup/complete"].post;
+  assert.ok(complete.responses[200].headers["Set-Cookie"]);
+  assert.match(complete.description, /works once/);
   // Slice A's state without the slice B groups no longer validates.
   assert.throws(() =>
     validateManagedModel("SetupState", { ...state, mail: undefined }),

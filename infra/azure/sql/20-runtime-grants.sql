@@ -529,24 +529,31 @@ GRANT UPDATE (state, lease_until, document_id, revision_id, result, error, finis
 GRANT SELECT, INSERT ON public.scheduled_job_days TO atlas_runtime;
 GRANT UPDATE (last_day) ON public.scheduled_job_days TO atlas_runtime;
 
--- Setup state and deployment settings (DG-401, schema 113): the setup
+-- Setup state and deployment settings (DG-401, schema 112): the setup
 -- wizard on an empty database (server/managed/repositories/setup.mjs). The
 -- server issues the one-time token at start with one upsert of the singleton
 -- row and marks it used, holding the setup session's hash: SELECT, INSERT
--- and UPDATE of the token and session columns, never completed_at here (the
--- trigger guard_setup_state keeps a completed row unchanged and refuses
--- DELETE). A stored setting is upserted: SELECT, INSERT and UPDATE of its
--- value, sealed mark and time, never its key. No DELETE or TRUNCATE; the
+-- and UPDATE of the token and session columns (the trigger
+-- guard_setup_state keeps a completed row unchanged and refuses DELETE). A
+-- stored setting is upserted: SELECT, INSERT and UPDATE of its value,
+-- sealed mark and time, never its key. No DELETE or TRUNCATE; the
 -- backup role has no access to either (a token hash, a session hash and the
 -- sealed secrets are credentials). The first insert names only the
 -- singleton and the token columns (column INSERT grant), so no row starts
 -- with a session, a test or a completion. Schema 115 (slice B) adds the
 -- pending test sign-in (state and binding hashes, sealed attempt, expiry),
 -- its last result and the digests of the values that last passed a test:
--- UPDATE of those columns.
+-- UPDATE of those columns. Schema 117 (slice C) adds the identity a passed
+-- test signed in with, and completion: UPDATE of those columns and of
+-- completed_at, which the completion sets in the same update that clears
+-- the session, the pending test and the tested values (after that the
+-- trigger refuses every change). The completion also creates the first
+-- administrator: for Microsoft Entra through the subjects and
+-- administration grants above, for Google as the identity engine's owner
+-- user and its Google account row (the engine's INSERT grants below).
 GRANT SELECT ON public.setup_state TO atlas_runtime;
 GRANT INSERT (singleton, token_hash, token_issued_at) ON public.setup_state TO atlas_runtime;
-GRANT UPDATE (token_hash, token_issued_at, token_used_at, session_hash, session_expires_at, probe_state_hash, probe_binding_hash, probe_draft, probe_expires_at, sign_in_result, sign_in_tested, mail_tested) ON public.setup_state TO atlas_runtime;
+GRANT UPDATE (token_hash, token_issued_at, token_used_at, session_hash, session_expires_at, completed_at, probe_state_hash, probe_binding_hash, probe_draft, probe_expires_at, sign_in_result, sign_in_tested, mail_tested, tested_issuer, tested_subject, tested_tenant_id, tested_object_id, tested_name, tested_email) ON public.setup_state TO atlas_runtime;
 GRANT SELECT, INSERT ON public.deployment_settings TO atlas_runtime;
 GRANT UPDATE (value, sealed, updated_at) ON public.deployment_settings TO atlas_runtime;
 

@@ -6,7 +6,7 @@ tags: ["roadmap", "DG-401"]
 timestamp: "2026-11-29T21:22:53Z"
 status: "active"
 depends_on: ["DG-397", "DG-403"]
-mcp: "excluded: the setup routes exchangeSetupToken, getSetupState and putSetupOrganization (API contract 1.40.0) and startSetupSignInTest, putSetupSignIn, testSetupMail and putSetupMail (1.41.0), family setup, run before any person or API key exists (owner 2026-11-30)"
+mcp: "excluded: the setup routes exchangeSetupToken, getSetupState and putSetupOrganization (API contract 1.40.0) startSetupSignInTest, putSetupSignIn, testSetupMail and putSetupMail (1.41.0) and completeSetup (1.43.0), family setup, run before any person or API key exists (owner 2026-11-30)"
 ---
 
 # Setup wizard on an empty database

@@ -1659,9 +1659,11 @@ export function createBetterAuthEngine({
       return true;
     },
     /**
-     * Test-only until the setup wizard (DG-401): creates the one owner
-     * account (email and password). No route reaches it; schema 105's
-     * `user_one_owner` index refuses a second owner.
+     * Test-only: creates the one owner account (email and password). No
+     * route reaches it, and the setup wizard (DG-401) does not use it: it
+     * writes its Google owner with `createGoogleOwner`
+     * (repositories/setup.mjs) inside its completion transaction. Schema
+     * 105's `user_one_owner` index refuses a second owner.
      */
     async createOwnerAccount({ email, password, name }) {
       const { context } = await engine();
@@ -1863,8 +1865,9 @@ function passkeyPlugin(config, passkey) {
   });
 }
 
-// Set only while `createOwnerAccount` creates the owner (setup, DG-401;
-// tests until then): the owner claim of the user hook.
+// Set only while `createOwnerAccount` creates the owner (tests only; the
+// setup wizard, DG-401, writes its owner through repositories/setup.mjs):
+// the owner claim of the user hook.
 const ownerClaim = new AsyncLocalStorage();
 
 /**

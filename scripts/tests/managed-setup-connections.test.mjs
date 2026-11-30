@@ -21,6 +21,7 @@ import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { GOOGLE_CALLBACK_PATH as BETTER_AUTH_GOOGLE_CALLBACK } from "../../server/managed/identity-port/better-auth.mjs";
 import {
   createSetupService,
+  SETUP_ADMINISTRATOR_AUDIT_ACTION,
   SETUP_COOKIE,
   SETUP_PROBE_COOKIE,
   SETUP_PROBE_SECONDS,
@@ -65,9 +66,29 @@ const googleDraft = () => ({
   },
 });
 
-/** An in-memory store with the setup repository's semantics (112, 115). */
+const NO_IDENTITY = Object.freeze({
+  tested_issuer: null,
+  tested_subject: null,
+  tested_tenant_id: null,
+  tested_object_id: null,
+  tested_name: null,
+  tested_email: null,
+});
+
+/**
+ * An in-memory store with the setup repository's semantics (112, 115, 117),
+ * and, in a write transaction, the person, administration and audit calls
+ * completion makes (recorded in `db.calls`).
+ */
 function fakeStore() {
-  const db = { row: null, settings: new Map(), people: 0, owner: false };
+  const db = {
+    row: null,
+    settings: new Map(),
+    people: 0,
+    owner: false,
+    calls: [],
+    googleOwner: null,
+  };
   const same = (a, b) =>
     Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b);
   const repository = (writable) => {
@@ -76,10 +97,14 @@ function fakeStore() {
     };
     return {
       async open() {
+        // `db.stale`: what a transaction that started before another one
+        // committed reads without the row lock.
+        if (db.stale) return true;
         return !db.row?.completed_at && db.people === 0 && !db.owner;
       },
       async state({ lock = false } = {}) {
         if (lock) write();
+        if (!lock && db.stale) return { ...db.stale };
         return db.row ? { ...db.row } : null;
       },
       async issueToken(hash, at) {
@@ -89,6 +114,7 @@ function fakeStore() {
           sign_in_result: null,
           sign_in_tested: null,
           mail_tested: null,
+          ...NO_IDENTITY,
           ...db.row,
           token_hash: hash,
           token_issued_at: at,
@@ -145,13 +171,59 @@ function fakeStore() {
         });
         return sealed;
       },
-      async recordSignInResult(result, tested) {
+      async recordSignInResult(result, tested, identity = null) {
         write();
+        if ((tested === null) !== (identity === null))
+          throw new Error("tested digest and identity go together");
         if (db.row && !db.row.completed_at)
           Object.assign(db.row, {
             sign_in_result: result,
             sign_in_tested: tested,
+            ...(identity === null
+              ? NO_IDENTITY
+              : {
+                  tested_issuer: identity.issuer,
+                  tested_subject: identity.subject,
+                  tested_tenant_id: identity.tenantId ?? null,
+                  tested_object_id: identity.objectId ?? null,
+                  tested_name: identity.name ?? null,
+                  tested_email: identity.email ?? null,
+                }),
           });
+      },
+      async clearSignInTest() {
+        write();
+        if (db.row && !db.row.completed_at)
+          Object.assign(db.row, {
+            sign_in_result: null,
+            sign_in_tested: null,
+            ...NO_IDENTITY,
+          });
+      },
+      async createGoogleOwner(owner) {
+        write();
+        db.owner = true;
+        db.googleOwner = owner;
+        return "owner-1";
+      },
+      async complete(at) {
+        write();
+        // Migration 117's guard: only with an administrator, only once.
+        if (db.row?.completed_at || !db.row?.session_hash) return false;
+        if (db.people === 0 && !db.owner) throw new Error("no administrator");
+        Object.assign(db.row, {
+          completed_at: at,
+          session_hash: null,
+          session_expires_at: null,
+          probe_state_hash: null,
+          probe_binding_hash: null,
+          probe_draft: null,
+          probe_expires_at: null,
+          sign_in_tested: null,
+          mail_tested: null,
+          ...NO_IDENTITY,
+        });
+        return true;
       },
       async recordMailTested(tested) {
         write();
@@ -170,10 +242,46 @@ function fakeStore() {
       },
     };
   };
+  const call = (name, result) => async (input) => {
+    db.calls.push([name, input]);
+    return typeof result === "function" ? result(input) : result;
+  };
+  const people = {
+    subjects: {
+      upsert: call("subjects.upsert", () => {
+        db.people += 1;
+        return { id: "subject-1" };
+      }),
+    },
+    administration: {
+      lock: call("administration.lock", { adminVersion: 1 }),
+      invite: call("administration.invite", {
+        version: 2,
+        invitationId: "invitation-1",
+      }),
+      grant: call("administration.grant", { version: 3, grantId: "grant-1" }),
+    },
+    audit: { append: call("audit.append") },
+  };
   return {
     db,
     read: (fn) => fn({ setup: repository(false) }),
-    transaction: (fn) => fn({ setup: repository(true) }),
+    // A failed transaction leaves nothing behind, as in PostgreSQL.
+    transaction: async (fn, options = {}) => {
+      const saved = {
+        ...db,
+        row: db.row && { ...db.row },
+        settings: new Map(db.settings),
+        calls: [...db.calls],
+      };
+      db.options = options;
+      try {
+        return await fn({ setup: repository(true), ...people });
+      } catch (error) {
+        Object.assign(db, saved);
+        throw error;
+      }
+    },
   };
 }
 
@@ -271,7 +379,8 @@ function fakeProvider(kind, { endpoints = {} } = {}) {
           nonce: grant.nonce,
           ...(entra
             ? { tid: grant.tenant ?? TENANT, oid: CLIENT }
-            : { email: "owner@example.org" }),
+            : { email: "owner@example.org", email_verified: true }),
+          ...provider.claims,
         }),
       });
     }
@@ -330,7 +439,7 @@ function harness({
 
 /** Starts and finishes a test sign-in at the service; its result. */
 async function testSignIn(h, session, draft, authorize = {}) {
-  // The body and the answers the routes carry match the contract (1.41.0).
+  // The body and the answers the routes carry match the contract (1.43.0).
   validateManagedModel("SetupSignInTestRequest", { draft });
   const begun = await h.service.beginSignInTest(session, draft);
   if (begun.result)
@@ -1038,4 +1147,263 @@ test("without the cursor keys a test sign-in is refused in plain words, and only
   assert.equal(await other.service.saveSignIn(forged, entraDraft()), null);
   assert.equal(await other.service.saveMail(forged, { adapter: "none" }), null);
   assert.equal(other.provider.requests.length, 0);
+});
+
+// DG-401 slice C1 (lead decision 2026-11-30, departing from the prototype's
+// typed email address): the first administrator is the identity a passed
+// test sign-in proved, bound to the digest of the values it tested; finishing
+// setup grants it and completes setup in one transaction, once.
+const organization = { name: "Example Org", shortName: "EX" };
+
+async function ready(h, draft) {
+  const session = await h.session();
+  await h.service.saveOrganization(session, organization);
+  assert.equal((await testSignIn(h, session, draft)).kind, "success");
+  await h.service.saveSignIn(session, draft);
+  return session;
+}
+
+test("a passed Microsoft Entra test binds that person; finishing makes them administrator and completes setup, once", async () => {
+  const h = harness();
+  const session = await h.session();
+  await h.service.saveOrganization(session, organization);
+  const before = await h.service.state(session);
+  assert.equal(before.administrator, null);
+  validateManagedModel("SetupState", before);
+  await assert.rejects(
+    h.service.completeSetup(session, { requestId: "r0" }),
+    /Save the sign-in settings/,
+  );
+  assert.equal((await testSignIn(h, session, entraDraft())).kind, "success");
+  // Matched on issuer and subject, tenant and object ID; never the email.
+  assert.equal(h.store.db.row.tested_tenant_id, TENANT);
+  assert.equal(h.store.db.row.tested_object_id, CLIENT);
+  assert.equal(h.store.db.row.tested_subject, "subject-1");
+  assert.match(h.store.db.row.tested_issuer, /login\.microsoftonline\.com/);
+  await h.service.saveSignIn(session, entraDraft());
+  const state = await h.service.state(session);
+  assert.deepEqual(state.administrator, {
+    provider: "entra",
+    name: "",
+    email: "",
+  });
+  validateManagedModel("SetupState", state);
+  const done = await h.service.completeSetup(session, { requestId: "r1" });
+  assert.deepEqual(validateManagedModel("SetupCompleted", done), {
+    restart: true,
+  });
+  // One policy-mutating transaction: the person, invited, granted, audited.
+  assert.equal(h.store.db.options.policyMutation, true);
+  const calls = Object.fromEntries(h.store.db.calls);
+  assert.deepEqual(calls["subjects.upsert"], {
+    tenantId: TENANT,
+    objectId: CLIENT,
+    displayName: CLIENT,
+    identityProvider: "entra",
+    externalSubject: null,
+  });
+  assert.equal(calls["administration.grant"].via, "operator");
+  assert.equal(calls["administration.grant"].expectedVersion, 2);
+  assert.equal(calls["audit.append"].action, SETUP_ADMINISTRATOR_AUDIT_ACTION);
+  assert.equal(calls["audit.append"].requestId, "r1");
+  // Completed, the session and the test gone with it.
+  const row = h.store.db.row;
+  assert.ok(row.completed_at);
+  for (const column of [
+    "session_hash",
+    "sign_in_tested",
+    "mail_tested",
+    "probe_draft",
+    "tested_issuer",
+    "tested_subject",
+    "tested_tenant_id",
+    "tested_object_id",
+  ])
+    assert.equal(row[column], null, column);
+  // Single use: a second call finds no open setup, nothing changes.
+  const people = h.store.db.people;
+  assert.equal(
+    await h.service.completeSetup(session, { requestId: "r2" }),
+    null,
+  );
+  assert.equal(h.store.db.people, people);
+  assert.equal(await h.service.state(session), null);
+});
+
+test("two finish calls at once: the one that waits for the row lock answers the uniform 404", async () => {
+  const h = harness();
+  const session = await ready(h, entraDraft());
+  const before = { ...h.store.db.row };
+  assert.deepEqual(
+    await h.service.completeSetup(session, { requestId: "r1" }),
+    { restart: true },
+  );
+  const calls = h.store.db.calls.length;
+  // The second call read the open setup before the first committed, then
+  // took the row lock and found it completed.
+  h.store.db.stale = before;
+  assert.equal(
+    await h.service.completeSetup(session, { requestId: "r2" }),
+    null,
+  );
+  assert.equal(h.store.db.calls.length, calls);
+});
+
+test("settings changed after the test clear the bound identity, and finishing asks for a new test", async () => {
+  const h = harness();
+  const session = await ready(h, entraDraft());
+  // A later test of other values passes but is not saved: the bound
+  // identity proved values Atlas would not use.
+  h.provider.secret = "changed-secret";
+  const other = entraDraft({
+    entra: {
+      tenantId: TENANT,
+      clientId: CLIENT,
+      clientSecret: "changed-secret",
+    },
+  });
+  assert.equal((await testSignIn(h, session, other)).kind, "success");
+  assert.equal((await h.service.state(session)).administrator, null);
+  await assert.rejects(
+    h.service.completeSetup(session, { requestId: "r1" }),
+    (error) => {
+      assert.ok(error instanceof SetupValidationError);
+      assert.match(error.message, /changed after the test/);
+      return true;
+    },
+  );
+  // The clearing committed; no person and no completion.
+  const row = h.store.db.row;
+  assert.equal(row.tested_issuer, null);
+  assert.equal(row.tested_object_id, null);
+  assert.equal(row.sign_in_tested, null);
+  assert.equal(row.completed_at, null);
+  assert.equal(h.store.db.calls.length, 0);
+  await assert.rejects(
+    h.service.completeSetup(session, { requestId: "r2" }),
+    /Test sign-in before finishing setup/,
+  );
+  // A new test of the saved values binds again and finishing works.
+  h.provider.secret = SECRET;
+  assert.equal((await testSignIn(h, session, entraDraft())).kind, "success");
+  assert.deepEqual(
+    await h.service.completeSetup(session, { requestId: "r3" }),
+    { restart: true },
+  );
+});
+
+test("a failed test or a missing organization name never binds or completes", async () => {
+  const h = harness();
+  const session = await ready(h, entraDraft());
+  h.provider.secret = "another-secret";
+  assert.equal((await testSignIn(h, session, entraDraft())).kind, "failure");
+  assert.equal(h.store.db.row.tested_issuer, null);
+  assert.equal((await h.service.state(session)).administrator, null);
+  await assert.rejects(
+    h.service.completeSetup(session, { requestId: "r1" }),
+    /Test sign-in before finishing setup/,
+  );
+  const unnamed = harness();
+  const other = await unnamed.session();
+  assert.equal(
+    (await testSignIn(unnamed, other, entraDraft())).kind,
+    "success",
+  );
+  await unnamed.service.saveSignIn(other, entraDraft());
+  await assert.rejects(
+    unnamed.service.completeSetup(other, { requestId: "r1" }),
+    /Name the organization/,
+  );
+  assert.equal(unnamed.store.db.row.completed_at, null);
+  // An environment name of control characters only is no name: at start it
+  // is unset (config.mjs plainName), so finishing refuses it too.
+  const controlOnly = harness({
+    environment: { ATLAS_ORGANIZATION_NAME: "\u0007\u200b" },
+  });
+  const blank = await controlOnly.session();
+  assert.equal(
+    (await testSignIn(controlOnly, blank, entraDraft())).kind,
+    "success",
+  );
+  await controlOnly.service.saveSignIn(blank, entraDraft());
+  await assert.rejects(
+    controlOnly.service.completeSetup(blank, { requestId: "r1" }),
+    /Name the organization/,
+  );
+  assert.equal(controlOnly.store.db.row.completed_at, null);
+});
+
+test("a Google test binds the verified account; finishing creates the identity engine's owner", async () => {
+  const unverified = harness({ provider: fakeProvider("google") });
+  unverified.provider.claims = { email_verified: false };
+  const tried = await unverified.session();
+  const failed = await testSignIn(unverified, tried, googleDraft());
+  assert.equal(failed.kind, "failure");
+  assert.match(failed.message, /verified email address/);
+  assert.equal(unverified.store.db.row.tested_issuer, null);
+
+  const h = harness({ provider: fakeProvider("google") });
+  h.provider.claims = { name: "Ada Owner" };
+  const session = await ready(h, googleDraft());
+  const state = await h.service.state(session);
+  assert.deepEqual(state.administrator, {
+    provider: "better-auth",
+    name: "Ada Owner",
+    email: "owner@example.org",
+  });
+  validateManagedModel("SetupState", state);
+  assert.equal(h.store.db.row.tested_tenant_id, null);
+  assert.deepEqual(
+    await h.service.completeSetup(session, { requestId: "r1" }),
+    { restart: true },
+  );
+  const { at, ...owner } = h.store.db.googleOwner;
+  assert.ok(at instanceof Date);
+  assert.deepEqual(owner, {
+    subject: "subject-1",
+    name: "Ada Owner",
+    email: "owner@example.org",
+  });
+  assert.equal(h.store.db.calls.length, 0);
+  assert.equal(
+    await h.service.completeSetup(session, { requestId: "r2" }),
+    null,
+  );
+});
+
+test("the finish route answers once, ends the setup session cookie, then 404 like any closed-setup route", async (t) => {
+  const h = harness();
+  const session = await ready(h, entraDraft());
+  const { call } = await served(t, h);
+  const cookie = { cookie: sessionCookie(session) };
+  const extra = await call("/api/setup/complete", {
+    method: "POST",
+    headers: cookie,
+    body: { email: "someone@example.org" },
+  });
+  assert.equal(extra.status, 422);
+  assert.equal(h.store.db.row.completed_at, null);
+  const done = await call("/api/setup/complete", {
+    method: "POST",
+    headers: cookie,
+    body: {},
+  });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual(validateManagedModel("SetupCompleted", done.body), {
+    restart: true,
+  });
+  assert.match(
+    done.headers["set-cookie"][0],
+    new RegExp(`^${SETUP_COOKIE}=;.*Max-Age=0`),
+  );
+  const again = await call("/api/setup/complete", {
+    method: "POST",
+    headers: cookie,
+    body: {},
+  });
+  assert.equal(again.status, 404);
+  assert.equal(
+    (await call("/api/setup/state", { headers: cookie })).status,
+    404,
+  );
 });

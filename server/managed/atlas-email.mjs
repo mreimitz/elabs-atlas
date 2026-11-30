@@ -24,7 +24,7 @@
  */
 import {
   EMAIL_IMAGES,
-  organizationName,
+  currentOrganization,
   productName,
   wording,
 } from "./organization.mjs";
@@ -223,7 +223,7 @@ function layout({
                     <tr>
 ${
   LOGO
-    ? `                      <td valign="middle" style="line-height:0;">${themedImage({ light: LOGO, dark: LOGO_DARK, width: 69, height: 30, alt: organizationName, style: "width:69px;height:30px;" })}</td>
+    ? `                      <td valign="middle" style="line-height:0;">${themedImage({ light: LOGO, dark: LOGO_DARK, width: 69, height: 30, alt: currentOrganization().name, style: "width:69px;height:30px;" })}</td>
                       <td valign="middle" style="padding:0 12px;"><div class="divider" style="width:1px;height:24px;background-color:${L.ruleStrong};font-size:0;line-height:0;">&nbsp;</div></td>
 `
     : ""
@@ -279,8 +279,11 @@ const escText = (value) =>
     /[&<>]/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c],
   );
-const ACCOUNT = `your ${organizationName} account`;
-const SIGN_IN_NOTE = `Atlas never asks for your password by email. Signing in always goes through Microsoft with ${escText(ACCOUNT)}.`;
+// The organization's name is read when a message is made: the start may
+// override the pack's (DG-401 slice C1). Plain text, escaped where placed.
+const account = () => `your ${currentOrganization().name} account`;
+const signInNote = () =>
+  `Atlas never asks for your password by email. Signing in always goes through Microsoft with ${escText(account())}.`;
 /** What Atlas is, after "Atlas, " (`product.description`). */
 const DESCRIPTION = wording(
   "product.description",
@@ -336,12 +339,19 @@ export function emailPlainText(html) {
   );
 }
 
-/** One message: `{subject, html, attachments}` for directory.mjs `sendMail`. */
-const message = (subject, parts) => ({
-  subject,
-  html: layout({ subject, ...parts }),
-  attachments: EMAIL_ATTACHMENTS,
-});
+/**
+ * One message: `{subject, html, attachments}` for directory.mjs `sendMail`.
+ * The subject is one line: a CR or LF in it (never in Atlas's own text)
+ * becomes a space, so no value can add a mail header.
+ */
+const message = (subject, parts) => {
+  const oneLine = String(subject).replace(/[\r\n]+/g, " ");
+  return {
+    subject: oneLine,
+    html: layout({ subject: oneLine, ...parts }),
+    attachments: EMAIL_ATTACHMENTS,
+  };
+};
 
 export const INVITE_EMAIL_SUBJECT = "You're invited to Atlas";
 
@@ -353,13 +363,13 @@ export function inviteEmail({ inviterName, origin }) {
   const inviter = line(inviterName, 256, "inviter name"),
     url = home(origin);
   return message(INVITE_EMAIL_SUBJECT, {
-    preheader: `${inviter} invited you. Sign in with ${ACCOUNT}; there is nothing to install.`,
+    preheader: `${inviter} invited you. Sign in with ${account()}; there is nothing to install.`,
     eyebrow: "Invitation",
     headline: INVITE_EMAIL_SUBJECT,
-    bodyHtml: `${strong(inviter)} invited you to Atlas, ${escText(DESCRIPTION)}. Sign in with ${escText(ACCOUNT)}: there is no new password and nothing to install.`,
-    action: `Sign in with ${ACCOUNT}`,
+    bodyHtml: `${strong(inviter)} invited you to Atlas, ${escText(DESCRIPTION)}. Sign in with ${escText(account())}: there is no new password and nothing to install.`,
+    action: `Sign in with ${account()}`,
     url,
-    noticeHtml: `You are receiving this because ${esc(inviter)} invited you to Atlas. ${SIGN_IN_NOTE}`,
+    noticeHtml: `You are receiving this because ${esc(inviter)} invited you to Atlas. ${signInNote()}`,
   });
 }
 
@@ -493,7 +503,7 @@ export function shareEmail({ sharerName, folderName, role, place, origin }) {
     bodyHtml: `${strong(sharer)} shared this Atlas folder with you, with everything in it. ${esc(sentence)} You will find it under ${strong(PLACES[place])}.`,
     action: "Open Atlas",
     url,
-    noticeHtml: `You are receiving this because ${esc(sharer)} shared a folder with you in Atlas. ${SIGN_IN_NOTE}`,
+    noticeHtml: `You are receiving this because ${esc(sharer)} shared a folder with you in Atlas. ${signInNote()}`,
   });
 }
 /** DG-301: what a single shared asset is, in the sharing email. */
@@ -545,7 +555,7 @@ export function assetShareEmail({ sharerName, assetName, noun, role, origin }) {
     bodyHtml: `${strong(sharer)} shared this Atlas ${esc(what)} with you; nothing else in its folder. ${esc(sentence)} You will find it under ${strong(PLACES.shared)}.`,
     action: "Open Atlas",
     url,
-    noticeHtml: `You are receiving this because ${esc(sharer)} shared ${/^[aeiou]/.test(what) ? "an" : "a"} ${esc(what)} with you in Atlas. ${SIGN_IN_NOTE}`,
+    noticeHtml: `You are receiving this because ${esc(sharer)} shared ${/^[aeiou]/.test(what) ? "an" : "a"} ${esc(what)} with you in Atlas. ${signInNote()}`,
   });
 }
 
@@ -592,7 +602,7 @@ export function fixNoticeEmail({ senderName, version, titles, origin }) {
     bodyHtml: `Thank you for your feedback. ${one ? "This is" : "These are"} fixed in Atlas ${esc(version)}:<br><br>${list}`,
     action: "See what's new",
     url,
-    noticeHtml: `You are receiving this because you sent this feedback in Atlas and ${esc(sender)} let you know it is fixed. ${SIGN_IN_NOTE}`,
+    noticeHtml: `You are receiving this because you sent this feedback in Atlas and ${esc(sender)} let you know it is fixed. ${signInNote()}`,
   });
 }
 
@@ -733,7 +743,7 @@ export function announcementEmail({
       contentHtml: `<div style="margin:16px 0 0;">${body}</div>${notes ? releaseSection(notes, detail) : ""}`,
       action: notes ? "See what's new" : "Open Atlas",
       url,
-      noticeHtml: `You are receiving this because you use Atlas. ${esc(sender)} sent this announcement. ${SIGN_IN_NOTE}`,
+      noticeHtml: `You are receiving this because you use Atlas. ${esc(sender)} sent this announcement. ${signInNote()}`,
     }),
     attachments: EMAIL_ATTACHMENTS,
     releaseDetail: notes ? detail : null,

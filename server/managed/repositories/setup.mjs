@@ -1,7 +1,7 @@
 import { StoreError } from "../store-errors.mjs";
 
 /**
- * DG-401 setup state and deployment settings (migrations 112 and 115). The
+ * DG-401 setup state and deployment settings (migrations 112, 115 and 117). The
  * setup service (setup.mjs) is the only caller. Hashes are 32-byte SHA-256
  * digests; no token, session secret, OAuth state, binding secret or plain
  * secret setting ever reaches this module (a pending test sign-in arrives
@@ -21,6 +21,39 @@ const time = (value) =>
   value instanceof Date && Number.isFinite(value.getTime()) ? value : bad();
 const settingKey = (value) =>
   typeof value === "string" && SETTING_KEY.test(value) ? value : bad();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const text = (value, max, { optional = false } = {}) =>
+  (optional && value === null) ||
+  (typeof value === "string" &&
+    value.length > 0 &&
+    Buffer.byteLength(value) <= max)
+    ? value
+    : bad();
+const uuid = (value, { optional = false } = {}) =>
+  (optional && value === null) ||
+  (typeof value === "string" && UUID.test(value))
+    ? value
+    : bad();
+
+/**
+ * The identity a passed test sign-in proved (migration 117), checked to the
+ * columns' bounds: `{ issuer, subject, tenantId, objectId, name, email }`,
+ * tenant and object IDs both set (Microsoft Entra) or both null.
+ */
+function testedIdentity(identity) {
+  if (!identity || typeof identity !== "object") bad();
+  const tenantId = uuid(identity.tenantId, { optional: true });
+  const objectId = uuid(identity.objectId, { optional: true });
+  if ((tenantId === null) !== (objectId === null)) bad();
+  return [
+    text(identity.issuer, 512),
+    text(identity.subject, 255),
+    tenantId,
+    objectId,
+    text(identity.name, 1024, { optional: true }),
+    text(identity.email, 1280, { optional: true }),
+  ];
+}
 
 export function setupRepositories(tx) {
   return {
@@ -42,7 +75,8 @@ export function setupRepositories(tx) {
         if (lock) tx.write();
         const { rows } = await tx.query(
           `SELECT token_hash, token_issued_at, token_used_at, session_hash, session_expires_at, completed_at,
-             sign_in_result, sign_in_tested, mail_tested
+             sign_in_result, sign_in_tested, mail_tested, tested_issuer, tested_subject, tested_tenant_id,
+             tested_object_id, tested_name, tested_email
            FROM public.setup_state WHERE singleton${lock ? " FOR UPDATE" : ""}`,
         );
         return rows[0] ?? null;
@@ -118,20 +152,86 @@ export function setupRepositories(tx) {
       },
       /**
        * Records a test sign-in's outcome (a JSON ProbeResult) and, when it
-       * passed, the digest of the values it tested (else null).
+       * passed, the digest of the values it tested and the identity that
+       * signed in (both or neither; else null): the identity is always
+       * written and cleared with its test.
        */
-      async recordSignInResult(result, tested) {
+      async recordSignInResult(result, tested, identity = null) {
         if (
           typeof result !== "string" ||
-          Buffer.byteLength(result) > MAX_RESULT_BYTES
+          Buffer.byteLength(result) > MAX_RESULT_BYTES ||
+          (tested === null) !== (identity === null)
         )
           bad();
+        const who =
+          identity === null
+            ? [null, null, null, null, null, null]
+            : testedIdentity(identity);
         tx.write();
         await tx.query(
-          `UPDATE public.setup_state SET sign_in_result = $1, sign_in_tested = $2
+          `UPDATE public.setup_state SET sign_in_result = $1, sign_in_tested = $2, tested_issuer = $3,
+             tested_subject = $4, tested_tenant_id = $5, tested_object_id = $6, tested_name = $7, tested_email = $8
            WHERE singleton AND completed_at IS NULL`,
-          [result, tested === null ? null : digest(tested)],
+          [result, tested === null ? null : digest(tested), ...who],
         );
+      },
+      /**
+       * Clears the last test sign-in's record (its result, tested digest
+       * and identity): the values it proved are no longer the ones Atlas
+       * would use.
+       */
+      async clearSignInTest() {
+        tx.write();
+        await tx.query(
+          `UPDATE public.setup_state SET sign_in_result = NULL, sign_in_tested = NULL, tested_issuer = NULL,
+             tested_subject = NULL, tested_tenant_id = NULL, tested_object_id = NULL, tested_name = NULL,
+             tested_email = NULL
+           WHERE singleton AND completed_at IS NULL`,
+        );
+      },
+      /**
+       * Creates the identity engine's owner (schema 105) for a Google
+       * account: the owner user and its Google account row, keyed by the
+       * account's subject so a later Google sign-in finds it. The email
+       * address (one Google verified) is the user row's, which the engine
+       * requires; it never matches anyone. Returns the user's ID.
+       */
+      async createGoogleOwner({ subject, name, email, at }) {
+        text(subject, 255);
+        text(name, 1024);
+        text(email, 1280);
+        time(at);
+        tx.write();
+        const { rows } = await tx.query(
+          `INSERT INTO "auth"."user"(name, email, "emailVerified", "createdAt", "updatedAt", "atlasOwner")
+           VALUES ($1, $2, true, $3, $3, true) RETURNING id`,
+          [name, email, at],
+        );
+        await tx.query(
+          `INSERT INTO "auth"."account"("accountId", "providerId", "userId", "createdAt", "updatedAt")
+           VALUES ($1, 'google', $2, $3, $3)`,
+          [subject, rows[0].id, at],
+        );
+        return rows[0].id;
+      },
+      /**
+       * Completes setup at `at`, once: ends the session, the pending test,
+       * both tested digests and the tested identity in the same update
+       * (migration 117's guard accepts completion only so, and only once an
+       * administrator exists). True when this call completed it.
+       */
+      async complete(at) {
+        time(at);
+        tx.write();
+        const { rowCount } = await tx.query(
+          `UPDATE public.setup_state SET completed_at = $1, session_hash = NULL, session_expires_at = NULL,
+             probe_state_hash = NULL, probe_binding_hash = NULL, probe_draft = NULL, probe_expires_at = NULL,
+             sign_in_tested = NULL, mail_tested = NULL, tested_issuer = NULL, tested_subject = NULL,
+             tested_tenant_id = NULL, tested_object_id = NULL, tested_name = NULL, tested_email = NULL
+           WHERE singleton AND completed_at IS NULL AND session_hash IS NOT NULL`,
+          [at],
+        );
+        return rowCount === 1;
       },
       /** Records the digest of the mail values that last passed a test (or null). */
       async recordMailTested(tested) {

@@ -263,11 +263,15 @@ export const STORE_ENVIRONMENT = Object.freeze([
  * to fix.
  */
 export class ManagedConfigError extends Error {
-  constructor(message, { setting, value } = {}) {
+  constructor(message, { setting, value, reason } = {}) {
     super(message);
     this.name = "ManagedConfigError";
     this.setting = setting;
     if (value !== undefined) this.value = value;
+    // DG-401 slice C1: a refusal of a completed setup's stored settings
+    // (setup-apply.mjs) names its own reason; its message names only
+    // setting keys, never a value, and start.mjs logs it.
+    if (reason !== undefined) this.reason = reason;
   }
 }
 
@@ -641,5 +645,37 @@ export function loadManagedConfig(env = process.env) {
     value: servicesFrom(env),
     enumerable: false,
   });
+  // DG-401 slice C1: the organization names that override the pack's
+  // (organizationOverride); non-enumerable, as `services`.
+  Object.defineProperty(config, "organization", {
+    value: Object.freeze({
+      name: plainName(env[ORGANIZATION_ENVIRONMENT.name]),
+      shortName: plainName(env[ORGANIZATION_ENVIRONMENT.shortName]),
+    }),
+    enumerable: false,
+  });
   return Object.freeze(config);
+}
+
+// One line of plain text: control and format characters (CR and LF among
+// them) become spaces; blank is none.
+export function plainName(value) {
+  if (!present(value)) return null;
+  const text = value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").trim();
+  return text && text.isWellFormed() ? text : null;
+}
+
+/**
+ * DG-401 slice C1 (owner decision 2026-11-30): the organization's name and
+ * short name that override the organization pack's, each null when not
+ * set. They come from ATLAS_ORGANIZATION_NAME and
+ * ATLAS_ORGANIZATION_SHORT_NAME, which the stored setup values fill when the
+ * environment does not set them (setup-apply.mjs). Plain text on one line,
+ * never HTML: whoever shows it escapes it.
+ */
+export function organizationOverride(config) {
+  return Object.freeze({
+    name: config?.organization?.name ?? null,
+    shortName: config?.organization?.shortName ?? null,
+  });
 }

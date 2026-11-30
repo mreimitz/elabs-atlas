@@ -8,3 +8,4 @@
 * **Test premises updated**: the DG-478 migration-109 test now stops its prefix at 109 (111's own rebuild is not 109's); the better-auth public-table list names the two tables 111 adds. Assertions unchanged.
 * **Not verified**: `pnpm dev` start on a database with data, the browser, a real Azure PostgreSQL, and a revert run of the part-index DB suite.
 * **Deferred to a follow-up commit**: a dry-run constraint check that also flushes the staged rows; a test for a last write with no index; reset or refuse a stage after the flush; chunk the backfill flush by size; `beforeCommit` calls the guard directly.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 3 milestone(s) ticked. (task board waived)

@@ -77,7 +77,6 @@
 * [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
 * [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
 * [Folder listings in alphabetical order](DG-477-folder-listings-in-alphabetical/) - Browse folder listings in alphabetical order.
-* [Search: part index and word lexicon](DG-479-search-part-index/) - Browse search: part index and word lexicon.
 * [Search: ranked query and the search answer](DG-480-search-ranked-query/) - Browse search: ranked query and the search answer.
 * [Search: MCP find with evidence](DG-481-search-mcp-find-evidence/) - Browse search: mcp find with evidence.
 * [Search modal: frame, results and preview](DG-482-search-modal-frame/) - Browse search modal: frame, results and preview.

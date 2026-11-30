@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-30T20:19:49Z"
+timestamp: "2026-11-30T21:03:22Z"
 status: "current"
 ---
 
@@ -2636,6 +2636,22 @@ Completed 2026-11-30. Roadmap item: [DG-496](/Roadmap/completed/DG-496-workflow-
 - `scripts/db-roles-managed.mjs`
 - `server/managed/schema-version.mjs`
 - `scripts/release/upgrade-check.mjs`
+
+### DG-479 — Search: part index and word lexicon
+
+Completed 2026-11-30. Roadmap item: [DG-479](/Roadmap/completed/DG-479-search-part-index/item.md).
+
+**Shipped:** Every save writes a weighted search row, one row per part (section, element, flow, step, slide) and the corpus words in the same transaction, and startup rebuilds rows whose vectors are empty (ecbeba33, landed on main ffbbdcd6).
+
+**Planned vs delivered:** Part rows and lexicon words are staged per transaction and flushed in one sorted statement through a new store hook (tx.beforeCommit), so two saves cannot deadlock on the lexicon; a part's label, identifiers and body share one 120,000-character vector budget.; Migration 111 is marked no-rollback: a release before 111 rewrites rows without the vectors, so a rollback leaves them stale until the next startup repair.; Evidence: supervisor landing of ecbeba33 with the fast gate green (1925 s) and DB suites managed-search-index, managed-search-part-index, managed-write-statement-budget, managed-better-auth and managed-db-roles passing; the owner's dev server on port 6181 restarted on migration 111 with readiness 200.
+
+**Known gaps:** No reader: the HTTP search, the palette and MCP find still use the old path (DG-480).; Five reviewer hardening points deferred: a dry-run constraint check that also flushes staged rows, a test for a last write with no index, reset or refuse a stage after the flush, chunking the backfill flush by size, and beforeCommit calling the guard directly.; Not verified: migration 111 on a real Azure PostgreSQL (DG-456 pilot acceptance), the browser, and a revert run of the part-index DB suite.
+
+**Where the code lives:**
+
+- `server/managed/search-text.mjs`
+- `server/managed/migrations/`
+- `src/spec/search-parts.ts`
 
 ### DG-56 — Folder access and ownership management UI
 

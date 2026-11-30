@@ -1512,6 +1512,9 @@ test("New folder outside Personal: the person is the owner, read from the parent
   );
 });
 
+/** What a refused command says for a 401: the session ended (DG-278). */
+const ENDED = "Your session has ended. Sign in again to continue.";
+
 /** A scripted folder server: GET answers `etag`; DELETE answers each of `deletes` in turn. */
 function deleteServer(f, deletes, gets = []) {
   let deleteCalls = 0;
@@ -1589,29 +1592,29 @@ test("Delete folder refusals: blocked inside, changed, gone, not available, ende
     (await refusal([respond(204)], [[404, "not-found"]])).kind,
     "stale",
   );
-  // No route yet: 405, a bare 404 (no contract envelope), or the foundation's 401 for an
-  // unmounted path while the session is fine (the folder reads again).
+  // No route: 405, or a proxy's bare 404 (no contract envelope).
   for (const answer of [
     respond(405, errorBody("method-not-allowed")),
     new Response("Not found", { status: 404 }),
-    respond(401, errorBody("authentication-required")),
   ])
     assert.deepEqual(await refusal([answer]), {
       kind: "unavailable",
       message: "Deleting folders is not available on this server yet.",
     });
-  // A 401 whose re-read is refused too: the session really ended.
-  const ended = await refusal(
-    [respond(401, errorBody("authentication-required"))],
-    [
-      [200, f],
-      [401, "authentication-required"],
-    ],
+  // A 401 is a session that ended (DG-278), never a missing route: it passes through as it is,
+  // with no second read of the folder, even while that read would still answer.
+  const signedOut = deleteServer(f, [
+    respond(401, errorBody("authentication-required")),
+  ]);
+  const ended = await deleteManagedFolder(signedOut.client, f.id).catch(
+    (e) => e,
   );
-  assert.equal(ended.kind, "other");
+  assert.equal(deleteFolderRefusal(ended), "other");
+  assert.equal(deleteFolderErrorMessage(ended), ENDED);
   assert.equal(
-    ended.message,
-    "Your session has ended. Sign in again to continue.",
+    signedOut.calls.filter((c) => c.key === `GET /api/v1/folders/${f.id}`)
+      .length,
+    1,
   );
   assert.equal(
     (await refusal([respond(403, errorBody("forbidden"))])).message,
@@ -1677,16 +1680,28 @@ test("Rename folder: PATCH {name} under the folder's current ETag; refusals say 
       FOLDER_COMMAND_LABELS.stale,
       `${status}`,
     );
-  // No route yet: 405, a bare 404, or a 401 while the session still reads.
+  // No route: 405, or a proxy's bare 404.
   for (const answer of [
     respond(405, errorBody("method-not-allowed")),
     new Response("Not found", { status: 404 }),
-    respond(401, errorBody("authentication-required")),
   ])
     assert.equal(
       await message(answer),
       FOLDER_COMMAND_LABELS.renameUnavailable,
     );
+  // A 401 is a session that ended (DG-278): no second read, no "not available".
+  const signedOut = server([
+    respond(401, errorBody("authentication-required")),
+  ]);
+  const ended = await renameManagedFolder(signedOut.client, f.id, "X").catch(
+    (e) => e,
+  );
+  assert.equal(renameFolderErrorMessage(ended), ENDED);
+  assert.equal(
+    signedOut.calls.filter((c) => c.key === `GET /api/v1/folders/${f.id}`)
+      .length,
+    1,
+  );
   assert.equal(
     await message(respond(403, errorBody("forbidden"))),
     FOLDER_COMMAND_LABELS.renameForbidden,
@@ -1743,9 +1758,21 @@ test("Rename document: PATCH {title} under the document's current ETag; refusals
   for (const answer of [
     respond(405, errorBody("method-not-allowed")),
     new Response("Not found", { status: 404 }),
-    respond(401, errorBody("authentication-required")),
   ])
     assert.equal(await message(answer), DOCUMENT_RENAME_LABELS.unavailable);
+  // A 401 is a session that ended (DG-278): no second read, no "not available".
+  const signedOut = server([
+    respond(401, errorBody("authentication-required")),
+  ]);
+  const ended = await renameManagedDocument(signedOut.client, d.id, "X").catch(
+    (e) => e,
+  );
+  assert.equal(renameDocumentErrorMessage(ended), ENDED);
+  assert.equal(
+    signedOut.calls.filter((c) => c.key === `GET /api/v1/documents/${d.id}`)
+      .length,
+    1,
+  );
   assert.equal(
     await message(respond(403, errorBody("forbidden"))),
     DOCUMENT_RENAME_LABELS.forbidden,

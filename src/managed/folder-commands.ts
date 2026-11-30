@@ -17,12 +17,11 @@
  *   access, with the person as its explicit owner.
  *
  * Delete folder (DELETE /api/v1/folders/{id}, not in the contract yet): the folder's current
- * ETag is read first and sent as `If-Match`. A server without the route answers 401 (the
- * foundation's answer for an unmounted `/api/v1` path), 404 without the contract envelope, or
- * 405; a 401 is told apart from an ended session by reading the folder once more.
+ * ETag is read first and sent as `If-Match`. A server or proxy without the route answers 404
+ * without the contract envelope, 405 or 501. A 401 is a session that ended (DG-278): the client
+ * has already put the sign-in screen up (`session-end.ts`), so it passes through as it is.
  */
 import {
-  ManagedApiError,
   isManagedApiError,
   managedErrorMessage,
   type CreateFolderInput,
@@ -227,35 +226,17 @@ export function deleteFolderErrorMessage(error: unknown): string {
   }
 }
 
-/** A server without the route: the delete is not available (status 405). */
-function notAvailable(): ManagedApiError {
-  return new ManagedApiError(
-    405,
-    "method-not-allowed",
-    FOLDER_COMMAND_LABELS.unavailable,
-  );
-}
-
 /**
  * Move a folder and everything inside it to Trash under its current ETag (GitHub #16). Resolves when the server answered 204; throws
- * the refusal otherwise (`deleteFolderErrorMessage` says what it means). A 401 right after a
- * successful read is checked with one more read: still signed in means the route is missing.
+ * the refusal otherwise (`deleteFolderErrorMessage` says what it means; a 401 is a session that
+ * ended, DG-278).
  */
 export async function deleteManagedFolder(
   client: Pick<ManagedClient, "getFolder" | "deleteFolder">,
   folderId: string,
 ): Promise<void> {
   const { etag } = await client.getFolder(folderId);
-  try {
-    await client.deleteFolder(folderId, etag);
-  } catch (error) {
-    if (isManagedApiError(error) && error.status === 401) {
-      // Throws the read's own refusal (an ended session, or the folder gone) when it fails.
-      await client.getFolder(folderId);
-      throw notAvailable();
-    }
-    throw error;
-  }
+  await client.deleteFolder(folderId, etag);
 }
 
 /** What a refused folder rename means for the person. */
@@ -277,8 +258,8 @@ export function renameFolderErrorMessage(error: unknown): string {
 
 /**
  * Rename a folder under its current ETag; resolves with the renamed folder, throws the refusal
- * otherwise (`renameFolderErrorMessage` says what it means). A 401 right after a successful
- * read is checked with one more read: still signed in means the route is missing.
+ * otherwise (`renameFolderErrorMessage` says what it means; a 401 is a session that ended,
+ * DG-278).
  */
 export async function renameManagedFolder(
   client: Pick<ManagedClient, "getFolder" | "renameFolder">,
@@ -286,19 +267,7 @@ export async function renameManagedFolder(
   name: string,
 ): Promise<ManagedFolder> {
   const { etag } = await client.getFolder(folderId);
-  try {
-    return await client.renameFolder(folderId, etag, name);
-  } catch (error) {
-    if (isManagedApiError(error) && error.status === 401) {
-      await client.getFolder(folderId);
-      throw new ManagedApiError(
-        405,
-        "method-not-allowed",
-        FOLDER_COMMAND_LABELS.renameUnavailable,
-      );
-    }
-    throw error;
-  }
+  return client.renameFolder(folderId, etag, name);
 }
 
 /** What a refused document rename means for the person. */
@@ -327,9 +296,8 @@ export function renameDocumentErrorMessage(error: unknown): string {
 /**
  * Rename a document (diagram, component or template) under its current ETag; resolves with the
  * renamed document and its new ETag, throws the refusal otherwise (`renameDocumentErrorMessage`
- * says what it means). Only the name Atlas shows changes, never the YAML title. A 401 right
- * after a successful read is checked with one more read: still signed in means the route is
- * missing.
+ * says what it means). Only the name Atlas shows changes, never the YAML title. A 401 is a
+ * session that ended (DG-278) and passes through as it is.
  */
 export async function renameManagedDocument(
   client: Pick<ManagedClient, "getDocument" | "renameDocument">,
@@ -337,17 +305,5 @@ export async function renameManagedDocument(
   title: string,
 ): Promise<Tagged<ManagedDocument>> {
   const { etag } = await client.getDocument(documentId);
-  try {
-    return await client.renameDocument(documentId, etag, title);
-  } catch (error) {
-    if (isManagedApiError(error) && error.status === 401) {
-      await client.getDocument(documentId);
-      throw new ManagedApiError(
-        405,
-        "method-not-allowed",
-        DOCUMENT_RENAME_LABELS.unavailable,
-      );
-    }
-    throw error;
-  }
+  return client.renameDocument(documentId, etag, title);
 }

@@ -88,10 +88,11 @@ export async function holdHeavyLock(label) {
   }
   const release = await acquireLock(file, {
     label,
-    onWait: (holder) =>
+    onWait: (holder, { position }) =>
       console.log(
         `${label}: waiting for \`${holder.label}\` (pid ${holder.pid}, ` +
-          `${Math.round((Date.now() - holder.started) / 60000)} min, ${holder.cwd}) to finish.`,
+          `${Math.round((Date.now() - holder.started) / 60000)} min, ${holder.cwd}) to finish; ` +
+          `number ${position} in the queue (\`pnpm gate --status\` shows it).`,
       ),
   });
   process.env.ATLAS_HEAVY_LOCK_HELD = "1";

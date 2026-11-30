@@ -42,6 +42,7 @@ import {
   acquireLock,
   acquireSlot,
   buildGraph,
+  lockQueue,
   planGate,
   testConcurrency,
   treeHash,
@@ -327,14 +328,29 @@ function proofRunName(steps) {
   return null;
 }
 
+const minutes = (since) => Math.round((Date.now() - since) / 60000);
+
 /** `pnpm gate --status`: what holds the machine-wide lock and which heavy runs wait for it. */
 function status() {
   const holder = readJson(lockFile, null);
   console.log(
     holder
       ? `gate: the lock is held by \`${holder.label}\` (pid ${holder.pid}, ` +
-          `${Math.round((Date.now() - holder.started) / 60000)} min, ${holder.cwd}).`
+          `${minutes(holder.started)} min, ${holder.cwd}).`
       : "gate: nothing holds the lock.",
+  );
+  const queue = lockQueue(lockFile);
+  console.log(
+    queue.length
+      ? `gate: ${queue.length} waiting for the lock, served in this order:\n  ` +
+          queue
+            .map(
+              (waiter, at) =>
+                `${at + 1}. \`${waiter.label}\` (pid ${waiter.pid}, waiting ` +
+                `${minutes(waiter.started)} min, ${waiter.cwd})`,
+            )
+            .join("\n  ")
+      : "gate: nobody waits in the lock's queue.",
   );
   const runs = execFileSync("ps", ["-axo", "pid=,etime=,command="], {
     encoding: "utf8",
@@ -516,10 +532,11 @@ async function main() {
   )
     release = await acquireLock(lockFile, {
       label: `pnpm gate ${own.join(" ")}`.trim(),
-      onWait: (holder) =>
+      onWait: (holder, { position }) =>
         console.log(
           `gate: waiting for \`${holder.label}\` (pid ${holder.pid}, ` +
-            `${Math.round((Date.now() - holder.started) / 60000)} min, ${holder.cwd}) to finish.`,
+            `${minutes(holder.started)} min, ${holder.cwd}) to finish; ` +
+            `number ${position} in the queue (\`pnpm gate --status\` shows it).`,
         ),
     });
   // Its own steps (`pnpm check` runs `pnpm test`) must not wait for the lock it holds.

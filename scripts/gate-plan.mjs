@@ -355,6 +355,14 @@ export function acquireLock(file, options) {
  * Take the first free lock file of `files` (a pool of slots), waiting while live processes
  * hold all of them; a dead holder's slot is taken over. Returns the release function, which
  * is also run when this process exits.
+ *
+ * Waiters are served first come, first served. Each takes a numbered ticket in the queue
+ * folder next to the first file (`<file>.queue/<number>.json`), and only the waiter with the
+ * lowest ticket of a live process tries the files. Before this, every waiter polled and the
+ * first to see a free lock won: with five to eight waiters one walk waited 2 h 11 min while
+ * later arrivals went first (2026-11-30). A ticket whose process is gone is skipped and
+ * removed. `onWait(holder, { position, ahead })` is called once, when this process first
+ * waits; `holder` is the lock's holder or, while the lock is free, the waiter first in line.
  */
 export async function acquireSlot(
   files,
@@ -362,20 +370,139 @@ export async function acquireSlot(
 ) {
   for (const file of files)
     fs.mkdirSync(path.dirname(file), { recursive: true });
+  const queue = queueDir(files[0]);
+  fs.mkdirSync(queue, { recursive: true });
+  const entry = {
+    pid: process.pid,
+    label,
+    cwd: process.cwd(),
+    started: Date.now(),
+  };
+  let ticket = enqueue(queue, entry);
+  const leave = () => fs.rmSync(ticket, { force: true });
+  process.on("exit", leave);
   let told = false;
-  for (;;) {
-    let holder = null;
-    for (const file of files) {
-      const taken = take(file, label);
-      if (taken === true) return releaser(file);
-      holder ??= taken;
+  try {
+    for (;;) {
+      // Someone removed this ticket (it should not happen to a live process): queue again
+      // rather than wait for a turn that never comes.
+      if (!fs.existsSync(ticket)) ticket = enqueue(queue, entry);
+      const line = lockQueue(files[0], { prune: true });
+      const position = line.findIndex((waiter) => waiter.file === ticket);
+      let holder = null;
+      if (position === 0) {
+        for (const file of files) {
+          const taken = take(file, label);
+          if (taken === true) return releaser(file);
+          holder ??= taken;
+        }
+      }
+      holder ??= readHolder(files) ?? (position > 0 ? line[0] : null);
+      if (holder && !told && position >= 0) {
+        told = true;
+        onWait(holder, {
+          position: position + 1,
+          ahead: Math.max(0, position),
+        });
+      }
+      // The first in line looks more often: a gate started before this queue existed still
+      // polls the lock every 2 s and would otherwise win most free moments (see lockQueue).
+      await new Promise((resolve) =>
+        setTimeout(resolve, position === 0 ? Math.min(pollMs, 250) : pollMs),
+      );
     }
-    if (holder && !told) {
-      told = true;
-      onWait(holder);
-    }
-    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  } finally {
+    leave();
+    process.off("exit", leave);
   }
+}
+
+/** The queue folder of waiters for lock `file`. */
+export function queueDir(file) {
+  return `${file}.queue`;
+}
+
+/**
+ * The live waiters for lock `file` in the order they are served: `{ file, ticket, pid, label,
+ * cwd, started }`. A ticket of a process that is gone, or one that cannot be read, is left
+ * out; with `prune` it is also removed.
+ *
+ * A process still running code from before this queue existed waits by polling the lock
+ * directly and holds no ticket. It still takes the lock only through the same exclusive file
+ * creation, so the lock stays exclusive; it may go before the queue until it is served, which
+ * is why the first in line polls faster than it does.
+ */
+export function lockQueue(file, { prune = false } = {}) {
+  const queue = queueDir(file);
+  let names;
+  try {
+    names = fs.readdirSync(queue);
+  } catch {
+    return [];
+  }
+  const line = [];
+  for (const name of names) {
+    const match = /^(\d+)\.json$/.exec(name);
+    if (!match) continue;
+    const ticketFile = path.join(queue, name);
+    let waiter = null;
+    try {
+      waiter = JSON.parse(fs.readFileSync(ticketFile, "utf8"));
+    } catch {
+      // Removed meanwhile, or not a ticket this code wrote.
+    }
+    if (!waiter || !Number.isInteger(waiter.pid) || !alive(waiter.pid)) {
+      if (prune && waiter) fs.rmSync(ticketFile, { force: true });
+      continue;
+    }
+    line.push({ ...waiter, file: ticketFile, ticket: Number(match[1]) });
+  }
+  return line.sort((a, b) => a.ticket - b.ticket);
+}
+
+/**
+ * Takes the next ticket in `queue` and returns its path. The number is above every ticket
+ * present and not below the clock in ms, so it never goes behind a waiter already queued,
+ * even when the clock goes back. The ticket is written whole under a temporary name and then
+ * hard-linked to its number, which fails if another waiter took that number first: two
+ * waiters never share one, and no reader sees a half-written ticket.
+ */
+function enqueue(queue, entry) {
+  const temp = path.join(
+    queue,
+    `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`,
+  );
+  fs.writeFileSync(temp, JSON.stringify(entry));
+  try {
+    let next = Date.now();
+    for (const name of fs.readdirSync(queue)) {
+      const match = /^(\d+)\.json$/.exec(name);
+      if (match) next = Math.max(next, Number(match[1]) + 1);
+    }
+    for (; ; next++) {
+      const ticket = path.join(queue, `${next}.json`);
+      try {
+        fs.linkSync(temp, ticket);
+        return ticket;
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+/** The first readable holder of any of `files`, or null. */
+function readHolder(files) {
+  for (const file of files) {
+    try {
+      return JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      // Free, or half-written.
+    }
+  }
+  return null;
 }
 
 /** `true` when this process now holds `file`, else its live holder (or null if unreadable). */

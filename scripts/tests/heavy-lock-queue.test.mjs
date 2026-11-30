@@ -1,0 +1,186 @@
+// The machine-wide heavy-run lock serves its waiters first come, first served. Before the queue,
+// every waiter polled and whoever saw the lock free first won: with five to eight waiters one
+// walk waited 2 h 11 min while later arrivals went first (2026-11-30). These tests start real
+// waiting processes against a lock in a temporary folder, never the machine's own lock.
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { acquireLock } from "../gate-plan.mjs";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const gatePlan = pathToFileURL(path.join(root, "scripts/gate-plan.mjs")).href;
+
+// One waiter: takes the lock, writes its label to the log, holds the lock a moment, releases.
+const WAITER = `
+import fs from "node:fs";
+import { acquireLock } from ${JSON.stringify(gatePlan)};
+const [lock, label, pollMs, holdMs, log] = process.argv.slice(2);
+const release = await acquireLock(lock, {
+  label,
+  pollMs: Number(pollMs),
+  onWait: () => console.log("waiting"),
+});
+fs.appendFileSync(log, label + "\\n");
+await new Promise((resolve) => setTimeout(resolve, Number(holdMs)));
+release();
+`;
+
+function scratch() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-heavy-queue-"));
+  fs.writeFileSync(path.join(dir, "waiter.mjs"), WAITER);
+  return dir;
+}
+
+/**
+ * Starts a waiter and resolves once it waits in line (its ticket is taken by then), or at
+ * once with `queued: false`.
+ */
+async function waiter(
+  dir,
+  lock,
+  label,
+  { pollMs = 300, holdMs = 100, queued = true } = {},
+) {
+  const log = path.join(dir, "order.log");
+  const child = spawn(
+    process.execPath,
+    [path.join(dir, "waiter.mjs"), lock, label, pollMs, holdMs, log],
+    { cwd: dir, stdio: ["ignore", "pipe", "inherit"] },
+  );
+  const exited = new Promise((resolve) => child.on("close", resolve));
+  if (!queued) return { child, exited };
+  await new Promise((resolve, reject) => {
+    let output = "";
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+      if (output.includes("waiting")) resolve();
+    });
+    child.on("close", (code) =>
+      reject(new Error(`${label} exited (${code}) before waiting`)),
+    );
+  });
+  return { child, exited };
+}
+
+const order = (dir) =>
+  fs
+    .readFileSync(path.join(dir, "order.log"), "utf8")
+    .split("\n")
+    .filter(Boolean);
+
+test("waiters get the lock in the order they arrived, even one that polls faster", async () => {
+  const dir = scratch();
+  try {
+    const lock = path.join(dir, "heavy.lock");
+    const release = await acquireLock(lock, { label: "holder" });
+    const a = await waiter(dir, lock, "A");
+    const b = await waiter(dir, lock, "B");
+    const c = await waiter(dir, lock, "C", { pollMs: 5 });
+    release();
+    assert.deepEqual(
+      await Promise.all([a.exited, b.exited, c.exited]),
+      [0, 0, 0],
+    );
+    assert.deepEqual(order(dir), ["A", "B", "C"]);
+    assert.deepEqual(fs.readdirSync(`${lock}.queue`), []);
+    assert.equal(fs.existsSync(lock), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a waiter that died in the middle of the line is skipped", async () => {
+  const dir = scratch();
+  try {
+    const lock = path.join(dir, "heavy.lock");
+    const queue = `${lock}.queue`;
+    const release = await acquireLock(lock, { label: "holder" });
+    const a = await waiter(dir, lock, "A");
+    const b = await waiter(dir, lock, "B");
+    const c = await waiter(dir, lock, "C", { pollMs: 5 });
+    // Killed outright, B cannot remove its ticket: the others must step over it.
+    b.child.kill("SIGKILL");
+    await b.exited;
+    assert.equal(fs.readdirSync(queue).length, 3);
+    release();
+    assert.deepEqual(await Promise.all([a.exited, c.exited]), [0, 0]);
+    assert.deepEqual(order(dir), ["A", "C"]);
+    assert.deepEqual(fs.readdirSync(queue), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a lock left by a dead holder is taken over, and the line behind it keeps its order", async () => {
+  const dir = scratch();
+  try {
+    const lock = path.join(dir, "heavy.lock");
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+    fs.writeFileSync(
+      lock,
+      JSON.stringify({ pid: dead, label: "crashed", started: 0 }),
+    );
+    // A lone waiter recovers it at once.
+    const alone = await acquireLock(lock, { label: "alone" });
+    assert.equal(JSON.parse(fs.readFileSync(lock, "utf8")).label, "alone");
+    alone();
+
+    // A holder that crashes while others wait: the first in line recovers the lock.
+    const holder = await waiter(dir, lock, "holder", {
+      holdMs: 60_000,
+      queued: false,
+    });
+    for (let tries = 0; !fs.existsSync(path.join(dir, "order.log")); tries++) {
+      assert.ok(tries < 100, "the holder never took the lock");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const a = await waiter(dir, lock, "A");
+    const b = await waiter(dir, lock, "B", { pollMs: 5 });
+    holder.child.kill("SIGKILL");
+    await holder.exited;
+    assert.deepEqual(await Promise.all([a.exited, b.exited]), [0, 0]);
+    assert.deepEqual(order(dir), ["holder", "A", "B"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("`pnpm gate --status` lists the line in order, with how long each has waited", async () => {
+  const dir = scratch();
+  const repo = path.join(dir, "repo");
+  const waiters = [];
+  try {
+    fs.mkdirSync(path.join(repo, "scripts"), { recursive: true });
+    for (const file of [
+      "scripts/gate.mjs",
+      "scripts/gate-plan.mjs",
+      "scripts/heavy-lock.mjs",
+      "scripts/pack-checks.mjs",
+    ])
+      fs.copyFileSync(path.join(root, file), path.join(repo, file));
+    execFileSync("git", ["init", "--quiet"], { cwd: repo });
+    const lock = path.join(repo, ".git/atlas-gate/heavy.lock");
+    const release = await acquireLock(lock, { label: "pnpm gate --db" });
+    waiters.push(await waiter(dir, lock, "pnpm gate --walk -- --only a"));
+    waiters.push(await waiter(dir, lock, "pnpm test"));
+    const output = execFileSync(
+      process.execPath,
+      ["scripts/gate.mjs", "--status"],
+      { cwd: repo, encoding: "utf8" },
+    );
+    assert.match(output, /the lock is held by `pnpm gate --db`/);
+    assert.match(
+      output,
+      /2 waiting for the lock, served in this order:\n {2}1\. `pnpm gate --walk -- --only a` \(pid \d+, waiting 0 min, [^)]+\)\n {2}2\. `pnpm test` \(pid \d+, waiting 0 min/,
+    );
+    release();
+    await Promise.all(waiters.map(({ exited }) => exited));
+  } finally {
+    for (const { child } of waiters) child.kill("SIGKILL");
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

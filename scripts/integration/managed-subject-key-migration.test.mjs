@@ -167,8 +167,8 @@ test("subject key migration: add-only, the previous release keeps signing in, co
   assert.ok(KEY_FILE, "the subject key migration exists");
   const previous = await previousRelease(t);
   // The key migration comes right after the previous release's schema. It
-  // was the newest migration when DG-396 added it; DG-397's migrations 104
-  // and 105 follow it, so the suite migrates to the current schema and the
+  // was the newest migration when DG-396 added it; DG-397's migrations 104,
+  // 105 and 106 follow it, so the suite migrates to the current schema and the
   // newer records it sets aside below are every one after the previous
   // release's.
   assert.equal(Number(KEY_FILE.slice(0, 3)), previous.migrations.length + 1);

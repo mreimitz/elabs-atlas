@@ -2,11 +2,13 @@
 // the identity port with the real engine (better-auth, pinned) on
 // PostgreSQL, in a database of its own.
 //
-// The suite migrates a fresh database to schema 103, then 104, then the
-// current schema, so it can prove that migration 104 relabels the
+// The suite migrates a fresh database to schema 103, then 104, then 105,
+// then the current schema, so it can prove that migration 104 relabels the
 // development tenant's 'entra' rows (and no other) before the subject key
 // becomes immutable, that migration 105 adds schema "auth" and no
-// table of schema public; that migration 104's CHECK refuses an external
+// table of schema public, that migration 106 relabels the development
+// tenant's 'entra' rows written after 104 (and no other) with the key
+// immutable again afterwards; that migration 104's CHECK refuses an external
 // subject with whitespace and its trigger keeps a subject key immutable;
 // that the engine's own migration planner finds nothing to create or add;
 // and, with the engine and Atlas's store connected as a runtime role holding
@@ -130,7 +132,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // Schema 103 first, then 104, from a directory holding only the prefix.
   const at104 = MIGRATION_FILES.slice(0, 104);
   assert.equal(at104.at(-1), "104-subject-key-guards.sql");
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 105);
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 106);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -204,9 +206,16 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         ).rows[0].n,
         0,
       );
+      const at105 = MIGRATION_FILES.slice(0, 105);
+      assert.equal(at105.at(-1), "105-identity-engine-schema.sql");
+      await symlink(join(migrations, at105[104]), join(prefix, at105[104]));
       assert.deepEqual(
-        await migrateManaged({ connectionString: suUrl, ssl: false }),
-        prefixMigration(MIGRATION_FILES, 104),
+        await migrateManaged({
+          connectionString: suUrl,
+          ssl: false,
+          directory: prefix,
+        }),
+        prefixMigration(at105, 104),
       );
       assert.deepEqual(await publicTables(), before);
       assert.deepEqual(await authTables(), [
@@ -214,6 +223,81 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         "session",
         "user",
         "verification",
+      ]);
+    },
+  );
+
+  await t.test(
+    "migration 106 relabels the development tenant's 'entra' rows written after 104, no other row, and the key stays immutable",
+    async () => {
+      // At 105, as the development seed wrote them before the 2026-11-30
+      // fix: a person its grant named before they signed in, without a key,
+      // so the column default 'entra'; beside them a development person who
+      // signed in ('development') and an Entra tenant's person (no key).
+      const named = randomUUID(),
+        signedIn = randomUUID(),
+        entra = randomUUID();
+      await db.query(
+        "INSERT INTO public.subjects(id, tenant_id, object_id, display_name) VALUES ($1, $2, gen_random_uuid(), 'Named first'), ($3, $4, gen_random_uuid(), 'Entra person')",
+        [named, DEVELOPMENT_TENANT, entra, ENTRA_TENANT],
+      );
+      await db.query(
+        "INSERT INTO public.subjects(id, tenant_id, object_id, display_name, identity_provider) VALUES ($1, $2, gen_random_uuid(), 'Signed in', 'development')",
+        [signedIn, DEVELOPMENT_TENANT],
+      );
+      const providers = async () =>
+        Object.fromEntries(
+          (
+            await db.query(
+              "SELECT id, identity_provider, external_subject FROM public.subjects WHERE id = ANY($1)",
+              [[named, signedIn, entra]],
+            )
+          ).rows.map((r) => [r.id, [r.identity_provider, r.external_subject]]),
+        );
+      assert.deepEqual(await providers(), {
+        [named]: ["entra", null],
+        [signedIn]: ["development", null],
+        [entra]: ["entra", null],
+      });
+      // 105 cannot repair the named row: the key is immutable.
+      await assert.rejects(
+        db.query(
+          "UPDATE public.subjects SET identity_provider = 'development' WHERE id = $1",
+          [named],
+        ),
+        (error) => error.constraint === "subjects_key_immutable",
+      );
+      assert.deepEqual(
+        await migrateManaged({ connectionString: suUrl, ssl: false }),
+        prefixMigration(MIGRATION_FILES, 105),
+      );
+      assert.deepEqual(await providers(), {
+        [named]: ["development", null],
+        [signedIn]: ["development", null],
+        [entra]: ["entra", null],
+      });
+      // The trigger is enabled again: no key changes after the relabel.
+      for (const [id, provider] of [
+        [named, "entra"],
+        [entra, "development"],
+      ])
+        await assert.rejects(
+          db.query(
+            "UPDATE public.subjects SET identity_provider = $2 WHERE id = $1",
+            [id, provider],
+          ),
+          (error) => error.constraint === "subjects_key_immutable",
+        );
+      assert.equal(
+        (
+          await db.query(
+            "SELECT tgenabled FROM pg_trigger WHERE tgname = 'subjects_key_immutable' AND tgrelid = 'public.subjects'::regclass",
+          )
+        ).rows[0].tgenabled,
+        "O",
+      );
+      await db.query("DELETE FROM public.subjects WHERE id = ANY($1)", [
+        [named, signedIn, entra],
       ]);
     },
   );

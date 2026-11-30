@@ -1092,6 +1092,45 @@ test("automatic sign-in: no picker, straight to the real callback, one real sess
   assert.equal(await h.provider.hasSession("not a token"), false);
 });
 
+test("a person the development seed names before they first sign in can then sign in through the development identity", async () => {
+  // DG-397 walk regression (2026-11-30): the seed's grants name Chris and Dana
+  // before either signs in. Its folder services recorded them under the
+  // repository default 'entra', the development sign-in refused that row
+  // (authentication-required) and schema 104 keeps the key as written, so
+  // both stayed locked out. The seed's own folder configuration, the real
+  // folder services and the real development sign-in, over the shared
+  // in-memory store.
+  const { seedFolderConfig } = await import("../dev-managed.mjs");
+  const { createFolderServices } =
+    await import("../../server/managed/folder-services.mjs");
+  const h = harness();
+  const folders = createFolderServices(
+    seedFolderConfig(
+      { store: h.store, clock: h.clock, tenantId: h.provider.tenantId },
+      h.provider,
+    ),
+  );
+  const evidence = await folders.people.inspect([dana.objectId]);
+  const [named] = await h.store.transaction((tx) =>
+    folders.people.map(tx, evidence, [dana.objectId], h.clock()),
+  );
+  assert.equal(named.objectId, dana.objectId);
+  assert.equal(named.identityProvider, "development");
+  assert.equal(h.store.state.sessions.size, 0, "named, not signed in");
+  // Her first sign-in, as the walk's browser and the seed both take it.
+  const session = await h.provider.signIn(dana.objectId);
+  const actor = await session.actor();
+  assert.equal(actor.id, named.id);
+  assert.equal(actor.objectId, dana.objectId);
+  const browser = await signedIn(h, dana);
+  assert.equal(browser.result.actor.id, named.id);
+  // Her sign-ins renewed the row, never its key.
+  assert.equal(
+    h.store.state.subjects.get(named.id).identityProvider,
+    "development",
+  );
+});
+
 test("migration 104 relabels the development tenant's 'entra' rows before the subject key becomes immutable", () => {
   // DG-397 fix round 1 (the DG-396 carry-over 1): rows a development
   // database created before schema 103 read 'entra', the sign-in issues
@@ -1113,4 +1152,25 @@ test("migration 104 relabels the development tenant's 'entra' rows before the su
   );
   // The only row-changing statement of the migration.
   assert.equal(sql.match(/^\s*(UPDATE|DELETE|INSERT)\s/gm).length, 1);
+});
+
+test("migration 106 relabels the development tenant's 'entra' rows the seed wrote after 104, with the key trigger off for that statement only", () => {
+  // DG-397 walk regression (2026-11-30): rows the development seed created
+  // after migration 104 (Chris and Dana, named by its grants before they
+  // signed in) read 'entra'; the trigger subjects_key_immutable blocks any
+  // runtime repair. The relabel names exactly this module's fixed tenant
+  // and is the only statement that runs while the trigger is disabled.
+  const sql = readFileSync(
+    join(root, "server/managed/migrations/106-development-subject-relabel.sql"),
+    "utf8",
+  ).replace(/--[^\n]*/g, "");
+  const statements = sql
+    .split(";")
+    .map((x) => x.trim().replace(/\s+/g, " "))
+    .filter(Boolean);
+  assert.deepEqual(statements, [
+    "ALTER TABLE public.subjects DISABLE TRIGGER subjects_key_immutable",
+    `UPDATE public.subjects SET identity_provider = 'development' WHERE tenant_id = '${DEVELOPMENT_TENANT_ID}' AND identity_provider = 'entra'`,
+    "ALTER TABLE public.subjects ENABLE TRIGGER subjects_key_immutable",
+  ]);
 });

@@ -911,6 +911,21 @@ const SEED_FOLDERS = Object.freeze({
   personal: "Deployment designs",
 });
 /**
+ * The folder services configuration the seed shares through. Its grants name Chris and Dana
+ * before either has signed in, so their subject rows are created here, under the development
+ * identity's own kind (`identityProvider`, contract D2): the row then matches their first
+ * sign-in, which refuses a row recorded under another provider, and schema 104 keeps the key as
+ * written. Without it the repository default `entra` would lock both out for good.
+ */
+export function seedFolderConfig(settings, provider) {
+  return {
+    ...settings,
+    directory: provider.principals(),
+    administratorEvidence: provider.administratorEvidence,
+    identityProvider: provider.kind,
+  };
+}
+/**
  * The two example diagrams the seed imports, named by their starter key: the first two examples
  * the active organization pack adds, or the first two base examples when it adds none.
  */
@@ -1008,11 +1023,7 @@ export async function seedDevelopmentContent({
     dana = person("dana");
   const settings = { store, clock, tenantId };
   const reads = createManagedReadServices(settings);
-  const folders = createFolderServices({
-    ...settings,
-    directory: provider.principals(),
-    administratorEvidence: provider.administratorEvidence,
-  });
+  const folders = createFolderServices(seedFolderConfig(settings, provider));
   const imports = createImportServices(settings);
   const review = createReviewServices(settings);
   const content = createContentServices(settings);

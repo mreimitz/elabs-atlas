@@ -66,6 +66,7 @@
     "local:entra:stop": "node scripts/local-stack.mjs entra down"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.29",
     "@elabs-ai/components-charts": "6.0.0",
     "@elabs-ai/components-data": "6.0.0",
     "@elabs-ai/components-editor": "6.0.0",
@@ -128,6 +129,9 @@
       "core-js",
       "es5-ext"
     ],
+    "overrides": {
+      "tsyringe>tslib": "2.8.1"
+    },
     "patchedDependencies": {
       "monaco-editor@0.55.1": "patches/monaco-editor@0.55.1.patch",
       "@xyflow/react@12.11.1": "patches/@xyflow__react@12.11.1.patch",

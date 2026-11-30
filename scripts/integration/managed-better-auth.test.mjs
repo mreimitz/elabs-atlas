@@ -20,7 +20,10 @@
 // records the provider `better-auth`, and that a Google sign-in (Google's
 // token endpoint a stub of fetch, no network) writes a user and an account
 // without tokens and, when Google later verifies the email, updates only
-// the user's emailVerified (the one column UPDATE of the grants).
+// the user's emailVerified (the one column UPDATE of the grants). DG-397
+// B1b: migration 107 adds auth.passkey (nothing in public), and the owner
+// registers a passkey through Atlas's routes and signs in with it as the
+// runtime role: three cookies, no engine session left, the counter moved.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -52,6 +55,12 @@ import { createAdminServices } from "../../server/managed/admin-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { betterAuthInput } from "../tests/helpers/better-auth-fake.mjs";
 import { readRuntimeGrants } from "../tests/helpers/runtime-grants.mjs";
+import {
+  authenticator,
+  b64,
+  callRoute,
+  jar,
+} from "../tests/helpers/webauthn.mjs";
 import {
   MIGRATION_FILES,
   SUPPORTED_SCHEMA_VERSION,
@@ -132,7 +141,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // Schema 103 first, then 104, from a directory holding only the prefix.
   const at104 = MIGRATION_FILES.slice(0, 104);
   assert.equal(at104.at(-1), "104-subject-key-guards.sql");
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 106);
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 107);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -303,16 +312,59 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   );
 
   await t.test(
+    "migration 107 adds auth.passkey with the plugin's columns, nothing in public",
+    async () => {
+      assert.equal(MIGRATION_FILES[106], "107-identity-engine-passkey.sql");
+      assert.deepEqual(await publicTables(), before);
+      assert.deepEqual(await authTables(), [
+        "account",
+        "passkey",
+        "session",
+        "user",
+        "verification",
+      ]);
+      const columns = (
+        await db.query(
+          "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'passkey' ORDER BY ordinal_position",
+        )
+      ).rows.map((r) => [r.column_name, r.data_type, r.is_nullable]);
+      assert.deepEqual(columns, [
+        ["id", "uuid", "NO"],
+        ["name", "text", "YES"],
+        ["publicKey", "text", "NO"],
+        ["userId", "uuid", "NO"],
+        ["credentialID", "text", "NO"],
+        ["counter", "integer", "NO"],
+        ["deviceType", "text", "NO"],
+        ["backedUp", "boolean", "NO"],
+        ["transports", "text", "YES"],
+        ["createdAt", "timestamp with time zone", "YES"],
+        ["aaguid", "text", "YES"],
+      ]);
+      // Deleting the user deletes their passkeys; one credential, one row.
+      const constraints = (
+        await db.query(
+          "SELECT contype, confdeltype FROM pg_constraint WHERE conrelid = 'auth.passkey'::regclass AND contype IN ('f', 'p', 'u') ORDER BY contype",
+        )
+      ).rows.map((r) => `${r.contype}${r.confdeltype.trim()}`);
+      assert.deepEqual(constraints, ["fc", "p", "u"]);
+    },
+  );
+
+  await t.test(
     "the engine's migration planner finds nothing to create or add",
     async () => {
       const { getMigrations } = await import("better-auth/db/migration");
+      const { passkey } = await import("@better-auth/passkey");
       const pool = new pg.Pool({
         connectionString: suUrl,
         options: "-c search_path=auth",
       });
       try {
         const config = validateBetterAuthIdentityConfig(betterAuthInput());
-        const planned = await getMigrations(betterAuthOptions(config, pool));
+        const planned = await getMigrations(
+          betterAuthOptions(config, pool, { passkey }),
+        );
         assert.deepEqual(
           {
             create: planned.toBeCreated.map((x) => x.table),
@@ -386,8 +438,23 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       const runtime = new pg.Client({ connectionString: runtimeUrl });
       await runtime.connect();
       try {
+        // The passkey challenges (DG-397 B1b): read, insert, delete; never
+        // update. A passkey: read, insert, its counter; nothing else.
+        await runtime.query('SELECT 1 FROM "auth"."verification" WHERE false');
+        await runtime.query('DELETE FROM "auth"."verification" WHERE false');
         await assert.rejects(
-          runtime.query('SELECT 1 FROM "auth"."verification"'),
+          runtime.query('UPDATE "auth"."verification" SET "value" = "value"'),
+          permissionDenied,
+        );
+        await runtime.query(
+          'UPDATE "auth"."passkey" SET "counter" = "counter" + 1 WHERE false',
+        );
+        await assert.rejects(
+          runtime.query('UPDATE "auth"."passkey" SET "name" = "name"'),
+          permissionDenied,
+        );
+        await assert.rejects(
+          runtime.query('DELETE FROM "auth"."passkey"'),
           permissionDenied,
         );
         await assert.rejects(
@@ -539,6 +606,138 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       const actor = await identity.authenticate(tokens(first));
       assert.equal(actor.objectId, owner);
       assert.deepEqual(actor.groupIds, [BETTER_AUTH_OWNER_GROUP]);
+    },
+  );
+
+  await t.test(
+    "passkey: the owner registers one through Atlas's routes and signs in with it, as the runtime role; no engine session remains",
+    async () => {
+      const atlas = tokens(await signIn());
+      assert.equal(await engineSessions(owner), 0);
+      const challenges = async () =>
+        (await db.query('SELECT count(*)::int AS n FROM "auth"."verification"'))
+          .rows[0].n;
+      const registrationCall = (path, engineJar, body) =>
+        callRoute(identity, "POST", path, {
+          address: "203.0.113.200",
+          headers: {
+            origin: [ORIGIN],
+            "x-csrf-token": [atlas.csrfToken],
+            cookie: [
+              [
+                `__Host-atlas_session=${atlas.sessionToken}`,
+                `__Host-atlas_csrf=${atlas.csrfToken}`,
+                engineJar.header(),
+              ]
+                .filter(Boolean)
+                .join("; "),
+            ],
+            ...(body ? { "content-type": ["application/json"] } : {}),
+          },
+          body,
+        });
+      const device = authenticator();
+      const registrationJar = jar();
+      const options = await registrationCall(
+        "/api/identity/better-auth/passkey/registration/options",
+        registrationJar,
+      );
+      assert.equal(options.status, 200, options.body);
+      registrationJar.take(options.headers["Set-Cookie"]);
+      assert.equal(await challenges(), 1);
+      const registered = await registrationCall(
+        "/api/identity/better-auth/passkey/registration",
+        registrationJar,
+        JSON.stringify({
+          response: device.register({
+            challenge: JSON.parse(options.body).challenge,
+          }),
+          name: "Olive's key",
+        }),
+      );
+      assert.equal(registered.status, 200, registered.body);
+      assert.equal(await challenges(), 0);
+      assert.equal(await engineSessions(owner), 0);
+      const stored = (
+        await db.query(
+          'SELECT "userId", "credentialID", "counter", "name" FROM "auth"."passkey"',
+        )
+      ).rows;
+      assert.deepEqual(stored, [
+        {
+          userId: owner,
+          credentialID: device.id,
+          counter: 0,
+          name: "Olive's key",
+        },
+      ]);
+      // The passkey sign-in, through the bridge.
+      const login = await identity.beginLogin({ returnPath: "/" });
+      const state = new URL(login.authorizationUrl).searchParams.get("state");
+      const bindingToken = login.cookies[0].value;
+      const browser = jar();
+      const signInOptions = await callRoute(
+        identity,
+        "GET",
+        "/api/identity/better-auth/passkey/generate-authenticate-options",
+        { address: "203.0.113.201" },
+      );
+      assert.equal(signInOptions.status, 200, signInOptions.body);
+      browser.take(signInOptions.headers["Set-Cookie"]);
+      const verified = await callRoute(
+        identity,
+        "POST",
+        "/api/identity/better-auth/passkey/verify-authentication",
+        {
+          address: "203.0.113.201",
+          headers: {
+            origin: [ORIGIN],
+            "content-type": ["application/json"],
+            cookie: [browser.header()],
+          },
+          body: JSON.stringify({
+            response: device.assert({
+              challenge: JSON.parse(signInOptions.body).challenge,
+              userHandle: b64(Buffer.from(owner)),
+            }),
+          }),
+        },
+      );
+      assert.equal(verified.status, 200, verified.body);
+      browser.take(verified.headers["Set-Cookie"]);
+      assert.equal(await engineSessions(owner), 1);
+      assert.equal(
+        (await db.query('SELECT "counter" FROM "auth"."passkey"')).rows[0]
+          .counter,
+        1,
+      );
+      const bridged = await callRoute(
+        identity,
+        "GET",
+        `/api/identity/better-auth/bridge?state=${state}`,
+        {
+          headers: {
+            cookie: [browser.header({ "__Host-atlas_login": bindingToken })],
+          },
+        },
+      );
+      assert.equal(bridged.status, 303, bridged.body);
+      const result = await identity.completeLogin({
+        callbackUrl: bridged.headers.Location,
+        bindingToken,
+      });
+      assert.deepEqual(
+        result.cookies.map((cookie) => [cookie.name, cookie.maxAge > 0]),
+        [
+          ["__Host-atlas_session", true],
+          ["__Host-atlas_csrf", true],
+          ["__Host-atlas_login", false],
+        ],
+      );
+      assert.equal(await engineSessions(owner), 0);
+      assert.equal(await challenges(), 0);
+      const actor = await identity.authenticate(tokens(result));
+      assert.equal(actor.objectId, owner);
     },
   );
 
@@ -874,7 +1073,11 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       assert.equal(updated.id, created.id);
       assert.equal(updated.emailVerified, true);
       assert.equal(updated.name, created.name);
-      assert.ok(updated.updatedAt >= created.updatedAt);
+      // Strictly later: the update wrote it (not just left it equal).
+      assert.ok(
+        updated.updatedAt.getTime() > created.updatedAt.getTime(),
+        `${updated.updatedAt.toISOString()} > ${created.updatedAt.toISOString()}`,
+      );
       assert.deepEqual(await accountRows(created.id), [account]);
       assert.deepEqual(calls, [tokenEndpoint, tokenEndpoint]);
     },

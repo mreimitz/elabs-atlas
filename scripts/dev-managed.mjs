@@ -915,9 +915,14 @@ const SEED_FOLDERS = Object.freeze({
  * before either has signed in, so their subject rows are created here, under the development
  * identity's own kind (`identityProvider`, contract D2): the row then matches their first
  * sign-in, which refuses a row recorded under another provider, and schema 104 keeps the key as
- * written. Without it the repository default `entra` would lock both out for good.
+ * written. Without it the repository default `entra` would lock both out for good. A provider
+ * without a kind would fall back to that default silently, so it is refused here.
  */
 export function seedFolderConfig(settings, provider) {
+  if (typeof provider?.kind !== "string" || provider.kind === "")
+    throw new TypeError(
+      "seedFolderConfig: the development identity provider has no kind (provider.kind); the seed would record Chris and Dana under the repository default 'entra' and their first sign-in would refuse them.",
+    );
   return {
     ...settings,
     directory: provider.principals(),

@@ -17,6 +17,7 @@ import {
   COOKIE_NAMES,
   managedCookies,
   redirect,
+  singleHeader,
 } from "../routes/transport.mjs";
 
 /**
@@ -70,6 +71,20 @@ import {
  * bridge. No account linking: a Google sign-in whose email already belongs
  * to an engine user is refused (`GET error`, 409 sign-in-method-taken).
  * Without Google both paths answer 404.
+ *
+ * Passkey (DG-397 B1b, owner 2026-11-30: optional for the owner account):
+ * the Better Auth passkey plugin, always on with this kind; "optional"
+ * means the owner may register none. Sign-in: `GET
+ * passkey/generate-authenticate-options` and `POST
+ * passkey/verify-authentication` reach the engine, whose session goes
+ * through the same bridge. Registration never goes through an engine
+ * session: Atlas's own `POST passkey/registration/options` and `POST
+ * passkey/registration` check the Atlas session, its CSRF token and the
+ * owner flag, then call the plugin's server API for that engine user
+ * (`passkeyRegistrationOptions`, `verifyPasskeyRegistration`). The
+ * plugin's own registration and management paths are disabled. The
+ * WebAuthn challenge is a row in `auth.verification` named by a signed
+ * cookie under the base path (five minutes).
  */
 
 export const BETTER_AUTH_BASE_PATH = "/api/identity/better-auth";
@@ -90,7 +105,39 @@ export const GOOGLE_CALLBACK_PATH = `${PREFIX}callback/google`;
 const ENGINE_ENDPOINTS = Object.freeze([
   "POST /sign-in/email",
   "POST /sign-out",
+  // Passkey sign-in (always on): the engine session goes to the bridge.
+  "GET /passkey/generate-authenticate-options",
+  "POST /passkey/verify-authentication",
 ]);
+// Atlas's own passkey registration (owner only, Atlas session and CSRF).
+const PASSKEY_REGISTRATION_OPTIONS_PATH = `${PREFIX}passkey/registration/options`;
+const PASSKEY_REGISTRATION_PATH = `${PREFIX}passkey/registration`;
+// The plugin's paths that act on a signed-in engine user: never reachable
+// over HTTP (the engine's `disabledPaths`, on top of the allowlist). Atlas
+// calls the two registration endpoints through the server API only.
+const PASSKEY_DISABLED_PATHS = Object.freeze([
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/passkey/list-user-passkeys",
+  "/passkey/delete-passkey",
+  "/passkey/update-passkey",
+]);
+// The engine's limiter for the passkey sign-in, as strict as its own rule
+// for `/sign-in/*` (3 in 10 seconds per client address).
+const PASSKEY_RATE_LIMIT = Object.freeze({ window: 10, max: 3 });
+// The registration context (`passkeyContexts`) lives as long as the
+// plugin's challenge (five minutes).
+const PASSKEY_CONTEXT_TTL_MS = 300000;
+const PASSKEY_CHALLENGE_COOKIE = "__Secure-atlas-engine.better-auth-passkey";
+// The server-set engine request header naming the Atlas subject of a
+// registration; HTTP never reaches the registration endpoint.
+const PASSKEY_SUBJECT_HEADER = "x-atlas-passkey-subject";
+// A passkey label: 1 to 100 characters, no control character.
+const passkeyName = (value) =>
+  typeof value === "string" &&
+  value.length >= 1 &&
+  value.length <= 100 &&
+  ![...value].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
 // Only with Google configured (config `google`); otherwise 404.
 const GOOGLE_ENDPOINTS = Object.freeze([
   "POST /sign-in/social",
@@ -156,6 +203,47 @@ function bridgeCodes(secret) {
           Buffer.from(payload, "base64url").toString("utf8"),
         );
         return { stateHash, bindingHash, userId, expiresAt };
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+/**
+ * The registration context the plugin carries from its options to its
+ * verification (`registration.resolveUser`, `registration.afterVerification`):
+ * the engine user and an expiry, under an HMAC of ATLAS_AUTH_SECRET. Only
+ * Atlas's server calls issue one, so the plugin registers a passkey only for
+ * the user an Atlas owner session named.
+ */
+export function passkeyContexts(secret) {
+  const key = createHmac("sha256", secret)
+    .update("atlas better-auth passkey registration v1")
+    .digest();
+  const mac = (payload) =>
+    createHmac("sha256", key).update(payload).digest("base64url");
+  return {
+    issue(userId, now) {
+      const payload = Buffer.from(
+        JSON.stringify([userId, now + PASSKEY_CONTEXT_TTL_MS]),
+      ).toString("base64url");
+      return `${payload}.${mac(payload)}`;
+    },
+    /** The engine user the context names, while it holds; else null. */
+    open(context, now) {
+      if (typeof context !== "string" || !CODE.test(context)) return null;
+      const [payload, tag] = context.split(".");
+      if (!sameText(mac(payload), tag)) return null;
+      try {
+        const [userId, expiresAt] = JSON.parse(
+          Buffer.from(payload, "base64url").toString("utf8"),
+        );
+        return typeof userId === "string" &&
+          Number.isSafeInteger(expiresAt) &&
+          now < expiresAt
+          ? userId
+          : null;
       } catch {
         return null;
       }
@@ -513,6 +601,143 @@ function socialBody(raw) {
   );
 }
 
+/**
+ * Atlas's passkey registration body: exactly `{response}` or
+ * `{response, name}`, the browser's WebAuthn answer and an optional label.
+ * Never `createSession`: a registration starts no engine session.
+ */
+function passkeyRegistrationBody(raw) {
+  let input;
+  try {
+    input = JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new IdentityError("invalid-request");
+  }
+  const keys =
+    input && typeof input === "object" && !Array.isArray(input)
+      ? Object.keys(input).sort().join(",")
+      : "";
+  if (
+    (keys !== "response" && keys !== "name,response") ||
+    !input.response ||
+    typeof input.response !== "object" ||
+    Array.isArray(input.response) ||
+    (keys === "name,response" && !passkeyName(input.name))
+  )
+    throw new IdentityError("invalid-request");
+  return keys === "name,response"
+    ? { response: input.response, name: input.name }
+    : { response: input.response };
+}
+
+/** Only the plugin's challenge cookie of a request, for the engine. */
+function challengeCookie(req) {
+  for (const header of req.headersDistinct?.cookie ?? [])
+    for (const pair of header.split(";")) {
+      const at = pair.indexOf("=");
+      if (at > 0 && pair.slice(0, at).trim() === PASSKEY_CHALLENGE_COOKIE)
+        return pair.trim();
+    }
+  return null;
+}
+
+/**
+ * Same-origin posts only (the development sign-in's rule): exactly one
+ * Origin, the configured origin, and Sec-Fetch-Site same-origin when the
+ * browser sends it.
+ */
+function assertSameOriginPost(req, origin) {
+  const origins = req.headersDistinct?.origin ?? [];
+  const sites = req.headersDistinct?.["sec-fetch-site"] ?? [];
+  if (
+    origins.length !== 1 ||
+    origins[0] !== origin ||
+    sites.length > 1 ||
+    (sites.length === 1 && sites[0] !== "same-origin")
+  )
+    throw new IdentityError("csrf-invalid");
+}
+
+/**
+ * Atlas's passkey registration (owner only): the Atlas session with its
+ * CSRF token, then the owner flag of the session's engine user, then the
+ * plugin's server API for that user. The options answer carries the
+ * challenge cookie; the registration answer is Atlas's own summary.
+ */
+async function passkeyRegistration({ req, res, identity, extras, url }) {
+  const engine = extras.engine;
+  if (
+    typeof identity.authenticateUnsafe !== "function" ||
+    typeof engine?.passkeyRegistrationOptions !== "function" ||
+    typeof engine?.verifyPasskeyRegistration !== "function"
+  )
+    throw unavailable();
+  assertSameOriginPost(req, identity.origin);
+  const sessionToken = managedCookies(req).session;
+  if (!sessionToken) throw authenticationRequired();
+  const actor = await identity.authenticateUnsafe({
+    origin: singleHeader(req, "origin"),
+    sessionToken,
+    csrfToken: singleHeader(req, "x-csrf-token"),
+  });
+  const owner = await engine.user(actor.objectId);
+  if (owner?.atlasOwner !== true) throw new IdentityError("forbidden");
+  if (url.search) throw new IdentityError("invalid-request");
+  const raw = await readBody(req, MAX_BODY_BYTES);
+  if (url.pathname === PASSKEY_REGISTRATION_OPTIONS_PATH) {
+    if (raw.length) throw new IdentityError("invalid-request");
+    const answer = await engine.passkeyRegistrationOptions({
+      userId: owner.id,
+    });
+    if (answer.status !== 200) throw new Error("passkey options failed");
+    await sendEngineAnswer(req, res, answer, identity.origin);
+    return;
+  }
+  const body = passkeyRegistrationBody(raw);
+  const answer = await engine.verifyPasskeyRegistration({
+    userId: owner.id,
+    challengeCookie: challengeCookie(req),
+    body,
+  });
+  // A challenge that is missing, expired or used, or a WebAuthn answer
+  // that does not verify: the person starts again.
+  if (answer.status === 400) throw new IdentityError("invalid-request");
+  if (answer.status !== 200) throw new Error("passkey registration failed");
+  const created = await answer.json();
+  const text = JSON.stringify({
+    id: created.id,
+    name: created.name ?? null,
+    createdAt: created.createdAt,
+  });
+  res.writeHead(200, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(text),
+    "Cache-Control": "no-store",
+    // The challenge is used: the cookie goes too.
+    "Set-Cookie": `${PASSKEY_CHALLENGE_COOKIE}=; Max-Age=0; Path=${PREFIX}; HttpOnly; Secure; SameSite=Lax`,
+  });
+  res.end(text);
+}
+
+/** The engine's answer to the browser: status, type, cookies, no-store. */
+async function sendEngineAnswer(req, res, answer, origin) {
+  const headers = { "Cache-Control": "no-store" };
+  const type = answer.headers.get("content-type");
+  if (type) headers["Content-Type"] = type;
+  const cookies = answer.headers.getSetCookie?.() ?? [];
+  if (cookies.length) headers["Set-Cookie"] = cookies;
+  // The engine's redirects (the Google callback) go only to the bridge
+  // or Atlas's error answer on this origin, never elsewhere.
+  if (answer.status >= 300 && answer.status < 400) {
+    headers.Location = engineRedirect(answer.headers.get("location"), origin);
+    if (!headers.Location) throw new Error("engine redirect refused");
+  }
+  const text = Buffer.from(await answer.arrayBuffer());
+  headers["Content-Length"] = text.length;
+  res.writeHead(answer.status, headers);
+  res.end(req.method === "HEAD" ? undefined : text);
+}
+
 // The managed error shape (contract Error): the request's ID as app.mjs
 // assigned it (also its X-Request-Id header).
 const jsonAnswer = (res, status, code, message, requestId) => {
@@ -543,6 +768,8 @@ export const betterAuthRoutes = Object.freeze({
     ),
     `GET ${BRIDGE_PATH}`,
     `GET ${ERROR_PATH}`,
+    `POST ${PASSKEY_REGISTRATION_OPTIONS_PATH}`,
+    `POST ${PASSKEY_REGISTRATION_PATH}`,
   ]),
   async handle({ req, res, identity, requestId }) {
     const extras = identity?.betterAuth;
@@ -590,6 +817,14 @@ export const betterAuthRoutes = Object.freeze({
           );
         return true;
       }
+      if (
+        req.method === "POST" &&
+        (url.pathname === PASSKEY_REGISTRATION_OPTIONS_PATH ||
+          url.pathname === PASSKEY_REGISTRATION_PATH)
+      ) {
+        await passkeyRegistration({ req, res, identity, extras, url });
+        return true;
+      }
       const endpoint = `${req.method} ${url.pathname.slice(BETTER_AUTH_BASE_PATH.length)}`;
       if (
         !ENGINE_ENDPOINTS.includes(endpoint) &&
@@ -599,24 +834,16 @@ export const betterAuthRoutes = Object.freeze({
         return true;
       }
       const origin = identity.origin;
-      // Same-origin posts only (the development sign-in's rule): exactly one
-      // Origin, the configured origin, and Sec-Fetch-Site same-origin when
-      // the browser sends it. Defence in depth: the engine's own form check
-      // compares a forwarded Origin only on a request that carries a cookie
-      // and lets an Origin-less POST through; this also refuses that, before
-      // the engine sees the request, so a cross-site form cannot sign a
-      // browser into another person's engine account (login CSRF).
-      if (req.method === "POST") {
-        const origins = req.headersDistinct?.origin ?? [];
-        const sites = req.headersDistinct?.["sec-fetch-site"] ?? [];
-        if (
-          origins.length !== 1 ||
-          origins[0] !== origin ||
-          sites.length > 1 ||
-          (sites.length === 1 && sites[0] !== "same-origin")
-        )
-          throw new IdentityError("csrf-invalid");
-      }
+      // Same-origin posts only. Defence in depth: the engine's own form
+      // check compares a forwarded Origin only on a request that carries a
+      // cookie and lets an Origin-less POST through; this also refuses that,
+      // before the engine sees the request, so a cross-site form cannot sign
+      // a browser into another person's engine account (login CSRF).
+      if (req.method === "POST") assertSameOriginPost(req, origin);
+      // Each passkey sign-in starts with a challenge row: expired ones go
+      // first, so abandoned ceremonies do not pile up.
+      if (endpoint === "GET /passkey/generate-authenticate-options")
+        await extras.engine.sweepChallenges?.();
       let body =
         req.method === "POST" ? await readBody(req, MAX_BODY_BYTES) : undefined;
       if (endpoint === "POST /sign-in/social") body = socialBody(body);
@@ -631,24 +858,7 @@ export const betterAuthRoutes = Object.freeze({
           ...(body ? { body } : {}),
         }),
       );
-      const headers = { "Cache-Control": "no-store" };
-      const type = answer.headers.get("content-type");
-      if (type) headers["Content-Type"] = type;
-      const cookies = answer.headers.getSetCookie?.() ?? [];
-      if (cookies.length) headers["Set-Cookie"] = cookies;
-      // The engine's redirects (the Google callback) go only to the bridge
-      // or Atlas's error answer on this origin, never elsewhere.
-      if (answer.status >= 300 && answer.status < 400) {
-        headers.Location = engineRedirect(
-          answer.headers.get("location"),
-          origin,
-        );
-        if (!headers.Location) throw new Error("engine redirect refused");
-      }
-      const text = Buffer.from(await answer.arrayBuffer());
-      headers["Content-Length"] = text.length;
-      res.writeHead(answer.status, headers);
-      res.end(req.method === "HEAD" ? undefined : text);
+      await sendEngineAnswer(req, res, answer, origin);
       return true;
     } catch (error) {
       if (res.headersSent) {
@@ -669,6 +879,14 @@ export const betterAuthRoutes = Object.freeze({
           403,
           error.code,
           "Request verification failed.",
+          requestId,
+        );
+      else if (error?.code === "forbidden")
+        jsonAnswer(
+          res,
+          403,
+          error.code,
+          "Only the owner account can register a passkey.",
           requestId,
         );
       else if (error?.code === "invalid-request")
@@ -787,6 +1005,9 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
       const { betterAuth } = await (
         load?.betterAuth ?? (() => import("better-auth"))
       )();
+      const { passkey } = await (
+        load?.passkey ?? (() => import("@better-auth/passkey"))
+      )();
       // `load.adapter` (tests only): a Better Auth database adapter in place
       // of the pool, so the real engine runs without PostgreSQL.
       let pool = null,
@@ -808,7 +1029,7 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
       }
       // Before the engine starts: it reads these when it starts.
       withoutEngineTelemetry();
-      const auth = betterAuth(betterAuthOptions(config, store));
+      const auth = betterAuth(betterAuthOptions(config, store, { passkey }));
       return { auth, pool, context: await auth.$context };
     })());
   return Object.freeze({
@@ -840,6 +1061,41 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
             atlasOwner: user.atlasOwner === true,
           }
         : null;
+    },
+    /**
+     * The plugin's registration options for an engine user an Atlas owner
+     * session named (passkeyRegistration): a Response whose Set-Cookie is
+     * the challenge cookie. No engine session is read or created.
+     */
+    async passkeyRegistrationOptions({ userId }) {
+      const { auth, context } = await engine();
+      await sweep(context);
+      return auth.api.generatePasskeyRegistrationOptions({
+        query: {
+          context: passkeyContexts(config.secret).issue(userId, Date.now()),
+        },
+        headers: new Headers(),
+        asResponse: true,
+      });
+    },
+    /**
+     * The plugin's registration check for the same engine user: only the
+     * challenge cookie and the server-set subject reach it, and the body is
+     * the one passkeyRegistrationBody wrote (never `createSession`).
+     */
+    async verifyPasskeyRegistration({ userId, challengeCookie, body }) {
+      const { auth } = await engine();
+      const headers = new Headers({ [PASSKEY_SUBJECT_HEADER]: userId });
+      if (challengeCookie) headers.set("cookie", challengeCookie);
+      return auth.api.verifyPasskeyRegistration({
+        body,
+        headers,
+        asResponse: true,
+      });
+    },
+    /** Deletes expired WebAuthn challenges (abandoned ceremonies). */
+    async sweepChallenges() {
+      await sweep((await engine()).context);
     },
     async ready() {
       const { pool } = await engine();
@@ -881,8 +1137,64 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
   });
 }
 
-/** The engine options; exported so a DB test can compare its migrations. */
-export function betterAuthOptions(config, database) {
+// Expired rows of auth.verification: the plugin's abandoned challenges.
+const sweep = (context) =>
+  context.adapter.deleteMany({
+    model: "verification",
+    where: [{ field: "expiresAt", operator: "lt", value: new Date() }],
+  });
+
+/**
+ * The passkey plugin's options (`passkey` is the plugin factory). The
+ * relying party is the configured origin. A passkey replaces the password,
+ * so it must be discoverable (the sign-in options name no credential) and
+ * verify the person (`userVerification: "required"`). Registration needs no
+ * engine session: Atlas's server names the user in a signed context
+ * (passkeyContexts), the resolver admits only the owner, and the check after
+ * verification holds the passkey to that user and the server-set subject.
+ */
+function passkeyPlugin(config, passkey) {
+  const contexts = passkeyContexts(config.secret);
+  return passkey({
+    rpID: new URL(config.origin).hostname,
+    rpName: "Atlas",
+    origin: config.origin,
+    authenticatorSelection: {
+      residentKey: "required",
+      userVerification: "required",
+    },
+    registration: {
+      requireSession: false,
+      async resolveUser({ ctx, context }) {
+        const userId = contexts.open(context, Date.now());
+        if (!userId) return null;
+        const user = await ctx.context.internalAdapter.findUserById(userId);
+        if (!user || user.atlasOwner !== true) return null;
+        return {
+          id: user.id,
+          name: user.email,
+          displayName: user.name || user.email,
+        };
+      },
+      async afterVerification({ ctx, user, context }) {
+        const userId = contexts.open(context, Date.now());
+        const subject = ctx.headers?.get?.(PASSKEY_SUBJECT_HEADER);
+        // A refusal before anything is stored (the plugin answers 500).
+        if (!userId || userId !== user.id || subject !== userId)
+          throw new Error("passkey registration refused");
+        return { userId };
+      },
+    },
+  });
+}
+
+/**
+ * The engine options; exported so a DB test can compare its migrations.
+ * `passkey` is the passkey plugin's factory (`@better-auth/passkey`).
+ */
+export function betterAuthOptions(config, database, { passkey } = {}) {
+  if (typeof passkey !== "function")
+    throw new TypeError("betterAuthOptions needs the passkey plugin.");
   return {
     appName: "Atlas",
     baseURL: config.origin,
@@ -923,7 +1235,9 @@ export function betterAuthOptions(config, database) {
       accountLinking: { enabled: false },
       updateAccountOnSignIn: false,
       // The OAuth state lives in an encrypted cookie under the base path,
-      // never in auth.verification (the runtime has no grant there).
+      // never in auth.verification. That table holds only the passkey
+      // plugin's WebAuthn challenges (the runtime may select, insert and
+      // delete its rows, infra/azure/sql/20-runtime-grants.sql).
       storeStateStrategy: "cookie",
     },
     ...(config.google
@@ -962,7 +1276,16 @@ export function betterAuthOptions(config, database) {
     // so anyone could keep the owner's sign-in throttled). That holds only
     // without a proxy: behind the edition compose proxy or the Azure ingress
     // the peer is the proxy and all clients share its one bucket.
-    rateLimit: { enabled: true, storage: "memory" },
+    rateLimit: {
+      enabled: true,
+      storage: "memory",
+      customRules: {
+        "/passkey/generate-authenticate-options": PASSKEY_RATE_LIMIT,
+        "/passkey/verify-authentication": PASSKEY_RATE_LIMIT,
+      },
+    },
+    plugins: [passkeyPlugin(config, passkey)],
+    disabledPaths: [...PASSKEY_DISABLED_PATHS],
     advanced: {
       ipAddress: { ipAddressHeaders: [ENGINE_CLIENT_ADDRESS_HEADER] },
       database: { generateId: "uuid" },

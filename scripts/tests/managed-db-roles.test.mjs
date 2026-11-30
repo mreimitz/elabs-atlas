@@ -307,6 +307,7 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
   ].sort();
   assert.deepEqual(engineTables, [
     "account",
+    "passkey",
     "session",
     "user",
     "verification",
@@ -316,7 +317,8 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
     [...Object.keys(engine.tables), ...engine.noGrant].sort(),
     engineTables,
   );
-  assert.deepEqual(engine.noGrant, ["verification"]);
+  // DG-397 B1b: the passkey challenges made verification a granted table.
+  assert.deepEqual(engine.noGrant, []);
   assert.equal(engine.schemaUsage, true);
   assert.deepEqual(engine.resets, [
     "ALL ALL TABLES IN SCHEMA auth",
@@ -333,12 +335,16 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
     ),
     {
       account: "INSERT,SELECT",
+      passkey: "INSERT,SELECT",
       session: "DELETE,INSERT,SELECT",
       user: "INSERT,SELECT",
+      // The passkey plugin's challenges: insert, read, delete; never update.
+      verification: "DELETE,INSERT,SELECT",
     },
   );
-  // One column UPDATE: a later Google sign-in that Google now reports
-  // verified sets the user's emailVerified (the engine adds updatedAt).
+  // Column UPDATEs: a later Google sign-in that Google now reports verified
+  // sets the user's emailVerified (the engine adds updatedAt); a passkey
+  // sign-in moves that passkey's signature counter.
   assert.deepEqual(
     Object.fromEntries(
       Object.entries(engine.columns).map(([column, p]) => [
@@ -346,7 +352,11 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
         [...p].join(","),
       ]),
     ),
-    { "user.emailVerified": "UPDATE", "user.updatedAt": "UPDATE" },
+    {
+      "passkey.counter": "UPDATE",
+      "user.emailVerified": "UPDATE",
+      "user.updatedAt": "UPDATE",
+    },
   );
   // Atlas's own statements on engine tables (quoted names, as the engine's).
   const uses = [
@@ -379,7 +389,7 @@ test("schema auth: the backup role has no grant there", () => {
   assert.ok(/\bGRANT\b/.test(text), "the backup grants were read");
   assert.doesNotMatch(text, /(?:"auth"|\bauth)\s*\./);
   assert.doesNotMatch(text, /\bSCHEMA\s+"?auth\b/i);
-  for (const table of ["account", "session", "user", "verification"])
+  for (const table of ["account", "passkey", "session", "user", "verification"])
     assert.equal(backupGrants.tables[table], undefined, table);
 });
 

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.26.0",
+    "version": "1.27.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -16769,6 +16769,419 @@
         "description": "DG-397 B1 (contract 1.26.0). Answered by the Better Auth adapter itself, never the engine: the plain refusal of an engine sign-in that ended in an error redirect (the Google callback). `error=account_not_linked` (the Google email already belongs to an engine user, an email and password account for example; one sign-in method per person, owner decision 2026-11-21) is 409 sign-in-method-taken, \"This email address already signs in to Atlas another way. Sign in with that method.\"; any other value or none is 401 authentication-required. Sets no cookie. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth, with or without Google."
       }
     },
+    "/api/identity/better-auth/passkey/generate-authenticate-options": {
+      "get": {
+        "operationId": "betterAuthPasskeySignInOptions",
+        "summary": "betterAuthPasskeySignInOptions",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The WebAuthn request options for a passkey sign-in (discoverable: no allowCredentials; userVerification required) and the challenge cookie.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The plugin's challenge cookie `__Secure-atlas-engine.better-auth-passkey` (signed, Secure, HttpOnly, SameSite=Lax, Path=/api/identity/better-auth/, Max-Age 300): it names the challenge row; never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The engine's own answer (PublicKeyCredentialRequestOptionsJSON); Atlas does not shape it."
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "description": "The engine's passkey sign-in rate limit: 3 in 10 seconds per client address (the TCP peer Atlas passes) and path, as for the password sign-in. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-397 B1b (contract 1.27.0). Starts a passkey sign-in to the Better Auth engine (its passkey plugin, @better-auth/passkey, pinned exactly to the engine's version). Always on with ATLAS_IDENTITY_PROVIDER=better-auth: a passkey is optional, the owner may register none. Each call stores one challenge in the engine's auth.verification for five minutes; expired challenges are deleted first. Atlas forwards the request as for betterAuthSignInEmail (no body; the Cookie, Content-Type, Origin and User-Agent headers plus X-Atlas-Client-Address) and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; with another provider the path is not an Atlas route."
+      }
+    },
+    "/api/identity/better-auth/passkey/verify-authentication": {
+      "post": {
+        "operationId": "betterAuthPasskeySignIn",
+        "summary": "betterAuthPasskeySignIn",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "The engine's body; at least the WebAuthn answer.",
+                "required": ["response"],
+                "properties": {
+                  "response": {
+                    "type": "object",
+                    "description": "The browser's WebAuthn answer (a PublicKeyCredential as JSON: id, rawId, type, response, clientExtensionResults, authenticatorAttachment). The plugin verifies it; Atlas checks only that it is an object."
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in to the engine with a passkey: its session cookie is set, the challenge is used, the passkey's signature counter moves, and the browser continues to the bridge.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The engine's session cookie `__Secure-atlas-engine.session_token` (Secure, HttpOnly, SameSite=Lax, Path=/api/identity/better-auth/); never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The engine's own answer; Atlas does not shape it."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The engine: no or a used or expired challenge, or a WebAuthn answer that does not verify (a body over 16384 bytes is Atlas's 413 request-too-large). An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The engine: no passkey has this credential ID, or the signature does not verify; no cookie is set. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Atlas: csrf-invalid (the same-origin rule of betterAuthSignInEmail). The engine: a refusal of its own. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "description": "request-too-large: a body over 16384 bytes, declared in Content-Length or sent; the connection is closed. Before the engine sees the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The engine's passkey sign-in rate limit: 3 in 10 seconds per client address (the TCP peer Atlas passes) and path. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-397 B1b (contract 1.27.0). Ends a passkey sign-in: the engine checks the WebAuthn answer against the challenge its cookie names and the stored passkey (user verification required) and creates its own short session, which the bridge (betterAuthBridge) ends as it hands the person to the standard three Atlas cookies. Same-origin only, as betterAuthSignInEmail. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+      }
+    },
+    "/api/identity/better-auth/passkey/registration/options": {
+      "post": {
+        "operationId": "betterAuthPasskeyRegistrationOptions",
+        "summary": "betterAuthPasskeyRegistrationOptions",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The WebAuthn creation options for the owner (relying party: the configured origin's host, name Atlas; a discoverable credential with user verification required) and the challenge cookie.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The plugin's challenge cookie `__Secure-atlas-engine.better-auth-passkey` (signed, Secure, HttpOnly, SameSite=Lax, Path=/api/identity/better-auth/, Max-Age 300): it names the challenge row; never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The plugin's answer (PublicKeyCredentialCreationOptionsJSON); Atlas does not shape it."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "description": "csrf-invalid: the CSRF token or the Origin does not match. forbidden: the session's person is not the owner account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "description": "request-too-large: a body over 16384 bytes, declared in Content-Length or sent; the connection is closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Starts registering a passkey for the owner account. No body and no query (400 invalid-request otherwise). Stores one challenge in the engine's auth.verification for five minutes; expired challenges are deleted first. Owner only (DG-397 B1b, contract 1.27.0): Atlas's own route, not the engine's. It needs the Atlas session, its CSRF token and the exact Origin (as every Atlas write), then the owner flag of the session's engine user (another person: 403 forbidden). Atlas then calls the passkey plugin's server API for that engine user with a signed registration context (five minutes); no engine session is read or created, before, during or after. The plugin's own generate-register-options, verify-registration, list-user-passkeys, delete-passkey and update-passkey paths are disabled and 404. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+      }
+    },
+    "/api/identity/better-auth/passkey/registration": {
+      "post": {
+        "operationId": "betterAuthPasskeyRegistration",
+        "summary": "betterAuthPasskeyRegistration",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Exactly these members: never createSession or anything else (400 invalid-request).",
+                "required": ["response"],
+                "properties": {
+                  "response": {
+                    "type": "object",
+                    "description": "The browser's WebAuthn answer (a PublicKeyCredential as JSON: id, rawId, type, response, clientExtensionResults, authenticatorAttachment). The plugin verifies it; Atlas checks only that it is an object."
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "A label for the passkey; no control character."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The passkey is stored for the owner account; the used challenge cookie is cleared.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Clears the challenge cookie `__Secure-atlas-engine.better-auth-passkey` (Max-Age=0).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "name", "createdAt"],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": ["string", "null"]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "description": "csrf-invalid: the CSRF token or the Origin does not match. forbidden: the session's person is not the owner account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "description": "request-too-large: a body over 16384 bytes, declared in Content-Length or sent; the connection is closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Finishes registering a passkey for the owner account: the plugin checks the WebAuthn answer against the challenge the cookie names and stores the passkey (auth.passkey). A missing, used or expired challenge, or an answer that does not verify, is 400 invalid-request and stores nothing. Owner only (DG-397 B1b, contract 1.27.0): Atlas's own route, not the engine's. It needs the Atlas session, its CSRF token and the exact Origin (as every Atlas write), then the owner flag of the session's engine user (another person: 403 forbidden). Atlas then calls the passkey plugin's server API for that engine user with a signed registration context (five minutes); no engine session is read or created, before, during or after. The plugin's own generate-register-options, verify-registration, list-user-passkeys, delete-passkey and update-passkey paths are disabled and 404. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+      }
+    },
     "/api/v1/publications/{publicationId}/assets/{assetId}/content": {
       "get": {
         "operationId": "getPublicationsAssetBytes",
@@ -26440,7 +26853,7 @@
       },
       "IdentityEngineError": {
         "type": "object",
-        "description": "DG-397 (contract 1.25.0): a refusal the Better Auth engine answers itself on its own endpoints (betterAuthSignInEmail, betterAuthSignOut). The engine owns the shape; Atlas passes it through unchanged and adds no member. Never on any other operation.",
+        "description": "DG-397 (contract 1.25.0): a refusal the Better Auth engine answers itself on its own endpoints (betterAuthSignInEmail, betterAuthSignOut, betterAuthPasskeySignInOptions, betterAuthPasskeySignIn). The engine owns the shape; Atlas passes it through unchanged and adds no member. Never on any other operation.",
         "properties": {
           "code": {
             "type": "string",
@@ -46489,7 +46902,11 @@
             "betterAuthBridge",
             "betterAuthSignInSocial",
             "betterAuthCallbackGoogle",
-            "betterAuthError"
+            "betterAuthError",
+            "betterAuthPasskeySignInOptions",
+            "betterAuthPasskeySignIn",
+            "betterAuthPasskeyRegistrationOptions",
+            "betterAuthPasskeyRegistration"
           ]
         },
         {

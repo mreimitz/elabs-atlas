@@ -230,11 +230,13 @@ test("managed OpenAPI references, operation IDs and path identities are complete
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze(["getStoryRenderImage"]);
 
 /**
- * DG-397 (contract 1.25.0, Google sign-in 1.26.0): the identity adapter's own routes, mounted by the
- * adapter (app.mjs, before managedRoute), never by the managed route table.
+ * DG-397 (contract 1.25.0, Google sign-in 1.26.0, passkey 1.27.0): the identity adapter's own
+ * routes, mounted by the adapter (app.mjs, before managedRoute), never by the managed route table.
  * They come before any Atlas session, so they are public and their posts are
- * same-origin only (Origin) instead of the session CSRF token. The two engine
+ * same-origin only (Origin) instead of the session CSRF token. The engine
  * endpoints may also answer the engine's own refusal (IdentityEngineError).
+ * The passkey registration routes (DG-397 B1b) are the exception: the owner registers
+ * while signed in, so they need the Atlas session, its CSRF token and the Origin.
  */
 const IDENTITY_ADAPTER_PREFIX = "/api/identity/";
 const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
@@ -242,6 +244,12 @@ const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   "betterAuthSignOut",
   "betterAuthSignInSocial",
   "betterAuthCallbackGoogle",
+  "betterAuthPasskeySignInOptions",
+  "betterAuthPasskeySignIn",
+]);
+const IDENTITY_SESSION_OPERATIONS = Object.freeze([
+  "betterAuthPasskeyRegistrationOptions",
+  "betterAuthPasskeyRegistration",
 ]);
 const ENGINE_OR_ATLAS_ERROR = {
   anyOf: [
@@ -256,7 +264,8 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
       op.path.startsWith("/health/") ||
       op.path === "/api/version" ||
       ["/api/auth/login", "/api/auth/callback"].includes(op.path) ||
-      op.path.startsWith(IDENTITY_ADAPTER_PREFIX);
+      (op.path.startsWith(IDENTITY_ADAPTER_PREFIX) &&
+        !IDENTITY_SESSION_OPERATIONS.includes(op.operationId));
     if (isPublic) assert.deepEqual(op.security, []);
     else {
       assert.deepEqual(
@@ -278,7 +287,13 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
         .map(resolve)
         .filter((item) => item.in === "header" && item.required)
         .map((item) => item.name);
-      assert.deepEqual(names, ["Origin"], op.operationId);
+      assert.deepEqual(
+        names,
+        IDENTITY_SESSION_OPERATIONS.includes(op.operationId)
+          ? ["X-CSRF-Token", "Origin"]
+          : ["Origin"],
+        op.operationId,
+      );
     } else if (["post", "put", "patch", "delete"].includes(op.method)) {
       assert.ok(
         op.parameters

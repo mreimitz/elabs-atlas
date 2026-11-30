@@ -560,11 +560,16 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "node_modules/nodemailer/package.json": pkg("nodemailer"),
       // DG-397: the identity engine of the Better Auth adapter.
       "node_modules/better-auth/package.json": pkg("better-auth"),
+      // DG-397 B1b: its passkey plugin.
+      "node_modules/@better-auth/passkey/package.json": pkg(
+        "@better-auth/passkey",
+      ),
     });
     const result = await stageManagedRuntime({ outDir: output, from: source });
     assert.deepEqual(
       [...result.packages].sort(),
       [
+        "@better-auth/passkey@1.0.0",
         "ajv-formats@1.0.0",
         "ajv@1.0.0",
         "better-auth@1.0.0",
@@ -581,6 +586,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "dist/.atlas-managed-build.json",
       "dist/icons/design/swoosh.svg",
       "dist/index.html",
+      "node_modules/@better-auth/passkey/package.json",
       "node_modules/ajv-formats/package.json",
       "node_modules/ajv/package.json",
       "node_modules/better-auth/package.json",
@@ -1210,7 +1216,9 @@ test("staged ops tree holds only the CLIs, their imports, the data files and the
 // its package marks optional is never followed, so better-auth's installed
 // client and framework peers (react, react-dom, vue and its compilers,
 // typescript, postcss, @babel/parser) stay out of the image. Pinned: a new
-// package in the image is a reviewed change to this list.
+// package in the image is a reviewed change to this list. DG-397 B1b: the
+// passkey plugin adds 24 (@simplewebauthn/server and its ASN.1 and X.509
+// stack); a pnpm override gives tsyringe the one tslib 2 the stack shares.
 test("the runtime package closure is exactly the pinned list, without optional peers", async () => {
   const closure = await runtimePackageClosure(RUNTIME_DEPENDENCIES);
   assert.deepEqual(
@@ -1221,15 +1229,34 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "@better-auth/kysely-adapter",
       "@better-auth/memory-adapter",
       "@better-auth/mongo-adapter",
+      "@better-auth/passkey",
       "@better-auth/prisma-adapter",
       "@better-auth/telemetry",
       "@better-auth/utils",
       "@better-fetch/fetch",
+      "@hexagon/base64",
+      "@levischuck/tiny-cbor",
       "@noble/ciphers",
       "@noble/hashes",
+      "@peculiar/asn1-android",
+      "@peculiar/asn1-cms",
+      "@peculiar/asn1-csr",
+      "@peculiar/asn1-ecc",
+      "@peculiar/asn1-pfx",
+      "@peculiar/asn1-pkcs8",
+      "@peculiar/asn1-pkcs9",
+      "@peculiar/asn1-rsa",
+      "@peculiar/asn1-schema",
+      "@peculiar/asn1-x509",
+      "@peculiar/asn1-x509-attr",
+      "@peculiar/utils",
+      "@peculiar/x509",
+      "@simplewebauthn/browser",
+      "@simplewebauthn/server",
       "@standard-schema/spec",
       "ajv",
       "ajv-formats",
+      "asn1js",
       "better-auth",
       "better-call",
       "defu",
@@ -1254,10 +1281,15 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "postgres-bytea",
       "postgres-date",
       "postgres-interval",
+      "pvtsutils",
+      "pvutils",
+      "reflect-metadata",
       "require-from-string",
       "rou3",
       "set-cookie-parser",
       "split2",
+      "tslib",
+      "tsyringe",
       "xtend",
       "yaml",
       "zod",

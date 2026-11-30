@@ -186,6 +186,10 @@ export async function writeReleaseIcons({ from = root, outDir, palette }) {
  * install. `stageManagedRuntime` fails when server code imports anything else.
  */
 export const RUNTIME_DEPENDENCIES = Object.freeze([
+  // DG-397: the Better Auth passkey plugin (WebAuthn sign-in and owner
+  // registration in identity-port/better-auth.mjs), MIT, pinned exactly to the
+  // engine's version.
+  "@better-auth/passkey",
   "ajv",
   "ajv-formats",
   // DG-397: the Better Auth identity adapter (identity-port/better-auth.mjs),
@@ -1242,9 +1246,15 @@ export const OPS_DATA_FILES = Object.freeze([
 
 /** Third-party packages the operator CLIs import (the runtime's set). */
 // DG-397: the operator CLIs never sign anyone in, so the identity engine
-// (better-auth) stays out of the operations image.
+// (better-auth) and its passkey plugin stay out of the operations image.
+const IDENTITY_ENGINE_PACKAGES = Object.freeze([
+  "better-auth",
+  "@better-auth/passkey",
+]);
 export const OPS_DEPENDENCIES = Object.freeze(
-  RUNTIME_DEPENDENCIES.filter((name) => name !== "better-auth"),
+  RUNTIME_DEPENDENCIES.filter(
+    (name) => !IDENTITY_ENGINE_PACKAGES.includes(name),
+  ),
 );
 
 /**

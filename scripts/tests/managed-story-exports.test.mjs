@@ -2132,7 +2132,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.24.0 (DG-403) email off: the invitation email's not-sent answer, the fix notice's email off, the announcement 409.
   // 1.25.0 (DG-397) the Better Auth adapter's sign-in, engine sign-out and bridge routes.
   // 1.26.0 (DG-397 B1) sign-in with Google (start, callback) and the adapter's error answer.
-  assert.equal(contract.info.version, "1.26.0");
+  // 1.27.0 (DG-397 B1b) passkey: sign-in (options, verify) and the owner's registration (options, verify).
+  assert.equal(contract.info.version, "1.27.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

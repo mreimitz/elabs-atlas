@@ -1131,6 +1131,38 @@ test("a person the development seed names before they first sign in can then sig
   );
 });
 
+test("the development seed refuses a provider without a kind instead of recording its people under entra", async () => {
+  // DG-397 B1 review carry-over: a provider with no kind made
+  // seedFolderConfig pass identityProvider undefined, and the folder services
+  // then recorded the seed's people under the repository default 'entra'.
+  const { seedFolderConfig } = await import("../dev-managed.mjs");
+  const h = harness();
+  const settings = { store: h.store, clock: h.clock, tenantId: "t" };
+  const principals = () => h.provider.principals();
+  for (const kind of [undefined, null, "", 7]) {
+    assert.throws(
+      () =>
+        seedFolderConfig(settings, {
+          principals,
+          administratorEvidence: h.provider.administratorEvidence,
+          kind,
+        }),
+      (error) =>
+        error instanceof TypeError &&
+        /seedFolderConfig: the development identity provider has no kind \(provider\.kind\)/.test(
+          error.message,
+        ),
+      String(kind),
+    );
+  }
+  assert.throws(() => seedFolderConfig(settings, undefined), TypeError);
+  // The real development provider still passes, under its own kind.
+  assert.equal(
+    seedFolderConfig(settings, h.provider).identityProvider,
+    "development",
+  );
+});
+
 test("migration 104 relabels the development tenant's 'entra' rows before the subject key becomes immutable", () => {
   // DG-397 fix round 1 (the DG-396 carry-over 1): rows a development
   // database created before schema 103 read 'entra', the sign-in issues

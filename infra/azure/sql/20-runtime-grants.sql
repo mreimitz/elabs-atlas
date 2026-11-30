@@ -542,9 +542,17 @@ GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;
 -- updateAccountOnSignIn is off, account linking is off, no route changes
 -- anything else of a user or an account), no DELETE of a user or an account
 -- (removing an engine account is an operator action as the migrator; ON
--- DELETE CASCADE ends its sessions), no TRUNCATE, nothing on verification
--- (the OAuth state is an encrypted cookie; no route the engine answers
--- reads or writes it).
+-- DELETE CASCADE ends its sessions), no TRUNCATE.
+-- Passkeys (DG-397 B1b, schema 107, @better-auth/passkey 1.7.29): Atlas's
+-- owner registration inserts one passkey row; a passkey sign-in reads it and
+-- updates only its signature "counter" (verify-authentication's one
+-- adapter.update). No route lists, renames or deletes a passkey (removing
+-- one is an operator action as the migrator). Each WebAuthn ceremony keeps
+-- its challenge in auth.verification for five minutes: the options insert
+-- one row, the verification reads it and deletes it, and a ceremony's start
+-- deletes the expired rows (sweepChallenges). Nothing updates a
+-- verification row. The OAuth state stays an encrypted cookie and never
+-- reaches that table.
 REVOKE ALL ON ALL TABLES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA auth FROM atlas_runtime;
@@ -554,4 +562,6 @@ GRANT SELECT, INSERT ON auth."user" TO atlas_runtime;
 GRANT UPDATE ("emailVerified", "updatedAt") ON auth."user" TO atlas_runtime;
 GRANT SELECT, INSERT ON auth.account TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON auth.session TO atlas_runtime;
--- auth.verification: no privilege.
+GRANT SELECT, INSERT, DELETE ON auth.verification TO atlas_runtime;
+GRANT SELECT, INSERT ON auth.passkey TO atlas_runtime;
+GRANT UPDATE ("counter") ON auth.passkey TO atlas_runtime;

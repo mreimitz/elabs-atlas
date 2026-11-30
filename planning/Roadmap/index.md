@@ -80,6 +80,15 @@
 * [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
 * [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
 * [Folder listings in alphabetical order](DG-477-folder-listings-in-alphabetical/) - Browse folder listings in alphabetical order.
+* [Search: index story slides, diagram narration and flow labels](DG-478-search-index-missing-content/) - Browse search: index story slides, diagram narration and flow labels.
+* [Search: part index and word lexicon](DG-479-search-part-index/) - Browse search: part index and word lexicon.
+* [Search: ranked query and the search answer](DG-480-search-ranked-query/) - Browse search: ranked query and the search answer.
+* [Search: MCP find with evidence](DG-481-search-mcp-find-evidence/) - Browse search: mcp find with evidence.
+* [Search modal: frame, results and preview](DG-482-search-modal-frame/) - Browse search modal: frame, results and preview.
+* [Search modal: tags, time range and scope filters](DG-483-search-modal-filters/) - Browse search modal: tags, time range and scope filters.
+* [Search modal: Open and Open tab, landing on the first finding](DG-484-search-open-and-open-tab/) - Browse search modal: open and open tab, landing on the first finding.
+* [Search modal: reference lookup (insert mode)](DG-485-search-reference-lookup/) - Browse search modal: reference lookup (insert mode).
+* [Search: comments in the ranked list](DG-486-search-comments-ranked/) - Browse search: comments in the ranked list.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

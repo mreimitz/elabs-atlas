@@ -1,0 +1,356 @@
+{
+  "note": "RS-38 fixture corpus. Sample text written for the fixtures; no customer or product content. Folders: public (readable, published), team (the caller authors drafts there), library (readable, publication only), personal (the caller's own drafts), secret (not readable). A document's `head` and `publication` list its parts per source; a missing `publication` means it is not published.",
+  "now": "2026-11-30T00:00:00Z",
+  "folders": {
+    "public": {
+      "scope": "readable"
+    },
+    "library": {
+      "scope": "readable"
+    },
+    "team": {
+      "scope": "drafts"
+    },
+    "personal": {
+      "scope": "drafts"
+    },
+    "secret": {
+      "scope": "none"
+    }
+  },
+  "documents": [
+    {
+      "id": "d01",
+      "kind": "doc",
+      "folder": "public",
+      "title": "Hybrid architecture",
+      "updatedAt": "2026-11-10T09:00:00Z",
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-overview",
+          "label": "Overview",
+          "body": "The control plane runs in the vendor cloud and the data plane runs beside the customer's data."
+        },
+        {
+          "type": "section",
+          "id": "s-dr",
+          "label": "Disaster recovery",
+          "body": "The standby region takes over within fifteen minutes. Disaster recovery is rehearsed every quarter and the last rehearsal is recorded in the runbook."
+        },
+        {
+          "type": "section",
+          "id": "s-sovereign",
+          "label": "Sovereign deployment",
+          "body": "A sovereign deployment keeps keys and data inside the customer's jurisdiction."
+        }
+      ]
+    },
+    {
+      "id": "d02",
+      "kind": "doc",
+      "folder": "public",
+      "title": "Deployment tiers",
+      "updatedAt": "2026-11-12T09:00:00Z",
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-tiers",
+          "label": "Tiers",
+          "body": "Each tier lists its hybrid options and the architecture differs per tier. Recovery of a failed node is automatic. Capacity planning is reviewed monthly, patches follow the vendor calendar, and a disaster affecting two regions at once is outside every tier."
+        }
+      ]
+    },
+    {
+      "id": "d03",
+      "kind": "diagram",
+      "folder": "public",
+      "title": "Lakehouse on AWS",
+      "updatedAt": "2026-10-02T09:00:00Z",
+      "publication": [
+        {
+          "type": "element",
+          "id": "snow-wh",
+          "label": "Snowflake warehouse",
+          "ids": "snow-wh catalog/snowflake/warehouse",
+          "body": "Serves the governed marts to the BI layer."
+        },
+        {
+          "type": "element",
+          "id": "s3-landing",
+          "label": "Landing bucket",
+          "ids": "s3-landing catalog/aws/storage/simple-storage-service",
+          "body": "Raw files arrive here first."
+        },
+        {
+          "type": "flow",
+          "id": "salesforce -> s3-landing",
+          "label": "nightly batch load",
+          "ids": "salesforce s3-landing",
+          "body": ""
+        },
+        {
+          "type": "step",
+          "id": "step-2",
+          "label": "Model it in the engine",
+          "body": "Model it in the engine before the dashboards read it."
+        }
+      ]
+    },
+    {
+      "id": "d04",
+      "kind": "story",
+      "folder": "team",
+      "title": "Customer pitch: sovereign cloud",
+      "updatedAt": "2026-11-28T09:00:00Z",
+      "head": [
+        {
+          "type": "slide",
+          "id": "s-why",
+          "label": "Why now",
+          "body": "Regulators ask where the keys live."
+        },
+        {
+          "type": "slide",
+          "id": "s-promise",
+          "label": "The promise",
+          "body": "One platform, your jurisdiction, no lock-in. Speaker note: mention the Zurich region."
+        },
+        {
+          "type": "route",
+          "id": "rt-main",
+          "label": "Main",
+          "body": "Executives"
+        }
+      ]
+    },
+    {
+      "id": "d05",
+      "kind": "doc",
+      "folder": "public",
+      "title": "Stakeholder register",
+      "updatedAt": "2026-06-01T09:00:00Z",
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-people",
+          "label": "People",
+          "body": "The architecture board meets monthly. The sponsor signs off budget changes."
+        }
+      ]
+    },
+    {
+      "id": "d06",
+      "kind": "doc",
+      "folder": "personal",
+      "title": "Hybrid architecture",
+      "updatedAt": "2026-11-15T09:00:00Z",
+      "head": [
+        {
+          "type": "section",
+          "id": "s-overview",
+          "label": "Overview",
+          "body": "The control plane runs in the vendor cloud and the data plane runs beside the customer's data."
+        },
+        {
+          "type": "section",
+          "id": "s-dr",
+          "label": "Disaster recovery",
+          "body": "The standby region takes over within fifteen minutes. Disaster recovery is rehearsed every quarter and the last rehearsal is recorded in the runbook."
+        },
+        {
+          "type": "section",
+          "id": "s-sovereign",
+          "label": "Sovereign deployment",
+          "body": "A sovereign deployment keeps keys and data inside the customer's jurisdiction."
+        }
+      ]
+    },
+    {
+      "id": "d07",
+      "kind": "doc",
+      "folder": "secret",
+      "title": "Secret roadmap",
+      "updatedAt": "2026-11-29T09:00:00Z",
+      "head": [
+        {
+          "type": "section",
+          "id": "s-plan",
+          "label": "Plan",
+          "body": "Sovereign disaster recovery for the hybrid architecture, the warehouse and the zebrafinch project."
+        }
+      ],
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-plan",
+          "label": "Plan",
+          "body": "Sovereign disaster recovery for the hybrid architecture, the warehouse and the zebrafinch project."
+        }
+      ]
+    },
+    {
+      "id": "d08",
+      "kind": "doc",
+      "folder": "library",
+      "title": "Runbook",
+      "updatedAt": "2026-09-15T09:00:00Z",
+      "head": [
+        {
+          "type": "section",
+          "id": "s-night",
+          "label": "Night shift",
+          "body": "Page the duty manager after quietude. The depot restarts at night."
+        }
+      ],
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-night",
+          "label": "Night shift",
+          "body": "The depot restarts at night. The Café terminal stays online."
+        }
+      ]
+    },
+    {
+      "id": "d09",
+      "kind": "doc",
+      "folder": "public",
+      "title": "Reference architectures",
+      "updatedAt": "2026-08-20T09:00:00Z",
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-list",
+          "label": "Catalogue",
+          "body": "Five patterns for analytics platforms, each with its trade-offs."
+        }
+      ]
+    },
+    {
+      "id": "d10",
+      "kind": "product",
+      "folder": "public",
+      "title": "Answers Assistant",
+      "updatedAt": "2026-11-01T09:00:00Z",
+      "publication": [
+        {
+          "type": "card",
+          "id": "card",
+          "label": "Answers Assistant",
+          "ids": "answers-assistant",
+          "body": "Conversational answers over governed data. tier: premium. region: zurich."
+        }
+      ]
+    },
+    {
+      "id": "d11",
+      "kind": "doc",
+      "folder": "public",
+      "title": "Escalation ladder",
+      "updatedAt": "2026-11-25T09:00:00Z",
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-ladder",
+          "label": "Ladder",
+          "body": "First line, second line, duty manager."
+        }
+      ]
+    },
+    {
+      "id": "d12",
+      "kind": "doc",
+      "folder": "public",
+      "title": "Escalation ladder",
+      "updatedAt": "2025-03-01T09:00:00Z",
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-ladder",
+          "label": "Ladder",
+          "body": "First line, second line, duty manager."
+        }
+      ]
+    },
+    {
+      "id": "d13",
+      "kind": "doc",
+      "folder": "public",
+      "title": "Glossary",
+      "updatedAt": "2026-11-20T09:00:00Z",
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-owners",
+          "label": "Pipeline owners",
+          "body": "A pipeline moves rows; every pipeline has an owner; a pipeline without an owner is retired."
+        },
+        {
+          "type": "section",
+          "id": "s-retirement",
+          "label": "Pipeline retirement",
+          "body": "A pipeline moves rows; every pipeline has an owner; a pipeline without an owner is retired."
+        },
+        {
+          "type": "section",
+          "id": "s-naming",
+          "label": "Pipeline naming",
+          "body": "A pipeline moves rows; every pipeline has an owner; a pipeline without an owner is retired."
+        },
+        {
+          "type": "section",
+          "id": "s-checks",
+          "label": "Pipeline checks",
+          "body": "A pipeline moves rows; every pipeline has an owner; a pipeline without an owner is retired."
+        }
+      ]
+    },
+    {
+      "id": "d14",
+      "kind": "diagram",
+      "folder": "public",
+      "title": "Pipeline",
+      "updatedAt": "2026-05-20T09:00:00Z",
+      "publication": [
+        {
+          "type": "element",
+          "id": "ingest",
+          "label": "Ingest",
+          "ids": "ingest",
+          "body": "Reads the source tables."
+        }
+      ]
+    },
+    {
+      "id": "d15",
+      "kind": "doc",
+      "folder": "public",
+      "title": "Naming rules 2024",
+      "updatedAt": "2024-04-01T09:00:00Z",
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-rules",
+          "label": "Rules",
+          "body": "Rule 1 covers tokenization of names. Rule 2 covers tokenization of names. Rule 3 covers tokenization of names. Rule 4 covers tokenization of names. Rule 5 covers tokenization of names. Rule 6 covers tokenization of names. Rule 7 covers tokenization of names. Rule 8 covers tokenization of names. Rule 9 covers tokenization of names. Rule 10 covers tokenization of names. Rule 11 covers tokenization of names."
+        }
+      ]
+    },
+    {
+      "id": "d16",
+      "kind": "doc",
+      "folder": "public",
+      "title": "Naming rules",
+      "updatedAt": "2026-11-26T09:00:00Z",
+      "publication": [
+        {
+          "type": "section",
+          "id": "s-rules",
+          "label": "Rules",
+          "body": "Rule 1 covers tokenization of names. Rule 2 covers tokenization of names. Rule 3 covers tokenization of names. Rule 4 covers tokenization of names. Rule 5 covers tokenization of names. Rule 6 covers tokenization of names. Rule 7 covers tokenization of names. Rule 8 covers tokenization of names. Rule 9 covers tokenization of names. Rule 10 covers tokenization of names."
+        }
+      ]
+    }
+  ]
+}

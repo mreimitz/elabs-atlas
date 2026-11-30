@@ -1,0 +1,337 @@
+{
+  "note": "RS-38 ranking and query cases. Each case runs `search(input)` of the reference rules and checks its result. `top`: the first hit's document. `order`: these documents appear in this relative order. `contains` / `absent`: documents in or not in the result. `bestPart`: the first evidence part of a document. `stage`: the ladder stage that answered. `corrected`: the query the correction stage ran. `parts`: for objective `reference`, the first part hit as document#part.",
+  "cases": [
+    {
+      "name": "story slide text is searchable",
+      "finding": "F1",
+      "input": {
+        "query": "jurisdiction lock-in"
+      },
+      "expect": {
+        "top": "d04",
+        "bestPart": {
+          "d04": "s-promise"
+        },
+        "stage": "all"
+      }
+    },
+    {
+      "name": "diagram flow label is searchable",
+      "finding": "F2",
+      "input": {
+        "query": "nightly batch"
+      },
+      "expect": {
+        "top": "d03",
+        "bestPart": {
+          "d03": "salesforce -> s3-landing"
+        }
+      }
+    },
+    {
+      "name": "diagram step narration is searchable",
+      "finding": "F2",
+      "input": {
+        "query": "dashboards engine"
+      },
+      "expect": {
+        "top": "d03",
+        "bestPart": {
+          "d03": "step-2"
+        }
+      }
+    },
+    {
+      "name": "a typo is corrected, not answered with nothing",
+      "finding": "F6",
+      "input": {
+        "query": "soverign"
+      },
+      "expect": {
+        "stage": "corrected",
+        "corrected": "sovereign",
+        "contains": [
+          "d01",
+          "d04"
+        ],
+        "absent": [
+          "d07"
+        ]
+      }
+    },
+    {
+      "name": "plural query finds singular text",
+      "finding": "F6",
+      "input": {
+        "query": "architectures"
+      },
+      "expect": {
+        "top": "d09",
+        "contains": [
+          "d01",
+          "d06",
+          "d02"
+        ]
+      }
+    },
+    {
+      "name": "singular query finds plural title",
+      "finding": "F6",
+      "input": {
+        "query": "architecture"
+      },
+      "expect": {
+        "contains": [
+          "d09",
+          "d01"
+        ]
+      }
+    },
+    {
+      "name": "title beats body, published beats a personal copy",
+      "finding": "F5",
+      "input": {
+        "query": "hybrid architecture"
+      },
+      "expect": {
+        "order": [
+          "d01",
+          "d06",
+          "d02"
+        ]
+      }
+    },
+    {
+      "name": "a heading and close words beat scattered words",
+      "finding": "F5",
+      "input": {
+        "query": "disaster recovery"
+      },
+      "expect": {
+        "order": [
+          "d01",
+          "d02"
+        ],
+        "bestPart": {
+          "d01": "s-dr"
+        }
+      }
+    },
+    {
+      "name": "an agent's question relaxes instead of failing",
+      "finding": "F6",
+      "input": {
+        "query": "how does disaster recovery work in hybrid deployments"
+      },
+      "expect": {
+        "stage": "any",
+        "top": "d01",
+        "absent": [
+          "d07"
+        ]
+      }
+    },
+    {
+      "name": "mode any can be asked for directly",
+      "finding": "F6",
+      "input": {
+        "query": "sovereign zurich keys",
+        "mode": "any"
+      },
+      "expect": {
+        "stage": "any",
+        "top": "d04"
+      }
+    },
+    {
+      "name": "text in an unreadable folder is never found",
+      "finding": "auth",
+      "input": {
+        "query": "zebrafinch"
+      },
+      "expect": {
+        "stage": "none",
+        "count": 0
+      }
+    },
+    {
+      "name": "an unreadable document never joins a result",
+      "finding": "auth",
+      "input": {
+        "query": "warehouse"
+      },
+      "expect": {
+        "contains": [
+          "d03"
+        ],
+        "absent": [
+          "d07"
+        ]
+      }
+    },
+    {
+      "name": "a reader matches the publication, not the head",
+      "finding": "auth",
+      "input": {
+        "query": "quietude"
+      },
+      "expect": {
+        "stage": "none",
+        "count": 0
+      }
+    },
+    {
+      "name": "a correction never names a word only unreadable text holds",
+      "finding": "auth",
+      "input": {
+        "query": "zebrafinsh"
+      },
+      "expect": {
+        "stage": "none",
+        "count": 0,
+        "corrected": null
+      }
+    },
+    {
+      "name": "the last word matches as a prefix while typing",
+      "finding": "speed",
+      "input": {
+        "query": "sover"
+      },
+      "expect": {
+        "contains": [
+          "d01",
+          "d04",
+          "d06"
+        ],
+        "stage": "all"
+      }
+    },
+    {
+      "name": "accents fold both ways",
+      "finding": "keep",
+      "input": {
+        "query": "cafe"
+      },
+      "expect": {
+        "top": "d08"
+      }
+    },
+    {
+      "name": "kind narrows in the query itself",
+      "finding": "keep",
+      "input": {
+        "query": "sovereign",
+        "kinds": [
+          "story"
+        ]
+      },
+      "expect": {
+        "count": 1,
+        "top": "d04"
+      }
+    },
+    {
+      "name": "a word fragment still matches (today's behaviour)",
+      "finding": "keep",
+      "input": {
+        "query": "rehou"
+      },
+      "expect": {
+        "top": "d03",
+        "stage": "infix"
+      }
+    },
+    {
+      "name": "an identifier matches",
+      "finding": "keep",
+      "input": {
+        "query": "s3-landing"
+      },
+      "expect": {
+        "top": "d03"
+      }
+    },
+    {
+      "name": "newer wins a tie",
+      "finding": "F5",
+      "input": {
+        "query": "escalation ladder"
+      },
+      "expect": {
+        "order": [
+          "d11",
+          "d12"
+        ]
+      }
+    },
+    {
+      "name": "a title match beats any number of heading and body matches",
+      "finding": "F5",
+      "input": {
+        "query": "pipeline"
+      },
+      "expect": {
+        "order": [
+          "d14",
+          "d13"
+        ]
+      }
+    },
+    {
+      "name": "a recent document beats an old one that is slightly ahead on text",
+      "finding": "F5",
+      "input": {
+        "query": "tokenization"
+      },
+      "expect": {
+        "order": [
+          "d16",
+          "d15"
+        ]
+      }
+    },
+    {
+      "name": "reference lookup finds an element by name",
+      "finding": "objective",
+      "input": {
+        "query": "snowflake",
+        "objective": "reference",
+        "partTypes": [
+          "element"
+        ]
+      },
+      "expect": {
+        "parts": "d03#snow-wh"
+      }
+    },
+    {
+      "name": "reference lookup finds a section by heading",
+      "finding": "objective",
+      "input": {
+        "query": "disaster",
+        "objective": "reference",
+        "partTypes": [
+          "section"
+        ]
+      },
+      "expect": {
+        "parts": "d01#s-dr"
+      }
+    },
+    {
+      "name": "reference lookup finds a slide",
+      "finding": "objective",
+      "input": {
+        "query": "promise",
+        "objective": "reference",
+        "partTypes": [
+          "slide"
+        ]
+      },
+      "expect": {
+        "parts": "d04#s-promise"
+      }
+    }
+  ]
+}

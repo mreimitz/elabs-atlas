@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T10:13:17Z"
+timestamp: "2026-11-30T12:50:22Z"
 status: "active"
 ---
 
@@ -31,6 +31,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [2026-11-01-external-authoring-skills-plan](plans/2026-11-01-external-authoring-skills-plan.md) — External Atlas authoring: one server, focused skills and shared tooling · `active`
 * [2026-11-01-free-folder-structure-plan](plans/2026-11-01-free-folder-structure-plan.md) — Free folder structure — Personal, Shared with me, Public and Catalog · `active`
 * [2026-11-29-line-figures-plan](plans/2026-11-29-line-figures-plan.md) — Line figures and live figures: order and how one orchestrator runs it · `planned`
+* [2026-11-30-search-plan](plans/2026-11-30-search-plan.md) — Search: order and how one orchestrator runs it · `planned`
 * [current](plans/current.md) — Current roadmap · `active`
 * [execution-guidance](plans/execution-guidance.md) — Roadmap execution guidance · `active`
 * [item-index](plans/item-index.md) — Atlas roadmap — organization internal platform first · `active`
@@ -111,6 +112,15 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
 * [DG-477-folder-listings-in-alphabetical](DG-477-folder-listings-in-alphabetical/item.md) — Folder listings in alphabetical order · `planned`
+* [DG-478-search-index-missing-content](DG-478-search-index-missing-content/item.md) — Search: index story slides, diagram narration and flow labels · `planned`
+* [DG-479-search-part-index](DG-479-search-part-index/item.md) — Search: part index and word lexicon · `planned`
+* [DG-480-search-ranked-query](DG-480-search-ranked-query/item.md) — Search: ranked query and the search answer · `planned`
+* [DG-481-search-mcp-find-evidence](DG-481-search-mcp-find-evidence/item.md) — Search: MCP find with evidence · `planned`
+* [DG-482-search-modal-frame](DG-482-search-modal-frame/item.md) — Search modal: frame, results and preview · `planned`
+* [DG-483-search-modal-filters](DG-483-search-modal-filters/item.md) — Search modal: tags, time range and scope filters · `planned`
+* [DG-484-search-open-and-open-tab](DG-484-search-open-and-open-tab/item.md) — Search modal: Open and Open tab, landing on the first finding · `planned`
+* [DG-485-search-reference-lookup](DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `planned`
+* [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -537,6 +547,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-35-open-source-distribution](../Research/RS-35-open-source-distribution/topic.md) — Open-source distribution: releases, editions, identity and deployment · `active`
 * [RS-36-deck-fidelity-base-features](../Research/RS-36-deck-fidelity-base-features/topic.md) — Deck fidelity: brand fills, dark canvas and story design extensions · `active`
 * [RS-37-deck-rebuild-one-to](../Research/RS-37-deck-rebuild-one-to/topic.md) — Deck rebuild: one-to-one corporate slides as story slides · `active`
+* [RS-38-search-part-index-ranking-objectives](../Research/RS-38-search-part-index-ranking-objectives/topic.md) — Search: part index, ranking and the four search objectives · `active`
 
 ## Documentation
 

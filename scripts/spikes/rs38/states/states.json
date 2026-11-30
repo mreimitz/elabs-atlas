@@ -1,0 +1,200 @@
+[
+  {
+    "name": "01-recent",
+    "file": "states/01-recent.png",
+    "address": "?q=",
+    "shows": "Empty question: recent assets, then actions."
+  },
+  {
+    "name": "02-results",
+    "file": "states/02-results.png",
+    "address": "?q=hybrid%20architecture",
+    "shows": "Titles and headings, then In the text; first row selected; preview with outline."
+  },
+  {
+    "name": "03-content",
+    "file": "states/03-content.png",
+    "address": "?q=disaster%20recovery",
+    "shows": "Content hits: part label, snippet, +n, owner avatar, date."
+  },
+  {
+    "name": "04-corrected",
+    "file": "states/04-corrected.png",
+    "address": "?q=soverign",
+    "shows": "Corrected stage: notice with the corrected word and the way back."
+  },
+  {
+    "name": "05-literal",
+    "file": "states/05-literal.png",
+    "address": "?q=soverign&literal=1",
+    "shows": "The literal question after the person refused the correction."
+  },
+  {
+    "name": "06-closest",
+    "file": "states/06-closest.png",
+    "address": "?q=how%20does%20disaster%20recovery%20work%20in%20hybrid%20deployments",
+    "shows": "Any stage: Closest matches, missing words struck through."
+  },
+  {
+    "name": "07-none",
+    "file": "states/07-none.png",
+    "address": "?q=quantum%20billing",
+    "shows": "No result: full-width state with the ways out."
+  },
+  {
+    "name": "08-actions",
+    "file": "states/08-actions.png",
+    "address": "?q=%3Enew",
+    "shows": "Actions after >."
+  },
+  {
+    "name": "09-kind-tab",
+    "file": "states/09-kind-tab.png",
+    "address": "?q=architecture&tab=diagram",
+    "shows": "One kind tab selected; counts on every tab."
+  },
+  {
+    "name": "10-scope-menu",
+    "file": "states/10-scope-menu.png",
+    "address": "?q=hybrid%20architecture&pop=scope",
+    "shows": "The In menu open."
+  },
+  {
+    "name": "11-scope-set",
+    "file": "states/11-scope-set.png",
+    "address": "?q=hybrid%20architecture&scope=public",
+    "shows": "Scope set: the chip is on."
+  },
+  {
+    "name": "12-tags-menu",
+    "file": "states/12-tags-menu.png",
+    "address": "?q=architecture&pop=tags",
+    "shows": "The Tags menu open: find field, counts, checks."
+  },
+  {
+    "name": "13-tags-set",
+    "file": "states/13-tags-set.png",
+    "address": "?q=architecture&tags=reference,hybrid",
+    "shows": "Two tags set: chip shows them; preview tags pressed."
+  },
+  {
+    "name": "14-timeline",
+    "file": "states/14-timeline.png",
+    "address": "?q=architecture&pop=when",
+    "shows": "Timeline popover: Updated, no range."
+  },
+  {
+    "name": "15-timeline-range",
+    "file": "states/15-timeline-range.png",
+    "address": "?q=architecture&field=created&from=2026-05-01&to=2026-09-30&pop=when",
+    "shows": "Timeline popover: Created, a range set, band and handles."
+  },
+  {
+    "name": "16-range-set",
+    "file": "states/16-range-set.png",
+    "address": "?q=architecture&preset=90",
+    "shows": "A quick range set: the chip is on."
+  },
+  {
+    "name": "17-titles-only",
+    "file": "states/17-titles-only.png",
+    "address": "?q=recovery&titles=1",
+    "shows": "Titles only pressed."
+  },
+  {
+    "name": "18-newest",
+    "file": "states/18-newest.png",
+    "address": "?q=architecture&sort=newest",
+    "shows": "Newest first pressed."
+  },
+  {
+    "name": "19-part-picked",
+    "file": "states/19-part-picked.png",
+    "address": "?q=disaster%20recovery&sel=0&part=2",
+    "shows": "A part picked in the preview outline."
+  },
+  {
+    "name": "20-open-tab",
+    "file": "states/20-open-tab.png",
+    "address": "?q=hybrid%20architecture&opened=a3&go=tab",
+    "shows": "After Open tab: the search stays, the row carries the tab mark, the tab appears behind, the status line reports it."
+  },
+  {
+    "name": "21-open",
+    "file": "states/21-open.png",
+    "address": "?q=disaster%20recovery&go=open",
+    "shows": "After Open: the search is closed, the asset shows in a new tab at the first finding, findings marked, find bar."
+  },
+  {
+    "name": "22-reference",
+    "file": "states/22-reference.png",
+    "address": "?mode=reference&q=standby",
+    "shows": "Insert reference: context chip, Insert, the line it writes."
+  },
+  {
+    "name": "23-reference-part",
+    "file": "states/23-reference-part.png",
+    "address": "?mode=reference&q=disaster&sel=1",
+    "shows": "Insert reference with a part row selected."
+  },
+  {
+    "name": "24-comments",
+    "file": "states/24-comments.png",
+    "address": "?q=tested%20value",
+    "shows": "A comment in the list: author avatar, thread state, part, snippet."
+  },
+  {
+    "name": "30-dark-results",
+    "file": "states/30-dark-results.png",
+    "address": "?theme=dark&q=hybrid%20architecture",
+    "shows": "Dark: results."
+  },
+  {
+    "name": "31-dark-content",
+    "file": "states/31-dark-content.png",
+    "address": "?theme=dark&q=disaster%20recovery",
+    "shows": "Dark: content hits."
+  },
+  {
+    "name": "32-dark-timeline",
+    "file": "states/32-dark-timeline.png",
+    "address": "?theme=dark&q=architecture&field=created&from=2026-05-01&to=2026-09-30&pop=when",
+    "shows": "Dark: timeline with a range."
+  },
+  {
+    "name": "33-dark-tags",
+    "file": "states/33-dark-tags.png",
+    "address": "?theme=dark&q=architecture&pop=tags",
+    "shows": "Dark: Tags menu."
+  },
+  {
+    "name": "34-dark-reference",
+    "file": "states/34-dark-reference.png",
+    "address": "?theme=dark&mode=reference&q=standby",
+    "shows": "Dark: Insert reference."
+  },
+  {
+    "name": "35-dark-open",
+    "file": "states/35-dark-open.png",
+    "address": "?theme=dark&q=disaster%20recovery&go=open",
+    "shows": "Dark: after Open."
+  },
+  {
+    "name": "40-width-1100",
+    "file": "states/40-width-1100.png",
+    "address": "?q=hybrid%20architecture",
+    "shows": "1100 px window: the dialog keeps 1040."
+  },
+  {
+    "name": "41-width-860",
+    "file": "states/41-width-860.png",
+    "address": "?q=hybrid%20architecture",
+    "shows": "860 px window: the dialog shrinks, the preview narrows."
+  },
+  {
+    "name": "42-width-390",
+    "file": "states/42-width-390.png",
+    "address": "?q=hybrid%20architecture",
+    "shows": "390 px window: one column, no preview."
+  }
+]

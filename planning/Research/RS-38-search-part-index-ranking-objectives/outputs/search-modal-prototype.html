@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas Search Modal Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@400;500&family=Source+Sans+3:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* RS-38 prototype. One search surface, three jobs: jump to an asset, find text inside assets, pick a reference.
+   Tokens follow the Atlas theme (DESIGN.md): gray ladder, hairlines, one green pen, 4px controls, 8px floating. */
+:root {
+  --ground: oklch(0.97 0 0); --canvas: oklch(0.985 0 0); --paper: oklch(1 0 0); --tray: oklch(0.961 0 0);
+  --wash: oklch(0.976 0 0); --hairline: oklch(0.885 0 0); --rule: oklch(0.94 0 0); --field-edge: oklch(0.63 0 0);
+  --ink: oklch(0.371 0 0); --ink-strong: oklch(0.27 0 0); --muted: oklch(0.49 0 0); --faint: oklch(0.673 0 0);
+  --green: oklch(0.545 0.149 150.2); --green-hover: oklch(0.465 0.126 150.7); --green-text: oklch(0.465 0.126 150.7); --on-green: oklch(1 0 0);
+  --link: oklch(0.488 0.163 255.5); --orange-text: oklch(0.539 0.179 37.5);
+  --mark: oklch(0.946 0.159 104 / 0.55); --mark-current: oklch(0.831 0.145 74.2); --mark-ink: oklch(0.27 0 0);
+  --flow: oklch(0.635 0 0); --scrim: oklch(0 0 0 / 0.6); --texture: oklch(0.371 0 0 / 0.07);
+  --series: oklch(0.471 0.089 224.4); --series-strong: oklch(0.36 0.075 224.4); --series-wash: oklch(0.471 0.089 224.4 / 0.08);
+  --shadow-dialog: 0 24px 48px -12px oklch(0 0 0 / 0.18), 0 8px 16px -4px oklch(0 0 0 / 0.08), 0 0 0 1px oklch(0 0 0 / 0.05);
+  --shadow-pop: 0 8px 16px -4px oklch(0 0 0 / 0.12), 0 2px 4px oklch(0 0 0 / 0.06), 0 0 0 1px oklch(0 0 0 / 0.05);
+  --font: "Source Sans 3", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --ground: oklch(0.269 0 0); --canvas: oklch(0.285 0 0); --paper: oklch(0.321 0 0); --tray: oklch(0.305 0 0);
+  --wash: oklch(0.36 0 0); --hairline: oklch(0.439 0 0); --rule: oklch(0.385 0 0); --field-edge: oklch(0.68 0 0);
+  --ink: oklch(0.93 0 0); --ink-strong: oklch(1 0 0); --muted: oklch(0.8 0 0); --faint: oklch(0.62 0 0);
+  --green: oklch(0.736 0.158 151); --green-hover: oklch(0.785 0.131 152.8); --green-text: oklch(0.785 0.131 152.8); --on-green: oklch(0.2 0 0);
+  --link: oklch(0.77 0.115 245.7); --orange-text: oklch(0.77 0.174 64.1);
+  --mark: oklch(0.66 0.13 100 / 0.38); --mark-current: oklch(0.7 0.14 80 / 0.7); --mark-ink: oklch(1 0 0);
+  --flow: oklch(0.59 0 0); --scrim: oklch(0 0 0 / 0.6); --texture: oklch(1 0 0 / 0.07);
+  --series: oklch(0.74 0.09 224); --series-strong: oklch(0.86 0.07 224); --series-wash: oklch(0.74 0.09 224 / 0.12);
+  --shadow-dialog: 0 24px 48px -12px oklch(0 0 0 / 0.45), 0 8px 16px -4px oklch(0 0 0 / 0.2), 0 0 0 1px oklch(1 0 0 / 0.08);
+  --shadow-pop: 0 8px 16px -4px oklch(0 0 0 / 0.3), 0 2px 4px oklch(0 0 0 / 0.15), 0 0 0 1px oklch(1 0 0 / 0.08);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 14px/20px var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input { font: inherit; color: inherit; }
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 0; border-radius: 4px; }
+[hidden] { display: none !important; }
+mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 1px 2px; margin: -1px -2px; font-weight: inherit; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.title mark, h3 mark, .l mark { color: var(--ink-strong); font-weight: 600; }
+
+/* The app behind the modal: only enough to place the modal in its home. */
+.app { position: fixed; inset: 0; display: grid; grid-template-columns: 48px 1fr; grid-template-rows: 48px 1fr; }
+.app .bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--paper); border-bottom: 1px solid var(--hairline); }
+.app .logo { width: 20px; height: 20px; border-radius: 4px; background: var(--green); }
+.app .opener { display: flex; align-items: center; gap: 8px; width: 320px; height: 32px; margin-left: 24px; padding: 0 10px; border: 1px solid var(--hairline); border-radius: 4px; background: var(--ground); color: var(--muted); }
+.app .opener kbd { margin-left: auto; }
+.app .apptabs { display: flex; align-items: stretch; gap: 2px; align-self: stretch; margin-left: 16px; min-width: 0; }
+.app .apptab { display: flex; align-items: center; gap: 6px; width: 160px; min-width: 0; padding: 0 10px; border-bottom: 2px solid transparent; font-size: 13px; line-height: 20px; color: var(--muted); }
+.app .apptab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app .apptab[aria-selected="true"] { border-bottom-color: var(--green); color: var(--ink-strong); font-weight: 600; }
+.app .apptab.new { animation: tabin 240ms ease-out; }
+@keyframes tabin { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .app .apptab.new { animation: none; } }
+.app .dest { padding: 32px 48px; background: var(--paper); overflow: hidden; position: relative; }
+.app .dest .crumb { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.app .dest h1 { margin: 6px 0 20px; font: 600 26px/34px var(--font); color: var(--ink-strong); }
+.app .dest h2 { margin: 22px 0 6px; font: 600 17px/24px var(--font); color: var(--ink-strong); scroll-margin-top: 24px; }
+.app .dest p { max-width: 68ch; margin: 0 0 10px; color: var(--ink); }
+.app .dest mark.cur { background: var(--mark-current); }
+.app .findbar { position: absolute; top: 16px; right: 24px; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px 0 12px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--paper); box-shadow: 0 6px 20px rgb(0 0 0 / 0.12); font-size: 13px; color: var(--ink); }
+.app .findbar .n { margin: 0 6px 0 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.app .findbar .words { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.row .intab { flex: none; align-self: center; display: inline-grid; place-items: center; width: 18px; height: 18px; color: var(--green-text); }
+.row .intab .i { width: 14px; height: 14px; }
+.btn.outline kbd { border-color: var(--hairline); color: var(--muted); }
+.app .rail { background: var(--ground); border-right: 1px solid var(--hairline); display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 18px; color: var(--muted); }
+.app .home { padding: 40px 48px; background: var(--ground); overflow: hidden; }
+.app .home h1 { margin: 0 0 4px; font: 600 24px/32px var(--font); color: var(--ink-strong); }
+.app .home p { margin: 0 0 28px; color: var(--muted); }
+.cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+.cards div { height: 150px; border: 1px solid var(--hairline); border-radius: 4px; background: var(--paper) radial-gradient(var(--texture) 1px, transparent 1px) 0 0 / 12px 12px; }
+
+/* Dialog */
+.scrim { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: start center; padding-top: max(48px, 9vh); z-index: 10; }
+.dialog { width: min(1040px, calc(100vw - 48px)); height: min(664px, calc(100vh - 120px)); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; background: var(--paper); border-radius: 8px; box-shadow: var(--shadow-dialog); overflow: hidden; }
+
+/* Row 1: the question */
+.ask { position: relative; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 12px 0 18px; }
+.ask::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; border-bottom: 1px dashed var(--hairline); }
+.ask::before { content: ""; position: absolute; top: 0; right: 0; width: 220px; height: 100%; background: repeating-linear-gradient(-52deg, var(--texture) 0 1px, transparent 1px 9px); -webkit-mask-image: linear-gradient(to left, #000, transparent); mask-image: linear-gradient(to left, #000, transparent); pointer-events: none; }
+.ask > svg.i { width: 18px; height: 18px; color: var(--muted); }
+.ask .context { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 4px; background: var(--tray); font: 500 12px/16px var(--font); color: var(--muted); white-space: nowrap; }
+.ask .context b { font-weight: 600; color: var(--ink); max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.ask input { flex: 1; min-width: 0; height: 40px; border: 0; outline: 0; background: none; font-size: 16px; line-height: 24px; color: var(--ink-strong); }
+.ask input::placeholder { color: var(--faint); }
+.ask .right { position: relative; display: flex; align-items: center; gap: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 4px; font: 400 13px/18px var(--font); color: var(--muted); white-space: nowrap; }
+.chip:hover, .chip[aria-expanded="true"] { background: var(--wash); color: var(--ink); }
+.chip b { font-weight: 600; color: var(--ink); }
+.chip.on { color: var(--ink); }
+.chip.on b { color: var(--green-text); }
+.chip svg.i { width: 14px; height: 14px; }
+.iconbtn { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 4px; color: var(--muted); position: relative; }
+.iconbtn:hover { background: var(--wash); color: var(--ink); }
+.iconbtn[aria-pressed="true"] { color: var(--green-text); background: var(--wash); }
+
+/* Tooltips: icon first, the word on hover. */
+[data-tip] { position: relative; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; z-index: 40; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 3px 8px; border-radius: 4px; background: var(--ink-strong); color: var(--paper); font: 500 12px/16px var(--font); white-space: nowrap; pointer-events: none; }
+[data-tip][data-tip-side="top"]:hover::after, [data-tip][data-tip-side="top"]:focus-visible::after { top: auto; bottom: calc(100% + 6px); }
+[data-tip][data-tip-side="left"]:hover::after { left: auto; right: 0; transform: none; }
+.row .av[data-tip]:hover::after { top: 50%; right: calc(100% + 6px); transform: translateY(-50%); }
+
+/* Row 2: what kind, and how narrow */
+.narrow { display: flex; align-items: center; gap: 4px; height: 40px; min-width: 0; padding: 0 12px 0 10px; border-bottom: 1px solid var(--rule); }
+.tabs { display: flex; align-items: stretch; height: 100%; min-width: 0; overflow: hidden; }
+.tab { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; font: 400 13px/18px var(--font); color: var(--muted); white-space: nowrap; }
+.tab:hover { color: var(--ink); }
+.tab .n { font: 500 12px/16px var(--font); font-variant-numeric: tabular-nums; color: var(--faint); }
+.tab[aria-selected="true"] { color: var(--ink-strong); font-weight: 600; }
+.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; background: var(--green); border-radius: 2px 2px 0 0; }
+.tab[aria-selected="true"] .n { color: var(--muted); }
+.tab[disabled] { opacity: 0.45; cursor: default; }
+.narrow .filters { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+
+/* Menus */
+.menu { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; min-width: 200px; padding: 4px; border-radius: 8px; background: var(--paper); box-shadow: var(--shadow-pop); }
+.menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: 4px; text-align: left; font-size: 13px; }
+.menu button:hover { background: var(--wash); }
+.menu button svg.i { margin-left: auto; color: var(--green-text); visibility: hidden; }
+.menu button[aria-checked="true"] svg.i { visibility: visible; }
+.menu .lbl { padding: 6px 8px 2px; font: 500 12px/16px var(--font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); }
+
+/* Tags: a filter beside the scope, and the asset's own tags in the preview. */
+.menu.tags { width: 264px; padding: 0 0 4px; }
+.menu.tags .find { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-bottom: 1px solid var(--rule); color: var(--faint); }
+.menu.tags .find input { flex: 1; min-width: 0; height: 28px; border: 0; outline: 0; background: none; font-size: 13px; color: var(--ink-strong); }
+.menu.tags .find input::placeholder { color: var(--faint); }
+.menu.tags .list { max-height: 264px; overflow-y: auto; padding: 4px 4px 0; }
+.menu.tags button .n { margin-left: auto; font: 500 12px/16px var(--font); font-variant-numeric: tabular-nums; color: var(--faint); }
+.menu.tags button svg.i { margin-left: 8px; }
+.menu.tags button[aria-checked="true"] { color: var(--ink-strong); font-weight: 600; }
+.menu.tags .none { padding: 10px 12px; font-size: 13px; color: var(--muted); }
+.menu.tags .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; padding: 6px 12px 2px; border-top: 1px solid var(--rule); font-size: 12px; line-height: 16px; color: var(--faint); }
+.menu.tags .foot button { width: auto; height: auto; padding: 0; color: var(--link); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; font-size: 12px; }
+.menu.tags .foot button:hover { background: none; }
+.chip > svg.i:first-child { width: 14px; height: 14px; }
+.taglist { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.tagchip { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 2px; background: var(--tray); font: 500 12px/16px var(--font); color: var(--ink); transition: background-color 120ms; }
+.tagchip:hover { background: var(--hairline); }
+.tagchip[aria-pressed="true"] { background: var(--paper); color: var(--green-text); box-shadow: 0 0 0 1px var(--green); }
+
+/* The time range: how many results sit where in time, and a range to keep. */
+.pop { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; width: 384px; padding: 12px 16px 10px; border-radius: 8px; background: var(--paper); box-shadow: var(--shadow-pop); cursor: default; }
+.pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+.seg { display: inline-flex; padding: 2px; border-radius: 4px; background: var(--tray); }
+.seg button { height: 24px; padding: 0 12px; border-radius: 3px; font: 400 13px/18px var(--font); color: var(--muted); }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--paper); color: var(--ink-strong); font-weight: 600; box-shadow: 0 0 0 1px var(--hairline); }
+.pop .reset { font-size: 12px; line-height: 16px; color: var(--link); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.pop .reset[disabled] { visibility: hidden; }
+#tl { display: block; width: 100%; height: auto; overflow: visible; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+#tl .bar { fill: var(--hairline); transition: fill 120ms; }
+#tl .bar.on { fill: var(--series); }
+#tl .bar.hover { fill: var(--field-edge); }
+#tl .bar.on.hover { fill: var(--series-strong); }
+#tl .band { fill: var(--series-wash); }
+#tl .axis { stroke: var(--hairline); stroke-width: 1; }
+#tl .tick { stroke: var(--hairline); stroke-width: 1; }
+#tl text { font: 500 11px/1 var(--font); fill: var(--faint); font-variant-numeric: tabular-nums; }
+#tl .handle { cursor: ew-resize; outline: none; }
+#tl .handle line { stroke: var(--green); stroke-width: 2; }
+#tl .handle rect { fill: var(--paper); stroke: var(--green); stroke-width: 1.5; }
+#tl .handle .grab { fill: transparent; stroke: none; }
+#tl .handle:focus-visible rect:not(.grab) { fill: var(--green); }
+#tl .tip rect { fill: var(--ink-strong); }
+#tl .tip text { fill: var(--paper); font-weight: 600; }
+.tl-sum { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0 10px; font-size: 12.5px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tl-sum b { font-weight: 600; color: var(--ink-strong); }
+.presets { display: flex; gap: 2px; margin: 0 -8px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.presets button { height: 26px; padding: 0 8px; border-radius: 4px; font-size: 13px; line-height: 18px; color: var(--muted); white-space: nowrap; }
+.presets button:hover { background: var(--wash); color: var(--ink); }
+.presets button[aria-pressed="true"] { background: var(--wash); color: var(--ink-strong); font-weight: 600; }
+
+/* Row 3: results and the selected result */
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 412px; min-height: 0; }
+.body.solo { grid-template-columns: minmax(0, 1fr); }
+.body.solo .preview { display: none; }
+.results { min-height: 0; overflow-y: auto; padding: 4px 0 12px; scroll-padding: 40px 0 12px; }
+.notice { display: flex; align-items: baseline; gap: 8px; margin: 8px 12px 4px; padding: 7px 10px; border-radius: 4px; background: var(--tray); font-size: 13px; line-height: 18px; color: var(--muted); }
+.notice b { font-weight: 600; color: var(--ink-strong); }
+.notice button { color: var(--link); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.section { display: flex; align-items: center; gap: 8px; padding: 12px 18px 4px; font: 500 12px/16px var(--font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); }
+.section .n { letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.row { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 10px; align-items: start; margin: 0 6px; padding: 8px 12px; border-radius: 4px; cursor: default; }
+.row > svg.i { margin-top: 2px; color: var(--muted); }
+.row .t { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.row .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink-strong); }
+.row .tagline { flex: none; font: 500 12px/16px var(--font); color: var(--muted); }
+.row .tagline.draft { color: var(--orange-text); }
+.row .where { display: flex; align-items: baseline; gap: 6px; justify-self: end; max-width: 290px; font-size: 12px; line-height: 20px; color: var(--muted); white-space: nowrap; }
+.row .where .path { overflow: hidden; text-overflow: ellipsis; }
+.row .where .date { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+.row .where .av { flex: none; align-self: center; width: 18px; height: 18px; margin-left: 2px; border-radius: 50%; background: var(--tray); box-shadow: 0 0 0 1px var(--hairline); font: 600 8.5px/18px var(--font); font-style: normal; text-align: center; color: var(--muted); letter-spacing: 0; }
+.row .ev { grid-column: 2 / 4; display: flex; align-items: baseline; gap: 6px; min-width: 0; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--muted); }
+.row .ev .part { flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 46%; color: var(--ink); font-weight: 500; }
+.row .ev .part + .snip { padding-left: 8px; border-left: 1px solid var(--hairline); }
+.row .ev .part span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .ev .part svg.i { width: 13px; height: 13px; color: var(--faint); align-self: center; }
+.row .ev .snip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .ev .more { flex: none; font: 500 12px/16px var(--font); color: var(--faint); }
+.row .missing { grid-column: 2 / 4; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--faint); }
+.row .missing s { text-decoration-thickness: 1px; }
+.row:hover { background: var(--wash); }
+.row[aria-selected="true"] { background: var(--wash); }
+.row[aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--green); }
+.row .who { width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; background: var(--tray); box-shadow: 0 0 0 1px var(--hairline); font: 600 8px/16px var(--font); text-align: center; color: var(--muted); }
+kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--hairline); border-bottom-width: 2px; border-radius: 4px; background: var(--paper); font: 500 11px/1 var(--font); color: var(--muted); }
+.row kbd { margin-left: auto; }
+
+.empty { display: grid; place-items: center; align-content: center; gap: 6px; height: 100%; padding: 0 48px 40px; text-align: center; color: var(--muted); }
+.empty svg.i { width: 28px; height: 28px; stroke-width: 1.2; color: var(--faint); margin-bottom: 6px; }
+.empty h2 { margin: 0; font: 600 16px/20px var(--font); color: var(--ink-strong); }
+.empty p { margin: 0; max-width: 380px; font-size: 13px; line-height: 18px; }
+.empty .acts { display: flex; gap: 8px; margin-top: 10px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; border-radius: 4px; font: 600 14px/20px var(--font); white-space: nowrap; transition: background-color 120ms; }
+.btn.primary { background: var(--green); color: var(--on-green); }
+.btn.primary:hover { background: var(--green-hover); }
+.btn.outline { border: 1px solid var(--field-edge); background: var(--paper); color: var(--ink); }
+.btn.outline:hover { background: var(--wash); }
+.btn kbd { height: 18px; min-width: 18px; border-color: color-mix(in oklch, var(--on-green) 45%, transparent); border-bottom-width: 1px; background: none; color: inherit; }
+.hint-line { padding: 14px 18px 0; font-size: 12px; line-height: 16px; color: var(--faint); }
+.hint-line code { margin: 0 2px; padding: 1px 5px; border-radius: 4px; background: var(--tray); font: 500 11.5px/16px var(--mono); color: var(--muted); }
+
+/* Preview */
+.preview { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; border-left: 1px solid var(--rule); background: var(--canvas); }
+.preview .head { padding: 16px 20px 12px; }
+.crumb { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.crumb svg.i { width: 13px; height: 13px; color: var(--faint); }
+.crumb span { overflow: hidden; text-overflow: ellipsis; }
+.preview h2 { margin: 6px 0 8px; font: 600 20px/26px var(--font); color: var(--ink-strong); text-wrap: balance; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.meta .state { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; color: var(--ink); }
+.meta .state i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.meta .state.draft { color: var(--orange-text); }
+.meta .state.draft i { background: currentColor; }
+.meta .person { display: inline-flex; align-items: center; gap: 5px; }
+.meta .person i { width: 16px; height: 16px; border-radius: 50%; background: var(--tray); box-shadow: 0 0 0 1px var(--hairline); font: 600 8px/16px var(--font); font-style: normal; text-align: center; color: var(--muted); }
+.preview .scroll { min-height: 0; overflow-y: auto; padding: 0 20px 16px; }
+.figure { position: relative; border: 1px solid var(--hairline); border-radius: 4px; background: var(--paper); overflow: hidden; }
+.figure.sheet { padding: 16px 18px 14px; }
+.figure.sheet .sec { display: flex; gap: 8px; font: 500 12px/16px var(--font); color: var(--faint); }
+.figure.sheet h3 { margin: 4px 0 6px; font: 600 16px/20px var(--font); color: var(--ink-strong); }
+.figure.sheet p { margin: 0; font-size: 13px; line-height: 20px; color: var(--ink); }
+.figure.sheet .ghost { display: grid; gap: 7px; margin-top: 12px; }
+.figure.sheet .ghost i { display: block; height: 6px; border-radius: 3px; background: var(--rule); }
+.figure.draw { background: var(--canvas) radial-gradient(var(--texture) 1px, transparent 1px) 0 0 / 12px 12px; }
+.figure.draw svg { display: block; width: 100%; height: auto; }
+.figure.slide { aspect-ratio: 16 / 9; display: grid; align-content: center; gap: 8px; padding: 0 28px; background: var(--paper); }
+.figure.slide::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--green); }
+.figure.slide .no { position: absolute; right: 12px; bottom: 8px; font: 500 11px/16px var(--font); color: var(--faint); font-variant-numeric: tabular-nums; }
+.figure.slide h3 { margin: 0; font: 600 18px/22px var(--font); color: var(--ink-strong); }
+.figure.slide p { margin: 0; font-size: 13px; line-height: 19px; color: var(--ink); }
+.figure.talk { padding: 14px 16px; }
+.figure.talk .line { display: grid; grid-template-columns: 20px 1fr; gap: 10px; }
+.figure.talk .line + .line { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.figure.talk .line i { width: 20px; height: 20px; border-radius: 50%; background: var(--tray); box-shadow: 0 0 0 1px var(--hairline); font: 600 9px/20px var(--font); font-style: normal; text-align: center; color: var(--muted); }
+.figure.talk b { font-weight: 600; color: var(--ink-strong); }
+.figure.talk time { margin-left: 6px; font-size: 12px; color: var(--faint); }
+.figure.talk p { margin: 2px 0 0; font-size: 13px; line-height: 19px; }
+.figure.code { padding: 12px 14px; font: 400 12.5px/20px var(--mono); color: var(--ink); white-space: pre-wrap; word-break: break-all; background: var(--paper); }
+.figure.entry { display: grid; grid-template-columns: 56px 1fr; gap: 14px; align-items: center; padding: 16px; }
+.figure.entry .glyph { display: grid; place-items: center; width: 56px; height: 56px; border: 1px solid var(--hairline); border-radius: 4px; background: var(--canvas); color: var(--ink); }
+.figure.entry .glyph svg.i { width: 26px; height: 26px; stroke-width: 1.3; }
+.figure.entry p { margin: 0; font-size: 13px; line-height: 19px; }
+.cap { margin: 14px 0 6px; font: 500 12px/16px var(--font); letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); }
+.hits { display: grid; gap: 2px; margin: 0 -8px; }
+.hit { position: relative; display: grid; gap: 1px; padding: 6px 8px 6px 12px; border-radius: 4px; text-align: left; }
+.hit:hover { background: var(--wash); }
+.hit[aria-current="true"] { background: var(--wash); }
+.hit[aria-current="true"]::before { content: ""; position: absolute; left: 2px; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: var(--green); }
+.hit .l { display: flex; align-items: center; gap: 5px; font: 500 13px/18px var(--font); color: var(--ink-strong); }
+.hit .l svg.i { width: 13px; height: 13px; color: var(--faint); }
+.hit .l { font-weight: 400; color: var(--ink); }
+.hit[aria-current="true"] .l { font-weight: 600; color: var(--ink-strong); }
+.hit .dot { width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--mark-current); flex: none; }
+.hits .rest { padding: 4px 12px; font-size: 12px; color: var(--faint); }
+.hit .s { font-size: 12.5px; line-height: 18px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.preview .acts { display: flex; align-items: center; gap: 4px; padding: 12px 20px; border-top: 1px solid var(--rule); background: var(--paper); }
+.preview .acts .btn { margin-right: 6px; }
+.preview .acts .used { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+/* Row 4: the keys */
+.keys { display: flex; align-items: center; gap: 16px; height: 36px; padding: 0 14px 0 18px; border-top: 1px solid var(--rule); font-size: 12px; line-height: 16px; color: var(--muted); }
+.keys span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.keys .count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 50; padding: 8px 14px; border-radius: 8px; background: var(--ink-strong); color: var(--paper); font-size: 13px; box-shadow: var(--shadow-pop); }
+
+/* Prototype controls: not part of the design. */
+.proto { position: fixed; left: 16px; right: 16px; bottom: 14px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px; border-radius: 8px; background: oklch(0.2 0 0 / 0.92); color: oklch(0.9 0 0); font: 400 12px/16px var(--font); }
+.proto b { font-weight: 600; color: #fff; letter-spacing: 0.04em; text-transform: uppercase; font-size: 11px; }
+.proto .grp { display: inline-flex; align-items: center; gap: 4px; }
+.proto button { height: 24px; padding: 0 9px; border-radius: 4px; background: oklch(1 0 0 / 0.1); color: #fff; font-size: 12px; }
+.proto button:hover { background: oklch(1 0 0 / 0.2); }
+.proto button[aria-pressed="true"] { background: #fff; color: oklch(0.2 0 0); font-weight: 600; }
+@media (max-width: 900px) { .body { grid-template-columns: minmax(0, 1fr); } .preview { display: none; } .row .where { max-width: 150px; } }
+@media (max-width: 640px) { .scrim { padding-top: 12px; } .dialog { width: calc(100vw - 16px); height: calc(100vh - 84px); } .ask .chip, .keys > span:not(.count), .row .where .path, .narrow .filters .chip { display: none; } .tabs { overflow-x: auto; scrollbar-width: none; } .narrow .filters { flex: none; } .proto .grp:nth-child(3) { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-diagram" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/><path d="M10 7h3a2 2 0 0 1 2 2v5"/></symbol>
+  <symbol id="i-story" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M12 16v4M8 20h8"/></symbol>
+  <symbol id="i-component" viewBox="0 0 24 24"><path d="m12 3 4 4-4 4-4-4zM5 10l4 4-4 4-4-4zM19 10l4 4-4 4-4-4zM12 17l4 4-4 0-4 0z" transform="scale(.9) translate(1.3 1)"/></symbol>
+  <symbol id="i-product" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/></symbol>
+  <symbol id="i-catalog" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-comment" viewBox="0 0 24 24"><path d="M20 15a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-ref" viewBox="0 0 24 24"><path d="M8 4H7a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h1M16 4h1a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 5v14M4 16l3 3 3-3M17 19V5M14 8l3-3 3 3"/></symbol>
+  <symbol id="i-title" viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M9 19h6"/></symbol>
+  <symbol id="i-section" viewBox="0 0 24 24"><path d="M9 4v16M15 4v16M4 9h16M4 15h16"/></symbol>
+  <symbol id="i-element" viewBox="0 0 24 24"><rect x="5" y="6" width="14" height="12" rx="1.5"/></symbol>
+  <symbol id="i-flow" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8"/><path d="M7 12h12M15 8l4 4-4 4"/></symbol>
+  <symbol id="i-step" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10.5 8.5v7l5-3.5z"/></symbol>
+  <symbol id="i-slide" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="1"/><path d="M7 10h6M7 14h9"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m4 11 8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 5v7a3 3 0 0 1-3 3H6M10 11l-4 4 4 4"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 12.3V5a1.5 1.5 0 0 1 1.5-1.5h7.3L20.5 11.7a1.5 1.5 0 0 1 0 2.1l-6.7 6.7a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8" cy="8" r="1.3"/></symbol>
+  <symbol id="i-tab" viewBox="0 0 24 24"><path d="M3 9.5V7a2 2 0 0 1 2-2h5l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
+  <symbol id="i-none" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6M8.5 8.5l5 5M13.5 8.5l-5 5"/></symbol>
+</defs></svg>
+
+<div class="app" aria-hidden="true">
+  <div class="bar"><span class="logo"></span><b>Atlas</b>
+    <button class="opener" id="opener" tabindex="-1"><svg class="i"><use href="#i-search"/></svg>Search<kbd>⌘K</kbd></button><div class="apptabs" id="apptabs"></div></div>
+  <div class="rail"><svg class="i"><use href="#i-home"/></svg><svg class="i"><use href="#i-search"/></svg><svg class="i"><use href="#i-folder"/></svg><svg class="i"><use href="#i-catalog"/></svg><svg class="i"><use href="#i-product"/></svg></div>
+  <div class="home"><h1>Welcome back</h1><p>Your Personal area, shared folders, and the assets you opened recently.</p><div class="cards"><div></div><div></div><div></div><div></div><div></div></div></div>
+</div>
+
+<div class="scrim" id="scrim">
+  <div class="dialog" role="dialog" aria-modal="true" aria-label="Search Atlas">
+    <div class="ask">
+      <svg class="i"><use href="#i-search"/></svg>
+      <span class="context" id="context" hidden><svg class="i" style="width:13px;height:13px"><use href="#i-ref"/></svg>Insert into <b>Solution design: ACME analytics platform</b></span>
+      <input id="q" type="text" role="combobox" aria-expanded="true" aria-controls="list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search titles and content, or type > for actions">
+      <div class="right">
+        <div style="position:relative"><button class="chip" id="tagsChip" aria-haspopup="dialog" aria-expanded="false"><svg class="i"><use href="#i-tag"/></svg><span id="tagsWord">Tags</span><b id="tagsLabel"></b><svg class="i"><use href="#i-down"/></svg></button><div class="menu tags" id="tagsMenu" role="dialog" aria-label="Filter by tag" hidden></div></div>
+        <button class="chip" id="scope" aria-haspopup="menu" aria-expanded="false">In <b id="scopeLabel">Everywhere</b><svg class="i"><use href="#i-down"/></svg></button>
+        <button class="iconbtn" id="close" data-tip="Close (Esc)" data-tip-side="left" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+        <div class="menu" id="scopeMenu" role="menu" hidden></div>
+      </div>
+    </div>
+    <div class="narrow">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Kind"></div>
+      <div class="filters">
+        <div style="position:relative"><button class="chip" id="when" aria-haspopup="dialog" aria-expanded="false"><span id="whenField">Updated</span> <b id="whenLabel">any time</b><svg class="i"><use href="#i-down"/></svg></button><div class="pop" id="whenPop" role="dialog" aria-label="Time range" hidden></div></div>
+        <button class="iconbtn" id="titles" aria-pressed="false" data-tip="Titles only" aria-label="Titles only"><svg class="i"><use href="#i-title"/></svg></button>
+        <button class="iconbtn" id="sort" aria-pressed="false" data-tip="Newest first" aria-label="Newest first"><svg class="i"><use href="#i-sort"/></svg></button>
+      </div>
+    </div>
+    <div class="body">
+      <div class="results" id="list" role="listbox" aria-label="Results"></div>
+      <aside class="preview" id="preview" aria-label="Selected result"></aside>
+    </div>
+    <div class="keys">
+      <span id="moveHint"><kbd>↑</kbd><kbd>↓</kbd> move</span>
+      <span id="enterWrap"><kbd>↵</kbd> <span id="enterHint">open at match</span></span>
+      <span id="tabHint"><kbd>⇧</kbd><kbd>↵</kbd> open tab</span>
+      <span id="editHint"><kbd>⌘</kbd><kbd>↵</kbd> edit</span>
+      <span id="insideHint"><kbd>⌥</kbd><kbd>↑</kbd><kbd>↓</kbd> match inside</span>
+      <span><kbd>esc</kbd> close</span>
+      <span class="count" id="count" role="status" aria-live="polite"></span>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<div class="proto" role="group" aria-label="Prototype controls">
+  <b>Prototype</b>
+  <span class="grp">Opened from <button data-mode="search" aria-pressed="true">⌘K</button><button data-mode="reference">Insert reference</button></span>
+  <span class="grp">Try <button data-try="">recent</button><button data-try="hybrid architecture">hybrid architecture</button><button data-try="disaster recovery">disaster recovery</button><button data-try="soverign">typo: soverign</button><button data-try="how does disaster recovery work in hybrid deployments">a question</button><button data-try="warehouse">warehouse</button><button data-try="&gt;new">&gt; action</button><button data-try="quantum billing">nothing</button></span>
+  <span class="grp">Theme <button data-theme-set="light" aria-pressed="true">light</button><button data-theme-set="dark">dark</button></span>
+</div>
+
+<script>
+/* Sample content written for the prototype. It connects to nothing and saves nothing. */
+const TODAY = new Date("2026-11-30T12:00:00Z");
+const P = (type, id, label, body = "") => ({ type, id, label, body });
+const PEOPLE = { dr: ["Dana Reviewer", "DR"], ba: ["Bea Author", "BA"], cc: ["Chris Colleague", "CC"], aa: ["Alex Admin", "AA"], me: ["You", "ME"] };
+const ASSETS = [
+  { id: "a1", kind: "doc", title: "Hybrid architecture", path: "Public / Platform / Reference architectures", area: "public", state: "Published", version: 4, updated: "2026-11-20", owner: "dr", used: 14, parts: [
+    P("section", "s-overview", "Overview", "The control plane runs in the vendor cloud and the data plane runs beside the customer's data. Nothing leaves the customer network except metadata."),
+    P("section", "s-planes", "Control plane and data plane", "The gateway opens one outbound connection. The hybrid architecture needs no inbound firewall rule."),
+    P("section", "s-dr", "Disaster recovery", "The standby region takes over within fifteen minutes. Disaster recovery is rehearsed every quarter and the last rehearsal is recorded in the runbook."),
+    P("section", "s-sovereign", "Sovereign deployment", "A sovereign deployment keeps keys and data inside the customer's jurisdiction. Operators are residents of that jurisdiction.") ] },
+  { id: "a2", kind: "doc", title: "Hybrid architecture", path: "Personal / Drafts", area: "personal", state: "Draft", copy: true, updated: "2026-11-22", owner: "me", used: 0, parts: [
+    P("section", "s-overview", "Overview", "The control plane runs in the vendor cloud and the data plane runs beside the customer's data."),
+    P("section", "s-dr", "Disaster recovery", "The standby region takes over within fifteen minutes. Open point: confirm the tested value with operations.") ] },
+  { id: "a3", kind: "diagram", title: "Hybrid reference architecture", path: "Public / Platform / Diagrams", area: "public", state: "Published", version: 7, updated: "2026-11-18", owner: "dr", used: 22, parts: [
+    P("element", "control-plane", "Control plane", "Tenant management, catalog and scheduling in the vendor cloud."),
+    P("element", "gateway", "Data gateway", "Outbound only. Carries queries to the data plane."),
+    P("element", "customer-vpc", "Customer network", "The data plane and the governed marts."),
+    P("element", "standby", "Standby region", "Warm copy for disaster recovery."),
+    P("flow", "control-plane -> gateway", "metadata only", ""),
+    P("step", "step-3", "Fail over to the standby region", "When the primary region is lost, the gateway reconnects to the standby region and the hybrid setup keeps serving.") ] },
+  { id: "a4", kind: "doc", title: "Deployment tiers", path: "Public / Platform", area: "public", state: "Published", version: 2, updated: "2026-11-12", owner: "cc", used: 6, parts: [
+    P("section", "s-tiers", "Tiers", "Each tier lists its hybrid options and the architecture differs per tier. Capacity planning is reviewed monthly."),
+    P("section", "s-rpo", "Recovery objectives", "Recovery of a failed node is automatic. A disaster affecting two regions at once is outside every tier.") ] },
+  { id: "a5", kind: "story", title: "Customer pitch: sovereign cloud", path: "Shared / Pitches", area: "shared", state: "Draft", updated: "2026-11-28", owner: "ba", used: 0, parts: [
+    P("slide", "s-why", "Why now", "Regulators ask where the keys live."),
+    P("slide", "s-promise", "The promise", "One platform, your jurisdiction, no lock-in."),
+    P("slide", "s-picture", "The architecture in one picture", "A hybrid architecture: control in the cloud, data at home."),
+    P("slide", "s-dr", "Disaster recovery in fifteen minutes", "The standby region takes over. We rehearse it every quarter."),
+    P("slide", "s-next", "Next steps", "A two-week proof on your data.") ] },
+  { id: "a6", kind: "doc", title: "Runbook: region failover", path: "Public / Operations", area: "public", state: "Published", version: 9, updated: "2026-10-30", owner: "aa", used: 3, parts: [
+    P("section", "s-before", "Before you start", "Confirm the incident with the duty manager. Disaster recovery starts only on their word."),
+    P("section", "s-failover", "Failover", "Promote the standby region, then repoint the gateway."),
+    P("section", "s-verify", "Verify", "Run the smoke queries and compare row counts with the warehouse.") ] },
+  { id: "a7", kind: "diagram", title: "Lakehouse on AWS", path: "Public / Examples", area: "public", state: "Published", version: 3, updated: "2026-10-02", owner: "dr", used: 9, parts: [
+    P("element", "s3-landing", "Landing bucket", "Raw files arrive here first."),
+    P("element", "jobs", "Transformation jobs", "Clean and conform."),
+    P("element", "snow-wh", "Snowflake warehouse", "Serves the governed marts to the BI layer."),
+    P("element", "bi", "BI layer", "Dashboards and governed self-service."),
+    P("flow", "s3-landing -> jobs", "nightly batch load", ""),
+    P("step", "step-2", "Model it in the engine", "Model it in the engine before the dashboards read it.") ] },
+  { id: "a8", kind: "doc", title: "Data residency FAQ", path: "Public / Security", area: "public", state: "Published", version: 5, updated: "2026-11-05", owner: "aa", used: 11, parts: [
+    P("section", "q-where", "Where is customer data stored?", "In the region the customer chooses. A sovereign deployment adds local key custody."),
+    P("section", "q-who", "Who can access it?", "Named operators, with every access recorded.") ] },
+  { id: "a9", kind: "component", title: "Standby region", path: "Public / Components", area: "public", state: "Published", version: 2, updated: "2026-09-14", owner: "dr", used: 17, parts: [
+    P("element", "replica", "Warm replica", "Replicated every five minutes for disaster recovery."), P("element", "dns", "Failover address", "Switches when the primary is lost.") ] },
+  { id: "a10", kind: "doc", title: "Solution design: ACME analytics platform", path: "Shared / ACME", area: "shared", state: "Draft", updated: "2026-11-27", owner: "me", used: 0, parts: [
+    P("section", "s-context", "Context", "ACME consolidates four reporting systems into one platform."),
+    P("section", "s-arch", "Target architecture", "A hybrid architecture with the data plane in ACME's own network and a warehouse per business unit."),
+    P("section", "s-ops", "Operations", "Disaster recovery follows the standard runbook.") ] },
+  { id: "a11", kind: "diagram", title: "ACME target architecture", path: "Shared / ACME", area: "shared", state: "Draft", updated: "2026-11-26", owner: "me", used: 1, parts: [
+    P("element", "erp", "ERP", "Source of orders and invoices."), P("element", "wh", "Finance warehouse", "Governed marts for finance."), P("element", "portal", "Reporting portal", "") ] },
+  { id: "a12", kind: "story", title: "Platform overview for executives", path: "Public / Stories", area: "public", state: "Published", version: 1, updated: "2026-08-19", owner: "ba", used: 4, parts: [
+    P("slide", "s-one", "One platform", "Ingest, govern, analyse."), P("slide", "s-run", "Runs where you need it", "Cloud, hybrid or sovereign.") ] },
+  { id: "a13", kind: "product", title: "Answers Assistant", path: "Public / Products / Analytics", area: "public", state: "Published", version: 3, updated: "2026-11-01", owner: "cc", used: 8, parts: [
+    P("card", "card", "Summary", "Conversational answers over governed data. Available in hybrid deployments from the next release.") ] },
+  { id: "a14", kind: "image", title: "Region map, Europe", path: "Public / Media", area: "public", state: "Published", version: 1, updated: "2026-07-03", owner: "aa", used: 5, parts: [
+    P("card", "alt", "Description", "Map of the European regions with the standby pairs.") ] },
+  { id: "a15", kind: "doc", title: "Reference architectures", path: "Public / Platform", area: "public", state: "Published", version: 6, updated: "2026-08-20", owner: "dr", used: 2, parts: [
+    P("section", "s-list", "Catalogue", "Five patterns for analytics platforms, each with its trade-offs.") ] },
+  { id: "a16", kind: "doc", title: "Stakeholder register", path: "Shared / ACME", area: "shared", state: "Draft", updated: "2026-06-01", owner: "me", used: 0, parts: [
+    P("section", "s-people", "People", "The architecture board meets monthly. The sponsor signs off budget changes.") ] },
+  { id: "a17", kind: "doc", title: "Security baseline", path: "Public / Security", area: "public", state: "Published", version: 12, updated: "2026-11-15", owner: "aa", used: 19, parts: [
+    P("section", "s-keys", "Key management", "Keys are rotated every ninety days. Sovereign tenants hold their own root key."),
+    P("section", "s-net", "Network", "The gateway is the only path into a hybrid data plane.") ] },
+  { id: "a18", kind: "catalog", title: "Snowflake Warehouse", path: "Catalog / snowflake", area: "public", state: "Published", updated: "2026-05-02", owner: "aa", used: 31, parts: [P("card", "entry", "Entry", "catalog/snowflake/warehouse")] },
+  { id: "a19", kind: "catalog", title: "Data warehouse", path: "Catalog / generic", area: "public", state: "Published", updated: "2026-05-02", owner: "aa", used: 44, parts: [P("card", "entry", "Entry", "catalog/generic/data-warehouse")] },
+  { id: "a20", kind: "catalog", title: "Disaster Recovery", path: "Catalog / aws / migration", area: "public", state: "Published", updated: "2026-05-02", owner: "aa", used: 3, parts: [P("card", "entry", "Entry", "catalog/aws/migration/disaster-recovery")] },
+];
+const CREATED = { a1: "2025-03-18", a2: "2026-11-21", a3: "2025-05-06", a4: "2025-09-02", a5: "2026-11-10", a6: "2025-06-24", a7: "2025-11-11", a8: "2026-01-27", a9: "2025-07-15", a10: "2026-10-19", a11: "2026-10-28", a12: "2026-04-14", a13: "2026-02-02", a14: "2026-07-03", a15: "2025-02-25", a16: "2026-06-01", a17: "2025-04-01", a18: "2025-01-20", a19: "2025-01-20", a20: "2025-01-20" };
+for (const a of ASSETS) a.created = CREATED[a.id];
+// A longer history, so the timeline has something to show: [kind, title, path, area, created, updated, owner, published, parts].
+[
+  ["doc", "Glossary", "Public / Platform", "public", "2025-01-15", "2026-08-05", "dr", 1, [["section", "s-h", "Hybrid", "Control plane in the cloud, data plane at home."], ["section", "s-a", "Architecture", "How the parts of a platform fit together."]]],
+  ["doc", "Architecture decision: outbound-only gateway", "Public / Platform / Decisions", "public", "2025-02-11", "2025-03-04", "dr", 1, [["section", "s-d", "Decision", "The hybrid architecture uses one outbound connection from the customer network."]]],
+  ["doc", "Architecture decision: per-tenant keys", "Public / Platform / Decisions", "public", "2025-04-08", "2025-04-22", "aa", 1, [["section", "s-d", "Decision", "Each tenant holds its own key. Sovereign tenants hold the root key."]]],
+  ["doc", "Capacity planning guide", "Public / Operations", "public", "2025-05-19", "2026-02-10", "cc", 1, [["section", "s-s", "Sizing", "Size the warehouse for month-end peaks. A hybrid data plane is sized by the customer."]]],
+  ["diagram", "Network paths", "Public / Platform / Diagrams", "public", "2025-06-03", "2025-09-18", "dr", 1, [["element", "gw", "Gateway", "Outbound only."], ["element", "pl", "Private link", "Optional."], ["step", "st-1", "One way out", "In the hybrid architecture, traffic leaves through the gateway only."]]],
+  ["doc", "Onboarding checklist", "Public / Operations", "public", "2025-07-01", "2026-01-15", "aa", 1, [["section", "s-a", "Access", "Request access to the platform architecture board."]]],
+  ["doc", "Backup and restore", "Public / Operations", "public", "2025-08-12", "2026-06-30", "aa", 1, [["section", "s-r", "Restore test", "A restore is part of every disaster recovery rehearsal."]]],
+  ["story", "Hybrid in five slides", "Public / Stories", "public", "2025-09-09", "2025-10-02", "ba", 1, [["slide", "s-1", "Why hybrid", "Data stays, control moves."], ["slide", "s-2", "The architecture", "A hybrid architecture in one sentence."]]],
+  ["doc", "Release notes 2025.4", "Public / Platform", "public", "2025-10-20", "2025-10-20", "cc", 1, [["section", "s-n", "Operations", "Disaster recovery rehearsal results are now recorded per region."]]],
+  ["doc", "Pricing notes", "Shared / ACME", "shared", "2025-11-14", "2025-12-01", "me", 0, [["section", "s-p", "Options", "The hybrid option adds a gateway fee. The architecture review is free."]]],
+  ["diagram", "Finance data flows", "Shared / ACME", "shared", "2025-12-05", "2026-03-12", "me", 0, [["element", "ledger", "Ledger", "Source of postings."], ["element", "fwh", "Finance warehouse", "Month-end marts."]]],
+  ["doc", "Architecture review: ACME", "Shared / ACME", "shared", "2026-01-20", "2026-02-03", "dr", 0, [["section", "s-o", "Outcome", "The review board accepted the hybrid architecture with two conditions."]]],
+  ["doc", "Region launch plan", "Public / Operations", "public", "2026-02-16", "2026-04-01", "aa", 1, [["section", "s-p", "Prerequisites", "The new region needs a standby pair for disaster recovery."]]],
+  ["doc", "Sovereign cloud FAQ", "Public / Security", "public", "2026-03-09", "2026-09-22", "aa", 1, [["section", "q-1", "Is hybrid available?", "Yes. The hybrid architecture is available in a sovereign deployment."]]],
+  ["component", "Data gateway", "Public / Components", "public", "2026-03-23", "2026-05-11", "dr", 1, [["element", "agent", "Gateway agent", "Runs in the customer network."], ["element", "tunnel", "Outbound tunnel", "The only path of the hybrid architecture."]]],
+  ["doc", "Incident review: March failover", "Public / Operations", "public", "2026-04-02", "2026-04-09", "aa", 1, [["section", "s-t", "Timeline", "Disaster recovery took eleven minutes from the first alert."]]],
+  ["doc", "Warehouse sizing worksheet", "Shared / ACME", "shared", "2026-05-06", "2026-05-28", "me", 0, [["section", "s-i", "Inputs", "Rows per day, retention, and peak users per warehouse."]]],
+  ["doc", "Architecture principles", "Public / Platform", "public", "2026-06-15", "2026-10-12", "dr", 1, [["section", "s-1", "Keep data where it is", "Prefer a hybrid architecture where data cannot move."]]],
+  ["story", "Quarterly business review", "Shared / Pitches", "shared", "2026-07-07", "2026-07-21", "ba", 0, [["slide", "s-p", "Platform", "Architecture changes this quarter: the hybrid gateway moved to general availability."]]],
+  ["diagram", "Sovereign region layout", "Public / Platform / Diagrams", "public", "2026-08-18", "2026-11-03", "dr", 1, [["element", "kv", "Key vault", "Held by the customer."], ["element", "ops", "Local operators", "Residents of the jurisdiction."]]],
+  ["doc", "Meeting notes: architecture board, September", "Shared / ACME", "shared", "2026-09-03", "2026-09-03", "me", 0, [["section", "s-d", "Decisions", "The hybrid architecture for the finance unit is approved."]]],
+  ["doc", "Migration plan", "Shared / ACME", "shared", "2026-10-06", "2026-11-21", "me", 0, [["section", "s-o", "Order", "Move the warehouse first, then the reports. Disaster recovery is set up before cut-over."]]],
+].forEach(([kind, title, path, area, created, updated, owner, published, parts], i) => ASSETS.push({ id: "b" + i, kind, title, path, area, created, updated, owner, state: published ? "Published" : "Draft", version: published ? 1 + (i % 4) : undefined, used: (i * 3) % 7, parts: parts.map((x) => P(...x)) }));
+const COMMENTS = [
+  { id: "c1", kind: "comment", title: "Bea Author on Hybrid architecture", on: "a1", part: "s-dr", partLabel: "Disaster recovery", path: "Public / Platform / Reference architectures", area: "public", updated: "2026-11-24", owner: "ba", state: "Open", thread: [["ba", "24 Nov", "Is fifteen minutes the tested value or the target? The runbook says twelve."], ["dr", "25 Nov", "Tested in October. I will add the rehearsal date."]] },
+  { id: "c2", kind: "comment", title: "Chris Colleague on Lakehouse on AWS", on: "a7", part: "snow-wh", partLabel: "Snowflake warehouse", path: "Public / Examples", area: "public", updated: "2026-10-09", owner: "cc", state: "Resolved", thread: [["cc", "9 Oct", "Should the warehouse sit inside the customer network in the hybrid variant?"]] },
+];
+const ACTIONS = [
+  ["New diagram", "plus", "Create"], ["New document", "plus", "Create"], ["New story", "plus", "Create"], ["New folder", "folder", "Create"],
+  ["Go to Catalog", "catalog", "Go"], ["Go to Home", "home", "Go"], ["Settings", "settings", "App"], ["Switch theme", "theme", "App"],
+].map(([title, icon, group], i) => ({ id: "x" + i, kind: "action", title, icon, group }));
+const RECENT = ["a10", "a11", "a1", "a5", "a17"];
+const KINDS = { doc: ["Documents", "doc", "Document"], diagram: ["Diagrams", "diagram", "Diagram"], story: ["Stories", "story", "Story"], component: ["Components", "component", "Component"], product: ["Products", "product", "Product"], image: ["Images", "image", "Image"], catalog: ["Catalog", "catalog", "Catalog entry"], comment: ["Comments", "comment", "Comment"] };
+const PART_ICON = { section: "section", element: "element", flow: "flow", step: "step", slide: "slide", card: "doc" };
+const PART_WORD = { section: "Section", element: "Element", flow: "Flow", step: "Story step", slide: "Slide", card: "Card" };
+const REF_TYPES = { all: "All", asset: "Whole assets", element: "Elements", section: "Sections", slide: "Slides", step: "Story steps" };
+
+/* A small stand-in for the server's ranked search (contract 2): tiers, then score; a ladder when nothing matches. */
+const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const stem = (w) => (w.length > 4 ? w.replace(/(ies)$/, "y").replace(/(es|s)$/, "") : w).replace(/(ing|ed)$/, (m) => (w.length > 6 ? "" : m));
+const STOP = new Set("a an and are as at be by do does for from how in is it of on or the to what when where which who why with".split(" "));
+const tokens = (s) => fold(s).match(/[\p{L}\p{N}]+/gu) ?? [];
+// Tags are free text on any asset; two tags are the same when they match ignoring case.
+const TAGS = { a1: ["reference", "hybrid", "platform"], a2: ["hybrid"], a3: ["reference", "hybrid", "platform"], a4: ["platform", "operations"], a5: ["pitch", "sovereign", "ACME"], a6: ["operations", "runbook"], a7: ["example", "lakehouse"], a8: ["security", "sovereign"], a9: ["reference", "operations"], a10: ["customer", "ACME"], a11: ["customer", "ACME"], a12: ["pitch"], a13: ["product"], a14: ["media"], a15: ["reference", "platform"], a16: ["customer", "ACME"], a17: ["security", "platform"], a18: [], a19: [], a20: [] };
+const tagsFor = (a) => [...new Set([/Decisions/.test(a.path) && "decision", /Platform/.test(a.path) && "platform", /Operations/.test(a.path) && "operations", /Security/.test(a.path) && "security", /ACME/.test(a.path) && "customer", /ACME/.test(a.path) && "ACME", /Stories|Pitches/.test(a.path) && "pitch", /Components/.test(a.path) && "reference", /hybrid/i.test(a.title) && "hybrid", /sovereign/i.test(a.title) && "sovereign", /runbook|incident|backup/i.test(a.title) && "runbook"].filter(Boolean))];
+for (const a of ASSETS) a.tags = TAGS[a.id] ?? tagsFor(a);
+for (const c of COMMENTS) c.created = c.updated;
+const LEXICON = new Map();
+for (const a of ASSETS) for (const t of [a.title, ...a.parts.flatMap((p) => [p.label, p.body])]) for (const w of tokens(t)) if (w.length >= 4) LEXICON.set(w, (LEXICON.get(w) ?? 0) + 1);
+const distance = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
+const has = (text, word, prefix) => tokens(text).some((t) => t === word || stem(t) === stem(word) || (prefix && t.startsWith(word)));
+function ranges(text, words, typing) {
+  const out = []; const re = /[\p{L}\p{N}]+/gu; let m;
+  while ((m = re.exec(text))) { const t = fold(m[0]); if (words.some((w, i) => t === w || stem(t) === stem(w) || (typing && i === words.length - 1 && t.startsWith(w)))) {
+    const last = out[out.length - 1];
+    // Neighbouring hits read as one phrase.
+    if (last && /^\s+$/.test(text.slice(last[1], m.index))) last[1] = m.index + m[0].length; else out.push([m.index, m.index + m[0].length]); } }
+  return out;
+}
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function marked(text, words, typing = false, max = 0) {
+  let rs = ranges(text, words, typing), start = 0, end = text.length, pre = "", post = "";
+  if (max && text.length > max) { const first = rs[0]?.[0] ?? 0; start = Math.max(0, Math.min(first - 36, text.length - max)); if (start > 0) start = text.indexOf(" ", start) + 1 || start; end = Math.min(text.length, start + max); pre = start > 0 ? "…" : ""; post = end < text.length ? "…" : ""; }
+  let html = "", at = start;
+  for (const [a, b] of rs) { if (a < start || b > end) continue; html += esc(text.slice(at, a)) + "<mark>" + esc(text.slice(a, b)) + "</mark>"; at = b; }
+  return pre + html + esc(text.slice(at, end)) + post;
+}
+const days = (d) => (TODAY - new Date(d)) / 864e5;
+const fmt = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: days(d) > 330 ? "numeric" : undefined });
+
+function evaluate(asset, words, typing, any) {
+  const need = words.filter((w) => !STOP.has(w) || words.every((x) => STOP.has(x)));
+  if (!need.length) return null;
+  const last = need[need.length - 1];
+  const inTitle = need.map((w) => has(asset.title, w, typing && w === last));
+  const inLabels = need.map((w) => asset.parts.some((p) => has(p.label, w, typing && w === last)));
+  const inBody = need.map((w) => asset.parts.some((p) => has(p.body, w, typing && w === last)));
+  const covered = need.filter((_, i) => inTitle[i] || inLabels[i] || inBody[i]);
+  if (!any && covered.length < need.length) return null;
+  if (any && covered.length < Math.ceil(need.length / 2)) return null;
+  const tier = any ? 4 : fold(asset.title) === need.join(" ") || fold(asset.title) === words.join(" ") ? 0 : inTitle.every(Boolean) ? 1 : need.every((_, i) => inTitle[i] || inLabels[i]) ? 2 : 3;
+  const parts = asset.parts.map((p, i) => {
+    const l = need.filter((w) => has(p.label, w, typing && w === last)).length, b = need.filter((w) => has(p.body, w, typing && w === last)).length;
+    const both = need.filter((w) => has(p.label + " " + p.body, w, typing && w === last)).length;
+    return { part: p, at: i, score: l * 4 + b + (both === need.length ? 3 : 0) + (l === need.length ? 4 : 0) };
+  }).filter((x) => x.score > 0).sort((x, y) => y.score - x.score || x.at - y.at);
+  let score = inTitle.filter(Boolean).length * 10 + inLabels.filter(Boolean).length * 4 + inBody.filter(Boolean).length + (parts[0]?.score ?? 0) * 0.3;
+  score *= (1 + 0.2 * Math.exp(-days(asset.updated) / 180)) * (asset.state === "Published" ? 1.1 : 1);
+  return { asset, tier, score, covered: covered.length, missing: need.filter((w) => !covered.includes(w)), parts, words: need };
+}
+function searchAssets(query, typing) {
+  const words = [...new Set(tokens(query))];
+  if (!words.length) return { stage: "none", hits: [], words };
+  const run = (ws, any) => ASSETS.map((a) => evaluate(a, ws, typing && !any, any)).filter(Boolean)
+    .sort((x, y) => (any ? y.covered - x.covered : x.tier - y.tier) || y.score - x.score || new Date(y.asset.updated) - new Date(x.asset.updated));
+  let hits = run(words, false);
+  if (hits.length) return { stage: "all", hits, words };
+  for (const [i, w] of words.entries()) {
+    if (w.length < 4 || LEXICON.has(w) || STOP.has(w)) continue;
+    const near = [...LEXICON].map(([cand, n]) => [cand, distance(w, cand), n]).filter(([c, d]) => d <= 2 && Math.abs(c.length - w.length) <= 2).sort((a, b) => a[1] - b[1] || b[2] - a[2])[0];
+    if (!near) continue;
+    const fixed = words.map((x, at) => (at === i ? near[0] : x));
+    hits = run(fixed, false);
+    if (hits.length) return { stage: "corrected", corrected: fixed.join(" "), hits, words: fixed };
+  }
+  if (words.filter((w) => !STOP.has(w)).length >= 3) { hits = run(words, true); if (hits.length) return { stage: "any", hits, words }; }
+  return { stage: "none", hits: [], words };
+}
+function searchComments(words) {
+  const need = words.filter((w) => !STOP.has(w));
+  return COMMENTS.filter((c) => need.length && need.every((w) => c.thread.some((t) => has(t[2], w, true)) || has(c.partLabel, w, true)));
+}
+
+/* State */
+const S = { opened: [], shown: null, mode: "search", q: "", tab: "all", scope: "all", tags: [], tagCounts: new Map(), tagFind: "", dateField: "updated", from: null, to: null, preset: null, timeBase: [], titles: false, newest: false, sel: 0, part: null, picked: false, rows: [], literal: false };
+const $ = (id) => document.getElementById(id);
+const icon = (name, cls = "i") => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
+const SCOPES = [["all", "Everywhere"], ["public", "Public"], ["shared", "Shared with me"], ["personal", "Personal"]];
+const DAY = 864e5;
+const PRESETS = [["any", "Any time"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"], ["year", "This year"]];
+const when = (x) => +new Date(x[S.dateField] ?? x.updated);
+const tagKey = (t) => t.toLowerCase();
+const tagsOf = (x) => (x.tags ?? ASSETS.find((a) => a.id === x.on)?.tags ?? []);
+const hasTags = (x) => S.tags.every((key) => tagsOf(x).some((t) => tagKey(t) === key));
+const inRange = (x) => (S.from == null || when(x) >= S.from) && (S.to == null || when(x) <= S.to);
+
+function compute() {
+  const q = S.q.trim();
+  if (S.mode === "search" && q.startsWith(">")) {
+    const w = tokens(q.slice(1));
+    const rows = ACTIONS.filter((a) => w.every((x) => tokens(a.title).some((t) => t.startsWith(x)))).map((a) => ({ type: "action", item: a, words: w }));
+    S.timeBase = [];
+    return { rows, sections: [["Actions", rows]], tabs: null, stage: "actions", words: w };
+  }
+  if (!q) {
+    S.timeBase = [];
+    if (S.mode === "reference") { const rows = ["a3", "a7", "a1", "a9"].map((id) => ({ type: "asset", hit: { asset: ASSETS.find((a) => a.id === id), parts: [], words: [], tier: 9 } })); return { rows, sections: [["Used recently in your documents", rows]], tabs: null, stage: "recent", words: [] }; }
+    const recent = RECENT.map((id) => ({ type: "asset", recent: true, hit: { asset: ASSETS.find((a) => a.id === id), parts: [], words: [], tier: 9 } }));
+    const acts = ACTIONS.slice(0, 4).map((a) => ({ type: "action", item: a, words: [] }));
+    return { rows: [...recent, ...acts], sections: [["Recent", recent], ["Actions", acts]], tabs: null, stage: "recent", words: [] };
+  }
+  const found = S.literal ? { stage: "none", hits: [], words: tokens(q) } : searchAssets(q, true);
+  const scoped = found.hits.filter((h) => (S.scope === "all" || h.asset.area === S.scope) && hasTags(h.asset) && (!S.titles || h.tier <= 1) && (S.mode !== "reference" || !["catalog", "image", "product"].includes(h.asset.kind)));
+  const scopedComments = S.mode === "search" && !S.titles ? searchComments(found.words).filter((c) => (S.scope === "all" || c.area === S.scope) && hasTags(c)) : [];
+  // The timeline counts what the search found in the open tab, before the time range narrows it.
+  S.timeBase = [...scoped.filter((h) => S.mode === "reference" || S.tab === "all" || h.asset.kind === S.tab).map((h) => h.asset), ...(S.tab === "all" || S.tab === "comment" ? scopedComments : [])].map(when);
+  let hits = scoped.filter((h) => inRange(h.asset));
+  let comments = scopedComments.filter(inRange);
+  // Each tag's count: the results of the open tab that carry it (what remains when it is added).
+  S.tagCounts = new Map();
+  for (const h of hits) if (S.mode === "reference" || S.tab === "all" || h.asset.kind === S.tab) for (const t of h.asset.tags) { const e = S.tagCounts.get(tagKey(t)) ?? { label: t, n: 0 }; e.n += 1; S.tagCounts.set(tagKey(t), e); }
+  if (S.mode === "reference") {
+    // Reference lookup: parts are first-class results; catalog and comments are other pickers' business here.
+    hits = hits.filter((h) => h.asset.kind !== "catalog" && h.asset.kind !== "image" && h.asset.kind !== "product");
+    const rows = [];
+    for (const h of hits) {
+      if (h.tier <= 1) rows.push({ type: "asset", hit: h, ref: "asset" });
+      for (const p of h.parts.filter((x) => x.score >= 4 && x.part.type !== "card" && x.part.type !== "flow")) rows.push({ type: "part", hit: h, part: p, ref: p.part.type });
+    }
+    const counts = { all: rows.length }; for (const r of rows) counts[r.ref] = (counts[r.ref] ?? 0) + 1;
+    const shown = rows.filter((r) => S.tab === "all" || r.ref === S.tab);
+    const whole = shown.filter((r) => r.type === "asset"), parts = shown.filter((r) => r.type === "part");
+    return { rows: [...whole, ...parts], sections: [["Whole assets", whole], ["Parts", parts]], tabs: Object.entries(REF_TYPES).map(([id, label]) => [id, label, counts[id] ?? 0]), stage: found.stage, corrected: found.corrected, words: found.words };
+  }
+  const counts = { all: hits.length + comments.length, comment: comments.length };
+  for (const h of hits) counts[h.asset.kind] = (counts[h.asset.kind] ?? 0) + 1;
+  if (S.tab !== "all") { hits = hits.filter((h) => h.asset.kind === S.tab); if (S.tab !== "comment") comments = []; }
+  if (S.newest) hits = [...hits].sort((a, b) => when(b.asset) - when(a.asset));
+  // Catalog entries are building blocks, not answers: they follow the assets unless their tab is chosen.
+  const asRow = (h) => ({ type: "asset", hit: h });
+  const isCat = (h) => h.asset.kind === "catalog" && S.tab !== "catalog";
+  const named = hits.filter((h) => h.tier <= 2 && !isCat(h)).map(asRow), text = hits.filter((h) => h.tier === 3 && !isCat(h)).map(asRow), close = hits.filter((h) => h.tier === 4 && !isCat(h)).map(asRow), cat = hits.filter(isCat).map(asRow);
+  const cm = comments.map((c) => ({ type: "comment", item: c, words: found.words }));
+  const sections = S.newest ? [["Newest first", hits.filter((h) => !isCat(h)).map(asRow)], ["Catalog", cat], ["Comments", cm]] : [["Titles and headings", named], ["In the text", text], ["Closest matches", close], ["Catalog", cat], ["Comments", cm]];
+  const rows = sections.flatMap((s) => s[1]);
+  const tabs = [["all", "All", counts.all], ...Object.entries(KINDS).map(([id, k]) => [id, k[0], counts[id] ?? 0]).filter(([id, , n]) => n > 0 || id === S.tab)];
+  return { rows, sections, tabs, stage: found.stage, corrected: found.corrected, words: found.words };
+}
+
+function render() {
+  const R = compute(); S.rows = R.rows; S.sel = Math.min(S.sel, Math.max(0, R.rows.length - 1));
+  // tabs
+  const tabs = $("tabs");
+  tabs.innerHTML = R.tabs ? R.tabs.map(([id, label, n]) => `<button class="tab" role="tab" data-tab="${id}" aria-selected="${S.tab === id}" ${n === 0 && id !== "all" ? "disabled" : ""}>${label}<span class="n">${n}</span></button>`).join("") : `<span class="tab" style="cursor:default">${R.stage === "actions" ? "Actions" : S.mode === "reference" ? "Pick what to insert" : "Jump back in"}</span>`;
+  document.querySelector(".narrow .filters").style.visibility = R.tabs ? "visible" : "hidden";
+  // list
+  let html = "";
+  const filtered = S.scope !== "all" || S.tags.length > 0 || S.from != null || S.to != null || S.titles || S.tab !== "all";
+  if (R.stage === "corrected") html += `<div class="notice"><span>Showing results for <b>${esc(R.corrected)}</b>.</span><button data-literal>Search for “${esc(S.q.trim())}” instead</button></div>`;
+  if (R.stage === "any" && R.rows.length) html += `<div class="notice"><span>No asset holds every word. Showing the closest, most words first.</span></div>`;
+  let index = 0;
+  for (const [label, rows] of R.sections) {
+    if (!rows.length) continue;
+    html += `<div class="section" role="presentation">${label}<span class="n">${rows.length}</span></div>`;
+    for (const r of rows) html += rowHtml(r, index++, R);
+  }
+  if (!R.rows.length) {
+    html = `<div class="empty">${icon("none")}<h2>Nothing matches “${esc(S.q.trim())}”</h2><p>${filtered ? "No result with these filters. The search itself may still have matches." : "No title, heading, text or comment you can read holds these words. Check the spelling, or try fewer words."}</p><div class="acts">${filtered ? `<button class="btn outline" data-clear>Clear filters</button>` : ""}${S.literal ? `<button class="btn outline" data-unliteral>Allow close spellings</button>` : ""}${S.mode === "search" && !filtered && !S.literal ? `<button class="btn outline" data-new>${icon("plus")}New document “${esc(S.q.trim())}”</button>` : ""}</div></div>`;
+  } else if (R.stage === "recent" && S.mode === "search") html += `<div class="hint-line">Narrow as you type with <code>kind:story</code> <code>in:public</code> <code>tag:security</code> (each followed by a space), or run an action with <code>&gt;</code></div>`;
+  $("list").innerHTML = html;
+  document.querySelector(".body").classList.toggle("solo", !R.rows.length);
+  for (const id of ["moveHint", "enterWrap"]) $(id).hidden = !R.rows.length;
+  $("count").textContent = R.stage === "recent" || R.stage === "actions" ? "" : R.rows.length ? `${R.rows.length} result${R.rows.length === 1 ? "" : "s"}` : "No results";
+  $("enterHint").textContent = S.mode === "reference" ? "insert" : R.stage === "actions" ? "run" : R.stage === "recent" ? "open" : "open at match";
+  $("editHint").hidden = S.mode === "reference" || R.stage === "actions" || !R.rows.length;
+  $("tabHint").hidden = R.stage === "actions" || !R.rows.length;
+  $("insideHint").hidden = S.mode === "reference" || R.stage === "actions" || R.stage === "recent" || !R.rows.length;
+  select(S.sel, false);
+  drawWhen();
+  drawTags();
+}
+
+const intab = (a) => (S.opened.includes(a.id) ? `<i class="intab" data-tip="Open in a tab" data-tip-side="left" aria-label="Open in a tab">${icon("tab")}</i>` : "");
+const avatar = (id) => `<i class="av" data-tip="Owner: ${PEOPLE[id][0]}" data-tip-side="left" aria-label="Owner: ${PEOPLE[id][0]}">${PEOPLE[id][1]}</i>`;
+function rowHtml(r, i, R) {
+  if (r.type === "action") return `<div class="row" role="option" id="r${i}" data-i="${i}">${icon(r.item.icon)}<div class="t"><span class="title">${marked(r.item.title, r.words, true)}</span></div>${r.words.length ? `<span class="where"><span class="date">${r.item.group}</span></span>` : ""}</div>`;
+  if (r.type === "comment") { const c = r.item, who = PEOPLE[c.owner]; const line = c.thread.find((t) => r.words.some((w) => has(t[2], w, true))) ?? c.thread[0];
+    return `<div class="row" role="option" id="r${i}" data-i="${i}"><span class="who">${who[1]}</span><div class="t"><span class="title">${esc(c.title)}</span><span class="tagline">${c.state}</span></div><span class="where"><span class="path">${esc(c.path)}</span><span class="date">${fmt(c[S.dateField] ?? c.updated)}</span></span><div class="ev"><span class="part">${icon("section")}<span>${esc(c.partLabel)}</span></span><span class="snip">${marked(line[2], r.words, true, 110)}</span></div></div>`; }
+  const h = r.hit, a = h.asset, k = KINDS[a.kind];
+  if (r.type === "part") { const p = r.part.part;
+    return `<div class="row" role="option" id="r${i}" data-i="${i}">${icon(PART_ICON[p.type])}<div class="t"><span class="title">${marked(p.label, h.words, true)}</span><span class="tagline">${PART_WORD[p.type]}</span></div><span class="where"><span class="path">${esc(a.title)}</span>${a.copy ? `<span class="date">Your copy</span>` : ""}${intab(a)}${avatar(a.owner)}</span>${p.body ? `<div class="ev"><span class="snip">${marked(p.body, h.words, true, 120)}</span></div>` : ""}</div>`; }
+  const tag = a.copy ? `<span class="tagline">Your copy</span>` : a.state === "Draft" ? `<span class="tagline draft">Draft</span>` : "";
+  const best = h.tier >= 2 && h.tier <= 4 ? h.parts[0] : null;
+  const ev = best ? `<div class="ev"><span class="part">${icon(PART_ICON[best.part.type])}<span>${marked(best.part.label, h.words, true)}</span></span>${best.part.body ? `<span class="snip">${marked(best.part.body, h.words, true, 110)}</span>` : ""}${h.parts.length > 1 ? `<span class="more">+${h.parts.length - 1}</span>` : ""}</div>` : "";
+  const miss = h.missing?.length ? `<div class="missing">Missing: ${h.missing.map((w) => `<s>${esc(w)}</s>`).join(" ")}</div>` : "";
+  return `<div class="row" role="option" id="r${i}" data-i="${i}">${icon(k[1])}<div class="t"><span class="title">${marked(a.title, h.words, true)}</span>${tag}</div><span class="where"><span class="path">${esc(a.path)}</span><span class="date">${fmt(a[S.dateField] ?? a.updated)}</span>${intab(a)}${avatar(a.owner)}</span>${ev}${miss}</div>`;
+}
+
+function select(i, scroll = true) {
+  S.sel = i;
+  document.querySelectorAll(".row").forEach((el) => el.setAttribute("aria-selected", String(Number(el.dataset.i) === i)));
+  const el = $("r" + i);
+  if (el) { $("q").setAttribute("aria-activedescendant", el.id); if (scroll) el.scrollIntoView({ block: "nearest" }); }
+  S.part = null; S.picked = false; preview();
+}
+
+function figure(asset, part, words) {
+  if (asset.kind === "story") { const n = asset.parts.indexOf(part) + 1; return `<div class="figure slide"><h3>${marked(part.label, words, true)}</h3><p>${marked(part.body, words, true)}</p><span class="no">Slide ${n} of ${asset.parts.length}</span></div>`; }
+  if (asset.kind === "diagram" || asset.kind === "component") {
+    const els = asset.parts.filter((p) => p.type === "element"), focus = part.type === "element" ? part.id : part.type === "flow" ? part.id.split(" -> ") : null;
+    const w = 372, bw = 76, bh = 40, gap = (w - 32 - els.length * bw) / Math.max(1, els.length - 1), y = 56;
+    let svg = `<svg viewBox="0 0 ${w} 150" role="img" aria-label="${esc(asset.title)}">`;
+    els.forEach((e, i) => { if (i) { const x1 = 16 + (i - 1) * (bw + gap) + bw, x2 = 16 + i * (bw + gap); const on = Array.isArray(focus) && focus.includes(e.id) && focus.includes(els[i - 1].id); svg += `<circle cx="${x1 + 3}" cy="${y + bh / 2}" r="2.5" fill="var(--paper)" stroke="${on ? "var(--green)" : "var(--flow)"}"/><path d="M${x1 + 6} ${y + bh / 2}H${x2 - 2}" stroke="${on ? "var(--green)" : "var(--flow)"}" stroke-width="${on ? 1.6 : 1}" fill="none"/>`; } });
+    els.forEach((e, i) => { const x = 16 + i * (bw + gap), on = focus === e.id; const lines = e.label.split(" "); const mid = Math.ceil(lines.length / 2); const l1 = lines.slice(0, mid).join(" "), l2 = lines.slice(mid).join(" ");
+      svg += `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="3" fill="var(--paper)" stroke="${on ? "var(--green)" : "var(--hairline)"}" stroke-width="${on ? 1.8 : 1}"/><text x="${x + bw / 2}" y="${y + (l2 ? 17 : 24)}" text-anchor="middle" font-family="var(--font)" font-size="10.5" font-weight="${on ? 600 : 500}" fill="var(--ink-strong)">${esc(l1)}</text>${l2 ? `<text x="${x + bw / 2}" y="${y + 29}" text-anchor="middle" font-family="var(--font)" font-size="10.5" font-weight="${on ? 600 : 500}" fill="var(--ink-strong)">${esc(l2)}</text>` : ""}`; });
+    if (part.type === "step") svg += `<circle cx="26" cy="26" r="9" fill="var(--green)"/><text x="26" y="29.5" text-anchor="middle" font-family="var(--font)" font-size="10" font-weight="600" fill="var(--on-green)">${asset.parts.filter((p) => p.type === "step").indexOf(part) + 3}</text><text x="42" y="30" font-family="var(--font)" font-size="11" font-weight="600" fill="var(--ink-strong)">${esc(part.label)}</text>`;
+    if (part.type === "flow") svg += `<text x="${w / 2}" y="120" text-anchor="middle" font-family="var(--font)" font-size="11" fill="var(--muted)">Flow: ${esc(part.label)}</text>`;
+    return `<div class="figure draw">${svg}</svg></div>`;
+  }
+  if (asset.kind === "catalog") return `<div class="figure entry"><span class="glyph">${icon("catalog")}</span><p><b style="font-weight:600;color:var(--ink-strong)">${esc(asset.title)}</b><br><span style="font:400 12.5px/18px var(--mono)">${esc(part.body)}</span></p></div>`;
+  const n = asset.parts.indexOf(part) + 1;
+  return `<div class="figure sheet"><div class="sec"><span>${asset.kind === "doc" ? "§ " + n : PART_WORD[part.type]}</span></div><h3>${marked(part.label, words, true)}</h3><p>${marked(part.body, words, true)}</p><div class="ghost"><i style="width:92%"></i><i style="width:78%"></i><i style="width:85%"></i></div></div>`;
+}
+const directive = (a, p) => a.kind === "story" ? `::story{ref="ws/${a.id}"${p ? ` part="${p.id}"` : ""}}` : a.kind === "doc" ? `::include{ref="ws/${a.id}"${p ? ` part="section:${p.id}"` : ""}}` : p && p.type === "step" ? `::story{ref="ws/${a.id}" step="${p.id}"}` : p ? `::diagram{ref="ws/${a.id}" focus="${p.id}"}` : `::diagram{ref="ws/${a.id}"}`;
+
+function preview() {
+  const r = S.rows[S.sel], el = $("preview");
+  if (!r) { el.innerHTML = ""; return; }
+  if (r.type === "action") { el.innerHTML = `<div class="head"><div class="crumb"><span>${r.item.group}</span></div><h2>${esc(r.item.title)}</h2><div class="meta"><span>Runs at once. Nothing is created until you confirm in the dialog that opens.</span></div></div><div class="scroll"></div><div class="acts"><button class="btn primary" data-go>Run <kbd>↵</kbd></button></div>`; return; }
+  if (r.type === "comment") { const c = r.item;
+    el.innerHTML = `<div class="head"><div class="crumb">${icon("folder")}<span>${esc(c.path)}</span></div><h2>${esc(c.title)}</h2><div class="meta"><span class="state${c.state === "Open" ? " draft" : ""}"><i></i>${c.state}</span><span>${icon("section", "i")}</span><span style="margin-left:-6px">${esc(c.partLabel)}</span><span>${fmt(c.updated)}</span></div></div><div class="scroll"><div class="figure talk">${c.thread.map(([p, when, text]) => `<div class="line"><i>${PEOPLE[p][1]}</i><div><b>${PEOPLE[p][0]}</b><time>${when}</time><p>${marked(text, r.words, true)}</p></div></div>`).join("")}</div></div><div class="acts"><button class="btn primary" data-go>Open thread <kbd>↵</kbd></button><button class="iconbtn" data-tip="Copy link" data-tip-side="top" aria-label="Copy link">${icon("link")}</button></div>`; return; }
+  const h = r.hit, a = h.asset, k = KINDS[a.kind], who = PEOPLE[a.owner];
+  const matched = r.type === "part" ? [r.part.part] : h.parts.map((x) => x.part);
+  if (S.part == null) S.part = r.type === "part" ? a.parts.indexOf(r.part.part) : h.tier >= 2 && matched.length ? a.parts.indexOf(matched[0]) : 0;
+  const cur = a.parts[S.part];
+  const state = a.state === "Draft" ? `<span class="state draft"><i></i>${a.copy ? "Your copy, draft" : "Draft"}</span>` : `<span class="state"><i></i>Published${a.version ? " · v" + a.version : ""}</span>`;
+  // One outline: where the matches are, and the way to any other part.
+  const shown = a.parts.slice(0, 8);
+  const outline = a.parts.length > 1 ? `<div class="cap">Contents${matched.length && r.type !== "part" ? ` · ${matched.length} with a match` : ""}</div><div class="hits">${shown.map((p, i) => `<button class="hit" data-part="${i}" aria-current="${i === S.part}"><span class="l">${icon(PART_ICON[p.type])}<span>${marked(p.label, h.words, true)}</span>${matched.includes(p) && r.type !== "part" ? `<i class="dot" aria-label="match"></i>` : ""}</span></button>`).join("")}${a.parts.length > shown.length ? `<div class="rest">${a.parts.length - shown.length} more</div>` : ""}</div>` : "";
+  const ref = S.mode === "reference" ? `<div class="cap">Writes this line</div><div class="figure code">${esc(directive(a, r.type === "part" || S.picked ? cur : null))}</div>` : "";
+  const acts = S.mode === "reference"
+    ? `<button class="btn primary" data-go>Insert <kbd>↵</kbd></button><button class="iconbtn" data-keep data-tip="Open tab, keep choosing (⇧↵)" data-tip-side="top" aria-label="Open tab">${icon("tab")}</button><span class="used">Used in ${a.used} place${a.used === 1 ? "" : "s"}</span>`
+    : `<button class="btn primary" data-go>Open <kbd>↵</kbd></button><button class="btn outline" data-keep data-tip="${S.opened.includes(a.id) ? "Already open in a tab" : "Opens in a tab behind the search"}" data-tip-side="top">Open tab <kbd>⇧↵</kbd></button><button class="iconbtn" data-tip="Edit (⌘↵)" data-tip-side="top" aria-label="Edit">${icon("pencil")}</button><button class="iconbtn" data-tip="Copy link to this match" data-tip-side="top" aria-label="Copy link">${icon("link")}</button><button class="iconbtn" data-tip="Copy reference" data-tip-side="top" aria-label="Copy reference">${icon("ref")}</button><button class="iconbtn" data-tip="Show in folder" data-tip-side="top" aria-label="Show in folder">${icon("folder")}</button>`;
+  el.innerHTML = `<div class="head"><div class="crumb">${icon("folder")}<span>${esc(a.path)}</span></div><h2>${esc(a.title)}</h2><div class="meta"><span>${k[2]}</span>${state}<span>${S.dateField === "created" ? "Created" : "Updated"} ${fmt(a[S.dateField] ?? a.updated)}</span><span class="person"><i>${who[1]}</i>${who[0]}</span>${S.mode !== "reference" && a.used ? `<span>Used in ${a.used}</span>` : ""}</div>${a.tags.length ? `<div class="taglist" aria-label="Tags">${a.tags.map((t) => `<button class="tagchip" data-tag="${esc(t)}" aria-pressed="${S.tags.includes(tagKey(t))}" data-tip="${S.tags.includes(tagKey(t)) ? "Remove this filter" : "Filter by this tag"}">${esc(t)}</button>`).join("")}</div>` : ""}</div><div class="scroll">${figure(a, cur, h.words)}${ref}${outline}</div><div class="acts">${acts}</div>`;
+}
+
+function toast(text) { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2200); }
+function appTabs(fresh) {
+  $("apptabs").innerHTML = S.opened.map((id) => { const a = ASSETS.find((x) => x.id === id); return `<div class="apptab${id === fresh ? " new" : ""}" aria-selected="${id === S.shown}">${icon(KINDS[a.kind][1])}<span>${esc(a.title)}</span></div>`; }).join("");
+}
+/* What the place a result opens looks like: the document at its first finding, findings marked. */
+function destination(a, at, words) {
+  const stops = a.parts.filter((p) => words.some((w) => has(p.label, w, true) || has(p.body ?? "", w, true)));
+  const first = at ?? stops[0] ?? a.parts[0];
+  const count = (t) => (marked(t ?? "", words, true).match(/<mark/g) ?? []).length;
+  const total = Math.max(1, a.parts.reduce((n, p) => n + count(p.label) + count(p.body), 0));
+  const el = document.querySelector(".app .home") ?? document.querySelector(".app .dest");
+  el.className = "dest";
+  const i = Math.max(0, a.parts.indexOf(first));
+  const view = a.parts.slice(Math.max(0, i - 1), i + 3);
+  el.innerHTML = `<div class="crumb">${icon("folder")}<span>${esc(a.path)}</span></div><h1>${esc(a.title)}</h1>${view.map((p) => `<h2>${p === first ? marked(p.label, words, true).replace("<mark>", '<mark class="cur">') : marked(p.label, words, true)}</h2>${p.body ? `<p>${marked(p.body, words, true)}</p>` : ""}`).join("")}${words.length ? `<div class="findbar" role="group" aria-label="Findings in this document"><span class="words">${esc(words.join(" "))}</span><span class="n">1 of ${total}</span><button class="iconbtn" data-tip="Previous finding (⇧F3)" aria-label="Previous finding">${icon("up")}</button><button class="iconbtn" data-tip="Next finding (F3)" aria-label="Next finding">${icon("down")}</button><button class="iconbtn" data-tip="Clear the marks (esc)" aria-label="Clear the marks">${icon("x")}</button></div>` : ""}`;
+}
+function openTab(a) {
+  const had = S.opened.includes(a.id);
+  if (!had) S.opened.push(a.id);
+  appTabs(had ? null : a.id);
+  return had;
+}
+function go(edit, keep = false) {
+  const r = S.rows[S.sel]; if (!r) return;
+  if (r.type === "action") return toast(`Runs “${r.item.title}”`);
+  const R = compute();
+  if (r.type === "comment") {
+    const a = ASSETS.find((x) => x.id === r.item.on);
+    if (keep) { const had = openTab(a); render(); $("count").textContent = had ? `Already open in a tab · ${S.opened.length} open` : `Opened in a tab · ${S.opened.length} open`; return; }
+    openTab(a); S.shown = a.id; appTabs(); destination(a, a.parts.find((p) => p.id === r.item.part), R.words ?? []); $("scrim").hidden = true;
+    return toast(`Opened ${a.title} with the thread on “${r.item.partLabel}”`);
+  }
+  const a = r.hit.asset, p = a.parts[S.part ?? 0], exact = r.type === "part" || S.picked || (r.hit.tier >= 2 && r.hit.tier <= 4);
+  if (keep) {
+    const had = openTab(a); const sel = S.sel; render(); select(Math.min(sel, S.rows.length - 1), false);
+    $("count").textContent = had ? `Already open in a tab · ${S.opened.length} open` : `Opened in a tab · ${S.opened.length} open`;
+    input.focus(); return;
+  }
+  if (S.mode === "reference") return toast(`Inserts ${directive(a, r.type === "part" || S.picked ? p : null)}`);
+  openTab(a); S.shown = a.id; appTabs();
+  destination(a, exact ? p : null, edit ? [] : r.hit.words);
+  $("scrim").hidden = true;
+  toast(`${edit ? "Opened for editing: " : "Opened "}${a.title}${p && exact ? ` at ${PART_WORD[p.type].toLowerCase()} “${p.label}”` : ""}`);
+}
+
+function typed(value) {
+  let q = value;
+  q = q.replace(/\bkind:(\w+)\s?/i, (_, k) => { const id = Object.keys(KINDS).find((x) => x.startsWith(k.toLowerCase()) || KINDS[x][0].toLowerCase().startsWith(k.toLowerCase())); if (id) S.tab = id; return ""; });
+  q = q.replace(/\btag:("[^"]+"|[\w-]+)\s/i, (_, t) => { const want = tagKey(t.replace(/"/g, "")); const known = ALL_TAGS.find((x) => tagKey(x) === want) ?? ALL_TAGS.find((x) => tagKey(x).startsWith(want)); if (known && !S.tags.includes(tagKey(known))) S.tags.push(tagKey(known)); syncTags(); return ""; });
+  q = q.replace(/\bin:(\w+)\s?/i, (_, s) => { const id = SCOPES.find(([x]) => x.startsWith(s.toLowerCase())); if (id) setScope(id[0]); return ""; });
+  return q;
+}
+function setScope(id) { S.scope = id; $("scopeLabel").textContent = SCOPES.find(([x]) => x === id)[1]; $("scope").classList.toggle("on", id !== "all"); }
+/* The tag filter: every tag the results carry, with its count; several tags narrow together. */
+const ALL_TAGS = [...new Map(ASSETS.flatMap((a) => a.tags).map((t) => [tagKey(t), t])).values()];
+const tagLabel = (key) => ALL_TAGS.find((t) => tagKey(t) === key) ?? key;
+function syncTags() {
+  $("tagsLabel").textContent = S.tags.length ? `${tagLabel(S.tags[0])}${S.tags.length > 1 ? ` +${S.tags.length - 1}` : ""}` : "";
+  $("tagsWord").hidden = S.tags.length > 0;
+  $("tagsChip").classList.toggle("on", S.tags.length > 0);
+  $("tagsChip").setAttribute("aria-label", S.tags.length ? `Tags: ${S.tags.map(tagLabel).join(", ")}` : "Tags");
+}
+function setTags(keys) { S.tags = keys; S.sel = 0; syncTags(); }
+function toggleTag(label) { const key = tagKey(label); setTags(S.tags.includes(key) ? S.tags.filter((k) => k !== key) : [...S.tags, key]); render(); }
+function openTags() {
+  S.tagFind = "";
+  $("tagsMenu").innerHTML = `<label class="find">${icon("search")}<input id="tagFind" type="text" autocomplete="off" spellcheck="false" placeholder="Find a tag" aria-label="Find a tag"></label><div class="list" id="tagList" role="group" aria-label="Tags"></div><div class="foot"><span id="tagFoot"></span><button data-tags-clear>Clear</button></div>`;
+  $("tagsMenu").hidden = false; $("tagsChip").setAttribute("aria-expanded", "true");
+  $("tagFind").addEventListener("input", (e) => { S.tagFind = e.target.value; drawTags(); });
+  $("tagFind").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("tagList").querySelector("button")?.click(); } });
+  drawTags(); $("tagFind").focus();
+}
+function drawTags() {
+  if ($("tagsMenu").hidden) return;
+  const find = tagKey(S.tagFind.trim());
+  // Chosen tags first, then the tags of the results, most frequent first.
+  const chosen = S.tags.map((key) => ({ key, label: tagLabel(key), n: S.tagCounts.get(key)?.n ?? 0, on: true }));
+  const rest = [...S.tagCounts].filter(([key]) => !S.tags.includes(key)).map(([key, e]) => ({ key, label: e.label, n: e.n, on: false })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+  const list = [...chosen, ...rest].filter((t) => !find || t.key.includes(find));
+  $("tagList").innerHTML = list.length ? list.map((t) => `<button role="menuitemcheckbox" aria-checked="${t.on}" data-tag="${esc(t.label)}"><span>${esc(t.label)}</span><span class="n">${t.n}</span>${icon("check")}</button>`).join("") : `<div class="none">${find ? "No tag with these letters on the results." : "The results carry no tags."}</div>`;
+  $("tagFoot").textContent = S.tags.length > 1 ? "Results carry every chosen tag" : "Counts are of the results";
+  $("tagsMenu").querySelector("[data-tags-clear]").hidden = !S.tags.length;
+}
+
+/* The time range popover: a bar per month of what the search found, a range to drag, Updated or Created. */
+const TL = { W: 352, base: 84, hover: -1, drag: null };
+const monthStart = (t) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
+const addMonths = (t, n) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1); };
+const monthName = (t) => new Date(t).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+const dayName = (t, year = true) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: year ? "numeric" : undefined, timeZone: "UTC" });
+function timeline() {
+  const now = +TODAY, end = addMonths(monthStart(now), 1);
+  let start = monthStart(Math.min(now - 330 * DAY, ...S.timeBase));
+  const step = (end - start) / (30.44 * DAY) > 30 ? 3 : 1;
+  if (step === 3) { const d = new Date(start); start = Date.UTC(d.getUTCFullYear(), Math.floor(d.getUTCMonth() / 3) * 3, 1); }
+  const buckets = [];
+  for (let t = start; t < end; t = addMonths(t, step)) buckets.push({ t0: t, t1: Math.min(addMonths(t, step), end), n: 0 });
+  for (const d of S.timeBase) { const b = buckets.find((x) => d >= x.t0 && d < x.t1); if (b) b.n += 1; }
+  return { start, end, step, buckets, max: Math.max(1, ...buckets.map((b) => b.n)) };
+}
+function rangeText(from, to) {
+  if (from == null && to == null) return "any time";
+  if (to == null) return `since ${dayName(from)}`;
+  if (from == null) return `until ${dayName(to)}`;
+  return `${dayName(from, new Date(from).getUTCFullYear() !== new Date(to).getUTCFullYear())} – ${dayName(to)}`;
+}
+function syncWhen() {
+  $("whenField").textContent = S.dateField === "created" ? "Created" : "Updated";
+  $("whenLabel").textContent = S.preset ?? rangeText(S.from, S.to);
+  $("when").classList.toggle("on", S.from != null || S.to != null);
+}
+function setRange(from, to, preset = null) { S.from = from; S.to = to; S.preset = preset; S.sel = 0; syncWhen(); render(); }
+function setPreset(id) {
+  const now = +TODAY;
+  if (id === "any") return setRange(null, null);
+  if (id === "year") return setRange(Date.UTC(TODAY.getUTCFullYear(), 0, 1), null, "this year");
+  setRange(now - Number(id) * DAY, null, `in ${id} days`);
+}
+function openWhen() {
+  $("whenPop").innerHTML = `<div class="pop-head"><div class="seg" role="group" aria-label="Which date"><button data-field="updated">Updated</button><button data-field="created">Created</button></div><button class="reset" data-reset>Reset</button></div><svg id="tl" viewBox="0 -24 ${TL.W} ${TL.base + 48}" role="group" aria-label="Results over time"></svg><div class="tl-sum" id="tlSum"></div><div class="presets" role="group" aria-label="Quick ranges">${PRESETS.map(([id, label]) => `<button data-preset="${id}">${label}</button>`).join("")}</div>`;
+  $("whenPop").hidden = false; $("when").setAttribute("aria-expanded", "true");
+  const svg = $("tl");
+  const at = (e) => { const r = svg.getBoundingClientRect(), T = timeline(); const px = Math.max(0, Math.min(TL.W, ((e.clientX - r.left) / r.width) * TL.W)); const t = T.start + (px / TL.W) * (T.end - T.start); const i = T.buckets.findIndex((b) => t >= b.t0 && t < b.t1); return { T, px, t, i: i < 0 ? T.buckets.length - 1 : i }; };
+  const edges = (T) => [...T.buckets.map((b) => b.t0), T.end];
+  const nearest = (T, t) => edges(T).reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a));
+  const commit = (T, from, to) => setRange(from <= T.start ? null : from, to >= T.end ? null : to - 1);
+  const move = (e) => {
+    const { T, t, i } = at(e), d = TL.drag;
+    const from = S.from ?? T.start, to = S.to == null ? T.end : S.to + 1;
+    if (d.anchor != null) commit(T, T.buckets[Math.min(d.anchor, i)].t0, T.buckets[Math.max(d.anchor, i)].t1);
+    else if (d.edge === "from") commit(T, Math.min(nearest(T, t), edges(T).filter((x) => x < to).pop()), to);
+    else commit(T, from, Math.max(nearest(T, t), edges(T).find((x) => x > from)));
+  };
+  svg.addEventListener("pointerdown", (e) => {
+    const { T, px, i } = at(e), x = (t) => ((t - T.start) / (T.end - T.start)) * TL.W;
+    const xf = x(Math.max(T.start, S.from ?? T.start)), xt = x(S.to == null ? T.end : Math.min(T.end, S.to + 1));
+    TL.drag = Math.abs(px - xf) <= 7 ? { edge: "from" } : Math.abs(px - xt) <= 7 ? { edge: "to" } : { anchor: i };
+    svg.setPointerCapture(e.pointerId); e.preventDefault(); if (TL.drag.anchor != null) move(e);
+  });
+  svg.addEventListener("pointermove", (e) => { if (TL.drag) return move(e); const i = at(e).i; if (i !== TL.hover) { TL.hover = i; drawWhen(); } });
+  svg.addEventListener("pointerup", () => { TL.drag = null; });
+  svg.addEventListener("pointerleave", () => { if (!TL.drag && TL.hover !== -1) { TL.hover = -1; drawWhen(); } });
+  svg.addEventListener("keydown", (e) => {
+    const edge = e.target.closest?.("[data-edge]")?.dataset.edge; if (!edge || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    const T = timeline(), all = edges(T), d = e.key === "ArrowLeft" ? -1 : 1;
+    const from = S.from ?? T.start, to = S.to == null ? T.end : S.to + 1;
+    const snap = (t) => all.indexOf(nearest(T, t));
+    if (edge === "from") commit(T, all[Math.max(0, Math.min(snap(to) - 1, snap(from) + d))], to);
+    else commit(T, from, all[Math.min(all.length - 1, Math.max(snap(from) + 1, snap(to) + d))]);
+  });
+  drawWhen();
+}
+function drawWhen() {
+  if ($("whenPop").hidden) return;
+  const T = timeline(), { W, base } = TL, x = (t) => ((Math.max(T.start, Math.min(T.end, t)) - T.start) / (T.end - T.start)) * W;
+  const from = S.from ?? T.start, to = S.to == null ? T.end : S.to + 1, ranged = S.from != null || S.to != null;
+  const focused = document.activeElement?.closest?.("[data-edge]")?.dataset.edge;
+  let g = ranged ? `<rect class="band" x="${x(from).toFixed(1)}" y="0" width="${Math.max(0, x(to) - x(from)).toFixed(1)}" height="${base}"/>` : "";
+  T.buckets.forEach((b, i) => {
+    const h = b.n ? Math.max(6, (b.n / T.max) * (base - 8)) : 0, mid = (b.t0 + b.t1) / 2;
+    g += `<rect class="bar${mid >= from && mid < to ? " on" : ""}${i === TL.hover ? " hover" : ""}" x="${(x(b.t0) + 1).toFixed(1)}" y="${(base - h).toFixed(1)}" width="${Math.max(1, x(b.t1) - x(b.t0) - 2).toFixed(1)}" height="${h.toFixed(1)}" rx="1.5"/>`;
+  });
+  g += `<line class="axis" x1="0" x2="${W}" y1="${base + 0.5}" y2="${base + 0.5}"/>`;
+  // Years on the axis; the first month when the axis does not start in January.
+  const first = new Date(T.start), labels = [];
+  for (let y = first.getUTCFullYear() + (first.getUTCMonth() ? 1 : 0); Date.UTC(y, 0, 1) < T.end; y += 1) labels.push([x(Date.UTC(y, 0, 1)), String(y)]);
+  if (!labels.length || labels[0][0] > 64) labels.unshift([0, monthName(T.start)]);
+  for (const [px, text] of labels) g += `<line class="tick" x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="${base}" y2="${base + 5}"/><text x="${(px + (px ? 4 : 0)).toFixed(1)}" y="${base + 17}">${text}</text>`;
+  g += `<text x="${W}" y="${base + 17}" text-anchor="end">Today</text>`;
+  for (const [edge, t, label] of [["from", from, "Range start"], ["to", to, "Range end"]]) g += `<g class="handle" data-edge="${edge}" tabindex="0" role="slider" aria-label="${label}" aria-valuetext="${dayName(edge === "to" ? to - 1 : from)}" transform="translate(${x(t).toFixed(1)} 0)"><rect class="grab" x="-7" y="0" width="14" height="${base}"/><line y1="0" y2="${base}"/><rect x="-3.5" y="${base / 2 - 10}" width="7" height="20" rx="3"/></g>`;
+  if (TL.hover >= 0 && !TL.drag && T.buckets[TL.hover]) { const b = T.buckets[TL.hover], text = `${T.step === 3 ? `${monthName(b.t0)} – ${monthName(b.t1 - DAY)}` : monthName(b.t0)} · ${b.n} result${b.n === 1 ? "" : "s"}`, w = text.length * 6.1 + 14, cx = Math.max(w / 2, Math.min(W - w / 2, (x(b.t0) + x(b.t1)) / 2)); g += `<g class="tip" pointer-events="none"><rect x="${(cx - w / 2).toFixed(1)}" y="-22" width="${w.toFixed(1)}" height="19" rx="4"/><text x="${cx.toFixed(1)}" y="-9" text-anchor="middle">${text}</text></g>`; }
+  $("tl").innerHTML = g;
+  if (focused) $("tl").querySelector(`[data-edge="${focused}"]`)?.focus();
+  const total = S.timeBase.length, inside = S.timeBase.filter((d) => d >= from && d < to).length;
+  $("tlSum").innerHTML = ranged ? `<span><b>${inside}</b> of ${total} result${total === 1 ? "" : "s"}</span><span>${rangeText(S.from, S.to)}</span>` : `<span><b>${total}</b> result${total === 1 ? "" : "s"} by ${S.dateField === "created" ? "creation" : "last update"}</span><span>Drag across the bars to pick a range</span>`;
+  const pop = $("whenPop");
+  pop.querySelectorAll("[data-field]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.field === S.dateField)));
+  pop.querySelector("[data-reset]").disabled = !ranged;
+  const active = !ranged ? "any" : S.preset === "this year" ? "year" : S.preset?.match(/\d+/)?.[0];
+  pop.querySelectorAll("[data-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.preset === active)));
+}
+function menu(el, button, items, current, pick) {
+  el.innerHTML = items.map(([id, label]) => `<button role="menuitemradio" aria-checked="${id === current}" data-id="${id}">${label[0].toUpperCase() + label.slice(1)}${icon("check")}</button>`).join("");
+  el.hidden = false; button.setAttribute("aria-expanded", "true");
+  el.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; pick(isNaN(b.dataset.id) ? b.dataset.id : Number(b.dataset.id)); closeMenus(); S.sel = 0; render(); $("q").focus(); };
+}
+function closeMenus() { for (const [m, b] of [["scopeMenu", "scope"], ["whenPop", "when"], ["tagsMenu", "tagsChip"]]) { $(m).hidden = true; $(b).setAttribute("aria-expanded", "false"); } TL.hover = -1; TL.drag = null; }
+
+const input = $("q");
+input.addEventListener("input", () => { const v = typed(input.value); if (v !== input.value) input.value = v; S.q = v; S.sel = 0; S.literal = false; if (!v.trim()) S.tab = "all"; render(); });
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); open(); return; }
+  if ($("scrim").hidden) return;
+  if (e.key === "Escape") { e.preventDefault(); if (!$("scopeMenu").hidden || !$("whenPop").hidden || !$("tagsMenu").hidden) { closeMenus(); input.focus(); return; } if (S.q) { input.value = S.q = ""; S.tab = "all"; S.sel = 0; render(); } else close(); return; }
+  if (e.target.closest?.("#whenPop, #tagsMenu")) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); const d = e.key === "ArrowDown" ? 1 : -1;
+    if (e.altKey) { const r = S.rows[S.sel]; if (r?.type !== "asset") return; const a = r.hit.asset; const stops = (r.hit.parts.length ? r.hit.parts.map((x) => a.parts.indexOf(x.part)) : a.parts.map((_, i) => i)).sort((x, y) => x - y); const at = stops.indexOf(S.part); S.part = stops[(at + d + stops.length) % stops.length]; S.picked = true; preview(); return; }
+    if (S.rows.length) select((S.sel + d + S.rows.length) % S.rows.length);
+  } else if (e.key === "Enter") { e.preventDefault(); if (e.shiftKey) go(false, true); else go(e.metaKey || e.ctrlKey); }
+});
+$("list").addEventListener("click", (e) => {
+  if (e.target.closest("[data-literal]")) { S.literal = true; S.sel = 0; render(); return; }
+  if (e.target.closest("[data-unliteral]")) { S.literal = false; render(); return; }
+  if (e.target.closest("[data-new]")) { toast(`Opens the Create dialog with the title “${S.q.trim()}”`); return; }
+  if (e.target.closest("[data-clear]")) { setScope("all"); setTags([]); S.from = S.to = S.preset = null; syncWhen(); S.titles = false; $("titles").setAttribute("aria-pressed", "false"); S.tab = "all"; render(); return; }
+  const row = e.target.closest(".row"); if (!row) return;
+  const i = Number(row.dataset.i); if (e.metaKey || e.ctrlKey) { select(i, false); go(false, true); return; } if (i === S.sel && e.detail > 1) go(false); else select(i, false);
+});
+$("list").addEventListener("auxclick", (e) => { const row = e.target.closest(".row"); if (!row || e.button !== 1) return; e.preventDefault(); select(Number(row.dataset.i), false); go(false, true); });
+$("list").addEventListener("mousemove", (e) => { const row = e.target.closest(".row"); if (row && Number(row.dataset.i) !== S.sel && (e.movementX || e.movementY)) select(Number(row.dataset.i), false); });
+$("preview").addEventListener("click", (e) => { const tag = e.target.closest("[data-tag]"); if (tag) { toggleTag(tag.dataset.tag); input.focus(); return; } const hit = e.target.closest("[data-part]"); if (hit) { S.part = Number(hit.dataset.part); S.picked = true; preview(); return; } if (e.target.closest("[data-keep]")) { go(false, true); return; } if (e.target.closest("[data-go]")) go(false); else if (e.target.closest(".iconbtn")) toast(e.target.closest(".iconbtn").getAttribute("aria-label")); });
+$("tabs").addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (!t || t.disabled) return; S.tab = t.dataset.tab; S.sel = 0; render(); input.focus(); });
+$("scope").addEventListener("click", () => ($("scopeMenu").hidden ? (closeMenus(), menu($("scopeMenu"), $("scope"), SCOPES, S.scope, setScope)) : closeMenus()));
+$("when").addEventListener("click", () => ($("whenPop").hidden ? (closeMenus(), openWhen()) : closeMenus()));
+$("tagsChip").addEventListener("click", () => ($("tagsMenu").hidden ? (closeMenus(), openTags()) : closeMenus()));
+$("tagsMenu").addEventListener("click", (e) => {
+  const tag = e.target.closest("[data-tag]");
+  if (tag) { toggleTag(tag.dataset.tag); $("tagFind").focus(); }
+  else if (e.target.closest("[data-tags-clear]")) { setTags([]); render(); $("tagFind").focus(); }
+});
+$("whenPop").addEventListener("click", (e) => {
+  const field = e.target.closest("[data-field]"), preset = e.target.closest("[data-preset]");
+  if (field) { S.dateField = field.dataset.field; S.sel = 0; syncWhen(); render(); }
+  else if (preset) setPreset(preset.dataset.preset);
+  else if (e.target.closest("[data-reset]")) setRange(null, null);
+});
+$("titles").addEventListener("click", (e) => { S.titles = !S.titles; e.currentTarget.setAttribute("aria-pressed", String(S.titles)); S.sel = 0; render(); input.focus(); });
+$("sort").addEventListener("click", (e) => { S.newest = !S.newest; e.currentTarget.setAttribute("aria-pressed", String(S.newest)); S.sel = 0; render(); input.focus(); });
+$("close").addEventListener("click", close);
+$("scrim").addEventListener("mousedown", (e) => { if (e.target === $("scrim")) close(); else if (!e.target.closest(".menu, .chip, .pop")) closeMenus(); });
+$("opener").addEventListener("click", open);
+function close() { $("scrim").hidden = true; toast(S.opened.length ? `Closed. ${S.opened.length} tab${S.opened.length === 1 ? "" : "s"} opened from this search.` : "Closed. Press ⌘K or use Search in the top bar to open it again."); }
+function open() { $("scrim").hidden = false; input.focus(); input.select(); }
+
+/* Prototype controls */
+function setMode(mode) {
+  S.mode = mode; S.tab = "all"; S.sel = 0;
+  $("context").hidden = mode !== "reference";
+  input.placeholder = mode === "reference" ? "Find a diagram, an element, a section or a slide" : "Search titles and content, or type > for actions";
+  document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  render();
+}
+document.querySelector(".proto").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.mode) { open(); setMode(b.dataset.mode); }
+  if (b.dataset.try !== undefined) { open(); input.value = S.q = b.dataset.try; S.tab = "all"; S.sel = 0; S.literal = false; render(); }
+  if (b.dataset.themeSet) { document.documentElement.dataset.theme = b.dataset.themeSet; document.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }
+  input.focus();
+});
+/* Every state has an address, so a screenshot or a review can name it.
+   q, mode=reference, theme=dark, tab, scope, tags=a,b, field=created, from, to (YYYY-MM-DD), preset (7|30|90|year),
+   titles=1, sort=newest, sel, part, literal=1, opened=a1,a2, pop=when|tags|scope, closed=1, go=open|tab, bar=0 */
+const params = new URLSearchParams(location.search);
+const arg = (k) => params.get(k);
+if (arg("theme")) document.documentElement.dataset.theme = arg("theme"), document.querySelectorAll("[data-theme-set]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.themeSet === arg("theme"))));
+if (arg("bar") === "0") document.querySelector(".proto").hidden = true;
+if (arg("mode") === "reference") setMode("reference");
+input.value = S.q = arg("q") ?? "hybrid architecture";
+if (arg("scope") && SCOPES.some(([x]) => x === arg("scope"))) setScope(arg("scope"));
+if (arg("tags")) setTags(arg("tags").split(",").map((t) => tagKey(t.trim())).filter(Boolean));
+if (arg("field") === "created") { S.dateField = "created"; }
+if (arg("titles") === "1") { S.titles = true; $("titles").setAttribute("aria-pressed", "true"); }
+if (arg("sort") === "newest") { S.newest = true; $("sort").setAttribute("aria-pressed", "true"); }
+if (arg("literal") === "1") S.literal = true;
+if (arg("opened")) S.opened = arg("opened").split(",").filter((id) => ASSETS.some((a) => a.id === id));
+if (arg("tab")) S.tab = arg("tab");
+render();
+if (arg("preset")) setPreset(arg("preset"));
+else if (arg("from") || arg("to")) setRange(arg("from") ? Date.parse(arg("from")) : null, arg("to") ? Date.parse(arg("to")) : null);
+else syncWhen();
+appTabs();
+if (arg("sel")) select(Math.min(Number(arg("sel")), S.rows.length - 1), true);
+if (arg("part")) { S.part = Number(arg("part")); S.picked = true; preview(); }
+if (arg("pop") === "when") openWhen();
+if (arg("pop") === "tags") openTags();
+if (arg("pop") === "scope") $("scope").click();
+if (arg("go") === "tab") go(false, true);
+if (arg("go") === "open") go(false);
+if (arg("closed") === "1") $("scrim").hidden = true;
+input.focus();
+</script>
+</body>
+</html>

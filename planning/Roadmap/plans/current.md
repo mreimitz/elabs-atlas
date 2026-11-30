@@ -217,6 +217,10 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 
 [DG-302–DG-307 delivery plan](2026-11-01-external-authoring-skills-plan.md): canonical distribution and capabilities first, focused skills and shared toolkit next, then hosted illustration builds and cross-client evaluation. This is planned authoring work and does not alter existing platform priority or release holds. Story authoring and illustration playback remain with their existing items.
 
+## Search (2026-11-30)
+
+[DG-478 to DG-486 delivery plan](2026-11-30-search-plan.md): index the story, narration and flow text that search leaves out today, a part index with a word lexicon, one ranked query behind `GET /api/v1/search`, MCP `find` with evidence, the search modal built to the reviewed wireframes (frame and preview, tags and timeline filters, Open and Open tab, reference lookup), and comments in the ranked list. Unscheduled. DG-478 is worth shipping on its own; five defaults and two proposals still wait for the owner's confirmation (listed in the plan).
+
 ## Line figures and live figures (2026-11-29)
 
 [DG-470 to DG-476 delivery plan](2026-11-29-line-figures-plan.md): the kit's camera and curves, a line look profile, a figure model with its hosted build, the skill for object figures, live figures on a bundled engine, story integration and five styles that print as themselves. Unscheduled: outside internal V1 and without effect on existing priority or release holds. Every owner decision the track needs was taken on 2026-11-29 and is listed in the plan.

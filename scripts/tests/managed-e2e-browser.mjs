@@ -53612,6 +53612,63 @@ async function catalogUploadWalk(origin, { admin, adminName }) {
       },
     );
     await shot(admin, "catalog-upload-icon");
+
+    // A refused upload keeps the dialog as the person left it: the refusal stays on screen
+    // (the catalog reloads after a refusal), with the name, the picture and the folder, until
+    // the person changes the name.
+    await verify(
+      `${who}: a refused upload (the same name again) keeps its reason, the name, the picture and the folder on screen until the name changes`,
+      async () => {
+        await expect(newButton).toBeVisible({ timeout: 30000 });
+        await newButton.click();
+        await admin.getByRole("menuitem", { name: "Upload icon…" }).click();
+        await expect(dialog).toBeVisible({ timeout: 10000 });
+        await dialog.locator('[data-slot="catalog-icon-file"]').setInputFiles({
+          name: `${slug}.svg`,
+          mimeType: "image/svg+xml",
+          buffer: Buffer.from(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#009845"/></svg>',
+          ),
+        });
+        await dialog.getByLabel("Name").fill(label);
+        const refused = admin.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === "/api/catalog/entry",
+          { timeout: 30000 },
+        );
+        // The client reloads the catalog after a refusal, then shows the reason.
+        const reloaded = admin.waitForResponse(
+          (response) =>
+            response.request().method() === "GET" &&
+            new URL(response.url()).pathname === "/api/catalog/all",
+          { timeout: 30000 },
+        );
+        await dialog
+          .getByRole("button", { name: "Upload", exact: true })
+          .click();
+        expect((await refused).status()).toBe(409);
+        await reloaded;
+        const reason = dialog.getByRole("alert");
+        await expect(reason).toContainText("already exists", {
+          timeout: 10000,
+        });
+        // A moment after the reload, the dialog is still as the person left it.
+        await admin.waitForTimeout(1000);
+        await expect(reason).toContainText("already exists");
+        await expect(dialog.getByLabel("Name")).toHaveValue(label);
+        await expect(
+          dialog.getByRole("img", { name: "Chosen picture" }),
+        ).toBeVisible();
+        await expect(dialog).toContainText("Analytics");
+        await dialog.getByLabel("Name").fill(`${label} 2`);
+        await expect(reason).toHaveCount(0);
+        await dialog
+          .getByRole("button", { name: "Cancel", exact: true })
+          .click();
+        await expect(dialog).toHaveCount(0, { timeout: 10000 });
+      },
+    );
   } finally {
     await admin.keyboard.press("Escape").catch(() => {});
     if (created) {

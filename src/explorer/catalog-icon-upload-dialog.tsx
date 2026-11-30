@@ -67,14 +67,20 @@ export function CatalogIconUploadDialog({
   const [saving, setSaving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const ids = { name: useId(), error: useId(), file: useId() };
-  // Each opening starts empty.
+  // Each opening starts empty. Closing keeps what the dialog shows, its folder included, so a
+  // dialog on its way out never shows another folder or wipes a refusal.
   const [openedFor, setOpenedFor] = useState<IconUploadTarget | null>(null);
+  const [place, setPlace] = useState<IconUploadTarget | null>(target);
   if (target !== openedFor) {
     setOpenedFor(target);
-    setName("");
-    setData(null);
-    setError("");
+    if (target !== null) {
+      setPlace(target);
+      setName("");
+      setData(null);
+      setError("");
+    }
   }
+  const shown = target ?? place;
 
   const chooseFile = async (file: File | undefined) => {
     if (!file) return;
@@ -128,8 +134,8 @@ export function CatalogIconUploadDialog({
         size="md"
         title={ICON_UPLOAD_LABELS.title}
         description={
-          target?.kind === "item"
-            ? ICON_UPLOAD_LABELS.intoFolder(target.place)
+          shown?.kind === "item"
+            ? ICON_UPLOAD_LABELS.intoFolder(shown.place)
             : ICON_UPLOAD_LABELS.intoImages
         }
         onCloseAutoFocus={(event) => {
@@ -153,7 +159,11 @@ export function CatalogIconUploadDialog({
               value={name}
               maxLength={80}
               disabled={saving}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                // A new name makes the last refusal obsolete.
+                setError("");
+              }}
               aria-describedby={error ? ids.error : undefined}
             />
           </div>

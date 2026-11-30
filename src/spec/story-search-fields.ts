@@ -21,6 +21,7 @@
 import {
   parsePresentation,
   walkSlide,
+  type PresentationSourceSlide,
 } from "../../server/managed/story-source.mjs";
 import { markdownInlineText } from "./markdown-search-fields";
 import type { IndexedBox } from "./search-fields";
@@ -28,27 +29,53 @@ import type { IndexedBox } from "./search-fields";
 /** The stored kind of a story (server/managed/asset-kinds.mjs `story`). */
 export const STORY_KIND = "story";
 
+/**
+ * DG-479: a slide's text lines, its subtitle, every content heading and text line in document
+ * order, then its speaker notes, each reduced to its words (`markdownInlineText`); blank lines
+ * dropped. A slide box's description, and a slide part's body.
+ */
+export function storySlideLines(slide: PresentationSourceSlide): string[] {
+  const lines: string[] = [];
+  const add = (line: string) => {
+    const words = markdownInlineText(line);
+    if (words) lines.push(words);
+  };
+  if (slide.subtitle) add(slide.subtitle.text);
+  for (const node of walkSlide(slide)) {
+    if (node.type === "heading") add(node.text);
+    else if (node.type === "text")
+      for (const line of node.lines) add(line.text);
+  }
+  for (const line of slide.notes?.text.split(/\r\n|\r|\n/) ?? []) add(line);
+  return lines;
+}
+
+/** A story source as `parsePresentation` reads it. */
+export type ParsedStory = ReturnType<typeof parsePresentation>;
+
 /** A story's front matter map (or null) and one box per slide. Never throws. */
 export function storySearchSource(text: string): {
   envelope: Record<string, unknown> | null;
   boxes: IndexedBox[];
 } {
+  let parsed: ParsedStory;
   try {
-    const parsed = parsePresentation(text);
+    parsed = parsePresentation(text);
+  } catch {
+    return { envelope: null, boxes: [] };
+  }
+  return storySearchSourceOfParsed(parsed);
+}
+
+/** `storySearchSource` of a story already parsed (DG-479: parsed once for the search row). */
+export function storySearchSourceOfParsed(parsed: ParsedStory): {
+  envelope: Record<string, unknown> | null;
+  boxes: IndexedBox[];
+} {
+  try {
     const boxes: IndexedBox[] = [];
     for (const slide of parsed.slides) {
-      const lines: string[] = [];
-      const add = (line: string) => {
-        const words = markdownInlineText(line);
-        if (words) lines.push(words);
-      };
-      if (slide.subtitle) add(slide.subtitle.text);
-      for (const node of walkSlide(slide)) {
-        if (node.type === "heading") add(node.text);
-        else if (node.type === "text")
-          for (const line of node.lines) add(line.text);
-      }
-      for (const line of slide.notes?.text.split(/\r\n|\r|\n/) ?? []) add(line);
+      const lines = storySlideLines(slide);
       const box: IndexedBox = {};
       const id = slide.attributes.id?.trim();
       if (id) box.id = id;

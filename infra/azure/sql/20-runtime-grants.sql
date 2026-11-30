@@ -392,6 +392,18 @@ GRANT UPDATE (revision_id, publication_id, title_text, body_text, extracted, upd
 GRANT SELECT ON public.search_index_state TO atlas_runtime;
 GRANT UPDATE (backfilled_at) ON public.search_index_state TO atlas_runtime;
 
+-- Search part index (DG-479, schema 111): the search row's two vectors and
+-- its truncation mark are set with the rest of the row (upsert, repair,
+-- rename). A save, publication or rename deletes the part rows of its
+-- document and source and inserts the new ones (never an update); the
+-- lexicon only grows (INSERT ... ON CONFLICT DO NOTHING) and is never
+-- updated or deleted. The repair pass records in parts_built_at that no
+-- row is left unbuilt. The backup role has no access.
+GRANT UPDATE (head_tsv, tsv, truncated) ON public.document_search_text TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.document_search_parts TO atlas_runtime;
+GRANT SELECT, INSERT ON public.search_lexicon TO atlas_runtime;
+GRANT UPDATE (parts_built_at) ON public.search_index_state TO atlas_runtime;
+
 -- Comment notifications (DG-210, schema 45): notification_entries keeps its
 -- schema 27 grant (the new columns are covered by it). A person's watch or
 -- mute of an asset is set (INSERT ... ON CONFLICT DO UPDATE) and cleared

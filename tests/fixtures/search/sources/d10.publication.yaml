@@ -1,0 +1,7 @@
+product: "1"
+name: Answers Assistant
+slug: answers-assistant
+summary: Conversational answers over governed data.
+attributes:
+  tier: premium
+  region: zurich

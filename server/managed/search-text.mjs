@@ -30,6 +30,15 @@ import { historySchema } from "./repositories/common.mjs";
  * `backfillSearchText` rewrites it at the next start. Database errors are
  * not caught: the transaction is lost then anyway.
  *
+ * DG-479 (migration 111): the same writes store each row's vectors and part
+ * rows (`searchIndexRowOf`: the parts are the content engine's
+ * `searchPartRowsOfText`, RS-38 contract 1; `searchIndexOfText` reads the
+ * body text and the parts from one parse of the source) and add its words to the
+ * lexicon; a rename rebuilds the head row from the head revision, because
+ * the title is in both vectors. Without the engine a row has no vectors and
+ * no part rows, and the start-up repair rebuilds it. A database before 111
+ * gets the 044 row only.
+ *
  * Text is user data: folded and stored, never interpreted.
  */
 
@@ -67,6 +76,17 @@ export function useSearchTextLogger(log) {
   logDegraded = log;
 }
 
+/** A row stored without the engine, logged without user text. */
+function degraded(error, context) {
+  logDegraded({
+    level: "warn",
+    event: "search-text-degraded",
+    documentId: context.documentId ?? null,
+    revisionId: context.revisionId ?? null,
+    reason: String(error?.code ?? error?.name ?? "error").slice(0, 64),
+  });
+}
+
 /**
  * The separator `searchIndexText` joins fields with: a query word never
  * contains whitespace, so it never matches across one.
@@ -101,13 +121,7 @@ export async function searchTextOf(title, sourceBytes, context = {}) {
       extracted: true,
     };
   } catch (error) {
-    logDegraded({
-      level: "warn",
-      event: "search-text-degraded",
-      documentId: context.documentId ?? null,
-      revisionId: context.revisionId ?? null,
-      reason: String(error?.code ?? error?.name ?? "error").slice(0, 64),
-    });
+    degraded(error, context);
     return {
       titleText: storable(String(title).toLowerCase()),
       bodyText: sourceBytes === null ? null : "",
@@ -116,9 +130,132 @@ export async function searchTextOf(title, sourceBytes, context = {}) {
   }
 }
 
+/**
+ * DG-479: how much folded text a document's vectors hold (title, labels,
+ * identifiers, bodies, in that order): at most about 4.2 bytes of vector a
+ * character (hyphenated and CJK text, measured), so about half of the
+ * 1 MB a tsvector holds. Text past it is cut from the vectors and the row is
+ * `truncated`; `search_text` keeps it.
+ */
+export const SEARCH_VECTOR_TEXT_MAX = 120_000;
+/** A lexicon word: a folded run of 4 to 40 letters (contract 1, section 5). */
+const LEXICON_WORD = /(?<!\p{L})\p{L}{4,40}(?!\p{L})/gu;
+
+/** `text` cut to `max` UTF-16 units, never inside a surrogate pair. */
+function cutText(text, max) {
+  if (text.length <= max) return text;
+  const end = /[\uD800-\uDBFF]/.test(text[max - 1] ?? "") ? max - 1 : max;
+  return text.slice(0, Math.max(end, 0));
+}
+
+/**
+ * The vectors' texts, part rows and lexicon words of a revision's parts
+ * (`searchPartRowsOfText`): see repositories/search-text.mjs.
+ */
+function indexOf(engine, titleText, { parts, truncated }) {
+  const fold = (value) => storable(engine.normalizeText(String(value)));
+  let cut = truncated === true;
+  /** A budget of `SEARCH_VECTOR_TEXT_MAX` characters, taken text by text in order. */
+  const budget = () => {
+    let left = SEARCH_VECTOR_TEXT_MAX;
+    return (text) => {
+      if (text.length <= left) {
+        left -= text.length;
+        return text;
+      }
+      cut = true;
+      const kept = cutText(text, left);
+      left = 0;
+      return kept;
+    };
+  };
+  const take = budget();
+  const rows = parts.map((part) => {
+    // A part's vector holds its label, identifiers and body (R2 may have merged many rows into
+    // one): they share one budget, as the document's texts do, so it stays under 1 MB (W2).
+    const fit = budget();
+    return {
+      ordinal: part.ordinal,
+      type: part.type,
+      id: part.id === null ? null : storable(part.id),
+      label: storable(part.label),
+      // A row R2 merged others into may be long: it is cut as a vector is.
+      body: cutText(storable(part.body), SEARCH_VECTOR_TEXT_MAX),
+      foldedLabel: fit(fold(part.label)),
+      foldedIdentifiers: fit(fold(part.identifiers)),
+      foldedBody: fit(fold(part.body)),
+    };
+  });
+  const join = (key) =>
+    rows
+      .map((row) => row[key])
+      .filter(Boolean)
+      .join(SEPARATOR);
+  const title = take(titleText);
+  const labels = take(join("foldedLabel"));
+  const identifiers = take(join("foldedIdentifiers"));
+  const bodies = take(join("foldedBody"));
+  const words = new Set();
+  for (const text of [title, labels, identifiers, bodies])
+    for (const [word] of text.matchAll(LEXICON_WORD)) words.add(word);
+  return {
+    title,
+    labels,
+    identifiers,
+    bodies,
+    truncated: cut,
+    parts: rows,
+    words: [...words].sort(),
+  };
+}
+
+/**
+ * DG-479: `searchTextOf` plus the row's `index` (its vectors' texts, part
+ * rows and lexicon words; null without the engine). Never throws, as
+ * `searchTextOf`: without the engine (or one without the part extractor) the
+ * lower-cased title only, unextracted.
+ */
+export async function searchIndexRowOf(title, sourceBytes, context = {}) {
+  try {
+    const engine = await searchEngine();
+    if (typeof engine.searchIndexOfText !== "function")
+      throw new TypeError("Search part functions missing.");
+    const titleText = storable(engine.normalizeText(String(title)));
+    // One parse of the source for the body text and the part rows.
+    const { bodyText, ...rows } = engine.searchIndexOfText(
+      decode(sourceBytes),
+      context.kind,
+    );
+    return {
+      titleText,
+      bodyText: storable(bodyText),
+      extracted: true,
+      index: indexOf(engine, titleText, rows),
+    };
+  } catch (error) {
+    degraded(error, context);
+    return {
+      titleText: storable(String(title).toLowerCase()),
+      bodyText: "",
+      extracted: false,
+      index: null,
+    };
+  }
+}
+
 /** Whether this database has the index (schema 44); upgrade suites run older ones. */
 async function indexed(tx) {
   return (await historySchema(tx)).searchText;
+}
+
+/**
+ * The row of a title and a revision's source bytes for this database: with
+ * its vectors and part rows from schema 111 (DG-479), else the 044 row.
+ */
+async function rowOf(tx, title, sourceBytes, context) {
+  return (await historySchema(tx)).searchParts
+    ? searchIndexRowOf(title, sourceBytes, context)
+    : searchTextOf(title, sourceBytes, context);
 }
 
 /**
@@ -141,7 +278,8 @@ export async function indexPublication(tx, documentId, publicationId) {
   ).rows[0];
   // advancePublication's own foreign key already refused an unknown one.
   if (!found) return;
-  const text = await searchTextOf(
+  const text = await rowOf(
+    tx,
     publishedTitle(found.status, found.title),
     found.source_bytes,
     { documentId, revisionId: found.revision_id, kind: found.kind },
@@ -155,13 +293,44 @@ export async function indexPublication(tx, documentId, publicationId) {
   });
 }
 
-/** Rewrites the head row's title after a rename. */
+/**
+ * Rewrites the head row's title after a rename. DG-479: the title is in both
+ * vectors, so from schema 111 the head row is rebuilt from the head
+ * revision (W1); without the engine it waits, unbuilt, for the repair.
+ */
 export async function refreshHeadTitle(tx, documentId, title) {
-  if (!(await indexed(tx))) return;
-  const { titleText, extracted } = await searchTextOf(title, null, {
+  const schema = await historySchema(tx);
+  if (!schema.searchText) return;
+  if (!schema.searchParts) {
+    const { titleText, extracted } = await searchTextOf(title, null, {
+      documentId,
+    });
+    await tx.searchText.retitle({ documentId, titleText, extracted });
+    return;
+  }
+  const head = (
+    await tx.query(
+      "SELECT d.head_revision_id,d.kind,r.source_bytes FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1",
+      [documentId],
+    )
+  ).rows[0];
+  if (!head) return;
+  const text = await searchIndexRowOf(title, head.source_bytes, {
     documentId,
+    revisionId: head.head_revision_id,
+    kind: head.kind,
   });
-  await tx.searchText.retitle({ documentId, titleText, extracted });
+  if (!text.extracted) {
+    await tx.searchText.unbuild({ documentId, titleText: text.titleText });
+    return;
+  }
+  await tx.searchText.upsert({
+    documentId,
+    source: "head",
+    revisionId: head.head_revision_id,
+    publicationId: null,
+    ...text,
+  });
 }
 
 registerRevisionHook({
@@ -176,7 +345,7 @@ registerRevisionHook({
         ])
       ).rows[0]?.title;
     if (typeof title !== "string") return;
-    const text = await searchTextOf(title, event.sourceBytes, event);
+    const text = await rowOf(tx, title, event.sourceBytes, event);
     await tx.searchText.upsert({
       documentId: event.documentId,
       source: "head",
@@ -205,6 +374,13 @@ registerRevisionHook({
  *   nothing missing; from then on a start only checks the unextracted rows
  *   (a partial index, normally empty).
  *
+ * DG-479 (migration 111): the repair also rebuilds every row without
+ * vectors (the migration adds them NULL and leaves `extracted` alone, so the
+ * first start after it rebuilds the whole index with its vectors and part
+ * rows), logs
+ * each batch's progress (counts only, `search-index-rebuild`), and sets
+ * `search_index_state.parts_built_at` once a pass leaves no row unbuilt.
+ *
  * Returns `{ backfilled, repaired, done, skipped? }`. Never throws for a
  * missing engine: such rows stay unextracted until a later start.
  */
@@ -217,15 +393,30 @@ export async function backfillSearchText(
     throw new TypeError("Invalid batch size.");
   const state = await store.read(async (tx) =>
     (await indexed(tx))
-      ? (
-          await tx.query(
-            "SELECT backfilled_at FROM search_index_state WHERE singleton",
-          )
-        ).rows[0]
+      ? {
+          ...(
+            await tx.query(
+              "SELECT backfilled_at FROM search_index_state WHERE singleton",
+            )
+          ).rows[0],
+          parts: (await historySchema(tx)).searchParts,
+        }
       : null,
   );
   if (!state)
     return { backfilled: 0, repaired: 0, done: false, skipped: "schema" };
+  const progress = (pass, rows, written) => {
+    if (rows > 0)
+      logDegraded({
+        level: "info",
+        event: "search-index-rebuild",
+        pass,
+        rows,
+        written,
+        backfilled,
+        repaired,
+      });
+  };
   let backfilled = 0,
     repaired = 0,
     after = "00000000-0000-0000-0000-000000000000",
@@ -257,7 +448,7 @@ export async function backfillSearchText(
               d.head_revision_id,
             ])
           ).rows[0];
-          const text = await searchTextOf(d.title, r.source_bytes, {
+          const text = await rowOf(tx, d.title, r.source_bytes, {
             documentId: d.id,
             revisionId: d.head_revision_id,
             kind: d.kind,
@@ -277,7 +468,8 @@ export async function backfillSearchText(
               [d.publication_id],
             )
           ).rows[0];
-          const text = await searchTextOf(
+          const text = await rowOf(
+            tx,
             publishedTitle(found.status, found.title),
             found.source_bytes,
             { documentId: d.id, revisionId: found.revision_id, kind: d.kind },
@@ -296,11 +488,12 @@ export async function backfillSearchText(
         await tx.query(
           "UPDATE search_index_state SET backfilled_at=clock_timestamp() WHERE singleton AND backfilled_at IS NULL",
         );
-      return { written, last, end: rows.length < batch };
+      return { written, last, end: rows.length < batch, rows: rows.length };
     });
     if (step === null)
       return { backfilled, repaired, done: false, skipped: "locked" };
     backfilled += step.written;
+    progress("missing", step.rows, step.written);
     if (step.end) pending = false;
     else after = step.last;
   }
@@ -320,13 +513,15 @@ export async function backfillSearchText(
       if (!locked) return null;
       const rows = (
         await tx.query(
-          "SELECT s.document_id,s.source,s.revision_id,s.publication_id,d.title,d.kind,r.source_bytes,m.status,m.title AS published_title FROM document_search_text s JOIN documents d ON d.id=s.document_id JOIN revisions r ON r.id=s.revision_id LEFT JOIN publication_display_metadata m ON m.publication_id=s.publication_id WHERE NOT s.extracted ORDER BY s.document_id,s.source LIMIT $1 FOR UPDATE OF s SKIP LOCKED",
+          // DG-479: from schema 111 also a row without vectors.
+          `SELECT s.document_id,s.source,s.revision_id,s.publication_id,d.title,d.kind,r.source_bytes,m.status,m.title AS published_title FROM document_search_text s JOIN documents d ON d.id=s.document_id JOIN revisions r ON r.id=s.revision_id LEFT JOIN publication_display_metadata m ON m.publication_id=s.publication_id WHERE ${state.parts ? "(NOT s.extracted OR s.tsv IS NULL)" : "NOT s.extracted"} ORDER BY s.document_id,s.source LIMIT $1 FOR UPDATE OF s SKIP LOCKED`,
           [batch],
         )
       ).rows;
       let fixed = 0;
       for (const s of rows) {
-        const text = await searchTextOf(
+        const text = await rowOf(
+          tx,
           s.source === "head"
             ? s.title
             : publishedTitle(s.status, s.published_title),
@@ -342,15 +537,24 @@ export async function backfillSearchText(
           documentId: s.document_id,
           source: s.source,
           revisionId: s.revision_id,
+          publicationId: s.publication_id,
           titleText: text.titleText,
           bodyText: text.bodyText,
+          index: text.index,
         });
       }
-      return { fixed, more: rows.length === batch && fixed > 0 };
+      const more = rows.length === batch && fixed > 0;
+      // DG-479: the first pass that leaves no row unbuilt records it.
+      if (!more && state.parts)
+        await tx.query(
+          "UPDATE search_index_state SET parts_built_at=clock_timestamp() WHERE singleton AND parts_built_at IS NULL AND backfilled_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM document_search_text WHERE NOT extracted OR tsv IS NULL)",
+        );
+      return { fixed, more, rows: rows.length };
     });
     if (step === null)
       return { backfilled, repaired, done: false, skipped: "locked" };
     repaired += step.fixed;
+    progress("repair", step.rows, step.fixed);
     if (!step.more) break;
   }
   return { backfilled, repaired, done: true };

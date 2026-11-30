@@ -35,6 +35,7 @@ const PROBED = [
   "summary_edits",
   "comments",
   "search_text",
+  "search_parts",
   "asset_grants",
   "override_bases",
   "folder_publications",

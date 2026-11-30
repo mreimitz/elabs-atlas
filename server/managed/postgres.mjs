@@ -150,6 +150,8 @@ export function createPostgresStore(options = {}) {
     let discard = false;
     let statementFailed = false;
     const events = [];
+    // DG-479: work registered with `tx.beforeCommit`, run once the callback returned.
+    const before = [];
     // DG-339: a change in this transaction may let a reader see a document
     // they could not see before (a new publication); see `markAccess`.
     let accessMark = false;
@@ -244,6 +246,19 @@ export function createPostgresStore(options = {}) {
             throw new StoreError("invalid-input");
           if (!readOnly) after.push(callback);
         },
+        // DG-479: `callback` runs inside this write transaction, once the
+        // transaction's callback has returned and before the policy epoch,
+        // the outbox and COMMIT, in registration order; its failure fails
+        // the transaction. A write that a transaction gathers from several
+        // steps (the search index's part rows and lexicon words) runs here
+        // as one statement. A callback that throws, or a rollback, skips the
+        // rest.
+        beforeCommit(callback) {
+          this.write();
+          if (typeof callback !== "function")
+            throw new StoreError("invalid-input");
+          before.push(callback);
+        },
         // A dry run's last step before it rolls back: the deferred constraint triggers that
         // COMMIT would fire run now, so the dry run fails exactly where the save would.
         async checkDeferredConstraints() {
@@ -289,6 +304,11 @@ export function createPostgresStore(options = {}) {
       });
       stage = "callback";
       const value = await fn(tx);
+      if (before.length) {
+        if (pending) throw new StoreError("transaction-unawaited-query");
+        // Still the callback's work: a failure here reports stage "callback".
+        for (const callback of before) await callback();
+      }
       terminal = true;
       if (pending) throw new StoreError("transaction-unawaited-query");
       if (readOnly) {

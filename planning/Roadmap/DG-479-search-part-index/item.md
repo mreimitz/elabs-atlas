@@ -4,7 +4,7 @@ title: "Search: part index and word lexicon"
 description: "Every searchable asset has a weighted search row and one row per part (section, element, flow, step, slide), kept current in the revision transaction, plus a lexicon of the corpus words, as contract 1 of RS-38 defines."
 tags: ["roadmap", "DG-479"]
 timestamp: "2026-11-30T12:42:35Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-478"]
 release: "unscheduled"
 mcp: "n/a: storage and write path only; no reader and no tool changes in this item"

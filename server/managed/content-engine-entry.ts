@@ -166,6 +166,13 @@ export {
   searchDisplayText,
   searchIndexText,
 } from "../../src/spec/search-fields";
+// DG-479: the part index and the document vectors store the parts of each revision;
+// `searchIndexOfText` answers a revision's body text and part rows from one parse.
+export {
+  searchIndexOfText,
+  searchPartRowsOfText,
+  searchPartsOfText,
+} from "../../src/spec/search-parts";
 // DG-144: the hosted document MCP tools fill placeholders and start documents exactly as the
 // editor does (src/managed/document-placeholders.ts, document-kinds.ts).
 export {

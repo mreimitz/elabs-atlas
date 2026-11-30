@@ -468,6 +468,35 @@ test("document Blocks (DG-165): the runtime reads, creates, revises, renames and
     assert.ok(TABLES.includes(table), table);
 });
 
+test("search part index (DG-479): part rows are replaced, the lexicon only grows", () => {
+  // A save or publication deletes the part rows of its document and source
+  // and inserts the new ones; nothing updates a part row in place.
+  assert.deepEqual([...grants.tables.document_search_parts].sort(), [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+  ]);
+  // Words are added and never removed or changed (contract 1, section 5).
+  assert.deepEqual([...grants.tables.search_lexicon].sort(), [
+    "INSERT",
+    "SELECT",
+  ]);
+  for (const table of ["document_search_parts", "search_lexicon"]) {
+    assert.ok(TABLES.includes(table), table);
+    assert.deepEqual(
+      Object.keys(grants.columns).filter((key) => key.startsWith(`${table}.`)),
+      [],
+      table,
+    );
+  }
+  // The search row itself is still never deleted by the server.
+  assert.ok(!grants.tables.document_search_text.has("DELETE"));
+  // The two vectors and the mark are columns of the search row.
+  for (const column of ["head_tsv", "tsv", "truncated"])
+    assert.ok(columnsOf.document_search_text?.has(column), column);
+  assert.ok(columnsOf.search_index_state?.has("parts_built_at"));
+});
+
 test("seals, receipts and migration records are read-only; nothing is truncatable", () => {
   for (const table of [
     "document_manifest_seals",
@@ -845,9 +874,13 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "document_folders.version": "UPDATE",
     "document_search_text.body_text": "UPDATE",
     "document_search_text.extracted": "UPDATE",
+    // DG-479 (schema 111): the two vectors and the truncation mark.
+    "document_search_text.head_tsv": "UPDATE",
     "document_search_text.publication_id": "UPDATE",
     "document_search_text.revision_id": "UPDATE",
     "document_search_text.title_text": "UPDATE",
+    "document_search_text.truncated": "UPDATE",
+    "document_search_text.tsv": "UPDATE",
     "document_search_text.updated_at": "UPDATE",
     "document_media_items.folder_id": "UPDATE",
     "document_media_items.name": "UPDATE",
@@ -931,6 +964,7 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "project_applications.decided_by": "UPDATE",
     "project_applications.status": "UPDATE",
     "search_index_state.backfilled_at": "UPDATE",
+    "search_index_state.parts_built_at": "UPDATE",
   });
   assert.throws(() =>
     parseRuntimeGrants("GRANT TRUNCATE ON public.audit TO atlas_runtime;"),

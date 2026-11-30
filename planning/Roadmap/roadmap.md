@@ -111,7 +111,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
 * [DG-477-folder-listings-in-alphabetical](DG-477-folder-listings-in-alphabetical/item.md) — Folder listings in alphabetical order · `planned`
-* [DG-479-search-part-index](DG-479-search-part-index/item.md) — Search: part index and word lexicon · `planned`
+* [DG-479-search-part-index](DG-479-search-part-index/item.md) — Search: part index and word lexicon · `active`
 * [DG-480-search-ranked-query](DG-480-search-ranked-query/item.md) — Search: ranked query and the search answer · `planned`
 * [DG-481-search-mcp-find-evidence](DG-481-search-mcp-find-evidence/item.md) — Search: MCP find with evidence · `planned`
 * [DG-482-search-modal-frame](DG-482-search-modal-frame/item.md) — Search modal: frame, results and preview · `planned`

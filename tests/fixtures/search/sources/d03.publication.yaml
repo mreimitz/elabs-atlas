@@ -1,0 +1,18 @@
+diagram: "1"
+title: Lakehouse on AWS
+nodes:
+  - id: snow-wh
+    ref: catalog/snowflake/warehouse
+    title: Snowflake warehouse
+    description: Serves the governed marts to the BI layer.
+  - id: s3-landing
+    ref: catalog/aws/storage/simple-storage-service
+    title: Landing bucket
+    description: Raw files arrive here first.
+flows:
+  - salesforce -> s3-landing: nightly batch load
+story:
+  steps:
+    - id: step-2
+      title: Model it in the engine
+      text: Model it in the engine before the dashboards read it.

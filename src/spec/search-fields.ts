@@ -277,19 +277,48 @@ export function searchFieldsOfText(
     }
   if (kind === STORY_KIND)
     try {
-      const { envelope, boxes } = storySearchSource(text);
-      const fields = envelope
-        ? searchFieldsOfRoot(envelope)
-        : { description: "", boxes: [] };
-      return {
-        description: fields.description,
-        boxes: [...fields.boxes, ...boxes],
-      };
+      return searchFieldsOfStory(storySearchSource(text));
     } catch {
       return { description: "", boxes: [] };
     }
+  let parsed: unknown;
   try {
-    const parsed: unknown = parseDocument(text).toJS();
+    parsed = parseDocument(text).toJS();
+  } catch {
+    return { description: "", boxes: [] };
+  }
+  return searchFieldsOfYaml(parsed, kind);
+}
+
+/**
+ * DG-479: `searchFieldsOfText` of a story's `storySearchSource`: its front matter's fields as
+ * any YAML root's, then its slides' boxes. Throws only where the caller tolerates it.
+ */
+export function searchFieldsOfStory({
+  envelope,
+  boxes,
+}: {
+  envelope: Record<string, unknown> | null;
+  boxes: IndexedBox[];
+}): { description: string; boxes: IndexedBox[] } {
+  const fields = envelope
+    ? searchFieldsOfRoot(envelope)
+    : { description: "", boxes: [] };
+  return {
+    description: fields.description,
+    boxes: [...fields.boxes, ...boxes],
+  };
+}
+
+/**
+ * DG-479: `searchFieldsOfText` of a YAML source already parsed (`parseDocument(text).toJS()`),
+ * so the search row's writer reads it once. Never throws.
+ */
+export function searchFieldsOfYaml(
+  parsed: unknown,
+  kind?: string,
+): { description: string; boxes: IndexedBox[] } {
+  try {
     if (
       parsed !== null &&
       typeof parsed === "object" &&
@@ -586,7 +615,17 @@ export const SEARCH_INDEX_SEPARATOR = "\n";
  * `matchDocumentText` with the same kind.
  */
 export function searchIndexText(text: string, kind?: string): string {
-  const { description, boxes } = searchFieldsOfText(text, kind);
+  return searchIndexTextOfFields(searchFieldsOfText(text, kind));
+}
+
+/** DG-479: `searchIndexText` of fields already read (`searchFieldsOfText`'s answer). */
+export function searchIndexTextOfFields({
+  description,
+  boxes,
+}: {
+  description: string;
+  boxes: readonly IndexedBox[];
+}): string {
   const entry = {
     path: "",
     fileName: "",

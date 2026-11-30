@@ -1,0 +1,6 @@
+diagram: "1"
+title: Pipeline
+nodes:
+  - id: ingest
+    title: Ingest
+    description: Reads the source tables.

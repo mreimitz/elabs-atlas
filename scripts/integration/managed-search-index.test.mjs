@@ -1275,11 +1275,21 @@ test("DG-478: migration 109 makes existing search rows rebuild with slide, flow-
       assert.equal(rows[0].body.includes(word), false, `${kind}: old text`);
   }
 
-  // Migration 109 through the real runner: exactly the story, diagram and image rows are
-  // marked for a rebuild; the Markdown row is left alone.
+  // Migration 109 alone, through the real runner (the prefix directory stops at 109, so a
+  // later migration's own rebuild, such as 111's part index, does not count here): exactly
+  // the story, diagram and image rows are marked for a rebuild; the Markdown row is left alone.
+  const THROUGH_109 = MIGRATION_FILES.slice(0, position + 1);
+  await writeFile(
+    join(prefixDirectory, MIGRATION_FILES[position]),
+    await readFile(new URL(MIGRATION_FILES[position], migrationsDirectory)),
+  );
   assert.deepEqual(
-    await migrateManaged({ connectionString: url.href, ssl: false }),
-    migratedFrom(108),
+    await migrateManaged({
+      connectionString: url.href,
+      ssl: false,
+      directory: prefixDirectory,
+    }),
+    prefixMigration(THROUGH_109, BEFORE.length),
   );
   const migrated = await indexRows();
   assert.deepEqual(

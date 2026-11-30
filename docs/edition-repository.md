@@ -1,6 +1,6 @@
 # Edition repository: the declaration and the image
 
-An edition is an organization's own build of Atlas: a pack plus a declaration that pins one released Atlas. This page is the proposed contract C for the edition repository: the declaration and its check (C2), the Dockerfile and its labels (C3), the reference deploy folder `deploy/compose` (C4), the five build, test and release steps with the workflow file that runs them (C5), and the image tag (C6). It becomes the current contract when DG-393 completes. Everything below is implemented; the workflow file is left disabled. Deploy folders other than `deploy/compose` are still planned (DG-393, later work).
+An edition is an organization's own build of Atlas: a pack plus a declaration that pins one released Atlas. This page is the proposed contract C for the edition repository: the declaration and its check (C2), the Dockerfile and its labels (C3), the deploy folders `deploy/compose` and `deploy/azure` (C4), the five build, test and release steps with the workflow file that runs them and the deploy kit of step 5 (C5), and the image tag (C6). It becomes the current contract when DG-393 completes. Everything below is implemented and tested against stand-ins for Docker, Azure and curl; the workflow file is left disabled, and neither target has yet been rolled out on a real engine or Azure account by the kit (DG-456).
 
 ## Where the template lives
 
@@ -15,22 +15,24 @@ An edition is an organization's own build of Atlas: a pack plus a declaration th
 | `build.sh`                  | Steps 1 and 2: the check, then the image under its tag (C6).                    |
 | `smoke.sh`                  | Step 3: the image starts with `deploy/compose`, migrates and answers ready.     |
 | `push.sh`                   | Step 4: the tag pushed to the edition's registry; prints the digest.            |
-| `deploy/compose/`           | The reference deploy target on one machine (C4); `deploy.sh` is step 5.         |
+| `deploy/deploy.sh`          | Step 5, the deploy kit: `deploy/deploy.sh <target>` rolls out by digest.        |
+| `deploy/compose/`           | The reference deploy target on one machine (C4), and its nightly backup.        |
+| `deploy/azure/`             | The target Azure Container Apps (C4): its registry task and rollout.            |
 | `.github/workflows/`        | `release.yml`: the same five steps in GitHub Actions, left disabled.            |
 | `.gitignore`                | Keeps `.atlas-release/`, what one step records for the next, out of git.        |
 
 ## The five steps (C5)
 
-Each step is one command, needs Docker (steps 3 and 5 also curl) and nothing else: no GitHub, no cloud account, no Atlas checkout. Run them in order from the edition repository's folder, by hand or as one line, `./build.sh && ./smoke.sh && ./push.sh && ./deploy/compose/deploy.sh`.
+Each step is one command, needs Docker (steps 3 and 5 also curl) and nothing else: no GitHub, no cloud account, no Atlas checkout. Run them in order from the edition repository's folder, by hand or as one line, `./build.sh && ./smoke.sh && ./push.sh && ./deploy/deploy.sh compose`. For the target `azure`, step 5 is `./deploy/deploy.sh azure` and needs the Azure CLI instead ("The target `azure`" below).
 
-| Step | Command                      | Result                                                                    |
-| ---- | ---------------------------- | ------------------------------------------------------------------------- |
-| 1, 2 | `./build.sh`                 | The pack and the declaration are valid; the edition image, under its tag. |
-| 3    | `./smoke.sh`                 | The image starts with `deploy/compose`, migrates and answers ready.       |
-| 4    | `./push.sh`                  | The tag is in the edition's registry; its digest is printed.              |
-| 5    | `./deploy/compose/deploy.sh` | Rolled out by digest on this machine.                                     |
+| Step | Command                      | Result                                                                       |
+| ---- | ---------------------------- | ---------------------------------------------------------------------------- |
+| 1, 2 | `./build.sh`                 | The pack and the declaration are valid; the edition image, under its tag.    |
+| 3    | `./smoke.sh`                 | The image starts with `deploy/compose`, migrates and answers ready.          |
+| 4    | `./push.sh`                  | The tag is in the edition's registry; its digest is printed.                 |
+| 5    | `./deploy/deploy.sh compose` | Rolled out by digest on this machine (`./deploy/deploy.sh azure`: to Azure). |
 
-Each step records its result in `.atlas-release/` (git-ignored) and the next one reads it: `build.sh` the tag (`tag`), `smoke.sh` the tag it showed ready (`ready`), `push.sh` the digest (`digest`). A step first removes the file it writes, and `build.sh` removes all three, so a failed step leaves nothing for the next one and a new build voids an earlier run. Each command also takes its input as an argument: `./smoke.sh <tag>`, `./push.sh <tag>`, `./deploy/compose/deploy.sh <image>@sha256:<digest>`. Without an argument and without the file, it refuses and says which step to run first.
+Each step records its result in `.atlas-release/` (git-ignored) and the next one reads it: `build.sh` the tag (`tag`), `smoke.sh` the tag it showed ready (`ready`), `push.sh` the digest (`digest`). A step first removes the file it writes, and `build.sh` removes all three, so a failed step leaves nothing for the next one and a new build voids an earlier run. Each command also takes its input as an argument: `./smoke.sh <tag>`, `./push.sh <tag>`, `./deploy/deploy.sh <target> <image>@sha256:<digest>`. Without an argument and without the file, it refuses and says which step to run first.
 
 The env file of `deploy/compose` (`deploy/compose/.env`, or the path `ATLAS_ENV_FILE` names, taken from where the command was started) serves steps 3 and 5.
 
@@ -47,7 +49,7 @@ Schema: `edition-template/atlas.edition.schema.json`. No other keys are allowed.
 | `atlas.runtime` | yes      | The runtime base image, `name:tag@sha256:<64 hex>`.                       |
 | `pack`          | yes      | Path of the pack folder, `pack/<id>`.                                     |
 | `image`         | yes      | The edition image's name without tag.                                     |
-| `targets`       | no       | The deploy folders that exist, for example `["compose"]`.                 |
+| `targets`       | no       | The deploy folders that exist, for example `["compose", "azure"]`.        |
 
 ## `atlas pack check --edition <path> [--manifest <file>]`
 
@@ -139,7 +141,7 @@ docker compose up --wait
 curl -fsS http://127.0.0.1:$EDITION_PORT/health/ready
 ```
 
-`deploy/compose/` is the reference deploy target: the edition image, the core's operations (`atlas-ops`) and render (`atlas-render`) images of the same Atlas release, and PostgreSQL 16, on one machine. It holds `compose.yaml`, `env.example`, `settings.json` (names the target only, no secret), `init-tls.sh` and a `.gitignore` for `.env`.
+`deploy/compose/` is the reference deploy target: the edition image, the core's operations (`atlas-ops`) and render (`atlas-render`) images of the same Atlas release, and PostgreSQL 16, on one machine. It holds `compose.yaml`, `env.example`, `settings.json` (names the target only, no secret), `init-tls.sh`, the kit's `deploy.sh` (step 5), the backup's `backup.sh`, `backup.cron`, `atlas-backup.service` and `atlas-backup.timer` ("Backup and restore" below) and a `.gitignore` for `.env`.
 
 | Service         | Image                | What it does                                                                                                 |
 | --------------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -150,10 +152,12 @@ curl -fsS http://127.0.0.1:$EDITION_PORT/health/ready
 | `db-grants`     | `ATLAS_OPS_IMAGE`    | `db-roles-managed.mjs --phase=grants`: least-privilege grants; gets only the administrator login and the CA. |
 | `render`        | `ATLAS_RENDER_IMAGE` | Story PDFs and thumbnails; no published port, only the app calls it, with the token.                         |
 | `atlas`         | `EDITION_IMAGE`      | The edition, as `atlas_runtime` over verified TLS, published on `127.0.0.1:EDITION_PORT` only.               |
+| `candidate`     | `EDITION_IMAGE`      | Profile `rollout`: the app's service on the image step 5 checks, on a port Docker picks on `127.0.0.1`.      |
+| `backup`        | `ATLAS_OPS_IMAGE`    | Profile `backup`: `backup-nightly.mjs` as `atlas_backup`, run by `backup.sh` from the host's schedule.       |
 
-Each service starts only after the one before it succeeded. Every client verifies the database certificate against the stack's CA (`ATLAS_DATABASE_TLS=verify`). The services but `tls` and `db` run with a read-only root file system, no capabilities and `no-new-privileges`. People reach Atlas through an https reverse proxy at `ATLAS_PUBLIC_ORIGIN`.
+Each service starts only after the one before it succeeded. `candidate` and `backup` belong to a compose profile, so `docker compose up` never starts them. Every client verifies the database certificate against the stack's CA (`ATLAS_DATABASE_TLS=verify`). The services but `tls` and `db` run with a read-only root file system, no capabilities and `no-new-privileges`. People reach Atlas through an https reverse proxy at `ATLAS_PUBLIC_ORIGIN`.
 
-Two networks keep the services apart. `db` is internal, with no route out of the machine: it joins the database, its three jobs and the app. `render` joins the render service and the app, and reaches out, because the render service loads the pages it renders from `ATLAS_PUBLIC_ORIGIN`, through the proxy. `tls` runs without a network. The render service cannot reach the database, and the jobs cannot reach the render service.
+Three networks keep the services apart. `db` is internal, with no route out of the machine: it joins the database, its three jobs, the app, the candidate and the backup. `render` joins the render service and the app, and reaches out, because the render service loads the pages it renders from `ATLAS_PUBLIC_ORIGIN`, through the proxy. `backup` joins only the backup job, which pushes to its Git repository over SSH. `tls` runs without a network. The render service cannot reach the database, and the jobs cannot reach the render service.
 
 The app's health check is readiness (`/health/ready`), not liveness, so `up --wait` returns only once `/health/ready` answers 200. That answer means three things: the app can reach the database and read, as `atlas_runtime`, the tables it uses with the grants it needs; it can read the policy epoch, and `ATLAS_CURSOR_KEYS` is a valid keyring; and its sign-in can reach its own tables (schema `auth` in the same database). Readiness does not check the render service, the reverse proxy or Google.
 
@@ -186,29 +190,73 @@ docker login <registry>       # once, with the edition registry's credentials
 
 It runs `docker push <image>:<tag>` and prints the digest the image was pushed as, `<image>@sha256:<64 hex>`: the one in `docker push`'s answer, or, if that has none, the single digest Docker recorded for that image (`docker image inspect`, `RepoDigests`). The tag defaults to `.atlas-release/ready`, so by default only an image that passed step 3 is pushed. Only the C6 tag is pushed; it is never moved, and the moving tags `stable` and `edge` are refused, as is any tag not of C6. The digest is written to `.atlas-release/digest` and printed as the last line. Exit 0 pushed; 1 `docker push` failed, or Docker named no single digest; 2 wrong usage: no tag, a tag not of C6, or more than one argument.
 
-## Step 5: `deploy/compose/deploy.sh`
+## Step 5: the deploy kit, `deploy/deploy.sh <target>`
 
 ```sh
-./deploy/compose/deploy.sh [<image>@sha256:<digest>] [docker compose up options]
+./deploy/deploy.sh <target> [<image>@sha256:<digest>] [target options]
 ```
 
-The deploy kit of the compose target rolls the edition out by digest on the machine it runs on:
+One command for every target (DG-402). `<target>` is a folder of `deploy/` (C4) holding `settings.json`, whose `"target"` must be the folder's name, and the target's own `deploy.sh`, which the entry runs with the remaining arguments. A name that is no such folder (lower-case letters, digits and `-` only), no name, or a `settings.json` that names another target exits 2 and lists the targets; nothing runs. Every target refuses a tag: only `<image>@sha256:<64 hex>`. The digest defaults to `.atlas-release/digest`. What each target prints: `compose` the previous and the new `EDITION_IMAGE`; `azure` the digest, the operations and render images of its env file, and the registry task's run ID with the command for its log. No target prints any other value of its env file. The last line printed is the digest. Exit 0 rolled out; 1 a failed step; 2 wrong usage.
 
-1. It refuses a tag: only `<image>@sha256:<64 hex>`. The digest defaults to `.atlas-release/digest`.
-2. In the env file (`deploy/compose/.env`, or `ATLAS_ENV_FILE`) it replaces the one `EDITION_IMAGE` line with the digest, through a temporary file renamed over it, so the file is never half written. The rewritten file is a new file: mode 600, owned by the user who ran `deploy.sh`. Every other line stays as it was, and a file with CRLF lines keeps them. It refuses an env file that is a symbolic link (the rename would replace the link, not its target) and one with no or several `EDITION_IMAGE` lines. It prints the previous value. `settings.json` names only the target; the env file is where Docker Compose reads the image.
-3. `docker compose --env-file <env file> -f compose.yaml up --wait [options]`, with `EDITION_IMAGE`, `COMPOSE_PROJECT_NAME` and `EDITION_PORT` removed from its own environment, so the env file's image, project and port are what start. Other values exported in the calling shell, the `ATLAS_*` keys among them, still win over the env file's, as with any `docker compose up`. The jobs migrate before the app starts.
-4. It checks that the app container runs the digest (`docker inspect`, `.Config.Image`), then `curl -fsS` `/api/version` and `/health/ready` on the published port.
+### The target `compose`
 
-The last line printed is the digest. A failed step prints how to roll back: the command `deploy/compose/deploy.sh <previous EDITION_IMAGE>` when the previous value is a digest, otherwise "set EDITION_IMAGE=<previous value> in <env file, absolute path> and run docker compose up --wait". It does not roll back by itself, because the new release's migrations may already have run. Exit 0 rolled out; 1 a failed step (`up --wait`, the image check, the port, a request); 2 wrong usage: no digest, a tag or a malformed digest, no env file, an env file that is a symbolic link or without exactly one `EDITION_IMAGE` line, or no curl.
+```sh
+./deploy/deploy.sh compose [<image>@sha256:<digest>] [docker compose up options]
+```
+
+It rolls the edition out by digest on the machine it runs on, and switches the app only to an image that answered first:
+
+1. It checks the env file (`deploy/compose/.env`, or `ATLAS_ENV_FILE`, taken from where the command was started): a symbolic link is refused (the rewrite below would replace the link, not its target), and so is a file with no or several `EDITION_IMAGE` lines. It prints the previous value.
+2. **The candidate.** `docker compose --env-file <env file> -f compose.yaml --profile rollout up --wait [options] candidate`, with `EDITION_IMAGE` set to the digest in its own environment (it wins over the env file's) and `COMPOSE_PROJECT_NAME` and `EDITION_PORT` removed, so the env file's project and port are used. The candidate's dependencies start first, so the migration and the grants run with the env file's operations image before the candidate starts. The running app is not touched. It reads the release the image's labels name (`org.opencontainers.image.version`, `org.atlas.build`, `org.opencontainers.image.revision`; `docker image inspect`) and checks that the candidate container runs the digest (`docker inspect`, `.Config.Image`), that `/api/version` on its port answers exactly that release (`"release":{"version":…,"build":…,"commit":…}`) and that `/health/ready` answers. It then removes the candidate.
+3. If anything in step 2 fails, or the command is interrupted (HUP, INT, TERM) before the switch, it removes the candidate and exits 1 saying that the app was not switched: the app keeps running its image, and the env file is unchanged. The migration and the grants may already have run with the env file's operations image, and the render service follows the env file's `ATLAS_RENDER_IMAGE`, as on every `docker compose up`.
+4. **The switch.** It replaces the one `EDITION_IMAGE` line of the env file with the digest, through a temporary file renamed over it, so the file is never half written. The rewritten file is a new file: mode 600, owned by the user who ran the command. Every other line stays as it was, and a file with CRLF lines keeps them. `settings.json` names only the target; the env file is where Docker Compose reads the image.
+5. `docker compose --env-file <env file> -f compose.yaml up --wait [options]`, with `EDITION_IMAGE`, `COMPOSE_PROJECT_NAME` and `EDITION_PORT` removed from its own environment, so the env file's image, project and port are what start. Other values exported in the calling shell, the `ATLAS_*` keys among them, still win over the env file's, as with any `docker compose up`. Then the app is checked as the candidate was: the digest, the release on `/api/version`, `/health/ready`.
+
+A failure after the switch prints how to roll back: the command `deploy/deploy.sh compose <previous EDITION_IMAGE>` (absolute path) when the previous value is a digest, otherwise "set EDITION_IMAGE=<previous value> in <env file, absolute path> and run docker compose up --wait". It does not roll back by itself, because the new release's migrations have run. Exit 0 rolled out; 1 the candidate failed (the app not switched) or a step after the switch failed; 2 wrong usage: no digest, a tag or a malformed digest, no env file, an env file that is a symbolic link or without exactly one `EDITION_IMAGE` line, or no curl.
+
+### The target `azure`
+
+```sh
+./deploy/deploy.sh azure [<image>@sha256:<digest>]
+```
+
+It rolls the edition out to an existing Azure Container Apps deployment (`docs/deploy-to-azure.md`) through a registry task, with the same release step and rollout as Atlas's own (`infra/azure/release-task.yaml`). `deploy/azure/` holds:
+
+| File                | What it is                                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `settings.json`     | The deployment's names, the same keys as Atlas's own `deploy/azure/settings.json`; no secret, no image.        |
+| `env.example`       | `ATLAS_OPS_IMAGE` and `ATLAS_RENDER_IMAGE`, the Atlas release's images by digest in the deployment's registry. |
+| `release-task.yaml` | The registry task: one step, `release.sh`, in the Azure CLI image, under the task's managed identity.          |
+| `deploy.sh`         | Starts the task and waits for its run.                                                                         |
+| `release.sh` …      | `release.sh`, `rollout.sh`, `render-release.sh`, `job.sh`, `current-release.sh`, `lib.sh`: the release step.   |
+
+The release step is the same code for both: Atlas's own task runs `scripts/deploy/azure-release.sh`, `rollout.sh` and the others of this repository, which are byte-identical copies of `edition-template/deploy/azure/` (regular files, never symbolic links, which a registry task's clone, a build context, an archive or a Windows checkout may drop; `scripts/tests/deploy-scripts.test.mjs` fails on any difference, so a change is made in both). Atlas's task finds the images its run pushed; an edition's task is given all three, the edition image and the Atlas release's operations and render images, each `<login server>/<repository>@sha256:<64 hex>` of the deployment's own registry, and refuses anything else before production changes. Only Atlas's folder has the convert service's step, because an Atlas release publishes no convert image.
+
+Once per deployment: push the edition image to the deployment's registry (`push.sh` with `EDITION_REGISTRY` that registry), import the Atlas release's `atlas-ops` and `atlas-render` by digest (`az acr import`, digests from its release manifest) and name them in `deploy/azure/.env`, fill in `settings.json`, and create the task from the edition repository (the command is at the top of `release-task.yaml`). Steps 2 and 4 are not task steps: the edition image's build arguments come from its builder (`atlas edition args`), which a registry build step cannot run first, so `build.sh`, `smoke.sh` and `push.sh` run on a machine with Docker.
+
+`deploy.sh` reads `subscription`, `resourceGroup`, `registry`, `registryTask` and `containerApp` from `settings.json` (a placeholder or a name with other characters than letters, digits, `.`, `_`, `-` exits 2) and the two image lines from the env file (read, never run). It runs `az acr task run` with those values as `--set` values and waits, with `az acr task show-run`, until the run ends; `ATLAS_DEPLOY_TIMEOUT_SECONDS` (default 9000) and `ATLAS_DEPLOY_POLL_SECONDS` (default 30) bound the wait. In the registry, `release.sh` waits for older runs of the task, names the release `1.<yymmdd>.<hhmmss>` and refuses one not newer than production, runs the migration and the grants with the operations image and points the other jobs at it, moves the render service, then `rollout.sh` starts the digest as a revision without traffic, checks `/health/ready`, `/api/version` (the release it named), `/api/session` and `/mcp`, and moves the traffic only then; a failed check after the switch moves it back. Exit 0 the run succeeded; 1 it failed, was cancelled or did not end in time (it may still be running), with the `az acr task logs` command for its log; 2 wrong usage.
+
+## Backup and restore
+
+Atlas's own daily jobs (`server/managed/daily-jobs.mjs`: retention and the like) run inside the app, once a day, and need no schedule. The backup is different: an operations job outside the app (contract E2), which commits the current YAML of every document to a separate private Git repository over SSH (`scripts/backup-nightly.mjs` in the operations image, as the `atlas_backup` account). Each target runs it daily at 02:00 UTC.
+
+| Target    | Schedule                                                                                                                         | Where it is defined                                                                                                    |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `compose` | The host's: `atlas-backup.timer` (systemd, `OnCalendar=*-*-* 02:00:00 UTC`, `Persistent=true`) or `backup.cron` (`CRON_TZ=UTC`). | `deploy/compose/`: `backup.sh` runs the service `backup` once.                                                         |
+| `azure`   | The Container Apps job `<app>-backup`, cron `0 2 * * *` (UTC), one attempt per day.                                              | The deployment (`infra/azure/main.bicep`, `backupSchedule`); `release.sh` moves it to each release's operations image. |
+
+For `compose`, set `ATLAS_BACKUP_GIT_URL` (an SSH URL) and `ATLAS_BACKUP_GIT_SSH_KEY` (the repository's deploy key with write access, one double-quoted line with `\n` for each line break; `env.example` has the command) in the env file, copy `atlas-backup.service` and `atlas-backup.timer` to `/etc/systemd/system/` with the edition's folder and user filled in, and `systemctl enable --now atlas-backup.timer`; or install `backup.cron` with `crontab -e`. `deploy/compose/backup.sh` runs one backup by hand and exits with its status. The job's database password is `ATLAS_DB_BACKUP_PASSWORD`; its tenant is the fixed one of Atlas's own sign-in.
+
+**Restore.** The documents come back from the backup repository as `docs/managed-runbooks.md`, "8a. Documents from the nightly git backup", describes: `scripts/restore-managed.mjs` previews, then applies a reviewed plan, adding each backed-up document as a new version or bringing back a deleted one; nothing is overwritten in place. It runs from an Atlas checkout on a machine that reaches the database; on `compose` the database has no published port, so it runs on the same machine against a port the operator publishes for the restore only. A lost or corrupted database is restored from a database backup, never from the Git backup: on `azure` the point-in-time restore of runbook 8b; on `compose` a `pg_dump` of the `db` service (`docker compose exec -T db pg_dump -U postgres -Fc atlas > atlas.dump`, scheduled by the operator like the backup; the kit does not schedule it), restored with `pg_restore` into the `db` service with the app stopped (`docs/local-operations.md` shows both commands). Neither restore has run against a deployment rolled out by the kit (DG-456).
 
 ## The workflow file
 
 `.github/workflows/release.yml` runs the same five steps in GitHub Actions. It is disabled: the job is `if: false`, and a manual dispatch is its only trigger. An edition enables it in its own repository; in this repository it lies inside `edition-template/`, where GitHub never runs it.
 
-Each `run:` step is exactly one of the four commands above, in their order, with no argument, so no step exists only in the workflow; each reads what the step before it recorded in `.atlas-release/`. The only other steps provide what a machine running the steps by hand already has: a checkout (`actions/checkout`) and a registry sign-in (`docker/login-action`), each pinned by commit. The sign-in reads the repository variables `EDITION_REGISTRY` and `EDITION_REGISTRY_USER` and the secret `EDITION_REGISTRY_TOKEN`; the file holds no value.
+Each `run:` step is exactly one of the four commands above, in their order, with no input argument (step 5 names its target, `compose`), so no step exists only in the workflow; each reads what the step before it recorded in `.atlas-release/`. The only other steps provide what a machine running the steps by hand already has: a checkout (`actions/checkout`) and a registry sign-in (`docker/login-action`), each pinned by commit. The sign-in reads the repository variables `EDITION_REGISTRY` and `EDITION_REGISTRY_USER` and the secret `EDITION_REGISTRY_TOKEN`; the file holds no value.
 
 Before enabling it:
 
-- Steps 3 and 5 run `deploy/compose` on the runner's own Docker, so the job runs on a self-hosted runner on the machine the edition is deployed to, labelled `atlas-edition`.
+- Steps 3 and 5 run `deploy/compose` on the runner's own Docker, so the job runs on a self-hosted runner on the machine the edition is deployed to, labelled `atlas-edition`. For the target `azure`, step 5 becomes `./deploy/deploy.sh azure` on a runner signed in to Azure.
 - The checkout removes files git does not track, so the filled-in env file lives outside it, at the path in the repository variable `ATLAS_ENV_FILE`.
 - The repository variable `ATLAS_SMOKE_PORT` names a free port, so the step 3 stack does not take the running deployment's `EDITION_PORT`.

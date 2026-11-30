@@ -12,7 +12,7 @@
 # (default 1800) and ATLAS_POLL_SECONDS (default 10).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/deploy/lib.sh
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 source "${here}/lib.sh"
 
 require_env ATLAS_RESOURCE_GROUP

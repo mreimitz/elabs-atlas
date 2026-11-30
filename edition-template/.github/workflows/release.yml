@@ -1,10 +1,10 @@
-# The five steps of contract C5 (DG-393) in GitHub Actions. Left DISABLED: the job is
+# The five steps of contract C5 (DG-393, DG-402) in GitHub Actions. Left DISABLED: the job is
 # `if: false` and the only trigger is a manual dispatch. GitHub Actions stay off until the
 # owner asks (owner decision 2026-11-06); an edition enables this file in its own repository.
 #
 # Each `run:` step is exactly one of the plain commands an operator runs by hand on any machine
 # with Docker, in the same order: ./build.sh (steps 1 and 2), ./smoke.sh (step 3), ./push.sh
-# (step 4), ./deploy/compose/deploy.sh (step 5). Each takes its input from the file the step
+# (step 4), ./deploy/deploy.sh compose (step 5, the deploy kit's compose target). Each takes its input from the file the step
 # before it recorded in .atlas-release/, so no value passes through this file and no step does
 # work that exists only here. The other two steps provide only what such a machine already
 # has: a checkout and a registry sign-in.
@@ -12,6 +12,8 @@
 # Before enabling:
 # - Runner: steps 3 and 5 run deploy/compose on the runner's own Docker, so the job runs on a
 #   self-hosted runner on the machine the edition is deployed to, labelled `atlas-edition`.
+#   For the azure target, step 5 becomes ./deploy/deploy.sh azure on a runner signed in to
+#   Azure, and push.sh pushes to the deployment's registry.
 # - The env file: the checkout removes files it does not track, so the filled-in env file
 #   lives outside it, at the path the repository variable ATLAS_ENV_FILE names. Set the
 #   variable ATLAS_SMOKE_PORT to a free port, so the step 3 stack does not take EDITION_PORT
@@ -48,4 +50,4 @@ jobs:
       - name: Step 4, push the C6 tag
         run: ./push.sh
       - name: Step 5, roll out by digest
-        run: ./deploy/compose/deploy.sh
+        run: ./deploy/deploy.sh compose

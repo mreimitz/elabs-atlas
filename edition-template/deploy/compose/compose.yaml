@@ -12,10 +12,16 @@
 # with a read-only root file system, no capabilities and no-new-privileges, as the core's
 # Docker stack does, except the database and the one-shot certificate step.
 #
+# Two services do not start with `up` (compose profiles): `candidate` (profile rollout), the new
+# image that deploy/deploy.sh compose starts and checks before it switches the app, and
+# `backup` (profile backup), the nightly backup job that backup.sh runs from the host's
+# schedule (backup.cron or atlas-backup.timer, daily 02:00 UTC).
+#
 # Sign-in is Atlas's own (ATLAS_IDENTITY_PROVIDER=better-auth, docs/managed-identity.md): email
 # and password, optionally Google; no cloud account. Two networks: `db` (internal, no route out)
 # joins the database, its three jobs and the app; `render` joins the render service and the app,
-# and reaches out, because the render service loads pages from ATLAS_PUBLIC_ORIGIN.
+# and reaches out, because the render service loads pages from ATLAS_PUBLIC_ORIGIN; `backup`
+# joins the backup job only, which pushes to its Git repository.
 name: ${COMPOSE_PROJECT_NAME:-atlas-edition}
 
 x-hardened: &hardened
@@ -34,6 +40,68 @@ x-job: &job
       target: /run/atlas-tls
       read_only: true
       volume: { subpath: client }
+
+# The edition's service: the app, and the rollout's candidate. Connects as atlas_runtime over
+# verified TLS.
+x-app: &app
+  <<: *hardened
+  image: ${EDITION_IMAGE:?set EDITION_IMAGE in .env}
+  restart: unless-stopped
+  depends_on:
+    db-grants: { condition: service_completed_successfully }
+    render: { condition: service_healthy }
+  networks: [db, render]
+  # Each key from .env, named one by one: this container gets only its own. Compose refuses
+  # to start while a `:?` key is unset (some are required by the service that shares them).
+  # Two groups: readiness checks the database password, ATLAS_CURSOR_KEYS, ATLAS_AUTH_SECRET,
+  # ATLAS_PUBLIC_ORIGIN and the four session numbers (/health/ready is 503 without them);
+  # this target also requires two keys for features readiness never checks:
+  # ATLAS_API_KEY_PEPPER (personal API keys and /mcp) and ATLAS_RENDER_SERVICE_TOKEN (the
+  # render service does not start without it). A `:-` key is optional; empty means the
+  # server's default.
+  environment:
+    ATLAS_DATABASE_URL: postgresql://atlas_runtime:${ATLAS_DB_RUNTIME_PASSWORD}@db:5432/atlas
+    ATLAS_DATABASE_TLS: verify
+    ATLAS_DATABASE_POOL_MAX: ${ATLAS_DATABASE_POOL_MAX:-}
+    NODE_EXTRA_CA_CERTS: /run/atlas-tls/ca.crt
+    ATLAS_PUBLIC_ORIGIN: ${ATLAS_PUBLIC_ORIGIN}
+    ATLAS_CURSOR_KEYS: ${ATLAS_CURSOR_KEYS:?set ATLAS_CURSOR_KEYS in .env}
+    ATLAS_API_KEY_PEPPER: ${ATLAS_API_KEY_PEPPER:?set ATLAS_API_KEY_PEPPER in .env}
+    ATLAS_RENDER_SERVICE_URL: http://render:8090
+    ATLAS_RENDER_SERVICE_TOKEN: ${ATLAS_RENDER_SERVICE_TOKEN}
+    ATLAS_IDENTITY_PROVIDER: better-auth
+    ATLAS_AUTH_SECRET: ${ATLAS_AUTH_SECRET:?set ATLAS_AUTH_SECRET in .env}
+    ATLAS_IDENTITY_POOL_MAX: ${ATLAS_IDENTITY_POOL_MAX:-}
+    ATLAS_AUTH_GOOGLE_CLIENT_ID: ${ATLAS_AUTH_GOOGLE_CLIENT_ID:-}
+    ATLAS_AUTH_GOOGLE_CLIENT_SECRET: ${ATLAS_AUTH_GOOGLE_CLIENT_SECRET:-}
+    ATLAS_SESSION_ABSOLUTE_MS: ${ATLAS_SESSION_ABSOLUTE_MS:?set ATLAS_SESSION_ABSOLUTE_MS in .env}
+    ATLAS_SESSION_IDLE_MS: ${ATLAS_SESSION_IDLE_MS:?set ATLAS_SESSION_IDLE_MS in .env}
+    ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS: ${ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS:?set ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS in .env}
+    ATLAS_LOGIN_ATTEMPT_TTL_MS: ${ATLAS_LOGIN_ATTEMPT_TTL_MS:?set ATLAS_LOGIN_ATTEMPT_TTL_MS in .env}
+    ATLAS_MCP_ENABLED: ${ATLAS_MCP_ENABLED:-false}
+  volumes:
+    - type: volume
+      source: tls
+      target: /run/atlas-tls
+      read_only: true
+      volume: { subpath: client }
+  healthcheck:
+    # Readiness, not liveness (the image's own health check tests only liveness): `up --wait`
+    # returns once the app can reach the database and read its tables as atlas_runtime, can
+    # read the policy epoch with a valid ATLAS_CURSOR_KEYS, and its sign-in can reach its own
+    # tables (schema auth). The render service, the proxy and Google are not checked.
+    test:
+      [
+        "CMD",
+        "node",
+        "--input-type=module",
+        "-e",
+        "const r=await fetch('http://127.0.0.1:8080/health/ready',{signal:AbortSignal.timeout(4000)});process.exit(r.status===200?0:1)",
+      ]
+    interval: 10s
+    timeout: 5s
+    start_period: 20s
+    retries: 12
 
 services:
   # A private CA and a certificate for the host `db`, created once in the volume `tls`, never
@@ -145,73 +213,49 @@ services:
       start_period: 20s
       retries: 6
 
-  # The edition: connects as atlas_runtime over verified TLS.
+  # The edition: the app people reach, through the reverse proxy.
   atlas:
-    <<: *hardened
-    image: ${EDITION_IMAGE:?set EDITION_IMAGE in .env}
-    restart: unless-stopped
-    depends_on:
-      db-grants: { condition: service_completed_successfully }
-      render: { condition: service_healthy }
-    networks: [db, render]
-    # Each key from .env, named one by one: this container gets only its own. Compose refuses
-    # to start while a `:?` key is unset (some are required by the service that shares them).
-    # Two groups: readiness checks the database password, ATLAS_CURSOR_KEYS, ATLAS_AUTH_SECRET,
-    # ATLAS_PUBLIC_ORIGIN and the four session numbers (/health/ready is 503 without them);
-    # this target also requires two keys for features readiness never checks:
-    # ATLAS_API_KEY_PEPPER (personal API keys and /mcp) and ATLAS_RENDER_SERVICE_TOKEN (the
-    # render service does not start without it). A `:-` key is optional; empty means the
-    # server's default.
-    environment:
-      ATLAS_DATABASE_URL: postgresql://atlas_runtime:${ATLAS_DB_RUNTIME_PASSWORD}@db:5432/atlas
-      ATLAS_DATABASE_TLS: verify
-      ATLAS_DATABASE_POOL_MAX: ${ATLAS_DATABASE_POOL_MAX:-}
-      NODE_EXTRA_CA_CERTS: /run/atlas-tls/ca.crt
-      ATLAS_PUBLIC_ORIGIN: ${ATLAS_PUBLIC_ORIGIN}
-      ATLAS_CURSOR_KEYS: ${ATLAS_CURSOR_KEYS:?set ATLAS_CURSOR_KEYS in .env}
-      ATLAS_API_KEY_PEPPER: ${ATLAS_API_KEY_PEPPER:?set ATLAS_API_KEY_PEPPER in .env}
-      ATLAS_RENDER_SERVICE_URL: http://render:8090
-      ATLAS_RENDER_SERVICE_TOKEN: ${ATLAS_RENDER_SERVICE_TOKEN}
-      ATLAS_IDENTITY_PROVIDER: better-auth
-      ATLAS_AUTH_SECRET: ${ATLAS_AUTH_SECRET:?set ATLAS_AUTH_SECRET in .env}
-      ATLAS_IDENTITY_POOL_MAX: ${ATLAS_IDENTITY_POOL_MAX:-}
-      ATLAS_AUTH_GOOGLE_CLIENT_ID: ${ATLAS_AUTH_GOOGLE_CLIENT_ID:-}
-      ATLAS_AUTH_GOOGLE_CLIENT_SECRET: ${ATLAS_AUTH_GOOGLE_CLIENT_SECRET:-}
-      ATLAS_SESSION_ABSOLUTE_MS: ${ATLAS_SESSION_ABSOLUTE_MS:?set ATLAS_SESSION_ABSOLUTE_MS in .env}
-      ATLAS_SESSION_IDLE_MS: ${ATLAS_SESSION_IDLE_MS:?set ATLAS_SESSION_IDLE_MS in .env}
-      ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS: ${ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS:?set ATLAS_IDENTITY_EVIDENCE_MAX_AGE_MS in .env}
-      ATLAS_LOGIN_ATTEMPT_TTL_MS: ${ATLAS_LOGIN_ATTEMPT_TTL_MS:?set ATLAS_LOGIN_ATTEMPT_TTL_MS in .env}
-      ATLAS_MCP_ENABLED: ${ATLAS_MCP_ENABLED:-false}
+    <<: *app
     ports:
       - 127.0.0.1:${EDITION_PORT:?set EDITION_PORT in .env}:8080
-    volumes:
-      - type: volume
-        source: tls
-        target: /run/atlas-tls
-        read_only: true
-        volume: { subpath: client }
-    healthcheck:
-      # Readiness, not liveness (the image's own health check tests only liveness): `up --wait`
-      # returns once the app can reach the database and read its tables as atlas_runtime, can
-      # read the policy epoch with a valid ATLAS_CURSOR_KEYS, and its sign-in can reach its own
-      # tables (schema auth). The render service, the proxy and Google are not checked.
-      test:
-        [
-          "CMD",
-          "node",
-          "--input-type=module",
-          "-e",
-          "const r=await fetch('http://127.0.0.1:8080/health/ready',{signal:AbortSignal.timeout(4000)});process.exit(r.status===200?0:1)",
-        ]
-      interval: 10s
-      timeout: 5s
-      start_period: 20s
-      retries: 12
+
+  # The rollout's candidate (deploy/deploy.sh compose, DG-402): the app's service on the new
+  # image, which the kit passes as EDITION_IMAGE in its own shell for this service only. It
+  # starts after the database jobs (the migration runs first), beside the running app, on a
+  # port Docker picks on 127.0.0.1, and is removed once checked; the app switches only after.
+  candidate:
+    <<: *app
+    profiles: [rollout]
+    restart: "no"
+    ports:
+      - 127.0.0.1::8080
+
+  # The nightly backup (contract E2: an operations job, not part of the app): the current
+  # YAML of every document, committed to a separate private Git repository over SSH
+  # (scripts/backup-nightly.mjs of the operations image), as the atlas_backup account. Run by
+  # backup.sh; started by the host's schedule, never by `up`. The tenant is the fixed one of
+  # Atlas's own sign-in (docs/managed-identity.md, "Admission").
+  backup:
+    <<: *job
+    profiles: [backup]
+    networks: [db, backup]
+    command: ["node", "scripts/backup-nightly.mjs"]
+    environment:
+      ATLAS_BACKUP_DATABASE_URL: postgresql://atlas_backup:${ATLAS_DB_BACKUP_PASSWORD}@db:5432/atlas
+      ATLAS_BACKUP_DATABASE_CA: /run/atlas-tls/ca.crt
+      ATLAS_BACKUP_TENANT_ID: a7a50000-0000-4000-8000-000000000001
+      ATLAS_BACKUP_GIT_URL: ${ATLAS_BACKUP_GIT_URL:-}
+      ATLAS_BACKUP_GIT_SSH_KEY: ${ATLAS_BACKUP_GIT_SSH_KEY:-}
+      ATLAS_BACKUP_GIT_BRANCH: ${ATLAS_BACKUP_GIT_BRANCH:-}
+      ATLAS_BACKUP_GIT_KNOWN_HOSTS: ${ATLAS_BACKUP_GIT_KNOWN_HOSTS:-}
+    tmpfs:
+      - /tmp:rw,nosuid,size=1073741824
 
 networks:
   db:
     internal: true
   render: {}
+  backup: {}
 
 volumes:
   pgdata:

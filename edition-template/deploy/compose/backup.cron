@@ -1,0 +1,7 @@
+# The nightly backup of the compose target (DG-402), for cron where systemd is not used
+# (atlas-backup.timer does the same). Daily at 02:00 UTC: CRON_TZ is read by cronie (Fedora,
+# RHEL); on a cron without it, keep the host's clock in UTC. Replace /srv/acme-atlas with the
+# edition repository's folder on this host and install with `crontab -e` as the user that runs
+# Docker. The log goes to the system log under the tag atlas-backup.
+CRON_TZ=UTC
+0 2 * * * /srv/acme-atlas/deploy/compose/backup.sh 2>&1 | logger -t atlas-backup

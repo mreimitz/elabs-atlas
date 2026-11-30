@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Added from DG-402 (deploy kit)**: the compose rollout on a real Docker engine, the Azure rollout of the neutral edition to a test environment, an edition registry-task run (checking that it runs the copied release scripts), in the G-AZURE and G-DEPLOYMENT section; a backup run and restore on both edition targets, in the G-OPS section.
+
 * **Added from DG-471 (line figures)**: the owner's review of the line figures' contact sheet and of the recorded known limit (0.5 px lines lighter on ordinary-resolution screens); every other DG-471 check ran locally, including the hosted browser walk.
 
 ## 2026-11-29

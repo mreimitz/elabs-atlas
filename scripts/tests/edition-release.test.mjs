@@ -1,9 +1,9 @@
 // Steps 3 to 5 of contract C5 in the edition template (DG-393 milestone 4): smoke.sh (the
 // stack answers ready), push.sh (the C6 tag pushed, its digest printed), deploy/compose/deploy.sh
-// (rolled out by digest), and the disabled workflow that runs the same plain commands
+// (rolled out by digest, through a checked candidate first, DG-402), and the disabled workflow that runs the same plain commands
 // (Contract C, criterion 6). Docker and curl are stubs on PATH: no container, no registry.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -42,12 +42,17 @@ const PLAIN = [
   "./build.sh",
   "./smoke.sh",
   "./push.sh",
-  "./deploy/compose/deploy.sh",
+  "./deploy/deploy.sh compose",
 ];
 const TAG = "registry.example/acme/acme-atlas:2.3.0-atlas1.4.2";
 const SHA = `sha256:${"a".repeat(64)}`;
 const DIGEST = `registry.example/acme/acme-atlas@${SHA}`;
 const OLD = `registry.example/acme/acme-atlas@sha256:${"b".repeat(64)}`;
+/** The release the edition image's labels name, and /api/version's answer for it. */
+const LABELS = "1.4.2 260101.120000 0123abc";
+const VERSION = `{"version":1,"mode":"managed","releaseVersion":null,"releaseCommit":null,"release":{"version":"1.4.2","build":"260101.120000","commit":"0123abc"}}`;
+const LABEL_FORMAT =
+  '{{index .Config.Labels "org.opencontainers.image.version"}} {{index .Config.Labels "org.atlas.build"}} {{index .Config.Labels "org.opencontainers.image.revision"}}';
 const ENV = `# a filled-in env file
 EDITION_IMAGE=${OLD}
 ATLAS_OPS_IMAGE=registry.example/atlas/atlas-ops@sha256:${"c".repeat(64)}
@@ -75,7 +80,7 @@ test("the workflow runs the plain commands of C5, each once, in order, and no ot
   );
   // Each plain command is a script of the template that runs as it stands.
   for (const command of PLAIN) {
-    const file = join(template, command);
+    const file = join(template, command.split(" ")[0]);
     assert.ok(existsSync(file), `${command} exists`);
     assert.ok(statSync(file).mode & 0o100, `${command} is executable`);
   }
@@ -143,8 +148,10 @@ function edition({ env = ENV, files = {} } = {}) {
   for (const file of [
     "smoke.sh",
     "push.sh",
+    "deploy/deploy.sh",
     "deploy/compose/deploy.sh",
     "deploy/compose/compose.yaml",
+    "deploy/compose/settings.json",
   ]) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     cpSync(join(template, file), join(repo, file));
@@ -159,7 +166,11 @@ function edition({ env = ENV, files = {} } = {}) {
 
 /**
  * Fake docker and curl in `dir/bin`. Each call is logged with the EDITION_IMAGE,
- * EDITION_PORT and COMPOSE_PROJECT_NAME it saw. `fail` is a list of `[shell pattern, status]`; `curlFail` a pattern.
+ * EDITION_PORT and COMPOSE_PROJECT_NAME it saw. `fail` is a list of `[shell pattern, status]`;
+ * `curlFail` a pattern. The app (atlas, container cid1, port 6391) runs `running`, the
+ * candidate (cid2, port 6392) `candidate`; the image's labels are `labels`, and /api/version
+ * answers `version` (on port 6392 `candidateVersion`). A docker call matching `hang`, or a
+ * curl call matching `curlHang`, touches `dir/hung` and sleeps 30 s.
  */
 function stubs(
   dir,
@@ -169,7 +180,13 @@ function stubs(
     pushOut = `2.3.0-atlas1.4.2: digest: ${SHA} size: 1234\n`,
     repoDigests = "",
     running = DIGEST,
+    candidate = DIGEST,
+    labels = LABELS,
+    version = VERSION,
+    candidateVersion = version,
     curl = true,
+    hang,
+    curlHang,
   } = {},
 ) {
   const bin = join(dir, "bin");
@@ -179,16 +196,25 @@ function stubs(
   writeFileSync(join(dir, "push.out"), pushOut);
   writeFileSync(join(dir, "repo-digests.out"), repoDigests);
   writeFileSync(join(dir, "running.out"), `${running}\n`);
+  writeFileSync(join(dir, "candidate.out"), `${candidate}\n`);
+  writeFileSync(join(dir, "labels.out"), `${labels}\n`);
+  writeFileSync(join(dir, "version.out"), version);
+  writeFileSync(join(dir, "candidate-version.out"), candidateVersion);
   writeFileSync(
     join(bin, "docker"),
     `#!/bin/sh
 printf '%s\\0' "EDITION_IMAGE=\${EDITION_IMAGE-<unset>}" "EDITION_PORT=\${EDITION_PORT-<unset>}" "COMPOSE_PROJECT_NAME=\${COMPOSE_PROJECT_NAME-<unset>}" "$@" >> "${log}"
 printf '\\n' >> "${log}"
 ${fail.map(([pattern, status]) => `case "$*" in ${pattern}) exit ${status} ;; esac`).join("\n")}
+${hang ? `case "$*" in ${hang}) : > "${dir}/hung"; exec sleep 30 ;; esac` : ""}
 case "$*" in
   *" port atlas 8080") echo 127.0.0.1:6391 ;;
   *" ps -q atlas") echo cid1 ;;
   "inspect --format {{.Config.Image}} cid1") cat "${dir}/running.out" ;;
+  *" port candidate 8080") echo 127.0.0.1:6392 ;;
+  *" ps -q candidate") echo cid2 ;;
+  "inspect --format {{.Config.Image}} cid2") cat "${dir}/candidate.out" ;;
+  "image inspect --format {{index .Config.Labels "*) cat "${dir}/labels.out" ;;
   "push "*) cat "${dir}/push.out" ;;
   "image inspect "*) cat "${dir}/repo-digests.out" ;;
 esac
@@ -201,7 +227,12 @@ esac
       `#!/bin/sh
 echo "$*" >> "${curlLog}"
 ${curlFail ? `case "$*" in ${curlFail}) exit 22 ;; esac` : ""}
-printf '{"status":"ready"}'
+${curlHang ? `case "$*" in ${curlHang}) : > "${dir}/hung"; exec sleep 30 ;; esac` : ""}
+case "$*" in
+  *6392/api/version) cat "${dir}/candidate-version.out" ;;
+  */api/version) cat "${dir}/version.out" ;;
+  *) printf '{"status":"ready"}' ;;
+esac
 `,
     );
     chmodSync(join(bin, "curl"), 0o755);
@@ -504,12 +535,38 @@ test("push.sh: a failed push exits 1 and leaves no digest, not even an earlier o
 
 // deploy/compose/deploy.sh ---------------------------------------------------------------------
 
-test("deploy.sh: EDITION_IMAGE in the env file becomes the digest, the stack comes up, the app runs it and answers", () => {
+/** The docker compose prefix deploy.sh uses with the default env file, from deploy/compose. */
+const STACK = ["compose", "--env-file", ".env", "-f", "compose.yaml"];
+const CANDIDATE = [...STACK, "--profile", "rollout"];
+/** What every call saw: the shell's image, port and project unset, except the candidate's image. */
+const UNSET = [
+  "EDITION_IMAGE=<unset>",
+  "EDITION_PORT=<unset>",
+  "COMPOSE_PROJECT_NAME=<unset>",
+];
+const AS_CANDIDATE = [`EDITION_IMAGE=${DIGEST}`, ...UNSET.slice(1)];
+/** The calls of a rollout whose candidate passed, then of the switch. */
+const CANDIDATE_CALLS = [
+  [...AS_CANDIDATE, ...CANDIDATE, "up", "--wait", "candidate"],
+  [...UNSET, "image", "inspect", "--format", LABEL_FORMAT, DIGEST],
+  [...AS_CANDIDATE, ...CANDIDATE, "ps", "-q", "candidate"],
+  [...UNSET, "inspect", "--format", "{{.Config.Image}}", "cid2"],
+  [...AS_CANDIDATE, ...CANDIDATE, "port", "candidate", "8080"],
+  [...AS_CANDIDATE, ...CANDIDATE, "rm", "-fsv", "candidate"],
+];
+const SWITCH_CALLS = [
+  [...UNSET, ...STACK, "up", "--wait"],
+  [...UNSET, ...STACK, "ps", "-q", "atlas"],
+  [...UNSET, "inspect", "--format", "{{.Config.Image}}", "cid1"],
+  [...UNSET, ...STACK, "port", "atlas", "8080"],
+];
+
+test("deploy/deploy.sh compose: the candidate runs the digest and answers its release and ready, then the env file switches, the stack comes up and the app answers the same", () => {
   const { dir, repo } = edition({
     files: { ".atlas-release/digest": `${DIGEST}\n` },
   });
   const { bin, log, curlLog } = stubs(dir);
-  const result = run(repo, "deploy/compose/deploy.sh", [], {
+  const result = run(repo, "deploy/deploy.sh", ["compose"], {
     bin,
     env: {
       EDITION_IMAGE: "from-the-shell",
@@ -525,25 +582,167 @@ test("deploy.sh: EDITION_IMAGE in the env file becomes the digest, the stack com
     ENV.replace(`EDITION_IMAGE=${OLD}`, `EDITION_IMAGE=${DIGEST}`),
   );
   assert.equal(statSync(env).mode & 0o777, 0o600);
-  // The default env file, named from deploy/compose, where the script runs.
-  const stack = ["compose", "--env-file", ".env", "-f", "compose.yaml"];
-  const seen = [
-    "EDITION_IMAGE=<unset>",
-    "EDITION_PORT=<unset>",
-    "COMPOSE_PROJECT_NAME=<unset>",
-  ];
-  assert.deepEqual(calls(log), [
-    [...seen, ...stack, "up", "--wait"],
-    [...seen, ...stack, "ps", "-q", "atlas"],
-    [...seen, "inspect", "--format", "{{.Config.Image}}", "cid1"],
-    [...seen, ...stack, "port", "atlas", "8080"],
-  ]);
+  // The candidate first (its up starts the migration jobs before it), removed once checked;
+  // only then the app.
+  assert.deepEqual(calls(log), [...CANDIDATE_CALLS, ...SWITCH_CALLS]);
   assert.deepEqual(curls(curlLog), [
+    "-fsS --max-time 10 http://127.0.0.1:6392/api/version",
+    "-fsS --max-time 10 http://127.0.0.1:6392/health/ready",
     "-fsS --max-time 10 http://127.0.0.1:6391/api/version",
     "-fsS --max-time 10 http://127.0.0.1:6391/health/ready",
   ]);
-  assert.match(result.stderr, new RegExp(`EDITION_IMAGE was ${OLD}`));
+  assert.match(result.stderr, new RegExp(`EDITION_IMAGE is ${OLD}`));
+  assert.ok(result.stderr.includes(`(was ${OLD})`), result.stderr);
   assert.equal(lastLine(result.stdout), DIGEST);
+});
+
+test("the candidate's service starts after the migration and the grants, as the app does", () => {
+  const compose = parse(
+    readFileSync(join(template, "deploy/compose/compose.yaml"), "utf8"),
+    { merge: true },
+  );
+  assert.deepEqual(Object.keys(compose.services.candidate.depends_on), [
+    "db-grants",
+    "render",
+  ]);
+  assert.deepEqual(Object.keys(compose.services["db-grants"].depends_on), [
+    "migrate",
+  ]);
+});
+
+test("deploy.sh: a candidate that fails at any check is removed; the app is not switched and the env file is unchanged", () => {
+  const cases = [
+    [
+      { fail: [['*" up --wait candidate"', 1]] },
+      /docker compose up --wait failed \(status 1\)/,
+    ],
+    [
+      { fail: [['"image inspect "*', 1]] },
+      /docker image inspect of .* failed \(status 1\)/,
+    ],
+    [{ labels: "" }, /labels of .* are missing or not plain: ""/],
+    [
+      { labels: "1.4.2 260101.120000" },
+      /labels of .* are missing or not plain/,
+    ],
+    [{ labels: '1.4.2 x" 0123abc' }, /labels of .* are missing or not plain/],
+    [
+      { fail: [['*" ps -q candidate"', 1]] },
+      /docker compose ps candidate \(status 1\)/,
+    ],
+    [
+      { candidate: OLD },
+      new RegExp(
+        `the image check: candidate runs ${OLD.replace(/[.]/g, "\\.")}, not`,
+      ),
+    ],
+    [
+      { fail: [['*" port candidate 8080"', 1]] },
+      /docker compose port candidate 8080 \(status 1\)/,
+    ],
+    [{ curlFail: "*6392/api/version" }, /6392\/api\/version \(status 22\)/],
+    [
+      { candidateVersion: VERSION.replace("0123abc", "fedcba9") },
+      /the version check: candidate answered .*fedcba9.*, not "release":\{"version":"1\.4\.2","build":"260101\.120000","commit":"0123abc"\}/,
+    ],
+    [{ curlFail: "*6392/health/ready" }, /6392\/health\/ready \(status 22\)/],
+  ];
+  for (const [stub, message] of cases) {
+    const { dir, repo } = edition();
+    const { bin, log } = stubs(dir, stub);
+    const result = run(repo, "deploy/deploy.sh", ["compose", DIGEST], { bin });
+    const label = JSON.stringify(stub);
+    assert.equal(result.status, 1, `${label} ${result.stderr}`);
+    assert.match(result.stderr, message, label);
+    assert.ok(
+      result.stderr.includes(
+        `The app was not switched: it still runs ${OLD}, and the env file is unchanged.`,
+      ),
+      result.stderr,
+    );
+    assert.equal(read(repo, "deploy/compose/.env"), ENV, label);
+    const seen = calls(log);
+    // The candidate's own up first, its removal last; nothing without the rollout profile
+    // touches the stack, and nothing names the app.
+    assert.deepEqual(seen[0], CANDIDATE_CALLS[0], label);
+    assert.deepEqual(seen.at(-1), CANDIDATE_CALLS[5], label);
+    for (const call of seen) {
+      if (call.includes("compose"))
+        assert.ok(call.includes("--profile"), `${label} ${call.join(" ")}`);
+      assert.ok(!call.includes("atlas"), `${label} ${call.join(" ")}`);
+    }
+    assert.ok(!result.stdout.includes(DIGEST), label);
+    assert.doesNotMatch(result.stderr, /To roll back/, label);
+  }
+});
+
+/** Runs the kit in its own process group; once a stub hangs, sends `signal` to the group. */
+function interrupt(repo, args, { bin, dir, signal }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("/bin/sh", [join(repo, "deploy/deploy.sh"), ...args], {
+      cwd: dirname(repo),
+      env: { PATH: `${bin}:/usr/bin:/bin` },
+      detached: true,
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.stdout.resume();
+    const started = Date.now();
+    const poll = setInterval(() => {
+      if (existsSync(join(dir, "hung"))) {
+        clearInterval(poll);
+        process.kill(-child.pid, signal);
+      } else if (Date.now() - started > 10000) {
+        clearInterval(poll);
+        process.kill(-child.pid, "SIGKILL");
+        reject(new Error(`no stub hung within 10 s: ${stderr}`));
+      }
+    }, 20);
+    child.on("close", (status, killedBy) => {
+      clearInterval(poll);
+      resolve({ status, signal: killedBy, stderr });
+    });
+  });
+}
+
+test("deploy.sh: a rollout interrupted (HUP, INT, TERM) while the candidate starts or is checked removes the candidate; the app is not switched and the env file is unchanged", async () => {
+  const cases = [
+    [{ hang: '*" up --wait candidate"' }, "SIGTERM"],
+    [{ curlHang: "*6392/api/version" }, "SIGTERM"],
+    [{ curlHang: "*6392/health/ready" }, "SIGINT"],
+    [{ hang: '*" up --wait candidate"' }, "SIGHUP"],
+  ];
+  for (const [stub, signal] of cases) {
+    const { dir, repo } = edition();
+    const { bin, log } = stubs(dir, stub);
+    const label = `${JSON.stringify(stub)} ${signal}`;
+    const result = await interrupt(repo, ["compose", DIGEST], {
+      bin,
+      dir,
+      signal,
+    });
+    assert.equal(
+      result.status,
+      1,
+      `${label} ${result.signal} ${result.stderr}`,
+    );
+    assert.match(result.stderr, /the rollout was interrupted/, label);
+    assert.ok(
+      result.stderr.includes(
+        `The app was not switched: it still runs ${OLD}, and the env file is unchanged.`,
+      ),
+      result.stderr,
+    );
+    assert.equal(read(repo, "deploy/compose/.env"), ENV, label);
+    const seen = calls(log);
+    assert.deepEqual(seen[0], CANDIDATE_CALLS[0], label);
+    assert.deepEqual(seen.at(-1), CANDIDATE_CALLS[5], label);
+    for (const call of seen) {
+      if (call.includes("compose"))
+        assert.ok(call.includes("--profile"), `${label} ${call.join(" ")}`);
+      assert.ok(!call.includes("atlas"), `${label} ${call.join(" ")}`);
+    }
+  }
 });
 
 test("deploy.sh refuses without a digest, with a tag, or without an env file with one EDITION_IMAGE, and changes nothing", () => {
@@ -590,19 +789,25 @@ test("deploy.sh refuses without a digest, with a tag, or without an env file wit
   }
 });
 
-test("deploy.sh: a failed rollout exits 1 and names the command that rolls back", () => {
+test("deploy.sh: a rollout that fails after the switch exits 1 and names the kit's command that rolls back", () => {
   for (const stub of [
-    { fail: [['*" up --wait"*', 1]] },
+    { fail: [['*"compose.yaml up --wait"', 1]] },
     { running: OLD },
-    { curlFail: "*/health/ready" },
+    { version: VERSION.replace("1.4.2", "1.4.1"), candidateVersion: VERSION },
+    { curlFail: "*6391/health/ready" },
   ]) {
     const { dir, repo } = edition();
-    const { bin } = stubs(dir, stub);
-    const script = join(repo, "deploy/compose/deploy.sh");
+    const { bin, log } = stubs(dir, stub);
+    const entry = join(repo, "deploy/deploy.sh");
     const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
     assert.equal(result.status, 1, result.stderr);
+    assert.deepEqual(
+      calls(log).slice(0, CANDIDATE_CALLS.length),
+      CANDIDATE_CALLS,
+    );
+    assert.match(result.stderr, /failed after the switch/);
     assert.ok(
-      result.stderr.includes(`To roll back: ${script} ${OLD}`),
+      result.stderr.includes(`To roll back: ${entry} compose ${OLD}`),
       result.stderr,
     );
   }
@@ -613,8 +818,8 @@ test("deploy.sh: a previous EDITION_IMAGE that is no digest is rolled back by ha
     const { dir, repo } = edition({
       env: ENV.replace(`EDITION_IMAGE=${OLD}`, `EDITION_IMAGE=${previous}`),
     });
-    const { bin } = stubs(dir, { fail: [['*" up --wait"*', 1]] });
-    const script = join(repo, "deploy/compose/deploy.sh");
+    const { bin } = stubs(dir, { fail: [['*"compose.yaml up --wait"', 1]] });
+    const entry = join(repo, "deploy/deploy.sh");
     const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
     assert.equal(result.status, 1, result.stderr);
     assert.ok(
@@ -623,7 +828,7 @@ test("deploy.sh: a previous EDITION_IMAGE that is no digest is rolled back by ha
       ),
       result.stderr,
     );
-    assert.ok(!result.stderr.includes(`${script} `), result.stderr);
+    assert.ok(!result.stderr.includes(`${entry} `), result.stderr);
   }
 });
 
@@ -642,8 +847,8 @@ test("deploy.sh refuses an env file that is a symbolic link, and changes neither
 test("deploy.sh: an env file with CRLF lines keeps them, and the rollback names the previous digest", () => {
   const crlf = ENV.replace(/\n/g, "\r\n");
   const { dir, repo } = edition({ env: crlf });
-  const { bin } = stubs(dir, { fail: [['*" up --wait"*', 1]] });
-  const script = join(repo, "deploy/compose/deploy.sh");
+  const { bin } = stubs(dir, { fail: [['*"compose.yaml up --wait"', 1]] });
+  const entry = join(repo, "deploy/deploy.sh");
   const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
   assert.equal(result.status, 1, result.stderr);
   assert.equal(
@@ -651,7 +856,7 @@ test("deploy.sh: an env file with CRLF lines keeps them, and the rollback names 
     crlf.replace(`EDITION_IMAGE=${OLD}`, `EDITION_IMAGE=${DIGEST}`),
   );
   assert.ok(
-    result.stderr.includes(`To roll back: ${script} ${OLD}\n`),
+    result.stderr.includes(`To roll back: ${entry} compose ${OLD}\n`),
     result.stderr,
   );
 });
@@ -672,4 +877,22 @@ test("deploy.sh: ATLAS_ENV_FILE is read from where the command was started", () 
     readFileSync(join(dir, "edition.env"), "utf8"),
     new RegExp(`^EDITION_IMAGE=${DIGEST.replace(/[.]/g, "\\.")}$`, "m"),
   );
+});
+
+test("deploy/deploy.sh compose prints no value of the env file but the images, whether it rolls out, keeps the app or fails after the switch", () => {
+  const secret = "keep-this-line";
+  assert.ok(ENV.includes(`ATLAS_AUTH_SECRET=${secret}`));
+  for (const stub of [
+    {},
+    { curlFail: "*6392/health/ready" },
+    { fail: [['*"compose.yaml up --wait"', 1]] },
+  ]) {
+    const { dir, repo } = edition();
+    const { bin } = stubs(dir, stub);
+    const result = run(repo, "deploy/deploy.sh", ["compose", DIGEST], { bin });
+    assert.ok(
+      !`${result.stdout}${result.stderr}`.includes(secret),
+      result.stderr,
+    );
+  }
 });

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-11-30T02:44:30Z"
+timestamp: "2026-11-30T19:00:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -101,12 +101,16 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] Real mail delivery through Microsoft Graph Mail.Send reaches a mailbox: a sharing email, a sharer's own mailbox, a fix notice from an administrator and an announcement with its test (from DG-133, DG-301, DG-309, DG-312, DG-150)
 - [ ] The live PDF timing and the pilot PDF with its page count are checked on the live server (from DG-226)
 - [ ] A real release push: `node scripts/release/release.mjs` (or its steps) pushes the four images to the public registry (GHCR) with a registry sign-in. From 1.0.0 the images are linux/amd64 and linux/arm64 through a staging registry, and the release-artifacts workflow runs once on a fresh runner after the owner enables it (from DG-391)
+- [ ] The edition deploy kit's compose rollout on a real Docker engine: a candidate that fails a check is refused and the app keeps its image and the env file; a good candidate is then switched and the app answers ready and its release (from DG-402)
+- [ ] The deploy kit's Azure target rolls the neutral edition out to a test environment with the owner's go-ahead, with the same result as today's rollout script (from DG-402)
+- [ ] A run of an edition's registry task (`deploy/azure/release-task.yaml`), checking that the task runs the copied release scripts (`deploy/azure/release.sh` and the others, byte-identical to Atlas's `scripts/deploy/`); watch the first live `/release` after DG-402 run Atlas's `scripts/deploy/azure-release.sh` the same way (from DG-402)
 
 ### G-OPS (logs, alerts, backups, restore timings)
 
 - [ ] A timed restore of the live database into a test copy meets the one-hour and four-hour targets (from DG-80)
 - [ ] An operator other than the runbook's author follows the restore runbook (from DG-80)
 - [ ] A live backup run is observed (from DG-80)
+- [ ] A backup run and a restore on both edition targets: compose (`deploy/compose/backup.sh` from the cron line or the systemd timer) and Azure (the scheduled `atlas-backup` job), following `docs/managed-runbooks.md` section 8 (from DG-402)
 - [ ] Restore evidence for pictures on the live Azure database is recorded (from DG-74)
 - [ ] The retention periods (G-RETENTION) and the operations gate (G-OPS) are decided by the owner (from DG-65)
 - [ ] The log sink and its retention are set up and checked (from DG-64)

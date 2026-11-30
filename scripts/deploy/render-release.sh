@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Moves the private render service (<app>-render, DG-382) to the atlas-render
-# image of a registry task run, when the deployment runs one (renderService
+# image of a registry task run (or ATLAS_RENDER_IMAGE, an edition's release,
+# by digest in this registry), when the deployment runs one (renderService
 # in infra/azure/main.bicep). Called by azure-release.sh before the app rolls
 # over, so Chromium security fixes arrive with every release.
 #
@@ -12,10 +13,10 @@
 #   render-release.sh <registry login server>
 #
 # Environment: ATLAS_ACR_NAME, ATLAS_RUN_ID, ATLAS_RESOURCE_GROUP,
-# ATLAS_CONTAINER_APP (default atlas).
+# ATLAS_CONTAINER_APP (default atlas), optional ATLAS_RENDER_IMAGE.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/deploy/lib.sh
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 source "${here}/lib.sh"
 
 require_env ATLAS_ACR_NAME ATLAS_RUN_ID ATLAS_RESOURCE_GROUP
@@ -30,11 +31,18 @@ if [[ "${found}" != "${render_app}" ]]; then
   exit 0
 fi
 
-digest="$(az acr repository show --name "${ATLAS_ACR_NAME}" \
-  --image "atlas-render:${ATLAS_RUN_ID}" --query digest --output tsv)"
-[[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] ||
-  fail "Run ${ATLAS_RUN_ID} pushed no atlas-render image; production is unchanged."
-image="${server}/atlas-render@${digest}"
+if [[ -n "${ATLAS_RENDER_IMAGE:-}" ]]; then
+  # An edition's release names the Atlas release's render image.
+  in_registry "${server}" "${ATLAS_RENDER_IMAGE}" ||
+    fail "ATLAS_RENDER_IMAGE is not ${server}/<repository>@sha256:<64 hex>; production is unchanged."
+  image="${ATLAS_RENDER_IMAGE}"
+else
+  digest="$(az acr repository show --name "${ATLAS_ACR_NAME}" \
+    --image "atlas-render:${ATLAS_RUN_ID}" --query digest --output tsv)"
+  [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    fail "Run ${ATLAS_RUN_ID} pushed no atlas-render image; production is unchanged."
+  image="${server}/atlas-render@${digest}"
+fi
 az containerapp update --name "${render_app}" --resource-group "${ATLAS_RESOURCE_GROUP}" \
   --container-name atlas-render --image "${image}" --output none
 log "Render service ${render_app} on ${image}."

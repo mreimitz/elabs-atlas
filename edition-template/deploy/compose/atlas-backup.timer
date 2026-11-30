@@ -1,0 +1,11 @@
+# Starts atlas-backup.service daily at 02:00 UTC (DG-402), the hour of Atlas's own Azure
+# backup job. Persistent: a run missed while the host was off starts when it is back.
+[Unit]
+Description=Atlas nightly backup, daily at 02:00 UTC
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

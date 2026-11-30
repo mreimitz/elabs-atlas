@@ -10,5 +10,5 @@
   },
   "pack": "pack/acme",
   "image": "registry.example/acme/acme-atlas",
-  "targets": ["compose"]
+  "targets": ["compose", "azure"]
 }

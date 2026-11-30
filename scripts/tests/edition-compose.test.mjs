@@ -1,6 +1,6 @@
-// The edition template's reference deploy target (DG-393 milestone 3, contract C4):
-// edition-template/deploy/compose. Static checks only; the stack itself is run by hand
-// (docs/edition-repository.md, "Step 3"), never by a unit test.
+// The edition template's reference deploy target (DG-393 milestone 3, contract C4; the
+// candidate and the backup, DG-402): edition-template/deploy/compose. Static checks only; the
+// stack itself is run by hand (docs/edition-repository.md, "Step 3"), never by a unit test.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -44,6 +44,10 @@ const interpolated = [
 test("deploy/compose holds the C4 files, its deploy kit, and nothing of the fixture remains", () => {
   assert.deepEqual(readdirSync(folder).sort(), [
     ".gitignore",
+    "atlas-backup.service",
+    "atlas-backup.timer",
+    "backup.cron",
+    "backup.sh",
     "compose.yaml",
     "deploy.sh",
     "env.example",
@@ -66,6 +70,8 @@ test("the stack is the edition, atlas-ops, atlas-render and PostgreSQL, in order
     "db-grants",
     "render",
     "atlas",
+    "candidate",
+    "backup",
   ]);
   assert.equal(services.db.image, "postgres:16");
   assert.equal(
@@ -98,6 +104,28 @@ test("the stack is the edition, atlas-ops, atlas-render and PostgreSQL, in order
     "db-grants:service_completed_successfully",
     "render:service_healthy",
   ]);
+  // The candidate is the app on another image (the kit's EDITION_IMAGE): the same image key,
+  // the same order after the migration and the grants, the same keys, the same readiness.
+  assert.equal(services.candidate.image, services.atlas.image);
+  assert.deepEqual(after("candidate"), after("atlas"));
+  assert.deepEqual(services.candidate.environment, services.atlas.environment);
+  assert.deepEqual(services.candidate.healthcheck, services.atlas.healthcheck);
+  assert.deepEqual(services.candidate.volumes, services.atlas.volumes);
+  assert.equal(services.candidate.restart, "no");
+  // Neither starts with `up`: each needs its profile.
+  assert.deepEqual(services.candidate.profiles, ["rollout"]);
+  assert.deepEqual(services.backup.profiles, ["backup"]);
+  for (const [name, service] of Object.entries(services))
+    if (name !== "candidate" && name !== "backup")
+      assert.equal(service.profiles, undefined, name);
+  assert.equal(
+    services.backup.image,
+    "${ATLAS_OPS_IMAGE:?set ATLAS_OPS_IMAGE in .env}",
+  );
+  assert.deepEqual(services.backup.command, [
+    "node",
+    "scripts/backup-nightly.mjs",
+  ]);
   assert.deepEqual(services.migrate.command, [
     "node",
     "scripts/migrate-managed.mjs",
@@ -106,10 +134,13 @@ test("the stack is the edition, atlas-ops, atlas-render and PostgreSQL, in order
 
 test("only the app is published, on 127.0.0.1; its health check is readiness, not liveness", () => {
   for (const [name, service] of Object.entries(services))
-    if (name !== "atlas") assert.equal(service.ports, undefined, name);
+    if (name !== "atlas" && name !== "candidate")
+      assert.equal(service.ports, undefined, name);
   assert.deepEqual(services.atlas.ports, [
     "127.0.0.1:${EDITION_PORT:?set EDITION_PORT in .env}:8080",
   ]);
+  // The candidate on a port Docker picks, on 127.0.0.1 too.
+  assert.deepEqual(services.candidate.ports, ["127.0.0.1::8080"]);
   const probe = services.atlas.healthcheck.test.join(" ");
   assert.match(probe, /\/health\/ready/);
   assert.doesNotMatch(probe, /\/health\/live/);
@@ -119,6 +150,8 @@ test("only the app is published, on 127.0.0.1; its health check is readiness, no
     "db-grants",
     "render",
     "atlas",
+    "candidate",
+    "backup",
   ]) {
     assert.equal(services[name].read_only, true, name);
     assert.deepEqual(services[name].cap_drop, ["ALL"], name);
@@ -327,6 +360,7 @@ test("env.example lists every key compose.yaml reads, and values no secret", () 
     "ATLAS_RENDER_SERVICE_TOKEN",
     "ATLAS_AUTH_SECRET",
     "ATLAS_AUTH_GOOGLE_CLIENT_SECRET",
+    "ATLAS_BACKUP_GIT_SSH_KEY",
   ])
     assert.equal(example[key], "", `${key} is named, never valued`);
   for (const key of ["EDITION_IMAGE", "ATLAS_OPS_IMAGE", "ATLAS_RENDER_IMAGE"])
@@ -391,9 +425,66 @@ test("each service joins only the networks it needs; the database network has no
     "db-grants": ["db"],
     render: ["render"],
     atlas: ["db", "render"],
+    candidate: ["db", "render"],
+    backup: ["backup", "db"],
   });
-  assert.deepEqual(Object.keys(compose.networks).sort(), ["db", "render"]);
+  assert.deepEqual(Object.keys(compose.networks).sort(), [
+    "backup",
+    "db",
+    "render",
+  ]);
   assert.equal(compose.networks.db.internal, true);
+  // The backup pushes to its Git repository over SSH: its own network reaches out.
+  assert.notEqual(compose.networks.backup?.internal, true);
   // The render service loads pages from ATLAS_PUBLIC_ORIGIN, through the proxy: it reaches out.
   assert.notEqual(compose.networks.render?.internal, true);
+});
+
+test("the backup job reads as atlas_backup over verified TLS, for Atlas's own sign-in tenant, and gets nothing of the app", () => {
+  const env = services.backup.environment;
+  assert.deepEqual(Object.keys(env).sort(), [
+    "ATLAS_BACKUP_DATABASE_CA",
+    "ATLAS_BACKUP_DATABASE_URL",
+    "ATLAS_BACKUP_GIT_BRANCH",
+    "ATLAS_BACKUP_GIT_KNOWN_HOSTS",
+    "ATLAS_BACKUP_GIT_SSH_KEY",
+    "ATLAS_BACKUP_GIT_URL",
+    "ATLAS_BACKUP_TENANT_ID",
+  ]);
+  assert.equal(
+    env.ATLAS_BACKUP_DATABASE_URL,
+    "postgresql://atlas_backup:${ATLAS_DB_BACKUP_PASSWORD}@db:5432/atlas",
+  );
+  assert.equal(env.ATLAS_BACKUP_DATABASE_CA, "/run/atlas-tls/ca.crt");
+  // The one tenant of Better Auth (server/managed/identity-config.mjs): the export reads it.
+  const identity = readFileSync(
+    join(root, "server/managed/identity-config.mjs"),
+    "utf8",
+  );
+  assert.ok(identity.includes(`"${env.ATLAS_BACKUP_TENANT_ID}"`));
+  assert.match(env.ATLAS_BACKUP_TENANT_ID, /^[0-9a-f-]{36}$/);
+  // Read-only, with a writable /tmp for the export and the Git work tree.
+  assert.ok(services.backup.tmpfs.some((mount) => mount.startsWith("/tmp:")));
+  assert.equal(services.backup.restart, "no");
+});
+
+test("the backup runs daily at 02:00 UTC from the host: a systemd timer or a cron line, both running backup.sh", () => {
+  const timer = text("atlas-backup.timer");
+  assert.match(timer, /^OnCalendar=\*-\*-\* 02:00:00 UTC$/m);
+  assert.match(timer, /^Persistent=true$/m);
+  assert.match(timer, /^WantedBy=timers\.target$/m);
+  const service = text("atlas-backup.service");
+  assert.match(service, /^Type=oneshot$/m);
+  assert.match(service, /^ExecStart=\S+\/deploy\/compose\/backup\.sh$/m);
+  const cron = text("backup.cron")
+    .split("\n")
+    .filter((line) => line && !line.startsWith("#"));
+  assert.equal(cron[0], "CRON_TZ=UTC");
+  assert.match(cron[1], /^0 2 \* \* \* \S+\/deploy\/compose\/backup\.sh /);
+  assert.equal(cron.length, 2);
+  // The same hour as Atlas's own Azure backup job.
+  assert.match(
+    readFileSync(join(root, "infra/azure/main.bicep"), "utf8"),
+    /backupSchedule\s+string\s*=\s*'0 2 \* \* \*'/,
+  );
 });

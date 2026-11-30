@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Helpers shared by the release deployment scripts. Sourced, never run.
+# Helpers shared by the release deployment scripts (DG-402: Atlas's
+# scripts/deploy and the edition template's azure target hold byte-identical
+# copies; scripts/tests/deploy-scripts.test.mjs compares them).
+# Sourced, never run.
 # Nothing here prints a secret: the scripts handle image references,
 # revision names, versions and HTTP status codes only.
 # shellcheck shell=bash
@@ -66,4 +69,9 @@ revision_weight() {
   az containerapp ingress traffic show --name "${app}" --resource-group "${rg}" --output json |
     jq -r --arg name "${revision}" --arg latest "${latest}" \
       '[.[] | select(.revisionName == $name or (.latestRevision == true and $latest == $name)) | (.weight // 0)] | add // 0'
+}
+
+# in_registry SERVER IMAGE: true when IMAGE is SERVER/<repository>@sha256:<64 hex>.
+in_registry() {
+  [[ "$2" =~ ^([a-z0-9.-]{1,253})/[a-z0-9][a-z0-9._/-]{0,254}@sha256:[0-9a-f]{64}$ && "${BASH_REMATCH[1]}" == "$1" ]]
 }

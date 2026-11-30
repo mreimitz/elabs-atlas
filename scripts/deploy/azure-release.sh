@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Releases the images that an Azure Container Registry task run has just
-# pushed (infra/azure/release-task.yaml). Runs in the Azure CLI image with the
-# task's managed identity and follows the deploy job of
-# .github/workflows/release.yml:
+# Releases one set of images to the Container App of an Azure deployment: the
+# release step of a registry task. One file for both callers (DG-402): Atlas's
+# own task (infra/azure/release-task.yaml, as scripts/deploy/azure-release.sh)
+# and an edition's (deploy/azure/release-task.yaml of the edition template),
+# each a byte-identical copy of the other (scripts/tests/deploy-scripts.test.mjs
+# compares them). Runs in the Azure CLI image with the task's managed identity:
 #
 #   1. wait until older runs of the same task have finished, so releases
 #      reach production one at a time and in the order of their commits;
@@ -11,20 +13,28 @@
 #   3. run the migrations and the database grants with the new operations
 #      image, then point the other jobs at it;
 #   4. move the private render service (<app>-render, DG-382), when the
-#      deployment has one, to the run's atlas-render image, so Chromium
-#      security fixes arrive with every release, and the private convert
-#      service (<app>-convert, DG-388) to the run's atlas-convert image;
+#      deployment has one, to the release's atlas-render image, so Chromium
+#      security fixes arrive with every release, and, where this folder holds
+#      convert-release.sh (Atlas's own, DG-388), the private convert service;
 #   5. roll the Container App over with rollout.sh, which moves traffic only
 #      after the readiness checks pass and moves it back if they fail after
 #      the switch.
 #
+# The images, always by digest and always from this registry:
+# - Atlas's task (ATLAS_APP_IMAGE unset): atlas, atlas-ops and atlas-render
+#   as this run pushed them (<image>:<run ID>).
+# - An edition's task: ATLAS_APP_IMAGE (the edition image), ATLAS_OPS_IMAGE
+#   and ATLAS_RENDER_IMAGE (the Atlas release's, imported into this
+#   registry), each <login server>/<repository>@sha256:<64 hex>; all three or
+#   none.
+#
 # Environment: ATLAS_ACR_NAME, ATLAS_RUN_ID, ATLAS_SUBSCRIPTION,
 # ATLAS_RESOURCE_GROUP; optional ATLAS_RUN_COMMIT (empty on a manual run),
-# ATLAS_CONTAINER_APP (default atlas) and ATLAS_QUEUE_TIMEOUT_SECONDS
-# (default 3600).
+# ATLAS_CONTAINER_APP (default atlas), ATLAS_QUEUE_TIMEOUT_SECONDS
+# (default 3600) and the three image variables above.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/deploy/lib.sh
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 source "${here}/lib.sh"
 
 require_env ATLAS_ACR_NAME ATLAS_RUN_ID ATLAS_SUBSCRIPTION ATLAS_RESOURCE_GROUP
@@ -89,12 +99,22 @@ log "Releasing ${release_version} (${release_commit}) over ${deployed:-an unreco
 
 # 3. The images by digest, the database, the jobs.
 server="$(az acr show --name "${registry}" --query loginServer --output tsv)"
-app_digest="$(az acr repository show --name "${registry}" --image "atlas:${run}" --query digest --output tsv)"
-ops_digest="$(az acr repository show --name "${registry}" --image "atlas-ops:${run}" --query digest --output tsv)"
-[[ "${app_digest}" =~ ^sha256:[0-9a-f]{64}$ && "${ops_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] ||
-  fail "Run ${run} pushed no atlas and atlas-ops images."
-app_image="${server}/atlas@${app_digest}"
-ops_image="${server}/atlas-ops@${ops_digest}"
+if [[ -n "${ATLAS_APP_IMAGE:-}${ATLAS_OPS_IMAGE:-}${ATLAS_RENDER_IMAGE:-}" ]]; then
+  # An edition's release: the images it names, each in this registry by digest.
+  for name in ATLAS_APP_IMAGE ATLAS_OPS_IMAGE ATLAS_RENDER_IMAGE; do
+    in_registry "${server}" "${!name:-}" ||
+      fail "${name} is not ${server}/<repository>@sha256:<64 hex> (\"${!name:0:200}\"); production is unchanged."
+  done
+  app_image="${ATLAS_APP_IMAGE}"
+  ops_image="${ATLAS_OPS_IMAGE}"
+else
+  app_digest="$(az acr repository show --name "${registry}" --image "atlas:${run}" --query digest --output tsv)"
+  ops_digest="$(az acr repository show --name "${registry}" --image "atlas-ops:${run}" --query digest --output tsv)"
+  [[ "${app_digest}" =~ ^sha256:[0-9a-f]{64}$ && "${ops_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    fail "Run ${run} pushed no atlas and atlas-ops images."
+  app_image="${server}/atlas@${app_digest}"
+  ops_image="${server}/atlas-ops@${ops_digest}"
+fi
 log "Runtime ${app_image}; operations ${ops_image}."
 bash "${here}/job.sh" run "${app}-migrate" "${ops_image}"
 bash "${here}/job.sh" run "${app}-db-roles" "${ops_image}"
@@ -102,10 +122,15 @@ for job in db-roles-init backup admin; do
   bash "${here}/job.sh" update "${app}-${job}" "${ops_image}"
 done
 
-# 4. The render service, when this deployment runs one.
+# 4. The render service, when this deployment runs one (render-release.sh
+# takes ATLAS_RENDER_IMAGE when an edition names it).
 bash "${here}/render-release.sh" "${server}"
-# ... and the convert service, when this deployment runs one.
-bash "${here}/convert-release.sh" "${server}"
+# ... and the convert service, when this deployment runs one. Only Atlas's own
+# folder (scripts/deploy) has convert-release.sh: an Atlas release publishes
+# no convert image for editions (contract A).
+if [[ -f "${here}/convert-release.sh" ]]; then
+  bash "${here}/convert-release.sh" "${server}"
+fi
 
 # 5. The app.
 suffix="v${release_version//./-}-r$(tr '[:upper:]' '[:lower:]' <<<"${run}")"

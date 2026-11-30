@@ -9,7 +9,11 @@
 # Before the app rolls over, scripts/deploy/render-release.sh moves the
 # render service's Container App, when the deployment runs one, to the run's
 # atlas-render image by digest, and scripts/deploy/convert-release.sh does the
-# same for the convert service and atlas-convert.
+# same for the convert service and atlas-convert. azure-release.sh,
+# rollout.sh, render-release.sh, job.sh, current-release.sh and lib.sh are
+# regular files, byte-identical to the edition template's deploy kit
+# (edition-template/deploy/azure/, DG-402; a test compares them), so an
+# edition's task runs the same steps and this task needs no symbolic link.
 # The task is created once with `az acr task create`; the subscription and
 # resource group come from its --set values. No GitHub Actions minutes are
 # used. The registry's builder mis-reads nested .dockerignore exceptions, so

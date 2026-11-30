@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Offline checks of the deployment definitions; no network and no Azure login:
 # actionlint (which also runs shellcheck on workflow run blocks), shellcheck
-# of scripts/deploy, and the Bicep compiler and linter, failing on any
-# warning. The Bicep binary is taken from PATH or ~/.azure/bin/bicep and is
-# called directly, never through `az bicep`, which may download or check for
-# updates. Not part of `pnpm check`: CI does not install these tools.
+# of scripts/deploy and of the edition template's deploy kit (whose Azure
+# rollout scripts are copies of scripts/deploy's), and the Bicep compiler and
+# linter, failing on any warning. The Bicep binary is taken from PATH or
+# ~/.azure/bin/bicep and is called directly, never through `az bicep`, which
+# may download or check for updates. Not part of `pnpm check`: CI does not
+# install these tools.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
@@ -22,7 +24,7 @@ if ((${#missing[@]} > 0)); then
 fi
 
 actionlint
-shellcheck -x scripts/deploy/*.sh
+shellcheck -x scripts/deploy/*.sh edition-template/deploy/*.sh edition-template/deploy/*/*.sh
 build="$("${bicep}" build infra/azure/main.bicep --stdout 2>&1 >/dev/null)"
 lint="$("${bicep}" lint infra/azure/main.bicep 2>&1)"
 if [[ -n "${build}${lint}" ]]; then

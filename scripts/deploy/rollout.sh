@@ -24,7 +24,7 @@
 # 401 and "disabled" gives 503).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/deploy/lib.sh
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 source "${here}/lib.sh"
 
 require_env ATLAS_RESOURCE_GROUP ATLAS_CONTAINER_APP IMAGE RELEASE_VERSION RELEASE_COMMIT REVISION_SUFFIX

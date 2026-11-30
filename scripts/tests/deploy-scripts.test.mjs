@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -1120,6 +1121,173 @@ test(
         );
         for (const job of Object.values(h.state().jobs))
           assert.deepEqual(job.executions, [], title);
+      } finally {
+        h.close();
+      }
+    }
+  },
+);
+
+// --- One release step for Atlas and an edition (DG-402) ---------------------
+// Atlas's scripts/deploy and the edition template's deploy kit
+// (edition-template/deploy/azure/) hold byte-identical copies of the Azure
+// rollout. Regular files, never symbolic links: a registry task's clone, a
+// build context, an archive or a Windows checkout may drop a link.
+
+const KIT = "edition-template/deploy/azure";
+const COPIED = {
+  "azure-release.sh": "release.sh",
+  "current-release.sh": "current-release.sh",
+  "job.sh": "job.sh",
+  "lib.sh": "lib.sh",
+  "render-release.sh": "render-release.sh",
+  "rollout.sh": "rollout.sh",
+};
+
+test("scripts/deploy and the deploy kit hold byte-identical, executable regular files of the Azure scripts; Atlas keeps only its convert step", () => {
+  for (const [name, copy] of Object.entries(COPIED)) {
+    const atlas = `scripts/deploy/${name}`;
+    const kit = `${KIT}/${copy}`;
+    for (const file of [atlas, kit]) {
+      const stat = lstatSync(join(root, file));
+      assert.ok(
+        stat.isFile(),
+        `${file} is a regular file, not a symbolic link`,
+      );
+      assert.equal(stat.mode & 0o111, 0o111, `${file} is executable`);
+    }
+    assert.ok(
+      readFileSync(join(root, atlas)).equals(readFileSync(join(root, kit))),
+      `${atlas} and ${kit} differ; keep them byte-identical (copy one over the other)`,
+    );
+  }
+  // The convert service is Atlas's own (no convert image in an Atlas release, contract A):
+  // a regular file in scripts/deploy, none in the kit.
+  assert.ok(!existsSync(join(root, KIT, "convert-release.sh")));
+  assert.ok(
+    lstatSync(join(root, "scripts/deploy/convert-release.sh")).isFile(),
+  );
+});
+
+/** Production with a render service, and a registry run that pushed all three images. */
+function editionHarness() {
+  const h = releaseHarness({ runs: [run("ca2", "02", "Running")] });
+  const state = h.state();
+  state.render = { image: "cr.example/atlas-render@sha256:00" };
+  state.images["atlas-render:ca2"] = hex("5");
+  writeFileSync(join(h.dir, "state.json"), JSON.stringify(state));
+  return h;
+}
+const EDITION = {
+  ATLAS_APP_IMAGE: `cr.example/atlas@${hex("1")}`,
+  ATLAS_OPS_IMAGE: `cr.example/atlas-ops@${hex("2")}`,
+  ATLAS_RENDER_IMAGE: `cr.example/atlas-render@${hex("5")}`,
+};
+/** The az calls with the time-made release name replaced. */
+const released = (h) =>
+  azCalls(h.state()).map((c) =>
+    c
+      .replace(/1\.\d+\.\d+/g, "<release>")
+      .replace(/v1-\d+-\d+-r/g, "v<release>-r"),
+  );
+
+test(
+  "an edition's release (the kit's release.sh, images named by digest) makes the same Azure calls as Atlas's, without the run's image lookups and the convert service",
+  { skip: !hasTools },
+  () => {
+    const atlas = editionHarness();
+    const edition = editionHarness();
+    try {
+      const a = atlas.release();
+      assert.equal(a.status, 0, a.stderr);
+      const e = edition.run(`../../${KIT}/release.sh`, [], {
+        ATLAS_ACR_NAME: "cratlas",
+        ATLAS_RUN_ID: "ca2",
+        ATLAS_SUBSCRIPTION: "sub",
+        ATLAS_RUN_COMMIT: "b".repeat(40),
+        ...EDITION,
+      });
+      assert.equal(e.status, 0, e.stderr);
+      const lookups = [
+        "acr repository show --name cratlas --image atlas:ca2 --query digest --output tsv",
+        "acr repository show --name cratlas --image atlas-ops:ca2 --query digest --output tsv",
+        "acr repository show --name cratlas --image atlas-render:ca2 --query digest --output tsv",
+      ];
+      const atlasCalls = released(atlas);
+      for (const call of lookups)
+        assert.ok(atlasCalls.includes(call), `Atlas's release: ${call}`);
+      // Atlas's convert step (its own folder only) asks for the convert app.
+      const convert = atlasCalls.filter((c) => c.includes("atlas-convert"));
+      assert.ok(
+        convert.length > 0,
+        "Atlas's release looks for its convert service",
+      );
+      assert.deepEqual(
+        released(edition),
+        atlasCalls.filter((c) => !lookups.includes(c) && !convert.includes(c)),
+      );
+      // The same result: the same images on the jobs, the render service and the revision
+      // that serves.
+      const result = (h) => {
+        const state = h.state();
+        const [serving] = state.traffic.filter((t) => t.weight === 100);
+        return {
+          jobs: Object.fromEntries(
+            Object.entries(state.jobs).map(([name, job]) => [
+              name,
+              [job.image, job.executions.map((x) => x.image)],
+            ]),
+          ),
+          render: state.render.image,
+          serving: state.revisions[serving.revisionName].image,
+          commit: state.revisions[serving.revisionName].commit,
+        };
+      };
+      assert.deepEqual(result(edition), result(atlas));
+      assert.equal(result(edition).serving, EDITION.ATLAS_APP_IMAGE);
+      assert.equal(result(edition).render, EDITION.ATLAS_RENDER_IMAGE);
+    } finally {
+      atlas.close();
+      edition.close();
+    }
+  },
+);
+
+test(
+  "an edition's release refuses an image not by digest in this registry, or one of the three alone, before anything changes",
+  { skip: !hasTools },
+  () => {
+    const bad = [
+      ["a tag", { ...EDITION, ATLAS_APP_IMAGE: "cr.example/atlas:1.4.2" }],
+      [
+        "another registry",
+        { ...EDITION, ATLAS_OPS_IMAGE: `other.example/atlas-ops@${hex("2")}` },
+      ],
+      [
+        "a short digest",
+        { ...EDITION, ATLAS_RENDER_IMAGE: "cr.example/atlas-render@sha256:55" },
+      ],
+      ["the app alone", { ATLAS_APP_IMAGE: EDITION.ATLAS_APP_IMAGE }],
+    ];
+    for (const [title, images] of bad) {
+      const h = editionHarness();
+      try {
+        const before = h.state();
+        const result = h.run(`../../${KIT}/release.sh`, [], {
+          ATLAS_ACR_NAME: "cratlas",
+          ATLAS_RUN_ID: "ca2",
+          ATLAS_SUBSCRIPTION: "sub",
+          ATLAS_RUN_COMMIT: "b".repeat(40),
+          ...images,
+        });
+        assert.equal(result.status, 1, `${title}: ${result.stderr}`);
+        assert.match(
+          result.stderr,
+          /is not cr\.example\/<repository>@sha256:<64 hex> .*production is unchanged\./,
+          title,
+        );
+        assertProductionUnchanged(h, before);
+        assert.equal(h.state().render.image, before.render.image, title);
       } finally {
         h.close();
       }

@@ -4704,12 +4704,29 @@ async function personalRootId(page) {
 }
 
 /**
+ * `page`'s person's user search on folder `folderId` for `query`, as `api` answers it. The
+ * search answers 409 when a sharing policy changes during its first page, and the route says
+ * to ask again: other walks change policies while one sets up. It is asked up to three times
+ * on a 409, each retry printed, through `apiAgain` (a dropped fetch or a retryable 503); any
+ * other answer stands, so a caller's own checks on it still see what the server said.
+ */
+async function principalSearch(page, folderId, query) {
+  const path = `/api/v1/folders/${folderId}/principals?query=${encodeURIComponent(query)}&type=user`;
+  let found = await apiAgain(page, "GET", path);
+  for (let attempt = 2; found.status === 409 && attempt <= 3; attempt++) {
+    console.log(
+      `NOTE GET ${path} answered 409 ${found.body?.code}; attempt ${attempt} of 3`,
+    );
+    await page.waitForTimeout(500 * attempt);
+    found = await apiAgain(page, "GET", path);
+  }
+  return found;
+}
+
+/**
  * The user the search for `displayName` finds and `match` accepts (by default: named exactly
- * `displayName`), as a grant principal, from `page`'s person's search on folder `folderId`;
- * undefined when the search finds no such user or is refused. The search answers 409 when a
- * sharing policy changes during its first page, and the route says to ask again: other walks
- * change policies while one sets up. It is asked up to three times on a 409 only, each retry
- * printed; any other answer stands.
+ * `displayName`), as a grant principal, from `page`'s person's search on folder `folderId`
+ * (`principalSearch`); undefined when the search finds no such user or is refused.
  */
 async function folderPrincipal(
   page,
@@ -4717,15 +4734,7 @@ async function folderPrincipal(
   displayName,
   match = (p) => p.displayName === displayName,
 ) {
-  const path = `/api/v1/folders/${folderId}/principals?query=${encodeURIComponent(displayName)}&type=user`;
-  let found = await api(page, "GET", path);
-  for (let attempt = 2; found.status === 409 && attempt <= 3; attempt++) {
-    console.log(
-      `NOTE GET ${path} answered 409 ${found.body?.code}; attempt ${attempt} of 3`,
-    );
-    await page.waitForTimeout(500 * attempt);
-    found = await api(page, "GET", path);
-  }
+  const found = await principalSearch(page, folderId, displayName);
   const hit = found.body?.items?.find(match);
   return (
     hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
@@ -8478,10 +8487,10 @@ async function areasWalk(origin, { admin, adminName, reader, readerName }) {
   // Outside the own Personal tree a create names its owners (CreateFolder.owners); the
   // administrator owns the ordinary folder, as a team folder's creator does.
   const session = (await sessionStatus(admin)).body;
-  const found = await api(
+  const found = await principalSearch(
     admin,
-    "GET",
-    `/api/v1/folders/${diagrams.id}/principals?query=${encodeURIComponent(session?.subject?.displayName ?? adminName)}&type=user`,
+    diagrams.id,
+    session?.subject?.displayName ?? adminName,
   );
   const me = found.body?.items?.find((p) =>
     p.displayName.startsWith(session?.subject?.displayName ?? adminName),
@@ -8907,11 +8916,7 @@ async function publicCoOwnerWalk(
   const diagrams = area.body?.children?.items?.find(
     (folder) => folder.slot === "public-diagrams",
   );
-  const found = await api(
-    admin,
-    "GET",
-    `/api/v1/folders/${await personalRootId(admin)}/principals?query=${encodeURIComponent(who)}&type=user`,
-  );
+  const found = await principalSearch(admin, await personalRootId(admin), who);
   const me = found.body?.items?.find((p) => p.displayName === adminName);
   const self = { type: "user", tenantId: me?.tenantId, objectId: me?.objectId };
   const made = {};
@@ -9017,11 +9022,7 @@ async function publicCoOwnerWalk(
   );
   const sent = saved.request().postDataJSON() ?? {};
   // The request names people by identity only; the directory says which one is the colleague.
-  const looked = await api(
-    admin,
-    "GET",
-    `/api/v1/folders/${ownedId}/principals?query=${encodeURIComponent(other)}&type=user`,
-  );
+  const looked = await principalSearch(admin, ownedId, other);
   const colleagueId = looked.body?.items?.find(
     (p) => p.displayName === colleagueName,
   )?.objectId;
@@ -9624,11 +9625,7 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
   const session = (await sessionStatus(admin)).body;
   const lookup = async (name) => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
-      const found = await api(
-        admin,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(admin, root, name);
       const hit = found.body?.items?.find((p) =>
         p.displayName.startsWith(name),
       );
@@ -13268,10 +13265,10 @@ async function publishStepWalk(
   const publicDiagrams = bySlot(area.body)["public-diagrams"];
   const publicExamples = bySlot(area.body)["public-examples"];
   const session = (await sessionStatus(admin)).body;
-  const found = await api(
+  const found = await principalSearch(
     admin,
-    "GET",
-    `/api/v1/folders/${publicDiagrams?.id}/principals?query=${encodeURIComponent(session?.subject?.displayName ?? adminName)}&type=user`,
+    publicDiagrams?.id,
+    session?.subject?.displayName ?? adminName,
   );
   const me = found.body?.items?.find((p) =>
     p.displayName.startsWith(session?.subject?.displayName ?? adminName),
@@ -15138,11 +15135,7 @@ async function folderAccessWalk(origin, { admin, adminName }) {
   const session = (await sessionStatus(admin)).body;
   const adminRoot = await personalRootId(admin);
   const lookup = async (name) => {
-    const found = await api(
-      admin,
-      "GET",
-      `/api/v1/folders/${adminRoot}/principals?query=${encodeURIComponent(name)}&type=user`,
-    );
+    const found = await principalSearch(admin, adminRoot, name);
     return found.body?.items?.find((p) => p.displayName.startsWith(name));
   };
   const me = await lookup(session?.subject?.displayName ?? adminName);
@@ -15573,11 +15566,7 @@ async function accessDialogWalk(origin, { admin, adminName }) {
   const root = await personalRootId(admin);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        admin,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(admin, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -16293,11 +16282,7 @@ async function historyWalk(browser, origin, { ownerName, readerName }) {
   // The directory search can answer an empty page right after sign-in: ask again.
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${alexRoot}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, alexRoot, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -16980,11 +16965,7 @@ async function sourceUpdateWalk(origin, { admin, adminName }) {
   const who = adminName.split(" ")[0];
   const session = (await sessionStatus(admin)).body;
   const root = await personalRootId(admin);
-  const found = await api(
-    admin,
-    "GET",
-    `/api/v1/folders/${root}/principals?query=${encodeURIComponent(adminName)}&type=user`,
-  );
+  const found = await principalSearch(admin, root, adminName);
   const me = found.body?.items?.find(
     (principal) => principal.displayName === session?.subject?.displayName,
   );
@@ -17234,11 +17215,7 @@ async function sourceUpdateReaderWalk(
   const ownerRoot = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${ownerRoot}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, ownerRoot, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -17469,11 +17446,7 @@ async function reviewWalk(browser, origin, { ownerName, authorName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -20621,11 +20594,7 @@ async function changeStreamWalk(
   const session = (await sessionStatus(admin)).body;
   const rootId = await personalRootId(admin);
   const principal = async (displayName) => {
-    const found = await api(
-      admin,
-      "GET",
-      `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
+    const found = await principalSearch(admin, rootId, displayName);
     const hit = found.body?.items?.find((p) => p.displayName === displayName);
     return (
       hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
@@ -20837,11 +20806,7 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
   const root = await personalRootId(admin);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        admin,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(admin, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -21387,10 +21352,10 @@ async function markdownImportWalk(
   // (src/comments/section-ids.ts): their section comment needs the id the import stored. The
   // topic is shared on its own with them as a reader (DG-301), so they read its current draft.
   const readerWho = `${readerName}: a reader of the imported topic`;
-  const people = await apiAgain(
+  const people = await principalSearch(
     admin,
-    "GET",
-    `/api/v1/folders/${await personalRootId(admin)}/principals?query=${encodeURIComponent(readerName)}&type=user`,
+    await personalRootId(admin),
+    readerName,
   );
   const person = people.body?.items?.find((p) =>
     p.displayName.startsWith(readerName),
@@ -26562,11 +26527,7 @@ async function documentExportWalk(
   // The directory search can answer an empty page right after sign-in: ask again.
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        admin,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(admin, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -36365,11 +36326,7 @@ async function documentBlocksWalk(
   });
   const docId = made.body?.id;
   const rootId = await personalRootId(admin);
-  const found = await api(
-    admin,
-    "GET",
-    `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(readerName)}&type=user`,
-  );
+  const found = await principalSearch(admin, rootId, readerName);
   const hit = found.body?.items?.find((p) => p.displayName === readerName);
   const access = await api(admin, "GET", `/api/v1/documents/${docId}/access`);
   const granted = await api(
@@ -45938,11 +45895,7 @@ async function readerChangedSinceVisitWalk(
   const session = (await sessionStatus(admin)).body;
   const rootId = await personalRootId(admin);
   const principal = async (displayName) => {
-    const found = await api(
-      admin,
-      "GET",
-      `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
+    const found = await principalSearch(admin, rootId, displayName);
     const hit = found.body?.items?.find((p) => p.displayName === displayName);
     return (
       hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
@@ -55367,11 +55320,7 @@ async function dialogShellWalk(origin, { admin, adminName }) {
   );
   // In a folder Chris reads: Publish… is offered only where someone besides the owner reads the
   // folder (DG-315, owner 2026-11-05).
-  const found = await apiAgain(
-    admin,
-    "GET",
-    `/api/v1/folders/${diagrams?.id}/principals?query=${encodeURIComponent(PEOPLE.chris)}&type=user`,
-  );
+  const found = await principalSearch(admin, diagrams?.id, PEOPLE.chris);
   const chris = found.body?.items?.find((p) =>
     p.displayName.startsWith(PEOPLE.chris),
   );
@@ -58820,11 +58769,7 @@ async function storyManifestWalk(origin, { admin, reader, readerName }) {
   const rootId = await personalRootId(admin);
   const principalOf = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        admin,
-        "GET",
-        `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(admin, rootId, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -59077,10 +59022,10 @@ async function storyEditorWalk(origin, { admin }) {
   const rootId = await personalRootId(admin);
   let self = null;
   for (let attempt = 0; attempt < 20 && !self; attempt++) {
-    const found = await apiAgain(
+    const found = await principalSearch(
       admin,
-      "GET",
-      `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(session?.subject?.displayName ?? "")}&type=user`,
+      rootId,
+      session?.subject?.displayName ?? "",
     );
     const hit = found.body?.items?.find(
       (item) => item.displayName === session?.subject?.displayName,
@@ -60988,11 +60933,7 @@ async function draftLockWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -61187,11 +61128,7 @@ async function diagramCommentsWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -61777,11 +61714,7 @@ async function commentSearchWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -61983,11 +61916,7 @@ async function historyTimelineWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -62776,11 +62705,7 @@ async function statsWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -63154,11 +63079,7 @@ async function reviewsModalWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -64059,11 +63980,7 @@ async function diagramCommentMarksWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -64712,11 +64629,7 @@ async function assetCommentsWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -65361,11 +65274,7 @@ async function collaborationProofWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -68842,11 +68751,7 @@ async function elementLinksWalk(browser, origin, { name }) {
   const self = await (async () => {
     const wanted = session?.subject?.displayName ?? name;
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        page,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(wanted)}&type=user`,
-      );
+      const found = await principalSearch(page, root, wanted);
       const hit = found.body?.items?.find(
         (item) => item.displayName === wanted,
       );
@@ -70017,11 +69922,7 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -70481,11 +70382,7 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
   const root = await personalRootId(admin);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        admin,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(admin, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -71242,10 +71139,10 @@ async function surfaceMenusWalk(origin, { admin, adminName }) {
   const catalogArea = await api(admin, "GET", "/api/v1/catalog-area?limit=50");
   const me =
     (await sessionStatus(admin)).body?.subject?.displayName ?? adminName;
-  const lookedUp = await apiAgain(
+  const lookedUp = await principalSearch(
     admin,
-    "GET",
-    `/api/v1/folders/${await personalRootId(admin)}/principals?query=${encodeURIComponent(me)}&type=user`,
+    await personalRootId(admin),
+    me,
   );
   const meHit = lookedUp.body?.items?.find((item) => item.displayName === me);
   const self = meHit
@@ -71349,11 +71246,7 @@ async function notificationsWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -74116,11 +74009,7 @@ async function documentCommentsReaderWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -75072,11 +74961,7 @@ async function documentSuggestionsWalk(browser, origin, { ownerName }) {
   const root = await personalRootId(owner);
   const principal = async (name) => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const found = await apiAgain(
-        owner,
-        "GET",
-        `/api/v1/folders/${root}/principals?query=${encodeURIComponent(name)}&type=user`,
-      );
+      const found = await principalSearch(owner, root, name);
       const hit = found.body?.items?.find((item) => item.displayName === name);
       if (hit)
         return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
@@ -78930,10 +78815,10 @@ async function publicEditWalk(
   // the menu offers Publish… beside Publish to Public… (its own grants are read as the menu
   // opens, with the Access dialog's call).
   const ownId = own.body?.id;
-  const people = await apiAgain(
+  const people = await principalSearch(
     admin,
-    "GET",
-    `/api/v1/folders/${await personalRootId(admin)}/principals?query=${encodeURIComponent(PEOPLE.chris)}&type=user`,
+    await personalRootId(admin),
+    PEOPLE.chris,
   );
   const chris = people.body?.items?.find((p) =>
     p.displayName.startsWith(PEOPLE.chris),
@@ -84987,11 +84872,7 @@ async function storyPageReaderWalk(origin, { admin, reader, readerName }) {
   const stamp = Date.now();
   const adminRoot = await personalRootId(admin);
   const principalOf = async (displayName) => {
-    const found = await api(
-      admin,
-      "GET",
-      `/api/v1/folders/${adminRoot}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
+    const found = await principalSearch(admin, adminRoot, displayName);
     const hit = found.body?.items?.find((p) => p.displayName === displayName);
     return (
       hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
@@ -85508,11 +85389,7 @@ async function storyExploreFallbacksWalk(
   const unreadable = "The plan is shared in the meeting.";
   const adminRoot = await personalRootId(admin);
   const principalOf = async (displayName) => {
-    const found = await api(
-      admin,
-      "GET",
-      `/api/v1/folders/${adminRoot}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
+    const found = await principalSearch(admin, adminRoot, displayName);
     const hit = found.body?.items?.find((p) => p.displayName === displayName);
     return (
       hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
@@ -88171,11 +88048,7 @@ async function storyStudioWireParts(origin, { admin, reader, readerName }) {
   // A restricted scene: the architecture is a colleague's diagram, and they stop sharing it.
   const adminRoot = await personalRootId(admin);
   const principalOf = async (displayName) => {
-    const found = await api(
-      admin,
-      "GET",
-      `/api/v1/folders/${adminRoot}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
+    const found = await principalSearch(admin, adminRoot, displayName);
     const hit = found.body?.items?.find((p) => p.displayName === displayName);
     return (
       hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
@@ -88863,11 +88736,7 @@ async function storyStudioWireStates(origin, { admin, reader, readerName }) {
     return made.body.id;
   };
   const principalOf = async (displayName) => {
-    const found = await api(
-      admin,
-      "GET",
-      `/api/v1/folders/${folderId}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
+    const found = await principalSearch(admin, folderId, displayName);
     const hit = found.body?.items?.find((p) => p.displayName === displayName);
     return (
       hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
@@ -93756,13 +93625,9 @@ async function designReviewWalk(
     (folder) => folder.slot === "design-documents",
   );
   const principal = async (name) =>
-    (
-      await api(
-        admin,
-        "GET",
-        `/api/v1/folders/${documents?.id}/principals?query=${encodeURIComponent(name)}&type=user`,
-      )
-    ).body?.items?.find((p) => p.displayName.startsWith(name));
+    (await principalSearch(admin, documents?.id, name)).body?.items?.find((p) =>
+      p.displayName.startsWith(name),
+    );
   const selection = (p) => ({
     type: "user",
     tenantId: p?.tenantId,
@@ -97170,13 +97035,9 @@ async function designAreaWalk(
     (folder) => folder.slot === "design-documents",
   );
   const principal = async (name) =>
-    (
-      await api(
-        admin,
-        "GET",
-        `/api/v1/folders/${documents?.id}/principals?query=${encodeURIComponent(name)}&type=user`,
-      )
-    ).body?.items?.find((p) => p.displayName.startsWith(name));
+    (await principalSearch(admin, documents?.id, name)).body?.items?.find((p) =>
+      p.displayName.startsWith(name),
+    );
   const selection = (p) => ({
     type: "user",
     tenantId: p?.tenantId,

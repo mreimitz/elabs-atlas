@@ -17,7 +17,7 @@ Name the family and say why in one sentence: explanation (an archetype below), t
 
 For a new ambiguous commission, use this plan and obtain the missing decisions. An explicit request to update an already reviewed mockup or recipe authorizes that bounded work; do not ask for the same approval again.
 
-```
+```text
 Plan: <archetype> (<fixture name>), <flat or isometric>.
 Shows: <the relationship in one sentence>.
 Parts (<n> of at most <budget>): <the list, in drawing order>.
@@ -36,7 +36,7 @@ Request: "Draw how a request reaches our billing, search, audit and notification
 
 Plan message produced (and nothing written):
 
-```
+```text
 Plan: fan-out (fixtures/fan-out.mjs), flat.
 Shows: one gateway sends each request to four services.
 Parts (9 of at most 13): Gateway; Billing, Search, Audit, Notify; one connector to each.
@@ -62,7 +62,7 @@ This is part of the plan message, not a second round of questions. A new, ambigu
 
 ## The object figure plan message
 
-```
+```text
 Plan: object figure.
 Beside: <what the figure sits next to, one sentence>.
 Concepts:
@@ -72,6 +72,6 @@ Concepts:
 Recommended: <n>, because <one sentence>.
 Parts (<n>, 8 to 12): <list, base first, hero last>.
 Metaphor: <yes: what stands for what | no: the literal subject>.
-Output: <illustration file | image asset>, a still; light and dark capture reviewed.
+Output: <illustration file | image asset>, a still in the line look (atlas-line/1); light and dark capture reviewed.
 Confirm, or tell me what to change.
 ```

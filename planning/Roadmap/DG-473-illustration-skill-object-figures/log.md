@@ -1,5 +1,10 @@
 # Illustration skill: object figures Update Log
 
+## 2026-11-30
+
+* **Milestone 2, stage 1 (landed; item stays active)**: the canonical illustration skill draws an object figure in the line look (`atlas-line/1`, the profile [DG-471](../completed/DG-471-line-look-profile-for/item.md) shipped). New reference `line-look.md`: ground-filled faces, one 1 px outline, the four tones (`ink-edge`, `ink-mid`, `ink-mark`, `accent-side`), the 0.5 px crease and its limits, the three hero drawings, the 5:4 plate, the 2:1 dimetric camera, wordless, the audit rules, and the known limit that 0.5 px lines read lighter. The shaded profile is no longer offered for object figures. The skill says what a hosted build draws today (iso camera, no crease, fixed recipes) and that a bespoke object of 8 to 12 solids is a checkout build until a hosted figure build exists ([DG-472](../DG-472-figure-model-an-object/item.md) milestone 6). The stage guard in `scripts/tests/illustration-skill-object-figures.test.mjs` stops forbidding "line look" and "crease option" (stage 1 teaches them), still forbids figure model, live figure, turn and zoom and host contract, now also scans `line-look.md`, and gains a positive test. The authoring package moves from 1.4.0 to 1.5.0; the embedded skill sources are regenerated; the repository copies stay equal to the canonical text.
+* **Evidence**: wp/DG-473-stage1 @ 9bcbd8ac, base ffc54834. Client kind: none run; evidence is by package tests only. `pnpm lint:claude` exit 0. `pnpm mcp:reference --check` exit 1 before regenerating, exit 0 after `pnpm mcp:reference`. `node --test`: illustration-skill-plan 7/7, illustration-skill-object-figures 6/6, authoring-package 21/21, atlas-skill-routing 5/5, drawing-palette 4/4. Fail-without: the new stage 1 test fails with the skill at the base and passes with the change (revert proof: proven). Not run: client journeys from three one-line briefs, the reviewer-names-the-object check, the explanation-brief regression (milestone 5). Reviewer PASS in round 1.
+
 ## 2026-11-29
 
 * **Initialization**: Created roadmap item [item.md](item.md).

@@ -1,7 +1,7 @@
 // DG-473 milestone 1 (stage 0): the illustration skill offers an object-figure family, chosen
 // first, with a concept step and one plan message of three concepts before any file. The
 // explanation and technical-assembly routes stay, and nothing teaches a capability Atlas cannot
-// host yet (line profile, figure model, live figures) or names an outside project.
+// host yet (figure model, live figures; the line profile since DG-473 stage 1) or names an outside project.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -114,12 +114,36 @@ test("the skill teaches nothing Atlas cannot host and names no outside source", 
   const all = [
     skill,
     ...NEW_REFERENCES.map((f) => read(`${SKILL}/references/${f}`)),
+    read(`${SKILL}/references/line-look.md`),
     plan,
   ].join("\n");
   assert.doesNotMatch(
     all,
-    /line look|figure model|live figure|turn and zoom|host contract|crease option/i,
+    /figure model|live figure|turn and zoom|host contract/i,
   );
   assert.match(all, /do not promise motion|Do not promise motion/);
   assert.doesNotMatch(all, /\bspike\b/i);
+});
+
+// DG-473 milestone 2 (stage 1): the line profile is taught by name, with its tones, crease, plate,
+// camera and audit rules, and an object figure is drawn in it.
+test("the skill teaches the line profile and routes object figures to it", () => {
+  const look = read(`${SKILL}/references/line-look.md`);
+  assert.match(look, /atlas-line\/1/);
+  for (const tone of ["ink-edge", "ink-mid", "ink-mark", "accent-side"])
+    assert.match(look, new RegExp(tone), tone);
+  assert.match(look, /crease/i);
+  assert.match(look, /5:4 plate/);
+  assert.match(look, /2:1/);
+  assert.match(look, /## The audit refuses/);
+  assert.match(look, /dense: true/);
+  assert.match(skill, /references\/line-look\.md/);
+  assert.match(skill, /themeProfile: "atlas-line\/1"/);
+  assert.match(read(`${SKILL}/references/object-figures.md`), /line-look\.md/);
+  assert.match(plan, /still in the line look/);
+  assert.equal(
+    look.replace(/^<!--[^\n]*-->\n\n/, ""),
+    read(".claude/skills/atlas-illustration/references/line-look.md"),
+    "the repository copy says the same",
+  );
 });

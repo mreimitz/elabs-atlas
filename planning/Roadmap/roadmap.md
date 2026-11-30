@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T19:01:37Z"
+timestamp: "2026-11-30T19:02:46Z"
 status: "active"
 ---
 
@@ -129,6 +129,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-493-home-pins](DG-493-home-pins/item.md) — Pins: a person's own shortcuts on Home · `planned`
 * [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `planned`
 * [DG-495-home-published-work](DG-495-home-published-work/item.md) — Your published work on Home · `planned`
+* [DG-496-workflow-rollback-after-add-only](DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

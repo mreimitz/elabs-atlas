@@ -121,7 +121,7 @@ Cookie authentication uses Secure/HttpOnly sessions, same-origin validation and 
 
 ## Existing-operation inventory
 
-`x-local-operation-inventory` maps the old local-mode REST paths that still answer to managed authorization actions. DG-113 removed the local MCP endpoint and its tools, then the local Vite middleware with its file routes (`/api/workspace/tree`, `file`, `events` and the rest), so the inventory keeps only the paths the managed host answers and the viewer template the dev servers build; a contract test checks that every other entry is `implemented`. The hosted MCP surface is `x-managed-mcp`.
+`x-operation-inventory` (named `x-local-operation-inventory` before contract 1.31.0, DG-113) maps the old local-mode REST paths that still answer to managed authorization actions. DG-113 removed the local MCP endpoint and its tools, then the local Vite middleware with its file routes (`/api/workspace/tree`, `file`, `events` and the rest), so the inventory keeps only the paths the managed host answers and the viewer template the dev servers build; a contract test checks that every other entry is `implemented`. The hosted MCP surface is `x-managed-mcp`.
 
 Notable translations: path/mtime writes become ID/revision writes; local component publication becomes proposal/approval; component replacement validates every destination separately; catalog documentation becomes governed revision content preserving exact scalar text; shared reference matching filters every result. Static renderer templates may be public only if free of managed content. MCP dispatch first requires independently verified hosted tokens, then the tool's domain actions; discovery/prompts are not an anonymous bypass.
 

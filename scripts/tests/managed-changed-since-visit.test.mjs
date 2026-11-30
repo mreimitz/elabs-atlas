@@ -150,7 +150,9 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // the fixed {} sign-in answers and 403 for a refused passkey registration.
   // 1.30.0 (DG-397 B3) invitations by email address (listEmailInvitations, inviteEmail,
   // cancelEmailInvitation) and the bridge's 400 for a duplicated cookie.
-  assert.equal(managedContract.info.version, "1.30.0");
+  // 1.31.0 (DG-113) the old local paths' inventory is x-operation-inventory, no longer
+  // x-local-operation-inventory.
+  assert.equal(managedContract.info.version, "1.31.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

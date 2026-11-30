@@ -104,7 +104,7 @@ const operations = Object.entries(contract.paths).flatMap(([path, methods]) =>
 );
 const schemas = contract.components.schemas;
 const actions = contract["x-authorization-actions"];
-const inventory = contract["x-local-operation-inventory"];
+const inventory = contract["x-operation-inventory"];
 /**
  * The JSON-Schema subset the request-shape fixtures use (`type` object, array, integer, number,
  * string or boolean; `properties`, `required`, `additionalProperties: false`, `enum`, `items`),
@@ -4954,9 +4954,20 @@ test("DG-325 design default: administrator-only, mounted, closed request and the
   );
 });
 
-// DG-397 B3 (contract 1.30.0, owner decision 2026-11-30).
+// DG-113 slice 15 (contract 1.31.0): the inventory of the old local paths the managed host still
+// answers lost "local" from its key; the exact version is asserted here and in the four story and
+// visit tests.
+test("DG-113: the old local paths' inventory is x-operation-inventory, and the contract is 1.31.0", () => {
+  assert.equal(contract.info.version, "1.31.0");
+  assert.ok(Array.isArray(contract["x-operation-inventory"]));
+  assert.equal(contract["x-local-operation-inventory"], undefined);
+  for (const entry of contract["x-operation-inventory"])
+    assert.doesNotMatch(entry.target, /local-v1/, entry.operation);
+});
+
+// DG-397 B3 (contract 1.30.0, owner decision 2026-11-30; the version is asserted by the DG-113
+// test above since 1.31.0).
 test("DG-397 B3 email invitations: administrator operations, mounted, closed shapes, CSRF on writes, excluded from MCP", () => {
-  assert.equal(contract.info.version, "1.30.0");
   const expected = {
     listEmailInvitations: [
       "GET /api/v1/admin/email-invitations",

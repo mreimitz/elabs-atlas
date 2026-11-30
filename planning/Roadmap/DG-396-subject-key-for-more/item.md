@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Subject key for more than one identity provider"
 description: "A person's record says which identity provider it came from and holds that provider's own identifier, added to the schema without touching any existing row or grant."
 tags: ["roadmap", "DG-396"]
-timestamp: "2026-11-29T21:01:11Z"
+timestamp: "2026-11-30T04:00:00Z"
 status: "active"
 depends_on: ["DG-395"]
 mcp: "n/a: schema change, no hosted capability"

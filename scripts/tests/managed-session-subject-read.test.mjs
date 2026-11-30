@@ -10,6 +10,7 @@ import { row } from "../../server/managed/repositories/common.mjs";
 import {
   identityRepositories,
   SUBJECT_COLUMNS as PRODUCTION_SUBJECT_COLUMNS,
+  subjectRowSql,
 } from "../../server/managed/repositories/identity.mjs";
 import { createAdministratorAuthority } from "../../server/managed/facts.mjs";
 
@@ -317,4 +318,89 @@ test("once the transaction writes, the evidence reads the subject again and refu
   );
   assert.equal(tx.statements.length, 1, "the subject is read again");
   assert.ok(tx.statements[0].startsWith("SELECT s.*,EXISTS("));
+});
+
+// DG-396 fix: an upsert passed no subject key names only the columns it
+// named before schema 103, so the table's defaults record 'entra' and NULL
+// and a database migrated only to an older schema still accepts it; one
+// passed a key names both key columns and binds them.
+function capturingTx() {
+  const sent = [];
+  return {
+    sent,
+    write() {},
+    async query(text, values) {
+      sent.push({ text, values });
+      return {
+        rows: [{ id: values[0], tenant_id: values[1], object_id: values[2] }],
+      };
+    },
+  };
+}
+const insertColumns = (text) =>
+  /^INSERT INTO subjects\(([^)]*)\)/.exec(text)[1].split(",");
+test("an upsert without a subject key names no key columns; with one it names and binds both", async () => {
+  const base = { tenantId, objectId, displayName: "Bob" };
+  const plain = capturingTx();
+  await identityRepositories(plain).subjects.upsert(base);
+  assert.equal(plain.sent.length, 1);
+  assert.deepEqual(insertColumns(plain.sent[0].text), [
+    "id",
+    "tenant_id",
+    "object_id",
+    "display_name",
+  ]);
+  assert.equal(plain.sent[0].values.length, 4);
+  assert.doesNotMatch(plain.sent[0].text, /identity_provider|external_subject/);
+  for (const [key, bound] of [
+    [{ identityProvider: "entra" }, ["entra", null]],
+    [{ externalSubject: "ext-1" }, ["entra", "ext-1"]],
+    [{ identityProvider: "oidc-x", externalSubject: null }, ["oidc-x", null]],
+  ]) {
+    const keyed = capturingTx();
+    await identityRepositories(keyed).subjects.upsert({ ...base, ...key });
+    assert.deepEqual(insertColumns(keyed.sent[0].text), [
+      "id",
+      "tenant_id",
+      "object_id",
+      "display_name",
+      "identity_provider",
+      "external_subject",
+    ]);
+    assert.deepEqual(keyed.sent[0].values.slice(1), [
+      tenantId,
+      objectId,
+      "Bob",
+      ...bound,
+    ]);
+  }
+  // A malformed key is still refused before any SQL.
+  const refused = capturingTx();
+  await assert.rejects(
+    identityRepositories(refused).subjects.upsert({
+      ...base,
+      identityProvider: "Not A Kind",
+    }),
+    { code: "invalid-input" },
+  );
+  assert.equal(refused.sent.length, 0);
+});
+
+// DG-396 fix: the subject read (and the session recheck that embeds it)
+// reads the two schema 103 key columns through the row's JSON, so it runs
+// on a database before 103; every other column is read directly, in
+// SUBJECT_COLUMNS order under its own name.
+test("the subject read names the key columns through to_jsonb and every other column directly, in order", () => {
+  const sql = subjectRowSql("$1");
+  const expected = PRODUCTION_SUBJECT_COLUMNS.map((c) =>
+    c === "identity_provider" || c === "external_subject"
+      ? `to_jsonb(s)->>'${c}' AS ${c}`
+      : `s.${c}`,
+  ).join();
+  assert.ok(
+    sql.startsWith(`SELECT ${expected},`),
+    `subject read selects ${expected}`,
+  );
+  assert.doesNotMatch(sql, /s\.(identity_provider|external_subject)\b/);
+  assert.match(sql, / FROM subjects s WHERE s\.id=\$1$/);
 });

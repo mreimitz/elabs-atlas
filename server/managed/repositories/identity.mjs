@@ -76,8 +76,17 @@ export const SUBJECT_COLUMNS = [
   "identity_provider",
   "external_subject",
 ];
+// The two schema 103 key columns are read through the row's JSON, so the
+// statement also runs on a database before migration 103 (the current
+// server keeps working on an older schema, and the suites that check a
+// state before a migration rely on it): both are text, so on 103 the value
+// is the column's own; before 103 it is NULL. Names and order stay those of
+// SUBJECT_COLUMNS.
+const SUBJECT_KEY_COLUMNS = new Set(["identity_provider", "external_subject"]);
 export const subjectRowSql = (id) =>
-  `SELECT ${SUBJECT_COLUMNS.map((c) => `s.${c}`).join()},${INVITED} FROM subjects s WHERE s.id=${id}`;
+  `SELECT ${SUBJECT_COLUMNS.map((c) =>
+    SUBJECT_KEY_COLUMNS.has(c) ? `to_jsonb(s)->>'${c}' AS ${c}` : `s.${c}`,
+  ).join()},${INVITED} FROM subjects s WHERE s.id=${id}`;
 // DG-337: per transaction, the actor's subject row its session recheck read
 // in the same statement as the session (`rememberSubjectRow`).
 const subjectRows = new WeakMap();
@@ -134,12 +143,24 @@ export function identityRepositories(tx) {
         externalSubject,
       }) {
         tx.write();
-        const key = subjectKeyValues({ identityProvider, externalSubject });
+        const values = [randomUUID(), tenantId, objectId, displayName];
+        // No key passed (a grant or invitation names the person, or a
+        // database before schema 103): the statement names only the
+        // columns it named before 103, so the table's defaults ('entra',
+        // NULL) record the same key and an older schema still accepts it.
+        const keyed =
+          identityProvider !== undefined || externalSubject !== undefined;
+        if (keyed)
+          values.push(
+            ...subjectKeyValues({ identityProvider, externalSubject }),
+          );
         return row(
           (
             await tx.query(
-              "INSERT INTO subjects(id,tenant_id,object_id,display_name,identity_provider,external_subject) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id,object_id) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING *",
-              [randomUUID(), tenantId, objectId, displayName, ...key],
+              keyed
+                ? "INSERT INTO subjects(id,tenant_id,object_id,display_name,identity_provider,external_subject) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id,object_id) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING *"
+                : "INSERT INTO subjects(id,tenant_id,object_id,display_name) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,object_id) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING *",
+              values,
             )
           ).rows[0],
         );

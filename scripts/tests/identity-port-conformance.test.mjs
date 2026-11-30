@@ -51,7 +51,11 @@ import {
 import { createServiceContext } from "../../server/managed/service-context.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
-import { loadManagedConfig } from "../../server/managed/config.mjs";
+import {
+  BETTER_AUTH_IDENTITY_ENVIRONMENT,
+  IDENTITY_ENVIRONMENT,
+  loadManagedConfig,
+} from "../../server/managed/config.mjs";
 import { composeFromConfig } from "../../server/managed/start.mjs";
 import {
   setActingPerson,
@@ -1427,6 +1431,22 @@ test("ATLAS_IDENTITY_PROVIDER: unset or blank is none; any other value reaches c
     () => composeManagedServices({ services: services("okta") }),
     /^IdentityProviderKindError: Unknown identity provider "okta": Atlas accepts "entra" or "development" or "better-auth"\.$/,
   );
+});
+
+test("DG-397: the Entra variable list holds no Better Auth variable; that kind's own list still selects identity", () => {
+  const betterAuth = ["ATLAS_AUTH_SECRET", "ATLAS_IDENTITY_POOL_MAX"];
+  // Entra deployments pass every IDENTITY_ENVIRONMENT name to the app.
+  for (const name of betterAuth)
+    assert.equal(IDENTITY_ENVIRONMENT.includes(name), false, name);
+  assert.deepEqual([...BETTER_AUTH_IDENTITY_ENVIRONMENT].sort(), betterAuth);
+  assert.equal(Object.isFrozen(BETTER_AUTH_IDENTITY_ENVIRONMENT), true);
+  const secret = "s".repeat(40);
+  const { identity } = loadManagedConfig({
+    ATLAS_IDENTITY_PROVIDER: "better-auth",
+    ATLAS_AUTH_SECRET: secret,
+  }).services;
+  assert.notEqual(identity, null);
+  assert.equal(identity.secret, secret);
 });
 
 test("start logs a refused identity kind by name, or only its type, and nothing else", async () => {

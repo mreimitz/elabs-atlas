@@ -26,11 +26,21 @@ const groupVariable = "ATLAS_ENTRA_ELIGIBILITY_GROUP_IDS";
 // DG-397: the Better Auth adapter (ATLAS_IDENTITY_PROVIDER=better-auth).
 const AUTH_SECRET_ENVIRONMENT = "ATLAS_AUTH_SECRET";
 const IDENTITY_POOL_ENVIRONMENT = "ATLAS_IDENTITY_POOL_MAX";
-/** Every variable that selects managed identity; see docs/managed-identity.md. */
+/**
+ * The Entra kind's identity variables, which every deployment of that kind
+ * passes to the app; see docs/managed-identity.md.
+ */
 export const IDENTITY_ENVIRONMENT = Object.freeze([
   ...Object.values(identityStrings),
   groupVariable,
   ...Object.values(identityNumbers),
+]);
+/**
+ * The Better Auth kind's own identity variables (DG-397). Read only when
+ * ATLAS_IDENTITY_PROVIDER is `better-auth`; deployments of the Entra kind do
+ * not pass them. Either one, set, still selects managed identity.
+ */
+export const BETTER_AUTH_IDENTITY_ENVIRONMENT = Object.freeze([
   AUTH_SECRET_ENVIRONMENT,
   IDENTITY_POOL_ENVIRONMENT,
 ]);
@@ -188,7 +198,11 @@ function servicesFrom(env) {
       }
     : null;
   let identity = null;
-  if (IDENTITY_ENVIRONMENT.some((name) => present(env[name]))) {
+  if (
+    [...IDENTITY_ENVIRONMENT, ...BETTER_AUTH_IDENTITY_ENVIRONMENT].some(
+      (name) => present(env[name]),
+    )
+  ) {
     identity = {};
     for (const [key, name] of Object.entries(identityStrings))
       identity[key] = env[name];

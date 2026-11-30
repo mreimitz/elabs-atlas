@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T17:37:06Z"
+timestamp: "2026-11-30T18:59:49Z"
 status: "active"
 ---
 
@@ -31,6 +31,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [2026-11-01-external-authoring-skills-plan](plans/2026-11-01-external-authoring-skills-plan.md) — External Atlas authoring: one server, focused skills and shared tooling · `active`
 * [2026-11-01-free-folder-structure-plan](plans/2026-11-01-free-folder-structure-plan.md) — Free folder structure — Personal, Shared with me, Public and Catalog · `active`
 * [2026-11-29-line-figures-plan](plans/2026-11-29-line-figures-plan.md) — Line figures and live figures: order and how one orchestrator runs it · `planned`
+* [2026-11-30-home-plan](plans/2026-11-30-home-plan.md) — Home: order and how one orchestrator runs it · `planned`
 * [2026-11-30-search-plan](plans/2026-11-30-search-plan.md) — Search: order and how one orchestrator runs it · `planned`
 * [current](plans/current.md) — Current roadmap · `active`
 * [execution-guidance](plans/execution-guidance.md) — Roadmap execution guidance · `active`
@@ -120,6 +121,15 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-484-search-open-and-open-tab](DG-484-search-open-and-open-tab/item.md) — Search modal: Open and Open tab, landing on the first finding · `planned`
 * [DG-485-search-reference-lookup](DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `planned`
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
+* [DG-487-home-recent-on-server](DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `planned`
+* [DG-488-home-needs-and-since](DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `planned`
+* [DG-489-home-page-frame](DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `planned`
+* [DG-490-home-covers](DG-490-home-covers/item.md) — Covers for documents and stories · `planned`
+* [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `planned`
+* [DG-492-home-reader](DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `planned`
+* [DG-493-home-pins](DG-493-home-pins/item.md) — Pins: a person's own shortcuts on Home · `planned`
+* [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `planned`
+* [DG-495-home-published-work](DG-495-home-published-work/item.md) — Your published work on Home · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -548,6 +558,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-36-deck-fidelity-base-features](../Research/RS-36-deck-fidelity-base-features/topic.md) — Deck fidelity: brand fills, dark canvas and story design extensions · `active`
 * [RS-37-deck-rebuild-one-to](../Research/RS-37-deck-rebuild-one-to/topic.md) — Deck rebuild: one-to-one corporate slides as story slides · `active`
 * [RS-38-search-part-index-ranking-objectives](../Research/RS-38-search-part-index-ranking-objectives/topic.md) — Search: part index, ranking and the four search objectives · `active`
+* [RS-39-home-page](../Research/RS-39-home-page/topic.md) — Home page: resume, respond, discover · `active`
 
 ## Documentation
 

@@ -39,3 +39,4 @@
 * [Deck fidelity: brand fills, dark canvas and story design extensions](RS-36-deck-fidelity-base-features/) - Browse deck fidelity: brand fills, dark canvas and story design extensions.
 * [Deck rebuild: one-to-one corporate slides as story slides](RS-37-deck-rebuild-one-to/) - Browse deck rebuild: one-to-one corporate slides as story slides.
 * [Search: part index, ranking and the four search objectives](RS-38-search-part-index-ranking-objectives/) - Browse search: part index, ranking and the four search objectives.
+* [Home page: resume, respond, discover](RS-39-home-page/) - Browse home page: resume, respond, discover.

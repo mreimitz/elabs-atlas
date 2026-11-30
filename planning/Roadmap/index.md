@@ -88,6 +88,15 @@
 * [Search modal: Open and Open tab, landing on the first finding](DG-484-search-open-and-open-tab/) - Browse search modal: open and open tab, landing on the first finding.
 * [Search modal: reference lookup (insert mode)](DG-485-search-reference-lookup/) - Browse search modal: reference lookup (insert mode).
 * [Search: comments in the ranked list](DG-486-search-comments-ranked/) - Browse search: comments in the ranked list.
+* [Home reads: recent work kept on the server](DG-487-home-recent-on-server/) - Browse home reads: recent work kept on the server.
+* [Home reads: what needs you and what changed since your last visit](DG-488-home-needs-and-since/) - Browse home reads: what needs you and what changed since your last visit.
+* [Home page: hero, slots and hairline seams](DG-489-home-page-frame/) - Browse home page: hero, slots and hairline seams.
+* [Covers for documents and stories](DG-490-home-covers/) - Browse covers for documents and stories.
+* [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
+* [Home for a reader: featured lead, continue reading, products](DG-492-home-reader/) - Browse home for a reader: featured lead, continue reading, products.
+* [Pins: a person's own shortcuts on Home](DG-493-home-pins/) - Browse pins: a person's own shortcuts on home.
+* [Featured publications and the announcement line on Home](DG-494-home-featured-and-announcement/) - Browse featured publications and the announcement line on home.
+* [Your published work on Home](DG-495-home-published-work/) - Browse your published work on home.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

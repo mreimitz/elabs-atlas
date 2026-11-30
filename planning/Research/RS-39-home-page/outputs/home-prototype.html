@@ -1,0 +1,1162 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas Home prototype (RS-39)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&amp;family=Source+Code+Pro&amp;display=swap">
+<style>
+/* ----------------------------------------------------------------------------------------
+   EXAMPLE VALUES. Every colour below stands in for a theme token of the same name. The light
+   set was read from the light theme of a hosted deployment on 2026-11-30; the dark set
+   is approximated from DESIGN.md. They exist so this file opens without the app. They are not
+   the design: the app takes each role from the active theme (build specification, section 4)
+   and never copies a value from here. Type sizes, radii and the hairline measures are the same
+   kind of stand-in for the --text-*, --radius and --hairline-* tokens.
+   ---------------------------------------------------------------------------------------- */
+:root{--background:oklch(97% 0 0);--card:oklch(100% 0 0);--foreground:oklch(37.1% 0 0);--muted-foreground:oklch(49% 0 0);--muted:oklch(96.1% 0 0);
+--border:oklch(88.5% 0 0);--rule:oklch(94% 0 0);--input:oklch(63% 0 0);--hairline-ink-strong:oklch(80.5% 0 0);
+--primary:oklch(54.5% .149 150.2);--primary-foreground:oklch(100% 0 0);--primary-text:oklch(46.5% .126 150.7);
+--chart-1:oklch(47.1% .089 224.4);--chart-2:oklch(77.2% .131 191);--chart-3:oklch(43.2% .15 349);--chart-5:oklch(43% .175 259.9);--chart-6:oklch(64.1% .058 227);
+/* no token of their own: see the build specification for what draws them in the app */
+--primary-tint:color-mix(in oklab,var(--primary) 12%,transparent);--hairline-stripe-ink:color-mix(in srgb,var(--foreground) 7%,transparent);
+/* stand-ins for content the app renders itself (cover pictures, avatars); not chrome, not themed here */
+--standin-ink:oklch(100% 0 0);--standin-dark:oklch(32% 0 0)}
+:root[data-theme="dark"]{color-scheme:dark;--background:oklch(26.9% 0 0);--card:oklch(32.1% 0 0);--foreground:oklch(100% 0 0);--muted-foreground:oklch(85.1% 0 0);--muted:oklch(30.5% 0 0);
+--border:oklch(43.9% 0 0);--rule:oklch(38% 0 0);--input:oklch(68% 0 0);--hairline-ink-strong:oklch(50% 0 0);
+--primary:oklch(73.6% .158 151);--primary-foreground:oklch(26.9% 0 0);--primary-text:oklch(78.5% .131 152.8);--standin-dark:oklch(20% 0 0)}
+
+body{margin:0;font-family:'Source Sans 3',Inter,system-ui,sans-serif;font-size:14px;line-height:20px;color:var(--foreground);background:var(--background)}
+*{box-sizing:border-box}
+h1,h2,h3,p{margin:0}
+a{color:var(--foreground);text-decoration:none}a:hover{color:var(--primary-text)}
+button{font:inherit;cursor:pointer}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.font-mono{font-family:'Source Code Pro',ui-monospace,monospace}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.rail{position:absolute;top:0;bottom:0;width:1px;pointer-events:none;background:repeating-linear-gradient(to bottom,var(--hairline-ink-strong) 0,var(--hairline-ink-strong) 3px,transparent 3px,transparent 6px);-webkit-mask-image:linear-gradient(to bottom,#000 0,transparent 112px,transparent calc(100% - 112px),#000 100%);mask-image:linear-gradient(to bottom,#000 0,transparent 112px,transparent calc(100% - 112px),#000 100%)}
+.rail.l{left:max(16px,calc((100% - 1280px)/2))}.rail.r{right:max(16px,calc((100% - 1280px)/2))}
+.seam{position:absolute;left:0;right:0;height:1px;pointer-events:none;--x:max(16px,calc((100% - 1280px)/2));background:repeating-linear-gradient(to right,var(--hairline-ink-strong) 0,var(--hairline-ink-strong) 3px,transparent 3px,transparent 6px);-webkit-mask-image:linear-gradient(to right,transparent calc(var(--x) - 112px),#000 var(--x),transparent calc(var(--x) + 112px),transparent calc(100% - var(--x) - 112px),#000 calc(100% - var(--x)),transparent calc(100% - var(--x) + 112px));mask-image:linear-gradient(to right,transparent calc(var(--x) - 112px),#000 var(--x),transparent calc(var(--x) + 112px),transparent calc(100% - var(--x) - 112px),#000 calc(100% - var(--x)),transparent calc(100% - var(--x) + 112px))}
+.cross{position:absolute;width:11px;height:11px;pointer-events:none;background:linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) center/1px 100% no-repeat,linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) center/100% 1px no-repeat}
+.cross.l{left:calc(max(16px,(100% - 1280px)/2) - 5px)}.cross.r{right:calc(max(16px,(100% - 1280px)/2) - 5px)}
+.crop{position:absolute;inset:-5px;pointer-events:none;background:linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) 0 0/8px 1px,linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) 0 0/1px 8px,linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) 100% 0/8px 1px,linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) 100% 0/1px 8px,linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) 0 100%/8px 1px,linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) 0 100%/1px 8px,linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) 100% 100%/8px 1px,linear-gradient(var(--hairline-ink-strong),var(--hairline-ink-strong)) 100% 100%/1px 8px;background-repeat:no-repeat}
+
+.state{display:none}.state.on{display:block}
+/* the prototype's own bar: not part of the design */
+#proto{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:6px 16px;background:#1b1b1b;color:#e8e8e8;font-size:12px;line-height:16px}
+#proto a,#proto button{color:#e8e8e8;background:none;border:1px solid #555;border-radius:4px;padding:2px 8px;font:inherit;cursor:pointer}
+#proto a.on,#proto button[aria-pressed="true"]{background:#e8e8e8;color:#1b1b1b}#proto span{color:#b5b5b5}
+</style>
+</head>
+<body>
+<div id="proto"><strong>Prototype</strong><a href="#returning">Returning author</a><a href="#new-user">New user</a><a href="#reader">Reader</a><a href="#narrow">Narrow window</a><a href="#states">Slot states</a><span>Theme:</span><button data-t="light" aria-pressed="true">Example light</button><button data-t="dark" aria-pressed="false">Example dark</button><span>Colours are example values. The app uses theme tokens.</span></div>
+<section class="state" id="returning" aria-label="Returning author">
+<div style="min-height: 1694px; display: flex; flex-direction: column; background: var(--background)">
+
+<header style="height: 40px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 16px; background: var(--card); border-bottom: 1px solid var(--border)">
+<span aria-hidden="true" style="width: 20px; height: 20px; border: 3px solid var(--primary); border-radius: 50%; margin-right: 20px"></span>
+<a href="#" aria-current="page" style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--background); font-size: 13px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Home</a>
+<a href="#" style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; font-size: 13px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>00 · On-Premise a…</a>
+<a href="#" style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; font-size: 13px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M6.5 10v4a3 3 0 0 0 3 3H14"/></svg>Platform block view</a>
+<span style="flex: 1"></span>
+<button aria-label="Inbox, 4 unread" style="position: relative; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 4px; background: transparent; color: var(--foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span style="position: absolute; top: 2px; right: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9999px; background: var(--primary); color: var(--primary-foreground); font-size: 10px; line-height: 15px; font-weight: 700">4</span></button>
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: 4px; border-radius: 50%; background: var(--standin-dark); color: var(--standin-ink); font-size: 11px; font-weight: 600">AM</span>
+</header>
+
+<div style="display: flex; flex: 1; min-width: 0">
+<nav aria-label="Areas" style="width: 52px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; background: var(--card); border-right: 1px solid var(--border)">
+<a href="#" aria-label="Home" aria-current="page" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; background: var(--primary-tint); color: var(--primary-text)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg></a>
+<a href="#" aria-label="Search" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>
+<a href="#" aria-label="Explorer" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a>
+<a href="#" aria-label="Shared with me" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.8 3.1 2.6 3.5 5.2"/></svg></a>
+<a href="#" aria-label="Public" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></a>
+<a href="#" aria-label="Catalog" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M9 4v16M13 5l5 15M3 20h18"/></svg></a>
+</nav>
+
+<main style="flex: 1; min-width: 0">
+
+<section aria-label="Welcome" style="position: relative; overflow: hidden; min-height: 336px">
+<span aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(var(--hairline-ink-strong) 1px, transparent 1px); background-size: 16px 16px; opacity: 0.55; -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent 96%); mask-image: linear-gradient(to bottom, #000 35%, transparent 96%)"></span>
+<span aria-hidden="true" style="position: absolute; top: 0; right: 0; width: 420px; height: 220px; background-image: repeating-linear-gradient(135deg, var(--hairline-stripe-ink) 0, var(--hairline-stripe-ink) 5px, transparent 5px, transparent 14px); -webkit-mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%); mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%)"></span>
+<span class="rail l" aria-hidden="true"></span><span class="rail r" aria-hidden="true"></span>
+<span aria-hidden="true" style="position: absolute; top: 12px; left: max(16px, calc((100% - 1280px) / 2)); right: max(16px, calc((100% - 1280px) / 2)); height: 10px; border-top: 1px solid var(--hairline-ink-strong); background-image: repeating-linear-gradient(to right, var(--hairline-ink-strong) 0, var(--hairline-ink-strong) 1px, transparent 1px, transparent 40px), repeating-linear-gradient(to right, var(--hairline-ink-strong) 0, var(--hairline-ink-strong) 1px, transparent 1px, transparent 8px); background-size: 100% 9px, 100% 5px; background-repeat: no-repeat; -webkit-mask-image: linear-gradient(to right, #000 20%, transparent 75%); mask-image: linear-gradient(to right, #000 20%, transparent 75%)"></span>
+<div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; right: 0; left: max(16px, calc((100% - 1280px) / 2)); overflow: hidden"><svg viewBox="0 0 560 360" fill="none" stroke="var(--hairline-ink-strong)" stroke-width="1" style="position: absolute; left: -96.5px; bottom: -96.5px; width: 560px; height: 360px; transform: scaleY(-1); -webkit-mask-image: radial-gradient(250px circle at 96.5px 96.5px, #000 35%, transparent 100%); mask-image: radial-gradient(250px circle at 96.5px 96.5px, #000 35%, transparent 100%)"><defs><pattern id="drafting-dots-returning" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="0.75" fill="var(--hairline-ink-strong)" stroke="none"></circle></pattern></defs><rect x="132" y="36" width="216" height="48" fill="url(#drafting-dots-returning)" stroke="none"></rect><rect x="40" y="96.5" width="56" height="44" fill="var(--primary)" fill-opacity="0.16" stroke="none"></rect><path d="M0 96.5H520M520 90.5v12"></path><path d="M96.5 0v300M90.5 300.5h12"></path><path d="M72.5 24v250M0 140.5h210" stroke-dasharray="1 4"></path><path d="M252.5 96.5A156 156 0 0 1 40 241.8"></path><path d="M96.5 40.5A56 56 0 0 0 40.5 96.5V241.8"></path><path d="M40.5 222.5h78M118.5 218.5v8"></path><path d="M18.5 40v28M14.5 40.5h8M14.5 67.5h8"></path><path d="M52 322.5h12M58.5 316v12M404 44.5h12M410.5 38v12M236 292.5h12M242.5 286v12"></path><path d="M300.5 300.5H470M300.5 300.5V236M300.5 244.5A56 56 0 0 1 356.5 300.5M300.5 252.5A48 48 0 0 1 348.5 300.5M300.5 260.5A40 40 0 0 1 340.5 300.5"></path><circle cx="96.5" cy="96.5" r="3" fill="var(--primary)" stroke="none"></circle></svg></div>
+<div aria-hidden="true" style="position: absolute; top: 6px; left: max(600px, calc(100% - 570px)); width: 514px; height: 395px">
+<svg viewBox="0 0 520 400" fill="none" style="width: 100%; height: 100%; color: var(--muted-foreground); --sign-in-accent: var(--primary); --sign-in-cutout: var(--background)"><defs><marker id="hero-arrow-returning" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8Z" fill="currentColor"></path></marker><marker id="hero-accent-arrow-returning" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8Z" fill="var(--sign-in-accent, currentColor)"></path></marker></defs><g><rect x="24" y="24" width="196" height="136" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.55"></rect><path d="M24 46.5h196" stroke="currentColor" stroke-opacity="0.35"></path><circle cx="36" cy="35.5" r="2.5" fill="currentColor" fill-opacity="0.45"></circle><circle cx="46" cy="35.5" r="2.5" fill="currentColor" fill-opacity="0.45"></circle><circle cx="56" cy="35.5" r="2.5" fill="currentColor" fill-opacity="0.45"></circle><text x="70" y="38.5" font-size="9.5" fill="currentColor" fill-opacity="0.75" class="font-mono">platform.yaml</text><g font-size="9" fill="currentColor" class="font-mono"><text y="64"><tspan x="32" fill-opacity="0.35">1</tspan><tspan x="46" fill-opacity="0.6">title:</tspan><tspan> Analytics platform</tspan></text><text y="79"><tspan x="32" fill-opacity="0.35">2</tspan><tspan x="46" fill-opacity="0.6">zones:</tspan><tspan> [<tspan fill="var(--sign-in-accent, currentColor)">cloud</tspan>]</tspan></text><text y="94"><tspan x="32" fill-opacity="0.35">3</tspan><tspan x="46" fill-opacity="0.6">nodes:</tspan><tspan> [sources, engine, apps]</tspan></text><text y="109"><tspan x="32" fill-opacity="0.35">4</tspan><tspan x="46" fill-opacity="0.6">flows:</tspan></text><text y="124"><tspan x="32" fill-opacity="0.35">5</tspan><tspan x="46" fill-opacity="0.6"> - </tspan><tspan>sources → engine</tspan></text><text y="139"><tspan x="32" fill-opacity="0.35">6</tspan><tspan x="46" fill-opacity="0.6"> - </tspan><tspan>engine → apps</tspan><tspan> ▍</tspan></text></g></g><g><text x="336" y="20" font-size="8" letter-spacing="1.2" fill="currentColor" fill-opacity="0.7">LENS</text><rect x="336" y="26" width="160" height="24" rx="12" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><rect x="338" y="28" width="80" height="20" rx="10" fill="currentColor"></rect><text x="378" y="41.2" text-anchor="middle" font-size="10" font-weight="600" fill="var(--sign-in-cutout, var(--primary))">Technical</text><text x="457" y="41.2" text-anchor="middle" font-size="10" fill="currentColor" fill-opacity="0.85">Visual</text></g><g><rect x="336" y="78" width="160" height="74" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.5"></rect><text x="348" y="96" font-size="8" letter-spacing="1.2" fill="currentColor" fill-opacity="0.7">STORY · STEP 2 OF 3</text><text x="348" y="115" font-size="11.5" font-weight="600" fill="currentColor">Model it in the engine</text><rect x="348" y="133" width="42" height="3" rx="1.5" fill="currentColor" fill-opacity="0.95"></rect><rect x="394" y="133" width="42" height="3" rx="1.5" fill="currentColor" fill-opacity="0.95"></rect><rect x="440" y="133" width="42" height="3" rx="1.5" fill="currentColor" fill-opacity="0.3"></rect></g><path d="M222 96C266 96 300 128 300 184" stroke="var(--sign-in-accent, currentColor)" stroke-opacity="0.75" stroke-dasharray="3 4" marker-end="url(#hero-accent-arrow-returning)"></path><text x="282" y="144" text-anchor="end" font-size="8" letter-spacing="1.2" fill="currentColor" fill-opacity="0.7">COMPILE</text><rect x="156" y="190" width="240" height="140" rx="10" fill="currentColor" fill-opacity="0.05" stroke="currentColor" stroke-opacity="0.6" stroke-dasharray="4 4"></rect><text x="168" y="206" font-size="8.5" letter-spacing="1.2" fill="currentColor" fill-opacity="0.8">CLOUD</text><g stroke="currentColor" stroke-opacity="0.85" stroke-width="1.25"><path d="M120 240H172" marker-end="url(#hero-arrow-returning)"></path><path d="M268 240H332V270" marker-end="url(#hero-arrow-returning)"></path><path d="M380 290H420" marker-end="url(#hero-arrow-returning)"></path></g><rect x="30" y="214" width="96" height="40" rx="6" stroke="currentColor" stroke-opacity="0.3"></rect><rect x="27" y="217" width="96" height="40" rx="6" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-opacity="0.5"></rect><g transform="translate(24 220)"><rect width="96" height="40" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="6" cy="2.5" rx="5" ry="2"></ellipse><path d="M1 2.5v7c0 1.1 2.2 2 5 2s5-.9 5-2v-7M1 6c0 1.1 2.2 2 5 2s5-.9 5-2"></path></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="currentColor">Sources</text></g><g transform="translate(172 220)"><rect width="96" height="40" rx="6" fill="currentColor" fill-opacity="1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="var(--sign-in-cutout, var(--primary))" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="var(--sign-in-cutout, var(--primary))" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 .4 11 3.3v5.8L6 12 1 9.1V3.3Z"></path><circle cx="6" cy="6.2" r="1.8"></circle></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="var(--sign-in-cutout, var(--primary))">Engine</text></g><g transform="translate(284 270)"><rect width="96" height="40" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1 11.5h10M3 10.5V7M6 10.5V2.5M9 10.5V5"></path></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="currentColor">Apps</text></g><g transform="translate(420 270)"><rect width="80" height="40" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="3.4" r="2.4"></circle><path d="M1.2 11.6c.6-2.6 2.5-4 4.8-4s4.2 1.4 4.8 4"></path></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="currentColor">People</text></g><rect x="166" y="214" width="108" height="52" rx="9" stroke="currentColor" stroke-dasharray="3 3"></rect><rect x="163.5" y="211.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><rect x="271.5" y="211.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><rect x="163.5" y="263.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><rect x="271.5" y="263.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><path d="M262 256v14l3.6-3.3 2.5 5.4 2.3-1-2.5-5.3 5-.3Z" fill="currentColor" stroke="var(--sign-in-cutout, var(--primary))" stroke-width="0.8" stroke-linejoin="round"></path><g transform="translate(24 220)"><circle r="8" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-width="1.25"></circle><text y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">1</text></g><g transform="translate(172 220)"><circle r="8" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-width="1.25"></circle><text y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">2</text></g><g transform="translate(420 270)"><circle r="8" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-width="1.25"></circle><text y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">3</text></g><g stroke="var(--sign-in-accent, currentColor)" stroke-opacity="0.7"><path d="M156.5 340v14M395.5 340v14"></path><path d="M158 347H394" marker-start="url(#hero-accent-arrow-returning)" marker-end="url(#hero-accent-arrow-returning)"></path></g><rect x="240" y="341" width="72" height="12" fill="var(--sign-in-cutout, var(--primary))"></rect><text x="276" y="350" text-anchor="middle" font-size="9" fill="var(--sign-in-accent, currentColor)" class="font-mono">cloud</text></svg>
+</div>
+<div style="position: relative; max-width: 1280px; margin: 0 auto; padding: 60px 32px 56px">
+<div style="max-width: 500px; display: flex; flex-direction: column; gap: 20px">
+<p style="font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.04em; color: var(--muted-foreground)">01 / YOUR ATLAS</p>
+<h1 style="font-size: 36px; line-height: 44px; font-weight: 400; text-wrap: balance">Welcome, Alex Morgan</h1>
+<form role="search" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; background: var(--card); border: 1px solid var(--input); border-radius: 4px; color: var(--muted-foreground)">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<input id="home-search" type="search" aria-label="Search Atlas" placeholder="Search diagrams, documents, stories and people" style="flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font: inherit; color: var(--foreground)">
+<kbd style="font-family: inherit; font-size: 12px; line-height: 16px; color: var(--muted-foreground); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px">⌘K</kbd>
+</form>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<button style="display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px; border: 0; border-radius: 4px; background: var(--primary); color: var(--primary-foreground); font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New asset</button>
+<a href="#start" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; font-weight: 600">Start from a template<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+</div>
+</div>
+</section>
+
+<div style="position: relative">
+<span class="seam" aria-hidden="true" style="top: 0"></span><span class="cross l" aria-hidden="true" style="top: -5px"></span><span class="cross r" aria-hidden="true" style="top: -5px"></span>
+<span class="rail l" aria-hidden="true" style="bottom: 24px"></span><span class="rail r" aria-hidden="true" style="bottom: 24px"></span>
+<span class="seam" aria-hidden="true" style="bottom: 24px"></span><span class="cross l" aria-hidden="true" style="bottom: 19px"></span><span class="cross r" aria-hidden="true" style="bottom: 19px"></span>
+<div style="position: relative; max-width: 1280px; margin: 0 auto; padding: 44px 32px 72px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 48px">
+<div style="flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 40px">
+<div role="note" style="display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 6px 8px 6px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M4 10v4h3l7 4V6l-7 4zM17 9.5a3.5 3.5 0 0 1 0 5M7 14v4"/></svg>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px"><span style="font-weight: 600">Announcement</span> · Atlas updates on Thursday at 18:00 CET and is unavailable for about ten minutes. <a href="#" style="font-weight: 600; color: var(--primary-text)">Read the note</a></p>
+<button aria-label="Dismiss announcement" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+<section aria-labelledby="continue-h" style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px">
+<div>
+<h2 id="continue-h" style="font-size: 20px; line-height: 26px; font-weight: 600">Continue</h2>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">What you or your assistant worked on last, on any device.</p>
+</div>
+<a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">All recent<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px">
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 148px; padding: 18px 30px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 12px 14px 14px; background: var(--primary); color: var(--primary-foreground)">
+<div style="font-size: 8px; line-height: 10px; font-weight: 600; letter-spacing: 0.08em">SOLUTION DESIGN</div>
+<div style="margin-top: 5px; font-size: 13px; line-height: 16px; font-weight: 600">On-Premise and Hybrid Data, Analytics, and AI Architecture</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px">
+<span style="height: 4px; width: 92%; background: var(--border)"></span>
+<span style="height: 4px; width: 78%; background: var(--border)"></span>
+<span style="height: 4px; width: 85%; background: var(--border)"></span>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>Document · Personal › Documents</div>
+<h3 style="font-size: 15px; line-height: 20px; font-weight: 600">00 · On-Premise and Hybrid Data, Analytics, and AI Architecture</h3>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">You edited it 2 hours ago · unpublished changes</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="position: relative; height: 148px; padding: 16px 22px; background: var(--card); border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 5px">
+<span style="background: var(--primary); border-radius: 2px"></span><span style="background: var(--primary); border-radius: 2px"></span><span style="background: var(--primary); border-radius: 2px"></span><span style="background: var(--chart-3); border-radius: 2px"></span>
+<span style="grid-column: 5; grid-row: 1 / 5; background: var(--chart-5); border-radius: 2px"></span>
+<span style="background: var(--chart-1); border-radius: 2px"></span><span style="background: var(--chart-1); border-radius: 2px"></span><span style="background: var(--chart-6); border-radius: 2px"></span><span style="border: 1px solid var(--hairline-ink-strong); border-radius: 2px"></span>
+<span style="background: var(--chart-5); border-radius: 2px"></span><span style="border: 1px solid var(--hairline-ink-strong); border-radius: 2px"></span><span style="border: 1px solid var(--hairline-ink-strong); border-radius: 2px"></span><span style="background: var(--chart-5); border-radius: 2px"></span>
+<span style="grid-column: 1 / 5; background: var(--border); border-radius: 2px"></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M6.5 10v4a3 3 0 0 0 3 3H14"/></svg>Diagram · Personal › Diagrams</div>
+<h3 style="font-size: 15px; line-height: 20px; font-weight: 600">Platform block view</h3>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)"><span style="color: var(--primary-text); font-weight: 600">New for you</span> · your assistant edited it yesterday through MCP</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 148px; padding: 16px 38px; background: var(--muted); display: flex">
+<div style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 14px 16px; background: var(--standin-dark); color: var(--standin-ink); border-radius: 2px">
+<span style="width: 24px; height: 3px; background: var(--chart-2)"></span>
+<div style="font-size: 15px; line-height: 18px; font-weight: 600">Own the asset,<br>rent the model</div>
+<div style="font-size: 8px; line-height: 10px; letter-spacing: 0.08em; color: var(--border)">SLIDE 1 OF 14</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18M4 4v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4M12 16v4M8 20h8"/></svg>Story · Personal › Atlas</div>
+<h3 style="font-size: 15px; line-height: 20px; font-weight: 600">Own the asset, rent the model</h3>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">You edited it on Friday</p>
+</div>
+</a>
+</li>
+</ul>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px"><h3 style="font-size: 14px; line-height: 20px; font-weight: 600">Pinned</h3><a href="#" style="font-size: 13px; font-weight: 600">Edit pins</a></div>
+<ul style="list-style: none; margin: 0; padding: 5px; display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 22px">
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Atlas</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Documents</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.8 3.1 2.6 3.5 5.2"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Reference architectures</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Shared by Louis Caron</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Products</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Public</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="6" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="15" y="13" width="6" height="8" rx="1"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">corporate</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Story template</span></a></li>
+</ul>
+</div>
+<div style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 0 16px; min-height: 44px">
+<h3 style="font-size: 14px; line-height: 20px; font-weight: 600">Earlier</h3>
+<div role="group" aria-label="Filter by kind" style="display: flex; align-items: center; gap: 16px; font-size: 13px">
+<button aria-pressed="true" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid var(--primary); background: transparent; color: var(--foreground); font-weight: 600">All</button>
+<button aria-pressed="false" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted-foreground)">Diagrams</button>
+<button aria-pressed="false" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted-foreground)">Documents</button>
+<button aria-pressed="false" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted-foreground)">Stories</button>
+<button aria-pressed="false" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted-foreground)">By assistant</button>
+</div>
+</div>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">02 · Platform block view</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Documents</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened yesterday</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">07 · Shared services</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Documents</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened yesterday</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">11 · High availability</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Documents</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened yesterday</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M6.5 10v4a3 3 0 0 0 3 3H14"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Integration tier</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Diagrams</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened yesterday</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M3 4h18M4 4v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4M12 16v4M8 20h8"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Walkthrough with detours</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Atlas</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Edited Nov 27</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Capacity planning: a partner reference (copy)</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened Nov 24</span></a>
+</div>
+</section>
+<section aria-labelledby="public-h" style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px">
+<div>
+<h2 id="public-h" style="font-size: 20px; line-height: 26px; font-weight: 600">New in Public</h2>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">The latest approved work across the workspace.</p>
+</div>
+<a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">Browse Public<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px">
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--muted)">
+<span style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; background: var(--card); border: 1px solid var(--border); border-radius: 4px; color: var(--chart-1)"><svg class="i" viewBox="0 0 24 24" style="width: 22px; height: 22px"><rect x="4" y="4" width="4" height="14" rx="1"/><rect x="10" y="4" width="4" height="9" rx="1"/><rect x="16" y="4" width="4" height="12" rx="1"/></svg></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 6px"><span style="display: flex; gap: 3px"><span style="flex: 1; height: 4px; background: var(--primary)"></span><span style="flex: 1; height: 4px; background: var(--primary)"></span><span style="flex: 1; height: 4px; background: var(--primary)"></span><span style="flex: 1; height: 4px; background: var(--primary)"></span></span><span style="font-size: 8px; line-height: 10px; font-weight: 600; letter-spacing: 0.08em; color: var(--muted-foreground)">STAGE 4 OF 4</span></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)"><span style="color: var(--primary-text); font-weight: 600">Featured</span> · Project · Released</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">App content backup with personal content</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">Wes Duarte · 2 followers</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 14px 24px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 9px 10px 10px; background: var(--chart-1); color: var(--standin-ink); font-size: 10px; line-height: 12px; font-weight: 600">Row-level security</div>
+<div style="display: flex; flex-direction: column; gap: 5px; padding: 9px 10px"><span style="height: 3px; width: 90%; background: var(--border)"></span><span style="height: 3px; width: 70%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Document · version 1</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Row-level security: design specification</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">You · Nov 20 · 37 views</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 14px 24px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 9px 10px 10px; background: var(--chart-3); color: var(--standin-ink); font-size: 10px; line-height: 12px; font-weight: 600">Assistant product documentation</div>
+<div style="display: flex; flex-direction: column; gap: 5px; padding: 9px 10px"><span style="height: 3px; width: 82%; background: var(--border)"></span><span style="height: 3px; width: 88%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Document · version 2</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Assistant product documentation</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">You · Nov 8 · 112 views</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 14px 24px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 9px 10px 10px; background: var(--chart-5); color: var(--standin-ink); font-size: 10px; line-height: 12px; font-weight: 600">Maximizing Data Value in the Age of AI</div>
+<div style="display: flex; flex-direction: column; gap: 5px; padding: 9px 10px"><span style="height: 3px; width: 86%; background: var(--border)"></span><span style="height: 3px; width: 64%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Document · version 2</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Maximizing Data Value in the Age of AI</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">You · Nov 7 · 64 views</p>
+</div>
+</a>
+</li>
+</ul>
+</section>
+</div>
+<aside style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 32px">
+<section aria-labelledby="needs-h" style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px">
+<h2 id="needs-h" style="font-size: 16px; line-height: 20px; font-weight: 600">Needs you</h2>
+<span style="min-width: 20px; padding: 0 6px; border-radius: 9999px; background: var(--primary-tint); color: var(--primary-text); font-size: 12px; line-height: 20px; font-weight: 600; text-align: center">4</span>
+</div>
+<div style="display: flex; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 4px; background: var(--background); color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">Anna Keller mentioned you</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Platform block view · “Should the HA pair sit inside the zone?”</p>
+<a href="#" style="align-self: flex-start; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--primary-text)">Reply</a>
+</div>
+</div>
+<div style="display: flex; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 4px; background: var(--background); color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 13l2 2 4-4"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">Jonas Weber asked for a review</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">MCP reference architecture · proposed for Public</p>
+<a href="#" style="align-self: flex-start; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--primary-text)">Review</a>
+</div>
+</div>
+<div style="display: flex; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 4px; background: var(--background); color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="6" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="15" y="13" width="6" height="8" rx="1"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">corporate 1.4.0 is available</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">6 of your stories follow this template · minor version</p>
+<a href="#" style="align-self: flex-start; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--primary-text)">See what changes</a>
+</div>
+</div>
+<div style="display: flex; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 4px; background: var(--background); color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">Starter content is unfinished</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Administrator · examples and templates are partly added to Public</p>
+<a href="#" style="align-self: flex-start; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--primary-text)">Finish adding</a>
+</div>
+</div>
+</section>
+<section aria-labelledby="since-h" style="display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px">
+<h2 id="since-h" style="font-size: 16px; line-height: 20px; font-weight: 600">Since your last visit</h2>
+<a href="#" style="font-size: 13px; font-weight: 600">Inbox</a>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--chart-1); color: var(--standin-ink); font-size: 11px; font-weight: 600">LF</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Lena Fischer shared the folder <a href="#" style="font-weight: 600">MCP server notes</a> with you<span style="display: block; color: var(--muted-foreground)">Tuesday</span></p>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--chart-3); color: var(--standin-ink); font-size: 11px; font-weight: 600">LC</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Louis Caron changed 3 assets in <a href="#" style="font-weight: 600">Reference architectures</a><span style="display: block; color: var(--muted-foreground)">Nov 24</span></p>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--chart-5); color: var(--standin-ink); font-size: 11px; font-weight: 600">WD</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Wes Duarte moved <a href="#" style="font-weight: 600">App content backup</a> to Released<span style="display: block; color: var(--muted-foreground)">Project you follow · Nov 7</span></p>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; border: 3px solid var(--primary)"></span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Atlas was updated. <a href="#" style="font-weight: 600">See what is new</a><span style="display: block; color: var(--muted-foreground)">Search now reads story slides and speaker notes</span></p>
+</div>
+</section>
+<section aria-labelledby="work-h" style="display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px">
+<h2 id="work-h" style="font-size: 16px; line-height: 20px; font-weight: 600">Your published work</h2>
+<a href="#" style="font-size: 13px; font-weight: 600">Statistics</a>
+</div>
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--border)"><span style="font-weight: 600">Assistant product documentation</span><span style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">112 views this month · 2 open comments · used in 3 assets</span></a>
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--rule)"><span style="font-weight: 600">Maximizing Data Value in the Age of AI</span><span style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">64 views this month · used in 1 story</span></a>
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--rule)"><span style="font-weight: 600">Row-level security: design specification</span><span style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">37 views this month · 1 open comment</span></a>
+</section>
+</aside>
+</div>
+</div>
+</main>
+</div>
+</div>
+</section>
+<section class="state" id="new-user" aria-label="New user">
+<div style="min-height: 1380px; display: flex; flex-direction: column; background: var(--background)">
+
+<header style="height: 40px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 16px; background: var(--card); border-bottom: 1px solid var(--border)">
+<span aria-hidden="true" style="width: 20px; height: 20px; border: 3px solid var(--primary); border-radius: 50%; margin-right: 20px"></span>
+<a href="#" aria-current="page" style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--background); font-size: 13px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Home</a>
+<span style="flex: 1"></span>
+<button aria-label="Inbox, 1 unread" style="position: relative; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 4px; background: transparent; color: var(--foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span style="position: absolute; top: 2px; right: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9999px; background: var(--primary); color: var(--primary-foreground); font-size: 10px; line-height: 15px; font-weight: 700">1</span></button>
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: 4px; border-radius: 50%; background: var(--standin-dark); color: var(--standin-ink); font-size: 11px; font-weight: 600">AK</span>
+</header>
+
+<div style="display: flex; flex: 1; min-width: 0">
+<nav aria-label="Areas" style="width: 52px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; background: var(--card); border-right: 1px solid var(--border)">
+<a href="#" aria-label="Home" aria-current="page" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; background: var(--primary-tint); color: var(--primary-text)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg></a>
+<a href="#" aria-label="Search" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>
+<a href="#" aria-label="Explorer" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a>
+<a href="#" aria-label="Shared with me" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.8 3.1 2.6 3.5 5.2"/></svg></a>
+<a href="#" aria-label="Public" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></a>
+<a href="#" aria-label="Catalog" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M9 4v16M13 5l5 15M3 20h18"/></svg></a>
+</nav>
+
+<main style="flex: 1; min-width: 0">
+
+<section aria-label="Welcome" style="position: relative; overflow: hidden; min-height: 336px">
+<span aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(var(--hairline-ink-strong) 1px, transparent 1px); background-size: 16px 16px; opacity: 0.55; -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent 96%); mask-image: linear-gradient(to bottom, #000 35%, transparent 96%)"></span>
+<span aria-hidden="true" style="position: absolute; top: 0; right: 0; width: 420px; height: 220px; background-image: repeating-linear-gradient(135deg, var(--hairline-stripe-ink) 0, var(--hairline-stripe-ink) 5px, transparent 5px, transparent 14px); -webkit-mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%); mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%)"></span>
+<span class="rail l" aria-hidden="true"></span><span class="rail r" aria-hidden="true"></span>
+<span aria-hidden="true" style="position: absolute; top: 12px; left: max(16px, calc((100% - 1280px) / 2)); right: max(16px, calc((100% - 1280px) / 2)); height: 10px; border-top: 1px solid var(--hairline-ink-strong); background-image: repeating-linear-gradient(to right, var(--hairline-ink-strong) 0, var(--hairline-ink-strong) 1px, transparent 1px, transparent 40px), repeating-linear-gradient(to right, var(--hairline-ink-strong) 0, var(--hairline-ink-strong) 1px, transparent 1px, transparent 8px); background-size: 100% 9px, 100% 5px; background-repeat: no-repeat; -webkit-mask-image: linear-gradient(to right, #000 20%, transparent 75%); mask-image: linear-gradient(to right, #000 20%, transparent 75%)"></span>
+<div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; right: 0; left: max(16px, calc((100% - 1280px) / 2)); overflow: hidden"><svg viewBox="0 0 560 360" fill="none" stroke="var(--hairline-ink-strong)" stroke-width="1" style="position: absolute; left: -96.5px; bottom: -96.5px; width: 560px; height: 360px; transform: scaleY(-1); -webkit-mask-image: radial-gradient(250px circle at 96.5px 96.5px, #000 35%, transparent 100%); mask-image: radial-gradient(250px circle at 96.5px 96.5px, #000 35%, transparent 100%)"><defs><pattern id="drafting-dots-new-user" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="0.75" fill="var(--hairline-ink-strong)" stroke="none"></circle></pattern></defs><rect x="132" y="36" width="216" height="48" fill="url(#drafting-dots-new-user)" stroke="none"></rect><rect x="40" y="96.5" width="56" height="44" fill="var(--primary)" fill-opacity="0.16" stroke="none"></rect><path d="M0 96.5H520M520 90.5v12"></path><path d="M96.5 0v300M90.5 300.5h12"></path><path d="M72.5 24v250M0 140.5h210" stroke-dasharray="1 4"></path><path d="M252.5 96.5A156 156 0 0 1 40 241.8"></path><path d="M96.5 40.5A56 56 0 0 0 40.5 96.5V241.8"></path><path d="M40.5 222.5h78M118.5 218.5v8"></path><path d="M18.5 40v28M14.5 40.5h8M14.5 67.5h8"></path><path d="M52 322.5h12M58.5 316v12M404 44.5h12M410.5 38v12M236 292.5h12M242.5 286v12"></path><path d="M300.5 300.5H470M300.5 300.5V236M300.5 244.5A56 56 0 0 1 356.5 300.5M300.5 252.5A48 48 0 0 1 348.5 300.5M300.5 260.5A40 40 0 0 1 340.5 300.5"></path><circle cx="96.5" cy="96.5" r="3" fill="var(--primary)" stroke="none"></circle></svg></div>
+<div aria-hidden="true" style="position: absolute; top: 6px; left: max(600px, calc(100% - 570px)); width: 514px; height: 395px">
+<svg viewBox="0 0 520 400" fill="none" style="width: 100%; height: 100%; color: var(--muted-foreground); --sign-in-accent: var(--primary); --sign-in-cutout: var(--background)"><defs><marker id="hero-arrow-new-user" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8Z" fill="currentColor"></path></marker><marker id="hero-accent-arrow-new-user" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8Z" fill="var(--sign-in-accent, currentColor)"></path></marker></defs><g><rect x="24" y="24" width="196" height="136" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.55"></rect><path d="M24 46.5h196" stroke="currentColor" stroke-opacity="0.35"></path><circle cx="36" cy="35.5" r="2.5" fill="currentColor" fill-opacity="0.45"></circle><circle cx="46" cy="35.5" r="2.5" fill="currentColor" fill-opacity="0.45"></circle><circle cx="56" cy="35.5" r="2.5" fill="currentColor" fill-opacity="0.45"></circle><text x="70" y="38.5" font-size="9.5" fill="currentColor" fill-opacity="0.75" class="font-mono">platform.yaml</text><g font-size="9" fill="currentColor" class="font-mono"><text y="64"><tspan x="32" fill-opacity="0.35">1</tspan><tspan x="46" fill-opacity="0.6">title:</tspan><tspan> Analytics platform</tspan></text><text y="79"><tspan x="32" fill-opacity="0.35">2</tspan><tspan x="46" fill-opacity="0.6">zones:</tspan><tspan> [<tspan fill="var(--sign-in-accent, currentColor)">cloud</tspan>]</tspan></text><text y="94"><tspan x="32" fill-opacity="0.35">3</tspan><tspan x="46" fill-opacity="0.6">nodes:</tspan><tspan> [sources, engine, apps]</tspan></text><text y="109"><tspan x="32" fill-opacity="0.35">4</tspan><tspan x="46" fill-opacity="0.6">flows:</tspan></text><text y="124"><tspan x="32" fill-opacity="0.35">5</tspan><tspan x="46" fill-opacity="0.6"> - </tspan><tspan>sources → engine</tspan></text><text y="139"><tspan x="32" fill-opacity="0.35">6</tspan><tspan x="46" fill-opacity="0.6"> - </tspan><tspan>engine → apps</tspan><tspan> ▍</tspan></text></g></g><g><text x="336" y="20" font-size="8" letter-spacing="1.2" fill="currentColor" fill-opacity="0.7">LENS</text><rect x="336" y="26" width="160" height="24" rx="12" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><rect x="338" y="28" width="80" height="20" rx="10" fill="currentColor"></rect><text x="378" y="41.2" text-anchor="middle" font-size="10" font-weight="600" fill="var(--sign-in-cutout, var(--primary))">Technical</text><text x="457" y="41.2" text-anchor="middle" font-size="10" fill="currentColor" fill-opacity="0.85">Visual</text></g><g><rect x="336" y="78" width="160" height="74" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.5"></rect><text x="348" y="96" font-size="8" letter-spacing="1.2" fill="currentColor" fill-opacity="0.7">STORY · STEP 2 OF 3</text><text x="348" y="115" font-size="11.5" font-weight="600" fill="currentColor">Model it in the engine</text><rect x="348" y="133" width="42" height="3" rx="1.5" fill="currentColor" fill-opacity="0.95"></rect><rect x="394" y="133" width="42" height="3" rx="1.5" fill="currentColor" fill-opacity="0.95"></rect><rect x="440" y="133" width="42" height="3" rx="1.5" fill="currentColor" fill-opacity="0.3"></rect></g><path d="M222 96C266 96 300 128 300 184" stroke="var(--sign-in-accent, currentColor)" stroke-opacity="0.75" stroke-dasharray="3 4" marker-end="url(#hero-accent-arrow-new-user)"></path><text x="282" y="144" text-anchor="end" font-size="8" letter-spacing="1.2" fill="currentColor" fill-opacity="0.7">COMPILE</text><rect x="156" y="190" width="240" height="140" rx="10" fill="currentColor" fill-opacity="0.05" stroke="currentColor" stroke-opacity="0.6" stroke-dasharray="4 4"></rect><text x="168" y="206" font-size="8.5" letter-spacing="1.2" fill="currentColor" fill-opacity="0.8">CLOUD</text><g stroke="currentColor" stroke-opacity="0.85" stroke-width="1.25"><path d="M120 240H172" marker-end="url(#hero-arrow-new-user)"></path><path d="M268 240H332V270" marker-end="url(#hero-arrow-new-user)"></path><path d="M380 290H420" marker-end="url(#hero-arrow-new-user)"></path></g><rect x="30" y="214" width="96" height="40" rx="6" stroke="currentColor" stroke-opacity="0.3"></rect><rect x="27" y="217" width="96" height="40" rx="6" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-opacity="0.5"></rect><g transform="translate(24 220)"><rect width="96" height="40" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="6" cy="2.5" rx="5" ry="2"></ellipse><path d="M1 2.5v7c0 1.1 2.2 2 5 2s5-.9 5-2v-7M1 6c0 1.1 2.2 2 5 2s5-.9 5-2"></path></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="currentColor">Sources</text></g><g transform="translate(172 220)"><rect width="96" height="40" rx="6" fill="currentColor" fill-opacity="1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="var(--sign-in-cutout, var(--primary))" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="var(--sign-in-cutout, var(--primary))" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 .4 11 3.3v5.8L6 12 1 9.1V3.3Z"></path><circle cx="6" cy="6.2" r="1.8"></circle></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="var(--sign-in-cutout, var(--primary))">Engine</text></g><g transform="translate(284 270)"><rect width="96" height="40" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1 11.5h10M3 10.5V7M6 10.5V2.5M9 10.5V5"></path></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="currentColor">Apps</text></g><g transform="translate(420 270)"><rect width="80" height="40" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="3.4" r="2.4"></circle><path d="M1.2 11.6c.6-2.6 2.5-4 4.8-4s4.2 1.4 4.8 4"></path></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="currentColor">People</text></g><rect x="166" y="214" width="108" height="52" rx="9" stroke="currentColor" stroke-dasharray="3 3"></rect><rect x="163.5" y="211.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><rect x="271.5" y="211.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><rect x="163.5" y="263.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><rect x="271.5" y="263.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><path d="M262 256v14l3.6-3.3 2.5 5.4 2.3-1-2.5-5.3 5-.3Z" fill="currentColor" stroke="var(--sign-in-cutout, var(--primary))" stroke-width="0.8" stroke-linejoin="round"></path><g transform="translate(24 220)"><circle r="8" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-width="1.25"></circle><text y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">1</text></g><g transform="translate(172 220)"><circle r="8" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-width="1.25"></circle><text y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">2</text></g><g transform="translate(420 270)"><circle r="8" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-width="1.25"></circle><text y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">3</text></g><g stroke="var(--sign-in-accent, currentColor)" stroke-opacity="0.7"><path d="M156.5 340v14M395.5 340v14"></path><path d="M158 347H394" marker-start="url(#hero-accent-arrow-new-user)" marker-end="url(#hero-accent-arrow-new-user)"></path></g><rect x="240" y="341" width="72" height="12" fill="var(--sign-in-cutout, var(--primary))"></rect><text x="276" y="350" text-anchor="middle" font-size="9" fill="var(--sign-in-accent, currentColor)" class="font-mono">cloud</text></svg>
+</div>
+<div style="position: relative; max-width: 1280px; margin: 0 auto; padding: 60px 32px 56px">
+<div style="max-width: 500px; display: flex; flex-direction: column; gap: 20px">
+<p style="font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.04em; color: var(--muted-foreground)">01 / YOUR ATLAS</p>
+<h1 style="font-size: 36px; line-height: 44px; font-weight: 400; text-wrap: balance">Welcome, Anna Keller</h1>
+<form role="search" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; background: var(--card); border: 1px solid var(--input); border-radius: 4px; color: var(--muted-foreground)">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<input id="home-search" type="search" aria-label="Search Atlas" placeholder="Search diagrams, documents, stories and people" style="flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font: inherit; color: var(--foreground)">
+<kbd style="font-family: inherit; font-size: 12px; line-height: 16px; color: var(--muted-foreground); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px">⌘K</kbd>
+</form>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<button style="display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px; border: 0; border-radius: 4px; background: var(--primary); color: var(--primary-foreground); font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New asset</button>
+<a href="#start" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; font-weight: 600">Start from a template<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+</div>
+</div>
+</section>
+
+<div style="position: relative">
+<span class="seam" aria-hidden="true" style="top: 0"></span><span class="cross l" aria-hidden="true" style="top: -5px"></span><span class="cross r" aria-hidden="true" style="top: -5px"></span>
+<span class="rail l" aria-hidden="true" style="bottom: 24px"></span><span class="rail r" aria-hidden="true" style="bottom: 24px"></span>
+<span class="seam" aria-hidden="true" style="bottom: 24px"></span><span class="cross l" aria-hidden="true" style="bottom: 19px"></span><span class="cross r" aria-hidden="true" style="bottom: 19px"></span>
+<div style="position: relative; max-width: 1280px; margin: 0 auto; padding: 44px 32px 72px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 48px">
+
+<div style="flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 40px">
+
+<section id="start" aria-labelledby="start-h" style="display: flex; flex-direction: column; gap: 16px">
+<div>
+<h2 id="start-h" style="font-size: 20px; line-height: 26px; font-weight: 600">Start here</h2>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Three ways to get your first asset into Atlas.</p>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px">
+<li style="position: relative; min-width: 0; display: flex"><span class="crop" aria-hidden="true"></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 124px; background: var(--muted); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground)">
+<svg viewBox="0 0 240 100" fill="none" stroke="currentColor" stroke-width="1.25" style="width: 240px; height: 100px"><rect x="8" y="22" width="92" height="46" rx="6" fill="var(--card)"/><path d="M20 38h56M20 50h38"/><path d="M26 68v10l10-10" fill="var(--card)"/><path d="M106 45c14 0 16 0 30 0" stroke="var(--primary)" stroke-dasharray="3 4"/><path d="M132 41l5 4-5 4" stroke="var(--primary)"/><rect x="146" y="14" width="40" height="22" rx="4" fill="var(--card)"/><rect x="192" y="40" width="40" height="22" rx="4" fill="var(--muted-foreground)"/><rect x="146" y="66" width="40" height="22" rx="4" fill="var(--card)"/><path d="M186 25h26v15M212 62v15h-26"/></svg>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 16px">
+<h3 style="font-size: 16px; line-height: 20px; font-weight: 600">Ask your assistant</h3>
+<p style="flex: 1; font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Connect Claude or any other MCP client. It writes diagrams, documents and stories straight into your Personal area, and they stay here whichever model you use next.</p>
+<a href="#" style="align-self: flex-start; display: inline-flex; align-items: center; height: 32px; margin-top: 4px; padding: 0 14px; border: 1px solid var(--input); border-radius: 4px; font-weight: 600">Connect an assistant</a>
+</div>
+</div>
+</li>
+<li style="min-width: 0; display: flex">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 124px; background: var(--muted); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground)">
+<svg viewBox="0 0 240 100" fill="none" stroke="currentColor" stroke-width="1.25" style="width: 240px; height: 100px"><rect x="34" y="20" width="64" height="72" fill="var(--card)"/><rect x="34" y="20" width="64" height="18" fill="var(--chart-1)" stroke="var(--chart-1)"/><path d="M42 50h48M42 60h36M42 70h44"/><rect x="88" y="10" width="64" height="82" fill="var(--card)"/><rect x="88" y="10" width="64" height="22" fill="var(--primary)" stroke="var(--primary)"/><path d="M96 44h48M96 54h36M96 64h44M96 74h28"/><rect x="142" y="20" width="64" height="72" fill="var(--card)"/><rect x="142" y="20" width="64" height="18" fill="var(--chart-3)" stroke="var(--chart-3)"/><path d="M150 50h48M150 60h36M150 70h44"/></svg>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 16px">
+<h3 style="font-size: 16px; line-height: 20px; font-weight: 600">Start from a template</h3>
+<p style="flex: 1; font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Solution design, reference architecture, product description or a pitch story, already in the company design. You fill in the content.</p>
+<a href="#" style="align-self: flex-start; display: inline-flex; align-items: center; height: 32px; margin-top: 4px; padding: 0 14px; border: 1px solid var(--input); border-radius: 4px; font-weight: 600">Browse templates</a>
+</div>
+</div>
+</li>
+<li style="min-width: 0; display: flex">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 124px; background: var(--muted); display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted-foreground)">
+<span style="display: flex; flex-direction: column; gap: 6px; font-size: 10px; line-height: 12px; font-weight: 600; letter-spacing: 0.04em">
+<span style="padding: 5px 10px; background: var(--card); border: 1px solid var(--hairline-ink-strong); border-radius: 2px">PPTX</span>
+<span style="padding: 5px 10px; background: var(--card); border: 1px solid var(--hairline-ink-strong); border-radius: 2px">DOCX</span>
+<span style="padding: 5px 10px; background: var(--card); border: 1px solid var(--hairline-ink-strong); border-radius: 2px">MD</span>
+</span>
+<svg viewBox="0 0 40 16" fill="none" stroke="var(--primary)" stroke-width="1.25" style="width: 40px; height: 16px"><path d="M2 8h32" stroke-dasharray="3 4"/><path d="M31 4l5 4-5 4"/></svg>
+<span style="display: flex; flex-direction: column; gap: 5px; width: 70px; height: 84px; padding: 0 0 8px; background: var(--card); border: 1px solid var(--hairline-ink-strong)"><span style="height: 20px; background: var(--muted-foreground)"></span><span style="height: 3px; margin: 3px 8px 0; background: var(--border)"></span><span style="height: 3px; margin: 0 8px; background: var(--border)"></span><span style="height: 3px; margin: 0 20px 0 8px; background: var(--border)"></span></span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 16px">
+<h3 style="font-size: 16px; line-height: 20px; font-weight: 600">Bring what you have</h3>
+<p style="flex: 1; font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Import a PowerPoint deck, a Word document or Markdown. Atlas converts it into an asset you can edit, version and share.</p>
+<a href="#" style="align-self: flex-start; display: inline-flex; align-items: center; height: 32px; margin-top: 4px; padding: 0 14px; border: 1px solid var(--input); border-radius: 4px; font-weight: 600">Import a file</a>
+</div>
+</div>
+</li>
+</ul>
+</section>
+
+<section aria-labelledby="examples-h" style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px">
+<div>
+<h2 id="examples-h" style="font-size: 20px; line-height: 26px; font-weight: 600">See what good looks like</h2>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">One approved example of each kind. Open it, present it, or copy it as your start.</p>
+</div>
+<a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">All examples<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px">
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; background: var(--card); border-bottom: 1px solid var(--rule); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground)">
+<svg viewBox="0 0 180 72" fill="none" stroke="currentColor" stroke-width="1.25" style="width: 180px; height: 72px"><rect x="52" y="6" width="120" height="60" rx="6" stroke-dasharray="4 4" stroke="var(--primary)"/><rect x="6" y="26" width="34" height="20" rx="3"/><rect x="62" y="14" width="34" height="20" rx="3" fill="var(--muted-foreground)"/><rect x="62" y="40" width="34" height="20" rx="3"/><rect x="126" y="26" width="34" height="20" rx="3"/><path d="M40 36h10l6-10h6M50 36l6 12h6M96 24h14l6 8h10M96 50h14l6-10"/></svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Diagram</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Cloud platform and a customer landscape</h3>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 14px 24px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 9px 10px 10px; background: var(--chart-3); color: var(--standin-ink); font-size: 10px; line-height: 12px; font-weight: 600">Assistant product documentation</div>
+<div style="display: flex; flex-direction: column; gap: 5px; padding: 9px 10px"><span style="height: 3px; width: 82%; background: var(--border)"></span><span style="height: 3px; width: 88%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Document</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Assistant product documentation</h3>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 12px 28px; background: var(--muted); display: flex">
+<div style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 5px; padding: 10px 12px; background: var(--standin-dark); color: var(--standin-ink); border-radius: 2px">
+<span style="width: 18px; height: 3px; background: var(--chart-2)"></span>
+<div style="font-size: 11px; line-height: 13px; font-weight: 600">Own the asset,<br>rent the model</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Story</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Own the asset, rent the model</h3>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--muted)">
+<span style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; background: var(--card); border: 1px solid var(--border); border-radius: 4px; color: var(--primary)"><svg class="i" viewBox="0 0 24 24" style="width: 22px; height: 22px"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span>
+<span style="display: flex; flex-direction: column; gap: 4px; font-size: 10px; line-height: 12px; color: var(--muted-foreground)"><span>Analytics</span><span>Answers</span><span>Automate</span></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Product</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Cloud platform</h3>
+</div>
+</a>
+</li>
+</ul>
+</section>
+
+<section aria-labelledby="public-h" style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px">
+<h2 id="public-h" style="font-size: 20px; line-height: 26px; font-weight: 600">New in Public</h2>
+<a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">Browse Public<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+<div style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.7fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Row-level security: design specification</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Alex Morgan</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Nov 20</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.7fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><rect x="4" y="4" width="4" height="14" rx="1"/><rect x="10" y="4" width="4" height="9" rx="1"/><rect x="16" y="4" width="4" height="12" rx="1"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">App content backup with personal content</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Wes Duarte</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Nov 7</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.7fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Maximizing Data Value in the Age of AI</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Alex Morgan</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Nov 7</span></a>
+</div>
+</section>
+
+</div>
+
+<aside style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 32px">
+
+<section aria-labelledby="setup-h" style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px 16px">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px">
+<h2 id="setup-h" style="font-size: 16px; line-height: 20px; font-weight: 600">Get set up</h2>
+<span style="font-size: 13px; color: var(--muted-foreground)">1 of 4 done</span>
+</div>
+<div aria-hidden="true" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px"><span style="height: 4px; background: var(--primary)"></span><span style="height: 4px; background: var(--border)"></span><span style="height: 4px; background: var(--border)"></span><span style="height: 4px; background: var(--border)"></span></div>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--primary); color: var(--primary-foreground)"><svg class="i" viewBox="0 0 24 24" style="width: 12px; height: 12px; stroke-width: 3"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+<p style="flex: 1; min-width: 0; color: var(--muted-foreground)">Signed in with your company account</p>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="width: 20px; height: 20px; flex: none; border: 1.5px solid var(--input); border-radius: 50%"></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">Connect an assistant</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Create a personal key, then add the Atlas address to Claude or another MCP client.</p>
+<a href="#" style="align-self: flex-start; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--primary-text)">Open connection settings</a>
+</div>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="width: 20px; height: 20px; flex: none; border: 1.5px solid var(--input); border-radius: 50%"></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">Create or import your first asset</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">It stays private in Personal until you share its folder.</p>
+</div>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="width: 20px; height: 20px; flex: none; border: 1.5px solid var(--input); border-radius: 50%"></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">Follow a project or product</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Its releases and changes then appear on this page.</p>
+</div>
+</div>
+<div style="padding: 10px 16px; border-top: 1px solid var(--rule)">
+<button style="padding: 0; border: 0; background: transparent; font-size: 13px; color: var(--muted-foreground)">Hide this list</button>
+</div>
+</section>
+
+<section aria-labelledby="shared-h" style="display: flex; flex-direction: column">
+<h2 id="shared-h" style="padding-bottom: 10px; font-size: 16px; line-height: 20px; font-weight: 600">Shared with you</h2>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--standin-dark); color: var(--standin-ink); font-size: 11px; font-weight: 600">AM</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Alex Morgan shared the folder <a href="#" style="font-weight: 600">Reference architectures</a> with you<span style="display: block; color: var(--muted-foreground)">Today · you can read and comment</span></p>
+</div>
+</section>
+
+<section aria-labelledby="projects-h" style="display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px">
+<h2 id="projects-h" style="font-size: 16px; line-height: 20px; font-weight: 600">Active projects</h2>
+<a href="#" style="font-size: 13px; font-weight: 600">Board</a>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border)">
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px"><a href="#" style="font-size: 14px; font-weight: 600">Atlas</a><span style="display: block; color: var(--muted-foreground)">Testing · Alex Morgan</span></p>
+<button style="height: 28px; padding: 0 12px; background: var(--card); border: 1px solid var(--input); border-radius: 4px; color: var(--foreground); font-size: 13px; font-weight: 600">Follow</button>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px"><a href="#" style="font-size: 14px; font-weight: 600">App content backup</a><span style="display: block; color: var(--muted-foreground)">Released · Wes Duarte</span></p>
+<button style="height: 28px; padding: 0 12px; background: var(--card); border: 1px solid var(--input); border-radius: 4px; color: var(--foreground); font-size: 13px; font-weight: 600">Follow</button>
+</div>
+</section>
+
+</aside>
+</div>
+</div>
+</main>
+</div>
+</div>
+</section>
+<section class="state" id="reader" aria-label="Reader">
+<div style="min-height: 1422px; display: flex; flex-direction: column; background: var(--background)">
+
+<header style="height: 40px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 16px; background: var(--card); border-bottom: 1px solid var(--border)">
+<span aria-hidden="true" style="width: 20px; height: 20px; border: 3px solid var(--primary); border-radius: 50%; margin-right: 20px"></span>
+<a href="#" aria-current="page" style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--background); font-size: 13px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Home</a>
+<span style="flex: 1"></span>
+<button aria-label="Inbox, 2 unread" style="position: relative; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 4px; background: transparent; color: var(--foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span style="position: absolute; top: 2px; right: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9999px; background: var(--primary); color: var(--primary-foreground); font-size: 10px; line-height: 15px; font-weight: 700">2</span></button>
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: 4px; border-radius: 50%; background: var(--standin-dark); color: var(--standin-ink); font-size: 11px; font-weight: 600">SM</span>
+</header>
+
+<div style="display: flex; flex: 1; min-width: 0">
+<nav aria-label="Areas" style="width: 52px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; background: var(--card); border-right: 1px solid var(--border)">
+<a href="#" aria-label="Home" aria-current="page" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; background: var(--primary-tint); color: var(--primary-text)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg></a>
+<a href="#" aria-label="Search" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>
+<a href="#" aria-label="Explorer" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a>
+<a href="#" aria-label="Shared with me" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.8 3.1 2.6 3.5 5.2"/></svg></a>
+<a href="#" aria-label="Public" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></a>
+<a href="#" aria-label="Catalog" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M9 4v16M13 5l5 15M3 20h18"/></svg></a>
+</nav>
+
+<main style="flex: 1; min-width: 0">
+
+<section aria-label="Welcome" style="position: relative; overflow: hidden; min-height: 336px">
+<span aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(var(--hairline-ink-strong) 1px, transparent 1px); background-size: 16px 16px; opacity: 0.55; -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent 96%); mask-image: linear-gradient(to bottom, #000 35%, transparent 96%)"></span>
+<span aria-hidden="true" style="position: absolute; top: 0; right: 0; width: 420px; height: 220px; background-image: repeating-linear-gradient(135deg, var(--hairline-stripe-ink) 0, var(--hairline-stripe-ink) 5px, transparent 5px, transparent 14px); -webkit-mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%); mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%)"></span>
+<span class="rail l" aria-hidden="true"></span><span class="rail r" aria-hidden="true"></span>
+<span aria-hidden="true" style="position: absolute; top: 12px; left: max(16px, calc((100% - 1280px) / 2)); right: max(16px, calc((100% - 1280px) / 2)); height: 10px; border-top: 1px solid var(--hairline-ink-strong); background-image: repeating-linear-gradient(to right, var(--hairline-ink-strong) 0, var(--hairline-ink-strong) 1px, transparent 1px, transparent 40px), repeating-linear-gradient(to right, var(--hairline-ink-strong) 0, var(--hairline-ink-strong) 1px, transparent 1px, transparent 8px); background-size: 100% 9px, 100% 5px; background-repeat: no-repeat; -webkit-mask-image: linear-gradient(to right, #000 20%, transparent 75%); mask-image: linear-gradient(to right, #000 20%, transparent 75%)"></span>
+<div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; right: 0; left: max(16px, calc((100% - 1280px) / 2)); overflow: hidden"><svg viewBox="0 0 560 360" fill="none" stroke="var(--hairline-ink-strong)" stroke-width="1" style="position: absolute; left: -96.5px; bottom: -96.5px; width: 560px; height: 360px; transform: scaleY(-1); -webkit-mask-image: radial-gradient(250px circle at 96.5px 96.5px, #000 35%, transparent 100%); mask-image: radial-gradient(250px circle at 96.5px 96.5px, #000 35%, transparent 100%)"><defs><pattern id="drafting-dots-reader" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="0.75" fill="var(--hairline-ink-strong)" stroke="none"></circle></pattern></defs><rect x="132" y="36" width="216" height="48" fill="url(#drafting-dots-reader)" stroke="none"></rect><rect x="40" y="96.5" width="56" height="44" fill="var(--primary)" fill-opacity="0.16" stroke="none"></rect><path d="M0 96.5H520M520 90.5v12"></path><path d="M96.5 0v300M90.5 300.5h12"></path><path d="M72.5 24v250M0 140.5h210" stroke-dasharray="1 4"></path><path d="M252.5 96.5A156 156 0 0 1 40 241.8"></path><path d="M96.5 40.5A56 56 0 0 0 40.5 96.5V241.8"></path><path d="M40.5 222.5h78M118.5 218.5v8"></path><path d="M18.5 40v28M14.5 40.5h8M14.5 67.5h8"></path><path d="M52 322.5h12M58.5 316v12M404 44.5h12M410.5 38v12M236 292.5h12M242.5 286v12"></path><path d="M300.5 300.5H470M300.5 300.5V236M300.5 244.5A56 56 0 0 1 356.5 300.5M300.5 252.5A48 48 0 0 1 348.5 300.5M300.5 260.5A40 40 0 0 1 340.5 300.5"></path><circle cx="96.5" cy="96.5" r="3" fill="var(--primary)" stroke="none"></circle></svg></div>
+<div aria-hidden="true" style="position: absolute; top: 6px; left: max(600px, calc(100% - 570px)); width: 514px; height: 395px">
+<svg viewBox="0 0 520 400" fill="none" style="width: 100%; height: 100%; color: var(--muted-foreground); --sign-in-accent: var(--primary); --sign-in-cutout: var(--background)"><defs><marker id="hero-arrow-reader" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8Z" fill="currentColor"></path></marker><marker id="hero-accent-arrow-reader" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8Z" fill="var(--sign-in-accent, currentColor)"></path></marker></defs><g><rect x="24" y="24" width="196" height="136" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.55"></rect><path d="M24 46.5h196" stroke="currentColor" stroke-opacity="0.35"></path><circle cx="36" cy="35.5" r="2.5" fill="currentColor" fill-opacity="0.45"></circle><circle cx="46" cy="35.5" r="2.5" fill="currentColor" fill-opacity="0.45"></circle><circle cx="56" cy="35.5" r="2.5" fill="currentColor" fill-opacity="0.45"></circle><text x="70" y="38.5" font-size="9.5" fill="currentColor" fill-opacity="0.75" class="font-mono">platform.yaml</text><g font-size="9" fill="currentColor" class="font-mono"><text y="64"><tspan x="32" fill-opacity="0.35">1</tspan><tspan x="46" fill-opacity="0.6">title:</tspan><tspan> Analytics platform</tspan></text><text y="79"><tspan x="32" fill-opacity="0.35">2</tspan><tspan x="46" fill-opacity="0.6">zones:</tspan><tspan> [<tspan fill="var(--sign-in-accent, currentColor)">cloud</tspan>]</tspan></text><text y="94"><tspan x="32" fill-opacity="0.35">3</tspan><tspan x="46" fill-opacity="0.6">nodes:</tspan><tspan> [sources, engine, apps]</tspan></text><text y="109"><tspan x="32" fill-opacity="0.35">4</tspan><tspan x="46" fill-opacity="0.6">flows:</tspan></text><text y="124"><tspan x="32" fill-opacity="0.35">5</tspan><tspan x="46" fill-opacity="0.6"> - </tspan><tspan>sources → engine</tspan></text><text y="139"><tspan x="32" fill-opacity="0.35">6</tspan><tspan x="46" fill-opacity="0.6"> - </tspan><tspan>engine → apps</tspan><tspan> ▍</tspan></text></g></g><g><text x="336" y="20" font-size="8" letter-spacing="1.2" fill="currentColor" fill-opacity="0.7">LENS</text><rect x="336" y="26" width="160" height="24" rx="12" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><rect x="338" y="28" width="80" height="20" rx="10" fill="currentColor"></rect><text x="378" y="41.2" text-anchor="middle" font-size="10" font-weight="600" fill="var(--sign-in-cutout, var(--primary))">Technical</text><text x="457" y="41.2" text-anchor="middle" font-size="10" fill="currentColor" fill-opacity="0.85">Visual</text></g><g><rect x="336" y="78" width="160" height="74" rx="6" fill="currentColor" fill-opacity="0.08" stroke="currentColor" stroke-opacity="0.5"></rect><text x="348" y="96" font-size="8" letter-spacing="1.2" fill="currentColor" fill-opacity="0.7">STORY · STEP 2 OF 3</text><text x="348" y="115" font-size="11.5" font-weight="600" fill="currentColor">Model it in the engine</text><rect x="348" y="133" width="42" height="3" rx="1.5" fill="currentColor" fill-opacity="0.95"></rect><rect x="394" y="133" width="42" height="3" rx="1.5" fill="currentColor" fill-opacity="0.95"></rect><rect x="440" y="133" width="42" height="3" rx="1.5" fill="currentColor" fill-opacity="0.3"></rect></g><path d="M222 96C266 96 300 128 300 184" stroke="var(--sign-in-accent, currentColor)" stroke-opacity="0.75" stroke-dasharray="3 4" marker-end="url(#hero-accent-arrow-reader)"></path><text x="282" y="144" text-anchor="end" font-size="8" letter-spacing="1.2" fill="currentColor" fill-opacity="0.7">COMPILE</text><rect x="156" y="190" width="240" height="140" rx="10" fill="currentColor" fill-opacity="0.05" stroke="currentColor" stroke-opacity="0.6" stroke-dasharray="4 4"></rect><text x="168" y="206" font-size="8.5" letter-spacing="1.2" fill="currentColor" fill-opacity="0.8">CLOUD</text><g stroke="currentColor" stroke-opacity="0.85" stroke-width="1.25"><path d="M120 240H172" marker-end="url(#hero-arrow-reader)"></path><path d="M268 240H332V270" marker-end="url(#hero-arrow-reader)"></path><path d="M380 290H420" marker-end="url(#hero-arrow-reader)"></path></g><rect x="30" y="214" width="96" height="40" rx="6" stroke="currentColor" stroke-opacity="0.3"></rect><rect x="27" y="217" width="96" height="40" rx="6" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-opacity="0.5"></rect><g transform="translate(24 220)"><rect width="96" height="40" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="6" cy="2.5" rx="5" ry="2"></ellipse><path d="M1 2.5v7c0 1.1 2.2 2 5 2s5-.9 5-2v-7M1 6c0 1.1 2.2 2 5 2s5-.9 5-2"></path></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="currentColor">Sources</text></g><g transform="translate(172 220)"><rect width="96" height="40" rx="6" fill="currentColor" fill-opacity="1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="var(--sign-in-cutout, var(--primary))" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="var(--sign-in-cutout, var(--primary))" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 .4 11 3.3v5.8L6 12 1 9.1V3.3Z"></path><circle cx="6" cy="6.2" r="1.8"></circle></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="var(--sign-in-cutout, var(--primary))">Engine</text></g><g transform="translate(284 270)"><rect width="96" height="40" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1 11.5h10M3 10.5V7M6 10.5V2.5M9 10.5V5"></path></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="currentColor">Apps</text></g><g transform="translate(420 270)"><rect width="80" height="40" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.85"></rect><rect x="8" y="10" width="20" height="20" rx="4" fill="none" stroke="currentColor" stroke-opacity="0.55"></rect><g transform="translate(12 14)" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="3.4" r="2.4"></circle><path d="M1.2 11.6c.6-2.6 2.5-4 4.8-4s4.2 1.4 4.8 4"></path></g><text x="36" y="24.5" font-size="11.5" font-weight="600" fill="currentColor">People</text></g><rect x="166" y="214" width="108" height="52" rx="9" stroke="currentColor" stroke-dasharray="3 3"></rect><rect x="163.5" y="211.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><rect x="271.5" y="211.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><rect x="163.5" y="263.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><rect x="271.5" y="263.5" width="5" height="5" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor"></rect><path d="M262 256v14l3.6-3.3 2.5 5.4 2.3-1-2.5-5.3 5-.3Z" fill="currentColor" stroke="var(--sign-in-cutout, var(--primary))" stroke-width="0.8" stroke-linejoin="round"></path><g transform="translate(24 220)"><circle r="8" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-width="1.25"></circle><text y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">1</text></g><g transform="translate(172 220)"><circle r="8" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-width="1.25"></circle><text y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">2</text></g><g transform="translate(420 270)"><circle r="8" fill="var(--sign-in-cutout, var(--primary))" stroke="currentColor" stroke-width="1.25"></circle><text y="3.2" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor">3</text></g><g stroke="var(--sign-in-accent, currentColor)" stroke-opacity="0.7"><path d="M156.5 340v14M395.5 340v14"></path><path d="M158 347H394" marker-start="url(#hero-accent-arrow-reader)" marker-end="url(#hero-accent-arrow-reader)"></path></g><rect x="240" y="341" width="72" height="12" fill="var(--sign-in-cutout, var(--primary))"></rect><text x="276" y="350" text-anchor="middle" font-size="9" fill="var(--sign-in-accent, currentColor)" class="font-mono">cloud</text></svg>
+</div>
+<div style="position: relative; max-width: 1280px; margin: 0 auto; padding: 60px 32px 56px">
+<div style="max-width: 500px; display: flex; flex-direction: column; gap: 20px">
+<p style="font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.04em; color: var(--muted-foreground)">01 / YOUR ATLAS</p>
+<h1 style="font-size: 36px; line-height: 44px; font-weight: 400; text-wrap: balance">Welcome, Sofia Marino</h1>
+<form role="search" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; background: var(--card); border: 1px solid var(--input); border-radius: 4px; color: var(--muted-foreground)">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<input id="home-search" type="search" aria-label="Search Atlas" placeholder="Search diagrams, documents, stories and people" style="flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font: inherit; color: var(--foreground)">
+<kbd style="font-family: inherit; font-size: 12px; line-height: 16px; color: var(--muted-foreground); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px">⌘K</kbd>
+</form>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<button style="display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px; border: 0; border-radius: 4px; background: var(--primary); color: var(--primary-foreground); font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New asset</button>
+<a href="#start" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; font-weight: 600">Start from a template<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+</div>
+</div>
+</section>
+
+<div style="position: relative">
+<span class="seam" aria-hidden="true" style="top: 0"></span><span class="cross l" aria-hidden="true" style="top: -5px"></span><span class="cross r" aria-hidden="true" style="top: -5px"></span>
+<span class="rail l" aria-hidden="true" style="bottom: 24px"></span><span class="rail r" aria-hidden="true" style="bottom: 24px"></span>
+<span class="seam" aria-hidden="true" style="bottom: 24px"></span><span class="cross l" aria-hidden="true" style="bottom: 19px"></span><span class="cross r" aria-hidden="true" style="bottom: 19px"></span>
+<div style="position: relative; max-width: 1280px; margin: 0 auto; padding: 44px 32px 72px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 40px 48px">
+<div style="flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 40px">
+<div role="note" style="display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 6px 8px 6px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M4 10v4h3l7 4V6l-7 4zM17 9.5a3.5 3.5 0 0 1 0 5M7 14v4"/></svg>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px"><span style="font-weight: 600">Announcement</span> · Atlas updates on Thursday at 18:00 CET and is unavailable for about ten minutes. <a href="#" style="font-weight: 600; color: var(--primary-text)">Read the note</a></p>
+<button aria-label="Dismiss announcement" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+<section aria-labelledby="public-h" style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px">
+<div>
+<h2 id="public-h" style="font-size: 20px; line-height: 26px; font-weight: 600">New in Public</h2>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">The latest approved work across the workspace.</p>
+</div>
+<a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">Browse Public<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+<a href="#" style="display: flex; flex-wrap: wrap; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="flex: 1 1 260px; min-height: 176px; padding: 24px 40px 0; background: var(--muted); overflow: hidden; display: flex">
+<div style="flex: 1; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 14px 16px 16px; background: var(--chart-3); color: var(--standin-ink)"><div style="font-size: 8px; line-height: 10px; font-weight: 600; letter-spacing: 0.08em">PRODUCT DESCRIPTION</div><div style="margin-top: 5px; font-size: 15px; line-height: 18px; font-weight: 600">Assistant product documentation</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px"><span style="height: 4px; width: 90%; background: var(--border)"></span><span style="height: 4px; width: 76%; background: var(--border)"></span><span style="height: 4px; width: 84%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="flex: 2 1 320px; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 20px 24px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)"><span style="color: var(--primary-text); font-weight: 600">Featured</span> · Document · version 2</div>
+<h3 style="font-size: 20px; line-height: 26px; font-weight: 600">Assistant product documentation</h3>
+<p style="font-size: 14px; line-height: 20px; color: var(--muted-foreground)">Architecture, knowledge bases, security and sizing in one reference.</p>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">Alex Morgan · published Nov 8 · 112 views this month</p>
+</div>
+</a>
+<ul style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px">
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--muted)">
+<span style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; background: var(--card); border: 1px solid var(--border); border-radius: 4px; color: var(--chart-1)"><svg class="i" viewBox="0 0 24 24" style="width: 22px; height: 22px"><rect x="4" y="4" width="4" height="14" rx="1"/><rect x="10" y="4" width="4" height="9" rx="1"/><rect x="16" y="4" width="4" height="12" rx="1"/></svg></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 6px"><span style="display: flex; gap: 3px"><span style="flex: 1; height: 4px; background: var(--primary)"></span><span style="flex: 1; height: 4px; background: var(--primary)"></span><span style="flex: 1; height: 4px; background: var(--primary)"></span><span style="flex: 1; height: 4px; background: var(--primary)"></span></span><span style="font-size: 8px; line-height: 10px; font-weight: 600; letter-spacing: 0.08em; color: var(--muted-foreground)">STAGE 4 OF 4</span></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Project · Released</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">App content backup with personal content</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">Wes Duarte · 2 followers</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 14px 24px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 9px 10px 10px; background: var(--chart-1); color: var(--standin-ink); font-size: 10px; line-height: 12px; font-weight: 600">Row-level security</div>
+<div style="display: flex; flex-direction: column; gap: 5px; padding: 9px 10px"><span style="height: 3px; width: 90%; background: var(--border)"></span><span style="height: 3px; width: 70%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Document · version 1</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Row-level security: design specification</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">Alex Morgan · Nov 20 · 37 views</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 14px 24px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 9px 10px 10px; background: var(--chart-5); color: var(--standin-ink); font-size: 10px; line-height: 12px; font-weight: 600">Maximizing Data Value in the Age of AI</div>
+<div style="display: flex; flex-direction: column; gap: 5px; padding: 9px 10px"><span style="height: 3px; width: 86%; background: var(--border)"></span><span style="height: 3px; width: 64%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Document · version 2</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Maximizing Data Value in the Age of AI</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">Alex Morgan · Nov 7 · 64 views</p>
+</div>
+</a>
+</li>
+</ul>
+</section>
+<section aria-labelledby="reading-h" style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px">
+<div>
+<h2 id="reading-h" style="font-size: 20px; line-height: 26px; font-weight: 600">Continue reading</h2>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">What you opened last, and what changed since you read it.</p>
+</div>
+<a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">All recent<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+<div style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Assistant product documentation</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Alex Morgan</span><span style="font-size: 13px; color: var(--primary-text); font-weight: 600; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Updated since you read it</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M3 4h18M4 4v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4M12 16v4M8 20h8"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Own the asset, rent the model</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Alex Morgan</span><span style="font-size: 13px; color: var(--primary-text); font-weight: 600; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Updated since you read it</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Row-level security: design specification</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Alex Morgan</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Read Nov 21</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><rect x="4" y="4" width="4" height="14" rx="1"/><rect x="10" y="4" width="4" height="9" rx="1"/><rect x="16" y="4" width="4" height="12" rx="1"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">App content backup with personal content</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Wes Duarte</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Read Nov 12</span></a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px"><h3 style="font-size: 14px; line-height: 20px; font-weight: 600">Products</h3><a href="#" style="font-size: 13px; font-weight: 600">All products</a></div>
+<ul style="list-style: none; margin: 0; padding: 5px; display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 22px">
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Cloud platform</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Product</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Answers</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">In Cloud platform</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Analytics</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">In Cloud platform</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Automate</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">In Cloud platform</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Data integration</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Product</span></a></li>
+</ul>
+</div>
+</section>
+</div>
+<aside style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 32px">
+<section aria-label="Needs you" style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px">
+<h2 style="font-size: 16px; line-height: 20px; font-weight: 600">Needs you</h2>
+<span style="min-width: 20px; padding: 0 6px; border-radius: 9999px; background: var(--primary-tint); color: var(--primary-text); font-size: 12px; line-height: 20px; font-weight: 600; text-align: center">1</span>
+</div>
+<div style="display: flex; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 4px; background: var(--background); color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">Alex Morgan replied to your comment</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Assistant product documentation · section 4, Sizing</p>
+<a href="#" style="align-self: flex-start; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--primary-text)">Open the thread</a>
+</div>
+</div>
+</section>
+<section aria-label="Since your last visit" style="display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px">
+<h2 style="font-size: 16px; line-height: 20px; font-weight: 600">Since your last visit</h2>
+<a href="#" style="font-size: 13px; font-weight: 600">Inbox</a>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--standin-dark); color: var(--standin-ink); font-size: 11px; font-weight: 600">AM</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Alex Morgan published version 2 of <a href="#" style="font-weight: 600">Assistant product documentation</a><span style="display: block; color: var(--muted-foreground)">Document you watch · Nov 8</span></p>
+</div><div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--chart-5); color: var(--standin-ink); font-size: 11px; font-weight: 600">WD</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Wes Duarte moved <a href="#" style="font-weight: 600">App content backup</a> to Released<span style="display: block; color: var(--muted-foreground)">Project you follow · Nov 7</span></p>
+</div><div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--standin-dark); color: var(--standin-ink); font-size: 11px; font-weight: 600">AM</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Alex Morgan shared the folder <a href="#" style="font-weight: 600">Reference architectures</a> with you<span style="display: block; color: var(--muted-foreground)">Nov 5</span></p>
+</div>
+</section>
+</aside>
+</div>
+</div>
+</main>
+</div>
+</div>
+</section>
+<section class="state" id="narrow" aria-label="Narrow window">
+<div style="width: 820px; margin: 0 auto; border-inline: 1px dashed var(--border)"><div style="min-height: 2656px; display: flex; flex-direction: column; background: var(--background)">
+
+<header style="height: 40px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 16px; background: var(--card); border-bottom: 1px solid var(--border)">
+<span aria-hidden="true" style="width: 20px; height: 20px; border: 3px solid var(--primary); border-radius: 50%; margin-right: 20px"></span>
+<a href="#" aria-current="page" style="display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--background); font-size: 13px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Home</a>
+<span style="flex: 1"></span>
+<button aria-label="Inbox, 4 unread" style="position: relative; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 4px; background: transparent; color: var(--foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg><span style="position: absolute; top: 2px; right: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9999px; background: var(--primary); color: var(--primary-foreground); font-size: 10px; line-height: 15px; font-weight: 700">4</span></button>
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: 4px; border-radius: 50%; background: var(--standin-dark); color: var(--standin-ink); font-size: 11px; font-weight: 600">AM</span>
+</header>
+
+<div style="display: flex; flex: 1; min-width: 0">
+<nav aria-label="Areas" style="width: 52px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0; background: var(--card); border-right: 1px solid var(--border)">
+<a href="#" aria-label="Home" aria-current="page" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; background: var(--primary-tint); color: var(--primary-text)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg></a>
+<a href="#" aria-label="Search" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>
+<a href="#" aria-label="Explorer" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a>
+<a href="#" aria-label="Shared with me" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.8 3.1 2.6 3.5 5.2"/></svg></a>
+<a href="#" aria-label="Public" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg></a>
+<a href="#" aria-label="Catalog" style="display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 4px; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M9 4v16M13 5l5 15M3 20h18"/></svg></a>
+</nav>
+
+<main style="flex: 1; min-width: 0">
+
+<section aria-label="Welcome" style="position: relative; overflow: hidden; min-height: 336px">
+<span aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(var(--hairline-ink-strong) 1px, transparent 1px); background-size: 16px 16px; opacity: 0.55; -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent 96%); mask-image: linear-gradient(to bottom, #000 35%, transparent 96%)"></span>
+<span aria-hidden="true" style="position: absolute; top: 0; right: 0; width: 420px; height: 220px; background-image: repeating-linear-gradient(135deg, var(--hairline-stripe-ink) 0, var(--hairline-stripe-ink) 5px, transparent 5px, transparent 14px); -webkit-mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%); mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%)"></span>
+<span class="rail l" aria-hidden="true"></span><span class="rail r" aria-hidden="true"></span>
+<span aria-hidden="true" style="position: absolute; top: 12px; left: max(16px, calc((100% - 1280px) / 2)); right: max(16px, calc((100% - 1280px) / 2)); height: 10px; border-top: 1px solid var(--hairline-ink-strong); background-image: repeating-linear-gradient(to right, var(--hairline-ink-strong) 0, var(--hairline-ink-strong) 1px, transparent 1px, transparent 40px), repeating-linear-gradient(to right, var(--hairline-ink-strong) 0, var(--hairline-ink-strong) 1px, transparent 1px, transparent 8px); background-size: 100% 9px, 100% 5px; background-repeat: no-repeat; -webkit-mask-image: linear-gradient(to right, #000 20%, transparent 75%); mask-image: linear-gradient(to right, #000 20%, transparent 75%)"></span>
+<div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; right: 0; left: max(16px, calc((100% - 1280px) / 2)); overflow: hidden"><svg viewBox="0 0 560 360" fill="none" stroke="var(--hairline-ink-strong)" stroke-width="1" style="position: absolute; left: -96.5px; bottom: -96.5px; width: 560px; height: 360px; transform: scaleY(-1); -webkit-mask-image: radial-gradient(250px circle at 96.5px 96.5px, #000 35%, transparent 100%); mask-image: radial-gradient(250px circle at 96.5px 96.5px, #000 35%, transparent 100%)"><defs><pattern id="drafting-dots-narrow" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="0.75" fill="var(--hairline-ink-strong)" stroke="none"></circle></pattern></defs><rect x="132" y="36" width="216" height="48" fill="url(#drafting-dots-narrow)" stroke="none"></rect><rect x="40" y="96.5" width="56" height="44" fill="var(--primary)" fill-opacity="0.16" stroke="none"></rect><path d="M0 96.5H520M520 90.5v12"></path><path d="M96.5 0v300M90.5 300.5h12"></path><path d="M72.5 24v250M0 140.5h210" stroke-dasharray="1 4"></path><path d="M252.5 96.5A156 156 0 0 1 40 241.8"></path><path d="M96.5 40.5A56 56 0 0 0 40.5 96.5V241.8"></path><path d="M40.5 222.5h78M118.5 218.5v8"></path><path d="M18.5 40v28M14.5 40.5h8M14.5 67.5h8"></path><path d="M52 322.5h12M58.5 316v12M404 44.5h12M410.5 38v12M236 292.5h12M242.5 286v12"></path><path d="M300.5 300.5H470M300.5 300.5V236M300.5 244.5A56 56 0 0 1 356.5 300.5M300.5 252.5A48 48 0 0 1 348.5 300.5M300.5 260.5A40 40 0 0 1 340.5 300.5"></path><circle cx="96.5" cy="96.5" r="3" fill="var(--primary)" stroke="none"></circle></svg></div>
+
+<div style="position: relative; max-width: 1280px; margin: 0 auto; padding: 60px 32px 56px">
+<div style="max-width: 500px; display: flex; flex-direction: column; gap: 20px">
+<p style="font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.04em; color: var(--muted-foreground)">01 / YOUR ATLAS</p>
+<h1 style="font-size: 36px; line-height: 44px; font-weight: 400; text-wrap: balance">Welcome, Alex Morgan</h1>
+<form role="search" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; background: var(--card); border: 1px solid var(--input); border-radius: 4px; color: var(--muted-foreground)">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<input id="home-search" type="search" aria-label="Search Atlas" placeholder="Search diagrams, documents, stories and people" style="flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font: inherit; color: var(--foreground)">
+<kbd style="font-family: inherit; font-size: 12px; line-height: 16px; color: var(--muted-foreground); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px">⌘K</kbd>
+</form>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<button style="display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px; border: 0; border-radius: 4px; background: var(--primary); color: var(--primary-foreground); font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New asset</button>
+<a href="#start" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; font-weight: 600">Start from a template<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+</div>
+</div>
+</section>
+
+<div style="position: relative">
+<span class="seam" aria-hidden="true" style="top: 0"></span><span class="cross l" aria-hidden="true" style="top: -5px"></span><span class="cross r" aria-hidden="true" style="top: -5px"></span>
+<span class="rail l" aria-hidden="true" style="bottom: 24px"></span><span class="rail r" aria-hidden="true" style="bottom: 24px"></span>
+<span class="seam" aria-hidden="true" style="bottom: 24px"></span><span class="cross l" aria-hidden="true" style="bottom: 19px"></span><span class="cross r" aria-hidden="true" style="bottom: 19px"></span>
+<div style="position: relative; padding: 40px 48px 72px; display: flex; flex-direction: column; gap: 36px">
+<div role="note" style="display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 6px 8px 6px 16px; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M4 10v4h3l7 4V6l-7 4zM17 9.5a3.5 3.5 0 0 1 0 5M7 14v4"/></svg>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px"><span style="font-weight: 600">Announcement</span> · Atlas updates on Thursday at 18:00 CET and is unavailable for about ten minutes. <a href="#" style="font-weight: 600; color: var(--primary-text)">Read the note</a></p>
+<button aria-label="Dismiss announcement" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+<section aria-labelledby="needs-h" style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px">
+<h2 id="needs-h" style="font-size: 16px; line-height: 20px; font-weight: 600">Needs you</h2>
+<span style="min-width: 20px; padding: 0 6px; border-radius: 9999px; background: var(--primary-tint); color: var(--primary-text); font-size: 12px; line-height: 20px; font-weight: 600; text-align: center">4</span>
+</div>
+<div style="display: flex; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 4px; background: var(--background); color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">Anna Keller mentioned you</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Platform block view · “Should the HA pair sit inside the zone?”</p>
+<a href="#" style="align-self: flex-start; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--primary-text)">Reply</a>
+</div>
+</div>
+<div style="display: flex; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 4px; background: var(--background); color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 13l2 2 4-4"/></svg></span>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<p style="font-weight: 600">Jonas Weber asked for a review</p>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">MCP reference architecture · proposed for Public</p>
+<a href="#" style="align-self: flex-start; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--primary-text)">Review</a>
+</div>
+</div>
+<a href="#" style="display: block; padding: 12px 16px; border-top: 1px solid var(--rule); font-size: 13px; font-weight: 600">2 more in your inbox</a>
+</section>
+<section aria-labelledby="continue-h" style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px">
+<div>
+<h2 id="continue-h" style="font-size: 20px; line-height: 26px; font-weight: 600">Continue</h2>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">What you or your assistant worked on last, on any device.</p>
+</div>
+<a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">All recent<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px">
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 148px; padding: 18px 30px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 12px 14px 14px; background: var(--primary); color: var(--primary-foreground)">
+<div style="font-size: 8px; line-height: 10px; font-weight: 600; letter-spacing: 0.08em">SOLUTION DESIGN</div>
+<div style="margin-top: 5px; font-size: 13px; line-height: 16px; font-weight: 600">On-Premise and Hybrid Data, Analytics, and AI Architecture</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px">
+<span style="height: 4px; width: 92%; background: var(--border)"></span>
+<span style="height: 4px; width: 78%; background: var(--border)"></span>
+<span style="height: 4px; width: 85%; background: var(--border)"></span>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>Document · Personal › Documents</div>
+<h3 style="font-size: 15px; line-height: 20px; font-weight: 600">00 · On-Premise and Hybrid Data, Analytics, and AI Architecture</h3>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">You edited it 2 hours ago · unpublished changes</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="position: relative; height: 148px; padding: 16px 22px; background: var(--card); border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 5px">
+<span style="background: var(--primary); border-radius: 2px"></span><span style="background: var(--primary); border-radius: 2px"></span><span style="background: var(--primary); border-radius: 2px"></span><span style="background: var(--chart-3); border-radius: 2px"></span>
+<span style="grid-column: 5; grid-row: 1 / 5; background: var(--chart-5); border-radius: 2px"></span>
+<span style="background: var(--chart-1); border-radius: 2px"></span><span style="background: var(--chart-1); border-radius: 2px"></span><span style="background: var(--chart-6); border-radius: 2px"></span><span style="border: 1px solid var(--hairline-ink-strong); border-radius: 2px"></span>
+<span style="background: var(--chart-5); border-radius: 2px"></span><span style="border: 1px solid var(--hairline-ink-strong); border-radius: 2px"></span><span style="border: 1px solid var(--hairline-ink-strong); border-radius: 2px"></span><span style="background: var(--chart-5); border-radius: 2px"></span>
+<span style="grid-column: 1 / 5; background: var(--border); border-radius: 2px"></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M6.5 10v4a3 3 0 0 0 3 3H14"/></svg>Diagram · Personal › Diagrams</div>
+<h3 style="font-size: 15px; line-height: 20px; font-weight: 600">Platform block view</h3>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)"><span style="color: var(--primary-text); font-weight: 600">New for you</span> · your assistant edited it yesterday through MCP</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 148px; padding: 16px 38px; background: var(--muted); display: flex">
+<div style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 14px 16px; background: var(--standin-dark); color: var(--standin-ink); border-radius: 2px">
+<span style="width: 24px; height: 3px; background: var(--chart-2)"></span>
+<div style="font-size: 15px; line-height: 18px; font-weight: 600">Own the asset,<br>rent the model</div>
+<div style="font-size: 8px; line-height: 10px; letter-spacing: 0.08em; color: var(--border)">SLIDE 1 OF 14</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18M4 4v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4M12 16v4M8 20h8"/></svg>Story · Personal › Atlas</div>
+<h3 style="font-size: 15px; line-height: 20px; font-weight: 600">Own the asset, rent the model</h3>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">You edited it on Friday</p>
+</div>
+</a>
+</li>
+</ul>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px"><h3 style="font-size: 14px; line-height: 20px; font-weight: 600">Pinned</h3><a href="#" style="font-size: 13px; font-weight: 600">Edit pins</a></div>
+<ul style="list-style: none; margin: 0; padding: 5px; display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 22px">
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Atlas</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Documents</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.8 3.1 2.6 3.5 5.2"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Reference architectures</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Shared by Louis Caron</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Products</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Public</span></a></li>
+<li style="min-width: 0; display: flex"><a href="#" style="position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px"><span class="crop" aria-hidden="true"></span><span style="display: flex; align-items: center; gap: 8px; font-weight: 600"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="6" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="15" y="13" width="6" height="8" rx="1"/></svg><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">corporate</span></span><span style="font-size: 12px; line-height: 16px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Story template</span></a></li>
+</ul>
+</div>
+<div style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 0 16px; min-height: 44px">
+<h3 style="font-size: 14px; line-height: 20px; font-weight: 600">Earlier</h3>
+<div role="group" aria-label="Filter by kind" style="display: flex; align-items: center; gap: 16px; font-size: 13px">
+<button aria-pressed="true" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid var(--primary); background: transparent; color: var(--foreground); font-weight: 600">All</button>
+<button aria-pressed="false" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted-foreground)">Diagrams</button>
+<button aria-pressed="false" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted-foreground)">Documents</button>
+<button aria-pressed="false" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted-foreground)">Stories</button>
+<button aria-pressed="false" style="height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted-foreground)">By assistant</button>
+</div>
+</div>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">02 · Platform block view</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Documents</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened yesterday</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">07 · Shared services</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Documents</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened yesterday</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">11 · High availability</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Documents</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened yesterday</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M6.5 10v4a3 3 0 0 0 3 3H14"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Integration tier</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Diagrams</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened yesterday</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M3 4h18M4 4v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4M12 16v4M8 20h8"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Walkthrough with detours</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal › Atlas</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Edited Nov 27</span></a>
+<a href="#" style="display: grid; grid-template-columns: 16px minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--rule)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted-foreground)"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Capacity planning: a partner reference (copy)</span><span style="font-size: 13px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Personal</span><span style="font-size: 13px; color: var(--muted-foreground); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">Opened Nov 24</span></a>
+</div>
+</section>
+<section aria-labelledby="since-h" style="display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px">
+<h2 id="since-h" style="font-size: 16px; line-height: 20px; font-weight: 600">Since your last visit</h2>
+<a href="#" style="font-size: 13px; font-weight: 600">Inbox</a>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--chart-1); color: var(--standin-ink); font-size: 11px; font-weight: 600">LF</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Lena Fischer shared the folder <a href="#" style="font-weight: 600">MCP server notes</a> with you<span style="display: block; color: var(--muted-foreground)">Tuesday</span></p>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--chart-3); color: var(--standin-ink); font-size: 11px; font-weight: 600">LC</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Louis Caron changed 3 assets in <a href="#" style="font-weight: 600">Reference architectures</a><span style="display: block; color: var(--muted-foreground)">Nov 24</span></p>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--chart-5); color: var(--standin-ink); font-size: 11px; font-weight: 600">WD</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Wes Duarte moved <a href="#" style="font-weight: 600">App content backup</a> to Released<span style="display: block; color: var(--muted-foreground)">Project you follow · Nov 7</span></p>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; border: 3px solid var(--primary)"></span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Atlas was updated. <a href="#" style="font-weight: 600">See what is new</a><span style="display: block; color: var(--muted-foreground)">Search now reads story slides and speaker notes</span></p>
+</div>
+</section>
+<section aria-labelledby="public-h" style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px">
+<div>
+<h2 id="public-h" style="font-size: 20px; line-height: 26px; font-weight: 600">New in Public</h2>
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">The latest approved work across the workspace.</p>
+</div>
+<a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600">Browse Public<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px">
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--muted)">
+<span style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; background: var(--card); border: 1px solid var(--border); border-radius: 4px; color: var(--chart-1)"><svg class="i" viewBox="0 0 24 24" style="width: 22px; height: 22px"><rect x="4" y="4" width="4" height="14" rx="1"/><rect x="10" y="4" width="4" height="9" rx="1"/><rect x="16" y="4" width="4" height="12" rx="1"/></svg></span>
+<span style="flex: 1; display: flex; flex-direction: column; gap: 6px"><span style="display: flex; gap: 3px"><span style="flex: 1; height: 4px; background: var(--primary)"></span><span style="flex: 1; height: 4px; background: var(--primary)"></span><span style="flex: 1; height: 4px; background: var(--primary)"></span><span style="flex: 1; height: 4px; background: var(--primary)"></span></span><span style="font-size: 8px; line-height: 10px; font-weight: 600; letter-spacing: 0.08em; color: var(--muted-foreground)">STAGE 4 OF 4</span></span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)"><span style="color: var(--primary-text); font-weight: 600">Featured</span> · Project · Released</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">App content backup with personal content</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">Wes Duarte · 2 followers</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 14px 24px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 9px 10px 10px; background: var(--chart-1); color: var(--standin-ink); font-size: 10px; line-height: 12px; font-weight: 600">Row-level security</div>
+<div style="display: flex; flex-direction: column; gap: 5px; padding: 9px 10px"><span style="height: 3px; width: 90%; background: var(--border)"></span><span style="height: 3px; width: 70%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Document · version 1</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Row-level security: design specification</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">You · Nov 20 · 37 views</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 14px 24px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 9px 10px 10px; background: var(--chart-3); color: var(--standin-ink); font-size: 10px; line-height: 12px; font-weight: 600">Assistant product documentation</div>
+<div style="display: flex; flex-direction: column; gap: 5px; padding: 9px 10px"><span style="height: 3px; width: 82%; background: var(--border)"></span><span style="height: 3px; width: 88%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Document · version 2</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Assistant product documentation</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">You · Nov 8 · 112 views</p>
+</div>
+</a>
+</li>
+<li style="min-width: 0; display: flex">
+<a href="#" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden">
+<div aria-hidden="true" style="height: 96px; padding: 14px 24px 0; background: var(--muted); overflow: hidden">
+<div style="height: 100%; background: var(--card); border: 1px solid var(--border); border-bottom: 0">
+<div style="padding: 9px 10px 10px; background: var(--chart-5); color: var(--standin-ink); font-size: 10px; line-height: 12px; font-weight: 600">Maximizing Data Value in the Age of AI</div>
+<div style="display: flex; flex-direction: column; gap: 5px; padding: 9px 10px"><span style="height: 3px; width: 86%; background: var(--border)"></span><span style="height: 3px; width: 64%; background: var(--border)"></span></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground)">Document · version 2</div>
+<h3 style="font-size: 14px; line-height: 18px; font-weight: 600">Maximizing Data Value in the Age of AI</h3>
+<p style="font-size: 12px; line-height: 16px; color: var(--muted-foreground)">You · Nov 7 · 64 views</p>
+</div>
+</a>
+</li>
+</ul>
+</section>
+<section aria-labelledby="work-h" style="display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px">
+<h2 id="work-h" style="font-size: 16px; line-height: 20px; font-weight: 600">Your published work</h2>
+<a href="#" style="font-size: 13px; font-weight: 600">Statistics</a>
+</div>
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--border)"><span style="font-weight: 600">Assistant product documentation</span><span style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">112 views this month · 2 open comments · used in 3 assets</span></a>
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--rule)"><span style="font-weight: 600">Maximizing Data Value in the Age of AI</span><span style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">64 views this month · used in 1 story</span></a>
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--rule)"><span style="font-weight: 600">Row-level security: design specification</span><span style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">37 views this month · 1 open comment</span></a>
+</section>
+</div>
+</div>
+</main>
+</div>
+</div></div>
+</section>
+<section class="state" id="states" aria-label="Slot states">
+<div style="width: 1440px; height: 660px; padding: 48px 56px; display: flex; gap: 56px; background: var(--background)">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<div><p style="font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.04em; color: var(--muted-foreground)">QUIET DAY</p><p style="margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Nothing waits and nothing changed. The card keeps its place with a zero, so the page does not jump.</p></div>
+<div style="display: flex; flex-direction: column; gap: 32px"><section aria-label="Needs you" style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px">
+<h2 style="font-size: 16px; line-height: 20px; font-weight: 600">Needs you</h2>
+<span style="min-width: 20px; padding: 0 6px; border-radius: 9999px; background: var(--rule); color: var(--muted-foreground); font-size: 12px; line-height: 20px; font-weight: 600; text-align: center">0</span>
+</div>
+
+</section><section aria-label="Since your last visit" style="display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px">
+<h2 style="font-size: 16px; line-height: 20px; font-weight: 600">Since your last visit</h2>
+<a href="#" style="font-size: 13px; font-weight: 600">Inbox</a>
+</div>
+<p style="padding: 12px 0; border-top: 1px solid var(--border); font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Nothing changed since Friday, Nov 27.</p>
+</section><section aria-labelledby="work-q" style="display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px">
+<h2 id="work-q" style="font-size: 16px; line-height: 20px; font-weight: 600">Your published work</h2>
+<a href="#" style="font-size: 13px; font-weight: 600">Statistics</a>
+</div>
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--border)"><span style="font-weight: 600">Assistant product documentation</span><span style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">112 views this month · 2 open comments · used in 3 assets</span></a>
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--rule)"><span style="font-weight: 600">Maximizing Data Value in the Age of AI</span><span style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">64 views this month · used in 1 story</span></a>
+</section></div>
+</div>
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<div><p style="font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.04em; color: var(--muted-foreground)">LOADING</p><p style="margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Each slot loads on its own, in its final shape.</p></div>
+<div style="display: flex; flex-direction: column; gap: 24px"><div aria-busy="true" style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px; overflow: hidden"><span style="display: block; height: 148px; background: var(--rule)"></span><div style="display: flex; flex-direction: column; gap: 10px; padding: 16px"><span style="display: block; width: 40%; height: 6px; background: var(--border); border-radius: 2px"></span><span style="display: block; width: 86%; height: 10px; background: var(--border); border-radius: 2px"></span><span style="display: block; width: 62%; height: 8px; background: var(--border); border-radius: 2px"></span></div></div>
+<div aria-busy="true" style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px"><div style="padding: 16px 16px 14px"><span style="display: block; width: 96px; height: 12px; background: var(--border); border-radius: 2px"></span></div><div style="display: flex; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rule)"><span style="width: 28px; height: 28px; flex: none; border-radius: 4px; background: var(--rule)"></span><div style="flex: 1; display: flex; flex-direction: column; gap: 8px; padding-top: 4px"><span style="display: block; width: 70%; height: 8px; background: var(--border); border-radius: 2px"></span><span style="display: block; width: 92%; height: 8px; background: var(--border); border-radius: 2px"></span></div></div><div style="display: flex; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--rule)"><span style="width: 28px; height: 28px; flex: none; border-radius: 4px; background: var(--rule)"></span><div style="flex: 1; display: flex; flex-direction: column; gap: 8px; padding-top: 4px"><span style="display: block; width: 70%; height: 8px; background: var(--border); border-radius: 2px"></span><span style="display: block; width: 92%; height: 8px; background: var(--border); border-radius: 2px"></span></div></div></div></div>
+</div>
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<div><p style="font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0.04em; color: var(--muted-foreground)">ONE SLOT FAILED</p><p style="margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--muted-foreground)">The slot says so and offers a retry. Everything else stays usable.</p></div>
+<div style="display: flex; flex-direction: column; gap: 32px"><section aria-label="Needs you" style="display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 4px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px">
+<h2 style="font-size: 16px; line-height: 20px; font-weight: 600">Needs you</h2>
+<span style="min-width: 20px; padding: 0 6px; border-radius: 9999px; background: var(--rule); color: var(--muted-foreground); font-size: 12px; line-height: 20px; font-weight: 600; text-align: center">–</span>
+</div>
+<div style="display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 16px 16px; border-top: 1px solid var(--rule)">
+<p style="font-size: 13px; line-height: 18px; color: var(--muted-foreground)">Could not load what needs you. Your inbox still has everything.</p>
+<button style="height: 28px; padding: 0 12px; background: var(--card); border: 1px solid var(--input); border-radius: 4px; color: var(--foreground); font-size: 13px; font-weight: 600">Try again</button>
+</div>
+</section><section aria-label="Since your last visit" style="display: flex; flex-direction: column">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px">
+<h2 style="font-size: 16px; line-height: 20px; font-weight: 600">Since your last visit</h2>
+<a href="#" style="font-size: 13px; font-weight: 600">Inbox</a>
+</div>
+<div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--chart-1); color: var(--standin-ink); font-size: 11px; font-weight: 600">LF</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Lena Fischer shared the folder <a href="#" style="font-weight: 600">MCP server notes</a> with you<span style="display: block; color: var(--muted-foreground)">Tuesday</span></p>
+</div><div style="display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule)">
+<span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--chart-3); color: var(--standin-ink); font-size: 11px; font-weight: 600">LC</span>
+<p style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px">Louis Caron changed 3 assets in <a href="#" style="font-weight: 600">Reference architectures</a><span style="display: block; color: var(--muted-foreground)">Nov 24</span></p>
+</div>
+</section></div>
+</div>
+</div>
+</section>
+<script>
+(function () {
+  var states = Array.prototype.slice.call(document.querySelectorAll('.state'));
+  var links = Array.prototype.slice.call(document.querySelectorAll('#proto a'));
+  function show() {
+    var key = (location.hash || '#returning').slice(1);
+    if (!document.getElementById(key) || !document.getElementById(key).classList.contains('state')) key = 'returning';
+    states.forEach(function (s) { s.classList.toggle('on', s.id === key); });
+    links.forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + key); });
+  }
+  window.addEventListener('hashchange', show); show();
+  document.querySelectorAll('#proto button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.documentElement.setAttribute('data-theme', b.dataset.t);
+      document.querySelectorAll('#proto button').forEach(function (o) { o.setAttribute('aria-pressed', String(o === b)); });
+    });
+  });
+  document.querySelectorAll('.state a[href="#"], .state form').forEach(function (el) {
+    el.addEventListener(el.tagName === 'FORM' ? 'submit' : 'click', function (e) { e.preventDefault(); });
+  });
+})();
+</script>
+</body>
+</html>

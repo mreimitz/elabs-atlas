@@ -1,0 +1,8 @@
+# Research Outputs
+
+## Concepts
+
+* [Home reads: draft contract](2026-11-30-contract-home-reads.md) - Draft of the reads behind Home: recent work on the server, what needs the person, what changed since their last visit, featured publications and the Home announcement, published-work figures, pins and setup facts, each with its fields, the stored data it is built from, its rules, its permission rule and how it reaches MCP. A draft: each item's first step confirms it against the platform contract before building.
+* [Home: build specification](2026-11-30-home-build-spec.md) - What an implementer needs beside the prototype to build Home: which source wins, the layout, the map from every example colour, type size, radius and hairline measure in the prototype to a theme token or an existing utility, the component each part is built from, where the controls differ from the prototype, the strings, the states, and the acceptance list.
+* [Home: concept](2026-11-30-home-concept.md) - Why today's hosted Home falls short, the rule the new page follows (Home shows what changes over time; the sidebar shows what exists; search finds everything), the three person states one layout serves, each slot with when it shows and where its data comes from, what is removed, and the points the owner has not ruled on with the default taken.
+* [Interactive Home prototype](home-prototype.md) - Self-contained HTML of the approved Home concept in five states (returning author, new user, reader, narrow window, slot states) with an example light and an example dark theme. Every colour is written as the theme token it stands for; the values are examples, the content is sample data.

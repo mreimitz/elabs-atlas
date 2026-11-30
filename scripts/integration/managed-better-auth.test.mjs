@@ -14,8 +14,11 @@
 // email and password ends in the standard three cookies, that Atlas logout
 // leaves no engine session, that a personal API key works and stops when
 // the person is no longer admitted, that deleting the engine account ends
-// the Atlas session within the recheck window, and that an invitation
-// records the provider `better-auth`.
+// the Atlas session within the recheck window, that an invitation
+// records the provider `better-auth`, and that a Google sign-in (Google's
+// token endpoint a stub of fetch, no network) writes a user and an account
+// without tokens and, when Google later verifies the email, updates only
+// the user's emailVerified (the one column UPDATE of the grants).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -31,6 +34,7 @@ import {
   validateBetterAuthIdentityConfig,
 } from "../../server/managed/identity-config.mjs";
 import {
+  ENGINE_CLIENT_ADDRESS_HEADER,
   betterAuthOptions,
   createBetterAuthEngine,
   createBetterAuthIdentity,
@@ -279,6 +283,22 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         { usage: true, create: false },
       );
       assert.notEqual(schema.owner, role);
+      const columnRows = (
+        await db.query(
+          "SELECT c.relname || '.' || at.attname AS name, string_agg(a.privilege_type, ',' ORDER BY a.privilege_type) AS privileges, bool_or(a.is_grantable) AS grantable FROM pg_attribute at JOIN pg_class c ON c.oid = at.attrelid, aclexplode(at.attacl) a WHERE c.relnamespace = 'auth'::regnamespace AND a.grantee = $1::regrole GROUP BY 1 ORDER BY 1",
+          [role],
+        )
+      ).rows;
+      for (const row of columnRows)
+        assert.equal(row.grantable, false, row.name);
+      assert.deepEqual(
+        Object.fromEntries(columnRows.map((r) => [r.name, r.privileges])),
+        Object.fromEntries(
+          Object.entries(expected.columns)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([column, p]) => [column, [...p].sort().join(",")]),
+        ),
+      );
       const runtime = new pg.Client({ connectionString: runtimeUrl });
       await runtime.connect();
       try {
@@ -288,6 +308,14 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         );
         await assert.rejects(
           runtime.query('UPDATE "auth"."user" SET "name" = "name"'),
+          permissionDenied,
+        );
+        // The one column UPDATE the engine needs (a Google email verified later).
+        await runtime.query(
+          'UPDATE "auth"."user" SET "emailVerified" = true, "updatedAt" = now() WHERE false',
+        );
+        await assert.rejects(
+          runtime.query('UPDATE "auth"."account" SET "accessToken" = NULL'),
           permissionDenied,
         );
         await assert.rejects(
@@ -331,15 +359,27 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         [userId],
       )
     ).rows[0].n;
-  /** Email and password through the engine's own route, as a browser does. */
+  /**
+   * Email and password through the engine's own route, as a browser does.
+   * The adapter's route always passes the connection's address
+   * (ENGINE_CLIENT_ADDRESS_HEADER); the engine allows 3 sign-ins per 10
+   * seconds per address, so each sign-in here comes from its own client
+   * (the limit itself: scripts/tests/managed-better-auth-google.test.mjs).
+   */
+  let clients = 0;
   const engineSignIn = async (
     email = OWNER.email,
     password = OWNER.password,
   ) => {
+    clients += 1;
     const answer = await engine.handle(
       new Request(`${ORIGIN}/api/identity/better-auth/sign-in/email`, {
         method: "POST",
-        headers: { "content-type": "application/json", origin: ORIGIN },
+        headers: {
+          "content-type": "application/json",
+          origin: ORIGIN,
+          [ENGINE_CLIENT_ADDRESS_HEADER]: `198.51.100.${clients}`,
+        },
         body: JSON.stringify({ email, password }),
       }),
     );
@@ -557,6 +597,202 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         "UPDATE public.subjects SET display_name = display_name WHERE id = $1",
         [subject],
       );
+    },
+  );
+
+  await t.test(
+    "Google through the engine as the runtime role: a first sign-in inserts a user and a google account without tokens; a later one whose email Google now verifies updates only emailVerified",
+    async (st) => {
+      const google = { clientId: "atlas-test.apps.example", clientSecret: "g" };
+      const tokenEndpoint = "https://oauth2.googleapis.com/token";
+      // Google's token endpoint, faked: every other outbound request fails.
+      const claims = {
+        sub: "google-sub-db",
+        email: "gina.google@example.test",
+        name: "Gina Google",
+        email_verified: false,
+      };
+      const calls = [];
+      const original = globalThis.fetch;
+      globalThis.fetch = async (input) => {
+        const url =
+          typeof input === "string" ? input : (input.url ?? String(input));
+        calls.push(url);
+        if (url !== tokenEndpoint)
+          throw new Error(`no network in tests: ${url}`);
+        const now = Math.floor(Date.now() / 1000);
+        const part = (value) =>
+          Buffer.from(JSON.stringify(value)).toString("base64url");
+        return new Response(
+          JSON.stringify({
+            access_token: "google-access",
+            refresh_token: "google-refresh",
+            expires_in: 3600,
+            token_type: "Bearer",
+            scope: "openid email profile",
+            id_token: [
+              part({ alg: "none", typ: "JWT" }),
+              part({
+                iss: "https://accounts.google.com",
+                aud: google.clientId,
+                iat: now,
+                exp: now + 3600,
+                ...claims,
+              }),
+              "",
+            ].join("."),
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      };
+      st.after(() => {
+        globalThis.fetch = original;
+      });
+      const googleConfig = validateBetterAuthIdentityConfig(
+        betterAuthInput({ google }),
+      );
+      const googleEngine = createBetterAuthEngine({
+        config: googleConfig,
+        database: { connectionString: runtimeUrl, ssl: false },
+      });
+      cleanups.push(() => googleEngine.close());
+      const googleIdentity = createBetterAuthIdentity({
+        config: googleConfig,
+        store,
+        clock,
+        readinessCacheMs: 0,
+        engine: googleEngine,
+      });
+      const base = `${ORIGIN}/api/identity/better-auth`;
+      // What the adapter's route sends the engine (socialBody, headersOf).
+      const googleSignIn = async () => {
+        const login = await googleIdentity.beginLogin({ returnPath: "/" });
+        const state = new URL(login.authorizationUrl).searchParams.get("state");
+        clients += 1;
+        const start = await googleEngine.handle(
+          new Request(`${base}/sign-in/social`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin: ORIGIN,
+              [ENGINE_CLIENT_ADDRESS_HEADER]: `198.51.100.${clients}`,
+            },
+            body: JSON.stringify({
+              provider: "google",
+              callbackURL: `/api/identity/better-auth/bridge?state=${state}`,
+              errorCallbackURL: "/api/identity/better-auth/error",
+            }),
+          }),
+        );
+        assert.equal(start.status, 200, await start.clone().text());
+        const authorize = new URL((await start.json()).url);
+        const cookie = start.headers
+          .getSetCookie()
+          .map((line) => line.split(";")[0])
+          .join("; ");
+        const callback = await googleEngine.handle(
+          new Request(
+            `${base}/callback/google?code=google-code&state=${authorize.searchParams.get("state")}`,
+            {
+              headers: {
+                cookie,
+                [ENGINE_CLIENT_ADDRESS_HEADER]: `198.51.100.${clients}`,
+              },
+            },
+          ),
+        );
+        const location = new URL(callback.headers.get("location"), ORIGIN);
+        const session = callback.headers
+          .getSetCookie()
+          .find((line) => line.startsWith(`${ENGINE_COOKIE}=`));
+        return {
+          status: callback.status,
+          location,
+          session: session?.split(";")[0],
+          state,
+          bindingToken: login.cookies[0].value,
+        };
+      };
+      const userRow = async () =>
+        (
+          await db.query(
+            'SELECT "id", "emailVerified", "updatedAt", "name", "atlasOwner" FROM "auth"."user" WHERE "email" = $1',
+            [claims.email],
+          )
+        ).rows;
+      const accountRows = async (userId) =>
+        (
+          await db.query(
+            'SELECT "providerId", "accountId", "accessToken", "refreshToken", "idToken", "accessTokenExpiresAt", "refreshTokenExpiresAt", "updatedAt" FROM "auth"."account" WHERE "userId" = $1',
+            [userId],
+          )
+        ).rows;
+
+      // First sign-in, Google not (yet) verifying the email.
+      const first = await googleSignIn();
+      assert.equal(first.status, 302);
+      assert.equal(
+        first.location.pathname,
+        "/api/identity/better-auth/bridge",
+        first.location.href,
+      );
+      assert.ok(first.session, "the engine's session cookie");
+      const [created, ...more] = await userRow();
+      assert.equal(more.length, 0);
+      assert.equal(created.emailVerified, false);
+      assert.equal(created.atlasOwner, false);
+      const [account, ...otherAccounts] = await accountRows(created.id);
+      assert.equal(otherAccounts.length, 0);
+      assert.deepEqual(
+        { ...account, updatedAt: undefined },
+        {
+          providerId: "google",
+          accountId: claims.sub,
+          accessToken: null,
+          refreshToken: null,
+          idToken: null,
+          accessTokenExpiresAt: null,
+          refreshTokenExpiresAt: null,
+          updatedAt: undefined,
+        },
+      );
+      // The bridge reads and ends that engine session as the runtime role;
+      // a person neither owner nor invited is not admitted (B3 binds a
+      // Google sign-up to an invitation).
+      const callbackUrl = await googleIdentity.betterAuth.bridge({
+        state: first.state,
+        bindingToken: first.bindingToken,
+        headers: new Headers({ cookie: first.session }),
+      });
+      assert.equal(await engineSessions(created.id), 0);
+      await assert.rejects(
+        googleIdentity.completeLogin({
+          callbackUrl,
+          bindingToken: first.bindingToken,
+        }),
+        refused,
+      );
+
+      // A later sign-in: Google now reports the email verified. The engine
+      // updates the user's emailVerified (and updatedAt), nothing else, and
+      // never the account row (updateAccountOnSignIn off).
+      claims.email_verified = true;
+      claims.name = "Gina Renamed";
+      const second = await googleSignIn();
+      assert.equal(second.status, 302);
+      assert.equal(
+        second.location.pathname,
+        "/api/identity/better-auth/bridge",
+        second.location.href,
+      );
+      const [updated, ...again] = await userRow();
+      assert.equal(again.length, 0);
+      assert.equal(updated.id, created.id);
+      assert.equal(updated.emailVerified, true);
+      assert.equal(updated.name, created.name);
+      assert.ok(updated.updatedAt >= created.updatedAt);
+      assert.deepEqual(await accountRows(created.id), [account]);
+      assert.deepEqual(calls, [tokenEndpoint, tokenEndpoint]);
     },
   );
 });

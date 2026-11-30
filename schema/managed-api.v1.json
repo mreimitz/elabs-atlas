@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.25.0",
+    "version": "1.26.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -16216,7 +16216,7 @@
             }
           },
           "400": {
-            "description": "Atlas: a body over 16384 bytes (invalid-request). The engine: a body it refuses. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "description": "The engine: a body it refuses (a body over 16384 bytes, declared or sent, is Atlas's 413 request-too-large). An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16270,10 +16270,17 @@
             "$ref": "#/components/responses/Error404"
           },
           "413": {
-            "$ref": "#/components/responses/Error413"
+            "description": "request-too-large (DG-397 B1, contract 1.26.0): a body over 16384 bytes, declared in Content-Length or sent; the connection is closed. Before the engine sees the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "429": {
-            "description": "The engine's own sign-in rate limit. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "description": "The engine's own sign-in rate limit, per client address (the TCP peer Atlas passes) and path. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16294,7 +16301,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine endpoint (contract D6); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
-        "description": "DG-397 (contract 1.25.0). Email and password sign-in to the Better Auth engine; until DG-397's sign-in page lands, the page that beginLogin sends a better-auth deployment to posts here. Public sign-up is off; the minimum password length is 12. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. The engine also checks the origin of a request that carries a cookie. The Better Auth engine (better-auth, pinned in package.json) owns this request and response body and its own error bodies (`{code, message}`); Atlas forwards the body (at most 16384 bytes) and only the Cookie, Content-Type, Origin and User-Agent headers, and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (the adapter's route mount, before every other /api route); with another provider the path is not an Atlas route."
+        "description": "DG-397 (contract 1.25.0). Email and password sign-in to the Better Auth engine; until DG-397's sign-in page lands, the page that beginLogin sends a better-auth deployment to posts here. Public sign-up is off; the minimum password length is 12. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. Defence in depth: the engine's own form check compares a forwarded Origin only on a request that carries a cookie and lets an Origin-less POST through; Atlas also refuses that. The Better Auth engine (better-auth, pinned in package.json) owns this request and response body and its own error bodies (`{code, message}`); Atlas forwards the body (at most 16384 bytes, more is 413 request-too-large) and only the Cookie, Content-Type, Origin and User-Agent headers plus its own X-Atlas-Client-Address (the TCP peer address, for the engine's per-client rate limit; a client's own value is never forwarded), and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (the adapter's route mount, before every other /api route); with another provider the path is not an Atlas route."
       }
     },
     "/api/identity/better-auth/sign-out": {
@@ -16337,7 +16344,7 @@
             }
           },
           "400": {
-            "description": "Atlas: a body over 16384 bytes (invalid-request). The engine: a body it refuses. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "description": "The engine: a body it refuses (a body over 16384 bytes, declared or sent, is Atlas's 413 request-too-large). An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16391,7 +16398,14 @@
             "$ref": "#/components/responses/Error404"
           },
           "413": {
-            "$ref": "#/components/responses/Error413"
+            "description": "request-too-large (DG-397 B1, contract 1.26.0): a body over 16384 bytes, declared in Content-Length or sent; the connection is closed. Before the engine sees the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "429": {
             "description": "The engine's own sign-in rate limit. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
@@ -16415,7 +16429,159 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine endpoint (contract D6); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
-        "description": "DG-397 (contract 1.25.0). Ends the engine's own session. It is not the Atlas sign-out: POST /api/auth/logout ends the Atlas session and, in the same transaction, the person's engine sessions. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. The engine also checks the origin of a request that carries a cookie. The Better Auth engine (better-auth, pinned in package.json) owns this request and response body and its own error bodies (`{code, message}`); Atlas forwards the body (at most 16384 bytes) and only the Cookie, Content-Type, Origin and User-Agent headers, and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (the adapter's route mount, before every other /api route); with another provider the path is not an Atlas route."
+        "description": "DG-397 (contract 1.25.0). Ends the engine's own session. It is not the Atlas sign-out: POST /api/auth/logout ends the Atlas session and, in the same transaction, the person's engine sessions. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. Defence in depth: the engine's own form check compares a forwarded Origin only on a request that carries a cookie and lets an Origin-less POST through; Atlas also refuses that. The Better Auth engine (better-auth, pinned in package.json) owns this request and response body and its own error bodies (`{code, message}`); Atlas forwards the body (at most 16384 bytes, more is 413 request-too-large) and only the Cookie, Content-Type, Origin and User-Agent headers plus its own X-Atlas-Client-Address (the TCP peer address, for the engine's per-client rate limit; a client's own value is never forwarded), and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (the adapter's route mount, before every other /api route); with another provider the path is not an Atlas route."
+      }
+    },
+    "/api/identity/better-auth/sign-in/social": {
+      "post": {
+        "operationId": "betterAuthSignInSocial",
+        "summary": "betterAuthSignInSocial",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Exactly these two members; Atlas writes the engine's body itself (these two plus its own errorCallbackURL), so no ID-token sign-in, scope or sign-up flag reaches the engine.",
+                "required": ["provider", "callbackURL"],
+                "additionalProperties": false,
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "const": "google"
+                  },
+                  "callbackURL": {
+                    "type": "string",
+                    "pattern": "^/api/identity/better-auth/bridge\\?state=[A-Za-z0-9_-]{43}$",
+                    "description": "The bridge with the state of this browser's login attempt (GET /api/auth/login)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The engine's answer with the Google authorization URL (`url`); the page navigates there. Sets the engine's encrypted OAuth state cookie (`__Secure-atlas-engine.oauth_state`, Path=/api/identity/better-auth/, SameSite=Lax, 10 minutes).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The engine's OAuth state cookie `__Secure-atlas-engine.oauth_state` (Secure, HttpOnly, SameSite=Lax, Path=/api/identity/better-auth/); never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The engine's own answer (`url`, `redirect`); Atlas does not shape it."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Atlas: invalid-request for any body other than exactly {provider:\"google\", callbackURL:<bridge>?state=<state>}. The engine: a body it refuses. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The engine refused the request. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Atlas: csrf-invalid (the same-origin rule above). The engine: a refusal of its own. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "description": "request-too-large (DG-397 B1, contract 1.26.0): a body over 16384 bytes, declared in Content-Length or sent; the connection is closed. Before the engine sees the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The engine's own rate limit, per client address and path. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-397 B1 (contract 1.26.0). Starts sign-in with Google (owner decision 2026-11-29). Only when both ATLAS_AUTH_GOOGLE_CLIENT_ID and ATLAS_AUTH_GOOGLE_CLIENT_SECRET are set; without them 404 not-found (and with only one the server does not start). Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. A body over 16384 bytes is 413 request-too-large. Atlas validates the body and sends the engine its own JSON body; it forwards only the Cookie, Origin and User-Agent headers plus its own X-Atlas-Client-Address and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. The engine (better-auth, pinned in package.json) owns the response body and its own error bodies. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
       }
     },
     "/api/identity/better-auth/bridge": {
@@ -16462,7 +16628,145 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine bridge (contract D6): turns the engine session and this browser's login binding cookie (__Host-atlas_login) into a one-time callback code; no domain authority.",
-        "description": "DG-397 (contract 1.25.0). Answered by the Better Auth adapter itself, not the engine. Needs the engine session cookie and the login binding cookie of the same browser; a missing or invalid one, an unknown state, or another query member is 401 authentication-required without a cookie change. A GET without a side effect on Atlas data; it ends the engine session it reads. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; any other path under /api/identity/better-auth/ than this one and the two engine endpoints answers 404 (the engine's GET get-session among them: its answer carries the engine session token)."
+        "description": "DG-397 (contract 1.25.0). Answered by the Better Auth adapter itself, not the engine. Needs the engine session cookie and the login binding cookie of the same browser; a missing or invalid one, an unknown state, or another query member is 401 authentication-required without a cookie change. A GET without a side effect on Atlas data; it ends the engine session it reads. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; any other path under /api/identity/better-auth/ than this one, GET error and the engine endpoints (with Google configured also sign-in/social and callback/google) answers 404 (the engine's GET get-session among them: its answer carries the engine session token)."
+      }
+    },
+    "/api/identity/better-auth/callback/google": {
+      "get": {
+        "operationId": "betterAuthCallbackGoogle",
+        "summary": "betterAuthCallbackGoogle",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "description": "Google's authorization code.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "The engine's OAuth state; it must match the engine's state cookie.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "description": "Google's error, when the person declined.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "The engine's redirect. Success: its session cookie is set and Location is the bridge (GET /api/identity/better-auth/bridge?state=…), which continues as for a password sign-in to the standard three Atlas cookies. Failure (a state mismatch, a refused code, an email that already belongs to an engine user, Google's own error): Location is GET /api/identity/better-auth/error?error=<engine code>, no session cookie.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The engine's session cookie on success, and the cleared OAuth state cookie; never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "description": "The engine's own rate limit, per client address and path. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6): the Google OAuth redirect URI (authorization code with PKCE, state in the engine's encrypted cookie); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-397 B1 (contract 1.26.0). The redirect URI of the Google OAuth client: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/callback/google` (GOOGLE_CALLBACK_PATH, docs/managed-identity.md \"Better Auth\"). Only when both Google keys are set; otherwise 404. The engine exchanges the code with Google, creates the engine user on a first Google sign-in (its UUID is the Atlas object ID; subject key better-auth) and keeps no Google token. No account linking (owner decision 2026-11-21, one sign-in method per person): an email that already belongs to an engine user is refused, not linked. A top-level GET from Google, so no Origin rule; the engine's state cookie and PKCE bind it to the browser that started it. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+      }
+    },
+    "/api/identity/better-auth/error": {
+      "get": {
+        "operationId": "betterAuthError",
+        "summary": "betterAuthError",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "description": "The engine's error code.",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "error_description",
+            "in": "query",
+            "required": false,
+            "description": "Ignored.",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine error landing (contract D6): where the engine sends a browser whose sign-in failed; no side effect, no authority.",
+        "description": "DG-397 B1 (contract 1.26.0). Answered by the Better Auth adapter itself, never the engine: the plain refusal of an engine sign-in that ended in an error redirect (the Google callback). `error=account_not_linked` (the Google email already belongs to an engine user, an email and password account for example; one sign-in method per person, owner decision 2026-11-21) is 409 sign-in-method-taken, \"This email address already signs in to Atlas another way. Sign in with that method.\"; any other value or none is 401 authentication-required. Sets no cookie. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth, with or without Google."
       }
     },
     "/api/v1/publications/{publicationId}/assets/{assetId}/content": {
@@ -26169,7 +26473,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock).",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 sign-in-method-taken when a Google sign-in's email already belongs to another sign-in method (betterAuthError, DG-397); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock).",
             "maxLength": 4096
           },
           "requestId": {
@@ -46182,7 +46486,10 @@
             "logout",
             "betterAuthSignInEmail",
             "betterAuthSignOut",
-            "betterAuthBridge"
+            "betterAuthBridge",
+            "betterAuthSignInSocial",
+            "betterAuthCallbackGoogle",
+            "betterAuthError"
           ]
         },
         {

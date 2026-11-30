@@ -251,7 +251,8 @@ const AUTH_SECRET_MAX = 1024;
  * revocation limits and the evidence reuse); there is no client, group or
  * Graph setting, the organization is the placeholder, and `secret`
  * (ATLAS_AUTH_SECRET, 32 to 1024 characters) and `poolMax`
- * (ATLAS_IDENTITY_POOL_MAX, 1 to 10, absent 3) are its own. An Entra
+ * (ATLAS_IDENTITY_POOL_MAX, 1 to 10, absent 3) are its own, as is the
+ * optional `google` client ({clientId, clientSecret}; null without). An Entra
  * setting given beside it (tenant, client, groups) is refused, so a mixed
  * configuration never starts.
  */
@@ -289,6 +290,24 @@ export function validateBetterAuthIdentityConfig(input) {
       throw 0;
     const poolMax = input.poolMax ?? 3;
     if (!integer(poolMax, 10)) throw 0;
+    // Optional Google sign-in (owner 2026-11-29): both values or neither
+    // (config.mjs refuses to start with one); bounded, printable, no space.
+    let google = null;
+    if (input.google !== undefined && input.google !== null) {
+      const { clientId, clientSecret, ...rest } = input.google;
+      if (
+        Object.keys(rest).length ||
+        ![clientId, clientSecret].every(
+          (value) =>
+            typeof value === "string" &&
+            value.length >= 1 &&
+            value.length <= 1024 &&
+            !/[\s\p{Cc}]/u.test(value),
+        )
+      )
+        throw 0;
+      google = Object.freeze({ clientId, clientSecret });
+    }
     for (const [name, max] of Object.entries({
       absoluteSessionMs: 604800000,
       idleSessionMs: 604800000,
@@ -321,6 +340,7 @@ export function validateBetterAuthIdentityConfig(input) {
       callbackUrl: input.callbackUrl,
       secret: input.secret,
       poolMax,
+      google,
       tenantId: BETTER_AUTH_ORGANIZATION_PLACEHOLDER,
       absoluteSessionMs: input.absoluteSessionMs,
       idleSessionMs: input.idleSessionMs,

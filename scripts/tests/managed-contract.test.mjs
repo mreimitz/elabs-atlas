@@ -230,7 +230,7 @@ test("managed OpenAPI references, operation IDs and path identities are complete
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze(["getStoryRenderImage"]);
 
 /**
- * DG-397 (contract 1.25.0): the identity adapter's own routes, mounted by the
+ * DG-397 (contract 1.25.0, Google sign-in 1.26.0): the identity adapter's own routes, mounted by the
  * adapter (app.mjs, before managedRoute), never by the managed route table.
  * They come before any Atlas session, so they are public and their posts are
  * same-origin only (Origin) instead of the session CSRF token. The two engine
@@ -240,6 +240,8 @@ const IDENTITY_ADAPTER_PREFIX = "/api/identity/";
 const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   "betterAuthSignInEmail",
   "betterAuthSignOut",
+  "betterAuthSignInSocial",
+  "betterAuthCallbackGoogle",
 ]);
 const ENGINE_OR_ATLAS_ERROR = {
   anyOf: [

@@ -24,6 +24,8 @@ import {
 } from "../../server/managed/identity-port/better-auth.mjs";
 import { createSessionIssuance } from "../../server/managed/session-issue.mjs";
 import { validExternalSubject } from "../../server/managed/repositories/identity.mjs";
+import { administratorEvidenceFrom } from "../../server/managed/composition.mjs";
+import { loadManagedConfig } from "../../server/managed/config.mjs";
 
 const MIN = 60000;
 const ORIGIN = "https://atlas.example.test";
@@ -460,4 +462,227 @@ test("the engine refuses to start while a variable that overrides Atlas's secret
     delete process.env[name];
   }
   assert.equal(loaded, 0);
+});
+
+test("carry-over 6: an expired bridge code, or a code used with another attempt's state, is refused", async () => {
+  const f = setup();
+  // Expired: the code lives 60 seconds.
+  const late = await f.begin();
+  f.advance(MIN + 1000);
+  await assert.rejects(f.identity.completeLogin(late), refused);
+  // Bound to its state: the code of one attempt with another's state.
+  const a = await f.begin();
+  const b = await f.begin();
+  const url = new URL(a.callbackUrl);
+  url.searchParams.set(
+    "state",
+    new URL(b.callbackUrl).searchParams.get("state"),
+  );
+  await assert.rejects(
+    f.identity.completeLogin({
+      callbackUrl: url.href,
+      bindingToken: b.bindingToken,
+    }),
+    refused,
+  );
+  // Refusing a misused code consumes that attempt; a fresh sign-in works.
+  await assert.rejects(f.identity.completeLogin(b), refused);
+  const done = await f.signIn();
+  assert.equal(done.cookies[0].name, "__Host-atlas_session");
+});
+
+test("carry-over 7: ATLAS_AUTH_SECRET is 32 to 1024 characters; ATLAS_IDENTITY_POOL_MAX is 1 to 10, absent 3", () => {
+  const fromEnv = (env) => {
+    const { identity } = loadManagedConfig({
+      ATLAS_IDENTITY_PROVIDER: "better-auth",
+      ATLAS_AUTH_SECRET: "s".repeat(40),
+      ...env,
+    }).services;
+    return validateBetterAuthIdentityConfig(
+      betterAuthInput({
+        secret: identity.secret,
+        ...("poolMax" in identity ? { poolMax: identity.poolMax } : {}),
+      }),
+    );
+  };
+  const unavailable = (error) => error.code === "identity-unavailable";
+  for (const length of [32, 1024])
+    assert.equal(
+      fromEnv({ ATLAS_AUTH_SECRET: "s".repeat(length) }).secret.length,
+      length,
+    );
+  for (const length of [31, 1025])
+    assert.throws(
+      () => fromEnv({ ATLAS_AUTH_SECRET: "s".repeat(length) }),
+      unavailable,
+      String(length),
+    );
+  assert.equal(fromEnv({}).poolMax, 3);
+  for (const value of [1, 10])
+    assert.equal(
+      fromEnv({ ATLAS_IDENTITY_POOL_MAX: String(value) }).poolMax,
+      value,
+    );
+  for (const value of ["0", "11", "-1", "2.5", "x"])
+    assert.throws(
+      () => fromEnv({ ATLAS_IDENTITY_POOL_MAX: value }),
+      unavailable,
+      value,
+    );
+});
+
+test("google keys: both set turn Google on, neither leaves email only, exactly one stops the start naming the missing key", () => {
+  const env = (extra) => ({
+    ATLAS_IDENTITY_PROVIDER: "better-auth",
+    ATLAS_AUTH_SECRET: "s".repeat(40),
+    ...extra,
+  });
+  const id = "atlas.apps.example";
+  const secret = "never-in-a-message";
+  const both = loadManagedConfig(
+    env({
+      ATLAS_AUTH_GOOGLE_CLIENT_ID: id,
+      ATLAS_AUTH_GOOGLE_CLIENT_SECRET: secret,
+    }),
+  ).services.identity;
+  assert.deepEqual(both.google, { clientId: id, clientSecret: secret });
+  assert.deepEqual(
+    validateBetterAuthIdentityConfig(betterAuthInput({ google: both.google }))
+      .google,
+    { clientId: id, clientSecret: secret },
+  );
+  const neither = loadManagedConfig(env({})).services.identity;
+  assert.equal(neither.google, undefined);
+  assert.equal(
+    validateBetterAuthIdentityConfig(betterAuthInput()).google,
+    null,
+  );
+  for (const [set, missing] of [
+    [{ ATLAS_AUTH_GOOGLE_CLIENT_ID: id }, "ATLAS_AUTH_GOOGLE_CLIENT_SECRET"],
+    [
+      { ATLAS_AUTH_GOOGLE_CLIENT_SECRET: secret },
+      "ATLAS_AUTH_GOOGLE_CLIENT_ID",
+    ],
+  ])
+    assert.throws(
+      () => loadManagedConfig(env(set)),
+      (error) =>
+        error.message.startsWith(`${missing} is not set.`) &&
+        !error.message.includes(secret) &&
+        !error.message.includes(id),
+      missing,
+    );
+  // Another identity kind never reads them.
+  assert.doesNotThrow(() =>
+    loadManagedConfig({ ATLAS_AUTH_GOOGLE_CLIENT_ID: id }),
+  );
+  for (const bad of [
+    { clientId: id },
+    { clientId: id, clientSecret: secret, extra: "x" },
+    { clientId: "", clientSecret: secret },
+    { clientId: id, clientSecret: "has space" },
+    { clientId: id, clientSecret: "x".repeat(1025) },
+    { clientId: `${id}\n`, clientSecret: secret },
+    "google",
+  ])
+    assert.throws(
+      () => validateBetterAuthIdentityConfig(betterAuthInput({ google: bad })),
+      (error) => error.code === "identity-unavailable",
+      JSON.stringify(bad),
+    );
+});
+
+test("owner decision 2026-11-21: the Better Auth owner is the administrator through the group seam; no other kind supplies a group", async () => {
+  const f = setup();
+  assert.equal(f.identity.capabilities.administratorEvidence, true);
+  const seam = administratorEvidenceFrom({
+    tenantId: f.config.tenantId,
+    identity: f.identity,
+  });
+  assert.equal(seam.configured, true);
+  const owner = await f.signIn();
+  const now = Date.UTC(2026, 10, 30, 8, 0, 0);
+  assert.equal(
+    (await seam.check({ actor: owner.actor, now }))?.administrator,
+    true,
+  );
+  // The same actor without the owner group is not an administrator.
+  assert.equal(
+    await seam.check({ actor: { ...owner.actor, groupIds: [] }, now }),
+    null,
+  );
+  // An adapter without the capability (Entra), or one naming a group without
+  // it, supplies none: administrators there come from the deployment's own
+  // group setting or an Atlas grant.
+  for (const identity of [
+    { capabilities: { administratorEvidence: false } },
+    {
+      capabilities: { administratorEvidence: false },
+      administratorGroupId: f.identity.administratorGroupId,
+    },
+    undefined,
+  ])
+    assert.equal(
+      administratorEvidenceFrom({ tenantId: f.config.tenantId, identity })
+        .configured,
+      false,
+    );
+});
+
+test("routes: an engine redirect goes only to the bridge or the error answer on this origin", async () => {
+  const f = setup();
+  const answers = [];
+  const handle = async () => answers.shift();
+  const engine = { ...f.engine, handle };
+  const identity = {
+    ...f.identity,
+    betterAuth: { ...f.identity.betterAuth, engine, google: true },
+  };
+  const run = async (location) => {
+    answers.push(new Response(null, { status: 302, headers: { location } }));
+    const res = {
+      status: 0,
+      headers: {},
+      body: "",
+      headersSent: false,
+      writeHead(status, headers) {
+        this.status = status;
+        this.headers = headers;
+        this.headersSent = true;
+      },
+      end(body) {
+        this.body = body ? String(body) : "";
+      },
+    };
+    const req = Object.assign((async function* () {})(), {
+      method: "GET",
+      url: "/api/identity/better-auth/callback/google?code=x&state=y",
+      headersDistinct: {},
+    });
+    await betterAuthIdentityAdapter.routes.handle({ req, res, identity });
+    return res;
+  };
+  const state = "a".repeat(43);
+  for (const location of [
+    `/api/identity/better-auth/bridge?state=${state}`,
+    `${ORIGIN}/api/identity/better-auth/error?error=account_not_linked`,
+  ]) {
+    const res = await run(location);
+    assert.equal(res.status, 302, location);
+    assert.equal(
+      res.headers.Location,
+      new URL(location, ORIGIN).pathname + new URL(location, ORIGIN).search,
+    );
+  }
+  for (const location of [
+    "https://evil.example/api/identity/better-auth/bridge",
+    "//evil.example/x",
+    "/",
+    "/api/auth/callback?code=x",
+    "",
+  ]) {
+    const res = await run(location);
+    assert.equal(res.status, 503, location);
+    assert.equal(res.headers.Location, undefined, location);
+  }
 });

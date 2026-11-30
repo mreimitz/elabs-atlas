@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Personal sign-in with Better Auth"
 description: "A deployment without any corporate identity provider works for one person: an owner account with a password and, optionally, a passkey, through a Better Auth adapter of the identity port."
 tags: ["roadmap", "DG-397"]
-timestamp: "2026-11-30T05:40:00Z"
+timestamp: "2026-11-30T06:45:00Z"
 status: "active"
 depends_on: ["DG-395", "DG-396"]
 mcp: "excluded: sign-in and administration are not offered over MCP (owner 2026-11-08)"
@@ -48,6 +48,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 
 - Spike S2 result: `planning/Research/RS-35-open-source-distribution/outputs/2026-11-21-spike-s2-better-auth-bridge.md` (Better Auth 1.7.27; the version is re-checked when the item starts).
 - Until the setup wizard item lands, the owner account is created by the means this item defines for tests; the wizard then becomes the supported way.
+- A Google person who is not admitted (neither the owner nor invited) is refused by Atlas but leaves a `user` row and a `google` account row in the engine's schema. No one can be invited by Google yet: an invitation hangs off a subject keyed by `object_id`, and the engine gives a fresh UUID at the first sign-in, so no invitation can name it in advance. A later deliverable of this item (B3) adds an engine user-creation hook bound to an invitation or the owner claim.
 
 ## Owner decisions (2026-11-21, question round)
 

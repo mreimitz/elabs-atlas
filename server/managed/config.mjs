@@ -45,6 +45,16 @@ export const BETTER_AUTH_IDENTITY_ENVIRONMENT = Object.freeze([
   IDENTITY_POOL_ENVIRONMENT,
 ]);
 /**
+ * The Better Auth kind's optional Google client (DG-397, owner 2026-11-29):
+ * both set turns on sign-in with Google, neither leaves email and password
+ * only, and exactly one stops the start naming the missing one
+ * (loadManagedConfig). Read only with that kind; they never select identity.
+ */
+export const BETTER_AUTH_GOOGLE_ENVIRONMENT = Object.freeze({
+  clientId: "ATLAS_AUTH_GOOGLE_CLIENT_ID",
+  clientSecret: "ATLAS_AUTH_GOOGLE_CLIENT_SECRET",
+});
+/**
  * Principal (people) search for the sharing dialog (DG-74): exactly `true`
  * turns on Microsoft Graph name search over eligible employees; any other
  * value, or none, leaves it off and the search route answers 503. Read only
@@ -222,6 +232,15 @@ function servicesFrom(env) {
       identity.secret = env[AUTH_SECRET_ENVIRONMENT];
       if (present(env[IDENTITY_POOL_ENVIRONMENT]))
         identity.poolMax = integer(env[IDENTITY_POOL_ENVIRONMENT]);
+      if (
+        Object.values(BETTER_AUTH_GOOGLE_ENVIRONMENT).every((name) =>
+          present(env[name]),
+        )
+      )
+        identity.google = {
+          clientId: env[BETTER_AUTH_GOOGLE_ENVIRONMENT.clientId],
+          clientSecret: env[BETTER_AUTH_GOOGLE_ENVIRONMENT.clientSecret],
+        };
       // Optional for this kind: absent means the adapter's default.
       if (!present(env[identityNumbers.networkTimeoutMs]))
         delete identity.networkTimeoutMs;
@@ -384,6 +403,22 @@ export function loadManagedConfig(env = process.env) {
     !STORAGE_ADAPTERS.includes(env[STORAGE_ENVIRONMENT])
   )
     throw new Error("ATLAS_STORAGE accepts only database.");
+  // DG-397 (owner 2026-11-29): Google sign-in needs both of its keys; one
+  // alone is a half-done setup, so the server does not start, naming the
+  // missing key (the value of the other is never named).
+  if (env.ATLAS_IDENTITY_PROVIDER === "better-auth") {
+    const set = Object.values(BETTER_AUTH_GOOGLE_ENVIRONMENT).filter((name) =>
+      present(env[name]),
+    );
+    if (set.length === 1) {
+      const missing = Object.values(BETTER_AUTH_GOOGLE_ENVIRONMENT).find(
+        (name) => !set.includes(name),
+      );
+      throw new Error(
+        `${missing} is not set. Sign-in with Google needs both ATLAS_AUTH_GOOGLE_CLIENT_ID and ATLAS_AUTH_GOOGLE_CLIENT_SECRET; set ${missing}, or unset ${set[0]} for email and password only.`,
+      );
+    }
+  }
   // Non-enumerable: service inputs carry secrets and must never be serialized,
   // spread into logs, or copied by accident.
   Object.defineProperty(config, "services", {

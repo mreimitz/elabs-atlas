@@ -337,6 +337,17 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
       user: "INSERT,SELECT",
     },
   );
+  // One column UPDATE: a later Google sign-in that Google now reports
+  // verified sets the user's emailVerified (the engine adds updatedAt).
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(engine.columns).map(([column, p]) => [
+        column,
+        [...p].join(","),
+      ]),
+    ),
+    { "user.emailVerified": "UPDATE", "user.updatedAt": "UPDATE" },
+  );
   // Atlas's own statements on engine tables (quoted names, as the engine's).
   const uses = [
     ...code.matchAll(
@@ -351,6 +362,25 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
   // Schema public is never named for an engine table.
   for (const table of engineTables)
     assert.ok(!grants.tables[table], `public.${table} is not an engine table`);
+});
+
+// DG-397: the backup is the content backup (30-backup-role.sql) and leaves
+// out sessions, sign-in attempts, keys and grants. The engine's tables are
+// identity state of the same kind (password hashes, engine sessions, provider
+// accounts), so the backup role gets nothing in schema auth, not even USAGE.
+test("schema auth: the backup role has no grant there", () => {
+  const text = readFileSync(
+    join(root, "infra/azure/sql/30-backup-role.sql"),
+    "utf8",
+  )
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+  assert.ok(/\bGRANT\b/.test(text), "the backup grants were read");
+  assert.doesNotMatch(text, /(?:"auth"|\bauth)\s*\./);
+  assert.doesNotMatch(text, /\bSCHEMA\s+"?auth\b/i);
+  for (const table of ["account", "session", "user", "verification"])
+    assert.equal(backupGrants.tables[table], undefined, table);
 });
 
 test("personal profiles: the runtime reads, inserts and updates, never deletes or truncates", () => {

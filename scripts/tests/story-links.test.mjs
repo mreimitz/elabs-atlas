@@ -192,7 +192,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.23.0 (DG-469) the stale pins of the references answer and of a review.
   // 1.24.0 (DG-403) email off: the invitation email's not-sent answer, the fix notice's email off, the announcement 409.
   // 1.25.0 (DG-397) the Better Auth adapter's sign-in, engine sign-out and bridge routes.
-  assert.equal(contract.info.version, "1.25.0");
+  // 1.26.0 (DG-397 B1) sign-in with Google (start, callback) and the adapter's error answer.
+  assert.equal(contract.info.version, "1.26.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

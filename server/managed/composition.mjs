@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { createMcpRetries } from "./mcp-retries.mjs";
 import { createPostgresStore } from "./postgres.mjs";
 import { createPrincipalSearchLimit } from "./principal-search.mjs";
@@ -175,12 +174,25 @@ import { createSkillService } from "./mcp/skill-service.mjs";
  * scripts/admin-managed.mjs). Tests and the development harness may inject
  * `seams.administratorEvidence`. Never derived from a title, header, request
  * body or configuration flag.
+ *
+ * An identity adapter whose capability `administratorEvidence` is true and
+ * that names an `administratorGroupId` supplies the group (DG-397: the
+ * Better Auth owner's one eligibility group, so the deployment's first
+ * account is its administrator, owner decision 2026-11-21); everyone else
+ * there is an administrator only through an Atlas grant.
  */
-export function administratorEvidenceFrom({ tenantId, seams = {} } = {}) {
-  return (
-    seams.administratorEvidence ??
-    createGroupAdministratorEvidence({ tenantId, groupObjectId: null })
-  );
+export function administratorEvidenceFrom({
+  tenantId,
+  seams = {},
+  identity,
+} = {}) {
+  if (seams.administratorEvidence) return seams.administratorEvidence;
+  const groupObjectId =
+    identity?.capabilities?.administratorEvidence === true &&
+    typeof identity.administratorGroupId === "string"
+      ? identity.administratorGroupId
+      : null;
+  return createGroupAdministratorEvidence({ tenantId, groupObjectId });
 }
 
 /**
@@ -1060,6 +1072,7 @@ function composeWith({
     const administratorEvidence = administratorEvidenceFrom({
       tenantId: identityConfig.tenantId,
       seams,
+      identity,
     });
     // DG-337: one tree and role map cache for the process: every service
     // context and the read services decide from the same cached tree.

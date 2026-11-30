@@ -35,9 +35,11 @@ export function parseRuntimeGrants(text) {
   let schemaUsage = false;
   // DG-397: the identity engine's schema "auth" (schema 105), kept apart so
   // the public maps stay what the PostgreSQL suite compares with schema
-  // public; table-level grants only, no column, sequence or function grant.
+  // public; table grants and column UPDATE grants (the engine's quoted
+  // camelCase names, kept as written), no sequence or function grant.
   const engine = {
     tables: {},
+    columns: {},
     noGrant: [...text.matchAll(/^-- auth\.([a-z_]+): no privilege\.$/gm)]
       .map((match) => match[1])
       .sort(),
@@ -55,6 +57,16 @@ export function parseRuntimeGrants(text) {
     else if (statement === "GRANT USAGE ON SCHEMA auth TO atlas_runtime")
       engine.schemaUsage = true;
     else if (
+      (match = statement.match(
+        /^GRANT UPDATE \(((?:"[A-Za-z]+", )*"[A-Za-z]+")\) ON auth\.(?:"([a-z]+)"|([a-z_]+)) TO atlas_runtime$/,
+      ))
+    ) {
+      const table = match[2] ?? match[3];
+      for (const column of match[1]
+        .split(",")
+        .map((c) => c.trim().slice(1, -1)))
+        (engine.columns[`${table}.${column}`] ??= new Set()).add("UPDATE");
+    } else if (
       (match = statement.match(
         /^GRANT ([A-Z, ]+) ON auth\.(?:"([a-z]+)"|([a-z_]+)) TO atlas_runtime$/,
       ))

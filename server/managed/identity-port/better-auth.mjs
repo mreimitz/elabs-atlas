@@ -58,11 +58,32 @@ import {
  * Admission: the owner account (`atlasOwner`), or a person with an active
  * invitation (DG-130). A missing engine user is a definitive loss, so
  * deleting the engine account ends the Atlas session at the next recheck.
+ * The owner is an administrator through the shared administrator group seam
+ * (its one eligibility group, `administratorGroupId`); everyone else is one
+ * only through Atlas's own administrator grants (owner decision 2026-11-21).
+ *
+ * Google (DG-397 B1, owner 2026-11-29): with both ATLAS_AUTH_GOOGLE_CLIENT_ID
+ * and ATLAS_AUTH_GOOGLE_CLIENT_SECRET set (config `google`), the engine also
+ * signs in with Google: `POST sign-in/social` (Atlas writes the engine's
+ * body), Google returns to `GET callback/google` (GOOGLE_CALLBACK_PATH, the
+ * redirect URI to register), and the engine session goes through the same
+ * bridge. No account linking: a Google sign-in whose email already belongs
+ * to an engine user is refused (`GET error`, 409 sign-in-method-taken).
+ * Without Google both paths answer 404.
  */
 
 export const BETTER_AUTH_BASE_PATH = "/api/identity/better-auth";
 const PREFIX = `${BETTER_AUTH_BASE_PATH}/`;
 const BRIDGE_PATH = `${PREFIX}bridge`;
+// Atlas's own answer to an engine sign-in that ended in an error redirect.
+const ERROR_PATH = `${PREFIX}error`;
+/**
+ * The Google redirect URI's path (the engine's callback route), under the
+ * deployment's public origin: `${ATLAS_PUBLIC_ORIGIN}${GOOGLE_CALLBACK_PATH}`
+ * is the URI to register with the Google OAuth client. Part of the identity
+ * contract (docs/managed-identity.md "Better Auth"), so setup can show it.
+ */
+export const GOOGLE_CALLBACK_PATH = `${PREFIX}callback/google`;
 // "METHOD path" under the base path the engine may answer; nothing else.
 // Not `GET /get-session`: its answer carries the engine session token, and
 // the bridge reads the engine session on the server.
@@ -70,6 +91,23 @@ const ENGINE_ENDPOINTS = Object.freeze([
   "POST /sign-in/email",
   "POST /sign-out",
 ]);
+// Only with Google configured (config `google`); otherwise 404.
+const GOOGLE_ENDPOINTS = Object.freeze([
+  "POST /sign-in/social",
+  "GET /callback/google",
+]);
+/**
+ * The header that carries the client address to the engine's rate limiter
+ * (`advanced.ipAddress.ipAddressHeaders`). Atlas sets it from the TCP peer
+ * address of the request and never forwards a client's own value, so a
+ * client cannot pick its bucket. Each client has its own bucket only when
+ * clients connect directly: behind the edition compose proxy or the Azure
+ * ingress the TCP peer is the proxy, and every client shares one bucket
+ * (a trusted-proxy setting is an open owner decision).
+ */
+export const ENGINE_CLIENT_ADDRESS_HEADER = "x-atlas-client-address";
+const SOCIAL_CALLBACK =
+  /^\/api\/identity\/better-auth\/bridge\?state=([A-Za-z0-9_-]{43})$/;
 const CODE_TTL_MS = 60000;
 const MAX_BODY_BYTES = 16384;
 const RETURN_PATH = /^\/(?!\/)[\x21-\x5b\x5d-\x7e]{0,1023}$/;
@@ -389,7 +427,9 @@ export function createBetterAuthIdentityParts({
     capabilities: {
       groups: false,
       peopleSearch: false,
-      administratorEvidence: false,
+      // The owner's eligibility group is the administrator group
+      // (`extras.administratorGroupId`; composition builds the seam).
+      administratorEvidence: true,
       delegatedAccess: false,
     },
     readiness: {
@@ -414,21 +454,63 @@ export function createBetterAuthIdentityParts({
       },
     },
     extras: {
-      betterAuth: Object.freeze({ bridge, engine }),
+      betterAuth: Object.freeze({ bridge, engine, google: !!config.google }),
+      // Owner decision 2026-11-21: the first account (the owner) is the
+      // administrator. Composition makes this the administrator group seam
+      // (administratorEvidenceFrom), the same seam the company group uses.
+      administratorGroupId: BETTER_AUTH_OWNER_GROUP,
     },
   };
 }
 
-/** Reads at most `limit` bytes of a request body; more is refused. */
+/**
+ * Reads at most `limit` bytes of a request body; more (declared or sent) is
+ * 413 request-too-large, as the development sign-in answers.
+ */
 async function readBody(req, limit) {
+  const declared = req.headers?.["content-length"];
+  if (declared !== undefined && Number(declared) > limit)
+    throw new IdentityError("request-too-large");
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > limit) throw new IdentityError("invalid-request");
+    if (size > limit) throw new IdentityError("request-too-large");
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+/**
+ * The engine body of a Google sign-in, written by Atlas: the page sends
+ * exactly `{provider:"google", callbackURL:"<bridge path>?state=<state>"}`
+ * and the engine gets that plus Atlas's error page, nothing else (no ID
+ * token sign-in, no extra scopes, no sign-up request flags).
+ */
+function socialBody(raw) {
+  let input;
+  try {
+    input = JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new IdentityError("invalid-request");
+  }
+  if (
+    !input ||
+    typeof input !== "object" ||
+    Array.isArray(input) ||
+    Object.keys(input).sort().join(",") !== "callbackURL,provider" ||
+    input.provider !== "google" ||
+    typeof input.callbackURL !== "string" ||
+    !SOCIAL_CALLBACK.test(input.callbackURL)
+  )
+    throw new IdentityError("invalid-request");
+  return Buffer.from(
+    JSON.stringify({
+      provider: "google",
+      callbackURL: input.callbackURL,
+      errorCallbackURL: ERROR_PATH,
+    }),
+  );
 }
 
 // The managed error shape (contract Error): the request's ID as app.mjs
@@ -456,8 +538,11 @@ const jsonAnswer = (res, status, code, message, requestId) => {
 export const betterAuthRoutes = Object.freeze({
   prefix: PREFIX,
   endpoints: Object.freeze([
-    ...ENGINE_ENDPOINTS.map((endpoint) => endpoint.replace(" /", ` ${PREFIX}`)),
+    ...[...ENGINE_ENDPOINTS, ...GOOGLE_ENDPOINTS].map((endpoint) =>
+      endpoint.replace(" /", ` ${PREFIX}`),
+    ),
     `GET ${BRIDGE_PATH}`,
+    `GET ${ERROR_PATH}`,
   ]),
   async handle({ req, res, identity, requestId }) {
     const extras = identity?.betterAuth;
@@ -484,18 +569,43 @@ export const betterAuthRoutes = Object.freeze({
         redirect(req, res, 303, location);
         return true;
       }
+      // An engine sign-in that ended in an error redirect (the Google
+      // callback's `errorCallbackURL`): a plain refusal, never linked.
+      if (url.pathname === ERROR_PATH && req.method === "GET") {
+        if (url.searchParams.get("error") === "account_not_linked")
+          jsonAnswer(
+            res,
+            409,
+            "sign-in-method-taken",
+            "This email address already signs in to Atlas another way. Sign in with that method.",
+            requestId,
+          );
+        else
+          jsonAnswer(
+            res,
+            401,
+            "authentication-required",
+            "Authentication is required.",
+            requestId,
+          );
+        return true;
+      }
       const endpoint = `${req.method} ${url.pathname.slice(BETTER_AUTH_BASE_PATH.length)}`;
-      if (!ENGINE_ENDPOINTS.includes(endpoint)) {
+      if (
+        !ENGINE_ENDPOINTS.includes(endpoint) &&
+        !(extras.google === true && GOOGLE_ENDPOINTS.includes(endpoint))
+      ) {
         jsonAnswer(res, 404, "not-found", "Resource was not found.", requestId);
         return true;
       }
       const origin = identity.origin;
       // Same-origin posts only (the development sign-in's rule): exactly one
       // Origin, the configured origin, and Sec-Fetch-Site same-origin when
-      // the browser sends it. The engine checks an origin only when the
-      // request carries a cookie, so without this a cross-site form could
-      // sign a browser into another person's engine account (login CSRF)
-      // before the bridge turns that into an Atlas session.
+      // the browser sends it. Defence in depth: the engine's own form check
+      // compares a forwarded Origin only on a request that carries a cookie
+      // and lets an Origin-less POST through; this also refuses that, before
+      // the engine sees the request, so a cross-site form cannot sign a
+      // browser into another person's engine account (login CSRF).
       if (req.method === "POST") {
         const origins = req.headersDistinct?.origin ?? [];
         const sites = req.headersDistinct?.["sec-fetch-site"] ?? [];
@@ -507,13 +617,17 @@ export const betterAuthRoutes = Object.freeze({
         )
           throw new IdentityError("csrf-invalid");
       }
-      const body =
+      let body =
         req.method === "POST" ? await readBody(req, MAX_BODY_BYTES) : undefined;
+      if (endpoint === "POST /sign-in/social") body = socialBody(body);
       // The canonical configured origin, never the Host header.
+      const forwarded = headersOf(req, { clientAddress: true });
+      if (endpoint === "POST /sign-in/social")
+        forwarded.set("content-type", "application/json");
       const answer = await extras.engine.handle(
         new Request(new URL(url.pathname + url.search, origin), {
           method: req.method,
-          headers: headersOf(req),
+          headers: forwarded,
           ...(body ? { body } : {}),
         }),
       );
@@ -522,6 +636,15 @@ export const betterAuthRoutes = Object.freeze({
       if (type) headers["Content-Type"] = type;
       const cookies = answer.headers.getSetCookie?.() ?? [];
       if (cookies.length) headers["Set-Cookie"] = cookies;
+      // The engine's redirects (the Google callback) go only to the bridge
+      // or Atlas's error answer on this origin, never elsewhere.
+      if (answer.status >= 300 && answer.status < 400) {
+        headers.Location = engineRedirect(
+          answer.headers.get("location"),
+          origin,
+        );
+        if (!headers.Location) throw new Error("engine redirect refused");
+      }
       const text = Buffer.from(await answer.arrayBuffer());
       headers["Content-Length"] = text.length;
       res.writeHead(answer.status, headers);
@@ -550,7 +673,16 @@ export const betterAuthRoutes = Object.freeze({
         );
       else if (error?.code === "invalid-request")
         jsonAnswer(res, 400, error.code, "Invalid request.", requestId);
-      else
+      else if (error?.code === "request-too-large") {
+        res.setHeader?.("Connection", "close");
+        jsonAnswer(
+          res,
+          413,
+          error.code,
+          "Request body is too large.",
+          requestId,
+        );
+      } else
         jsonAnswer(
           res,
           503,
@@ -563,12 +695,31 @@ export const betterAuthRoutes = Object.freeze({
   },
 });
 
-function headersOf(req) {
+/** The engine's redirect target as a path, when it is the bridge or the error answer. */
+function engineRedirect(location, origin) {
+  if (typeof location !== "string" || !location) return null;
+  let target;
+  try {
+    target = new URL(location, origin);
+  } catch {
+    return null;
+  }
+  if (target.origin !== origin) return null;
+  if (target.pathname !== BRIDGE_PATH && target.pathname !== ERROR_PATH)
+    return null;
+  return target.pathname + target.search;
+}
+
+function headersOf(req, { clientAddress = false } = {}) {
   const headers = new Headers();
   for (const name of ["cookie", "content-type", "origin", "user-agent"]) {
     const values = req.headersDistinct?.[name];
     if (values) for (const value of values) headers.append(name, value);
   }
+  // The TCP peer, never a header the client sent (see the constant).
+  const address = req.socket?.remoteAddress;
+  if (clientAddress && typeof address === "string" && address)
+    headers.set(ENGINE_CLIENT_ADDRESS_HEADER, address);
   return headers;
 }
 
@@ -633,24 +784,31 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
   let pending = null;
   const engine = () =>
     (pending ??= (async () => {
-      const [{ betterAuth }, pg] = await Promise.all([
-        (load?.betterAuth ?? (() => import("better-auth")))(),
-        (load?.pg ?? (() => import("pg")))(),
-      ]);
-      const options = postgresPoolOptions({
-        connectionString: database?.connectionString,
-        ssl: database?.ssl,
-        poolMax: config.poolMax,
-      });
-      if (!options) throw unavailable();
-      const pool = new (pg.default ?? pg).Pool({
-        ...options,
-        // Contract D6: the engine's tables are in schema `auth` only.
-        options: "-c search_path=auth",
-      });
+      const { betterAuth } = await (
+        load?.betterAuth ?? (() => import("better-auth"))
+      )();
+      // `load.adapter` (tests only): a Better Auth database adapter in place
+      // of the pool, so the real engine runs without PostgreSQL.
+      let pool = null,
+        store = load?.adapter ? await load.adapter() : null;
+      if (!store) {
+        const pg = await (load?.pg ?? (() => import("pg")))();
+        const options = postgresPoolOptions({
+          connectionString: database?.connectionString,
+          ssl: database?.ssl,
+          poolMax: config.poolMax,
+        });
+        if (!options) throw unavailable();
+        pool = new (pg.default ?? pg).Pool({
+          ...options,
+          // Contract D6: the engine's tables are in schema `auth` only.
+          options: "-c search_path=auth",
+        });
+        store = pool;
+      }
       // Before the engine starts: it reads these when it starts.
       withoutEngineTelemetry();
-      const auth = betterAuth(betterAuthOptions(config, pool));
+      const auth = betterAuth(betterAuthOptions(config, store));
       return { auth, pool, context: await auth.$context };
     })());
   return Object.freeze({
@@ -685,7 +843,7 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
     },
     async ready() {
       const { pool } = await engine();
-      await pool.query('SELECT 1 FROM "auth"."user" LIMIT 0');
+      if (pool) await pool.query('SELECT 1 FROM "auth"."user" LIMIT 0');
       return true;
     },
     /**
@@ -715,7 +873,7 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
       const started = pending;
       pending = null;
       try {
-        await (await started).pool.end();
+        await (await started).pool?.end();
       } catch {
         // Never started: nothing to close.
       }
@@ -755,7 +913,58 @@ export function betterAuthOptions(config, database) {
     },
     trustedOrigins: [config.origin],
     telemetry: { enabled: false },
+    // One person, one sign-in method (owner decision 2026-11-21): a Google
+    // sign-in never joins an existing engine user; it is refused instead.
+    // The engine never updates an account row (the runtime has no UPDATE on
+    // auth.account; its one UPDATE is a user's emailVerified and updatedAt,
+    // infra/azure/sql/20-runtime-grants.sql) and keeps no Google token
+    // (`databaseHooks`).
+    account: {
+      accountLinking: { enabled: false },
+      updateAccountOnSignIn: false,
+      // The OAuth state lives in an encrypted cookie under the base path,
+      // never in auth.verification (the runtime has no grant there).
+      storeStateStrategy: "cookie",
+    },
+    ...(config.google
+      ? {
+          socialProviders: {
+            google: {
+              clientId: config.google.clientId,
+              clientSecret: config.google.clientSecret,
+              redirectURI: `${config.origin}${GOOGLE_CALLBACK_PATH}`,
+            },
+          },
+          databaseHooks: {
+            account: {
+              create: {
+                // Atlas calls no Google API: the tokens are never stored.
+                before: async (account) => ({
+                  data: {
+                    ...account,
+                    accessToken: null,
+                    refreshToken: null,
+                    idToken: null,
+                    accessTokenExpiresAt: null,
+                    refreshTokenExpiresAt: null,
+                  },
+                }),
+              },
+            },
+          },
+        }
+      : {}),
+    // An engine error redirect lands on Atlas's own plain answer.
+    onAPIError: { errorURL: `${config.origin}${ERROR_PATH}` },
+    // The engine's own limiter, on in every environment, per client address:
+    // Atlas passes the TCP peer in ENGINE_CLIENT_ADDRESS_HEADER (carry-over
+    // of deliverable A: without it every client shared one bucket per path,
+    // so anyone could keep the owner's sign-in throttled). That holds only
+    // without a proxy: behind the edition compose proxy or the Azure ingress
+    // the peer is the proxy and all clients share its one bucket.
+    rateLimit: { enabled: true, storage: "memory" },
     advanced: {
+      ipAddress: { ipAddressHeaders: [ENGINE_CLIENT_ADDRESS_HEADER] },
       database: { generateId: "uuid" },
       useSecureCookies: true,
       cookiePrefix: "atlas-engine",

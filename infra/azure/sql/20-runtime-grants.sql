@@ -525,24 +525,33 @@ GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;
 -- its tables, and the engine never runs its own migration. The section
 -- starts from nothing like the public one, so a repeated run converges.
 -- What the engine does with the routes Atlas mounts (sign-in with email and
--- password, sign-out, get-session) and with the bridge: reads the user and
--- its credential account, creates a short session, reads it and deletes it
--- (sign-out, the bridge's end of the engine session, an expired session
--- found by get-session). Atlas's logout deletes the person's engine
--- sessions in its own transaction (repositories/identity.mjs
--- identityEngine.endSessions). The owner account (test means until the
--- setup wizard, DG-401) inserts one user and one credential account.
--- No UPDATE (session refresh is off; no route changes a user or an
--- account), no DELETE of a user or an account (removing an engine account
--- is an operator action as the migrator; ON DELETE CASCADE ends its
--- sessions), no TRUNCATE, nothing on verification (no route the engine
--- answers reads or writes it).
+-- password, sign-out, and with Google configured the Google sign-in and its
+-- callback) and with the bridge: reads the user and its account, creates a
+-- short session, reads it and deletes it (sign-out, the bridge's end of the
+-- engine session, an expired session the bridge finds). A first Google
+-- sign-in inserts one user and one google account (no token kept). Atlas's
+-- logout deletes the person's engine sessions in its own transaction
+-- (repositories/identity.mjs identityEngine.endSessions). The owner account
+-- (test means until the setup wizard, DG-401) inserts one user and one
+-- credential account.
+-- One UPDATE, on two columns of auth."user": a later Google sign-in whose
+-- email Google now reports verified, where the engine's row says not
+-- verified, sets "emailVerified" (better-auth 1.7.29
+-- dist/oauth2/link-account.mjs, internalAdapter.updateUser; the adapter adds
+-- "updatedAt"). No other UPDATE (session refresh is off,
+-- updateAccountOnSignIn is off, account linking is off, no route changes
+-- anything else of a user or an account), no DELETE of a user or an account
+-- (removing an engine account is an operator action as the migrator; ON
+-- DELETE CASCADE ends its sessions), no TRUNCATE, nothing on verification
+-- (the OAuth state is an encrypted cookie; no route the engine answers
+-- reads or writes it).
 REVOKE ALL ON ALL TABLES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA auth FROM atlas_runtime;
 REVOKE CREATE ON SCHEMA auth FROM atlas_runtime;
 GRANT USAGE ON SCHEMA auth TO atlas_runtime;
 GRANT SELECT, INSERT ON auth."user" TO atlas_runtime;
+GRANT UPDATE ("emailVerified", "updatedAt") ON auth."user" TO atlas_runtime;
 GRANT SELECT, INSERT ON auth.account TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON auth.session TO atlas_runtime;
 -- auth.verification: no privilege.

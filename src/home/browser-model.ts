@@ -12,6 +12,7 @@ import {
   hostedCollectionKind,
 } from "../managed/library-collections";
 import { folderLabel } from "../managed/managed-landing";
+import { naturalCompare } from "../spec/natural-order";
 import {
   managedNavActions,
   managedNavStore,
@@ -456,7 +457,7 @@ export function searchBrowseItems(
         (a.item.source === "workspace" ? 0 : 1) -
           (b.item.source === "workspace" ? 0 : 1) ||
         score(b.item, query, b.match!) - score(a.item, query, a.match!) ||
-        a.item.title.localeCompare(b.item.title),
+        naturalCompare(a.item.title, b.item.title),
     );
 }
 
@@ -531,13 +532,15 @@ export function browseResults(
     ? searchBrowseItems(filtered, state.query)
     : filtered.map((item) => ({ item, match: null }));
   if (!searching && !recent) {
+    // DG-477: titles in the server's A to Z order (natural, case-blind), so a page of a busy
+    // folder lists as the server paged it: "Order 2" before "Order 10".
     hits.sort((a, b) =>
       state.sort === "modified" &&
       a.item.source === "workspace" &&
       b.item.source === "workspace"
         ? b.item.mtime - a.item.mtime ||
-          a.item.title.localeCompare(b.item.title)
-        : a.item.title.localeCompare(b.item.title),
+          naturalCompare(a.item.title, b.item.title)
+        : naturalCompare(a.item.title, b.item.title),
     );
   }
   const pageCount = Math.max(1, Math.ceil(hits.length / BROWSER_PAGE_SIZE));

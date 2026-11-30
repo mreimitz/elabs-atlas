@@ -52194,8 +52194,9 @@ async function mentionMenuWalk(origin, { admin, adminName }) {
  * search text, and in the side bar's Personal tree under its folder (owner report 2026-11-06:
  * the picker's tree is the side bar's). DG-477 (owner decision 2026-11-30): the folder's
  * listing pages A to Z by title (numbers in natural order, ignoring case), one document per
- * page, and the picker's tree shows the folder's diagrams in that order. The diagrams and the
- * host go to Trash afterwards. No page error and no server error (5xx).
+ * page, and the picker's tree shows the folder's diagrams in that order; a folder of 52 diagrams
+ * shows its first 50 A to Z and "Load more diagrams" adds the last two after them, none twice.
+ * The diagrams and the host go to Trash afterwards. No page error and no server error (5xx).
  */
 async function referencePickerWalk(origin, { admin, adminName }) {
   const who = `${adminName}: the reference picker`;
@@ -52206,6 +52207,41 @@ async function referencePickerWalk(origin, { admin, adminName }) {
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
   );
+  // DG-477: a busy folder in Personal/Diagrams, more diagrams than one page of the tree (50),
+  // made Z to A and in mixed case ("Busy 52", "busy 51" ... "Busy 1"); the tree lists the first
+  // page A to Z and "Load more diagrams" adds the rest after it, none twice and none left out.
+  // Made first: the Diagrams filter with no search text offers the 50 most recently changed
+  // diagrams, so the diagram made below must come after these.
+  const busyFolder = await apiAgain(admin, "POST", "/api/v1/folders", {
+    parentId: diagramsFolder?.id,
+    name: `E2E picker busy ${suffix}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  const busy = [];
+  for (let n = 52; n >= 1; n--) {
+    const title = `${n % 2 ? "Busy" : "busy"} ${n} ${suffix}`;
+    const one = await apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId: busyFolder.body?.id,
+      title,
+      kind: "diagram",
+      yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - { id: api }\n`,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    busy.unshift({ status: one.status, id: one.body?.id, title });
+  }
+  check(
+    `Setup: ${adminName} makes 52 diagrams out of title order in a busy folder of Personal/Diagrams`,
+    busyFolder.status === 201 &&
+      Boolean(busyFolder.body?.id) &&
+      busy.every((one) => one.status === 201 && Boolean(one.id)),
+    `${busyFolder.status} ${busyFolder.body?.code ?? ""} ${busy
+      .filter((one) => one.status !== 201)
+      .map((one) => one.status)
+      .join(" ")}`,
+  );
+
   // A folder of its own inside Personal/Diagrams: a folder lists its first 50 documents and
   // offers the rest behind "More documents", and by this point of a whole walk Personal/Diagrams
   // holds more than 50 of the person's documents, so a diagram made there need not be among
@@ -52270,7 +52306,6 @@ async function referencePickerWalk(origin, { admin, adminName }) {
   );
   // In A to Z order: "Order 1", "order 2", "Order 10".
   const aToZ = [ordered[2], ordered[1], ordered[0]];
-
   // DG-477: the folder's listing pages A to Z by title, one document per page.
   const pagedTitles = async (view) => {
     const titles = [];
@@ -52404,12 +52439,55 @@ async function referencePickerWalk(origin, { admin, adminName }) {
         .toEqual(orderedKeys),
   );
   await shot(admin, "reference-picker-personal-tree");
+  // DG-477: the busy folder's first page lists "Busy 1" to "busy 50" A to Z, and "Load more
+  // diagrams" adds "Busy 51" and "busy 52" after them, none twice and none left out.
+  const busyKeys = busy.map((one) => `personal/ws:${one.id}`);
+  const busyRows = () =>
+    picker
+      .locator('[data-slot="reference-tree"] [data-tree-id]')
+      .evaluateAll(
+        (rows, keys) =>
+          rows
+            .map((row) =>
+              (row.getAttribute("data-tree-id") ?? "").replace(/~\d+$/, ""),
+            )
+            .filter((id) => keys.includes(id)),
+        busyKeys,
+      );
+  const busyNode = picker.locator(
+    `[data-slot="reference-tree"] [data-tree-id="personal/folder:${busyFolder.body?.id}"]`,
+  );
+  await expect(busyNode).toBeVisible({ timeout: 30000 });
+  if ((await busyNode.getAttribute("aria-expanded")) !== "true")
+    await busyNode.click();
+  const busyMore = picker.locator(
+    `[data-slot="reference-tree"] [data-tree-id="personal/more:${busyFolder.body?.id}"]`,
+  );
+  await verify(
+    `${who}: a folder of 52 diagrams shows its first 50 A to Z by title and offers Load more (DG-477)`,
+    async () => {
+      await expect
+        .poll(busyRows, { timeout: 30000 })
+        .toEqual(busyKeys.slice(0, 50));
+      await expect(busyMore).toBeVisible({ timeout: 30000 });
+    },
+  );
+  await busyMore.click();
+  await verify(
+    `${who}: Load more adds the folder's last two diagrams after the first 50, none twice and none left out (DG-477)`,
+    async () => {
+      await expect.poll(busyRows, { timeout: 30000 }).toEqual(busyKeys);
+      await expect(busyMore).toHaveCount(0, { timeout: 30000 });
+    },
+  );
+  await shot(admin, "reference-picker-busy-folder");
   await admin.keyboard.press("Escape");
   // The walk's diagrams and document go to Trash, so they crowd no later step's folder.
   await trashMade(admin, adminName, [
     { id: diagram.body.id, title: diagramTitle },
     { id: made.body.id, title: hostTitle },
     ...ordered.filter((one) => one.id),
+    ...busy.filter((one) => one.id),
   ]);
 
   // c. No page error and no server error (5xx).

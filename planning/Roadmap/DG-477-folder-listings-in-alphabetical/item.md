@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Folder listings in alphabetical order"
 description: "A folder's documents list alphabetically by title across every page, in the explorer, the side bar tree, the reference picker and MCP, with stable keyset paging on title then id."
 tags: ["roadmap", "DG-477"]
-timestamp: "2026-11-30T10:13:17Z"
-status: "planned"
+timestamp: "2026-11-30T21:44:56Z"
+status: "active"
 mcp: "in-item"
 ---
 

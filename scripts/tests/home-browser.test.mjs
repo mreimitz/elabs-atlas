@@ -216,6 +216,44 @@ test("1,000 mixed items page at 48, with scoped folders and catalog facets", () 
   console.log(`Warm browseResults (1,002 items): ${warmMs.toFixed(1)}ms`);
 });
 
+test("DG-477: a folder's documents list A to Z as the server pages them: numbers by value, case ignored", () => {
+  const titles = [
+    "Order 10",
+    "order 2",
+    "Order 1",
+    "beta",
+    "Alpha",
+    "Doc 12",
+    "doc 3",
+  ];
+  const items = documents(
+    titles.map((title, n) => file(`team/doc-${n}.yaml`, title)),
+  );
+  const listed = model.browseResults(
+    items,
+    view({ collection: "diagrams", folder: "team", sort: "name" }),
+    [],
+  );
+  assert.deepEqual(
+    listed.items.map((hit) => hit.item.title),
+    ["Alpha", "beta", "doc 3", "Doc 12", "Order 1", "order 2", "Order 10"],
+  );
+  const byModified = model.browseResults(
+    documents(
+      ["Order 10", "order 2"].map((title, n) =>
+        file(`team/same-${n}.yaml`, title),
+      ),
+    ),
+    view({ collection: "diagrams", folder: "team", sort: "modified" }),
+    [],
+  );
+  assert.deepEqual(
+    byModified.items.map((hit) => hit.item.title),
+    ["order 2", "Order 10"],
+    "equal modified times fall back to the same A to Z order",
+  );
+});
+
 test("browser params restore collection, scope, sort, facets and page; layout stays local", () => {
   const expected = view({
     collection: "catalog",

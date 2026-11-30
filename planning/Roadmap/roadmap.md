@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T21:38:35Z"
+timestamp: "2026-11-30T22:07:29Z"
 status: "active"
 ---
 
@@ -89,7 +89,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `active`
 * [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `active`
 * [DG-398-team-sign-in-invite](DG-398-team-sign-in-invite/item.md) — Team sign-in: invite anyone by email · `planned`
-* [DG-399-enterprise-single-sign-on](DG-399-enterprise-single-sign-on/item.md) — Enterprise single sign-on over OIDC or SAML · `planned`
+* [DG-399-enterprise-single-sign-on](DG-399-enterprise-single-sign-on/item.md) — Enterprise single sign-on over OIDC or SAML · `active`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
 * [DG-400-scim-provisioning](DG-400-scim-provisioning/item.md) — SCIM provisioning · `planned`
 * [DG-401-setup-wizard-on-an](DG-401-setup-wizard-on-an/item.md) — Setup wizard on an empty database · `active`
@@ -109,7 +109,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-474-live-figures-assembly-hero](DG-474-live-figures-assembly-hero/item.md) — Live figures: assembly, hero response, turn and zoom · `active`
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
-* [DG-477-folder-listings-in-alphabetical](DG-477-folder-listings-in-alphabetical/item.md) — Folder listings in alphabetical order · `planned`
+* [DG-477-folder-listings-in-alphabetical](DG-477-folder-listings-in-alphabetical/item.md) — Folder listings in alphabetical order · `active`
 * [DG-480-search-ranked-query](DG-480-search-ranked-query/item.md) — Search: ranked query and the search answer · `planned`
 * [DG-481-search-mcp-find-evidence](DG-481-search-mcp-find-evidence/item.md) — Search: MCP find with evidence · `planned`
 * [DG-482-search-modal-frame](DG-482-search-modal-frame/item.md) — Search modal: frame, results and preview · `planned`

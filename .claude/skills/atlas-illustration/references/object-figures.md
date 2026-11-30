@@ -20,7 +20,7 @@ The test that decides between the second and the third: if removing every word l
 2. Choose the object: [choosing the object](choosing-the-object.md).
 3. Choose the hero and its one move: [the hero and its one move](hero-and-one-move.md).
 4. Work out the assembly as a table: [the assembly table](assembly-table.md).
-5. Build in the line look ([the line look](line-look.md)) within the restraint below, then verify.
+5. Write it as a figure model through MCP ([writing a figure as a model](figure-model.md)): validate, preview, then save. Atlas draws it in the line look ([the line look](line-look.md)). Keep within the restraint below, then verify.
 
 ## Restraint
 
@@ -39,7 +39,8 @@ The technical-assembly reference asks for mounted detail. An object figure asks 
 Added to the finish step for an object figure:
 
 - Stills in both themes at a small and a large width, plus 4x crops of every junction.
-- The audit reports zero findings under `atlas-line/1`, and the figure sits on its 5:4 plate. One hero. Near parts hide far ones with no line showing through a fill. Nothing outside the canvas.
+- `illustration_validate` answers no diagnostics for the model (a figure built in code: the audit reports zero findings under `atlas-line/1`), and the figure sits on its 5:4 plate. One hero. Near parts hide far ones with no line showing through a fill. Nothing outside the canvas.
+- The preview's named frames: `assembly-25`, `assembly-50` and `assembly-75` show the assembly a quarter, half and three quarters of the way through (each part arrives after the part it mounts on, along its direction, without passing through another, the hero last); `click` shows the hero in its click state (the move reads as the real part's move, and nothing else moved). Name every frame listed in `omitted` as not checked.
 - A reviewer who sees only the figure names the object. If they cannot, the concept failed, not the drawing.
 
-Atlas hosts still object figures only, drawn in the line look ([the line look](line-look.md)): ground-filled faces, one outline, the one accent hero. Do not promise motion, hover or click poses, or a turnable figure; say in the plan message that the figure is a still.
+Atlas hosts object figures as models whose still it derives in the line look ([the line look](line-look.md)): ground-filled faces, one outline, the one accent hero. The model records the hero's states, and the preview draws the click state as a frame for checking. On screen the figure is a still (`on.hover` gives the hero Atlas's small hover lift on screen, not its state's pose): do not promise motion or a turnable figure, and say in the plan message that the figure is a still.

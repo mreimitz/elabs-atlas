@@ -10,7 +10,7 @@ Work out the assembly per object from how that kind of thing is really put toget
 3. A part arrives only after the part it mounts on. Coaxial parts go innermost first; nested parts go outer frame first.
 4. The hero comes last.
 
-The table also gives the paint order and the mounting tree for the part documentation.
+The table also gives the paint order and the mounting tree for the part documentation. It becomes the figure model one row to one part: the order is the order of `parts`, "Mounts on" is `mounts.on`, "Arrives from" is `mounts.from` (`up`, `front`, `side`, or an axis vector such as `[0, 0, -1]` for from below), and the hero is `hero` ([writing a figure as a model](figure-model.md)). The preview's assembly frames show the parts arriving in this order.
 
 Starting patterns:
 

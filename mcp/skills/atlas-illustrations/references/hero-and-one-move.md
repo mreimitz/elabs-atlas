@@ -8,4 +8,4 @@
 - Its one move is what the real part does when it is used. If a part has no natural move, choose another hero or another object.
 - Glass, openings and the middle of a ring stay the ground colour, so they read as clear.
 
-What Atlas hosts today: the figure is a still. The hero's move is named in the plan message and written into the hero's part documentation, so the hover card and the keyboard walk say it. Do not build hover or click poses, and do not claim the figure plays the move.
+What Atlas hosts today: the move is written into the model as the hero's states, at most 4, and the state the move ends in is its click state (`on.click`); the preview draws it as the `click` frame ([writing a figure as a model](figure-model.md)). Name the move in the plan message and in the hero's part documentation too, so the hover card and the keyboard walk say it. On screen the figure is a still: do not claim it plays the move. `on.hover` gives the hero Atlas's small hover lift on screen, not its state's pose.

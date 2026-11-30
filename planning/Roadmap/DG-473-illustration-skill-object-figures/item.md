@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Illustration skill: object figures"
 description: "An external client asked for an object figure chooses that family, sends one plan message with three concepts, and after confirmation produces the figure with the named evidence. Explanations and technical assemblies keep their existing workflow."
 tags: ["roadmap", "DG-473"]
-timestamp: "2026-11-30T02:44:49Z"
+timestamp: "2026-11-30T14:30:00Z"
 status: "active"
 depends_on: []
 mcp: "in-item"

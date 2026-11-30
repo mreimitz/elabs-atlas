@@ -72,6 +72,6 @@ Concepts:
 Recommended: <n>, because <one sentence>.
 Parts (<n>, 8 to 12): <list, base first, hero last>.
 Metaphor: <yes: what stands for what | no: the literal subject>.
-Output: <illustration file | image asset>, a still in the line look (atlas-line/1); light and dark capture reviewed.
+Output: <illustration file (a figure model) | image asset>, a still in the line look (atlas-line/1); light and dark capture and the named frames reviewed.
 Confirm, or tell me what to change.
 ```

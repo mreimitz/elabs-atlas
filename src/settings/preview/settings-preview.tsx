@@ -55,7 +55,7 @@ export const PREVIEW_LABELS = {
     "Try the Settings sections that need a hosted Atlas: your API keys, the hosted MCP connection and, for administrators, Users (with roles and folder handover).",
   notice: "Sample data only. Nothing you do here is saved or sent to a server.",
   noticeDetail:
-    "Local mode has no accounts, so it never offers these sections: a sample server stands in for a hosted Atlas. When a server does not offer a section, Settings shows it as not available, which “Not offered” shows below.",
+    "This page runs without a session, so a sample server stands in for a hosted Atlas. When a server does not offer a section, Settings shows it as not available, which “Not offered” shows below.",
   viewAs: "View as",
   roles: {
     "platform-administrator": "Administrator",

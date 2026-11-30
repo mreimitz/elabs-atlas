@@ -1,6 +1,6 @@
 /**
- * Settings → MCP connection. Local mode has no MCP endpoint (DG-113 removed it), so it says where
- * assistants connect instead.
+ * Settings → MCP connection. Without a session (the gate's probe failed) it says the session could
+ * not be loaded.
  * A managed session shows the hosted endpoint (DG-82, `{origin}/mcp`, streamable HTTP) and how an
  * MCP client sends one of the person's API keys, as docs/managed-mcp.md ("Client setup")
  * describes it: a Claude Code command, a Claude Desktop configuration (the `mcp-remote` bridge,
@@ -28,14 +28,13 @@ import {
   type McpSkills,
 } from "../managed/mcp-skills";
 import { managedClient } from "../managed/store";
+import { SessionUnavailableNote } from "../shell/session-unavailable";
 import { apiKeysActions, useApiKeys } from "../managed/api-keys/store";
 import { CopySnippet } from "./copy-snippet";
 import { API_KEY_PLACEHOLDER, hostedMcpConnection } from "./hosted-mcp";
 
 export const MCP_LABELS = {
   title: "MCP connection",
-  localUnavailable:
-    "Local mode has no MCP endpoint. Connect AI assistants to hosted Atlas with a personal API key.",
   hostedDescription:
     "Connect an AI assistant (an MCP client) to this Atlas. It works as you, with everything you are allowed to do here.",
   serverUrl: "Server URL",
@@ -78,12 +77,7 @@ export function McpTab({
   /** The hosted Atlas address the snippets use; default: this page's origin. */
   origin?: string;
 }) {
-  if (!managed)
-    return (
-      <Text tone="muted" data-slot="local-mcp-unavailable">
-        {MCP_LABELS.localUnavailable}
-      </Text>
-    );
+  if (!managed) return <SessionUnavailableNote section="mcp" />;
   return (
     <HostedMcpSections
       onManageKeys={onManageKeys}

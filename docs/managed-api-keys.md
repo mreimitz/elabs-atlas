@@ -1,6 +1,6 @@
 # Personal API keys
 
-Status: **implemented and mounted** (DG-82). Owner decisions of 2026-10-04: a person manages their own API keys in Settings → Personal, and an external AI session connects to the hosted Atlas MCP server ([managed-mcp.md](managed-mcp.md)) only with such a key, acting as that person with everything the person can do in the app. This page describes the key storage, the key services and routes, key authentication for the hosted MCP endpoint, and how composition wires them. The contract is `schema/managed-api.v1.json` (operations `listApiKeys`, `createApiKey`, `revokeApiKey`, models `ApiKey`, `ApiKeyList`, `CreateApiKeyRequest`, `CreatedApiKey`, action `api-key.manage`, security scheme `personalApiKey`). Local mode is unchanged: its localhost MCP needs no key.
+Status: **implemented and mounted** (DG-82). Owner decisions of 2026-10-04: a person manages their own API keys in Settings → Personal, and an external AI session connects to the hosted Atlas MCP server ([managed-mcp.md](managed-mcp.md)) only with such a key, acting as that person with everything the person can do in the app. This page describes the key storage, the key services and routes, key authentication for the hosted MCP endpoint, and how composition wires them. The contract is `schema/managed-api.v1.json` (operations `listApiKeys`, `createApiKey`, `revokeApiKey`, models `ApiKey`, `ApiKeyList`, `CreateApiKeyRequest`, `CreatedApiKey`, action `api-key.manage`, security scheme `personalApiKey`).
 
 What exists:
 

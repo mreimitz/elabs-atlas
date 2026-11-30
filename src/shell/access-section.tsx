@@ -4,6 +4,7 @@ import { Button, DialogSection, NavUser, Text } from "@elabs-ai/components-ui";
 import { MANAGED_CAPABILITIES, signOut } from "../workspace/client";
 import { profileActions, useProfile } from "../managed/profile/profile-store";
 import { personInk } from "../comments/marks/ink";
+import { SessionUnavailableNote } from "./session-unavailable";
 import {
   clearAccountStorage,
   setStorageAccount,
@@ -314,25 +315,10 @@ export function AccessSection({
 
 const PANEL_LABELS = {
   access: "Access",
-  accessHint: `Current workspace access. User and role management is planned for the ${organizationName} deployment.`,
-  managedAccessHint: `Your ${organizationName} account and what this Atlas deployment lets you do.`,
+  accessHint: `Your ${organizationName} account and what this Atlas deployment lets you do.`,
   loadingAccess: "Loading access information…",
   accessError: "Access information could not be loaded.",
   retry: "Retry",
-  deploymentRoles: "Planned deployment roles",
-  // Owner decisions of 2026-10-04: two company-wide roles; access is granted per folder.
-  documentRoles:
-    "Access to diagrams will be granted per folder, as Reader, Contributor or Co-owner, to a colleague or, as Reader, to everyone signed in to Atlas. Local mode enforces none of this.",
-  roles: [
-    [
-      "Employee",
-      `Every signed-in ${organizationName} colleague: their Personal area and the folders shared with them.`,
-    ],
-    [
-      "Administrator",
-      "Also manages people, roles and folder handover. The role alone opens no diagram.",
-    ],
-  ],
 } as const;
 
 /** The Settings dialog's own GET /api/session state for the Access tab. */
@@ -342,9 +328,8 @@ export type SessionState =
   | { status: "error" };
 
 /**
- * The Settings Access tab. The local-only wording (planned role management and the planned
- * deployment roles) shows only when the session is not a managed v2 session; managed users
- * see their real role in the Access section instead.
+ * The Settings Access tab: the person's account and real role. Without a session (the gate's
+ * probe failed and this tab's own fetch has not answered) it says the session could not be loaded.
  */
 export function AccessPanel({
   state,
@@ -363,13 +348,10 @@ export function AccessPanel({
   onSignedOut?: () => void;
 }) {
   const known = state.status === "ready" ? state.session : gateSession;
-  const managed = known != null;
   return (
     <DialogSection
       title={PANEL_LABELS.access}
-      description={
-        managed ? PANEL_LABELS.managedAccessHint : PANEL_LABELS.accessHint
-      }
+      description={PANEL_LABELS.accessHint}
     >
       {state.status === "loading" ? (
         <Text role="status" tone="muted">
@@ -389,26 +371,8 @@ export function AccessPanel({
           onSignedOut={onSignedOut}
         />
       )}
-      {managed ? null : (
-        <>
-          <Text as="div" className="mt-5 font-medium">
-            {PANEL_LABELS.deploymentRoles}
-          </Text>
-          <dl className="mt-2 divide-y divide-border-strong">
-            {PANEL_LABELS.roles.map(([role, description]) => (
-              <div
-                key={role}
-                className="grid gap-1 py-2 sm:grid-cols-[8rem_1fr] sm:gap-3"
-              >
-                <dt className="font-medium">{role}</dt>
-                <dd className="text-muted-foreground">{description}</dd>
-              </div>
-            ))}
-          </dl>
-          <Text tone="muted" className="mt-3">
-            {PANEL_LABELS.documentRoles}
-          </Text>
-        </>
+      {known ? null : (
+        <SessionUnavailableNote section="access" className="mt-5" />
       )}
     </DialogSection>
   );

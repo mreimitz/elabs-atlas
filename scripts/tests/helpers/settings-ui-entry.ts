@@ -120,6 +120,7 @@ export {
   PERSONAL_LABELS,
   PersonalTab,
 } from "../../../src/settings/personal-tab";
+export { SESSION_UNAVAILABLE_LABELS } from "../../../src/shell/session-unavailable";
 export {
   ABOUT_LABELS,
   AboutTab,

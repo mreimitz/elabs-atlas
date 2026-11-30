@@ -438,7 +438,8 @@ test("the preview page says it is sample data and refuses a real managed session
   const html = themed(h(ui.SettingsPreviewPage));
   assert.match(html, /data-slot="settings-preview"/);
   assert.ok(html.includes(ui.PREVIEW_LABELS.notice));
-  assert.ok(html.includes("Local mode has no accounts"));
+  assert.ok(html.includes("This page runs without a session"));
+  assert.doesNotMatch(html, /Local mode/);
   // No claim that a hosted Atlas lacks Administration: its routes are mounted.
   assert.doesNotMatch(
     html,
@@ -507,16 +508,12 @@ test("the Settings browser regression clicks only switches the preview has", () 
     );
 });
 
-test("local Personal points to the preview in a development build; managed does not", () => {
+test("Personal without a session points to the preview in a development build; managed does not", () => {
   ui.apiKeysActions.reset();
-  const local = themed(
-    h(ui.PersonalTab, { managed: false, paused: false, onOpenMcp() {} }),
-  );
+  const local = themed(h(ui.PersonalTab, { managed: false, paused: false }));
   assert.match(local, /data-slot="settings-preview-link"/);
   assert.ok(local.includes(ui.PERSONAL_LABELS.openPreview));
-  const managed = themed(
-    h(ui.PersonalTab, { managed: true, paused: false, onOpenMcp() {} }),
-  );
+  const managed = themed(h(ui.PersonalTab, { managed: true, paused: false }));
   assert.doesNotMatch(managed, /settings-preview-link/);
 });
 

@@ -314,13 +314,23 @@ test("Personal: the theme for everyone, the API keys for a managed session", () 
   const localHtml = sheet(null);
   assert.match(localHtml, /data-settings-section="appearance"/);
   assert.match(localHtml, /role="radiogroup" aria-label="Theme"/);
-  assert.match(localHtml, /data-settings-section="api-keys-local"/);
-  assert.match(localHtml, /needs no key/);
+  // DG-113 slice 9: without a session, the keys section says the session could not be loaded.
+  assert.match(
+    localHtml,
+    /data-settings-section="api-keys-session-unavailable"/,
+  );
+  assert.match(localHtml, /data-slot="session-unavailable"/);
+  assert.ok(localHtml.includes(ui.SESSION_UNAVAILABLE_LABELS.apiKeys));
+  assert.match(localHtml, /so your API keys aren’t shown/);
+  assert.doesNotMatch(localHtml, /local|needs no key/i);
   assert.doesNotMatch(localHtml, /Create key/);
   const managedHtml = sheet(employee);
   assert.match(managedHtml, /id="settings-api-keys"/);
   assert.match(managedHtml, /data-settings-section="api-keys"/);
-  assert.doesNotMatch(managedHtml, /api-keys-local/);
+  assert.doesNotMatch(
+    managedHtml,
+    /api-keys-session-unavailable|data-slot="session-unavailable"/,
+  );
   // DG-308: the person's own feedback, on the hosted server only.
   assert.match(managedHtml, /data-settings-section="my-feedback"/);
   assert.match(managedHtml, />My feedback</);
@@ -345,11 +355,13 @@ test("DG-194: Personal offers the editor toolbar, Top bar + bubble by default or
   }
 });
 
-test("MCP connection: local mode says it has no endpoint, the hosted endpoint with a key otherwise", () => {
-  // DG-113: the local MCP endpoint is gone, so local mode offers no endpoint to copy.
+test("MCP connection: without a session it says the session could not be loaded, the hosted endpoint with a key otherwise", () => {
+  // DG-113 slice 9: a failed session probe offers no endpoint to copy, and no local wording.
   const localHtml = sheet(null, { tab: "mcp" });
-  assert.match(localHtml, /data-slot="local-mcp-unavailable"/);
-  assert.match(localHtml, /Local mode has no MCP endpoint/);
+  assert.match(localHtml, /data-slot="session-unavailable"/);
+  assert.ok(localHtml.includes(ui.SESSION_UNAVAILABLE_LABELS.mcp));
+  assert.match(localHtml, /so the MCP connection isn’t shown/);
+  assert.doesNotMatch(localHtml, /Local mode/);
   assert.doesNotMatch(localHtml, new RegExp(`${ORIGIN}/mcp`));
   assert.doesNotMatch(localHtml, /Copy server URL/);
   assert.doesNotMatch(localHtml, /Bearer/);

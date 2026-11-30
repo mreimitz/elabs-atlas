@@ -406,11 +406,7 @@ export function SettingsSheet({
         )}
       >
         <SettingsPanel value="personal" onShown={reveal}>
-          <PersonalTab
-            managed={managed}
-            paused={paused}
-            onOpenMcp={() => open("mcp")}
-          />
+          <PersonalTab managed={managed} paused={paused} />
         </SettingsPanel>
         <SettingsPanel value="activity" onShown={reveal}>
           <PersonalActivityTab managed={managed} />

@@ -322,6 +322,24 @@ test("the Access tab drops the local-only wording for managed v2 sessions", () =
   const failed = panel({ status: "error" }, gate);
   assert.doesNotMatch(failed, LOCAL_ONLY);
   assert.match(failed, /could not be loaded/);
+  assert.doesNotMatch(failed, /data-slot="session-unavailable"/);
+});
+
+test("the Access tab without any session says it could not be loaded, with no local wording", () => {
+  // DG-113 slice 9: the note replaces the planned roles and "Local mode enforces none of this".
+  for (const state of [{ status: "error" }, { status: "loading" }]) {
+    const html = panel(state, null);
+    assert.match(html, /data-slot="session-unavailable"/);
+    assert.match(
+      html,
+      /Atlas couldn’t load your session\. Reload the page or sign in again\./,
+    );
+    assert.doesNotMatch(html, LOCAL_ONLY);
+    assert.doesNotMatch(
+      html,
+      /Local mode|enforces none|Employee|Administrator/,
+    );
+  }
 });
 
 const account = (session) =>

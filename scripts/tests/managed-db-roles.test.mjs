@@ -1027,6 +1027,8 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "held_directory_tokens.hold_until": "UPDATE",
     "held_directory_tokens.sealed": "UPDATE",
     "held_directory_tokens.updated_at": "UPDATE",
+    // DG-488: a person's Home mark moves forward in place (an upsert).
+    "home_visits.seen_at": "UPDATE",
     "login_attempts.expires_at": "UPDATE",
     "move_previews.expires_at": "UPDATE",
     "notification_settings.off_events": "UPDATE",

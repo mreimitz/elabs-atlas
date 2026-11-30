@@ -79,13 +79,13 @@ const tools = (illustrationBuild = {}) =>
     illustrationBuild,
   });
 
-test("the contract is 4.18.0 and bad-figure is a documented diagnostic code", () => {
-  assert.equal(MCP_CONTRACT_VERSION, "4.18.0");
+test("figure models came with contract 4.17.0 (now 4.19.0, DG-488) and bad-figure is a documented diagnostic code", () => {
+  assert.equal(MCP_CONTRACT_VERSION, "4.19.0");
   assert.match(DIAGNOSTIC_MEANINGS["bad-figure"], /figure/);
   const api = JSON.parse(
     readFileSync(`${root}schema/managed-api.v1.json`, "utf8"),
   );
-  assert.equal(api["x-managed-mcp"].serverInfo.version, "4.18.0");
+  assert.equal(api["x-managed-mcp"].serverInfo.version, "4.19.0");
   assert.match(
     readFileSync(`${root}schema/managed-api.v1.json`, "utf8"),
     /"bad-figure",\n {14}"bad-flow",/,

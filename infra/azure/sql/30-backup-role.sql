@@ -65,6 +65,10 @@ GRANT SELECT (subject_id, item_kind, item_id, area, folder_id, basis, placed_at)
 -- publications; after a restore every reader's next visit starts again as a
 -- first visit. The backup does not read them.
 
+-- public.home_visits (schema 114, DG-488): no access. A Home visit mark is
+-- per-person state; after a restore each person's next Home read starts
+-- again from 7 days back. The backup does not read it.
+
 -- Comments of the exported documents (DG-203, owner decision 2026-10-24):
 -- threads, entries (deleted ones as their stored tombstones), participants
 -- and the pictures entries use, read inside the snapshot; picture bytes are

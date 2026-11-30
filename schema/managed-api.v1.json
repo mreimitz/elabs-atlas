@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.43.0",
+    "version": "1.44.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -22423,6 +22423,210 @@
         "description": "Marks one of the caller's entries read; an entry already read stays read. No body, If-Match or Idempotency-Key. Another person's entry and an unknown id are the same 404 not-found. No audit row. Refused with 503 session-read-only during directory-outage grace. Browser session only."
       }
     },
+    "/api/v1/me/needs": {
+      "get": {
+        "operationId": "listNeeds",
+        "summary": "listNeeds",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-488",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NeedsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "What still waits on the caller (docs/managed-platform-contract.md, \"What needs you (DG-488)\"): one row per open cause, at most 20 rows, rows with an actor first, newest createdAt first, ties by id; total counts every row the caller has (each kind at most its bound). A row leaves when its cause is dealt with, never because an inbox entry was read (no read_at is read). Every row is checked at read against the caller's current access; a row that fails is neither listed nor counted. Administrator kinds (starter-content, orphaned-folders) are absent for everyone else. No query parameters (any is 400 invalid-request); If-Match and Idempotency-Key refused (400). Browser session only; the hosted MCP inbox verb needs is the same read for a personal API key's person. A read budget that runs out is capacity-exceeded. Reads only: no CSRF, ETag or audit."
+      }
+    },
+    "/api/v1/me/since": {
+      "get": {
+        "operationId": "listSince",
+        "summary": "listSince",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-488",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Rows to answer, 1 to 20 (default 5).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SincePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "What changed around the caller after their Home mark (docs/managed-platform-contract.md, \"Changed since your last visit (DG-488)\"), newest first, at most limit rows; total counts every row (at most 100); since is the mark the answer was cut at (7 days before the read without a mark). With nothing newer the answer is {items: [], since, total: 0}. Every row is checked at read against the caller's current access; a row that fails is neither listed nor counted. Only limit is accepted (400 invalid-request otherwise); If-Match and Idempotency-Key refused (400). The read never moves the mark. Browser session only; the hosted MCP inbox verb since is the same read for a personal API key's person and never moves the mark either. Reads only: no CSRF, ETag or audit."
+      }
+    },
+    "/api/v1/me/home/seen": {
+      "post": {
+        "operationId": "markHomeSeen",
+        "summary": "markHomeSeen",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-488",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Mark moved.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Moves the caller's Home mark (home_visits) to the database time of the request, never backwards. No body, query, If-Match or Idempotency-Key (400). No audit row. Refused with 503 session-read-only during directory-outage grace. Browser session only, and the only way the mark moves: no MCP tool calls it (x-managed-mcp.exclusions, family home-mark). A retry moves the mark to its own time."
+      }
+    },
     "/api/v1/documents/{documentId}/watch": {
       "get": {
         "operationId": "getDocumentWatch",
@@ -44713,6 +44917,232 @@
         "required": ["unread", "more"],
         "additionalProperties": false
       },
+      "NeedsPage": {
+        "type": "object",
+        "description": "DG-488: what still waits on the caller, one row per open cause.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/NeedsRow"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": ["items", "total"],
+        "additionalProperties": false
+      },
+      "NeedsRow": {
+        "type": "object",
+        "description": "One open cause. id is the cause key (<kind>:<id of the thing>, or starter-content and orphaned-folders), stable while the cause is open. actor is the one person who caused it, else null. count is 1 except template-update (stories still waiting) and orphaned-folders (folders, at most 100). createdAt is when the cause opened (the read's time for the administrator rows). excerpt is the mentioning or newest replying entry's text, one line of at most 200 characters, for mention and reply, else null. Exactly one subject field is present, except on the administrator rows, which have none. Titles, names and excerpts are user data.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "review-request",
+              "mention",
+              "reply",
+              "takeover-request",
+              "project-application",
+              "template-update",
+              "starter-content",
+              "orphaned-folders"
+            ]
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "displayName": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "displayName"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "excerpt": {
+            "type": ["string", "null"],
+            "maxLength": 200
+          },
+          "document": {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": ["documentId", "title"],
+            "additionalProperties": false
+          },
+          "project": {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": ["documentId", "title"],
+            "additionalProperties": false
+          },
+          "template": {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "publicationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": ["documentId", "title", "version", "publicationId"],
+            "additionalProperties": false
+          },
+          "folderPublication": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "name"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "kind", "actor", "count", "createdAt", "excerpt"],
+        "additionalProperties": false
+      },
+      "SincePage": {
+        "type": "object",
+        "description": "DG-488: what changed around the caller after their Home mark.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/SinceRow"
+            }
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": ["items", "since", "total"],
+        "additionalProperties": false
+      },
+      "SinceRow": {
+        "type": "object",
+        "description": "One change group. actor is the person behind it, else null (a share records no sharer, a release no person). target names what changed: a document, a folder, a project or a release (a release's id and title are its version). count is how many changes the row groups; at is the newest of them. Titles and names are user data.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "document-shared",
+              "folder-changes",
+              "project-update",
+              "watched-publication",
+              "product-update"
+            ]
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "displayName": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "displayName"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": ["document", "folder", "project", "release"]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": ["type", "id", "title"],
+            "additionalProperties": false
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": ["kind", "actor", "target", "count", "at"],
+        "additionalProperties": false
+      },
       "DocumentWatch": {
         "type": "object",
         "description": "DG-210: one person's notification choice for one document.",
@@ -48255,7 +48685,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.18.0"
+      "version": "4.19.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -49166,10 +49596,12 @@
           "getDocumentWatch",
           "setDocumentWatch",
           "getNotificationSettings",
-          "setNotificationSettings"
+          "setNotificationSettings",
+          "listNeeds",
+          "listSince"
         ],
         "actions": ["mcp.connect", "session.read", "document.read"],
-        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead), and the person's own DG-210 notification choices: watch (getDocumentWatch), set-watch (setDocumentWatch), settings (getNotificationSettings), set-settings (setNotificationSettings). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes. watch and set-watch need the comment policy's access to the document (its draft, or its current publication, readable by the person; not-found otherwise, an unknown document the same) and read or set only the person's own watch state (watch, mute or default); settings and set-settings read or replace only the person's own list of muted event kinds. These four answer exactly the routes' bodies ({state} and {offEvents}) and map every failure through writeError, as their routes do (E2a). Retry: no idempotencyKey (DG-343, 4.10.0): every write verb (mark-read, mark-all-read, set-watch, set-settings) only records the person's own state and is idempotent, so a repeat changes nothing; the tool is marked idempotent and a key is invalid-request."
+        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead), and the person's own DG-210 notification choices: watch (getDocumentWatch), set-watch (setDocumentWatch), settings (getNotificationSettings), set-settings (setNotificationSettings). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes. watch and set-watch need the comment policy's access to the document (its draft, or its current publication, readable by the person; not-found otherwise, an unknown document the same) and read or set only the person's own watch state (watch, mute or default); settings and set-settings read or replace only the person's own list of muted event kinds. These four answer exactly the routes' bodies ({state} and {offEvents}) and map every failure through writeError, as their routes do (E2a). Retry: no idempotencyKey (DG-343, 4.10.0): every write verb (mark-read, mark-all-read, set-watch, set-settings) only records the person's own state and is idempotent, so a repeat changes nothing; the tool is marked idempotent and a key is invalid-request. DG-488 (4.19.0) adds the person's own Home reads: needs (listNeeds) and since (listSince, limit 1 to 20, default 5), each the same service call as its route with apiKey: true through the MCP inbox adapter, each row checked at read as on the route; they answer the routes' bodies and map failures through domainError. since never moves the Home mark; no verb calls markHomeSeen (excluded, family home-mark)."
       },
       {
         "name": "history",
@@ -49859,6 +50291,13 @@
             "putSetupMail",
             "completeSetup"
           ]
+        },
+        {
+          "family": "home-mark",
+          "reason": "The Home last-visit mark moves only when the person opens Home in the browser; an assistant reading what changed (inbox verb since) must not move it, or the person would miss those changes on Home.",
+          "decided": "2026-11-30",
+          "decision": "Owner decision 2026-11-30 (DG-488): the last-visit mark lives on the server and only Home in the browser moves it; no MCP verb moves it",
+          "operations": ["markHomeSeen"]
         }
       ],
       "planned": [

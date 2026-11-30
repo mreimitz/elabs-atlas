@@ -622,8 +622,10 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/me/api-keys",
     "GET /api/v1/me/inbox",
     "GET /api/v1/me/inbox/unread",
+    "GET /api/v1/me/needs",
     "GET /api/v1/me/notification-settings",
     "GET /api/v1/me/recent",
+    "GET /api/v1/me/since",
     "GET /api/v1/personal",
     "GET /api/v1/proposals",
     "GET /api/v1/proposals/{proposalId}",
@@ -700,6 +702,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/folders/{folderId}/restore-deleted",
     "POST /api/v1/folders/{folderId}/template-imports",
     "POST /api/v1/me/api-keys",
+    "POST /api/v1/me/home/seen",
     "POST /api/v1/me/inbox/read-all",
     "POST /api/v1/me/inbox/{entryId}/read",
     "POST /api/v1/proposals",
@@ -3339,6 +3342,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-401 (contracts 1.40.0, 1.41.0, 1.43.0): the setup wizard runs before any person or
       // API key exists (owner decision 2026-11-30).
       setup: "2026-11-30",
+      // DG-488 (contract 1.44.0): only Home in the browser moves the Home mark (owner
+      // decision 2026-11-30).
+      "home-mark": "2026-11-30",
     },
   );
 
@@ -3403,6 +3409,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "setDocumentWatch",
         "getNotificationSettings",
         "setNotificationSettings",
+        // DG-488 (4.19.0): Home's two reads.
+        "listNeeds",
+        "listSince",
       ],
     ],
     // DG-335 E2a (4.1.0): the person's own watch and notification choices.
@@ -3418,6 +3427,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "setDocumentWatch",
         "getNotificationSettings",
         "setNotificationSettings",
+        // DG-488 (4.19.0): Home's two reads.
+        "listNeeds",
+        "listSince",
       ],
     ],
     [
@@ -5242,7 +5254,7 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.18.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.19.0");
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5306,7 +5318,9 @@ test("DG-403 run-due trigger: one POST outside /api, job token only, the answer 
 // DG-401 slice A (contract 1.40.0), slice B (1.41.0) and slice C1 (1.43.0),
 // owner decisions 2026-11-30.
 test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup cookie, excluded from MCP", () => {
-  assert.equal(contract.info.version, "1.43.0");
+  // 1.43.0 is slice C1's; DG-488's 1.44.0 landed on top and is the file's
+  // version.
+  assert.equal(contract.info.version, "1.44.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5805,6 +5819,72 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
   );
   for (const operationId of ["betterAuthSamlAcs", "betterAuthSamlMetadata"])
     assert.ok(auth.operations.includes(operationId), operationId);
-  // The MCP tool contract is the one B1 found (4.18.0 since DG-487).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.18.0");
+  // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
+  // since DG-488).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.19.0");
+});
+
+// DG-488 step 5 (contract 1.44.0, landed after 1.43.0; the DG-401 test pins the version;
+// tool contract 4.19.0): the Home reads.
+test("DG-488 Home reads: needs, since and seen are implemented; needs and since reach the inbox facade, seen stays off MCP", () => {
+  const expected = {
+    listNeeds: ["get", "/api/v1/me/needs", "NeedsPage"],
+    listSince: ["get", "/api/v1/me/since", "SincePage"],
+    markHomeSeen: ["post", "/api/v1/me/home/seen", null],
+  };
+  for (const [id, [method, path, page]] of Object.entries(expected)) {
+    const op = contract.paths[path]?.[method];
+    assert.equal(op?.operationId, id, id);
+    assert.equal(op["x-status"], "implemented", id);
+    assert.equal(op["x-work-item"], "DG-488", id);
+    assert.equal(op["x-authorization-action"], "session.read", id);
+    assert.deepEqual(op.security, [{ managedSession: [] }], id);
+    if (page)
+      assert.equal(
+        op.responses["200"].content["application/json"].schema.$ref,
+        `#/components/schemas/${page}`,
+        id,
+      );
+    else assert.ok(op.responses["204"], id);
+  }
+  const limit = contract.paths["/api/v1/me/since"].get.parameters;
+  assert.deepEqual(
+    limit.map((p) => [p.name, p.in, p.schema.minimum, p.schema.maximum]),
+    [["limit", "query", 1, 20]],
+  );
+  assert.deepEqual(contract.paths["/api/v1/me/needs"].get.parameters, []);
+  const seen = contract.paths["/api/v1/me/home/seen"].post;
+  assert.deepEqual(
+    seen.parameters.map((p) => p.$ref),
+    ["#/components/parameters/Csrf", "#/components/parameters/Origin"],
+  );
+  const { schemas } = contract.components;
+  assert.equal(schemas.NeedsPage.properties.items.maxItems, 20);
+  assert.equal(schemas.SincePage.properties.items.maxItems, 20);
+  assert.deepEqual(schemas.NeedsRow.properties.kind.enum, [
+    "review-request",
+    "mention",
+    "reply",
+    "takeover-request",
+    "project-application",
+    "template-update",
+    "starter-content",
+    "orphaned-folders",
+  ]);
+  assert.deepEqual(schemas.SinceRow.properties.kind.enum, [
+    "document-shared",
+    "folder-changes",
+    "project-update",
+    "watched-publication",
+    "product-update",
+  ]);
+  const mcp = contract["x-managed-mcp"];
+  assert.equal(mcp.serverInfo.version, "4.19.0");
+  const inbox = mcp.tools.find((t) => t.name === "inbox");
+  assert.deepEqual(inbox.operations.slice(-2), ["listNeeds", "listSince"]);
+  assert.match(inbox.authorization, /since never moves the Home mark/);
+  const tools = mcp.tools.flatMap((t) => t.operations ?? []);
+  assert.ok(!tools.includes("markHomeSeen"));
+  const mark = mcp.exclusions.excluded.find((e) => e.family === "home-mark");
+  assert.deepEqual(mark.operations, ["markHomeSeen"]);
 });

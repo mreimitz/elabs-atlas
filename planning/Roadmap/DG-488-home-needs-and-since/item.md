@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Home reads: what needs you and what changed since your last visit"
 description: "Two reads: the open items that wait on the person, one row per cause, which stay until the cause is dealt with; and the changes around them since their last visit to Home. Both reach MCP."
 tags: ["roadmap", "DG-488"]
-timestamp: "2026-11-30T18:50:00Z"
-status: "planned"
+timestamp: "2026-11-30T19:20:00Z"
+status: "active"
 release: "unscheduled"
 mcp: "in-item"
 ---

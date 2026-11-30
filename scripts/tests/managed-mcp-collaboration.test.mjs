@@ -25,6 +25,7 @@ import {
   writeError,
 } from "../../server/managed/routes/domain.mjs";
 import { mcpAdapter } from "../../server/managed/routes/mcp.mjs";
+import { mcpInboxAdapter } from "../../server/managed/routes/inbox.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 
 const contract = JSON.parse(
@@ -282,7 +283,8 @@ test("inbox follows the facade convention in group comments", () => {
   assert.equal(inbox.name, "inbox");
   assert.equal(inbox.group, "comments");
   assert.equal(inbox.annotations.destructiveHint, false);
-  assert.equal(inbox.cost, 1);
+  // DG-488: the Home reads weigh 2, the heaviest verb.
+  assert.equal(inbox.cost, 2);
   assert.deepEqual(Object.keys(inbox.facade.verbs), [
     "list",
     "unread",
@@ -293,8 +295,11 @@ test("inbox follows the facade convention in group comments", () => {
     "set-watch",
     "settings",
     "set-settings",
+    // DG-488: the Home reads.
+    "needs",
+    "since",
   ]);
-  for (const [verb, write] of [
+  for (const [verb, write, cost = 1] of [
     ["list", false],
     ["unread", false],
     ["mark-read", true],
@@ -303,9 +308,11 @@ test("inbox follows the facade convention in group comments", () => {
     ["set-watch", true],
     ["settings", false],
     ["set-settings", true],
+    ["needs", false, 2],
+    ["since", false, 2],
   ]) {
     assert.equal(inbox.writeFor({ verb }), write, verb);
-    assert.equal(inbox.costFor({ verb }), 1, verb);
+    assert.equal(inbox.costFor({ verb }), cost, verb);
     for (const code of inbox.facade.verbs[verb].errors)
       assert.ok(TOOL_ERROR_CODES.includes(code), `${verb} ${code}`);
   }
@@ -355,12 +362,104 @@ test("inbox verbs call the MCP inbox adapter as the key's person", async () => {
   ]);
 });
 
+// DG-488 step 5: the Home reads on the inbox facade.
+test("inbox needs and since take bounded arguments, refused before any call", () => {
+  const { adapter, calls } = recorder([...INBOX_METHODS, "needs", "since"]);
+  const tool = inboxFacade({ inbox: adapter, maxBodyBytes: 1 });
+  const validate = compileInput(tool.inputSchema).validate;
+  assert.equal(validate({ verb: "needs" }), true);
+  assert.equal(validate({ verb: "needs", limit: 5 }), false);
+  assert.equal(validate({ verb: "needs", cursor: "c" }), false);
+  assert.equal(validate({ verb: "since" }), true);
+  assert.equal(validate({ verb: "since", limit: 1 }), true);
+  assert.equal(validate({ verb: "since", limit: 20 }), true);
+  for (const limit of [0, 21, 100, 2.5, "5", null])
+    assert.equal(validate({ verb: "since", limit }), false, String(limit));
+  assert.equal(validate({ verb: "since", cursor: "c" }), false);
+  assert.equal(validate({ verb: "since", entryId: ENTRY }), false);
+  // The since bound narrows limit for since alone: list keeps 1 to 100.
+  assert.equal(validate({ verb: "list", limit: 100 }), true);
+  assert.equal(validate({ verb: "list", limit: 101 }), false);
+  assert.deepEqual(calls, []);
+});
+
+test("inbox needs and since call the adapter's Home reads as the key's person", async () => {
+  const needsPage = { items: [], total: 0 };
+  const sincePage = { items: [], since: "2026-11-30T00:00:00.000Z", total: 0 };
+  const { adapter, calls } = recorder([...INBOX_METHODS, "needs", "since"], {
+    needs: needsPage,
+    since: sincePage,
+  });
+  const tool = inboxFacade({ inbox: adapter, maxBodyBytes: 1 });
+  assert.deepEqual(await run(tool, { verb: "needs" }), {
+    verb: "needs",
+    ...needsPage,
+  });
+  assert.deepEqual(await run(tool, { verb: "since" }), {
+    verb: "since",
+    ...sincePage,
+  });
+  await run(tool, { verb: "since", limit: 12 });
+  assert.deepEqual(calls, [
+    ["needs", { actor: ACTOR }],
+    ["since", { actor: ACTOR, limit: 5 }],
+    ["since", { actor: ACTOR, limit: 12 }],
+  ]);
+  // An adapter without the Home reads answers as the routes without it: 503.
+  const bare = inboxFacade({
+    inbox: recorder(INBOX_METHODS).adapter,
+    maxBodyBytes: 1,
+  });
+  for (const verb of ["needs", "since"])
+    await assert.rejects(run(bare, { verb }), { code: "unavailable" });
+});
+
+test("the MCP inbox adapter reads Home with apiKey true and never moves the mark", async () => {
+  const calls = [];
+  const service = (name) => async (input) => {
+    calls.push([name, input]);
+    return { name };
+  };
+  const home = {
+    needs: { needs: service("needs") },
+    since: { since: service("since"), markSeen: service("markSeen") },
+  };
+  const paging = { pagination: { begin() {}, page() {} }, tenantId: "t" };
+  const inbox = recorder(INBOX_METHODS).adapter;
+  const adapter = mcpInboxAdapter({ inbox, ...paging, home });
+  assert.equal(adapter.markSeen, undefined);
+  await adapter.needs({ actor: ACTOR });
+  await adapter.since({ actor: ACTOR, limit: 7 });
+  const tool = inboxFacade({ inbox: adapter, maxBodyBytes: 1 });
+  await run(tool, { verb: "needs" });
+  await run(tool, { verb: "since" });
+  assert.deepEqual(calls, [
+    ["needs", { actor: ACTOR, apiKey: true }],
+    ["since", { actor: ACTOR, limit: 7, apiKey: true }],
+    ["needs", { actor: ACTOR, apiKey: true }],
+    ["since", { actor: ACTOR, limit: 5, apiKey: true }],
+  ]);
+  assert.ok(!calls.some(([name]) => name === "markSeen"));
+  // Without home, or with only one of the two reads, neither verb is carried.
+  for (const partial of [
+    undefined,
+    { needs: home.needs },
+    { since: home.since },
+  ]) {
+    const without = mcpInboxAdapter({ inbox, ...paging, home: partial });
+    assert.equal(without.needs, undefined);
+    assert.equal(without.since, undefined);
+  }
+});
+
 test("inbox failures map like the /me/inbox routes", () => {
   const inbox = inboxFacade({ inbox: {}, maxBodyBytes: 1 });
   assert.equal(inbox.mapErrorFor({ verb: "list" }), domainError);
   assert.equal(inbox.mapErrorFor({ verb: "unread" }), domainError);
   assert.equal(inbox.mapErrorFor({ verb: "mark-read" }), writeError);
   assert.equal(inbox.mapErrorFor({ verb: "mark-all-read" }), writeError);
+  assert.equal(inbox.mapErrorFor({ verb: "needs" }), domainError);
+  assert.equal(inbox.mapErrorFor({ verb: "since" }), domainError);
   const missing = writeError(new StoreError("not-found"));
   assert.deepEqual([missing.status, missing.code], [404, "not-found"]);
 });

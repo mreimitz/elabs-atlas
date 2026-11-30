@@ -171,12 +171,17 @@ test("activity and trash follow the convention in group documents", () => {
   assert.equal(all.trash.writeFor({ verb: "folders" }), false);
   assert.equal(all.trash.writeFor({ verb: "folder" }), false);
   assert.equal(all.trash.writeFor({ verb: "restore-folder" }), true);
-  assert.deepEqual(Object.keys(all.inbox.facade.verbs).slice(-4), [
+  // DG-488 (4.19.0) appended Home's reads needs and since after them.
+  assert.deepEqual(Object.keys(all.inbox.facade.verbs).slice(-6), [
     "watch",
     "set-watch",
     "settings",
     "set-settings",
+    "needs",
+    "since",
   ]);
+  assert.equal(all.inbox.writeFor({ verb: "needs" }), false);
+  assert.equal(all.inbox.writeFor({ verb: "since" }), false);
   assert.equal(all.inbox.writeFor({ verb: "watch" }), false);
   assert.equal(all.inbox.writeFor({ verb: "settings" }), false);
   assert.equal(all.inbox.writeFor({ verb: "set-watch" }), true);
@@ -711,11 +716,14 @@ test("the contract lists activity, trash and the inbox choices with their operat
     "getDeletedFolder",
     "restoreDeletedFolder",
   ]);
-  assert.deepEqual(byName("inbox").operations.slice(-4), [
+  // DG-488 (4.19.0) appended Home's reads listNeeds and listSince.
+  assert.deepEqual(byName("inbox").operations.slice(-6), [
     "getDocumentWatch",
     "setDocumentWatch",
     "getNotificationSettings",
     "setNotificationSettings",
+    "listNeeds",
+    "listSince",
   ]);
   const covered = new Set(
     ["activity", "trash", "inbox"].flatMap((name) => byName(name).operations),

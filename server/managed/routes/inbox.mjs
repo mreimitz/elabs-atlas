@@ -129,8 +129,16 @@ export const MCP_NOTIFICATION_METHODS = Object.freeze([
  * choice methods (MCP_NOTIFICATION_METHODS) it also carries `watch`,
  * `setWatch`, `settings` and `setSettings`, each the caller's own choice
  * (`subject_id` is the actor), the document read as reading its comments.
+ *
+ * DG-488: with `home` (`{ needs, since }`, the Home services homeAdapter
+ * takes) it also carries `needs` and `since`, the same service calls as GET
+ * /api/v1/me/needs and GET /api/v1/me/since with `apiKey: true`. It never
+ * carries `markSeen`: the MCP read never moves the Home mark (only POST
+ * /api/v1/me/home/seen from Home in the browser does). Without `home`, or
+ * with a home lacking either read, the `inbox` verbs `needs` and `since`
+ * answer service-unavailable.
  */
-export function mcpInboxAdapter({ inbox, pagination, tenantId } = {}) {
+export function mcpInboxAdapter({ inbox, pagination, tenantId, home } = {}) {
   if (
     MCP_INBOX_METHODS.some((name) => typeof inbox?.[name] !== "function") ||
     typeof pagination?.begin !== "function" ||
@@ -160,6 +168,15 @@ export function mcpInboxAdapter({ inbox, pagination, tenantId } = {}) {
           settings: ({ actor }) => inbox.settings({ actor, apiKey: true }),
           setSettings: ({ actor, offEvents }) =>
             inbox.setSettings({ actor, offEvents, apiKey: true }),
+        }
+      : {}),
+    // DG-488: the Home reads, same admission; never the mark.
+    ...(typeof home?.needs?.needs === "function" &&
+    typeof home?.since?.since === "function"
+      ? {
+          needs: ({ actor }) => home.needs.needs({ actor, apiKey: true }),
+          since: ({ actor, limit }) =>
+            home.since.since({ actor, limit, apiKey: true }),
         }
       : {}),
   });
@@ -324,6 +341,111 @@ function only(body, key) {
   return body[key];
 }
 
+/**
+ * DG-488 Home reads (home-needs-services.mjs, home-since-services.mjs;
+ * contract "What needs you (DG-488)" and "Changed since your last visit
+ * (DG-488)"), same transport rules as the inbox routes above:
+ *
+ * - `GET /api/v1/me/needs` → 200 `{ items, total }`; no query
+ * - `GET /api/v1/me/since?limit=` → 200 `{ items, since, total }`; `limit`
+ *   1 to 20, default 5
+ * - `POST /api/v1/me/home/seen` → 204; moves the caller's mark to now
+ *
+ * Browser session only: the adapter never forwards `apiKey`, so a personal
+ * API key reaches these reads only through `mcpInboxAdapter`'s `home`
+ * (the `inbox` verbs `needs` and `since`), which never moves the mark.
+ */
+export function homeAdapter({ needs, since } = {}) {
+  if (
+    typeof needs?.needs !== "function" ||
+    typeof since?.since !== "function" ||
+    typeof since?.markSeen !== "function"
+  )
+    throw new Error("Home routes require the needs and since services.");
+  return Object.freeze({
+    needs: ({ actor }) => needs.needs({ actor }),
+    since: ({ actor, limit }) => since.since({ actor, limit }),
+    markSeen: ({ actor }) => since.markSeen({ actor }),
+  });
+}
+
+const usableHome = (home) =>
+  ["needs", "since", "markSeen"].every(
+    (name) => typeof home?.[name] === "function",
+  );
+
+/** Presents `dependencies.home` as the read service. */
+function withHome(handler) {
+  return (context) => {
+    const home = context.dependencies?.home;
+    return handler({
+      ...context,
+      dependencies: {
+        ...context.dependencies,
+        reads: usableHome(home) ? home : undefined,
+      },
+    });
+  };
+}
+
+const SINCE_LIMIT = /^(?:[1-9]|1[0-9]|20)$/;
+
+/** GET /api/v1/me/needs (listNeeds) → `{ items, total }`; no query. */
+const listNeeds = withHome(
+  protectedRead({}, async ({ actor, reads }) => ({
+    body: await reads.needs({ actor }),
+  })),
+);
+
+/** GET /api/v1/me/since (listSince) → `{ items, since, total }`. */
+const listSince = withHome(
+  protectedRead(
+    {
+      query: {
+        limit: (value) => {
+          if (!SINCE_LIMIT.test(value)) throw invalid();
+          return Number(value);
+        },
+      },
+    },
+    async ({ actor, query, reads }) => ({
+      body: await reads.since({ actor, limit: query.limit ?? 5 }),
+    }),
+  ),
+);
+
+/** POST /api/v1/me/home/seen (markHomeSeen) → 204; the inbox mark rules. */
+async function markHomeSeen({ req, res, dependencies }) {
+  const cookies = managedCookies(req);
+  if (!cookies.session) throw anonymous();
+  const identity = dependencies?.identity,
+    home = dependencies?.home;
+  if (
+    typeof identity?.authenticate !== "function" ||
+    typeof identity?.authenticateUnsafe !== "function" ||
+    !usableHome(home)
+  )
+    throw unavailable();
+  try {
+    const actor = await identity.authenticateUnsafe({
+      origin: singleHeader(req, "origin"),
+      sessionToken: cookies.session,
+      csrfToken: singleHeader(req, "x-csrf-token"),
+    });
+    parseQuery(req.url);
+    if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
+    if (singleHeader(req, "if-match") !== undefined) throw invalid();
+    await home.markSeen({ actor });
+    res.writeHead(204);
+    res.end();
+  } catch (error) {
+    const mapped = writeError(error);
+    if (publicError(mapped).status === 401)
+      res.setHeader("Set-Cookie", clearedSessionCookies());
+    throw mapped;
+  }
+}
+
 const WATCH = "/api/v1/documents/{documentId}/watch",
   SETTINGS = "/api/v1/me/notification-settings";
 
@@ -351,6 +473,24 @@ export const inboxRoutes = defineRoutes([
     method: "POST",
     path: "/api/v1/me/inbox/{entryId}/read",
     handler: markInboxEntryRead,
+  },
+  {
+    name: "me-needs",
+    method: "GET",
+    path: "/api/v1/me/needs",
+    handler: listNeeds,
+  },
+  {
+    name: "me-since",
+    method: "GET",
+    path: "/api/v1/me/since",
+    handler: listSince,
+  },
+  {
+    name: "me-home-seen",
+    method: "POST",
+    path: "/api/v1/me/home/seen",
+    handler: markHomeSeen,
   },
   {
     name: "document-watch-read",

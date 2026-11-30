@@ -157,6 +157,9 @@ const verbLine = (verb, spec) =>
  * `result`, `operation` and an optional `arguments` text are the reference
  * docs/managed-mcp.md shows (tool-reference.mjs). DG-465: a verb with `longCall: true` gets
  * the protocol's longer call budget (`longCallFor`, protocol.mjs MCP_LONG_CALL_BUDGET_MS).
+ * DG-488: `bounds` (`{[argument]: schema}`, the verb's own arguments only) narrows a
+ * shared argument for that verb alone in its `allOf` branch (the inbox's `since` takes
+ * `limit` up to 20 where `list` takes up to 100), since one argument has one schema.
  */
 export function facade({
   name,
@@ -183,6 +186,12 @@ export function facade({
       properties[key] = schema;
       owner.set(key, [...(owner.get(key) ?? []), verb]);
     }
+  for (const [verb, spec] of Object.entries(verbs))
+    for (const key of Object.keys(spec.bounds ?? {}))
+      if (!Object.hasOwn(spec.properties ?? {}, key))
+        throw new Error(
+          `Facade ${name}: verb ${verb} bounds ${key}, not its argument.`,
+        );
   const inputSchema = {
     type: "object",
     properties,
@@ -201,6 +210,7 @@ export function facade({
           type: "object",
           properties: Object.fromEntries([
             ...(verbs[verb].required ?? []).map((key) => [key, true]),
+            ...Object.entries(verbs[verb].bounds ?? {}),
             ...foreign.map((key) => [key, false]),
           ]),
           required: verbs[verb].required ?? [],

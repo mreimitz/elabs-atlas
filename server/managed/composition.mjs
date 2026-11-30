@@ -45,7 +45,9 @@ import {
   shippedIconReader,
 } from "./product-from-catalog.mjs";
 import { createProjectServices } from "./project-services.mjs";
-import { inboxAdapter, mcpInboxAdapter } from "./routes/inbox.mjs";
+import { homeAdapter, inboxAdapter, mcpInboxAdapter } from "./routes/inbox.mjs";
+import { createHomeNeeds } from "./home-needs-services.mjs";
+import { createHomeSince } from "./home-since-services.mjs";
 import { createEventServices } from "./event-services.mjs";
 import { createEventStreamHub } from "./event-stream.mjs";
 import { createInbox, createNotifier } from "./notification-services.mjs";
@@ -1543,6 +1545,8 @@ function composeWith({
       // DG-261: the stage move publishes through the review services and
       // notifies through the notifier. A test seam whose content or folder
       // services lack the project methods leaves the routes 503.
+      // DG-488: the project services' application listing, for Home's needs.
+      let homeProjectServices = null;
       if (
         typeof contentServices.prepareProjectFile === "function" &&
         typeof folderServices.createProjectFolder === "function"
@@ -1557,6 +1561,7 @@ function composeWith({
           reviewServices,
           notifier,
         });
+        homeProjectServices = projectServices;
         const usedIn = (seams.createUsedIn ?? createUsedIn)(serviceConfig);
         dependencies.projects = projectAdapter({
           projects: projectServices,
@@ -1601,14 +1606,6 @@ function composeWith({
       // again at read time, paged with the read adapter's cursor pagination.
       const inboxServices = (seams.createInbox ?? createInbox)(catalogConfig);
       dependencies.inbox = inboxAdapter({
-        inbox: inboxServices,
-        pagination: cursors.pagination,
-        tenantId,
-      });
-      // DG-335: the same services for the hosted MCP inbox facade alone; this
-      // adapter admits the personal API key as its own person (the routes
-      // above never do). No route reads it; mcpAdapter takes it as `mcpInbox`.
-      dependencies.mcpInbox = mcpInboxAdapter({
         inbox: inboxServices,
         pagination: cursors.pagination,
         tenantId,
@@ -1884,23 +1881,81 @@ function composeWith({
       // same review service instance, the copies' text through the engine.
       // Review test doubles without the publication step leave the routes
       // unavailable (503).
+      let folderPublicationServices = null;
       if (
         seams.createFolderPublicationServices ||
         typeof reviewServices.publishDocumentProposal === "function"
-      )
-        dependencies.folderPublications = folderPublicationAdapter({
-          folderPublicationServices: (
-            seams.createFolderPublicationServices ??
-            createFolderPublicationServices
-          )({
-            ...serviceConfig,
-            loadEngine,
-            reviewServices,
-            // Owner request 2026-11-06: the people a published folder is
-            // limited to are asked about and mapped as a sharing change is.
-            people: folderServices.people,
-          }),
+      ) {
+        folderPublicationServices = (
+          seams.createFolderPublicationServices ??
+          createFolderPublicationServices
+        )({
+          ...serviceConfig,
+          loadEngine,
+          reviewServices,
+          // Owner request 2026-11-06: the people a published folder is
+          // limited to are asked about and mapped as a sharing change is.
+          people: folderServices.people,
         });
+        dependencies.folderPublications = folderPublicationAdapter({
+          folderPublicationServices,
+        });
+      }
+      // DG-488 Home reads: what needs the caller (each kind from the
+      // service that owns its rule) and what changed since their mark.
+      const method = (service, name) =>
+        typeof service?.[name] === "function"
+          ? (input) => service[name](input)
+          : undefined;
+      const homeServices = {
+        needs: createHomeNeeds({
+          ...catalogConfig,
+          peers: {
+            proposals: ({ actor }) =>
+              readServices.scan({
+                actor,
+                collection: "proposals",
+                filters: { reviewer: true, status: "submitted" },
+                position: null,
+                limit: 50,
+              }),
+            folderPublications: folderPublicationServices
+              ? ({ actor }) =>
+                  folderPublicationServices.list({ actor, role: "reviewer" })
+              : undefined,
+            starterContent: method(starterContentServices, "status"),
+            orphanedFolders:
+              typeof folderServices.listOrphanedFolders === "function"
+                ? ({ actor }) =>
+                    folderServices.listOrphanedFolders({
+                      actor,
+                      position: null,
+                      limit: 100,
+                    })
+                : undefined,
+            projectApplications: homeProjectServices
+              ? ({ actor, documentId }) =>
+                  homeProjectServices.listApplications({
+                    actor,
+                    documentId,
+                    status: "open",
+                  })
+              : undefined,
+          },
+        }),
+        since: createHomeSince(catalogConfig),
+      };
+      dependencies.home = homeAdapter(homeServices);
+      // DG-335: the inbox services for the hosted MCP inbox facade alone; this
+      // adapter admits the personal API key as its own person (the routes
+      // above never do). No route reads it; mcpAdapter takes it as `mcpInbox`.
+      // DG-488: it also carries the Home reads (needs, since), never the mark.
+      dependencies.mcpInbox = mcpInboxAdapter({
+        inbox: inboxServices,
+        pagination: cursors.pagination,
+        tenantId,
+        home: homeServices,
+      });
       // DG-73 step 4 move preview and commit over one move service instance.
       dependencies.moves = moveAdapter({
         // DG-256: a sub-product move writes its parents' `children` through

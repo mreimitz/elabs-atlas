@@ -168,8 +168,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   assert.equal(at104.at(-1), "104-subject-key-guards.sql");
   // DG-399: 113 adds auth."atlasSsoMember" (111, 112, 114, 115 and 117 are
   // other items': DG-401 slice A, DG-487, DG-401 slices B and C1); DG-398:
-  // 116 adds the invitation link's token hash.
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 117);
+  // 116 adds the invitation link's token hash; 118 is DG-488's.
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 118);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -234,13 +234,15 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // Public tables that migrations after 107 add on purpose (the subtests
   // below apply every migration): 110 (DG-397 B3) adds email_invitations;
   // 111 (DG-479) adds document_search_parts and search_lexicon; the DG-401
-  // setup migration adds setup_state and deployment_settings.
+  // setup migration adds setup_state and deployment_settings; 118 (DG-488)
+  // adds home_visits.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
     "search_lexicon",
     "setup_state",
     "deployment_settings",
+    "home_visits",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

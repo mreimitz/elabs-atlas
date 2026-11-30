@@ -62,6 +62,12 @@ GRANT SELECT, INSERT, UPDATE ON public.subject_invitations TO atlas_runtime;
 -- consumed once, never deleted.
 GRANT SELECT, INSERT, UPDATE ON public.email_invitations TO atlas_runtime;
 
+-- Home visit marks (schema 114, DG-488): one row per person, inserted on the
+-- first POST /api/v1/me/home/seen and moved forward by every later one (an
+-- upsert of seen_at only); never deleted.
+GRANT SELECT, INSERT ON public.home_visits TO atlas_runtime;
+GRANT UPDATE (seen_at) ON public.home_visits TO atlas_runtime;
+
 -- Personal API keys (schema 10): created, used and revoked, never deleted.
 -- UPDATE is also needed by the subject_api_keys and audit_sign_out_api_keys
 -- triggers on every suspension, forced sign-out and loss of eligibility.

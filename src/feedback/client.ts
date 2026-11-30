@@ -491,3 +491,15 @@ export function feedbackClient(): FeedbackClient {
   shared ??= createFeedbackClient();
   return shared;
 }
+
+/**
+ * Puts `next` in place of the shared client and returns the one it replaced (`null`: none yet).
+ * The Settings preview (development builds) points it at its in-memory sample server.
+ */
+export function replaceFeedbackClient(
+  next: FeedbackClient | null,
+): FeedbackClient | null {
+  const previous = shared;
+  shared = next;
+  return previous;
+}

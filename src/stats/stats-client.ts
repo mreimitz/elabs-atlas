@@ -127,3 +127,15 @@ export function statsClient(): StatsClient {
   shared ??= createStatsClient();
   return shared;
 }
+
+/**
+ * Puts `next` in place of the shared client and returns the one it replaced (`null`: none yet).
+ * The Settings preview (development builds) points it at its in-memory sample server.
+ */
+export function replaceStatsClient(
+  next: StatsClient | null,
+): StatsClient | null {
+  const previous = shared;
+  shared = next;
+  return previous;
+}

@@ -503,3 +503,15 @@ export function announcementsClient(): AnnouncementsClient {
   shared ??= createAnnouncementsClient();
   return shared;
 }
+
+/**
+ * Puts `next` in place of the shared client and returns the one it replaced (`null`: none yet).
+ * The Settings preview (development builds) points it at its in-memory sample server.
+ */
+export function replaceAnnouncementsClient(
+  next: AnnouncementsClient | null,
+): AnnouncementsClient | null {
+  const previous = shared;
+  shared = next;
+  return previous;
+}

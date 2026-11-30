@@ -135,9 +135,8 @@ async function newPage(browser, size, theme = LIGHT_THEME) {
 }
 
 async function openSettings(page, account) {
-  if ((page.viewportSize()?.width ?? 1440) < 768) {
-    await page.getByRole("button", { name: "Toggle Sidebar" }).click();
-  }
+  // A phone reaches the account row through the sidebar sheet ("Menu", DG-422).
+  if ((page.viewportSize()?.width ?? 1440) < 768) await openSidebar(page);
   await page.getByRole("button", { name: account }).click();
   await page.getByRole("menuitem", { name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
@@ -311,7 +310,7 @@ async function sessionlessPreview(browser) {
     check(
       `${label}: the sample administrator sees every section`,
       names.join("|") ===
-        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Updates|GitHub backup",
+        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Updates|GitHub backup",
       names.join("|"),
     );
     if (size === "phone") {
@@ -434,10 +433,11 @@ async function sessionlessPreview(browser) {
       );
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
-      // Leaving the preview puts the session-less app back exactly as it was.
+      // Leaving the preview puts the session-less app back exactly as it was. What Home reads
+      // from then on is the session-less app's own, not the preview's.
+      inPreview = false;
       await page.getByRole("link", { name: "Back to Atlas" }).click();
       await expect(page).toHaveURL(/#home$/);
-      inPreview = false;
       const again = await openSettings(page, NO_SESSION_ROW);
       check(
         `${label}: back without a session, Personal says the keys could not be loaded again`,

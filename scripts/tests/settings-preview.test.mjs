@@ -1,8 +1,8 @@
 /**
  * The Settings preview with sample data (`#dev/settings-preview`, review round 2 of
- * 2026-10-04): local mode never serves personal API keys or the administration routes (only a
- * hosted Atlas does), so a development build shows those Settings sections against an
- * in-memory sample server.
+ * 2026-10-04): without a session Atlas reads no personal API keys, activity, feedback or
+ * administration routes, so a development build shows those Settings sections against an
+ * in-memory sample server that answers every read their tabs make.
  *
  * Every answer of that server is validated against the agreed 2026-10-04 shapes
  * (helpers/settings-ui-shapes.mjs) or schema/managed-api.v1.json, every request it accepts
@@ -393,6 +393,87 @@ test("an employee gets 404, a server without the routes 401, a command without C
     server.fetch("/api/v1/me/api-keys", { signal: controller.signal }),
     (error) => error.name === "AbortError",
   );
+});
+
+test("the preview answers every read its tabs make: Activity, My feedback, Statistics, Feedback, Announcements", async () => {
+  const server = ui.createPreviewServer({ now: () => NOW });
+  // The real clients, with their strict readers: an answer they refuse fails here.
+  const stats = ui.createStatsClient(server.fetch);
+  const feedback = ui.createFeedbackClient(server.fetch);
+  const announcements = ui.createAnnouncementsClient(server.fetch);
+  const activity = await stats.personalActivity();
+  assert.equal(activity.days.length, 30);
+  assert.equal(activity.days.at(-1).date, "2026-10-04");
+  assert.equal(
+    activity.totals.viewsUser,
+    activity.days.reduce((sum, day) => sum + day.viewsUser, 0),
+  );
+  const platform = await stats.platformStatistics();
+  assert.equal(platform.days.length, 30);
+  assert.ok(platform.totals.activeUsers > 0);
+  // No sample submissions: a row's screenshot is an image the page would load from a server.
+  assert.deepEqual(await feedback.mine(), []);
+  assert.deepEqual(await feedback.adminList(), { items: [], nextCursor: null });
+  assert.deepEqual((await feedback.settings()).settings, {
+    repository: null,
+    tokenSet: false,
+    tokenHint: null,
+    updatedAt: null,
+    updatedBy: null,
+  });
+  assert.deepEqual(await feedback.fixNotices(), []);
+  const overview = await announcements.overview();
+  assert.equal(overview.email, false);
+  assert.ok(overview.recipients >= 1);
+  // An employee still reads their own activity and feedback; Administration is 404.
+  server.role = "employee";
+  assert.equal((await stats.personalActivity()).days.length, 30);
+  assert.deepEqual(await feedback.mine(), []);
+  assert.deepEqual(await refusal(stats.platformStatistics()), {
+    status: 404,
+    code: "not-found",
+  });
+  assert.deepEqual(await refusal(announcements.overview()), {
+    status: 404,
+    code: "not-found",
+  });
+  // "Not offered": none of them is mounted.
+  server.offered = false;
+  assert.deepEqual(await refusal(stats.personalActivity()), {
+    status: 401,
+    code: "authentication-required",
+  });
+  assert.deepEqual(await refusal(feedback.mine()), {
+    status: 401,
+    code: "authentication-required",
+  });
+});
+
+test("the preview page points the statistics, feedback and announcements clients at its sample server", () => {
+  const source = readFileSync(
+    `${root}/src/settings/preview/settings-preview.tsx`,
+    "utf8",
+  );
+  for (const name of ["Stats", "Feedback", "Announcements"]) {
+    assert.match(
+      source,
+      new RegExp(
+        `replace${name}Client\\(\\s*create${name}Client\\(server\\.fetch\\)`,
+      ),
+      `the preview replaces the ${name} client with one on its sample server`,
+    );
+    assert.match(
+      source,
+      new RegExp(`replace${name}Client\\(\\w+\\);`),
+      `leaving the preview puts the previous ${name} client back`,
+    );
+  }
+  // The swap hands back the client it replaced.
+  const sample = ui.createStatsClient(() => Promise.reject(new Error("x")));
+  const before = ui.statsClient();
+  assert.equal(ui.replaceStatsClient(sample), before);
+  assert.equal(ui.statsClient(), sample);
+  assert.equal(ui.replaceStatsClient(before), sample);
 });
 
 test("the Settings stores read 'not available' from a server without the routes and the list when offered", async () => {

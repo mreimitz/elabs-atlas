@@ -1,9 +1,10 @@
 /**
  * `#dev/settings-preview` (development builds only; review round 2 of 2026-10-04): an in-memory
- * stand-in for the routes behind Settings → Personal → API keys and Settings → Administration.
- * Local mode never serves those routes (it has no accounts; only a hosted Atlas does), so this
- * lets the sections be tried in local mode with sample people, keys and folders. Nothing leaves
- * the page: `fetch` below answers from memory, and everything is dropped with the preview.
+ * stand-in for the routes behind Settings → Personal (API keys, My feedback), Settings → Activity
+ * and Settings → Administration (Users, Statistics, Feedback, Announcements). Without a session
+ * Atlas has no account to read them for, so this lets the sections be tried with sample people,
+ * keys, folders, activity and feedback. Nothing leaves the page: `fetch` below answers from
+ * memory, and everything is dropped with the preview.
  *
  * It answers the shapes agreed on 2026-10-04 exactly (the real client and its strict guards
  * read them) and enforces what the servers enforce: five active keys, one-line suspension
@@ -59,7 +60,7 @@ export interface PreviewServer {
   fetch: typeof fetch;
   /** Who the sample person is; only an administrator gets the administration routes. */
   role: PreviewRole;
-  /** `false`: answer like a server without these routes (401), as local mode always is. */
+  /** `false`: answer like a server without these routes (401). */
   offered: boolean;
 }
 
@@ -404,12 +405,16 @@ export function createPreviewServer(
       path === "/api/v1/me/api-keys" || path.startsWith("/api/v1/me/api-keys/");
     const adminPath =
       path.startsWith("/api/v1/admin/") || path.startsWith("/api/v1/recovery/");
+    // Settings → Activity and Personal → My feedback read these for everyone signed in.
+    const personalPath =
+      path === "/api/v1/me/activity" || path === "/api/v1/feedback/mine";
     // A server without these routes answers the foundation's anonymous 401.
-    if (!(keysPath || adminPath) || !server.offered)
+    if (!(keysPath || adminPath || personalPath) || !server.offered)
       return refuse(401, "authentication-required");
     if (method !== "GET" && headers.get("X-CSRF-Token") !== PREVIEW_CSRF_TOKEN)
       return refuse(403, "csrf-invalid");
     if (keysPath) return apiKeys(method, path, body);
+    if (personalPath) return personal(method, url);
     // A non-administrator gets 404 for every administration request, like an unknown path.
     if (server.role !== "platform-administrator")
       return refuse(404, "not-found");
@@ -509,7 +514,102 @@ export function createPreviewServer(
       if (!folder) return refuse(404, "not-found");
       return handOver(folder, headers, body);
     }
+    if (method === "GET") {
+      const read = administrationReads(url);
+      if (read) return read;
+    }
     return refuse(404, "not-found");
+  }
+
+  /** Thirty sample days, oldest first and ending today (UTC), with their totals. */
+  function sampleActivity<K extends string>(
+    query: URLSearchParams,
+    counts: readonly K[],
+    scale: number,
+  ): Response {
+    // The screens ask for one window only; the servers refuse any other.
+    if (query.get("window") !== "30d") return refuse(400, "invalid-request");
+    const today = Math.floor(now() / DAY) * DAY;
+    const days = Array.from({ length: 30 }, (_, index) => ({
+      date: new Date(today - (29 - index) * DAY).toISOString().slice(0, 10),
+      ...(Object.fromEntries(
+        counts.map((key, k) => [
+          key,
+          (((index + 1) * (k + 3)) % (k + 5)) * scale,
+        ]),
+      ) as Record<K, number>),
+    }));
+    const totals = Object.fromEntries(
+      counts.map((key) => [key, days.reduce((sum, day) => sum + day[key], 0)]),
+    );
+    return answer(200, { window: "30d", days, totals });
+  }
+
+  function personal(method: string, url: URL): Response {
+    if (method !== "GET") return refuse(404, "not-found");
+    if (url.pathname === "/api/v1/me/activity")
+      return sampleActivity(
+        url.searchParams,
+        [
+          "viewsUser",
+          "viewsMcp",
+          "assetsViewed",
+          "commentsCreated",
+          "commentsResolved",
+          "revisions",
+        ],
+        1,
+      );
+    // No sample submissions: every row shows its screenshot, an image the page would load from
+    // a server, and the preview reaches none.
+    return answer(200, { items: [], nextCursor: null });
+  }
+
+  /**
+   * Administration › Statistics, Feedback and Announcements, read-only: the preview has no
+   * GitHub repository and no mailbox, so it answers like a server where neither is set up.
+   */
+  function administrationReads(url: URL): Response | null {
+    switch (url.pathname) {
+      case "/api/v1/admin/statistics":
+        return sampleActivity(
+          url.searchParams,
+          [
+            "viewsUser",
+            "viewsMcp",
+            "uniqueViewers",
+            "activeUsers",
+            "commentsCreated",
+            "commentsResolved",
+            "revisions",
+          ],
+          4,
+        );
+      case "/api/v1/admin/feedback":
+        return answer(200, { items: [], nextCursor: null });
+      case "/api/v1/admin/feedback-settings":
+        return answer(200, {
+          repository: null,
+          tokenSet: false,
+          tokenHint: null,
+          updatedAt: null,
+          updatedBy: null,
+        });
+      case "/api/v1/admin/feedback-fix-notices":
+        return answer(200, { releases: [] });
+      case "/api/v1/admin/announcements":
+        return answer(200, {
+          recipients: Math.max(
+            1,
+            people.filter((p) => p.status === "active").length,
+          ),
+          email: false,
+          releases: [],
+          announcements: [],
+        });
+      default:
+        return null;
+    }
   }
 
   /** The sample directory: Atlas people are matched by name, the rest are not yet known. */

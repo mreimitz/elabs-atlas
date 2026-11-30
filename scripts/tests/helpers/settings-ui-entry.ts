@@ -104,6 +104,22 @@ export {
 } from "@elabs-ai/components-ui";
 export { ThemeProvider } from "@elabs-ai/components-tokens";
 export { appThemes, LIGHT_THEME } from "../../../src/themes/app-theme";
+// The clients of Activity, Statistics, Feedback and Announcements, which the preview replaces.
+export {
+  createStatsClient,
+  replaceStatsClient,
+  statsClient,
+} from "../../../src/stats/stats-client";
+export {
+  createFeedbackClient,
+  feedbackClient,
+  replaceFeedbackClient,
+} from "../../../src/feedback/client";
+export {
+  createAnnouncementsClient,
+  announcementsClient,
+  replaceAnnouncementsClient,
+} from "../../../src/settings/announcements-client";
 // The Settings preview with sample data (`#dev/settings-preview`, review round 2).
 export {
   PREVIEW_CSRF_TOKEN,

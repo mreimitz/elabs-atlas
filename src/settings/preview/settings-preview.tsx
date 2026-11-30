@@ -1,10 +1,10 @@
 /**
- * `#dev/settings-preview` (development builds only; review round 2 of 2026-10-04). The local
- * workspace has no accounts, so its Settings cannot show the sections that belong to a hosted
- * Atlas: Personal → API keys, the hosted MCP connection and, for administrators, Users
- * (with roles and folder handover), and local mode never serves their routes. This page opens the real
- * Settings dialog with a sample session and answers its requests from `createPreviewServer`,
- * in memory: nothing is saved or sent anywhere. "Not offered" shows what Settings shows when a
+ * `#dev/settings-preview` (development builds only; review round 2 of 2026-10-04). Without a
+ * session Settings cannot show the sections that belong to a signed-in person: Personal → API
+ * keys and My feedback, Activity, the hosted MCP connection and, for administrators, Users (with
+ * roles and folder handover), Statistics, Feedback and Announcements. This page opens the real
+ * Settings dialog with a sample session and answers every request its tabs make from
+ * `createPreviewServer`, in memory: nothing is saved or sent anywhere. "Not offered" shows what Settings shows when a
  * server does not serve those routes.
  *
  * While the page is shown the managed client is the preview's own; leaving the page puts the
@@ -26,6 +26,18 @@ import {
 } from "@elabs-ai/components-ui";
 import { createOperationsPreview } from "./operations-preview";
 import { createManagedClient } from "../../managed/client";
+import {
+  createFeedbackClient,
+  replaceFeedbackClient,
+} from "../../feedback/client";
+import {
+  createStatsClient,
+  replaceStatsClient,
+} from "../../stats/stats-client";
+import {
+  createAnnouncementsClient,
+  replaceAnnouncementsClient,
+} from "../announcements-client";
 import { apiKeysActions } from "../../managed/api-keys/store";
 import { configureManaged, managedClient } from "../../managed/store";
 import { toHash } from "../../routes/use-hash";
@@ -52,7 +64,7 @@ export const PREVIEW_LABELS = {
   eyebrow: "Development preview",
   title: "Settings with sample data",
   description:
-    "Try the Settings sections that need a hosted Atlas: your API keys, the hosted MCP connection and, for administrators, Users (with roles and folder handover).",
+    "Try the Settings sections that need a signed-in person: your API keys, feedback and activity, the hosted MCP connection and, for administrators, Users (with roles and folder handover), Statistics, Feedback and Announcements.",
   notice: "Sample data only. Nothing you do here is saved or sent to a server.",
   noticeDetail:
     "This page runs without a session, so a sample server stands in for a hosted Atlas. When a server does not offer a section, Settings shows it as not available, which “Not offered” shows below.",
@@ -110,15 +122,24 @@ function Preview() {
   const [mode, setMode] = useState<ServerMode>("offered");
   const opener = useRef<HTMLButtonElement>(null);
 
-  // The Settings sections read `managedClient()`: point it at the sample server while this page
-  // is shown, and put the previous one back when it goes.
+  // The Settings sections read `managedClient()` and the statistics, feedback and announcements
+  // clients: point all four at the sample server while this page is shown, and put the previous
+  // ones back when it goes.
   useEffect(() => {
     const previous = managedClient();
     configureManaged({ client: createManagedClient(server.fetch) });
+    const stats = replaceStatsClient(createStatsClient(server.fetch));
+    const feedback = replaceFeedbackClient(createFeedbackClient(server.fetch));
+    const announcements = replaceAnnouncementsClient(
+      createAnnouncementsClient(server.fetch),
+    );
     apiKeysActions.reset();
     setReady(true);
     return () => {
       configureManaged({ client: previous });
+      replaceStatsClient(stats);
+      replaceFeedbackClient(feedback);
+      replaceAnnouncementsClient(announcements);
       apiKeysActions.reset();
     };
   }, [server]);

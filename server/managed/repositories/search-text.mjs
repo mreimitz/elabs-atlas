@@ -44,6 +44,41 @@ const PART_TYPES = new Set([
   "card",
 ]);
 const PART_ROWS_MAX = 2000;
+/**
+ * DG-498: the most text one flush statement carries, in characters: the part
+ * rows' texts, or the words. A save stays within it and flushes in one
+ * statement; a larger flush (a backfill batch of large documents) is split
+ * into statements of at most this much, plus one part or word past it at
+ * most.
+ */
+export const SEARCH_FLUSH_TEXT_MAX = 4_000_000;
+
+const partText = (part) =>
+  (part.id?.length ?? 0) +
+  part.label.length +
+  part.body.length +
+  part.foldedLabel.length +
+  part.foldedIdentifiers.length +
+  part.foldedBody.length;
+
+/** `items` in order, cut into runs of at most `SEARCH_FLUSH_TEXT_MAX` characters (each run holds one at least). */
+function chunked(items, size) {
+  const chunks = [];
+  let chunk = [];
+  let total = 0;
+  for (const item of items) {
+    const n = size(item);
+    if (chunk.length && total + n > SEARCH_FLUSH_TEXT_MAX) {
+      chunks.push(chunk);
+      chunk = [];
+      total = 0;
+    }
+    chunk.push(item);
+    total += n;
+  }
+  if (chunk.length) chunks.push(chunk);
+  return chunks;
+}
 
 function checked({
   documentId,
@@ -169,7 +204,10 @@ export function searchTextRepositories(tx) {
   /**
    * DG-479: the part rows and words of each row this transaction wrote, by
    * document and source; the last write of a row wins. Stored by `flush`
-   * just before COMMIT, after every row write, in one statement.
+   * just before COMMIT, after every row write, in one statement (DG-498: or
+   * in size-bounded statements, `SEARCH_FLUSH_TEXT_MAX`). A flush resets the
+   * stage: a row written after it (after a dry run's constraint check runs
+   * the flush early) is staged again and stored by a flush of its own.
    */
   const pending = new Map();
   let flushing = false;
@@ -177,7 +215,9 @@ export function searchTextRepositories(tx) {
    * `index`'s part rows and words to store for the row `values` names, or
    * none (`index` null). The caller deleted the row's old part rows in this
    * transaction: in UPSERT_INDEXED's CTE, with DELETE_PARTS, or not at all
-   * for a row just inserted.
+   * for a row just inserted. DG-498: a write with no index (null, or
+   * undefined before schema 111) drops what an earlier write of the row
+   * staged.
    */
   function stage(values, index) {
     const [documentId, source, revisionId] = values;
@@ -193,28 +233,38 @@ export function searchTextRepositories(tx) {
   async function flush() {
     const rows = [...pending.values()];
     pending.clear();
+    flushing = false;
     if (rows.length === 0) return;
-    const parts = rows.flatMap((row) =>
-      row.index.parts.map((part) => ({ row, part })),
+    const parts = chunked(
+      rows.flatMap((row) => row.index.parts.map((part) => ({ row, part }))),
+      ({ part }) => partText(part),
     );
-    const words = [...new Set(rows.flatMap((row) => row.index.words))].sort();
-    await tx.query(INSERT_PARTS_AND_WORDS, [
-      parts.map(({ row }) => row.documentId),
-      parts.map(({ row }) => row.source),
-      parts.map(({ part }) => part.ordinal),
-      parts.map(({ row }) => row.revisionId),
-      parts.map(({ part }) => part.type),
-      parts.map(({ part }) => part.id),
-      parts.map(({ part }) => part.label),
-      parts.map(({ part }) => part.body),
-      parts.map(({ part }) => part.foldedLabel),
-      parts.map(({ part }) => part.foldedIdentifiers),
-      parts.map(({ part }) => part.foldedBody),
-      "simple",
-      SEARCH_LANGUAGE,
-      ...WEIGHTS.slice(1),
-      words,
-    ]);
+    // The words stay sorted across the statements, so the lexicon locks are
+    // still taken in one order and two flushes never deadlock.
+    const words = chunked(
+      [...new Set(rows.flatMap((row) => row.index.words))].sort(),
+      (word) => word.length,
+    );
+    for (let n = 0; n < Math.max(parts.length, words.length); n++) {
+      const some = parts[n] ?? [];
+      await tx.query(INSERT_PARTS_AND_WORDS, [
+        some.map(({ row }) => row.documentId),
+        some.map(({ row }) => row.source),
+        some.map(({ part }) => part.ordinal),
+        some.map(({ row }) => row.revisionId),
+        some.map(({ part }) => part.type),
+        some.map(({ part }) => part.id),
+        some.map(({ part }) => part.label),
+        some.map(({ part }) => part.body),
+        some.map(({ part }) => part.foldedLabel),
+        some.map(({ part }) => part.foldedIdentifiers),
+        some.map(({ part }) => part.foldedBody),
+        "simple",
+        SEARCH_LANGUAGE,
+        ...WEIGHTS.slice(1),
+        words[n] ?? [],
+      ]);
+    }
   }
   return {
     searchText: {
@@ -230,6 +280,7 @@ export function searchTextRepositories(tx) {
             "INSERT INTO document_search_text(document_id,source,revision_id,publication_id,title_text,body_text,extracted) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (document_id,source) DO UPDATE SET revision_id=EXCLUDED.revision_id,publication_id=EXCLUDED.publication_id,title_text=EXCLUDED.title_text,body_text=EXCLUDED.body_text,extracted=EXCLUDED.extracted,updated_at=clock_timestamp()",
             values,
           );
+          stage(values, index);
           return;
         }
         // The old part rows go in the upsert's CTE.

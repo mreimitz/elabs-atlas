@@ -856,3 +856,94 @@ test("migration 111 rebuilds the index under the lock, resumably, and identicall
   });
   assert.deepEqual(await h.snapshot(), built);
 });
+
+test("DG-498: a dry run writes the staged part rows before its constraint check, and a flush past the statement budget stores every part", async (t) => {
+  const h = await harness(t, "flush");
+  const { db } = h;
+  const book = await h.create("Handbook", "doc", HANDBOOK);
+  const stored = await h.partsOf(book, "head");
+  assert.ok(stored.length > 0);
+  const revisionId = (await h.row(book)).head_revision_id;
+  // 400 parts of 12,000-character bodies: about 9.6 million characters, past
+  // SEARCH_FLUSH_TEXT_MAX, so the flush takes more than one statement.
+  const body = "flushed ".repeat(1_500);
+  const letters = (n) =>
+    Array.from({ length: 4 }, (_, i) =>
+      String.fromCharCode(97 + (Math.floor(n / 26 ** i) % 26)),
+    ).join("");
+  const words = Array.from({ length: 300 }, (_, n) => `dgflush${letters(n)}`);
+  const parts = Array.from({ length: 400 }, (_, ordinal) => ({
+    ordinal,
+    type: "section",
+    id: `s${ordinal}`,
+    label: `Section ${ordinal}`,
+    body,
+    foldedLabel: `section ${ordinal}`,
+    foldedIdentifiers: `s${ordinal}`,
+    foldedBody: body,
+  }));
+  const write = (tx) =>
+    tx.searchText.upsert({
+      documentId: book,
+      source: "head",
+      revisionId,
+      publicationId: null,
+      titleText: "handbook",
+      bodyText: "flushed",
+      extracted: true,
+      index: {
+        title: "handbook",
+        labels: "section",
+        identifiers: "s",
+        bodies: "flushed",
+        truncated: false,
+        parts,
+        words,
+      },
+    });
+  const count = async (q) =>
+    Number(
+      (
+        await q.query(
+          "SELECT count(*) AS n FROM document_search_parts WHERE document_id=$1 AND source='head'",
+          [book],
+        )
+      ).rows[0].n,
+    );
+
+  // The dry run: the part rows are in the transaction when the deferred
+  // constraints fire; the rollback takes them away again.
+  const dryRun = new Error("dry run");
+  let inside = null;
+  await assert.rejects(
+    h.store.transaction(async (tx) => {
+      await write(tx);
+      await tx.checkDeferredConstraints();
+      inside = await count(tx);
+      throw dryRun;
+    }),
+    (error) => error.cause === dryRun,
+  );
+  assert.equal(
+    inside,
+    400,
+    "the staged part rows were written before the check",
+  );
+  assert.deepEqual(await h.partsOf(book, "head"), stored);
+  assert.deepEqual(await h.lexicon(words.slice(0, 3)), []);
+
+  // The save: every part once, in order, and every word.
+  await h.store.transaction(async (tx) => {
+    await write(tx);
+  });
+  const saved = await h.partsOf(book, "head");
+  assert.deepEqual(
+    saved.map((p) => p.ordinal),
+    Array.from({ length: 400 }, (_, i) => i),
+  );
+  assert.ok(
+    saved.every((p) => p.body === body && p.revision_id === revisionId),
+  );
+  assert.deepEqual(await h.lexicon(words), words.toSorted());
+  assert.equal(await count(db), 400);
+});

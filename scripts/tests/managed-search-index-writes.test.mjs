@@ -10,11 +10,17 @@
  *   inserts words in two statements, so two such transactions can never wait on each other's
  *   words in crossed order. The part rows go in the same statement, after every row write and
  *   before COMMIT, so the statement count does not grow.
+ *
+ * DG-498: the write path's edges. A dry run's constraint check stores the staged rows first; a
+ * row written after that flush is staged again; the last write of a row without an index drops
+ * what it staged; a flush larger than `SEARCH_FLUSH_TEXT_MAX` goes in several statements with the
+ * words still in one order; `beforeCommit` refuses a read transaction however it is called.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import { SEARCH_FLUSH_TEXT_MAX } from "../../server/managed/repositories/search-text.mjs";
 import {
   SEARCH_VECTOR_TEXT_MAX,
   searchIndexRowOf,
@@ -199,4 +205,158 @@ test("a transaction without an indexed row write adds no statement", async (t) =
     ).length,
     0,
   );
+});
+
+const isFlush = (s) => /INSERT INTO search_lexicon/.test(s.text);
+/** The flush's arrays, by name (INSERT_PARTS_AND_WORDS: `$1` document to `$11` folded body, `$17` words). */
+const flushArrays = (s) => ({
+  documents: s.values[0],
+  ordinals: s.values[2],
+  labels: s.values[6],
+  bodies: s.values[7],
+  words: s.values[16],
+});
+
+test("DG-498: a dry run's constraint check stores the staged part rows and words before it checks", async (t) => {
+  const { store, statements } = fakeStore(t);
+  const dryRun = new Error("dry run");
+  await assert.rejects(
+    store.transaction(async (tx) => {
+      await tx.searchText.upsert(rowOf("head", ["bravo", "alpha"]));
+      await tx.checkDeferredConstraints();
+      throw dryRun;
+    }),
+    (error) => error.cause === dryRun,
+  );
+  const texts = statements.map((s) => s.text);
+  const flush = statements.findIndex(isFlush);
+  const check = texts.indexOf("SET CONSTRAINTS ALL IMMEDIATE");
+  assert.ok(check > 0, "the constraint check ran");
+  assert.ok(
+    flush >= 0 && flush < check,
+    "the staged rows were written before the deferred constraints fired",
+  );
+  assert.deepEqual(flushArrays(statements[flush]).words, ["alpha", "bravo"]);
+  assert.equal(texts.at(-1), "ROLLBACK");
+});
+
+test("DG-498: a save that checks its constraints early still flushes once", async (t) => {
+  const { store, statements } = fakeStore(t);
+  await store.transaction(async (tx) => {
+    await tx.searchText.upsert(rowOf("head", ["alpha"]));
+    await tx.checkDeferredConstraints();
+  });
+  assert.equal(statements.filter(isFlush).length, 1);
+  assert.equal(statements.at(-1).text, "COMMIT");
+});
+
+test("DG-498: a row written after the flush is staged again and stored before COMMIT", async (t) => {
+  const { store, statements } = fakeStore(t);
+  await store.transaction(async (tx) => {
+    await tx.searchText.upsert(rowOf("head", ["alpha"]));
+    await tx.checkDeferredConstraints();
+    await tx.searchText.upsert(rowOf("publication", ["zulu"]));
+  });
+  const flushes = statements.filter(isFlush);
+  assert.equal(flushes.length, 2, "one flush per stage");
+  assert.deepEqual(flushArrays(flushes[0]).words, ["alpha"]);
+  assert.deepEqual(flushArrays(flushes[1]).words, ["zulu"]);
+  const texts = statements.map((s) => s.text);
+  assert.ok(
+    texts.lastIndexOf(flushes[1].text) < texts.indexOf("COMMIT"),
+    "before COMMIT",
+  );
+});
+
+test("DG-498: the last write of a row without an index drops what an earlier write staged", async (t) => {
+  for (const index of [null, undefined]) {
+    const { store, statements } = fakeStore(t);
+    await store.transaction(async (tx) => {
+      await tx.searchText.upsert(rowOf("head", ["stale"]));
+      await tx.searchText.upsert({ ...rowOf("head", ["stale"]), index });
+    });
+    assert.equal(
+      statements.filter(isFlush).length,
+      0,
+      `no part rows or words after a last write with index ${index}`,
+    );
+    t.mock.restoreAll();
+  }
+});
+
+test("DG-498: a flush larger than the statement budget is split, every part and word once, the words in order", async (t) => {
+  const { store, statements } = fakeStore(t);
+  // Two rows of 200 parts with 12,000-character bodies (about 9.6 million characters), and
+  // 400,000 words of ten letters (4.4 million characters with the row's own).
+  const body = "b".repeat(12_000);
+  const big = (source, offset) => {
+    const row = rowOf(source, ["alpha"]);
+    row.index.parts = Array.from({ length: 200 }, (_, ordinal) => ({
+      ...part(ordinal, `p${offset + ordinal}`),
+      body,
+      foldedBody: body,
+    }));
+    return row;
+  };
+  const letters = (n) =>
+    Array.from({ length: 10 }, (_, i) =>
+      String.fromCharCode(97 + (Math.floor(n / 26 ** i) % 26)),
+    ).join("");
+  const many = Array.from({ length: 400_000 }, (_, n) => letters(n));
+  await store.transaction(async (tx) => {
+    const head = big("head", 0);
+    head.index.words = many;
+    await tx.searchText.upsert(head);
+    await tx.searchText.upsert(big("publication", 200));
+  });
+  const flushes = statements.filter(isFlush).map(flushArrays);
+  assert.ok(flushes.length > 1, `${flushes.length} flush statement(s)`);
+  for (const flush of flushes) {
+    const partText = flush.labels.reduce(
+      (sum, label, n) => sum + 3 * label.length + 2 * flush.bodies[n].length,
+      0,
+    );
+    assert.ok(
+      partText <= SEARCH_FLUSH_TEXT_MAX + 2 * body.length + 64,
+      `${partText} characters of part rows in one statement`,
+    );
+    const wordText = flush.words.reduce((sum, word) => sum + word.length, 0);
+    assert.ok(
+      wordText <= SEARCH_FLUSH_TEXT_MAX + 40,
+      `${wordText} characters of words in one statement`,
+    );
+  }
+  const labels = flushes.flatMap((flush) => flush.labels);
+  assert.equal(labels.length, 400);
+  assert.equal(new Set(labels).size, 400);
+  const words = flushes.flatMap((flush) => flush.words);
+  const expected = [...new Set([...many, "alpha"])].sort();
+  assert.equal(words.length, expected.length);
+  assert.ok(
+    words.every((word, n) => word === expected[n]),
+    "every word once, sorted across the statements",
+  );
+  assert.equal(statements.at(-1).text, "COMMIT");
+});
+
+test("DG-498: beforeCommit calls the write guard itself, however it is called", async (t) => {
+  const { store, statements } = fakeStore(t);
+  await assert.rejects(
+    store.read(async (tx) => {
+      const { beforeCommit } = tx;
+      beforeCommit(async () => {});
+    }),
+    { code: "read-only-transaction" },
+  );
+  let ran = 0;
+  await store.transaction(async (tx) => {
+    const { beforeCommit } = tx;
+    beforeCommit(async () => {
+      ran++;
+      await tx.query("UPDATE t SET a=1");
+    });
+  });
+  assert.equal(ran, 1);
+  const texts = statements.map((s) => s.text);
+  assert.ok(texts.indexOf("UPDATE t SET a=1") < texts.lastIndexOf("COMMIT"));
 });

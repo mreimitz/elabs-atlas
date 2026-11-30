@@ -206,14 +206,29 @@ export function createPostgresStore(options = {}) {
       const guard = () => {
         if (!active || terminal) throw new StoreError("transaction-closed");
       };
+      // The write guard. DG-498: `beforeCommit` calls it directly, not
+      // through `this`, so a callback is refused in a read transaction
+      // however the method is called.
+      const write = () => {
+        guard();
+        if (readOnly) throw new StoreError("read-only-transaction");
+      };
+      // DG-479: the work registered with `tx.beforeCommit`, in registration
+      // order, each callback once (DG-498: a dry run's constraint check runs
+      // it early, so the commit finds it done). A callback registered while
+      // these run joins the queue. Callers skip it when nothing is queued, so
+      // a transaction without such work takes no extra turn of the event loop.
+      const runBeforeCommit = async () => {
+        if (pending) throw new StoreError("transaction-unawaited-query");
+        while (before.length) await before.shift()();
+      };
       const tx = attachRepositories({
         [UNSETTLED]: () => pending,
         [STATEMENT_FAILED]: () => statementFailed,
         policyEpoch: policy.epoch,
         [STORE_SCHEMA]: storeSchema,
         write() {
-          guard();
-          if (readOnly) throw new StoreError("read-only-transaction");
+          write();
         },
         policyWrite() {
           this.write();
@@ -258,15 +273,18 @@ export function createPostgresStore(options = {}) {
         // as one statement. A callback that throws, or a rollback, skips the
         // rest.
         beforeCommit(callback) {
-          this.write();
+          write();
           if (typeof callback !== "function")
             throw new StoreError("invalid-input");
           before.push(callback);
         },
         // A dry run's last step before it rolls back: the deferred constraint triggers that
         // COMMIT would fire run now, so the dry run fails exactly where the save would.
+        // DG-498: the `beforeCommit` work runs first, as COMMIT would run it, so the
+        // staged search part rows and lexicon words are written and checked too.
         async checkDeferredConstraints() {
           guard();
+          if (before.length) await runBeforeCommit();
           pending++;
           try {
             await send("SET CONSTRAINTS ALL IMMEDIATE");
@@ -308,11 +326,8 @@ export function createPostgresStore(options = {}) {
       });
       stage = "callback";
       const value = await fn(tx);
-      if (before.length) {
-        if (pending) throw new StoreError("transaction-unawaited-query");
-        // Still the callback's work: a failure here reports stage "callback".
-        for (const callback of before) await callback();
-      }
+      // Still the callback's work: a failure here reports stage "callback".
+      if (before.length) await runBeforeCommit();
       terminal = true;
       if (pending) throw new StoreError("transaction-unawaited-query");
       if (readOnly) {

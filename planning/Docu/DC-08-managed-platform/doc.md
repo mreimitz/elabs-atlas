@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-30T17:37:06Z"
+timestamp: "2026-11-30T18:19:43Z"
 status: "current"
 ---
 
@@ -2206,6 +2206,26 @@ Completed 2026-11-29. Roadmap item: [DG-391](/Roadmap/completed/DG-391-release-s
 **Where the code lives:**
 
 - `scripts/release/`
+
+### DG-397 — Personal sign-in with Better Auth
+
+Completed 2026-11-30. Roadmap item: [DG-397](/Roadmap/completed/DG-397-personal-sign-in-with/item.md).
+
+**Shipped:** A deployment without a corporate identity provider runs for one person through a Better Auth adapter of the identity port: an owner account with email and password, an optional passkey, optional Google sign-in (on only when both Google keys are set), and further people admitted only by an administrator's email invitation; every sign-in ends in an ordinary Atlas session with the standard cookies, and deleting the engine account ends that session within the re-check window. Commits ac652dd9, 31ff1856, 8021fd14, fd2ff75b, 6460157f, 7d486c0e, 402b8fc2 (migration 110, contract 1.30.0), 337c28dc; browser proof scripts/tests/managed-personal-sign-in-browser.mjs 24/24 twice on 2026-11-30; DB suite managed-better-auth green.
+
+**Planned vs delivered:** People other than the owner are admitted by an invitation by email (owner decision 2026-11-30), which needed migration 110 and a refusal in the engine's user-create hook, so a refused person leaves no rows; this was not in the original plan.; The browser proof runs on a throwaway deployment started by pnpm dev:managed --ephemeral --identity better-auth; account deletion is driven by SQL in that throwaway database because no browser path deletes an engine account.; GET /api/auth/login redirects over http only to the identity's own origin, so the loopback sign-in page works in the browser proof; production origins are https and unchanged.
+
+**Known gaps:** The Google browser leg with a real Google OAuth client moved to DG-456 (pilot acceptance); Google sign-in is covered by unit and DB tests only.; Removing a passkey from Settings is not built; the owner can add one and sign in with it.; Cancelling a person's open email invitations together with the person stays an open question (owner 2026-11-30); an administrator cancels one by hand.
+
+**Where the code lives:**
+
+- `server/managed/identity-port/`
+- `server/managed/routes/auth.mjs`
+- `server/managed/migrations/110-email-invitations.sql`
+- `src/shell/`
+- `src/managed/admin/`
+- `src/settings/personal-tab.tsx`
+- `scripts/dev-managed.mjs`
 
 ### DG-408 — Heading ids on the remaining write paths
 

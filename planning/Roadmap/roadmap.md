@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T18:59:49Z"
+timestamp: "2026-11-30T19:01:36Z"
 status: "active"
 ---
 
@@ -88,7 +88,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
 * [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `active`
 * [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `active`
-* [DG-397-personal-sign-in-with](DG-397-personal-sign-in-with/item.md) — Personal sign-in with Better Auth · `active`
 * [DG-398-team-sign-in-invite](DG-398-team-sign-in-invite/item.md) — Team sign-in: invite anyone by email · `planned`
 * [DG-399-enterprise-single-sign-on](DG-399-enterprise-single-sign-on/item.md) — Enterprise single sign-on over OIDC or SAML · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
@@ -426,6 +425,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-389-release-versions-image-labels](completed/DG-389-release-versions-image-labels/item.md) — Release versions, image labels and the release manifest · `done`
 * [DG-390-builder-image-and-the](completed/DG-390-builder-image-and-the/item.md) — Builder image and the atlas command · `done`
 * [DG-391-release-scripts-channels-and](completed/DG-391-release-scripts-channels-and/item.md) — Release scripts, channels and the upgrade check · `done`
+* [DG-397-personal-sign-in-with](completed/DG-397-personal-sign-in-with/item.md) — Personal sign-in with Better Auth · `done`
 * [DG-407-document-reader-keyboard-focus](completed/DG-407-document-reader-keyboard-focus/item.md) — Document reader: keyboard focus follows section links · `done`
 * [DG-408-remaining-heading-id-writes](completed/DG-408-remaining-heading-id-writes/item.md) — Heading ids on the remaining write paths · `done`
 * [DG-409-research-create-design-line](completed/DG-409-research-create-design-line/item.md) — Research bundle walk: Create writes no design line · `done`

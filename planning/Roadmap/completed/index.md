@@ -286,6 +286,7 @@
 * [Release versions, image labels and the release manifest](DG-389-release-versions-image-labels/) - Browse release versions, image labels and the release manifest.
 * [Builder image and the atlas command](DG-390-builder-image-and-the/) - Browse builder image and the atlas command.
 * [Release scripts, channels and the upgrade check](DG-391-release-scripts-channels-and/) - Browse release scripts, channels and the upgrade check.
+* [Personal sign-in with Better Auth](DG-397-personal-sign-in-with/) - Browse personal sign-in with better auth.
 * [Document reader: keyboard focus follows section links](DG-407-document-reader-keyboard-focus/) - Browse document reader: keyboard focus follows section links.
 * [Heading ids on the remaining write paths](DG-408-remaining-heading-id-writes/) - Browse heading ids on the remaining write paths.
 * [Research bundle walk: Create writes no design line](DG-409-research-create-design-line/) - Browse research bundle walk: create writes no design line.

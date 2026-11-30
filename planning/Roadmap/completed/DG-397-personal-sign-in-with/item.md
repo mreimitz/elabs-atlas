@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Personal sign-in with Better Auth"
 description: "A deployment without any corporate identity provider works for one person: an owner account with a password and, optionally, a passkey, through a Better Auth adapter of the identity port."
 tags: ["roadmap", "DG-397"]
-timestamp: "2026-11-30T23:00:00Z"
-status: "active"
+timestamp: "2026-11-30T18:19:43Z"
+status: "done"
 depends_on: ["DG-395", "DG-396"]
 mcp: "excluded: sign-in and administration are not offered over MCP (owner 2026-11-08)"
 ---
@@ -21,11 +21,11 @@ An open-source Atlas must start on a laptop or a small server without a Microsof
 
 ## Milestones
 
-- [ ] Better Auth adapter: the six needs of contract D6 (UUID identifiers, registered kind, route mount, pool rule, own table schema, sign-out rule)
-- [ ] Owner account with email and password; sign-in ends in an Atlas session with the standard cookies
-- [ ] Optional passkey for the owner account
-- [ ] Optional sign-in with Google (owner 2026-11-29): on when `ATLAS_AUTH_GOOGLE_CLIENT_ID` and `ATLAS_AUTH_GOOGLE_CLIENT_SECRET` are both set; a deployment without them starts with email and password only
-- [ ] Browser proof of sign-in, sign-out and account deletion
+- [x] Better Auth adapter: the six needs of contract D6 (UUID identifiers, registered kind, route mount, pool rule, own table schema, sign-out rule)
+- [x] Owner account with email and password; sign-in ends in an Atlas session with the standard cookies
+- [x] Optional passkey for the owner account
+- [x] Optional sign-in with Google (owner 2026-11-29): on when `ATLAS_AUTH_GOOGLE_CLIENT_ID` and `ATLAS_AUTH_GOOGLE_CLIENT_SECRET` are both set; a deployment without them starts with email and password only
+- [x] Browser proof of sign-in, sign-out and account deletion
 
 ## Acceptance
 

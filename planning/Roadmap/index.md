@@ -55,7 +55,6 @@
 * [Convert the first edition from a fork to an edition repository](DG-394-convert-the-first-edition/) - Browse convert the first edition from a fork to an edition repository.
 * [Identity port with the Entra adapter](DG-395-identity-port-with-the/) - Browse identity port with the entra adapter.
 * [Subject key for more than one identity provider](DG-396-subject-key-for-more/) - Browse subject key for more than one identity provider.
-* [Personal sign-in with Better Auth](DG-397-personal-sign-in-with/) - Browse personal sign-in with better auth.
 * [Team sign-in: invite anyone by email](DG-398-team-sign-in-invite/) - Browse team sign-in: invite anyone by email.
 * [Enterprise single sign-on over OIDC or SAML](DG-399-enterprise-single-sign-on/) - Browse enterprise single sign-on over oidc or saml.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.

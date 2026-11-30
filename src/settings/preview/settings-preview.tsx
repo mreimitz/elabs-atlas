@@ -68,7 +68,7 @@ export const PREVIEW_LABELS = {
   open: "Open Settings",
   back: "Back to Atlas",
   signOut: "This is a preview: signing out does nothing here.",
-  managedOnly: "The preview runs in local mode only",
+  managedOnly: "The preview runs only without a session",
   managedOnlyDetail:
     "You are signed in to a hosted Atlas: its Settings show what this server really offers.",
 } as const;

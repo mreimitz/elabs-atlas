@@ -464,6 +464,7 @@ test("the preview page says it is sample data and refuses a real managed session
     ),
   );
   assert.ok(managed.includes(ui.PREVIEW_LABELS.managedOnly));
+  assert.doesNotMatch(managed, /local mode/i);
   assert.ok(!managed.includes(ui.PREVIEW_LABELS.notice));
   assert.ok(!managed.includes("Open Settings"));
 });
@@ -471,15 +472,15 @@ test("the preview page says it is sample data and refuses a real managed session
 test("the Settings browser regression clicks only switches the preview has", () => {
   // scripts/tests/settings-browser.mjs needs a browser and a dev server, so it is not part of
   // `pnpm test`: a renamed preview switch would surface there only as a 30 s timeout. Every
-  // radio its `localPreview` step clicks by name must be one the preview renders, and a name
+  // radio its `sessionlessPreview` step clicks by name must be one the preview renders, and a name
   // inside another one ("Offered" in "Not offered") must be matched exactly, or Playwright's
   // strict mode refuses the two matches.
   const source = readFileSync(
     `${root}/scripts/tests/settings-browser.mjs`,
     "utf8",
   );
-  const start = source.indexOf("async function localPreview(");
-  assert.ok(start >= 0, "settings-browser.mjs has no localPreview step");
+  const start = source.indexOf("async function sessionlessPreview(");
+  assert.ok(start >= 0, "settings-browser.mjs has no sessionlessPreview step");
   const step = source.slice(start, source.indexOf("\n}\n", start));
   const labels = [
     ...Object.values(ui.PREVIEW_LABELS.roles),
@@ -491,7 +492,7 @@ test("the Settings browser regression clicks only switches the preview has", () 
     name: /name:\s*"([^"]+)"/.exec(options)?.[1],
     exact: /exact:\s*true/.test(options),
   }));
-  assert.ok(clicked.length > 0, "localPreview clicks no preview switch");
+  assert.ok(clicked.length > 0, "sessionlessPreview clicks no preview switch");
   for (const { name, exact } of clicked) {
     assert.ok(labels.includes(name), `"${name}" is not a preview switch`);
     const inside = labels.some(
@@ -504,8 +505,25 @@ test("the Settings browser regression clicks only switches the preview has", () 
   for (const label of Object.values(ui.PREVIEW_LABELS.servers))
     assert.ok(
       clicked.some((click) => click.name === label),
-      `localPreview never clicks "${label}"`,
+      `sessionlessPreview never clicks "${label}"`,
     );
+});
+
+test("the Settings browser regression finds the session-less app by what it really says", () => {
+  // DG-113 slice 10: the preview opens from Settings with no session (a failed probe), so the
+  // browser steps name that account row and the API keys note. Both must be the product's own
+  // text, or the steps would only time out in a browser.
+  const source = readFileSync(
+    `${root}/scripts/tests/settings-browser.mjs`,
+    "utf8",
+  );
+  const row = /const NO_SESSION_ROW = \/(.+)\/;/.exec(source)?.[1];
+  assert.ok(row, "settings-browser.mjs has no NO_SESSION_ROW");
+  const { name, email } = ui.accountUser(null);
+  assert.match(`${name} ${email}`, new RegExp(row));
+  const keys = /const NO_SESSION_KEYS =\s*"([^"]+)";/.exec(source)?.[1];
+  assert.equal(keys, ui.SESSION_UNAVAILABLE_LABELS.apiKeys);
+  assert.doesNotMatch(source, /Local workspace|needs no key|localPreview/);
 });
 
 test("Personal without a session points to the preview in a development build; managed does not", () => {

@@ -121,6 +121,7 @@ export {
   PersonalTab,
 } from "../../../src/settings/personal-tab";
 export { SESSION_UNAVAILABLE_LABELS } from "../../../src/shell/session-unavailable";
+export { accountUser } from "../../../src/shell/access-section";
 export {
   ABOUT_LABELS,
   AboutTab,

@@ -8,7 +8,7 @@
  * administrator, and the Move dialog's groups read like the sidebar's areas.
  *
  * Wave-2 review (DG-56/DG-72/DG-73/DG-82): the sign-in screen after `#signin-refused` and
- * `#signin-unavailable` (and local mode ignoring them); a colleague's shared Personal subfolder
+ * `#signin-unavailable` (and a failed session probe ignoring them); a colleague's shared Personal subfolder
  * read by its own name; Users in name order with suspended people marked; Roles not counting a
  * suspended administrator; the handover explanation; command dialogs that cannot be dismissed
  * while in flight and their precise 409/412 sentences; one-line reasons with a visible limit;
@@ -33,7 +33,7 @@
  * built by the test fixtures and validated against schema/managed-api.v1.json or the agreed
  * shapes (helpers/settings-ui-shapes.mjs); it fails if a managed page calls a local
  * `/api/workspace|catalog|components` route. Not part of `pnpm test` (it needs a browser and
- * a running server). `localPreview` opens `#dev/settings-preview`, which a development
+ * a running server). `sessionlessPreview` opens `#dev/settings-preview`, which a development
  * server (`vite`, `pnpm dev`) serves; a production build has no such page:
  *
  *   pnpm exec vite --port <any free port> --strictPort &
@@ -78,6 +78,11 @@ const DARK_THEME = THEME_NAMES.dark;
 const THEME_PREFERENCE_KEY = `${ORGANIZATION_PACK.manifest.theme.storagePrefix}-theme-preference`;
 /** `text` as a literal inside a regular expression. */
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The account row when the session probe failed (DG-113 slice 10; `accountUser(null)`). */
+const NO_SESSION_ROW = /Atlas workspace Account details unavailable/;
+/** What Personal says about API keys with no session (`SESSION_UNAVAILABLE_LABELS.apiKeys`). */
+const NO_SESSION_KEYS =
+  "Atlas couldn’t load your session, so your API keys aren’t shown. Reload the page or sign in again.";
 /** The account row of the signed-in test user ("<name> <organization> workspace"). */
 const ACCOUNT_ROW = new RegExp(
   `Dana Example ${escapeRegExp(ORGANIZATION_PACK.manifest.organization.name)} workspace`,
@@ -255,10 +260,12 @@ async function keysLanding(page) {
 
 /**
  * `#dev/settings-preview` in a development build: the real Settings dialog with a sample
- * session, answered by the in-memory sample server. Nothing may reach the network: no
- * `/api/v1`, `/api/auth` or `/mcp` request at all, before or after the page is left.
+ * session, answered by the in-memory sample server. The page runs only without a session, so
+ * the session probe is answered 503 (DG-113 slice 10: before, the local workspace reached it).
+ * Nothing may reach the network from the preview: no `/api/v1`, `/api/auth` or `/mcp` request
+ * from opening it until it is left.
  */
-async function localPreview(browser) {
+async function sessionlessPreview(browser) {
   for (const [size, theme] of [
     ["desktop", LIGHT_THEME],
     ["desktop", DARK_THEME],
@@ -266,16 +273,26 @@ async function localPreview(browser) {
   ]) {
     const label = `preview-${size}-${theme === DARK_THEME ? "dark" : "bright"}`;
     const page = await newPage(browser, size, theme);
+    let inPreview = false;
     const network = [];
     page.on("request", (request) => {
       const path = new URL(request.url()).pathname;
-      if (/^\/api\/(v1|auth)\//.test(path) || path === "/mcp")
+      if (inPreview && (/^\/api\/(v1|auth)\//.test(path) || path === "/mcp"))
         network.push(`${request.method()} ${path}`);
     });
+    // The probe fails: the app opens with no session (`gateOutcome`).
+    await page.route(/\/api\/session$/, (route) =>
+      route.fulfill(fail(503, "service-unavailable")),
+    );
     await page.goto(`${base}/#home`);
-    // Local Personal links to the preview (development builds only).
-    const local = await openSettings(page, /Local workspace Not signed in/);
-    await local.getByRole("button", { name: "Open the preview" }).click();
+    // Personal without a session links to the preview (development builds only).
+    const sessionless = await openSettings(page, NO_SESSION_ROW);
+    check(
+      `${label}: Personal says the API keys could not be loaded`,
+      await sessionless.getByText(NO_SESSION_KEYS).isVisible(),
+    );
+    inPreview = true;
+    await sessionless.getByRole("button", { name: "Open the preview" }).click();
     await expect(page).toHaveURL(/#dev\/settings-preview$/);
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await expect(dialog).toBeVisible();
@@ -417,13 +434,14 @@ async function localPreview(browser) {
       );
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
-      // Leaving the preview puts local mode back exactly as it was.
+      // Leaving the preview puts the session-less app back exactly as it was.
       await page.getByRole("link", { name: "Back to Atlas" }).click();
       await expect(page).toHaveURL(/#home$/);
-      const again = await openSettings(page, /Local workspace Not signed in/);
+      inPreview = false;
+      const again = await openSettings(page, NO_SESSION_ROW);
       check(
-        `${label}: back in local mode, Personal explains keys again`,
-        await again.getByText("needs no key", { exact: false }).isVisible(),
+        `${label}: back without a session, Personal says the keys could not be loaded again`,
+        await again.getByText(NO_SESSION_KEYS).isVisible(),
       );
       await page.keyboard.press("Escape");
     } else {
@@ -434,7 +452,7 @@ async function localPreview(browser) {
       }
     }
     check(
-      `${label}: nothing reached a server (/api/v1, /api/auth, /mcp)`,
+      `${label}: the preview reached no server (/api/v1, /api/auth, /mcp)`,
       network.length === 0,
       network.join(", "),
     );
@@ -2427,8 +2445,8 @@ const SIGN_IN_NOTICES = {
  * The sign-in callback sends a refused browser sign-in to `/#signin-refused` and an
  * undecidable one to `/#signin-unavailable`. Managed mode is mocked: `/api/session` answers 401
  * `authentication-required` and `/api/auth/login` a stub page, so "Try again" is observed
- * without leaving the test. A signed-in managed session drops a stale notice unshown; local
- * mode (the real dev server) must not change at all.
+ * without leaving the test. A signed-in managed session drops a stale notice unshown; a failed
+ * probe (503) opens the app with the address unchanged.
  */
 async function signInNotices(browser) {
   for (const [notice, size, theme] of [
@@ -2540,20 +2558,23 @@ async function signInNotices(browser) {
     );
     await page.context().close();
   }
-  // Local mode is unchanged: the hash is an unknown route (Home) and stays as it is.
+  // A failed probe (503) opens the app: the hash is an unknown route (Home) and stays as it is.
   {
-    const label = "sign-in-notice-local";
+    const label = "sign-in-notice-probe-failed";
     const page = await newPage(browser, "desktop");
+    await page.route(/\/api\/session$/, (route) =>
+      route.fulfill(fail(503, "service-unavailable")),
+    );
     await page.goto(`${base}/#signin-refused`);
     await expect(
-      page.getByRole("button", { name: /Local workspace Not signed in/ }),
+      page.getByRole("button", { name: NO_SESSION_ROW }),
     ).toBeVisible();
     const state = await page.evaluate(() => ({
       hash: window.location.hash,
       screen: document.querySelectorAll('[data-slot="sign-in-screen"]').length,
     }));
     check(
-      `${label}: local mode ignores the notice and keeps its address`,
+      `${label}: a failed probe ignores the notice and keeps its address`,
       state.hash === "#signin-refused" && state.screen === 0,
       JSON.stringify(state),
     );
@@ -3674,7 +3695,7 @@ const browser = await chromium.launch();
 try {
   const only = process.env.ONLY;
   const steps = {
-    localPreview,
+    sessionlessPreview,
     signInNotices,
     managedEmployee,
     managedHomeLanding,

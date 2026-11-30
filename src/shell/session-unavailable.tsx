@@ -11,6 +11,7 @@ const AGAIN = "Reload the page or sign in again.";
 export const SESSION_UNAVAILABLE_LABELS = {
   mcp: `${COULD_NOT_LOAD}, so the MCP connection isn’t shown. ${AGAIN}`,
   apiKeys: `${COULD_NOT_LOAD}, so your API keys aren’t shown. ${AGAIN}`,
+  activity: `${COULD_NOT_LOAD}, so your activity isn’t shown. ${AGAIN}`,
   access: `${COULD_NOT_LOAD}. ${AGAIN}`,
 } as const;
 

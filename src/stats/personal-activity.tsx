@@ -3,12 +3,13 @@
  * the items they viewed, the comments they wrote and resolved and the revisions they saved over
  * the last 30 days, as a totals table with "Download CSV" of the daily rows. Read from
  * `GET /api/v1/me/activity`, with the Settings loader rule (DG-190: 8 seconds, then a neutral
- * "Could not load" with Retry). The retiring local mode has no accounts and so no activity: it
- * says so instead of hiding the tab (`.claude/rules/one-hosted-ui.md`).
+ * "Could not load" with Retry). With no session (the probe failed) the tab stays and says the
+ * session could not be loaded (DG-113 slice 10; `.claude/rules/one-hosted-ui.md`).
  */
 import { useEffect, useMemo } from "react";
-import { DialogSection, Text } from "@elabs-ai/components-ui";
+import { DialogSection } from "@elabs-ai/components-ui";
 import { createTimedLoader, useTimedLoader } from "../managed/timed-loader";
+import { SessionUnavailableNote } from "../shell/session-unavailable";
 import { statsClient, type StatsClient } from "./stats-client";
 import { downloadCsv } from "./stats-download";
 import {
@@ -30,8 +31,6 @@ export const PERSONAL_ACTIVITY_LABELS = {
   description:
     "What you did in Atlas in the last 30 days: the items you viewed, the comments you wrote and resolved, and the revisions you saved. Views of your own drafts are not counted.",
   totals: "Your activity in the last 30 days",
-  local:
-    "Activity is counted by the hosted Atlas, for each signed-in person. This local workspace has no accounts, so it keeps no activity.",
 } as const;
 
 /** The rows Settings › Activity shows, in order. */
@@ -110,7 +109,7 @@ export function PersonalActivityTab({
   managed,
   client = statsClient(),
 }: {
-  /** A managed (version 2) session: the server counts this person's activity. */
+  /** A session: the server counts this person's activity. Without one the probe failed. */
   managed: boolean;
   client?: StatsClient;
 }) {
@@ -123,7 +122,7 @@ export function PersonalActivityTab({
       {managed ? (
         <PersonalActivityLoaded client={client} />
       ) : (
-        <Text tone="muted">{PERSONAL_ACTIVITY_LABELS.local}</Text>
+        <SessionUnavailableNote section="activity" />
       )}
     </DialogSection>
   );

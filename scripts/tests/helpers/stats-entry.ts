@@ -19,6 +19,7 @@ export {
   personalTotals,
   PersonalActivityTab,
 } from "../../../src/stats/personal-activity";
+export { SESSION_UNAVAILABLE_LABELS } from "../../../src/shell/session-unavailable";
 export { platformTotals } from "../../../src/stats/statistics-page";
 export {
   ADMIN_TABS,

@@ -159,9 +159,8 @@ stays in view mode: `E` does nothing and the bar says why.
 
 While a hosted diagram the person may edit is shown, `Mod` `S` saves it at once instead of
 waiting for the autosave pause. It works inside the YAML editor too, and in the browser it
-replaces the "Save page" dialog. Local mode has no `Mod` `S`: its files save themselves. This
-key is bound by the hosted document page (`src/managed/document-view.tsx`), not by the shell
-keymap, so the Settings list does not show it.
+replaces the "Save page" dialog. This key is bound by the hosted document page
+(`src/managed/document-view.tsx`), not by the shell keymap, so the Settings list does not show it.
 
 Comments on a hosted diagram (DG-207) open from the canvas's right-click menu (`Shift` `F10`
 or the context-menu key on a focused element): Add comment, Comment on this step while a story

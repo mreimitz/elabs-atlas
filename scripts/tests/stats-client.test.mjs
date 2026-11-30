@@ -288,6 +288,16 @@ test("the comment and revision counts come all three or none, in every day and t
   refused({ ...full, days: [reader.days[0], ...full.days.slice(1)] });
 });
 
+test("Activity without a session says it could not be loaded, with no local wording", () => {
+  const html = renderToStaticMarkup(
+    h(ui.PersonalActivityTab, { managed: false, client: {} }),
+  );
+  assert.match(html, /data-settings-section="personal-activity"/);
+  assert.match(html, /data-slot="session-unavailable"/);
+  assert.ok(html.includes(ui.SESSION_UNAVAILABLE_LABELS.activity));
+  assert.doesNotMatch(html, /local|no accounts/i);
+});
+
 test("Statistics sits beside Users for administrators only; Activity is everyone's", () => {
   const employee = { version: 2, deploymentRole: "employee" };
   const administrator = {

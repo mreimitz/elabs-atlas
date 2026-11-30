@@ -52091,8 +52091,10 @@ async function mentionMenuWalk(origin, { admin, adminName }) {
  * Personal/Diagrams (in a folder of the walk's own there; a shared draft, never published) is
  * offered by the visual editor's Insert → Reference… dialog: under the Diagrams filter with no
  * search text, and in the side bar's Personal tree under its folder (owner report 2026-11-06:
- * the picker's tree is the side bar's). The diagram and its host go to Trash afterwards. No
- * page error and no server error (5xx).
+ * the picker's tree is the side bar's). DG-477 (owner decision 2026-11-30): the folder's
+ * listing pages A to Z by title (numbers in natural order, ignoring case), one document per
+ * page, and the picker's tree shows the folder's diagrams in that order. The diagrams and the
+ * host go to Trash afterwards. No page error and no server error (5xx).
  */
 async function referencePickerWalk(origin, { admin, adminName }) {
   const who = `${adminName}: the reference picker`;
@@ -52141,6 +52143,67 @@ async function referencePickerWalk(origin, { admin, adminName }) {
       made.status === 201 &&
       Boolean(made.body?.id),
     `${folder.status} ${folder.body?.code ?? ""} ${diagram.status} ${diagram.body?.code ?? ""} ${made.status} ${made.body?.code ?? ""}`,
+  );
+  // DG-477: three more diagrams, made out of title order ("Order 10" first), whose titles
+  // differ in case and sort wrongly as plain text ("Order 10" before "order 2").
+  const ordered = [];
+  for (const title of [
+    `Order 10 ${suffix}`,
+    `order 2 ${suffix}`,
+    `Order 1 ${suffix}`,
+  ]) {
+    const one = await apiAgain(admin, "POST", "/api/v1/documents", {
+      folderId: folder.body?.id,
+      title,
+      kind: "diagram",
+      yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - { id: api }\n`,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    ordered.push({ status: one.status, id: one.body?.id, title });
+  }
+  check(
+    `Setup: ${adminName} makes three diagrams out of title order in the picker's folder`,
+    ordered.every((one) => one.status === 201 && Boolean(one.id)),
+    ordered.map((one) => one.status).join(" "),
+  );
+  // In A to Z order: "Order 1", "order 2", "Order 10".
+  const aToZ = [ordered[2], ordered[1], ordered[0]];
+
+  // DG-477: the folder's listing pages A to Z by title, one document per page.
+  const pagedTitles = async (view) => {
+    const titles = [];
+    let cursor = null,
+      status = 200;
+    for (let page = 0; page < 20; page++) {
+      const listed = await apiAgain(
+        admin,
+        "GET",
+        `/api/v1/documents?view=${view}&folderId=${encodeURIComponent(folder.body?.id)}&limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+      );
+      status = listed.status;
+      if (status !== 200) break;
+      titles.push(...(listed.body?.items ?? []).map((item) => item.title));
+      cursor = listed.body?.nextCursor ?? null;
+      if (!cursor) break;
+    }
+    return { status, titles };
+  };
+  const mine = await pagedTitles("mine"),
+    sharedDrafts = await pagedTitles("shared-drafts");
+  const listedTitles = [...mine.titles, ...sharedDrafts.titles];
+  const expectedTitles = [
+    diagramTitle,
+    hostTitle,
+    ...aToZ.map((one) => one.title),
+  ];
+  check(
+    `${who}: the folder's listing pages A to Z by title, one document per page (DG-477)`,
+    mine.status === 200 &&
+      sharedDrafts.status === 200 &&
+      (mine.titles.length === 0 || sharedDrafts.titles.length === 0) &&
+      JSON.stringify(listedTitles) === JSON.stringify(expectedTitles),
+    `mine ${mine.status} [${mine.titles.join(" | ")}], shared-drafts ${sharedDrafts.status} [${sharedDrafts.titles.join(" | ")}]`,
   );
   const diagramKey = `ws:${diagram.body?.id}`;
   await admin.goto(`${origin}/#m/doc/${made.body?.id}`, {
@@ -52218,12 +52281,34 @@ async function referencePickerWalk(origin, { admin, adminName }) {
         timeout: 30000,
       }),
   );
+  // DG-477: the tree shows the folder's diagrams in the listing's A to Z order.
+  const orderedKeys = aToZ.map((one) => `personal/ws:${one.id}`);
+  await verify(
+    `${who}: the Personal tree shows the folder's diagrams A to Z by title (DG-477)`,
+    () =>
+      expect
+        .poll(
+          () =>
+            picker
+              .locator('[data-slot="reference-tree"] [data-tree-id]')
+              .evaluateAll(
+                (rows, keys) =>
+                  rows
+                    .map((row) => row.getAttribute("data-tree-id"))
+                    .filter((id) => keys.includes(id)),
+                orderedKeys,
+              ),
+          { timeout: 30000 },
+        )
+        .toEqual(orderedKeys),
+  );
   await shot(admin, "reference-picker-personal-tree");
   await admin.keyboard.press("Escape");
-  // The walk's diagram and document go to Trash, so they crowd no later step's folder.
+  // The walk's diagrams and document go to Trash, so they crowd no later step's folder.
   await trashMade(admin, adminName, [
     { id: diagram.body.id, title: diagramTitle },
     { id: made.body.id, title: hostTitle },
+    ...ordered.filter((one) => one.id),
   ]);
 
   // c. No page error and no server error (5xx).
@@ -52244,8 +52329,8 @@ async function referencePickerWalk(origin, { admin, adminName }) {
 /**
  * Step 21x2 (DG-160, production loading fault, UI/UX review 2026-10-24 [70] and [103]; owner
  * report 2026-11-06): the picker shows the recently opened diagram at once while a folder's
- * documents are still unanswered (Personal › Diagrams: its listing is held by route
- * interception from before the page loads). The sections below Recent are the side bar's areas
+ * documents are still unanswered (a folder of the walk's own in Personal › Diagrams: its listing
+ * is held by route interception from before the page loads). The sections below Recent are the side bar's areas
  * in its order (Recent, Personal, Shared with me, Public, Catalog); the held folder opens to the
  * side bar's "Loading…" row and, once its listing answers, lists the diagram. No page error and
  * no server error (5xx).
@@ -52259,9 +52344,18 @@ async function referencePickerLoadingWalk(origin, { admin, adminName }) {
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
   );
+  // A folder of its own inside Personal/Diagrams, as referencePickerWalk: by this point of a
+  // whole walk Personal/Diagrams holds more than 50 of the person's documents, so a diagram
+  // made there need not be on the folder's first page (2026-11-30 proof).
+  const folder = await apiAgain(admin, "POST", "/api/v1/folders", {
+    parentId: diagramsFolder?.id,
+    name: `E2E picker ${suffix}`,
+    accessMode: "inherited",
+    grants: [],
+  });
   const diagramTitle = `E2E recent pick ${suffix}`;
   const diagram = await apiAgain(admin, "POST", "/api/v1/documents", {
-    folderId: diagramsFolder?.id,
+    folderId: folder.body?.id,
     title: diagramTitle,
     kind: "diagram",
     yaml: `diagram: "1"\ntitle: ${diagramTitle}\nnodes:\n  - { id: api }\n`,
@@ -52269,7 +52363,7 @@ async function referencePickerLoadingWalk(origin, { admin, adminName }) {
     dependencySelections: [],
   });
   const host = await apiAgain(admin, "POST", "/api/v1/documents", {
-    folderId: diagramsFolder?.id,
+    folderId: folder.body?.id,
     title: `E2E picker loading host ${suffix}`,
     kind: "doc",
     yaml: `# E2E picker loading host ${suffix}\n\nA paragraph.\n`,
@@ -52278,8 +52372,12 @@ async function referencePickerLoadingWalk(origin, { admin, adminName }) {
   });
   check(
     `Setup: ${adminName} makes a diagram and a document for the picker's loading checks`,
-    diagram.status === 201 && host.status === 201,
-    `${diagram.status} ${diagram.body?.code ?? ""} ${host.status} ${host.body?.code ?? ""}`,
+    Boolean(diagramsFolder?.id) &&
+      folder.status === 201 &&
+      Boolean(folder.body?.id) &&
+      diagram.status === 201 &&
+      host.status === 201,
+    `${folder.status} ${folder.body?.code ?? ""} ${diagram.status} ${diagram.body?.code ?? ""} ${host.status} ${host.body?.code ?? ""}`,
   );
   // Opening the diagram puts it on the recent list.
   await admin.goto(`${origin}/#m/doc/${diagram.body?.id}`, {
@@ -52296,12 +52394,12 @@ async function referencePickerLoadingWalk(origin, { admin, adminName }) {
     { timeout: 60000 },
   );
 
-  // Personal › Diagrams' listing is held from before the page loads: neither the side bar nor
-  // the picker has its documents until it is released.
+  // The walk folder's listing is held from before the page loads: neither the side bar nor the
+  // picker has its documents until it is released.
   const held = [];
   const diagramsListing = (url) =>
     url.pathname === "/api/v1/documents" &&
-    url.searchParams.get("folderId") === diagramsFolder?.id;
+    url.searchParams.get("folderId") === folder.body?.id;
   const hold = (route) => {
     held.push(route);
   };
@@ -52371,14 +52469,23 @@ async function referencePickerLoadingWalk(origin, { admin, adminName }) {
     const section = tree.locator('[data-tree-id="section:personal"]');
     if ((await section.getAttribute("aria-expanded")) !== "true")
       await section.click();
+    for (const id of [personal.body?.root?.id, diagramsFolder?.id]) {
+      const node = tree.locator(`[data-tree-id="personal/folder:${id}"]`);
+      if (
+        (await node.count()) &&
+        (await node.getAttribute("aria-expanded")) !== "true"
+      )
+        await node.click();
+    }
+    // The walk's own folder shows once Personal/Diagrams is open.
     const folderRow = tree.locator(
-      `[data-tree-id="personal/folder:${diagramsFolder?.id}"]`,
+      `[data-tree-id="personal/folder:${folder.body?.id}"]`,
     );
     await expect(folderRow).toBeVisible({ timeout: 30000 });
     if ((await folderRow.getAttribute("aria-expanded")) !== "true")
       await folderRow.click();
     const loadingRow = tree.locator(
-      `[data-tree-id="personal/loading:${diagramsFolder?.id}"]`,
+      `[data-tree-id="personal/loading:${folder.body?.id}"]`,
     );
     const diagramRow = tree.locator(
       `[data-tree-id="personal/ws:${diagram.body?.id}"]`,

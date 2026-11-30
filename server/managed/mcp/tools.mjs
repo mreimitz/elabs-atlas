@@ -1577,7 +1577,7 @@ export function createManagedTools({
       example: { view: "mine" },
       title: "List documents",
       description:
-        'One page of documents: view "mine" lists the person\'s private documents, "shared-drafts" the shared documents they may edit. folderId narrows the list to one folder. kind "doc" is a Markdown document (document_read reads it, document_write changes it); kind "image" is an Image asset, changed only in Atlas.',
+        'One page of documents: view "mine" lists the person\'s private documents, "shared-drafts" the shared documents they may edit. folderId narrows the list to one folder, A to Z by title. kind "doc" is a Markdown document (document_read reads it, document_write changes it); kind "image" is an Image asset, changed only in Atlas.',
       properties: {
         view: {
           type: "string",
@@ -3268,7 +3268,7 @@ export function createManagedTools({
       example: {},
       title: "Library",
       description:
-        "One page of the current publications the person can read. folderId keeps the documents directly in that folder (unknown or unreadable: not-found); query keeps those whose title contains the text, ignoring case. A continuation needs the same folderId and query.",
+        "One page of the current publications the person can read. folderId keeps the documents directly in that folder (unknown or unreadable: not-found), A to Z by title on every page. query keeps those whose title contains the text, ignoring case. A continuation needs the same folderId and query.",
       properties: {
         folderId: uuid(
           "Only publications of documents directly in this folder.",

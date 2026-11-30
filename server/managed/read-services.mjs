@@ -49,7 +49,9 @@ import {
 import {
   EXCLUDE_IDS_MAX,
   READ_BUDGET_COUNTERS,
+  titlePosition,
 } from "./repositories/read-models.mjs";
+import { CursorError } from "./cursors.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import {
   commentQueryWords,
@@ -1015,7 +1017,10 @@ export function createManagedReadServices(config) {
         }
         throw e;
       }
-      for (const c of candidates.items) {
+      for (const [index, c] of candidates.items.entries()) {
+        // DG-477: a title-ordered candidate read gives each candidate's own
+        // position (`{title, id}`); otherwise the position is its id.
+        const at = candidates.positions?.[index] ?? c.id;
         let facts, resource;
         try {
           ({ facts, resource } = await load(c));
@@ -1028,7 +1033,7 @@ export function createManagedReadServices(config) {
             // Counted as examined, so gone candidates stay bounded by the
             // page's examine budget like denied ones.
             examined++;
-            after = c.id;
+            after = at;
             continue;
           }
           throw e;
@@ -1036,7 +1041,7 @@ export function createManagedReadServices(config) {
         charge(facts.readConsumption);
         examined++;
         const previous = after;
-        after = c.id;
+        after = at;
         const decision = decide(facts, resource);
         if (!decision.allowed) {
           if (SCAN_SKIPPED_DENIALS.includes(decision.code)) continue;
@@ -1058,7 +1063,7 @@ export function createManagedReadServices(config) {
           break scanning;
         }
         items.push(item);
-        lastReturned = c.id;
+        lastReturned = at;
       }
       if (candidates.exhausted) outcome = "exhausted";
     }
@@ -1859,7 +1864,8 @@ export function createManagedReadServices(config) {
       );
     },
     /**
-     * Policy-filtered candidate scan. Candidates are read in id order and
+     * Policy-filtered candidate scan. Candidates are read in id order (a
+     * folder's documents and library items by title, then id: DG-477) and
      * authorized one by one; denied candidates are skipped silently. The scan
      * continues past denied candidates until `limit + 1` authorized items are
      * found (the extra item is only a look-ahead and is not returned), the
@@ -1870,7 +1876,29 @@ export function createManagedReadServices(config) {
      * items and a continuation therefore arises only from budget exhaustion.
      * `policyVersion` is the policy epoch this read transaction evaluated.
      */
-    scan(input) {
+    async scan(input) {
+      // DG-477 (owner decision 2026-11-30): a folder's documents and library
+      // items come by title (lower-cased, natural numbers), then id; the
+      // position is then `{title, id}` of the last candidate. Any other
+      // position there (an id from before the title order) is a cursor to
+      // restart, refused before any read (the store would turn a refusal
+      // inside its transaction into `unavailable`); every other scan keeps
+      // the id order.
+      const titleOrdered = (collection, filters) =>
+        (collection === "documents" || collection === "library") &&
+        filters?.folderId !== undefined;
+      if (
+        input &&
+        typeof input === "object" &&
+        input.position !== null &&
+        input.position !== undefined &&
+        titleOrdered(input.collection, input.filters)
+      )
+        try {
+          titlePosition(input.position);
+        } catch {
+          throw new CursorError();
+        }
       return execute(
         input,
         ["actor", "collection", "filters", "position", "limit"],
@@ -1882,7 +1910,11 @@ export function createManagedReadServices(config) {
             limit > settings.readBudget.candidates
           )
             factFailure("invalid-input");
-          if (position !== null) requireUuid(position);
+          const byTitle = titleOrdered(collection, filters);
+          if (position !== null) {
+            if (!byTitle) requireUuid(position);
+            else titlePosition(position);
+          }
           const selectors = {
             documents: [
               "documents",
@@ -2104,6 +2136,7 @@ export function createManagedReadServices(config) {
                 ...narrowing,
                 after,
                 limit: n,
+                ...(byTitle ? { order: "title" } : {}),
                 ...(namespace === "publications"
                   ? { currentOnly: collection === "library" }
                   : {}),

@@ -39,6 +39,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-read-routes.test.mjs",
   "scripts/integration/managed-listing-cost.test.mjs",
   "scripts/integration/managed-navigation-cost.test.mjs",
+  "scripts/integration/managed-folder-title-order.test.mjs",
   "scripts/integration/managed-area-tree-reads.test.mjs",
   "scripts/integration/managed-document-open-cost.test.mjs",
   "scripts/integration/managed-mcp-call-cost.test.mjs",

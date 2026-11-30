@@ -290,8 +290,9 @@ export function hostedCollectionKind(
  * The documents a folder's sidebar row lists. The Catalog area shows the catalog as its folder tree
  * only (owner decision 2026-10-12): its catalog files are the tree's source, edited on the catalog
  * page, not rows to open as diagrams or move to the Trash from the sidebar. GitHub #18: the rows
- * come by title in natural order ("2" before "10", case-blind), as the Explorer lists them, never
- * in the server's order, which pages by id.
+ * come by title in natural order ("2" before "10", case-blind), as the Explorer lists them. The
+ * server pages a folder in the same order (DG-477: title, then id), so a first page is the folder's
+ * first titles; this sort still merges the drafts and library pages into one order.
  */
 export function sidebarDocuments<
   T extends Pick<FolderListing, "kind" | "title">,

@@ -270,6 +270,43 @@ const IMAGE_LINK_MEASURE =
 const FOLDER_TREE_DEPTH = 64;
 /** DG-331: the most documents `excludeIds` leaves out of the candidates. */
 export const EXCLUDE_IDS_MAX = 20;
+/**
+ * DG-477 (owner decision 2026-11-30): a folder's listing is ordered by title,
+ * then id. `TITLE_ORDER[table]` is the title a candidate sorts by, as stored
+ * (a document's title; a publication's recorded display title, else the
+ * fallback "Published document" its item shows). The order key is that
+ * title lower-cased under the collation `public.atlas_title` of migration
+ * 108 (natural numbers, case- and accent-blind where ICU is available),
+ * which the documents' indexes of migration 108 cover.
+ */
+const TITLE_ORDER = {
+  documents: "title",
+  publications:
+    "COALESCE((SELECT m.title FROM publication_display_metadata m WHERE m.publication_id=publications.id AND m.status='recorded'),'Published document')",
+};
+const titleKey = (title) => `lower(${title}) COLLATE public.atlas_title`;
+/** The longest title a title-ordered position may carry (a stored title is at most 512). */
+const POSITION_TITLE_MAX = 512;
+/**
+ * DG-477: a title-ordered candidate position, `{title, id}`: the stored title
+ * of the last candidate (at most 512 characters, no control characters) and
+ * its id. Anything else is invalid input.
+ */
+export function titlePosition(v) {
+  if (
+    !v ||
+    typeof v !== "object" ||
+    Object.getPrototypeOf(v) !== Object.prototype ||
+    Object.keys(v).sort().join() !== "id,title" ||
+    typeof v.title !== "string" ||
+    v.title.length > POSITION_TITLE_MAX ||
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f]/.test(v.title)
+  )
+    bad();
+  uuid(v.id);
+  return v;
+}
 const perRow = {
   size: (table, id) => [
     `SELECT octet_length(canonical_catalog_json(${table === "proposals" ? "to_jsonb(t)-'comment'" : "to_jsonb(t)"}))::bigint AS bytes FROM ${table} t WHERE id=$1`,
@@ -398,10 +435,21 @@ const perRow = {
     ),
     [id, String(SIDECAR_BYTES)],
   ],
-  /** The candidate query of `candidates`: ids after `v.after`, by id. */
+  /**
+   * The candidate query of `candidates`: ids after `v.after`, by id; with
+   * `v.order` "title" (DG-477), after the position `v.after` (`{title, id}`)
+   * by the title key, then id, each row with its stored title (`sort_title`).
+   */
   candidates(table, v, filters, active) {
-    const values = [v.after, v.limit + 1],
-      clauses = ["($1::uuid IS NULL OR id>$1)"];
+    const byTitle = v.order === "title";
+    const values = byTitle
+        ? [v.after?.id ?? null, v.limit + 1, v.after?.title ?? null]
+        : [v.after, v.limit + 1],
+      clauses = [
+        byTitle
+          ? `($1::uuid IS NULL OR (${titleKey(TITLE_ORDER[table])},id)>(${titleKey("$3::text")},$1::uuid))`
+          : "($1::uuid IS NULL OR id>$1)",
+      ];
     if (active) clauses.push(active);
     const at = (value) => {
       values.push(value);
@@ -496,13 +544,22 @@ const perRow = {
                       // the caller may read, or a private one in a folder
                       // they may read whose root revision is theirs.
                       draftScope(v[key])
-                    : `${column} IS NOT DISTINCT FROM ${at(v[key])}`,
+                    : // A title-ordered scan compares a set value with
+                      // `=`, so the folder indexes of migration 108 apply.
+                      byTitle && v[key] !== null
+                      ? `${column}=${at(v[key])}`
+                      : `${column} IS NOT DISTINCT FROM ${at(v[key])}`,
         );
       }
-    return [
-      `SELECT id FROM ${table} WHERE ${clauses.join(" AND ")} ORDER BY id LIMIT $2`,
-      values,
-    ];
+    return byTitle
+      ? [
+          `SELECT id,${TITLE_ORDER[table]} AS sort_title FROM ${table} WHERE ${clauses.join(" AND ")} ORDER BY ${titleKey(TITLE_ORDER[table])},id LIMIT $2`,
+          values,
+        ]
+      : [
+          `SELECT id FROM ${table} WHERE ${clauses.join(" AND ")} ORDER BY id LIMIT $2`,
+          values,
+        ];
   },
 };
 // The candidate query with any limit (`$2`): a prefetched first page of
@@ -1575,6 +1632,11 @@ export function readModelRepositories(
    * documents prefetch). With `sliced`, a first page (`after` null) is
    * answered by the first `limit + 1` rows of a prefetched answer of the same
    * query with a larger limit: both are ordered by id.
+   *
+   * DG-477: with `v.order` "title" (a table of `TITLE_ORDER`), `v.after` is
+   * a title position (`titlePosition`) and the candidates come by title key,
+   * then id; the answer then carries `positions`, each candidate's own
+   * position, and `nextPosition` is the last selected one's.
    */
   async function candidates(
     table,
@@ -1586,7 +1648,10 @@ export function readModelRepositories(
   ) {
     uuid(v.tenantId);
     integer(v.limit, 100);
-    if (v.after !== null) uuid(v.after);
+    const byTitle = v.order === "title";
+    if (byTitle && !Object.hasOwn(TITLE_ORDER, table)) bad();
+    if (v.order !== undefined && !byTitle && v.order !== "id") bad();
+    if (v.after !== null) (byTitle ? titlePosition : uuid)(v.after);
     const query = perRow.candidates(table, v, filters, active);
     const answered =
       sliced && v.after === null
@@ -1600,9 +1665,17 @@ export function readModelRepositories(
     if (prepare) await prepare(selected.map((r) => r.id));
     const items = [];
     for (const r of selected) items.push(await validate(v.tenantId, r.id));
+    if (!byTitle)
+      return {
+        items,
+        nextPosition: exhausted ? null : selected.at(-1).id,
+        exhausted,
+      };
+    const positions = selected.map((r) => ({ title: r.sort_title, id: r.id }));
     return {
       items,
-      nextPosition: exhausted ? null : selected.at(-1).id,
+      positions,
+      nextPosition: exhausted ? null : positions.at(-1),
       exhausted,
     };
   }
@@ -3029,6 +3102,7 @@ export function readModelRepositories(
           "kinds",
           "folderTree",
           "excludeIds",
+          "order",
           "after",
           "limit",
           "prefetch",
@@ -3303,6 +3377,7 @@ export function readModelRepositories(
           "folderId",
           "folderIds",
           "currentOnly",
+          "order",
           "after",
           "limit",
           "prefetch",

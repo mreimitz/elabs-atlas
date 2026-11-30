@@ -5,9 +5,9 @@ import { failure, json, logSafely } from "./http.mjs";
  * `POST /internal/jobs/run-due`. A platform schedule (a scheduled container
  * job, Vercel cron) calls it with `Authorization: Bearer <ATLAS_SCHEDULER_TOKEN>`
  * and no body; it runs the scheduler's `runDue` and answers 200
- * `{ ran, failed }` (job names). Built and unit-tested, not mounted: the
- * server mounts it only once the owner records its MCP disposition
- * (owner, 2026-11-29); until then `external` runs no daily job.
+ * `{ ran, failed }` (job names). Mounted by app.mjs (owner 2026-11-30) as
+ * contract operation `runDueJobs`, which the owner excluded from MCP
+ * (`x-managed-mcp.exclusions`, family `scheduler-trigger`).
  *
  * It is outside `/api` and never a browser route: any request carrying a
  * Cookie header is refused before the token is read, so a session cannot
@@ -26,6 +26,13 @@ import { failure, json, logSafely } from "./http.mjs";
  * The log names the route outcome and counts, never the token.
  */
 export const RUN_DUE_PATH = "/internal/jobs/run-due";
+/**
+ * The contract's authorization action of `runDueJobs`
+ * (`x-authorization-actions`): decided here by the job token, never by
+ * policy, and so outside `POLICY_ACTIONS` and Session capabilities, as the
+ * API key action is.
+ */
+export const SCHEDULER_ACTIONS = Object.freeze(["scheduler.run-due"]);
 
 // The scheme is case-insensitive (RFC 9110); the token is not.
 const BEARER = /^Bearer ([\x21-\x7e]{1,1024})$/i;

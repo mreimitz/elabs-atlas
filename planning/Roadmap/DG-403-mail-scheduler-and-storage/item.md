@@ -3,9 +3,9 @@ type: "Roadmap Item"
 title: "Mail, scheduler and storage ports"
 description: "The three places where Atlas depends on one platform become interfaces with a choice of adapters: mail (the person's Microsoft mailbox, SMTP, or none), daily jobs (in-process timer or an outside trigger) and binary storage (database, S3-compatible bucket or a directory)."
 tags: ["roadmap", "DG-403"]
-timestamp: "2026-11-30T01:30:00Z"
+timestamp: "2026-11-30T12:00:00Z"
 status: "active"
-mcp: "n/a: internal ports add no hosted capability, and email off (B2) changes only browser-only email routes MCP excludes (invitations, sharing email, fix notices, announcements); the run-due trigger route (POST /internal/jobs/run-due) is built but not mounted, pending the owner's MCP disposition of it (owner 2026-11-29), and this field changes when it is recorded"
+mcp: "excluded: the run-due trigger route POST /internal/jobs/run-due (runDueJobs, API contract 1.32.0) is mounted for the platform's timer and kept away from the assistant; the ports otherwise add no hosted capability, and email off changes only browser-only email routes MCP already excludes (owner 2026-11-30)"
 ---
 
 # Mail, scheduler and storage ports
@@ -22,7 +22,7 @@ Without Entra nothing can send email today; on platforms that stop idle processe
 
 - [ ] Mail port with graph-delegated, smtp and none
 - [ ] Scheduler port with in-process and external, over runDue
-- [ ] Storage byte-store port with database; s3 and filesystem only if the owner wants them in the first version
+- [ ] Storage byte-store port with database; s3 and filesystem were declined for the first version (owner 2026-11-30) and become a later item if needed
 - [ ] One conformance suite per port, run against every adapter
 
 ## Acceptance
@@ -31,7 +31,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 
 1. Contract E, mail criteria 1, 2, 3 and 5 (criterion 4 belongs to the Team sign-in item).
 2. Contract E, scheduler criteria 1 to 4 (criterion 5 belongs to the deploy kit item).
-3. Contract E, storage criteria 1, 2, 4 and 5; criterion 3 for each non-database adapter that is built.
+3. Contract E, storage criteria 1, 2, 4 and 5. Criterion 3 does not apply: s3 and filesystem were declined for the first version (owner 2026-11-30) and become a later item if needed.
 4. With no adapter key set, every existing email, daily-job and asset test passes unmodified.
 
 ## Dependencies
@@ -41,14 +41,20 @@ None.
 ## Notes
 
 - The three ports are independent and may be split into three items when work starts.
-- Open question of contract E for the owner: is object storage needed in the first public version, or only the port with the database adapter?
-- Owner 2026-11-29: the run-due trigger route's MCP disposition is undecided; the route is not mounted until it is recorded, and the item stays open until then.
+- Contract E's open question (object storage in the first public version) is answered: database only (owner 2026-11-30).
+- Owner 2026-11-29: the run-due trigger route stayed unmounted until its MCP disposition was recorded; recorded 2026-11-30 (below).
 
 ## Owner decisions (2026-11-21, question round)
 
 - Storage: only the port and the `database` adapter are built in the first public version; `s3` and `filesystem` are not.
 - Mail: a deployment may configure one system sender address (the `smtp` adapter) for messages nobody triggers, such as password resets and digests. With Entra sign-in, invitations and shares still go from the person's own mailbox.
 - A mail service reached over an HTTP API is not part of the first version; SMTP covers it.
+
+## Owner decisions (2026-11-30)
+
+- Scheduler: mount `POST /internal/jobs/run-due` for outside timers with the existing token rule, and keep the assistant away from it (an MCP exclusion in the contract, family `scheduler-trigger`).
+- Storage: database only; s3 and filesystem become a later item if needed.
+- Mail: an unknown `ATLAS_MAIL` value stops the server and names the value.
 
 ## Test / gate
 

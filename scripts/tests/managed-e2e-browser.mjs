@@ -122,8 +122,9 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    diagram (Dana, a named reader, is the comparison); removing the entry hides it again
  *    (404). Neither save sends a sharing email (DG-133). Bea then finds Chris by name and
  *    saves: Atlas is asked to email Chris only (200), and as the test sign-in has no
- *    mailbox Bea sees "Atlas could not email Chris Colleague. Let them know yourself.";
- *    removing Chris again sends nothing. The throwaway database has no starter content (the development seed adds none):
+ *    mailbox Bea sees "Atlas could not email Chris Colleague. Let them know yourself.",
+ *    with Copy note (a folder has no address of its own; DG-403); removing Chris again
+ *    sends nothing. The throwaway database has no starter content (the development seed adds none):
  *    Chris, no administrator, sees no "Add starter content" on Home (the server answers
  *    404); the administrator of step 9 does, and one click answers at once (202 running),
  *    Home counts the published starters and then says "Starter content added."; the run
@@ -5481,7 +5482,8 @@ async function homeActions(page, origin, name) {
  * grant reads them and uses Create from template; an anonymous browser gets the sign-in screen
  * and no content. A folder owner then shares a folder with everyone signed in through the Share
  * dialog: a colleague sees it under Shared with me, and no longer once the grant is removed.
- * Adding that colleague by name asks Atlas to email them (DG-133); removing them sends nothing.
+ * Adding that colleague by name asks Atlas to email them (DG-133); without a mailbox the notice
+ * offers Copy note, since a folder has no address of its own (DG-403); removing them sends nothing.
  */
 async function starterWalk(
   browser,

@@ -1,3 +1,4 @@
+import { MAIL_ADAPTERS } from "./config.mjs";
 import { objectIdPattern } from "./identity-config.mjs";
 import { MAIL_HTML_MAX, inlineImages } from "./directory.mjs";
 import { emailPlainText } from "./atlas-email.mjs";
@@ -46,7 +47,7 @@ import { createSmtpMail, smtpConfigFrom } from "./mail-smtp.mjs";
  * a mailbox, and the system sender, when `smtp` is configured, is the one
  * path they have.
  */
-export const MAIL_ADAPTERS = Object.freeze(["graph-delegated", "smtp", "none"]);
+export { MAIL_ADAPTERS };
 export const MAIL_ERROR_CODES = Object.freeze([
   "mail-unavailable",
   "mail-refused",
@@ -334,7 +335,9 @@ export function mailPort({
  * setting is not usable, never a value; `smtpTransport` is a test seam.
  * Never throws: SMTP settings that are not usable compose `graph-delegated`
  * with Entra sign-in (each person's own mailbox, no system sender) and
- * `none` otherwise; an unknown adapter composes `none`.
+ * `none` otherwise; an unknown adapter composes `none` (unreachable from
+ * the server since owner 2026-11-30: `loadManagedConfig` refuses to start
+ * on an `ATLAS_MAIL` that names no adapter).
  */
 export function createMail({
   config,

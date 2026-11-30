@@ -152,7 +152,9 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // cancelEmailInvitation) and the bridge's 400 for a duplicated cookie.
   // 1.31.0 (DG-113) the old local paths' inventory is x-operation-inventory, no longer
   // x-local-operation-inventory.
-  assert.equal(managedContract.info.version, "1.31.0");
+  // 1.32.0 (DG-403) the external scheduler trigger runDueJobs, mounted and
+  // excluded from MCP (owner 2026-11-30).
+  assert.equal(managedContract.info.version, "1.32.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

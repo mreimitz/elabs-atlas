@@ -20,9 +20,9 @@ import { configInput } from "./helpers/identity-harness.mjs";
 /**
  * DG-403: composition builds the scheduler port (createScheduler, with the
  * database job ledger where the services compose) and the byte store port
- * (createByteStore), each from its setting; and no `/internal/` path is
- * mounted while the run-due trigger's MCP disposition is open (owner
- * 2026-11-29).
+ * (createByteStore), each from its setting; and the run-due trigger is
+ * mounted (owner 2026-11-30, excluded from MCP), the one path under
+ * `/internal/`, reachable only with the job token and never with a cookie.
  */
 const cursorKeys = `k1:${"A".repeat(43)}`;
 const TOKEN = "t".repeat(40);
@@ -55,22 +55,25 @@ test("composition selects the scheduler adapter from its setting", async () => {
   // Unset: the in-process adapter, as before; nothing to report.
   const quiet = [];
   const plain = composeManagedServices({ logger: (e) => quiet.push(e) });
+  // No trigger target either: the run-due route answers 404.
+  assert.equal(plain.dependencies.scheduler, undefined);
   await plain.startDailyJobs();
   await plain.close();
   assert.deepEqual(schedulerEvents(quiet), []);
 
-  // External: the trigger is not mounted, so its start says no job will run.
+  // External: the trigger is mounted (owner 2026-11-30), so its start no
+  // longer warns that no job will run; the route reads this scheduler.
   const logs = [];
   const external = composeManagedServices({
     services: { scheduler: { adapter: "external", token: TOKEN } },
     logger: (e) => logs.push(e),
   });
   assert.deepEqual(schedulerEvents(logs), []);
+  assert.equal(external.dependencies.scheduler.adapter, "external");
+  assert.equal(external.dependencies.scheduler.acceptsToken(TOKEN), true);
   await external.startDailyJobs();
   await external.close();
-  assert.deepEqual(schedulerEvents(logs), [
-    { event: "scheduler-trigger-not-mounted" },
-  ]);
+  assert.deepEqual(schedulerEvents(logs), []);
   assert.ok(!JSON.stringify(logs).includes(TOKEN));
 
   // A setting that is not usable never stops composition; it logs a reason.
@@ -177,6 +180,7 @@ function call(port, path, { method = "GET", headers = {} } = {}) {
           resolve({
             status: res.statusCode,
             allow: res.headers.allow,
+            authenticate: res.headers["www-authenticate"],
             body: Buffer.concat(chunks).toString(),
           }),
         );
@@ -188,13 +192,7 @@ function call(port, path, { method = "GET", headers = {} } = {}) {
   });
 }
 
-test("no path under /internal/ is mounted until the run-due trigger has an MCP disposition", async (t) => {
-  for (const route of managedRouteFragments.flat())
-    assert.ok(
-      !route.path.toLowerCase().startsWith("/internal/"),
-      `${route.method} ${route.path}`,
-    );
-
+async function serving(t, dependencies) {
   const dir = await mkdtemp(join(tmpdir(), "atlas-internal-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(join(dir, "dist"));
@@ -203,38 +201,24 @@ test("no path under /internal/ is mounted until the run-due trigger has an MCP d
     join(dir, "dist/.atlas-managed-build.json"),
     '{"version":1,"mode":"managed"}',
   );
-  const config = {
-    ...loadManagedConfig({}),
-    distDir: join(dir, "dist"),
-    port: 0,
-  };
-  // Unmounted, these paths get the server's answer for any path outside
-  // /api: a POST is 405 (only GET and HEAD are served there), a GET 404.
-  // A mounted trigger would answer 200, 401, 403 or 404 instead.
-  const probe = async (dependencies) => {
-    const server = await createManagedServer({
-      config,
-      dependencies,
-      logger: () => {},
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    t.after(() => shutdownManagedServer(server, { graceMs: 100 }));
-    const { port } = server.address();
-    for (const path of [RUN_DUE_PATH, "/internal/", "/INTERNAL/jobs/run-due"]) {
-      const headers = { authorization: `Bearer ${TOKEN}` };
-      const post = await call(port, path, { method: "POST", headers });
-      assert.equal(post.status, 405, `POST ${path}`);
-      assert.equal(post.allow, "GET, HEAD");
-      assert.equal(JSON.parse(post.body).code, "method-not-allowed");
-      const get = await call(port, path, { headers });
-      assert.equal(get.status, 404, `GET ${path}`);
-      assert.equal(JSON.parse(get.body).code, "not-found");
-    }
-  };
+  const server = await createManagedServer({
+    config: { ...loadManagedConfig({}), distDir: join(dir, "dist"), port: 0 },
+    dependencies,
+    logger: () => {},
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => shutdownManagedServer(server, { graceMs: 100 }));
+  return server.address().port;
+}
 
-  // A usable external scheduler with a job, where the trigger route reads it
-  // (dependencies.scheduler, scheduler-trigger.mjs): were the route mounted,
-  // the right token would run it.
+const code = (response) => JSON.parse(response.body).code;
+
+test("the run-due trigger is the one mounted path under /internal/; every other one answers as any path outside /api", async (t) => {
+  for (const route of managedRouteFragments.flat())
+    assert.ok(
+      !route.path.toLowerCase().startsWith("/internal/"),
+      `${route.method} ${route.path}`,
+    );
   const ran = [];
   const scheduler = createScheduler({
     config: { adapter: "external", token: TOKEN },
@@ -242,16 +226,135 @@ test("no path under /internal/ is mounted until the run-due trigger has an MCP d
   scheduler.register("probe", async () => {
     ran.push("probe");
   });
-  await scheduler.start();
-  await probe({ scheduler });
+  t.after(() => scheduler.stop());
+  const port = await serving(t, { scheduler });
+  const headers = { authorization: `Bearer ${TOKEN}` };
+  for (const path of [
+    "/internal/",
+    "/INTERNAL/jobs/run-due",
+    "/internal/jobs/run-due/",
+    "/internal/jobs/run-due-now",
+  ]) {
+    const post = await call(port, path, { method: "POST", headers });
+    assert.equal(post.status, 405, `POST ${path}`);
+    assert.equal(post.allow, "GET, HEAD");
+    assert.equal(code(post), "method-not-allowed");
+    const get = await call(port, path, { headers });
+    assert.equal(get.status, 404, `GET ${path}`);
+    assert.equal(code(get), "not-found");
+  }
+  assert.deepEqual(ran, []);
+  // The mounted path itself answers: the right token runs the due jobs once.
+  const mounted = await call(port, RUN_DUE_PATH, { method: "POST", headers });
+  assert.equal(mounted.status, 200, `POST ${RUN_DUE_PATH}`);
+  assert.deepEqual(JSON.parse(mounted.body), { ran: ["probe"], failed: [] });
+  assert.deepEqual(ran, ["probe"]);
+});
+
+test("contract E2 criterion 4 through the server: the mounted trigger refuses a missing or wrong job token and any session cookie, and runs the due jobs once for the right token", async (t) => {
+  const ran = [];
+  const scheduler = createScheduler({
+    config: { adapter: "external", token: TOKEN },
+    clock: () => Date.parse("2026-11-30T06:00:00Z"),
+  });
+  scheduler.register("probe", async () => {
+    ran.push("probe");
+  });
+  t.after(() => scheduler.stop());
+  const port = await serving(t, { scheduler });
+  const post = (headers) =>
+    call(port, RUN_DUE_PATH, { method: "POST", headers });
+
+  // No token, a malformed one, a wrong one of the same length, another scheme.
+  for (const authorization of [
+    undefined,
+    "Bearer",
+    `Bearer ${"u".repeat(TOKEN.length)}`,
+    `Bearer ${TOKEN}x`,
+    `Basic ${Buffer.from(`atlas:${TOKEN}`).toString("base64")}`,
+  ]) {
+    const refused = await post(authorization ? { authorization } : {});
+    assert.equal(refused.status, 401, String(authorization));
+    assert.equal(code(refused), "job-token-invalid");
+    assert.equal(refused.authenticate, "Bearer");
+  }
+  // A session cookie never reaches it: alone, or beside the right token.
+  for (const headers of [
+    { cookie: "__Host-atlas_session=signed-in-session" },
+    {
+      cookie: "__Host-atlas_session=signed-in-session",
+      authorization: `Bearer ${TOKEN}`,
+    },
+    { cookie: "", authorization: `Bearer ${TOKEN}` },
+  ]) {
+    const refused = await post(headers);
+    assert.equal(refused.status, 403, JSON.stringify(headers));
+    assert.equal(code(refused), "cookie-refused");
+  }
+  const get = await call(port, RUN_DUE_PATH, {
+    headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  assert.equal(get.status, 405);
+  assert.equal(get.allow, "POST");
   assert.deepEqual(ran, []);
 
-  // The server as it is composed for an external setting.
-  const composed = composeManagedServices({
+  // The right token runs what is due; a second call that day finds nothing.
+  const first = await post({ authorization: `bearer ${TOKEN}` });
+  assert.equal(first.status, 200);
+  assert.deepEqual(JSON.parse(first.body), { ran: ["probe"], failed: [] });
+  const second = await post({ authorization: `Bearer ${TOKEN}` });
+  assert.equal(second.status, 200);
+  assert.deepEqual(JSON.parse(second.body), { ran: [], failed: [] });
+  assert.deepEqual(ran, ["probe"]);
+});
+
+test("the composed server mounts the trigger for an external setting, and answers 404 with the in-process default, running nothing a second time", async (t) => {
+  // As composed for ATLAS_SCHEDULER=external (no services, so no jobs).
+  const external = composeManagedServices({
     services: { scheduler: { adapter: "external", token: TOKEN } },
     logger: () => {},
   });
-  t.after(() => composed.close());
-  await probe(composed.dependencies);
-  await scheduler.stop();
+  t.after(() => external.close());
+  const externalPort = await serving(t, external.dependencies);
+  const missing = await call(externalPort, RUN_DUE_PATH, { method: "POST" });
+  assert.equal(missing.status, 401);
+  assert.equal(code(missing), "job-token-invalid");
+  const accepted = await call(externalPort, RUN_DUE_PATH, {
+    method: "POST",
+    headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(JSON.parse(accepted.body), { ran: [], failed: [] });
+
+  // The in-process default (unset, as composed) and a server without
+  // services: the route does not exist, whatever the token, so a platform
+  // timer can never run the timer's jobs a second time.
+  const inProcess = composeManagedServices({
+    services: { scheduler: { adapter: "in-process", token: TOKEN } },
+    logger: () => {},
+  });
+  t.after(() => inProcess.close());
+  const plain = composeManagedServices({ logger: () => {} });
+  t.after(() => plain.close());
+  const ran = [];
+  const timer = createScheduler({ config: { adapter: "in-process" } });
+  timer.register("probe", async () => {
+    ran.push("probe");
+  });
+  t.after(() => timer.stop());
+  for (const dependencies of [
+    inProcess.dependencies,
+    plain.dependencies,
+    { scheduler: timer },
+    {},
+  ]) {
+    const port = await serving(t, dependencies);
+    const answer = await call(port, RUN_DUE_PATH, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    assert.equal(answer.status, 404);
+    assert.equal(code(answer), "not-found");
+  }
+  assert.deepEqual(ran, []);
 });

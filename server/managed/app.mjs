@@ -21,6 +21,7 @@ import { isMcpPath, managedRoute, mcpRoute } from "./routes/index.mjs";
 import { serveCatalogImage } from "./routes/catalog.mjs";
 import { mcpStatus, mcpTooLarge } from "./routes/mcp.mjs";
 import { publicError } from "./routes/transport.mjs";
+import { RUN_DUE_PATH, runDueRoute } from "./scheduler-trigger.mjs";
 
 const lifecycle = new WeakMap();
 const maxBodyBytes = 65536;
@@ -131,6 +132,17 @@ export async function createManagedServer({
         req.headers["transfer-encoding"] ||
         (length !== undefined && Number(length) > 0);
       if (hasBody) res.setHeader("Connection", "close");
+      // DG-403 (contract E2, owner 2026-11-30): the external scheduler's
+      // trigger, outside /api, for a platform's timer only. Its bearer job
+      // token is the one credential: a Cookie header is refused before the
+      // token is read, so a session never reaches it, and it answers 404
+      // unless the scheduler is `external`. Excluded from MCP by the owner
+      // (x-managed-mcp.exclusions). Matched before any render grant, which
+      // it never reads.
+      if (path === RUN_DUE_PATH) {
+        route = "run-due";
+        return await runDueRoute({ req, res, requestId, dependencies, logger });
+      }
       // DG-226: a render grant request runs as its requester, scoped to the
       // grant's reads (render-grant.mjs), or is refused here.
       const grant = await admitRenderGrant({

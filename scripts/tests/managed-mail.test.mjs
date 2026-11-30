@@ -603,6 +603,41 @@ test("config: ATLAS_MAIL and ATLAS_MAIL_SMTP_* reach services.mail; none set lea
   });
 });
 
+test("config (owner 2026-11-30): an ATLAS_MAIL that names no adapter stops the server, naming the value; unset, blank and the three adapters start as before", () => {
+  for (const value of ["sendgrid", "smpt", "Graph-Delegated", "none,smtp"])
+    assert.throws(
+      () => loadManagedConfig({ ATLAS_MAIL: value }),
+      (error) =>
+        error instanceof Error &&
+        error.message.includes(`ATLAS_MAIL is set to "${value}"`) &&
+        error.message.includes("graph-delegated, smtp or none"),
+      value,
+    );
+  // A typo stops the server even beside SMTP settings that would be usable.
+  assert.throws(
+    () =>
+      loadManagedConfig({
+        ATLAS_MAIL: "smtps",
+        ATLAS_MAIL_SMTP_HOST: "smtp.example.invalid",
+        ATLAS_MAIL_SMTP_FROM: "atlas@example.invalid",
+      }),
+    /ATLAS_MAIL is set to "smtps"/,
+  );
+  assert.equal(loadManagedConfig({}).services.mail, undefined);
+  for (const blank of ["", "   "])
+    assert.equal(
+      mailConfigFrom(loadManagedConfig({ ATLAS_MAIL: blank }).services.mail, {
+        identityKind: "entra",
+      }).adapter,
+      "graph-delegated",
+    );
+  for (const adapter of ["graph-delegated", "smtp", "none", " none "])
+    assert.equal(
+      loadManagedConfig({ ATLAS_MAIL: adapter }).services.mail.adapter,
+      adapter,
+    );
+});
+
 test("mailPort routes on the sender kind and refuses a kind it has no adapter for", async () => {
   const sent = [];
   const system = {

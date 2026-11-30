@@ -424,3 +424,161 @@ test("a waiting email is resumed only for the same person, within ten minutes, a
   await email.resumeShareEmail(SUBJECT, c, due.environment);
   assert.deepEqual(due.notices, [["success", "Atlas emailed Bob Example"]]);
 });
+
+test("DG-403: the browser notice's copy action copies its text and then says Copied, or how to copy by hand when the browser refuses", async () => {
+  const shown = [];
+  const notices = {
+    success: (...args) => shown.push(["success", ...args]),
+    warning: (...args) => shown.push(["warning", ...args]),
+    info: (...args) => shown.push(["info", ...args]),
+    error: (...args) => shown.push(["error", ...args]),
+  };
+  const written = [];
+  let refuse = null;
+  const clipboard = () => ({
+    writeText: async (text) => {
+      if (refuse === "reject") throw new Error("NotAllowedError");
+      written.push(text);
+    },
+  });
+  const notify = email.browserShareEmailNotify(notices, clipboard);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  // Without copy text: the notice alone, no action.
+  notify(
+    "warning",
+    "Atlas could not email Bob Example. Let them know yourself.",
+  );
+  assert.deepEqual(shown, [
+    ["warning", "Atlas could not email Bob Example. Let them know yourself."],
+  ]);
+
+  // With it: the action copies exactly that text, then the Copied toast.
+  shown.length = 0;
+  const link = "https://atlas.example.com/#m/doc/" + uuid(7009);
+  notify(
+    "warning",
+    "Atlas could not email Bob Example. Let them know yourself.",
+    {
+      label: "Copy link",
+      text: link,
+    },
+  );
+  assert.equal(shown.length, 1);
+  const [tone, message, options] = shown[0];
+  assert.equal(tone, "warning");
+  assert.equal(
+    message,
+    "Atlas could not email Bob Example. Let them know yourself.",
+  );
+  assert.equal(options.action.label, "Copy link");
+  assert.deepEqual(written, []);
+  options.action.onClick();
+  await settle();
+  assert.deepEqual(written, [link]);
+  assert.deepEqual(shown.slice(1), [["success", "Copied"]]);
+
+  // The browser refuses the clipboard: the error says how to copy by hand.
+  shown.length = 0;
+  refuse = "reject";
+  notify(
+    "warning",
+    "Atlas could not email Bob Example. Let them know yourself.",
+    {
+      label: "Copy note",
+      text: "a note",
+    },
+  );
+  shown[0][2].action.onClick();
+  await settle();
+  assert.deepEqual(shown.slice(1), [
+    ["error", email.SHARE_EMAIL_LABELS.copyFailed],
+  ]);
+  assert.deepEqual(written, [link]);
+
+  // No clipboard at all (an insecure page): the same error, never a throw.
+  shown.length = 0;
+  const bare = email.browserShareEmailNotify(notices, () => undefined);
+  bare(
+    "warning",
+    "Atlas could not email Bob Example. Let them know yourself.",
+    {
+      label: "Copy link",
+      text: link,
+    },
+  );
+  assert.doesNotThrow(() => shown[0][2].action.onClick());
+  await settle();
+  assert.deepEqual(shown.slice(1), [
+    ["error", email.SHARE_EMAIL_LABELS.copyFailed],
+  ]);
+});
+
+test("DG-403: an email resumed after the consent sign-in keeps its copy action, and a waiting email with a malformed copy text is dropped", async () => {
+  const notices = [];
+  const run = browser();
+  const environment = {
+    ...run.environment,
+    notify: (...notice) => notices.push(notice),
+  };
+  let consent = true;
+  const { client: c } = client(({ recipients }) =>
+    consent
+      ? respond(403, errorBody("consent-required"))
+      : respond(200, {
+          items: recipients.map(({ objectId }) => ({
+            objectId,
+            status: "not-sent",
+          })),
+        }),
+  );
+  const note = email.SHARE_EMAIL_LABELS.folderNote(
+    "Plans",
+    "https://atlas.example.com",
+  );
+  const pending = { subjectId: SUBJECT, folderId: FOLDER, people: [bob] };
+  await email.emailAddedPeople(c, pending, {
+    environment,
+    copy: { kind: "note", text: note },
+  });
+  assert.deepEqual(JSON.parse(run.storage.get(email.SHARE_EMAIL_PENDING_KEY)), {
+    ...pending,
+    at: 1_000_000,
+    copy: { kind: "note", text: note },
+  });
+
+  consent = false;
+  notices.length = 0;
+  await email.resumeShareEmail(SUBJECT, c, environment);
+  assert.deepEqual(notices, [
+    [
+      "warning",
+      "Atlas could not email Bob Example. Let them know yourself.",
+      { label: "Copy note", text: note },
+    ],
+  ]);
+  assert.equal(run.storage.size, 0);
+
+  // A waiting email whose copy text is not one Atlas wrote is not resumed.
+  const { client: never, calls } = client(sentAll);
+  for (const copy of [
+    { kind: "script", text: "x" },
+    { kind: "link", text: "" },
+    { kind: "link", text: "x".repeat(email.SHARE_EMAIL_COPY_MAX + 1) },
+    { kind: "note" },
+    "Copy me",
+  ]) {
+    const bad = browser({
+      storage: new Map([
+        [
+          email.SHARE_EMAIL_PENDING_KEY,
+          JSON.stringify({ ...pending, at: 1_000_000, copy }),
+        ],
+      ]),
+    });
+    await email.resumeShareEmail(SUBJECT, never, bad.environment);
+    assert.deepEqual(bad.notices, [], JSON.stringify(copy));
+    assert.equal(bad.storage.size, 0);
+  }
+  assert.equal(calls.length, 0);
+});

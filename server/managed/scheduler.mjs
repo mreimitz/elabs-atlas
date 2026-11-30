@@ -10,9 +10,10 @@ import { SCHEDULER_ADAPTERS, createDailyJobs } from "./daily-jobs.mjs";
  * - no setting, or `ATLAS_SCHEDULER=in-process`: today's in-process timer;
  * - `ATLAS_SCHEDULER=external` with `ATLAS_SCHEDULER_TOKEN`: no timer; the
  *   platform calls `POST /internal/jobs/run-due` with that bearer token
- *   (scheduler-trigger.mjs), which runs `runDue`. The route is built but
- *   not mounted until the owner records its MCP disposition (2026-11-29):
- *   until a caller passes `triggerMounted: true`, `start()` logs
+ *   (scheduler-trigger.mjs), which runs `runDue`. The server mounts that
+ *   route (owner decision 2026-11-30; composition.mjs passes
+ *   `triggerMounted: true`). A caller that builds the port without the
+ *   route leaves the default `false`, and `start()` then logs
  *   `scheduler-trigger-not-mounted`, because no daily job will run.
  *
  * A setting that is not usable never stops the server: the scheduler is
@@ -62,7 +63,7 @@ export function schedulerConfigFrom(input) {
  * daily-jobs.mjs), plus `adapter`, `status` and `acceptsToken(presented)`
  * for the external trigger (constant time; false unless the adapter is a
  * configured `external`). `ledger` defaults to one in this process.
- * `triggerMounted`: true only once the server mounts the run-due route.
+ * `triggerMounted`: true when the server mounts the run-due route.
  */
 export function createScheduler({
   config,
@@ -85,9 +86,9 @@ export function createScheduler({
     adapter: usable ? settings.adapter : "external",
   });
   const digest = settings.tokenDigest;
-  // Owner 2026-11-29: the run-due route is built but not mounted until its
-  // MCP disposition is recorded. A usable `external` setting then runs no
-  // job at all (no timer, no reachable trigger), so its start says so.
+  // Without the run-due route (the server mounts it since owner decision
+  // 2026-11-30), a usable `external` setting runs no job at all (no timer,
+  // no reachable trigger), so its start says so.
   const unreachable =
     usable && settings.adapter === "external" && triggerMounted !== true;
   return Object.freeze({

@@ -473,7 +473,9 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // cancelEmailInvitation) and the bridge's 400 for a duplicated cookie.
   // 1.31.0 (DG-113) the old local paths' inventory is x-operation-inventory, no longer
   // x-local-operation-inventory.
-  assert.equal(contract.info.version, "1.31.0");
+  // 1.32.0 (DG-403) the external scheduler trigger runDueJobs, mounted and
+  // excluded from MCP (owner 2026-11-30).
+  assert.equal(contract.info.version, "1.32.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

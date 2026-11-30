@@ -11,6 +11,7 @@ import {
   authorizeOwnerChange,
 } from "../../server/managed/policy.mjs";
 import { API_KEY_ACTIONS } from "../../server/managed/api-keys.mjs";
+import { SCHEDULER_ACTIONS } from "../../server/managed/scheduler-trigger.mjs";
 import {
   fixture,
   NOW,
@@ -103,9 +104,15 @@ for (const contract of schema["x-authorization-cases"])
 test("registry keys and exact semantic case IDs stay exhaustive", () => {
   // The contract registry is the content actions plus the administration
   // actions, which only evaluateAdministration decides, plus the API key
-  // action, which the key services decide (own keys, browser session only).
+  // action, which the key services decide (own keys, browser session only),
+  // plus the scheduler trigger's action, which its job token decides (DG-403).
   assert.deepEqual(
-    [...POLICY_ACTIONS, ...ADMINISTRATION_ACTIONS, ...API_KEY_ACTIONS].sort(),
+    [
+      ...POLICY_ACTIONS,
+      ...ADMINISTRATION_ACTIONS,
+      ...API_KEY_ACTIONS,
+      ...SCHEDULER_ACTIONS,
+    ].sort(),
     Object.keys(schema["x-authorization-actions"]).sort(),
   );
   assert.deepEqual(

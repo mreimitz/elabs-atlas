@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.31.0",
+    "version": "1.32.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -3082,6 +3082,102 @@
           }
         },
         "description": "Identity, policy and store must be configured and each actual dependency probe must return exactly true. Dependency probes do not enable domain routes. HEAD responses never have a body."
+      }
+    },
+    "/internal/jobs/run-due": {
+      "post": {
+        "operationId": "runDueJobs",
+        "summary": "Run the due daily jobs (external scheduler trigger)",
+        "description": "DG-403 (contract E2, owner decision 2026-11-30): the trigger of the external scheduler, for a platform's timer (a scheduled container job, Vercel cron) about once a day after 00:05Z, never for a person or a browser. It exists only with ATLAS_SCHEDULER=external; with the in-process scheduler (the default) or without composed services it answers 404 not-found to every request, whatever the token, so the server's own timer is the only thing that runs the daily jobs. No body. The one credential is the job token ATLAS_SCHEDULER_TOKEN as 'Authorization: Bearer <token>' (the scheme in any case, the token compared in constant time); there is no session, CSRF token or Origin check, and any request with a Cookie header is refused before the token is read. Refusals, in order: 405 method-not-allowed (Allow: POST) for any other method; 400 body-not-supported for a body; 403 cookie-refused for a Cookie header; 503 scheduler-unavailable without Retry-After when the scheduler setting is not usable; 401 job-token-invalid (WWW-Authenticate: Bearer) for a missing, malformed or wrong token; 503 scheduler-unavailable with Retry-After: 60 when the job ledger could not be read (nothing ran). 200 runs runDue: every job whose last successful UTC day is before today, one after another, and answers the job names that ran and failed; a second call the same day answers both lists empty, and a failed job stays due. Safe to retry. Logged as run-due with the two counts only, never the token; nothing is audited, since no person acts. Excluded from MCP by the owner (x-managed-mcp.exclusions, family scheduler-trigger).",
+        "security": [
+          {
+            "schedulerJobToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scheduler.run-due",
+        "x-work-item": "DG-403",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The due jobs ran (or none was due).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDueResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "body-not-supported: the trigger takes no body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "job-token-invalid: the job token is missing, malformed or wrong (WWW-Authenticate: Bearer).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "cookie-refused: a request with a Cookie header never reaches the trigger.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not-found: the scheduler is not external (the in-process default), so the trigger does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "method-not-allowed: only POST (Allow: POST).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "scheduler-unavailable: the external setting is not usable (no Retry-After), or the job ledger could not be read and nothing ran (Retry-After: 60).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/version": {
@@ -22857,6 +22953,11 @@
         "name": "__Host-atlas_session",
         "description": "Secure HttpOnly SameSite session cookie from approved single-tenant Entra OIDC; no anonymous subject. All mutations also require CSRF header and Origin validation."
       },
+      "schedulerJobToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "DG-403: the deployment's job token (ATLAS_SCHEDULER_TOKEN, a secret of 32 to 512 visible ASCII characters) as 'Authorization: Bearer <token>', for runDueJobs only, with ATLAS_SCHEDULER=external. It identifies the platform's timer, never a person, and no other route accepts it."
+      },
       "personalApiKey": {
         "type": "http",
         "scheme": "bearer",
@@ -27313,6 +27414,32 @@
           "deploymentRole",
           "capabilities"
         ],
+        "additionalProperties": false
+      },
+      "RunDueResult": {
+        "type": "object",
+        "description": "DG-403: the jobs one runDueJobs call ran, by name, in run order.",
+        "properties": {
+          "ran": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "description": "Jobs that were due and succeeded; their day is recorded."
+          },
+          "failed": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,63}$"
+            },
+            "description": "Jobs that were due and failed; they stay due."
+          }
+        },
+        "required": ["ran", "failed"],
         "additionalProperties": false
       },
       "Live": {
@@ -45060,6 +45187,11 @@
       "roles": ["employee"],
       "condition": "Own keys only, from a signed-in browser session, never with an API key; at most five active keys per person.",
       "workItem": "DG-82"
+    },
+    "scheduler.run-due": {
+      "roles": [],
+      "condition": "No person: the external scheduler's job token (ATLAS_SCHEDULER_TOKEN) is the only credential, decided by the trigger route, never by policy; a session cookie is refused. Grants no content access.",
+      "workItem": "DG-403"
     }
   },
   "x-operation-inventory": [
@@ -47333,6 +47465,13 @@
           "decided": "2026-11-24",
           "decision": "Owner decision 2026-11-24 (DG-388 milestone 5, DG-453): no MCP download tool, browser only",
           "operations": ["readImportSource"]
+        },
+        {
+          "family": "scheduler-trigger",
+          "reason": "The external scheduler's daily-job trigger, for the platform's timer with the deployment's job token, not for a person or an assistant.",
+          "decided": "2026-11-30",
+          "decision": "Owner decision 2026-11-30 (DG-403): keep the assistant away from the run-due trigger",
+          "operations": ["runDueJobs"]
         }
       ],
       "planned": [

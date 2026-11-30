@@ -10,11 +10,13 @@
  *   loads again within ten minutes. Without session storage, or when Microsoft refuses again
  *   after that sign-in, the sharer is told to let the people know themselves.
  * - Every other refusal (email not available here, a read-only session, a recipient the server
- *   refuses) says the same. Only the folder ID, the people's directory IDs and names are kept,
- *   and only until the email is sent.
+ *   refuses) says the same. Only the folder ID, the people's directory IDs and names (and the
+ *   notice's copy text, DG-403) are kept, and only until the email is sent.
  * - DG-403: where nobody was emailed (a deployment that sends no email, `ATLAS_MAIL=none`, answers
  *   every person `not-sent`), the notice offers Copy link (the item's own address) or, for a
- *   folder, Copy note (a short note naming it and this Atlas), for the sharer to pass on.
+ *   folder, Copy note (a short note naming it and this Atlas), for the sharer to pass on. An
+ *   email waiting for the consent sign-in keeps that copy text too, so the notice after the
+ *   sign-in offers the same action (session storage, removed as it is read).
  */
 import { toast } from "@elabs-ai/components-ui";
 import { isManagedApiError, type ManagedClient } from "./client";
@@ -37,7 +39,18 @@ export interface PendingShareEmail {
   folderId: string;
   people: ShareEmailPerson[];
   at: number;
+  /** DG-403: what the not-emailed notice offers to copy, kept for the resumed email. */
+  copy?: ShareEmailCopyText;
 }
+
+/** DG-403: an item's address (`link`) or a folder's note (`note`), for the people not emailed. */
+export interface ShareEmailCopyText {
+  kind: "link" | "note";
+  text: string;
+}
+
+/** The longest copy text a waiting email keeps (an address or a short note). */
+export const SHARE_EMAIL_COPY_MAX = 2048;
 
 export const SHARE_EMAIL_LABELS = {
   sent: (names: readonly string[]) =>
@@ -114,6 +127,39 @@ export interface ShareEmailEnvironment {
   openConsent: () => void;
 }
 
+type ShareEmailToast = Pick<
+  typeof toast,
+  "success" | "warning" | "info" | "error"
+>;
+
+/**
+ * The browser's notices: a toast, and with `copy` an action that copies its text and then says
+ * "Copied" (or, when the browser refuses, how to copy by hand). Exported for its test.
+ */
+export function browserShareEmailNotify(
+  notices: ShareEmailToast = toast,
+  clipboard: () => Pick<Clipboard, "writeText"> = () => navigator.clipboard,
+): ShareEmailEnvironment["notify"] {
+  return (tone, message, copy) => {
+    if (!copy) {
+      notices[tone](message);
+      return;
+    }
+    notices[tone](message, {
+      action: {
+        label: copy.label,
+        onClick: () =>
+          void Promise.resolve()
+            .then(() => clipboard().writeText(copy.text))
+            .then(
+              () => notices.success(SHARE_EMAIL_LABELS.copied),
+              () => notices.error(SHARE_EMAIL_LABELS.copyFailed),
+            ),
+      },
+    });
+  };
+}
+
 const browser: ShareEmailEnvironment = {
   storage: () => {
     try {
@@ -123,19 +169,7 @@ const browser: ShareEmailEnvironment = {
     }
   },
   now: () => Date.now(),
-  notify: (tone, message, copy) =>
-    copy
-      ? toast[tone](message, {
-          action: {
-            label: copy.label,
-            onClick: () =>
-              void navigator.clipboard.writeText(copy.text).then(
-                () => toast.success(SHARE_EMAIL_LABELS.copied),
-                () => toast.error(SHARE_EMAIL_LABELS.copyFailed),
-              ),
-          },
-        })
-      : toast[tone](message),
+  notify: browserShareEmailNotify(),
   openConsent: () => {
     const target = loginUrl(window.location, { consent: "mail" });
     window.setTimeout(
@@ -163,7 +197,19 @@ function isPending(value: unknown): value is PendingShareEmail {
         id((person as ShareEmailPerson).tenantId) &&
         id((person as ShareEmailPerson).objectId) &&
         typeof (person as ShareEmailPerson).displayName === "string",
-    )
+    ) &&
+    (v.copy === undefined || isCopyText(v.copy))
+  );
+}
+
+function isCopyText(value: unknown): value is ShareEmailCopyText {
+  if (!value || typeof value !== "object") return false;
+  const { kind, text } = value as Record<string, unknown>;
+  return (
+    (kind === "link" || kind === "note") &&
+    typeof text === "string" &&
+    text.length > 0 &&
+    text.length <= SHARE_EMAIL_COPY_MAX
   );
 }
 
@@ -221,7 +267,7 @@ export async function emailAddedPeople(
   }: {
     askConsent?: boolean;
     environment?: ShareEmailEnvironment;
-    copy?: { kind: "link" | "note"; text: string };
+    copy?: ShareEmailCopyText;
   } = {},
 ): Promise<void> {
   if (people.length === 0) return;
@@ -229,6 +275,18 @@ export async function emailAddedPeople(
   const asked = people.slice(0, SHARE_EMAIL_MAX);
   const notSent = people.slice(SHARE_EMAIL_MAX).map((p) => p.displayName);
   const sent: string[] = [];
+  const copyAction: [ShareEmailCopy] | [] =
+    copy === undefined
+      ? []
+      : [
+          {
+            label:
+              copy.kind === "note"
+                ? SHARE_EMAIL_LABELS.copyNote
+                : SHARE_EMAIL_LABELS.copyLink,
+            text: copy.text,
+          },
+        ];
   try {
     const { items } = await client.sendShareEmail(
       folderId,
@@ -254,11 +312,17 @@ export async function emailAddedPeople(
         folderId,
         people: asked,
         at: environment.now(),
+        // DG-403: the resumed email's notice offers the same copy action.
+        ...(copy === undefined || !isCopyText(copy) ? {} : { copy }),
       })
     ) {
       environment.notify("info", SHARE_EMAIL_LABELS.consent);
       if (notSent.length > 0)
-        environment.notify("warning", SHARE_EMAIL_LABELS.notSent(notSent));
+        environment.notify(
+          "warning",
+          SHARE_EMAIL_LABELS.notSent(notSent),
+          ...copyAction,
+        );
       environment.openConsent();
       return;
     }
@@ -270,17 +334,7 @@ export async function emailAddedPeople(
     environment.notify(
       "warning",
       SHARE_EMAIL_LABELS.notSent(notSent),
-      ...(copy === undefined
-        ? []
-        : [
-            {
-              label:
-                copy.kind === "note"
-                  ? SHARE_EMAIL_LABELS.copyNote
-                  : SHARE_EMAIL_LABELS.copyLink,
-              text: copy.text,
-            },
-          ]),
+      ...copyAction,
     );
 }
 
@@ -292,5 +346,11 @@ export async function resumeShareEmail(
 ): Promise<void> {
   const pending = takePendingShareEmail(subjectId, environment);
   if (!pending) return;
-  await emailAddedPeople(client, pending, { askConsent: false, environment });
+  // DG-403: the copy text kept with it, so the notice offers the same action as before the sign-in.
+  const { copy, ...email } = pending;
+  await emailAddedPeople(client, email, {
+    askConsent: false,
+    environment,
+    ...(copy === undefined ? {} : { copy }),
+  });
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { request } from "node:http";
-import { connect } from "node:net";
+import { connect, createServer as createNetServer } from "node:net";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -676,6 +676,50 @@ test("managed executable refuses ordinary local assets before listening or servi
   assert.equal(output.includes("server-started"), false);
   assert.equal(output.includes("private-workspace-customer-data"), false);
   assert.equal(output.includes(distDir), false);
+  await assert.rejects(call(port, "/"), /ECONNREFUSED/);
+});
+
+test("managed executable refuses to start on an ATLAS_MAIL that names no adapter and logs the setting and its value (DG-403, owner 2026-11-30)", async (t) => {
+  const { distDir } = await fixture(t);
+  // A free loopback port, so that a server that did start would answer.
+  const reservation = createNetServer();
+  await new Promise((resolve) => reservation.listen(0, "127.0.0.1", resolve));
+  const port = reservation.address().port;
+  await new Promise((resolve) => reservation.close(resolve));
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL("../../server/managed/start.mjs", import.meta.url))],
+    {
+      env: {
+        ...process.env,
+        ATLAS_HOST: "127.0.0.1",
+        PORT: String(port),
+        ATLAS_DIST_DIR: distDir,
+        ATLAS_MAIL: "smpt",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  t.after(() => {
+    if (child.exitCode === null) child.kill("SIGKILL");
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk.toString();
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk.toString();
+  });
+  const exited = await waitForExit(child, { output: () => output });
+  assert.deepEqual(exited, [1, null]);
+  assert.deepEqual(JSON.parse(output.trim()), {
+    event: "server-failed",
+    code: "startup-failed",
+    reason: "invalid-setting",
+    setting: "ATLAS_MAIL",
+    value: "smpt",
+  });
+  assert.equal(output.includes("server-started"), false);
   await assert.rejects(call(port, "/"), /ECONNREFUSED/);
 });
 

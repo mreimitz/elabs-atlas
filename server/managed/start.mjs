@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { createManagedServer, shutdownManagedServer } from "./app.mjs";
-import { loadManagedConfig } from "./config.mjs";
+import { ManagedConfigError, loadManagedConfig } from "./config.mjs";
 import { logSafely, structuredLogger } from "./http.mjs";
 import {
   IdentityProviderKindError,
@@ -155,10 +155,19 @@ if (
 ) {
   try {
     installProcessLifecycle(await startManagedServer());
-  } catch {
+  } catch (error) {
+    // A setting that stops the server is named (and its value, when it is
+    // not a secret); any other failure logs only the code.
     logSafely(structuredLogger, {
       event: "server-failed",
       code: "startup-failed",
+      ...(error instanceof ManagedConfigError
+        ? {
+            reason: "invalid-setting",
+            setting: error.setting,
+            ...(error.value !== undefined ? { value: error.value } : {}),
+          }
+        : {}),
     });
     process.exitCode = 1;
   }

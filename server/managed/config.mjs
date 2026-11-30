@@ -164,8 +164,10 @@ export const STORAGE_ENVIRONMENT = "ATLAS_STORAGE";
  * password is a deployment secret) and the sender address. With Entra
  * sign-in, usable SMTP settings only add the system sender: a message a
  * person triggers still goes from their own mailbox or not at all. None set:
- * today's behaviour. A setting that is not usable sends nothing, logs
- * `mail-unavailable` with a reason, and never stops the server.
+ * today's behaviour. An `ATLAS_MAIL` that names no adapter stops the
+ * server, naming the value (owner 2026-11-30: a typo must not turn email
+ * off); SMTP settings that are not usable send nothing, log
+ * `mail-unavailable` with a reason, and never stop the server.
  */
 export const MAIL_ENVIRONMENT = Object.freeze({
   adapter: "ATLAS_MAIL",
@@ -176,6 +178,8 @@ export const MAIL_ENVIRONMENT = Object.freeze({
   password: "ATLAS_MAIL_SMTP_PASSWORD",
   from: "ATLAS_MAIL_SMTP_FROM",
 });
+/** The mail adapters `ATLAS_MAIL` may name (mail.mjs re-exports this list). */
+export const MAIL_ADAPTERS = Object.freeze(["graph-delegated", "smtp", "none"]);
 export const STORAGE_ADAPTERS = Object.freeze(["database"]);
 /** Every variable that selects the managed PostgreSQL store. */
 export const STORE_ENVIRONMENT = Object.freeze([
@@ -183,6 +187,21 @@ export const STORE_ENVIRONMENT = Object.freeze([
   "ATLAS_DATABASE_TLS",
   "ATLAS_DATABASE_POOL_MAX",
 ]);
+
+/**
+ * A setting that stops the server. `setting` names the variable and
+ * `value`, only for a setting that is never a secret, the text that was
+ * set; start.mjs logs both with `startup-failed` so the operator sees what
+ * to fix.
+ */
+export class ManagedConfigError extends Error {
+  constructor(message, { setting, value } = {}) {
+    super(message);
+    this.name = "ManagedConfigError";
+    this.setting = setting;
+    if (value !== undefined) this.value = value;
+  }
+}
 
 const present = (value) => typeof value === "string" && value !== "";
 // Strict decimal parsing. Anything else becomes NaN so validation fails closed.
@@ -403,6 +422,23 @@ export function loadManagedConfig(env = process.env) {
     !STORAGE_ADAPTERS.includes(env[STORAGE_ENVIRONMENT])
   )
     throw new Error("ATLAS_STORAGE accepts only database.");
+  // DG-403 (owner 2026-11-30): an `ATLAS_MAIL` that names no adapter stops
+  // the server, naming the value, instead of quietly composing `none`. Unset,
+  // empty or blank keeps the default; surrounding spaces are ignored, as
+  // mail.mjs's mailConfigFrom does.
+  // The value is not a secret; at most its first 64 characters are named.
+  const mailAdapter = env[MAIL_ENVIRONMENT.adapter];
+  if (
+    typeof mailAdapter === "string" &&
+    mailAdapter.trim() !== "" &&
+    !MAIL_ADAPTERS.includes(mailAdapter.trim())
+  ) {
+    const value = mailAdapter.trim().slice(0, 64);
+    throw new ManagedConfigError(
+      `ATLAS_MAIL is set to ${JSON.stringify(value)}, which is not a mail adapter. Set it to graph-delegated, smtp or none, or unset it for the default.`,
+      { setting: MAIL_ENVIRONMENT.adapter, value },
+    );
+  }
   // DG-397 (owner 2026-11-29): Google sign-in needs both of its keys; one
   // alone is a half-done setup, so the server does not start, naming the
   // missing key (the value of the other is never named).

@@ -811,16 +811,21 @@ function composeWith({
   // (unset: in-process, the DG-217 timer). Its jobs register only where the
   // services compose (an identity and a store), so only there does it get
   // the database job ledger every process of the deployment shares. The
-  // run-due trigger is not mounted (owner 2026-11-29), so `external` logs
-  // scheduler-trigger-not-mounted at start.
+  // run-due trigger (POST /internal/jobs/run-due, app.mjs) is mounted (owner
+  // 2026-11-30) and reads this scheduler as `dependencies.scheduler`.
   const dailyJobs = (seams.createDailyJobs ?? createScheduler)({
     config: services?.scheduler,
+    triggerMounted: true,
     clock,
     logger: (event) => logSafely(logger ?? (() => {}), event),
     ...(identityConfig && store
       ? { ledger: createDatabaseJobLedger({ store }) }
       : {}),
   });
+  // The run-due trigger reads it (adapter, status, acceptsToken, runDue),
+  // only for an `external` setting; otherwise it is absent and the route
+  // answers 404, so an in-process deployment never runs a job twice.
+  if (dailyJobs.adapter === "external") dependencies.scheduler = dailyJobs;
   /**
    * DG-245: search index rows for documents that predate it (and rows
    * stored without the content engine), in bounded batches; the entry

@@ -47,6 +47,7 @@ import {
   ADMINISTRATION_ACTIONS,
   POLICY_ACTIONS,
 } from "../../server/managed/policy.mjs";
+import { SCHEDULER_ACTIONS } from "../../server/managed/scheduler-trigger.mjs";
 import {
   LEGACY_PROTOCOL_VERSIONS,
   MODERN_PROTOCOL_VERSIONS,
@@ -239,6 +240,13 @@ const PERSONAL_API_KEY_OPERATIONS = Object.freeze(["getStoryRenderImage"]);
  * while signed in, so they need the Atlas session, its CSRF token and the Origin.
  */
 const IDENTITY_ADAPTER_PREFIX = "/api/identity/";
+/**
+ * DG-403 (contract 1.32.0, owner 2026-11-30): the external scheduler's
+ * trigger, outside /api, for a platform timer, not a person. Its one
+ * credential is the job token (schedulerJobToken); it takes no session,
+ * CSRF token or Origin, and refuses any Cookie header. Exactly this one.
+ */
+const SCHEDULER_TRIGGER_OPERATIONS = Object.freeze(["runDueJobs"]);
 const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   "betterAuthSignInEmail",
   "betterAuthSignOut",
@@ -267,7 +275,14 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
       (op.path.startsWith(IDENTITY_ADAPTER_PREFIX) &&
         !IDENTITY_SESSION_OPERATIONS.includes(op.operationId));
     if (isPublic) assert.deepEqual(op.security, []);
-    else {
+    else if (SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId)) {
+      assert.equal(op.path, "/internal/jobs/run-due");
+      assert.equal(op.method, "post");
+      assert.deepEqual(op.security, [{ schedulerJobToken: [] }]);
+      assert.ok(SCHEDULER_ACTIONS.includes(op["x-authorization-action"]));
+      for (const code of [400, 401, 403, 404, 405, 503])
+        assert.ok(op.responses[code], `${op.operationId}: ${code}`);
+    } else {
       assert.deepEqual(
         op.security,
         PERSONAL_API_KEY_OPERATIONS.includes(op.operationId)
@@ -294,6 +309,10 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
           : ["Origin"],
         op.operationId,
       );
+    } else if (SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId)) {
+      // No session, so no CSRF token, Origin or any other parameter.
+      assert.deepEqual(op.parameters, [], op.operationId);
+      assert.equal(op.requestBody, undefined, op.operationId);
     } else if (["post", "put", "patch", "delete"].includes(op.method)) {
       assert.ok(
         op.parameters
@@ -3223,6 +3242,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-388 milestone 5: the imported file's bytes stay a browser download (owner
       // decision 2026-11-24).
       "import-source-bytes": "2026-11-24",
+      // DG-403 (contract 1.32.0): the external scheduler's trigger is for the
+      // platform's timer, never an assistant (owner decision 2026-11-30).
+      "scheduler-trigger": "2026-11-30",
     },
   );
 
@@ -3899,7 +3921,11 @@ test("authoring, public and review routes have explicit safe response contracts"
     "document.restore",
   );
   for (const op of operations) {
-    if (["post", "put", "patch", "delete"].includes(op.method))
+    // The scheduler trigger takes no Origin (no browser; asserted above).
+    if (
+      ["post", "put", "patch", "delete"].includes(op.method) &&
+      !SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId)
+    )
       assert.ok(
         op.parameters
           .map(resolve)
@@ -4418,7 +4444,12 @@ test("the administration contract is exactly what the server mounts and validate
   // capabilities.
   assert.deepEqual(
     Object.keys(actions).sort(),
-    [...POLICY_ACTIONS, ...ADMINISTRATION_ACTIONS, ...API_KEY_ACTIONS].sort(),
+    [
+      ...POLICY_ACTIONS,
+      ...ADMINISTRATION_ACTIONS,
+      ...API_KEY_ACTIONS,
+      ...SCHEDULER_ACTIONS,
+    ].sort(),
   );
   for (const action of ADMINISTRATION_ACTIONS) {
     assert.ok(!POLICY_ACTIONS.includes(action), action);
@@ -4955,10 +4986,9 @@ test("DG-325 design default: administrator-only, mounted, closed request and the
 });
 
 // DG-113 slice 15 (contract 1.31.0): the inventory of the old local paths the managed host still
-// answers lost "local" from its key; the exact version is asserted here and in the four story and
-// visit tests.
-test("DG-113: the old local paths' inventory is x-operation-inventory, and the contract is 1.31.0", () => {
-  assert.equal(contract.info.version, "1.31.0");
+// answers lost "local" from its key. The exact version is asserted by the DG-403 test below since
+// 1.32.0.
+test("DG-113: the old local paths' inventory is x-operation-inventory", () => {
   assert.ok(Array.isArray(contract["x-operation-inventory"]));
   assert.equal(contract["x-local-operation-inventory"], undefined);
   for (const entry of contract["x-operation-inventory"])
@@ -4966,7 +4996,7 @@ test("DG-113: the old local paths' inventory is x-operation-inventory, and the c
 });
 
 // DG-397 B3 (contract 1.30.0, owner decision 2026-11-30; the version is asserted by the DG-113
-// test above since 1.31.0).
+// test above in 1.31.0 and by the DG-403 test below since 1.32.0).
 test("DG-397 B3 email invitations: administrator operations, mounted, closed shapes, CSRF on writes, excluded from MCP", () => {
   const expected = {
     listEmailInvitations: [
@@ -5095,4 +5125,61 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
   assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.17.0");
+});
+
+// DG-403 (contract 1.32.0, owner decision 2026-11-30).
+test("DG-403 run-due trigger: one POST outside /api, job token only, the answer the route sends, excluded from MCP", () => {
+  assert.equal(contract.info.version, "1.32.0");
+  const op = contract.paths["/internal/jobs/run-due"].post;
+  assert.deepEqual(Object.keys(contract.paths["/internal/jobs/run-due"]), [
+    "post",
+  ]);
+  assert.equal(op.operationId, "runDueJobs");
+  assert.equal(op["x-status"], "implemented");
+  assert.equal(op["x-work-item"], "DG-403");
+  assert.deepEqual(SCHEDULER_ACTIONS, [op["x-authorization-action"]]);
+  assert.deepEqual(actions["scheduler.run-due"].roles, []);
+  assert.ok(!POLICY_ACTIONS.includes("scheduler.run-due"));
+  assert.ok(
+    !Object.hasOwn(schemas.Capabilities.properties, "scheduler.run-due"),
+  );
+  assert.deepEqual(contract.components.securitySchemes.schedulerJobToken, {
+    type: "http",
+    scheme: "bearer",
+    description:
+      contract.components.securitySchemes.schedulerJobToken.description,
+  });
+  // No other operation accepts the job token.
+  assert.deepEqual(
+    operations
+      .filter((o) => JSON.stringify(o.security).includes("schedulerJobToken"))
+      .map((o) => o.operationId),
+    ["runDueJobs"],
+  );
+  assert.equal(resultSchema("runDueJobs"), "#/components/schemas/RunDueResult");
+  validateManagedModel("RunDueResult", {
+    ran: ["stats-rollup"],
+    failed: ["access-marks"],
+  });
+  validateManagedModel("RunDueResult", { ran: [], failed: [] });
+  for (const bad of [
+    { ran: [] },
+    { ran: [], failed: [], extra: 1 },
+    { ran: ["Not A Job"], failed: [] },
+  ])
+    assert.throws(() => validateManagedModel("RunDueResult", bad));
+  for (const code of [
+    "job-token-invalid",
+    "cookie-refused",
+    "scheduler-unavailable",
+    "body-not-supported",
+    "method-not-allowed",
+  ])
+    assert.match(op.description, new RegExp(code));
+  const excluded = contract["x-managed-mcp"].exclusions.excluded.find(
+    (entry) => entry.family === "scheduler-trigger",
+  );
+  assert.deepEqual(excluded.operations, ["runDueJobs"]);
+  assert.equal(excluded.decided, "2026-11-30");
+  assert.match(excluded.decision, /^Owner decision 2026-11-30 \(DG-403\)/);
 });

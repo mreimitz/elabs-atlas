@@ -61,7 +61,6 @@
 * [SCIM provisioning](DG-400-scim-provisioning/) - Browse scim provisioning.
 * [Setup wizard on an empty database](DG-401-setup-wizard-on-an/) - Browse setup wizard on an empty database.
 * [Deploy kit with the compose and Azure targets](DG-402-deploy-kit-with-the/) - Browse deploy kit with the compose and azure targets.
-* [Mail, scheduler and storage ports](DG-403-mail-scheduler-and-storage/) - Browse mail, scheduler and storage ports.
 * [Run the Vercel deployment test](DG-404-run-the-vercel-deployment/) - Browse run the vercel deployment test.
 * [Community files and a public-ready repository tree](DG-405-community-files-and-a/) - Browse community files and a public-ready repository tree.
 * [Rewrite git history to remove the former organization's name before going public](DG-406-rewrite-history-former-name/) - Browse rewrite git history to remove the former organization's name before going public.

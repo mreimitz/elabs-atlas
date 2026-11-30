@@ -7,6 +7,7 @@
   - Carried to the next mail deliverable: the contract bullet for the invite done view (it uses its own Copy invitation button); the starterWalk step 10 text names the Copy note check; a share-email UI test for the "Copied" toast; a share email resumed after the Microsoft consent sign-in has no Copy link (graph-delegated only).
   - Owner question recorded: an unknown `ATLAS_MAIL` value composes `none` even with Entra (typo turns email off).
   - Still open in this item: the MCP disposition of the run-due route (owner).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 4 milestone(s) ticked. (task board waived)
 
 ## 2026-11-29
 

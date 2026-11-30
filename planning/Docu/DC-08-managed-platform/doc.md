@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-30T18:19:43Z"
+timestamp: "2026-11-30T19:28:02Z"
 status: "current"
 ---
 
@@ -2226,6 +2226,23 @@ Completed 2026-11-30. Roadmap item: [DG-397](/Roadmap/completed/DG-397-personal-
 - `src/managed/admin/`
 - `src/settings/personal-tab.tsx`
 - `scripts/dev-managed.mjs`
+
+### DG-403 — Mail, scheduler and storage ports
+
+Completed 2026-11-30. Roadmap item: [DG-403](/Roadmap/completed/DG-403-mail-scheduler-and-storage/item.md).
+
+**Shipped:** Mail, scheduler and byte-store ports: mail through graph-delegated, smtp or none (email off answers with a link to copy, never a server error; an unknown ATLAS_MAIL stops the server); daily jobs in-process or triggered from outside through the token-protected POST /internal/jobs/run-due; image bytes through the database byte store; one conformance suite per port. Landed as deliverables A, B, B2 and C (C as e867745f); supervisor full proof green on 7a42cad7.
+
+**Planned vs delivered:** Storage ships the database adapter only: s3 and filesystem were declined for the first version (owner 2026-11-30), so contract E storage criterion 3 does not apply.; The run-due trigger is mounted and excluded from MCP (owner 2026-11-30, contract 1.32.0).
+
+**Known gaps:** No send through a real SMTP relay or a live Microsoft Graph mailbox was made; the adapters are proven against stubs and the existing Graph path.; An outside timer on a real platform calling run-due belongs to the deploy kit (contract E scheduler criterion 5); mail criterion 4 (engine verification and reset messages) belongs to DG-398.
+
+**Where the code lives:**
+
+- `server/managed/mail.mjs`
+- `server/managed/mail-smtp.mjs`
+- `server/managed/scheduler.mjs`
+- `server/managed/scheduler-trigger.mjs`
 
 ### DG-408 — Heading ids on the remaining write paths
 

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Mail, scheduler and storage ports"
 description: "The three places where Atlas depends on one platform become interfaces with a choice of adapters: mail (the person's Microsoft mailbox, SMTP, or none), daily jobs (in-process timer or an outside trigger) and binary storage (database, S3-compatible bucket or a directory)."
 tags: ["roadmap", "DG-403"]
-timestamp: "2026-11-30T12:00:00Z"
-status: "active"
+timestamp: "2026-11-30T19:28:02Z"
+status: "done"
 mcp: "excluded: the run-due trigger route POST /internal/jobs/run-due (runDueJobs, API contract 1.32.0) is mounted for the platform's timer and kept away from the assistant; the ports otherwise add no hosted capability, and email off changes only browser-only email routes MCP already excludes (owner 2026-11-30)"
 ---
 
@@ -20,10 +20,10 @@ Without Entra nothing can send email today; on platforms that stop idle processe
 
 ## Milestones
 
-- [ ] Mail port with graph-delegated, smtp and none
-- [ ] Scheduler port with in-process and external, over runDue
-- [ ] Storage byte-store port with database; s3 and filesystem were declined for the first version (owner 2026-11-30) and become a later item if needed
-- [ ] One conformance suite per port, run against every adapter
+- [x] Mail port with graph-delegated, smtp and none
+- [x] Scheduler port with in-process and external, over runDue
+- [x] Storage byte-store port with database; s3 and filesystem were declined for the first version (owner 2026-11-30) and become a later item if needed
+- [x] One conformance suite per port, run against every adapter
 
 ## Acceptance
 

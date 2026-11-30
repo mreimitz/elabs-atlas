@@ -6,6 +6,8 @@ export {
   MAX_FIELD_RANGES,
   queryWords,
   searchDisplayText,
+  searchIndexText,
+  normalizeText,
 } from "../../../src/spec/search-fields";
 export {
   searchHosted,

@@ -578,14 +578,9 @@ test("DG-216: a comment hit is a Comments row, Comment by <name> on <asset>, ope
 // DG-478 (RS-38 findings F1 and F2): text the index left out. Each word below occurs only in
 // the field the case names; `matchDocumentText` must find it with the document's kind and
 // `searchIndexText` must hold it (DG-245: a folded word is in the index text exactly when the
-// matcher finds it in a field).
-const fields = (
-  await runnerImport(`${root}/src/spec/search-fields.ts`, {
-    root,
-    configFile: false,
-    logLevel: "error",
-  })
-).module;
+// matcher finds it in a field). The helper entry re-exports these functions, so the file
+// starts one vite runner, not two.
+const fields = ui;
 
 /** The field `word` is found in, after asserting the matcher and the index agree on it. */
 function foundOnlyInContent({ title, text, kind }, word) {

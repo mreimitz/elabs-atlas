@@ -24,6 +24,7 @@ import {
   runnerTimeout,
   isImageRef,
   judge,
+  judgeRollback,
   main,
   parseArgs,
   runSecrets,
@@ -38,6 +39,8 @@ const PG = "atlas-upgrade-check-test-run-pg";
 const OPS = "atlas-upgrade-check-test-run-ops";
 const PREV = "atlas-upgrade-check-test-run-previous";
 const VOL = "atlas-upgrade-check-test-run-pgdata";
+const PREV_OPS = "atlas-upgrade-check-test-run-previous-ops";
+const PREVIOUS_OPS = "registry.invalid/atlas-ops:1.2.4";
 const LABEL = "atlas.upgrade-check=test-run";
 const NEW_OPS = "registry.invalid/atlas-ops:1.3.0";
 const PREVIOUS = "registry.invalid/atlas:1.2.4";
@@ -105,7 +108,10 @@ function fakeRunner({ probe = probeOk, fail = {}, hang, onCall } = {}) {
       case "migrate":
         return ok(JSON.stringify({ version: 104, applied: 104 }));
       case "grants":
+      case "previous-grants":
         return ok(JSON.stringify({ dbRoles: "complete", phase: "grants" }));
+      case "previous-migrate":
+        return ok(JSON.stringify({ version: 104, applied: 0, newer: 1 }));
       case "probe":
         return ok(`starting\n${JSON.stringify(probe)}`);
       default:
@@ -115,6 +121,11 @@ function fakeRunner({ probe = probeOk, fail = {}, hang, onCall } = {}) {
   return { runner, calls };
 }
 function stepOf(args) {
+  if (args[0] === "exec" && args.includes(PREV_OPS))
+    return `previous-${baseStepOf(args)}`;
+  return baseStepOf(args);
+}
+function baseStepOf(args) {
   if (args[0] === "volume" && args.includes("--format")) return "label-volume";
   if (args[1] === "inspect")
     return args[0] === "volume" ? "inspect-volume" : `inspect ${args.at(-1)}`;
@@ -1070,4 +1081,197 @@ test("a docker call's timeout defaults to 120 s, is capped there, and must be a 
   } finally {
     stub.cleanup();
   }
+});
+
+// DG-496: --previous-ops runs the previous release's own migrate job and
+// grants phase on the migrated database, as a workflow rollback does.
+const ROLLBACK = [
+  ["container", "inspect", PREV_OPS],
+  [
+    "run",
+    "--detach",
+    "--pull",
+    "never",
+    "--name",
+    PREV_OPS,
+    "--label",
+    LABEL,
+    ...hardened,
+    "--tmpfs",
+    "/tmp:rw,nosuid,nodev,mode=1777,size=64m",
+    "--network",
+    `container:${PG}`,
+    PREVIOUS_OPS,
+    "node",
+    "-e",
+    "setInterval(() => {}, 1 << 30)",
+  ],
+  [
+    "exec",
+    ...env("ATLAS_UPGRADE_MIGRATION_URL"),
+    PREV_OPS,
+    "node",
+    "--input-type=module",
+    "-e",
+    MIGRATE_SCRIPT,
+  ],
+  [
+    "exec",
+    ...env("ATLAS_DB_ADMIN_URL", "ATLAS_DB_ADMIN_TLS", "ATLAS_DB_NAME"),
+    PREV_OPS,
+    "node",
+    "scripts/db-roles-managed.mjs",
+    "--phase=grants",
+  ],
+];
+const beforePrevious = SETUP.findIndex((args) => args.includes(PREV));
+const ROLLBACK_SETUP = [
+  ...SETUP.slice(0, beforePrevious),
+  ...ROLLBACK,
+  ...SETUP.slice(beforePrevious),
+];
+const ROLLBACK_CLEANUP = [
+  ["rm", "--force", "--volumes", PREV],
+  ["rm", "--force", "--volumes", PREV_OPS],
+  ["rm", "--force", "--volumes", OPS],
+  ["rm", "--force", "--volumes", PG],
+  ["volume", "rm", "--force", VOL],
+];
+
+test("with --previous-ops the previous release migrates and grants before its runtime is probed", async () => {
+  const { exitCode, report, calls } = await check({
+    options: { previousOps: PREVIOUS_OPS },
+  });
+  assert.equal(exitCode, 0);
+  assert.equal(report.status, "pass");
+  assert.equal(report.previousOps, PREVIOUS_OPS);
+  assert.deepEqual(
+    calls.map((c) => c.args),
+    [...ROLLBACK_SETUP, ...ROLLBACK_CLEANUP],
+  );
+  assert.deepEqual(
+    report.checks.map((c) => [c.name, c.pass]),
+    [
+      ["previous-migrate", true],
+      ["previous-grants", true],
+      ["previous-live", true],
+      ["previous-version", true],
+      ["previous-ready", true],
+    ],
+  );
+  // Without the flag nothing of the previous ops image runs.
+  const plain = await check();
+  assert.equal(plain.report.previousOps, null);
+  assert.ok(!plain.calls.some((c) => c.args.includes(PREV_OPS)));
+});
+
+test("a previous migrator that refuses the newer schema fails the check, gated by version; its grants never run", async () => {
+  const refuse = {
+    "previous-migrate": {
+      code: 1,
+      stdout: "",
+      stderr: "StoreError: migration-schema-newer",
+    },
+  };
+  for (const [version, exit, status] of [
+    ["1.3.0", 1, "fail"],
+    ["0.9.0", 0, "warning"],
+  ]) {
+    const { exitCode, report, calls, lines } = await check({
+      fake: fakeRunner({ fail: refuse }),
+      options: { previousOps: PREVIOUS_OPS, version },
+    });
+    assert.equal(exitCode, exit, version);
+    assert.equal(report.status, status);
+    assert.deepEqual(
+      report.checks.map((c) => [c.name, c.pass]),
+      [
+        ["previous-migrate", false],
+        ["previous-grants", false],
+        ["previous-live", true],
+        ["previous-version", true],
+        ["previous-ready", true],
+      ],
+    );
+    assert.match(
+      report.failures[0],
+      /exited 1: StoreError: migration-schema-newer/,
+    );
+    assert.match(report.failures[1], /did not run/);
+    assert.ok(!calls.some((c) => stepOf(c.args) === "previous-grants"));
+    assert.ok(lines.log.some((l) => l.includes("previous-migrate")));
+    // The run still probes the previous runtime and removes everything.
+    assert.deepEqual(
+      calls.slice(-ROLLBACK_CLEANUP.length).map((c) => c.args),
+      ROLLBACK_CLEANUP,
+    );
+  }
+});
+
+test("the rollback judge wants nothing applied at the database's schema and a completed grants phase", () => {
+  const ok = (value) => ({ code: 0, stdout: `x\n${JSON.stringify(value)}` });
+  const grants = ok({ dbRoles: "complete" });
+  const names = (verdict) => verdict.checks.map((c) => [c.name, c.pass]);
+  // A newer schema (newer: 1) and an equal one (no newer key) both pass.
+  for (const migrated of [
+    { version: 111, applied: 0, newer: 1 },
+    { version: 111, applied: 0 },
+  ])
+    assert.deepEqual(names(judgeRollback(ok(migrated), grants, 111)), [
+      ["previous-migrate", true],
+      ["previous-grants", true],
+    ]);
+  for (const migrated of [
+    { version: 111, applied: 1 },
+    { version: 110, applied: 0 },
+    { applied: 0 },
+  ])
+    assert.equal(
+      judgeRollback(ok(migrated), grants, 111).checks[0].pass,
+      false,
+      JSON.stringify(migrated),
+    );
+  assert.equal(
+    judgeRollback(
+      ok({ version: 111, applied: 0 }),
+      ok({ dbRoles: "partial" }),
+      111,
+    ).failures[0].name,
+    "previous-grants",
+  );
+  const refused = judgeRollback(
+    { code: 1, stdout: "", detail: "schema-version-mismatch" },
+    null,
+    111,
+  );
+  assert.deepEqual(names(refused), [
+    ["previous-migrate", false],
+    ["previous-grants", false],
+  ]);
+  assert.match(refused.checks[0].detail, /exited 1: schema-version-mismatch/);
+});
+
+test("--previous-ops is optional, given once, and must be an image reference", () => {
+  const base = [
+    "--new-ops",
+    NEW_OPS,
+    "--previous",
+    PREVIOUS,
+    "--version",
+    "1.3.0",
+  ];
+  assert.equal(parseArgs(base).previousOps, undefined);
+  assert.equal(
+    parseArgs([...base, "--previous-ops", PREVIOUS_OPS]).previousOps,
+    PREVIOUS_OPS,
+  );
+  for (const bad of [
+    [...base, "--previous-ops", PREVIOUS_OPS, "--previous-ops", PREVIOUS_OPS],
+    [...base, "--previous-ops", "UPPER CASE"],
+    [...base, "--previous-ops"],
+  ])
+    assert.throws(
+      () => parseArgs(bad),
+      (error) => error.usage === true,
+    );
 });

@@ -4,7 +4,7 @@
  * previous minor release keeps running against a database that the new
  * release migrated ("roll back the app, never the database").
  *
- *   node scripts/release/upgrade-check.mjs --new-ops <ops image> --previous <runtime image> --version <new x.y.z>
+ *   node scripts/release/upgrade-check.mjs --new-ops <ops image> --previous <runtime image> --version <new x.y.z> [--previous-ops <ops image>]
  *
  * Steps, all local and offline (`--pull never`, nothing pushed or published):
  *   1. A throwaway postgres:16 with `--network none` and its own labelled
@@ -18,6 +18,14 @@
  *      superuser), then `db-roles-managed.mjs --phase=roles`.
  *   3. The NEW release's ops image migrates as atlas_migrator and applies the
  *      grants phase.
+ *   3a. Only with `--previous-ops` (DG-496): the PREVIOUS release's ops
+ *      image then runs its own migrate job and grants phase against that
+ *      database, as a rollback through the release workflow does. Its
+ *      migrator must apply nothing and report the database's schema
+ *      (`previous-migrate`), and its grants phase must complete
+ *      (`previous-grants`); a refusal is a check failure, gated by version
+ *      like the others. A previous release older than DG-496 refuses any
+ *      newer schema, so the flag is given only once it contains DG-496.
  *   4. The PREVIOUS release's runtime image starts against that database and
  *      is probed from inside the namespace: `/health/live`, `/health/ready`
  *      and `GET /api/version`, plus the previous release's own dependency
@@ -57,7 +65,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 export const USAGE =
-  "Usage: node scripts/release/upgrade-check.mjs --new-ops <ops image> --previous <runtime image> --version <new x.y.z>";
+  "Usage: node scripts/release/upgrade-check.mjs --new-ops <ops image> --previous <runtime image> --version <new x.y.z> [--previous-ops <ops image>]";
 export const MAX_STEP_TIMEOUT_MS = 120_000;
 export const REMOVE_TIMEOUT_MS = 60_000;
 export const POSTGRES_IMAGE = "postgres:16";
@@ -150,7 +158,9 @@ export function parseArgs(argv) {
     "--new-ops": "newOps",
     "--previous": "previous",
     "--version": "version",
+    "--previous-ops": "previousOps",
   };
+  const optional = new Set(["previousOps"]);
   if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h"))
     return { help: true };
   const options = {};
@@ -165,12 +175,11 @@ export function parseArgs(argv) {
     options[key] = value;
   }
   for (const [flag, key] of Object.entries(flags))
-    if (!(key in options)) throw usageError(`${flag} is required.`);
-  for (const key of ["newOps", "previous"])
-    if (!isImageRef(options[key]))
-      throw usageError(
-        `${key === "newOps" ? "--new-ops" : "--previous"} is not an image reference.`,
-      );
+    if (!(key in options) && !optional.has(key))
+      throw usageError(`${flag} is required.`);
+  for (const [flag, key] of Object.entries(flags))
+    if (key in options && key !== "version" && !isImageRef(options[key]))
+      throw usageError(`${flag} is not an image reference.`);
   if (!VERSION_PATTERN.test(options.version))
     throw usageError("--version must be a semantic version x.y.z.");
   return options;
@@ -197,6 +206,7 @@ export function planNames(run) {
     database: `${prefix}-pg`,
     ops: `${prefix}-ops`,
     previous: `${prefix}-previous`,
+    previousOps: `${prefix}-previous-ops`,
     volume: `${prefix}-pgdata`,
   };
 }
@@ -281,8 +291,58 @@ export function runSecrets({ bytes = randomBytes, uuid = randomUUID } = {}) {
  * `env` names the variables passed by name; their values travel only in the
  * docker CLI's environment.
  */
-export function stepPlan({ names, newOps, previous, env }) {
+export function stepPlan({ names, newOps, previous, previousOps, env }) {
   const isolated = ["--network", `container:${names.database}`];
+  const opsContainer = (name, image) => ({
+    name,
+    args: [
+      "run",
+      "--detach",
+      "--pull",
+      "never",
+      "--name",
+      names[name],
+      "--label",
+      names.label,
+      ...HARDENED,
+      ...OPS_TMP,
+      ...isolated,
+      image,
+      ...IDLE,
+    ],
+  });
+  const migrate = (name, container) => ({
+    name,
+    args: [
+      "exec",
+      ...envFlags(Object.keys(env.migrate)),
+      container,
+      "node",
+      "--input-type=module",
+      "-e",
+      MIGRATE_SCRIPT,
+    ],
+    env: env.migrate,
+  });
+  const grants = (name, container) => ({
+    name,
+    args: [
+      "exec",
+      ...envFlags(Object.keys(env.grants)),
+      container,
+      ...OPS_ROLES,
+      "--phase=grants",
+    ],
+    env: env.grants,
+  });
+  // DG-496: the previous release's own jobs, as a workflow rollback runs them.
+  const rollback = previousOps
+    ? {
+        previousOps: opsContainer("previousOps", previousOps),
+        previousMigrate: migrate("previous-migrate", names.previousOps),
+        previousGrants: grants("previous-grants", names.previousOps),
+      }
+    : {};
   return {
     volume: {
       name: "volume",
@@ -342,24 +402,7 @@ export function stepPlan({ names, newOps, previous, env }) {
       env: env.adminRole,
       input: ADMIN_ROLE_SQL,
     },
-    ops: {
-      name: "ops",
-      args: [
-        "run",
-        "--detach",
-        "--pull",
-        "never",
-        "--name",
-        names.ops,
-        "--label",
-        names.label,
-        ...HARDENED,
-        ...OPS_TMP,
-        ...isolated,
-        newOps,
-        ...IDLE,
-      ],
-    },
+    ops: opsContainer("ops", newOps),
     roles: {
       name: "roles",
       args: [
@@ -371,30 +414,9 @@ export function stepPlan({ names, newOps, previous, env }) {
       ],
       env: env.roles,
     },
-    migrate: {
-      name: "migrate",
-      args: [
-        "exec",
-        ...envFlags(Object.keys(env.migrate)),
-        names.ops,
-        "node",
-        "--input-type=module",
-        "-e",
-        MIGRATE_SCRIPT,
-      ],
-      env: env.migrate,
-    },
-    grants: {
-      name: "grants",
-      args: [
-        "exec",
-        ...envFlags(Object.keys(env.grants)),
-        names.ops,
-        ...OPS_ROLES,
-        "--phase=grants",
-      ],
-      env: env.grants,
-    },
+    migrate: migrate("migrate", names.ops),
+    grants: grants("grants", names.ops),
+    ...rollback,
     previous: {
       name: "previous",
       args: [
@@ -517,6 +539,41 @@ export function judge(probe, databaseSchema) {
   return { checks, failures: checks.filter((c) => !c.pass) };
 }
 
+/**
+ * DG-496: judges the previous release's own migrate job and grants phase on
+ * the database the new release migrated. Each result is `{ code, stdout,
+ * detail }` (`detail`: the redacted end of its output), or null for a step
+ * that did not run. Returns the named checks and the failures among them.
+ */
+export function judgeRollback(migrated, granted, databaseSchema) {
+  const checks = [];
+  const add = (name, pass, detail) => checks.push({ name, pass, detail });
+  const report = migrated?.code === 0 ? lastJson(migrated.stdout) : null;
+  // `newer` is present only when the database is past the release's files.
+  const applied =
+    report && report.version === databaseSchema && report.applied === 0;
+  add(
+    "previous-migrate",
+    Boolean(applied),
+    !migrated
+      ? "the previous release's migrate job did not run"
+      : migrated.code !== 0
+        ? `the previous release's migrate job exited ${migrated.code}${migrated.detail ? `: ${migrated.detail}` : ""}`
+        : `the previous release's migrate job reported ${JSON.stringify(report)}; database at ${databaseSchema}`,
+  );
+  const grants = granted?.code === 0 ? lastJson(granted.stdout) : null;
+  add(
+    "previous-grants",
+    grants?.dbRoles === "complete",
+    !granted
+      ? "the previous release's grants phase did not run (its migrate job failed)"
+      : granted.code !== 0
+        ? `the previous release's grants phase exited ${granted.code}${granted.detail ? `: ${granted.detail}` : ""}`
+        : `the previous release's grants phase reported ${JSON.stringify(grants)}`,
+  );
+  return { checks, failures: checks.filter((c) => !c.pass) };
+}
+
 class Interrupted extends Error {}
 
 /** Docker's refusal of `run --name` for a name another container holds. */
@@ -624,6 +681,7 @@ export function dockerRunner(
 export async function runUpgradeCheck({
   newOps,
   previous,
+  previousOps = null,
   version,
   runner = dockerRunner,
   run = `${process.pid}-${randomBytes(4).toString("hex")}`,
@@ -638,12 +696,24 @@ export async function runUpgradeCheck({
   if (!(stepTimeoutMs > 0 && stepTimeoutMs <= MAX_STEP_TIMEOUT_MS))
     throw new Error(`Step timeout must be at most ${MAX_STEP_TIMEOUT_MS} ms.`);
   // Programmatic callers get the CLI's input rules, before any docker call.
-  if (!isImageRef(newOps) || !isImageRef(previous))
-    throw new Error("newOps and previous must be image references.");
+  if (
+    !isImageRef(newOps) ||
+    !isImageRef(previous) ||
+    (previousOps !== null && !isImageRef(previousOps))
+  )
+    throw new Error(
+      "newOps, previous and previousOps must be image references.",
+    );
   if (typeof version !== "string" || !VERSION_PATTERN.test(version))
     throw new Error("version must be a semantic version x.y.z.");
   const names = planNames(run);
-  const steps = stepPlan({ names, newOps, previous, env: secrets.env });
+  const steps = stepPlan({
+    names,
+    newOps,
+    previous,
+    previousOps,
+    env: secrets.env,
+  });
   const say = (line) => log(redact(line, secrets.values));
   const owned = { containers: [], volumes: [] };
   let inflight = null;
@@ -750,6 +820,7 @@ export async function runUpgradeCheck({
     label: names.label,
     newOps,
     previous,
+    previousOps,
     version,
     enforced: enforced(version),
     status: "error",
@@ -836,12 +907,40 @@ export async function runUpgradeCheck({
     const grants = lastJson((await must(steps.grants)).stdout);
     if (grants?.dbRoles !== "complete")
       throw new Error("step grants reported no completed grants phase");
+    let rollback = { checks: [], failures: [] };
+    if (previousOps) {
+      await create("container", names.previousOps, steps.previousOps);
+      // A refusal is the finding, not a failed step: it is judged below.
+      const tail = (result) => ({
+        ...result,
+        detail: redact(
+          String(result.stderr || result.stdout)
+            .trim()
+            .split("\n")
+            .slice(-3)
+            .join(" | "),
+          secrets.values,
+        ),
+      });
+      const migratedBack = tail(await step(steps.previousMigrate));
+      const grantedBack =
+        migratedBack.code === 0 ? tail(await step(steps.previousGrants)) : null;
+      rollback = judgeRollback(
+        migratedBack,
+        grantedBack,
+        report.databaseSchema,
+      );
+    }
     await create("container", names.previous, steps.previous);
     const probed = await step(steps.probe);
-    const verdict = judge(
+    const probeVerdict = judge(
       probed.code === 0 ? lastJson(probed.stdout) : null,
       report.databaseSchema,
     );
+    const verdict = {
+      checks: [...rollback.checks, ...probeVerdict.checks],
+      failures: [...rollback.failures, ...probeVerdict.failures],
+    };
     report.checks = verdict.checks;
     report.failures = verdict.failures.map((f) => `${f.name}: ${f.detail}`);
     if (!verdict.failures.length) {

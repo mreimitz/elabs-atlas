@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T20:18:45Z"
+timestamp: "2026-11-30T20:51:39Z"
 status: "active"
 ---
 
@@ -121,13 +121,12 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-487-home-recent-on-server](DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `planned`
 * [DG-488-home-needs-and-since](DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `planned`
 * [DG-489-home-page-frame](DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `planned`
-* [DG-490-home-covers](DG-490-home-covers/item.md) — Covers for documents and stories · `planned`
+* [DG-490-home-covers](DG-490-home-covers/item.md) — Covers for documents and stories · `active`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `planned`
 * [DG-492-home-reader](DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `planned`
 * [DG-493-home-pins](DG-493-home-pins/item.md) — Pins: a person's own shortcuts on Home · `planned`
 * [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `planned`
 * [DG-495-home-published-work](DG-495-home-published-work/item.md) — Your published work on Home · `planned`
-* [DG-496-workflow-rollback-after-add-only](DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `active`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -488,6 +487,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-470-illustration-kit-camera-as](completed/DG-470-illustration-kit-camera-as/item.md) — Illustration kit: camera as a parameter and exact curves · `done`
 * [DG-471-line-look-profile-for](completed/DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `done`
 * [DG-478-search-index-missing-content](completed/DG-478-search-index-missing-content/item.md) — Search: index story slides, diagram narration and flow labels · `done`
+* [DG-496-workflow-rollback-after-add-only](completed/DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

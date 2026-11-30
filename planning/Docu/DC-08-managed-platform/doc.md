@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-30T20:01:38Z"
+timestamp: "2026-11-30T20:19:49Z"
 status: "current"
 ---
 
@@ -2619,6 +2619,23 @@ Completed 2026-11-30. Roadmap item: [DG-478](/Roadmap/completed/DG-478-search-in
 
 - `src/spec/`
 - `server/managed/migrations/`
+
+### DG-496 — Rollback through the release workflow after an add-only migration
+
+Completed 2026-11-30. Roadmap item: [DG-496](/Roadmap/completed/DG-496-workflow-rollback-after-add-only/item.md).
+
+**Shipped:** The previous release's migrate and grants jobs accept a database a newer release extended with add-only migrations, so a rollback runs through the release workflow; the upgrade check proves it with --previous-ops (live run 25402-3cb24502 passed at 1.0.0).
+
+**Planned vs delivered:** The rollback proof is an optional upgrade-check flag run by hand; the release task does not pass it yet.
+
+**Known gaps:** The previous release's backup job still requires its exact schema version; backups wait for the forward release.; The previous release's grants leave tables only the newer release uses without runtime grants until the newer release is installed again.
+
+**Where the code lives:**
+
+- `scripts/migrate-managed.mjs`
+- `scripts/db-roles-managed.mjs`
+- `server/managed/schema-version.mjs`
+- `scripts/release/upgrade-check.mjs`
 
 ### DG-56 — Folder access and ownership management UI
 

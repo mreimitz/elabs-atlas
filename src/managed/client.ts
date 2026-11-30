@@ -144,6 +144,9 @@ import {
   parseAdminDirectory,
   parseAdminUser,
   parseAdminUserPage,
+  parseEmailInvitation,
+  parseEmailInvitationPage,
+  type EmailInvitation,
   parseInvitationEmailResult,
   parseOrphanedFolderPage,
   parseRecovery,
@@ -1545,6 +1548,17 @@ export interface ManagedClient {
     subjectId: string,
     etag: string,
   ): Promise<AdminCommandResult>;
+  /**
+   * DG-397 B3, personal sign-in deployments only (503 elsewhere; 404 for a non-administrator):
+   * the open email invitations, oldest first.
+   */
+  listEmailInvitations(
+    signal?: AbortSignal,
+  ): Promise<{ items: EmailInvitation[] }>;
+  /** 201 with the invitation; 409 `conflict` when the address already has an open one, 400 `invalid-input`. */
+  inviteEmail(email: string): Promise<EmailInvitation>;
+  /** Ends an open invitation; 404 when it is unknown, consumed or already cancelled. */
+  cancelEmailInvitation(invitationId: string): Promise<EmailInvitation>;
   /**
    * Owner decision 2026-10-11: email the invited person the fixed invitation from the
    * administrator's own mailbox. 403 `consent-required` until Microsoft allows Atlas to send
@@ -3352,6 +3366,23 @@ export function createManagedClient(
           `${V1}/admin/users/${id(subjectId)}/invitation`,
           { etag },
         ),
+      ),
+    listEmailInvitations: async (signal) =>
+      get(`${V1}/admin/email-invitations`, parseEmailInvitationPage, signal),
+    inviteEmail: async (email) =>
+      json(
+        await command("POST", `${V1}/admin/email-invitations`, {
+          body: { email },
+        }),
+        parseEmailInvitation,
+      ),
+    cancelEmailInvitation: async (invitationId) =>
+      json(
+        await command(
+          "DELETE",
+          `${V1}/admin/email-invitations/${id(invitationId)}`,
+        ),
+        parseEmailInvitation,
       ),
     sendInvitationEmail: async (subjectId) =>
       json(

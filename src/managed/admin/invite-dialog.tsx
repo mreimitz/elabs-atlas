@@ -33,11 +33,13 @@ import { loginUrl } from "../../workspace/client";
 import { managedClient } from "../store";
 import { PersonAvatar } from "../person-avatar";
 import { PeoplePicker } from "../people-picker";
+import { useSignInMethods } from "../sign-in/sign-in-methods";
 import { SEARCH_DEBOUNCE_MS, searchText } from "../share-dialog";
 import { ADMIN_LABELS, adminErrorMessage, useCommandGuard } from "./common";
 import type {
   AdminDirectoryEntry,
   AdminUser,
+  EmailInvitation,
   InvitationEmailResult,
 } from "./guards";
 
@@ -109,7 +111,44 @@ export const INVITE_LABELS = {
   cancel: "Cancel",
   invitedToast: (name: string) => `${name} is invited`,
   inviteFailed: (name: string) => `${name} was not invited`,
+  // Personal sign-in (DG-397 B3): the email field replaces the directory search.
+  emailDescription:
+    "Enter the Google email address of the person to invite. When they first sign in with Google using that address, Atlas creates their account. Atlas sends no email: tell them yourself.",
+  emailLabel: "Email address",
+  emailHint: "They must sign in with a Google account that uses this address.",
+  emailInvalid: "Enter a full email address, like name@example.com.",
+  emailDuplicate: "This address already has an open invitation.",
+  emailRefused: "Atlas did not accept this address. Check it and try again.",
+  emailNotAdministrator:
+    "Only administrators can invite people. Reload Atlas to check your role.",
+  emailInviteUnavailable:
+    "Inviting by email address is not available on this server.",
+  emailInvitedToast: (email: string) => `${email} is invited`,
 } as const;
+
+/** An email address shape check: one @, something either side, a dot in the domain, no spaces. */
+export function emailAddressError(value: string): string | null {
+  const text = value.trim();
+  if (
+    [...text].length < 3 ||
+    [...text].length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)
+  )
+    return INVITE_LABELS.emailInvalid;
+  return null;
+}
+
+/** The sentence for a refused email invitation: 409, 400, 404, 503, anything else as is. */
+export function emailInviteRefusalMessage(error: unknown): string {
+  if (isManagedApiError(error)) {
+    if (error.status === 409) return INVITE_LABELS.emailDuplicate;
+    if (error.status === 400) return INVITE_LABELS.emailRefused;
+    if (error.status === 404) return INVITE_LABELS.emailNotAdministrator;
+    if (error.status === 503) return INVITE_LABELS.emailInviteUnavailable;
+    if (error.status === 429) return INVITE_LABELS.searchBusy;
+  }
+  return managedErrorMessage(error);
+}
 
 /** The short message an administrator sends: what Atlas is and where to sign in. */
 export function invitationMessage(origin: string): string {
@@ -324,12 +363,16 @@ export function InviteDialog({
   open,
   onOpenChange,
   onInvited,
+  onEmailInvited,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The people as the server returned them after the invitations (the table lists them now). */
   onInvited: (users: AdminUser[]) => void;
+  /** Personal sign-in: the open invitation the server recorded for the address. */
+  onEmailInvited?: (invitation: EmailInvitation) => void;
 }) {
+  const personal = useSignInMethods() !== null;
   const id = useId();
   const guard = useCommandGuard();
   const { finish } = guard;
@@ -339,7 +382,7 @@ export function InviteDialog({
   const [invited, setInvited] = useState<readonly AdminUser[]>([]);
   const [notes, setNotes] = useState<readonly string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const search = useDirectorySearch(text, open);
+  const search = useDirectorySearch(text, open && !personal);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -409,6 +452,29 @@ export function InviteDialog({
     if (problems.length > 0) setError(problems.join(" "));
   };
 
+  const sendEmail = async () => {
+    if (!guard.mayClose()) return;
+    const problem = emailAddressError(text);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    guard.start();
+    setError(null);
+    try {
+      const invitation = await managedClient().inviteEmail(text.trim());
+      guard.finish();
+      onEmailInvited?.(invitation);
+      toast.success(INVITE_LABELS.emailInvitedToast(invitation.email));
+      onOpenChange(false);
+    } catch (caught) {
+      guard.finish();
+      const message = emailInviteRefusalMessage(caught);
+      if (guard.alive()) setError(message);
+      else toast.error(message);
+    }
+  };
+
   const results = search.kind === "results" ? search.items : [];
   const common = {
     "data-slot": "admin-invite",
@@ -428,7 +494,58 @@ export function InviteDialog({
         if (next || guard.mayClose()) onOpenChange(next);
       }}
     >
-      {finished && first ? (
+      {personal ? (
+        <DialogShell
+          size="md"
+          {...common}
+          title={INVITE_LABELS.title}
+          description={INVITE_LABELS.emailDescription}
+          bodyClassName="flex flex-col gap-4"
+          secondary={{ label: INVITE_LABELS.cancel, disabled: guard.pending }}
+          primary={{
+            label: guard.pending
+              ? INVITE_LABELS.sending
+              : INVITE_LABELS.send(0),
+            disabled: text.trim() === "",
+            busy: guard.pending,
+            onClick: () => void sendEmail(),
+          }}
+        >
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${id}-email`}>{INVITE_LABELS.emailLabel}</Label>
+            <Input
+              id={`${id}-email`}
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              data-slot="admin-invite-email"
+              maxLength={254}
+              disabled={guard.pending}
+              value={text}
+              aria-describedby={`${id}-email-hint`}
+              aria-invalid={error ? true : undefined}
+              onChange={(event) => {
+                setText(event.target.value);
+                setError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void sendEmail();
+                }
+              }}
+            />
+            <Text variant="meta" tone="muted" id={`${id}-email-hint`}>
+              {INVITE_LABELS.emailHint}
+            </Text>
+          </div>
+          {error ? (
+            <Alert variant="destructive" data-slot="admin-command-error">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+        </DialogShell>
+      ) : finished && first ? (
         <DialogShell
           size="md"
           {...common}

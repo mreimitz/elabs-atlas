@@ -1063,8 +1063,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // suspend, unsuspend, forced sign-out, administrator grant, invitation,
     // invitation cancel, the invitation email's audit record, operator
     // bootstrap apply, and DG-198 bulk suspension and bulk sign-out (each
-    // gates directly with c.authenticate(tx)).
-    "admin-services.mjs": 10,
+    // gates directly with c.authenticate(tx)), and the email invitation and
+    // email invitation cancel (DG-397 B3, each via manageEmailInvitations ->
+    // c.authenticate).
+    "admin-services.mjs": 12,
     // Key create and revoke, and (DG-334) saving the key's MCP tool groups
     // (each gates directly with c.authenticate(tx)); key authentication's
     // last-use/evidence record and its loss revocation (reviewed API key
@@ -1120,8 +1122,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // session-issue.mjs like the Entra identity's.
     "dev-identity.mjs": 2,
     // DG-397: the Better Auth adapter's sign-in start and attempt
-    // consumption (reviewed identity exemptions above).
-    "identity-port/better-auth.mjs": 2,
+    // consumption (reviewed identity exemptions above), and the DG-397 B3
+    // email invitation admission (reviewed identity exemption:
+    // subjects.upsert).
+    "identity-port/better-auth.mjs": 3,
     // The document export record (DG-141) and the DG-226 story PDF record
     // (recordStoryPdf); each gates directly with c.authenticate(tx).
     "export-records.mjs": 2,
@@ -1264,8 +1268,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // give-back. DG-319 added one: the project tag adoption. DG-339 added
   // two: the access mark pruning and the release announcement. DG-403 added
   // one: the daily job ledger's day record. DG-397 added two: the Better
-  // Auth adapter's sign-in attempt start and consumption.
-  assert.equal(exempted.length, 37);
+  // Auth adapter's sign-in attempt start and consumption. DG-397 B3 added
+  // one: the email invitation admission (subjects.upsert).
+  assert.equal(exempted.length, 38);
 });
 
 test("evidence time is taken before the first directory request", async () => {

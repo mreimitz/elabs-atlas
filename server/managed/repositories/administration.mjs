@@ -413,6 +413,111 @@ export function administrationRepositories(tx) {
         ).rows.map((r) => r.id);
         return { items: ids, exhausted: ids.length < max };
       },
+      /**
+       * DG-397 B3 (schema 110): the open email invitations of the tenant,
+       * oldest first, with the inviter's name. At most 500 (an open
+       * invitation is a pending step, not a directory).
+       */
+      async openEmailInvitations({ tenantId }) {
+        uuid(tenantId);
+        return (
+          await tx.query(
+            `SELECT e.id,e.email,e.invited_by,e.invited_at,s.display_name AS invited_by_name
+              FROM email_invitations e JOIN subjects s ON s.id=e.invited_by
+             WHERE e.tenant_id=$1 AND e.cancelled_at IS NULL AND e.consumed_at IS NULL
+             ORDER BY e.invited_at,e.id LIMIT 500`,
+            [tenantId],
+          )
+        ).rows.map(emailInvitationRecord);
+      },
+      /**
+       * Records an open email invitation. The address must already be
+       * normalised (`normaliseInvitationEmail`); a second open invitation for
+       * it is refused by the partial unique index (`conflict`).
+       */
+      async inviteEmail({ tenantId, email, invitedBy }) {
+        tx.write();
+        uuid(tenantId);
+        uuid(invitedBy);
+        if (normaliseInvitationEmail(email) !== email) bad();
+        const created = (
+          await tx.query(
+            `WITH e AS (INSERT INTO email_invitations(id,tenant_id,email,invited_by) VALUES($1,$2,$3,$4) RETURNING id,email,invited_by,invited_at)
+             SELECT e.*,s.display_name AS invited_by_name FROM e JOIN subjects s ON s.id=e.invited_by`,
+            [randomUUID(), tenantId, email, invitedBy],
+          )
+        ).rows[0];
+        return emailInvitationRecord(created);
+      },
+      /** Cancels an open email invitation; `not-found` when it is not open in the tenant. */
+      async cancelEmailInvitation({ tenantId, id, cancelledBy }) {
+        tx.write();
+        uuid(tenantId);
+        uuid(id);
+        uuid(cancelledBy);
+        const cancelled = (
+          await tx.query(
+            `WITH e AS (UPDATE email_invitations SET cancelled_at=clock_timestamp(),cancelled_by=$3 WHERE tenant_id=$1 AND id=$2 AND cancelled_at IS NULL AND consumed_at IS NULL RETURNING id,email,invited_by,invited_at)
+             SELECT e.*,s.display_name AS invited_by_name FROM e JOIN subjects s ON s.id=e.invited_by`,
+            [tenantId, id, cancelledBy],
+          )
+        ).rows[0];
+        if (!cancelled) throw new StoreError("not-found");
+        return emailInvitationRecord(cancelled);
+      },
+      /**
+       * The open invitation for a normalised address, locked for this
+       * transaction (the sign-in that consumes it), or null.
+       */
+      async lockOpenEmailInvitation({ tenantId, email }) {
+        tx.write();
+        uuid(tenantId);
+        if (normaliseInvitationEmail(email) !== email) return null;
+        const found = (
+          await tx.query(
+            "SELECT id,email,invited_by,invited_at FROM email_invitations WHERE tenant_id=$1 AND email=$2 AND cancelled_at IS NULL AND consumed_at IS NULL FOR UPDATE",
+            [tenantId, email],
+          )
+        ).rows[0];
+        return found ? emailInvitationRecord(found) : null;
+      },
+      /** Marks a locked open invitation consumed by `consumedBy`. */
+      async consumeEmailInvitation({ tenantId, id, consumedBy }) {
+        tx.write();
+        uuid(tenantId);
+        uuid(id);
+        uuid(consumedBy);
+        const consumed = (
+          await tx.query(
+            "UPDATE email_invitations SET consumed_at=clock_timestamp(),consumed_by=$3 WHERE tenant_id=$1 AND id=$2 AND cancelled_at IS NULL AND consumed_at IS NULL RETURNING id",
+            [tenantId, id, consumedBy],
+          )
+        ).rows[0];
+        if (!consumed) throw new StoreError("conflict");
+      },
     },
+  };
+}
+
+/**
+ * DG-397 B3: an invitation address as stored (schema 110): trimmed, lower
+ * case, one `@` with text on both sides, no space or control character, 3 to
+ * 254 characters. Null for anything else.
+ */
+export function normaliseInvitationEmail(value) {
+  if (typeof value !== "string") return null;
+  const email = value.trim().toLowerCase();
+  if (email.length < 3 || email.length > 254) return null;
+  if (!/^[^@\s\p{Cc}]+@[^@\s\p{Cc}]+$/u.test(email)) return null;
+  return email;
+}
+
+function emailInvitationRecord(r) {
+  return {
+    id: r.id,
+    email: r.email,
+    invitedBy: r.invited_by,
+    invitedByName: r.invited_by_name ?? null,
+    invitedAt: new Date(r.invited_at).toISOString(),
   };
 }

@@ -217,6 +217,48 @@ export function parseAdminDirectory(
   };
 }
 
+/** `EmailInvitation` (contract 1.30.0): an open invitation by email address. */
+export interface EmailInvitation {
+  id: string;
+  email: string;
+  invitedBy: string;
+  invitedByName: string | null;
+  invitedAt: string;
+}
+
+export function parseEmailInvitation(
+  value: unknown,
+  where = "EmailInvitation",
+): EmailInvitation {
+  const v = shape(value, where, [
+    "id",
+    "email",
+    "invitedBy",
+    "invitedByName",
+    "invitedAt",
+  ]);
+  return {
+    id: uuid(v.id, `${where}.id`, 36),
+    email: string(v.email, `${where}.email`, { min: 3, max: 254 }),
+    invitedBy: uuid(v.invitedBy, `${where}.invitedBy`, 36),
+    invitedByName: nullable(v.invitedByName, `${where}.invitedByName`, (t, w) =>
+      string(t, w, { min: 0, max: 256 }),
+    ),
+    invitedAt: dateTime(v.invitedAt, `${where}.invitedAt`, 64),
+  };
+}
+
+/** `EmailInvitationPage`: the open invitations, oldest first, at most 500. */
+export function parseEmailInvitationPage(
+  value: unknown,
+  where = "EmailInvitationPage",
+): { items: EmailInvitation[] } {
+  const v = shape(value, where, ["items"]);
+  return {
+    items: array(v.items, `${where}.items`, 500, parseEmailInvitation),
+  };
+}
+
 export const parseAdminUserPage: (value: unknown) => Page<AdminUser> = pageOf(
   "AdminUserPage",
   parseAdminUser,

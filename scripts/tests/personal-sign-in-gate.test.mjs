@@ -7,7 +7,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { runnerImport } from "vite";
+
+// The loader wraps `vite` with the pack modules, so `vite` loads after it registered: a static
+// import would be linked before this file's first line runs (B2 review NB4).
+const { runnerImport } = await import("vite");
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {

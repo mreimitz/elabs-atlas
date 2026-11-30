@@ -19,6 +19,7 @@ import {
   requireUuid,
 } from "./facts.mjs";
 import { evaluateAdministration } from "./policy.mjs";
+import { normaliseInvitationEmail } from "./repositories/administration.mjs";
 import { commandAudit, createServiceContext } from "./service-context.mjs";
 import { validateIfMatch } from "./preconditions.mjs";
 import {
@@ -83,6 +84,13 @@ export const ADMIN_AUDIT_ACTIONS = Object.freeze({
   // this needs no migration; the row records actor and person, never the
   // message or the address.
   invitationEmail: "admin.user.invitation-email",
+  // DG-397 B3: invitations by email address on a personal sign-in
+  // deployment. The row records the invitation's ID, never the address.
+  emailInvite: "admin.email-invitation.create",
+  emailUninvite: "admin.email-invitation.cancel",
+  // The invited person's first Google sign-in used the invitation; the
+  // actor is the inviting administrator (the person has no session yet).
+  emailAccepted: "admin.email-invitation.accept",
 });
 /** Audit actions of the operator bootstrap CLI (scripts/admin-managed.mjs). */
 export const OPERATOR_AUDIT_ACTIONS = Object.freeze({
@@ -264,6 +272,46 @@ export const ADMINISTRATION_SCHEMAS = deepFreeze({
     type: "object",
     properties: { person: { $ref: "#/components/schemas/OwnerSelection" } },
     required: ["person"],
+    additionalProperties: false,
+  },
+  EmailInvitationRequest: {
+    type: "object",
+    description:
+      "DG-397 B3 (1.30.0): the address to invite on a personal sign-in deployment. Trimmed and compared case-insensitively.",
+    properties: {
+      email: { type: "string", minLength: 3, maxLength: 254 },
+    },
+    required: ["email"],
+    additionalProperties: false,
+  },
+  EmailInvitation: {
+    type: "object",
+    description:
+      "DG-397 B3 (1.30.0): an open invitation by email address. The person's first Google sign-in with that address, verified by Google, creates their account and consumes it.",
+    properties: {
+      id: uuidSchema,
+      email: { type: "string", minLength: 3, maxLength: 254 },
+      invitedBy: uuidSchema,
+      invitedByName: {
+        anyOf: [{ type: "string", maxLength: 256 }, { type: "null" }],
+      },
+      invitedAt: { type: "string", format: "date-time", maxLength: 64 },
+    },
+    required: ["id", "email", "invitedBy", "invitedByName", "invitedAt"],
+    additionalProperties: false,
+  },
+  EmailInvitationPage: {
+    type: "object",
+    description:
+      "DG-397 B3 (1.30.0): the open email invitations, oldest first, at most 500.",
+    properties: {
+      items: {
+        type: "array",
+        items: { $ref: "#/components/schemas/EmailInvitation" },
+        maxItems: 500,
+      },
+    },
+    required: ["items"],
     additionalProperties: false,
   },
   SuspensionRequest: {
@@ -564,6 +612,14 @@ function invitationPerson(input, tenantId) {
   if (input.person.tenantId.toLowerCase() !== tenantId)
     throw new StoreError("conflict");
   return input.person.objectId.toLowerCase();
+}
+/** The address an email invitation names (closed `EmailInvitationRequest`). */
+function emailInvitationAddress(input) {
+  closedInput(input, ["email"]);
+  validateAdministrationRequest("EmailInvitationRequest", input);
+  const email = normaliseInvitationEmail(input.email);
+  if (email === null) throw new StoreError("invalid-input");
+  return email;
 }
 function pageArguments(position, limit) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
@@ -883,6 +939,86 @@ export function createAdminServices(config) {
       planDigest: `sha256:${createHash("sha256").update(canonicalJson(plan)).digest("hex")}`,
     };
   }
+  /**
+   * DG-397 B3: invitations by email address, only on a personal sign-in
+   * deployment (the routes answer 503 elsewhere). Untargeted action
+   * `admin.email-invitation.manage`; anyone but an administrator gets
+   * `not-found`. Inviting an address that already has an open invitation is
+   * `conflict` (the partial unique index of schema 110); cancelling one
+   * that is not open is `not-found`.
+   */
+  function emailInvitations() {
+    // A function declaration, so the revocation-window checker follows
+    // each call of it to its unconditional gate (c.authenticate first).
+    async function manageEmailInvitations(tx, actor) {
+      const state = await c.authenticate(tx, actor);
+      await decide(tx, actor, state, "admin.email-invitation.manage");
+      return state;
+    }
+    const page = (items) =>
+      validateAdministrationModel("EmailInvitationPage", { items });
+    return {
+      async listEmailInvitations({ actor }) {
+        return store.read(async (tx) => {
+          await manageEmailInvitations(tx, actor);
+          return page(
+            await tx.administration.openEmailInvitations({ tenantId }),
+          );
+        });
+      },
+      async inviteEmail({ actor, input, requestId }) {
+        const email = emailInvitationAddress(input);
+        const audit = commandAudit(
+          actor,
+          ADMIN_AUDIT_ACTIONS.emailInvite,
+          requestId,
+        );
+        const created = await store.transaction(async (tx) => {
+          await manageEmailInvitations(tx, actor);
+          const invitation = await tx.administration.inviteEmail({
+            tenantId,
+            email,
+            invitedBy: actor.id,
+          });
+          await tx.audit.append({
+            ...audit,
+            resourceId: invitation.id,
+            details: {},
+          });
+          return invitation;
+        });
+        return {
+          value: validateAdministrationModel("EmailInvitation", created),
+          status: 201,
+        };
+      },
+      async cancelEmailInvitation({ actor, invitationId, requestId }) {
+        requireUuid(invitationId);
+        const audit = commandAudit(
+          actor,
+          ADMIN_AUDIT_ACTIONS.emailUninvite,
+          requestId,
+        );
+        const cancelled = await store.transaction(async (tx) => {
+          await manageEmailInvitations(tx, actor);
+          const ended = await tx.administration.cancelEmailInvitation({
+            tenantId,
+            id: invitationId,
+            cancelledBy: actor.id,
+          });
+          await tx.audit.append({
+            ...audit,
+            resourceId: ended.id,
+            details: {},
+          });
+          return ended;
+        });
+        return {
+          value: validateAdministrationModel("EmailInvitation", cancelled),
+        };
+      },
+    };
+  }
   function operatorRequest({ objectId, granted, reason, ticketReference }) {
     requireUuid(objectId);
     if (typeof granted !== "boolean") throw new StoreError("invalid-input");
@@ -912,6 +1048,7 @@ export function createAdminServices(config) {
      * DG-382: `admin.render-service.read` (untargeted) for the render service status read,
      * decided like every administration action; anyone else `not-found`.
      */
+    ...(identityProvider === "better-auth" ? emailInvitations() : {}),
     async authorizeRenderServiceRead({ actor }) {
       return store.read(async (tx) => {
         const state = await c.authenticate(tx, actor);

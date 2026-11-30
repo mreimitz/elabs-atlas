@@ -1,7 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   createHash,
   createHmac,
   randomBytes,
+  randomUUID,
   timingSafeEqual,
 } from "node:crypto";
 import { IdentityError } from "../identity-errors.mjs";
@@ -14,6 +16,8 @@ import {
 import { eligibilityVersion } from "../directory.mjs";
 import { postgresPoolOptions } from "../postgres-options.mjs";
 import { isNavigation } from "../http.mjs";
+import { normaliseInvitationEmail } from "../repositories/administration.mjs";
+import { StoreError } from "../store-errors.mjs";
 import {
   COOKIE_NAMES,
   managedCookies,
@@ -850,14 +854,34 @@ export const betterAuthRoutes = Object.freeze({
         // Any other query is refused, after bridge() has ended the engine
         // session the request carries (state undefined fails its check).
         const onlyState = [...url.searchParams.keys()].join(",") === "state";
+        // A duplicated managed cookie is ambiguous (400). It is read apart,
+        // so the refusal still runs bridge(), which ends the engine session
+        // first (DG-397 B2 carry-over NB1): the request then reaches
+        // bridge() with no state and no binding token, which it refuses.
+        let bindingToken,
+          ambiguous = null;
+        try {
+          bindingToken = managedCookies(req).login;
+        } catch (error) {
+          ambiguous = error;
+        }
         let location;
         try {
           location = await extras.bridge({
-            state: onlyState ? url.searchParams.get("state") : undefined,
-            bindingToken: managedCookies(req).login,
+            state:
+              onlyState && ambiguous === null
+                ? url.searchParams.get("state")
+                : undefined,
+            bindingToken,
             headers: headersOf(req),
           });
-        } catch (error) {
+        } catch (thrown) {
+          // Ending the engine session failed (503) outranks the ambiguity.
+          const error =
+            ambiguous !== null &&
+            !(thrown instanceof IdentityError && thrown.status === 503)
+              ? ambiguous
+              : thrown;
           // A navigation gets a notice on the start page, the way
           // routes/auth.mjs finishLogin answers one; a fetch keeps JSON.
           if (!isNavigation(req, url.pathname)) throw error;
@@ -865,7 +889,8 @@ export const betterAuthRoutes = Object.freeze({
             Location:
               error?.attemptExpired === true
                 ? BRIDGE_REFUSAL_LOCATIONS.expired
-                : error instanceof IdentityError && error.status !== 503
+                : error === ambiguous ||
+                    (error instanceof IdentityError && error.status !== 503)
                   ? BRIDGE_REFUSAL_LOCATIONS.refused
                   : BRIDGE_REFUSAL_LOCATIONS.unavailable,
             "Cache-Control": "no-store",
@@ -1093,7 +1118,12 @@ export function assertNoEngineOverrides(env = process.env) {
     );
 }
 
-export function createBetterAuthEngine({ config, database, load } = {}) {
+export function createBetterAuthEngine({
+  config,
+  database,
+  load,
+  admission,
+} = {}) {
   // At composition, before the server listens: a refused variable stops
   // the start, not the first sign-in.
   assertNoEngineOverrides();
@@ -1143,7 +1173,9 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
       }
       // Before the engine starts: it reads these when it starts.
       withoutEngineTelemetry();
-      const auth = betterAuth(betterAuthOptions(config, store, { passkey }));
+      const auth = betterAuth(
+        betterAuthOptions(config, store, { passkey, admission }),
+      );
       return { auth, pool, context: await auth.$context };
     })());
   return Object.freeze({
@@ -1227,12 +1259,17 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
     async createOwnerAccount({ email, password, name }) {
       const { context } = await engine();
       const hashed = await context.password.hash(password);
-      const user = await context.internalAdapter.createUser({
-        email,
-        name,
-        emailVerified: true,
-        atlasOwner: true,
-      });
+      // The owner claim: the one creation the user hook admits without an
+      // email invitation (DG-397 B3).
+      const user = await ownerClaim.run(true, () =>
+        context.internalAdapter.createUser({
+          email,
+          name,
+          emailVerified: true,
+          atlasOwner: true,
+        }),
+      );
+      if (!user) throw unavailable();
       await context.internalAdapter.linkAccount({
         userId: user.id,
         providerId: "credential",
@@ -1320,11 +1357,136 @@ function passkeyPlugin(config, passkey) {
   });
 }
 
+// Set only while `createOwnerAccount` creates the owner (setup, DG-401;
+// tests until then): the owner claim of the user hook.
+const ownerClaim = new AsyncLocalStorage();
+// The engine's OAuth callback route as its endpoint context names it
+// (`path`, with the provider in `params.id`), relative to the base path.
+const ENGINE_CALLBACK_ROUTE = "/callback/:id";
+
+/**
+ * DG-397 B3 (owner decision 2026-11-30): the engine's `user.create.before`
+ * hook, present whether or not Google is configured. The engine creates a
+ * user only for
+ *  - the owner claim (`createOwnerAccount`, outside any endpoint), and only
+ *    the owner (`atlasOwner`, which no request can set: `input: false`), or
+ *  - a Google sign-in (the one social provider; email sign-up is disabled)
+ *    whose address Google marks verified and that matches an open email
+ *    invitation, case-insensitively; `admission.admit` consumes it.
+ * Anything else returns false before any engine row is written: the engine
+ * answers "unable to create user", its error redirect, which Atlas turns
+ * into `/#signin-refused`. A failing admission refuses too (fails closed).
+ *
+ * The admitted user's ID is chosen here and given to the engine (it keeps a
+ * hook's `id`), so the admission records the subject invitation for the
+ * subject the engine user becomes. The two writes are separate
+ * transactions (the engine's pool and Atlas's store): the admission commits
+ * first. If the engine's insert then fails, the consumed invitation and an
+ * invited subject remain for an ID no engine user has; nobody can sign in as
+ * it, and the administrator invites the address again.
+ */
+export function engineUserCreation(config, admission) {
+  return async (user, context) => {
+    if (ownerClaim.getStore() === true) return user?.atlasOwner === true;
+    if (user?.atlasOwner === true) return false;
+    if (!config.google || typeof admission?.admit !== "function") return false;
+    // Only the engine's Google callback creates anyone else. The engine's
+    // hook context names the route pattern and its parameter, not the URL.
+    if (
+      context?.path !== ENGINE_CALLBACK_ROUTE ||
+      context?.params?.id !== "google"
+    )
+      return false;
+    if (user.emailVerified !== true || typeof user.email !== "string")
+      return false;
+    const id = randomUUID();
+    let admitted = false;
+    try {
+      admitted =
+        (await admission.admit({
+          id,
+          email: user.email,
+          name: displayNameOf(user),
+        })) === true;
+    } catch {
+      admitted = false;
+    }
+    return admitted ? { data: { ...user, id } } : false;
+  };
+}
+
+/**
+ * DG-397 B3: the admission the user hook asks. In one Atlas store
+ * transaction it locks the open email invitation of the address, records
+ * the person (`identity_provider` better-auth, object ID = the engine user's
+ * ID), records the DG-130 subject invitation by the inviting administrator,
+ * consumes the email invitation and audits `admin.email-invitation.accept`
+ * (actor: the inviter). False when no open invitation matches. When the
+ * recorded subject cannot be locked it throws, so the transaction rolls back
+ * the subject row and the hook refuses.
+ */
+export function createEmailInvitationAdmission({ store, tenantId }) {
+  return Object.freeze({
+    async admit({ id, email, name }) {
+      const address = normaliseInvitationEmail(email);
+      if (address === null || !objectIdPattern.test(id)) return false;
+      return store.transaction(
+        async (tx) => {
+          const invitation = await tx.administration.lockOpenEmailInvitation({
+            tenantId,
+            email: address,
+          });
+          if (!invitation) return false;
+          const subject = await tx.subjects.upsert({
+            tenantId,
+            objectId: id,
+            displayName: name,
+            identityProvider: "better-auth",
+          });
+          const locked = await tx.administration.lock({
+            tenantId,
+            id: subject.id,
+          });
+          // The subject row is already written: throw so the transaction
+          // rolls back and the refusal leaves no Atlas record behind.
+          if (!locked) throw new StoreError("conflict");
+          const { version } = await tx.administration.invite({
+            tenantId,
+            id: subject.id,
+            expectedVersion: locked.adminVersion,
+            invitedBy: invitation.invitedBy,
+          });
+          await tx.administration.consumeEmailInvitation({
+            tenantId,
+            id: invitation.id,
+            consumedBy: subject.id,
+          });
+          await tx.audit.append({
+            actorId: invitation.invitedBy,
+            action: "admin.email-invitation.accept",
+            requestId: randomUUID(),
+            resourceId: subject.id,
+            resourceVersion: version,
+            details: { invitationId: invitation.id },
+          });
+          return true;
+        },
+        { policyMutation: true },
+      );
+    },
+  });
+}
+
 /**
  * The engine options; exported so a DB test can compare its migrations.
- * `passkey` is the passkey plugin's factory (`@better-auth/passkey`).
+ * `passkey` is the passkey plugin's factory (`@better-auth/passkey`);
+ * `admission` the email invitation admission (`createEmailInvitationAdmission`).
  */
-export function betterAuthOptions(config, database, { passkey } = {}) {
+export function betterAuthOptions(
+  config,
+  database,
+  { passkey, admission } = {},
+) {
   if (typeof passkey !== "function")
     throw new TypeError("betterAuthOptions needs the passkey plugin.");
   return {
@@ -1381,7 +1543,12 @@ export function betterAuthOptions(config, database, { passkey } = {}) {
               redirectURI: `${config.origin}${GOOGLE_CALLBACK_PATH}`,
             },
           },
-          databaseHooks: {
+        }
+      : {}),
+    databaseHooks: {
+      user: { create: { before: engineUserCreation(config, admission) } },
+      ...(config.google
+        ? {
             account: {
               create: {
                 // Atlas calls no Google API: the tokens are never stored.
@@ -1397,9 +1564,9 @@ export function betterAuthOptions(config, database, { passkey } = {}) {
                 }),
               },
             },
-          },
-        }
-      : {}),
+          }
+        : {}),
+    },
     // An engine error redirect lands on Atlas's own plain answer.
     onAPIError: { errorURL: `${config.origin}${ERROR_PATH}` },
     // The engine's own limiter, on in every environment, per client address:
@@ -1446,7 +1613,16 @@ export function createBetterAuthIdentity({
   engine,
   database,
 }) {
-  const used = engine ?? createBetterAuthEngine({ config, database });
+  const used =
+    engine ??
+    createBetterAuthEngine({
+      config,
+      database,
+      admission: createEmailInvitationAdmission({
+        store,
+        tenantId: config.tenantId,
+      }),
+    });
   const identity = assembleIdentity({
     kind: "better-auth",
     config,

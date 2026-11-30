@@ -58,6 +58,10 @@ GRANT SELECT, INSERT, UPDATE ON public.administrator_grants TO atlas_runtime;
 -- Invitations (schema 20): inserted and cancelled, never deleted.
 GRANT SELECT, INSERT, UPDATE ON public.subject_invitations TO atlas_runtime;
 
+-- Email invitations (schema 110, DG-397 B3): inserted, then cancelled or
+-- consumed once, never deleted.
+GRANT SELECT, INSERT, UPDATE ON public.email_invitations TO atlas_runtime;
+
 -- Personal API keys (schema 10): created, used and revoked, never deleted.
 -- UPDATE is also needed by the subject_api_keys and audit_sign_out_api_keys
 -- triggers on every suspension, forced sign-out and loss of eligibility.

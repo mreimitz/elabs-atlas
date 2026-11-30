@@ -73,6 +73,8 @@ import {
   type UserSortKey,
   type UserStatusFilter,
 } from "./users-model";
+import { useSignInMethods } from "../sign-in/sign-in-methods";
+import { EmailInvitationsList, useEmailInvitations } from "./email-invitations";
 import { LoadFailure } from "../load-failure";
 import { UsersTable, type RowAction } from "./users-table";
 
@@ -315,6 +317,8 @@ export function AdminUsersTab({
     button.focus();
   };
   const [inviting, setInviting] = useState(false);
+  const personal = useSignInMethods() !== null;
+  const emailInvitations = useEmailInvitations(personal);
   const server = serverStatus(status);
   const { pager, state } = useUserList(server);
   const orphans = useOrphanedFolders(status === "handover");
@@ -541,6 +545,15 @@ export function AdminUsersTab({
           ) : null}
         </div>
       ) : null}
+      {personal &&
+      emailInvitations.items &&
+      (status === "all" || status === "invited") ? (
+        <EmailInvitationsList
+          items={emailInvitations.items}
+          paused={paused}
+          onChanged={emailInvitations.reload}
+        />
+      ) : null}
       {list ??
         (handoverWaiting ? (
           <Text tone="muted" role="status">
@@ -600,6 +613,7 @@ export function AdminUsersTab({
       <InviteDialog
         open={inviting}
         onOpenChange={setInviting}
+        onEmailInvited={emailInvitations.reload}
         onInvited={(users) => {
           const known = new Set(state.items.map((item) => item.id));
           if (users.every((user) => known.has(user.id))) replaceMany(users);

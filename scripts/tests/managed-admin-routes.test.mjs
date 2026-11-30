@@ -44,6 +44,13 @@ const user = (changes = {}) => ({
   version: "1",
   ...changes,
 });
+const emailInvitation = {
+  id: SUBJECT,
+  email: "ivy@example.test",
+  invitedBy: "00000000-0000-4000-8000-0000000000a1",
+  invitedByName: "Ada",
+  invitedAt: "2026-11-30T08:00:00.000Z",
+};
 const actors = {
   admin: {
     id: "00000000-0000-4000-8000-0000000000a1",
@@ -119,6 +126,17 @@ function services() {
         value: { items: [] },
       })),
       invite: record("invite", () => ({ value: user(), etag: TAG })),
+      // DG-397 B3: invitations by email address.
+      listEmailInvitations: record("listEmailInvitations", () => ({
+        items: [emailInvitation],
+      })),
+      inviteEmail: record("inviteEmail", () => ({
+        value: emailInvitation,
+        status: 201,
+      })),
+      cancelEmailInvitation: record("cancelEmailInvitation", () => ({
+        value: emailInvitation,
+      })),
       cancelInvitation: record("cancelInvitation", () => ({
         value: user(),
         etag: TAG,
@@ -352,6 +370,19 @@ const requests = [
   { path: "/api/v1/admin/starter-content", method: "POST", unsafe: true },
   // DG-382: whether this deployment's render service is set up and answers.
   { path: "/api/v1/admin/render-service" },
+  // DG-397 B3: invitations by email address (personal sign-in).
+  { path: "/api/v1/admin/email-invitations" },
+  {
+    path: "/api/v1/admin/email-invitations",
+    method: "POST",
+    unsafe: true,
+    body: { email: "ivy@example.test" },
+  },
+  {
+    path: `/api/v1/admin/email-invitations/${SUBJECT}`,
+    method: "DELETE",
+    unsafe: true,
+  },
   {
     path: "/api/v1/admin/bulk/suspension",
     method: "POST",
@@ -377,7 +408,11 @@ const template = (r) =>
   `${r.method ?? "GET"} ${r.path
     .split("?")[0]
     .replace(`/users/${SUBJECT}`, "/users/{subjectId}")
-    .replace(`/recovery/${SUBJECT}`, "/recovery/{resourceId}")}`;
+    .replace(`/recovery/${SUBJECT}`, "/recovery/{resourceId}")
+    .replace(
+      `/email-invitations/${SUBJECT}`,
+      "/email-invitations/{invitationId}",
+    )}`;
 
 test("the request table names every administration route exactly once", () => {
   assert.deepEqual(
@@ -796,6 +831,69 @@ test("the administration adapter refuses incomplete services", () => {
         }),
       /administration adapter/,
     );
+});
+
+// DG-397 B3: invitations by email address on a personal sign-in deployment.
+test("DG-397 B3 email invitations: the services' answers, 409 for a second open invitation, 503 without personal sign-in", async (t) => {
+  const stub = services();
+  const port = await serve(t, dependencies(stub));
+  const list = await call(port, "/api/v1/admin/email-invitations", {
+    headers: headersFor("admin"),
+  });
+  assert.equal(list.status, 200, list.body);
+  assert.deepEqual(list.json, { items: [emailInvitation] });
+  const body = json({ email: " Ivy@Example.test " });
+  const created = await call(port, "/api/v1/admin/email-invitations", {
+    method: "POST",
+    headers: unsafeHeaders("admin", body.headers),
+    body: body.body,
+  });
+  assert.equal(created.status, 201, created.body);
+  assert.deepEqual(created.json, emailInvitation);
+  const [, input] = stub.calls.find(([name]) => name === "inviteEmail");
+  // The address reaches the service as sent; the service normalises it.
+  assert.deepEqual(input.input, { email: " Ivy@Example.test " });
+  assert.equal(input.actor.id, actors.admin.id);
+  const cancelled = await call(
+    port,
+    `/api/v1/admin/email-invitations/${SUBJECT}`,
+    { method: "DELETE", headers: unsafeHeaders("admin") },
+  );
+  assert.equal(cancelled.status, 200, cancelled.body);
+  assert.equal(
+    stub.calls.find(([name]) => name === "cancelEmailInvitation")[1]
+      .invitationId,
+    SUBJECT,
+  );
+  // A second open invitation for the address: the store's conflict is 409.
+  stub.admin.inviteEmail = async () => {
+    throw new StoreError("conflict");
+  };
+  const again = await serve(t, dependencies(stub));
+  expectError(
+    await call(again, "/api/v1/admin/email-invitations", {
+      method: "POST",
+      headers: unsafeHeaders("admin", body.headers),
+      body: body.body,
+    }),
+    409,
+    "conflict",
+  );
+  // Not a personal sign-in deployment: the services have no such methods.
+  for (const name of [
+    "listEmailInvitations",
+    "inviteEmail",
+    "cancelEmailInvitation",
+  ])
+    delete stub.admin[name];
+  const entra = await serve(t, dependencies(stub));
+  expectError(
+    await call(entra, "/api/v1/admin/email-invitations", {
+      headers: headersFor("admin"),
+    }),
+    503,
+    "service-unavailable",
+  );
 });
 
 test("DG-382 render service status: the administrator's read, never a URL, token or upstream text", async (t) => {

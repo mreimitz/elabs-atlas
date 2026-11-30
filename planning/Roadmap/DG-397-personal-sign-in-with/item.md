@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Personal sign-in with Better Auth"
 description: "A deployment without any corporate identity provider works for one person: an owner account with a password and, optionally, a passkey, through a Better Auth adapter of the identity port."
 tags: ["roadmap", "DG-397"]
-timestamp: "2026-11-30T19:00:00Z"
+timestamp: "2026-11-30T20:00:00Z"
 status: "active"
 depends_on: ["DG-395", "DG-396"]
 mcp: "excluded: sign-in and administration are not offered over MCP (owner 2026-11-08)"
@@ -48,7 +48,8 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 
 - Spike S2 result: `planning/Research/RS-35-open-source-distribution/outputs/2026-11-21-spike-s2-better-auth-bridge.md` (Better Auth 1.7.27; the version is re-checked when the item starts).
 - Until the setup wizard item lands, the owner account is created by the means this item defines for tests; the wizard then becomes the supported way.
-- A Google person who is not admitted (neither the owner nor invited) is refused by Atlas but leaves a `user` row and a `google` account row in the engine's schema. No one can be invited by Google yet: an invitation hangs off a subject keyed by `object_id`, and the engine gives a fresh UUID at the first sign-in, so no invitation can name it in advance. A later deliverable of this item (B3) adds an engine user-creation hook bound to an invitation or the owner claim.
+- Until B3, a Google person who was not admitted left a `user` row and a `google` account row in the engine's schema. B3 (branch wp/DG-397-b3) refuses that creation in the engine's `user.create.before` hook: only the owner claim or a verified Google address with an open email invitation gets an engine user. The Atlas admission (subject, DG-130 invitation, consumed email invitation, audit) commits first and the engine insert follows, on two database pools; if the engine insert then fails, a consumed email invitation and an invited subject remain for an object ID no engine user has, and the administrator invites the address again.
+- Rollback of migration 110 (`110-email-invitations.sql`, B3): additive, no older code reads the table, so no data change is needed. Deploy the previous release and, as the migrator, `DROP TABLE public.email_invitations`, `DROP FUNCTION public.guard_email_invitation()` and delete the `schema_migrations` row of version 110 (the previous release refuses schema 110 at readiness). Open email invitations are lost; consumed ones already became subject invitations (schema 20), which stay.
 
 ## Owner decisions (2026-11-21, question round)
 
@@ -65,6 +66,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 - A person other than the owner is admitted by an invitation by email (B3): the administrator invites an email address, and the engine creates a user only for the owner claim or an open invitation for that address, so a refused person leaves no rows. This needs migration 110 (assigned by the test supervisor), with a database test; its rollback note goes in this item.
 - The sign-in gate goes straight to the personal sign-in form on a deployment without a corporate provider; there is no extra "Sign in" step.
 - The buttons "Sign in with a passkey" and "Sign in with Google" keep their full wording as a recorded exception to the short-label rule (`.claude/rules/ui-controls.md`): they are the well-known sign-in phrases people look for, and Google's branding guideline asks for "Sign in with Google". No other label inherits it.
+- An open invitation by email stays valid when the administrator who sent it is suspended or removed. The Users tab shows who sent each open invitation, so an administrator can cancel one by hand. Cancelling a person's open invitations together with the person stays an open question for later.
 
 ## Test / gate
 

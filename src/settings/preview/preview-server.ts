@@ -277,6 +277,14 @@ export function createPreviewServer(
   const latency = options.latencyMs ?? 0;
   const people = samplePeople(now());
   const orphans = sampleOrphans();
+  let emailInvitations: {
+    id: string;
+    email: string;
+    invitedBy: string;
+    invitedByName: string | null;
+    invitedAt: string;
+  }[] = [];
+  let emailInvitationCount = 0;
   let keys = sampleKeys(now());
   let requests = 0;
   let createdKeys = 0;
@@ -489,6 +497,19 @@ export function createPreviewServer(
       return directory(url.searchParams);
     if (path === "/api/v1/admin/invitations" && method === "POST")
       return invite(headers, body);
+    if (path === "/api/v1/admin/email-invitations") {
+      if (method === "GET") return answer(200, { items: emailInvitations });
+      if (method === "POST") return inviteEmail(body);
+    }
+    const emailMatch = path.match(
+      /^\/api\/v1\/admin\/email-invitations\/([0-9a-f-]{36})$/,
+    );
+    if (emailMatch && method === "DELETE") {
+      const found = emailInvitations.find((item) => item.id === emailMatch[1]);
+      if (!found) return refuse(404, "not-found");
+      emailInvitations = emailInvitations.filter((item) => item !== found);
+      return answer(200, found);
+    }
     if (path === "/api/v1/admin/orphaned-folders" && method === "GET")
       return page(orphans, url.searchParams);
     let match = path.match(
@@ -653,6 +674,26 @@ export function createPreviewServer(
         };
       });
     return answer(200, { items });
+  }
+
+  /** DG-397 B3: the open invitations by email address (the preview never signs anyone in). */
+  function inviteEmail(body: unknown): Response {
+    if (!closed(body, ["email"]) || typeof body.email !== "string")
+      return refuse(400, "invalid-input");
+    const email = body.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
+      return refuse(400, "invalid-input");
+    if (emailInvitations.some((item) => item.email === email))
+      return refuse(409, "conflict");
+    const created = {
+      id: sampleId(0x500 + emailInvitationCount++),
+      email,
+      invitedBy: PREVIEW_SELF_ID,
+      invitedByName: "Dana Example",
+      invitedAt: new Date(now()).toISOString(),
+    };
+    emailInvitations = [...emailInvitations, created];
+    return answer(201, created);
   }
 
   function invite(headers: Headers, body: unknown): Response {

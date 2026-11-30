@@ -43,6 +43,7 @@ import {
   betterAuthOptions,
   createBetterAuthEngine,
   createBetterAuthIdentity,
+  createEmailInvitationAdmission,
 } from "../../server/managed/identity-port/better-auth.mjs";
 import {
   apiKeyEvidenceTiming,
@@ -141,7 +142,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // Schema 103 first, then 104, from a directory holding only the prefix.
   const at104 = MIGRATION_FILES.slice(0, 104);
   assert.equal(at104.at(-1), "104-subject-key-guards.sql");
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 109);
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 110);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -203,6 +204,15 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     },
   );
   const before = await publicTables();
+  // Public tables that migrations after 107 add on purpose (the subtests
+  // below apply every migration): 110 (DG-397 B3) adds email_invitations.
+  const LATER_PUBLIC_TABLES = ["email_invitations"];
+  const publicTablesBefore107 = async () => {
+    const tables = await publicTables();
+    for (const table of LATER_PUBLIC_TABLES)
+      assert.ok(tables.includes(table), table);
+    return tables.filter((table) => !LATER_PUBLIC_TABLES.includes(table));
+  };
 
   await t.test(
     "migration 105: schema auth with the engine's tables; public gains no table",
@@ -315,7 +325,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "migration 107 adds auth.passkey with the plugin's columns, nothing in public",
     async () => {
       assert.equal(MIGRATION_FILES[106], "107-identity-engine-passkey.sql");
-      assert.deepEqual(await publicTables(), before);
+      assert.deepEqual(await publicTablesBefore107(), before);
       assert.deepEqual(await authTables(), [
         "account",
         "passkey",
@@ -376,7 +386,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         await pool.end();
       }
       // And the engine's tables are still in auth, none in public.
-      assert.deepEqual(await publicTables(), before);
+      assert.deepEqual(await publicTablesBefore107(), before);
     },
   );
 
@@ -884,7 +894,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   );
 
   await t.test(
-    "Google through the engine as the runtime role: a first sign-in inserts a user and a google account without tokens; a later one whose email Google now verifies updates only emailVerified",
+    "Google through the engine as the runtime role: only an open email invitation and a verified address create a user; a refused sign-in leaves no engine row",
     async (st) => {
       const google = { clientId: "atlas-test.apps.example", clientSecret: "g" };
       const tokenEndpoint = "https://oauth2.googleapis.com/token";
@@ -893,7 +903,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         sub: "google-sub-db",
         email: "gina.google@example.test",
         name: "Gina Google",
-        email_verified: false,
+        email_verified: true,
       };
       const calls = [];
       const original = globalThis.fetch;
@@ -934,9 +944,15 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       const googleConfig = validateBetterAuthIdentityConfig(
         betterAuthInput({ google }),
       );
+      // DG-397 B3: the admission over the Atlas store, as composition
+      // builds it (createBetterAuthIdentity without an injected engine).
       const googleEngine = createBetterAuthEngine({
         config: googleConfig,
         database: { connectionString: runtimeUrl, ssl: false },
+        admission: createEmailInvitationAdmission({
+          store,
+          tenantId: googleConfig.tenantId,
+        }),
       });
       cleanups.push(() => googleEngine.close());
       const googleIdentity = createBetterAuthIdentity({
@@ -1011,7 +1027,107 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
           )
         ).rows;
 
-      // First sign-in, Google not (yet) verifying the email.
+      const admin = createAdminServices({
+        ...settings,
+        directory: identity.principals,
+        administratorEvidence: createGroupAdministratorEvidence({
+          tenantId: config.tenantId,
+          groupObjectId: BETTER_AUTH_OWNER_GROUP,
+        }),
+        credentialRevocations,
+        invitationOrigin: ORIGIN,
+        identityProvider: "better-auth",
+      });
+      // The owner's engine user was deleted above: a new owner account
+      // (the owner claim) signs in and is the inviting administrator.
+      await engine.createOwnerAccount(OWNER);
+      const actor = await identity.authenticate(tokens(await signIn()));
+      const inviteEmail = (email) =>
+        admin.inviteEmail({ actor, input: { email }, requestId: randomUUID() });
+      const engineRows = async () =>
+        (
+          await db.query(
+            'SELECT (SELECT count(*)::int FROM "auth"."user") AS users, (SELECT count(*)::int FROM "auth"."account") AS accounts, (SELECT count(*)::int FROM "auth"."session") AS sessions',
+          )
+        ).rows[0];
+      const invitationRow = async (id) =>
+        (
+          await db.query(
+            "SELECT email, invited_by, cancelled_at, consumed_at, consumed_by FROM public.email_invitations WHERE id = $1",
+            [id],
+          )
+        ).rows[0];
+      // Atlas's own records a refusal must not leave behind: subjects,
+      // subject invitations and consumed email invitations.
+      const atlasRows = async () =>
+        (
+          await db.query(
+            "SELECT (SELECT count(*)::int FROM public.subjects) AS subjects, (SELECT count(*)::int FROM public.subject_invitations) AS subject_invitations, (SELECT count(*)::int FROM public.email_invitations WHERE consumed_at IS NOT NULL) AS consumed_email_invitations",
+          )
+        ).rows[0];
+      // A refused creation: the engine's error redirect, no engine session,
+      // not one row more in auth.user, auth.account or auth.session, and
+      // none in public.subjects or public.subject_invitations either.
+      const refusedSignIn = async (label) => {
+        const before = await engineRows();
+        const atlasBefore = await atlasRows();
+        const attempt = await googleSignIn();
+        assert.equal(attempt.status, 302, label);
+        assert.equal(
+          attempt.location.pathname,
+          "/api/identity/better-auth/error",
+          `${label}: ${attempt.location.href}`,
+        );
+        assert.equal(attempt.session, undefined, label);
+        assert.deepEqual(await engineRows(), before, label);
+        assert.deepEqual(await atlasRows(), atlasBefore, label);
+        assert.deepEqual(await userRow(), [], label);
+      };
+
+      // Not invited, verified by Google: refused, nothing written.
+      await refusedSignIn("uninvited");
+
+      // The administrator invites the address in other letter case.
+      const invited = await inviteEmail(" Gina.Google@Example.TEST ");
+      assert.equal(invited.status, 201);
+      assert.equal(invited.value.email, claims.email);
+      assert.equal(invited.value.invitedBy, actor.id);
+      // A second open invitation for the address: the service's conflict,
+      // and directly the partial unique index of schema 110.
+      await assert.rejects(
+        inviteEmail("gina.google@example.test"),
+        (error) => error?.code === "conflict",
+      );
+      await assert.rejects(
+        db.query(
+          "INSERT INTO public.email_invitations(id, tenant_id, email, invited_by) VALUES (gen_random_uuid(), $1, $2, $3)",
+          [config.tenantId, claims.email, actor.id],
+        ),
+        (error) =>
+          error.code === "23505" &&
+          error.constraint === "email_invitations_open",
+      );
+      // History is permanent.
+      await assert.rejects(
+        db.query("DELETE FROM public.email_invitations WHERE id = $1", [
+          invited.value.id,
+        ]),
+        (error) => error.code === "23514",
+      );
+      assert.deepEqual(
+        (await admin.listEmailInvitations({ actor })).items.map((i) => i.id),
+        [invited.value.id],
+      );
+
+      // Invited, but Google does not mark the address verified: refused,
+      // the invitation stays open.
+      claims.email_verified = false;
+      await refusedSignIn("unverified");
+      assert.equal((await invitationRow(invited.value.id)).consumed_at, null);
+
+      // Invited and verified: the engine creates the user and its google
+      // account (no token), with the ID the admission recorded.
+      claims.email_verified = true;
       const first = await googleSignIn();
       assert.equal(first.status, 302);
       assert.equal(
@@ -1022,7 +1138,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       assert.ok(first.session, "the engine's session cookie");
       const [created, ...more] = await userRow();
       assert.equal(more.length, 0);
-      assert.equal(created.emailVerified, false);
+      assert.equal(created.emailVerified, true);
       assert.equal(created.atlasOwner, false);
       const [account, ...otherAccounts] = await accountRows(created.id);
       assert.equal(otherAccounts.length, 0);
@@ -1039,47 +1155,122 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
           updatedAt: undefined,
         },
       );
-      // The bridge reads and ends that engine session as the runtime role;
-      // a person neither owner nor invited is not admitted (B3 binds a
-      // Google sign-up to an invitation).
+      // The invitation is consumed by the person, who holds an ordinary
+      // invitation by the inviting administrator, audited.
+      const subject = (
+        await db.query(
+          "SELECT id, identity_provider, display_name FROM public.subjects WHERE tenant_id = $1 AND object_id = $2",
+          [config.tenantId, created.id],
+        )
+      ).rows[0];
+      assert.equal(subject.identity_provider, "better-auth");
+      assert.equal(subject.display_name, "Gina Google");
+      const consumed = await invitationRow(invited.value.id);
+      assert.equal(consumed.consumed_by, subject.id);
+      assert.notEqual(consumed.consumed_at, null);
+      assert.equal(consumed.cancelled_at, null);
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT invited_by, cancelled_at FROM public.subject_invitations WHERE subject_id = $1",
+            [subject.id],
+          )
+        ).rows,
+        [{ invited_by: actor.id, cancelled_at: null }],
+      );
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.audit WHERE action = 'admin.email-invitation.accept' AND resource_id = $1 AND actor_id = $2",
+            [subject.id, actor.id],
+          )
+        ).rows[0].n,
+        1,
+      );
+      assert.deepEqual((await admin.listEmailInvitations({ actor })).items, []);
+      // The bridge reads and ends that engine session as the runtime role,
+      // and the invited person is admitted.
       const callbackUrl = await googleIdentity.betterAuth.bridge({
         state: first.state,
         bindingToken: first.bindingToken,
         headers: new Headers({ cookie: first.session }),
       });
       assert.equal(await engineSessions(created.id), 0);
-      await assert.rejects(
-        googleIdentity.completeLogin({
-          callbackUrl,
-          bindingToken: first.bindingToken,
-        }),
-        refused,
+      const admitted = await googleIdentity.completeLogin({
+        callbackUrl,
+        bindingToken: first.bindingToken,
+      });
+      assert.equal(
+        (await googleIdentity.authenticate(tokens(admitted))).id,
+        subject.id,
       );
 
-      // A later sign-in: Google now reports the email verified. The engine
-      // updates the user's emailVerified (and updatedAt), nothing else, and
-      // never the account row (updateAccountOnSignIn off).
-      claims.email_verified = true;
+      // A later sign-in of a user whose emailVerified is false (set here as
+      // the superuser: Google creation now needs a verified address) updates
+      // only emailVerified and updatedAt, never the account row.
+      await db.query(
+        'UPDATE "auth"."user" SET "emailVerified" = false WHERE "id" = $1',
+        [created.id],
+      );
+      const [unverified] = await userRow();
       claims.name = "Gina Renamed";
-      const second = await googleSignIn();
-      assert.equal(second.status, 302);
+      const renewed = await googleSignIn();
+      assert.equal(renewed.status, 302);
       assert.equal(
-        second.location.pathname,
+        renewed.location.pathname,
         "/api/identity/better-auth/bridge",
-        second.location.href,
+        renewed.location.href,
       );
       const [updated, ...again] = await userRow();
       assert.equal(again.length, 0);
       assert.equal(updated.id, created.id);
       assert.equal(updated.emailVerified, true);
       assert.equal(updated.name, created.name);
-      // Strictly later: the update wrote it (not just left it equal).
       assert.ok(
-        updated.updatedAt.getTime() > created.updatedAt.getTime(),
-        `${updated.updatedAt.toISOString()} > ${created.updatedAt.toISOString()}`,
+        updated.updatedAt.getTime() > unverified.updatedAt.getTime(),
+        `${updated.updatedAt.toISOString()} > ${unverified.updatedAt.toISOString()}`,
       );
       assert.deepEqual(await accountRows(created.id), [account]);
-      assert.deepEqual(calls, [tokenEndpoint, tokenEndpoint]);
+
+      // An already consumed invitation admits nobody again: with the engine
+      // user gone, the same address is refused.
+      await db.query('DELETE FROM "auth"."account" WHERE "userId" = $1', [
+        created.id,
+      ]);
+      await db.query('DELETE FROM "auth"."session" WHERE "userId" = $1', [
+        created.id,
+      ]);
+      await db.query('DELETE FROM "auth"."user" WHERE "id" = $1', [created.id]);
+      await refusedSignIn("consumed");
+
+      // A cancelled invitation admits nobody either.
+      const cancelledInvitation = await inviteEmail("cara@example.test");
+      const cancelled = await admin.cancelEmailInvitation({
+        actor,
+        invitationId: cancelledInvitation.value.id,
+        requestId: randomUUID(),
+      });
+      assert.equal(cancelled.value.id, cancelledInvitation.value.id);
+      assert.notEqual(
+        (await invitationRow(cancelledInvitation.value.id)).cancelled_at,
+        null,
+      );
+      await assert.rejects(
+        admin.cancelEmailInvitation({
+          actor,
+          invitationId: cancelledInvitation.value.id,
+          requestId: randomUUID(),
+        }),
+        (error) => error?.code === "not-found",
+      );
+      claims.sub = "google-sub-cara";
+      claims.email = "cara@example.test";
+      claims.name = "Cara";
+      await refusedSignIn("cancelled");
+      // Six Google sign-ins (uninvited, unverified, first, renewed,
+      // consumed, cancelled): each one token exchange and nothing else.
+      assert.equal(calls.length, 6);
+      assert.deepEqual(calls, Array(6).fill(tokenEndpoint));
     },
   );
 });

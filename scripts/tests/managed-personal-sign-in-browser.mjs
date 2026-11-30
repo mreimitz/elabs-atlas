@@ -17,6 +17,11 @@
  * 6. Settings → Access → Sign out returns straight to the sign-in form.
  * 7. "Sign in with a passkey" signs the owner in again; sign out again.
  * 8. `/sign-in` without a state offers only "Start again".
+ * 9. (Runs after step 5, before the first sign-out.) The owner, an administrator, opens
+ *    Settings → Users → Invite colleague: an email field replaces the people search; a
+ *    malformed address is refused in the dialog, a good one is invited, the Users tab lists it,
+ *    a repeat is refused in plain words, and Revoke invitation removes it from the open list.
+ *    The invited address is `atlas-b3-<time>@example.com`; nothing consumes it.
  * Each sign-in page is photographed in light, dark and phone width under `--evidence`
  * (default `.local/evidence/personal-sign-in`, ignored by Git).
  *
@@ -183,6 +188,58 @@ try {
     authenticatorId,
   });
   check("the passkey is on the authenticator", credentials.length === 1);
+  await page.keyboard.press("Escape");
+
+  // 9. Invite an address, see it listed, revoke it.
+  const invitee = `atlas-b3-${Date.now()}@example.com`;
+  await page
+    .getByRole("button", { name: /workspace$/ })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: "Settings" }).click();
+  const admin = page.getByRole("dialog", { name: "Settings" });
+  await admin.getByRole("tab", { name: "Users", exact: true }).click();
+  await admin.getByRole("button", { name: "Invite colleague" }).click();
+  const invite = page.locator('[data-slot="admin-invite"]');
+  await expect(
+    invite.locator('[data-slot="admin-invite-email"]'),
+  ).toBeVisible();
+  check(
+    "the invite dialog has an email field and no people search",
+    (await invite.locator('[data-slot="admin-invite-search"]').count()) === 0,
+  );
+  await invite
+    .locator('[data-slot="admin-invite-email"]')
+    .fill("not an address");
+  await invite.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(invite.getByRole("alert")).toHaveText(
+    "Enter a full email address, like name@example.com.",
+  );
+  check("a malformed address is refused in the dialog", true);
+  await invite.locator('[data-slot="admin-invite-email"]').fill(invitee);
+  await invite.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(invite).toHaveCount(0);
+  const listed = admin.locator('[data-slot="admin-email-invitation"]', {
+    hasText: invitee,
+  });
+  await expect(listed).toHaveCount(1);
+  check("the Users tab lists the open email invitation", true);
+  await admin.getByRole("button", { name: "Invite colleague" }).click();
+  await invite.locator('[data-slot="admin-invite-email"]').fill(invitee);
+  await invite.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(invite.getByRole("alert")).toHaveText(
+    "This address already has an open invitation.",
+  );
+  check("a repeated address is refused in plain words", true);
+  await invite.getByRole("button", { name: "Cancel" }).click();
+  await listed.getByRole("button", { name: "Revoke invitation…" }).click();
+  await page
+    .getByRole("alertdialog")
+    .or(page.getByRole("dialog", { name: /Revoke the invitation/ }))
+    .getByRole("button", { name: "Revoke invitation", exact: true })
+    .click();
+  await expect(listed).toHaveCount(0);
+  check("revoking removes the invitation from the open list", true);
   await page.keyboard.press("Escape");
 
   // 6. Sign out.

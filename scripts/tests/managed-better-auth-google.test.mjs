@@ -11,9 +11,12 @@ import { memoryStore } from "./helpers/identity-harness.mjs";
 import { betterAuthInput } from "./helpers/better-auth-fake.mjs";
 import { validateBetterAuthIdentityConfig } from "../../server/managed/identity-config.mjs";
 import {
+  betterAuthOptions,
   betterAuthRoutes,
   createBetterAuthEngine,
   createBetterAuthIdentity,
+  createEmailInvitationAdmission,
+  engineUserCreation,
 } from "../../server/managed/identity-port/better-auth.mjs";
 
 const ORIGIN = "https://atlas.example.test";
@@ -122,7 +125,28 @@ function jar() {
 // own client address, so one test's sign-ins never count against another's.
 let setups = 0;
 
-function setup({ google = GOOGLE } = {}) {
+/**
+ * DG-397 B3: an admission over a list of open invitations (the store's
+ * part, case-insensitive address match and consumption, runs against
+ * PostgreSQL in scripts/integration/managed-better-auth.test.mjs).
+ */
+function fakeAdmission(open = []) {
+  const invitations = new Set(open.map((email) => email.toLowerCase()));
+  const asked = [];
+  return {
+    asked,
+    admitted: [],
+    async admit(person) {
+      asked.push(person);
+      const email = person.email.trim().toLowerCase();
+      if (!invitations.delete(email)) return false;
+      this.admitted.push(person);
+      return true;
+    },
+  };
+}
+
+function setup({ google = GOOGLE, admission = fakeAdmission() } = {}) {
   setups += 1;
   const ownAddress = `198.51.100.${setups}`;
   const db = { user: [], session: [], account: [], verification: [] };
@@ -132,6 +156,7 @@ function setup({ google = GOOGLE } = {}) {
   const engine = createBetterAuthEngine({
     config,
     load: { adapter: async () => memoryAdapter(db) },
+    admission,
   });
   const base = memoryStore(Date.now);
   const store = {
@@ -176,7 +201,7 @@ function setup({ google = GOOGLE } = {}) {
     await betterAuthRoutes.handle({ req, res, identity, requestId: "req-1" });
     return res;
   }
-  return { db, config, engine, identity, base, call };
+  return { db, config, engine, identity, base, call, admission };
 }
 
 /** One Google sign-in from Atlas's login start to the bridge's redirect. */
@@ -251,7 +276,8 @@ test("google: a sign-in through the engine callback ends in an Atlas session wit
     current: { sub: "google-sub-1", email: "gina@example.test", name: "Gina" },
   };
   const calls = stubGoogle(t, profile);
-  const f = setup();
+  // DG-397 B3: the administrator invited the address in other letter case.
+  const f = setup({ admission: fakeAdmission(["Gina@Example.TEST"]) });
   t.after(() => f.engine.close());
   const first = await googleSignIn(f);
   assert.equal(first.callback.status, 302, first.callback.body);
@@ -264,24 +290,32 @@ test("google: a sign-in through the engine callback ends in an Atlas session wit
   assert.deepEqual(calls, [TOKEN_ENDPOINT]);
   assert.equal(f.db.user.length, 1);
   const engineUser = f.db.user[0];
+  // The engine user has the ID the admission recorded the invitation for.
+  assert.equal(f.admission.admitted.length, 1);
+  assert.equal(engineUser.id, f.admission.admitted[0].id);
+  assert.equal(f.admission.admitted[0].email, "gina@example.test");
+  assert.equal(f.admission.admitted[0].name, "Gina");
   // No provider token is kept (Atlas calls no Google API).
   const [account] = f.db.account;
   assert.equal(account.providerId, "google");
   assert.equal(account.accessToken ?? null, null);
   assert.equal(account.refreshToken ?? null, null);
   assert.equal(account.idToken ?? null, null);
-  // A Google person neither owner nor invited is not admitted.
+  // The admission's subject invitation is in PostgreSQL only (the DB test
+  // completes that sign-in); this memory store has none, so the person is
+  // not admitted by the bridge yet.
   await assert.rejects(
     f.identity.completeLogin(await bridge(f, first)),
     (error) => error?.code === "authentication-required",
   );
   assert.equal(f.base.state.subjects.size, 0);
-  // Admitted (the owner flag here; an invitation in the product): the next
-  // Google sign-in is the same engine user and ends in an Atlas session.
+  // Admitted (the owner flag here): the next Google sign-in is the same
+  // engine user, asks no admission, and ends in an Atlas session.
   engineUser.atlasOwner = true;
   const second = await googleSignIn(f);
   assert.equal(second.callback.status, 302);
   assert.equal(f.db.user.length, 1);
+  assert.equal(f.admission.asked.length, 1);
   // The later sign-in neither updates the account row nor stores a token.
   assert.equal(f.db.account.length, 1);
   assert.equal(f.db.account[0].accessToken ?? null, null);
@@ -299,6 +333,244 @@ test("google: a sign-in through the engine callback ends in an Atlas session wit
   const subject = [...f.base.state.subjects.values()][0];
   assert.equal(subject.identityProvider, "better-auth");
   assert.equal(subject.objectId, engineUser.id);
+});
+
+// DG-397 B3 (owner decision 2026-11-30): only the owner and people with an
+// open invitation get an account; nobody else leaves a record behind.
+test("google: an uninvited or unverified address gets no engine row and lands on the refused notice", async (t) => {
+  const profile = {
+    current: { sub: "google-sub-3", email: "uma@example.test", name: "Uma" },
+  };
+  stubGoogle(t, profile);
+  const f = setup({ admission: fakeAdmission(["ivy@example.test"]) });
+  t.after(() => f.engine.close());
+  const refusedAt = async () => {
+    const { callback, cookies } = await googleSignIn(f);
+    assert.equal(callback.status, 302, callback.body);
+    const location = new URL(callback.headers.Location, ORIGIN);
+    assert.equal(location.pathname, `${PREFIX}/error`);
+    assert.equal(cookies.has("__Secure-atlas-engine.session_token"), false);
+    const finish = await f.call("GET", location.pathname + location.search);
+    assert.equal(finish.status, 303);
+    return finish.headers.Location;
+  };
+  // Verified by Google, not invited: the admission says no.
+  assert.equal(await refusedAt(), "/#signin-refused");
+  assert.deepEqual(
+    f.admission.asked.map((person) => person.email),
+    ["uma@example.test"],
+  );
+  // Invited, but Google does not mark the address verified: refused before
+  // the admission is asked, the invitation stays open.
+  profile.current = {
+    sub: "google-sub-4",
+    email: "ivy@example.test",
+    name: "Ivy",
+    email_verified: false,
+  };
+  assert.equal(await refusedAt(), "/#signin-refused");
+  assert.equal(f.admission.asked.length, 1);
+  assert.equal(f.db.user.length, 0);
+  assert.equal(f.db.account.length, 0);
+  assert.equal(f.db.session.length, 0);
+});
+
+test("engine user creation: only the owner claim or a verified, admitted Google address", async () => {
+  const google = validateBetterAuthIdentityConfig(
+    betterAuthInput({ google: GOOGLE }),
+  );
+  const plain = validateBetterAuthIdentityConfig(betterAuthInput());
+  const admission = fakeAdmission(["ivy@example.test"]);
+  const endpoint = { path: "/callback/:id", params: { id: "google" } };
+  const person = (extra = {}) => ({
+    email: "ivy@example.test",
+    name: "Ivy",
+    emailVerified: true,
+    ...extra,
+  });
+  // The hook is there with and without Google.
+  for (const config of [google, plain])
+    assert.equal(
+      typeof betterAuthOptions(
+        config,
+        {},
+        { passkey: () => ({ id: "passkey" }), admission },
+      ).databaseHooks.user.create.before,
+      "function",
+    );
+  const hook = engineUserCreation(google, admission);
+  // Outside an endpoint (no context) and without the owner claim: refused,
+  // the owner flag included.
+  assert.equal(await hook(person(), null), false);
+  assert.equal(await hook(person({ atlasOwner: true }), null), false);
+  assert.equal(await hook(person({ atlasOwner: true }), endpoint), false);
+  // Without Google configured nobody but the owner claim is admitted.
+  assert.equal(
+    await engineUserCreation(plain, admission)(person(), endpoint),
+    false,
+  );
+  // Unverified or missing addresses never reach the admission.
+  assert.equal(await hook(person({ emailVerified: false }), endpoint), false);
+  assert.equal(await hook(person({ email: undefined }), endpoint), false);
+  assert.equal(admission.asked.length, 0);
+  // A failing admission refuses (fails closed).
+  const broken = engineUserCreation(google, {
+    admit: async () => {
+      throw new Error("store down");
+    },
+  });
+  assert.equal(await broken(person(), endpoint), false);
+  // Admitted: the hook gives the engine the ID the admission recorded.
+  const admitted = await hook(person({ email: "IVY@example.test" }), endpoint);
+  assert.equal(typeof admitted.data.id, "string");
+  assert.equal(admitted.data.id, admission.admitted[0].id);
+  assert.equal(admitted.data.email, "IVY@example.test");
+  // Used once: the same address again is refused.
+  assert.equal(await hook(person(), endpoint), false);
+});
+
+test("engine user creation: an invited, verified address from any endpoint but the Google callback is refused before the admission", async () => {
+  const google = validateBetterAuthIdentityConfig(
+    betterAuthInput({ google: GOOGLE }),
+  );
+  const admission = fakeAdmission(["ivy@example.test"]);
+  const hook = engineUserCreation(google, admission);
+  const person = {
+    email: "ivy@example.test",
+    name: "Ivy",
+    emailVerified: true,
+  };
+  for (const context of [
+    { path: "/sign-up/email", params: {} },
+    { path: "/sign-in/social", params: {} },
+    { path: "/callback/:id", params: { id: "github" } },
+    { path: "/callback/:id", params: {} },
+    { path: "/callback/google", params: {} },
+    { path: "/oauth2/callback/:providerId", params: { providerId: "google" } },
+    { params: { id: "google" } },
+  ])
+    assert.equal(await hook(person, context), false, JSON.stringify(context));
+  assert.equal(admission.asked.length, 0);
+  assert.equal(admission.admitted.length, 0);
+});
+
+// A store whose transaction commits its staged writes only when the
+// callback returns; a throw rolls them back.
+function stagedAdmissionStore() {
+  const committed = { subjects: [], invited: [], consumed: [], audit: [] };
+  const attempts = { upserts: 0, rollbacks: 0 };
+  return {
+    committed,
+    attempts,
+    async transaction(fn) {
+      const staged = { subjects: [], invited: [], consumed: [], audit: [] };
+      const tx = {
+        administration: {
+          lockOpenEmailInvitation: async ({ email }) =>
+            email === "ivy@example.test"
+              ? { id: "invitation-1", invitedBy: "admin-1" }
+              : null,
+          // The subject row just written is not found (lost to a race).
+          lock: async () => null,
+          invite: async (row) => {
+            staged.invited.push(row);
+            return { version: 2 };
+          },
+          consumeEmailInvitation: async (row) => {
+            staged.consumed.push(row);
+          },
+        },
+        subjects: {
+          upsert: async (row) => {
+            attempts.upserts += 1;
+            staged.subjects.push(row);
+            return { id: "subject-1", ...row };
+          },
+        },
+        audit: {
+          append: async (event) => {
+            staged.audit.push(event);
+          },
+        },
+      };
+      let result;
+      try {
+        result = await fn(tx);
+      } catch (error) {
+        attempts.rollbacks += 1;
+        throw error;
+      }
+      for (const key of Object.keys(staged))
+        committed[key].push(...staged[key]);
+      return result;
+    },
+  };
+}
+
+test("engine user creation: a subject the admission cannot lock rolls back, leaving no Atlas record, and the creation is refused", async () => {
+  const google = validateBetterAuthIdentityConfig(
+    betterAuthInput({ google: GOOGLE }),
+  );
+  const store = stagedAdmissionStore();
+  const admission = createEmailInvitationAdmission({
+    store,
+    tenantId: "tenant-1",
+  });
+  await assert.rejects(
+    admission.admit({
+      id: "00000000-0000-4000-8000-000000000001",
+      email: "ivy@example.test",
+      name: "Ivy",
+    }),
+    (error) => error?.code === "conflict",
+  );
+  assert.equal(store.attempts.upserts, 1);
+  assert.equal(store.attempts.rollbacks, 1);
+  assert.deepEqual(store.committed, {
+    subjects: [],
+    invited: [],
+    consumed: [],
+    audit: [],
+  });
+  // Through the hook, from the Google callback: refused, still no record.
+  const hook = engineUserCreation(google, admission);
+  assert.equal(
+    await hook(
+      { email: "ivy@example.test", name: "Ivy", emailVerified: true },
+      { path: "/callback/:id", params: { id: "google" } },
+    ),
+    false,
+  );
+  assert.equal(store.attempts.upserts, 2);
+  assert.equal(store.attempts.rollbacks, 2);
+  assert.deepEqual(store.committed, {
+    subjects: [],
+    invited: [],
+    consumed: [],
+    audit: [],
+  });
+});
+
+test("engine user creation: createOwnerAccount is the owner claim and creates only the owner", async () => {
+  const db = { user: [], session: [], account: [], verification: [] };
+  const config = validateBetterAuthIdentityConfig(betterAuthInput());
+  const engine = createBetterAuthEngine({
+    config,
+    load: { adapter: async () => memoryAdapter(db) },
+    admission: fakeAdmission(),
+  });
+  try {
+    const owner = await engine.createOwnerAccount({
+      email: "olive@example.test",
+      password: "a long owner password",
+      name: "Olive Owner",
+    });
+    assert.equal(db.user.length, 1);
+    assert.equal(db.user[0].id, owner.id);
+    assert.equal(db.user[0].atlasOwner, true);
+  } finally {
+    await engine.close();
+  }
 });
 
 test("google: an email that already signs in with a password is refused with a plain error, never linked", async (t) => {

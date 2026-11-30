@@ -374,6 +374,41 @@ test("a bridge navigation without the login cookie goes to the expired notice an
   assert.equal(f.engine.sessions.size, 0);
 });
 
+// DG-397 B3, B2 carry-over NB1: a duplicated login cookie is ambiguous
+// (400 for a fetch), but the refusal still ends the engine session.
+test("a bridge request with a duplicated login cookie is refused and still ends the engine session", async () => {
+  const f = setup();
+  const login = await f.identity.beginLogin({ returnPath: "/" });
+  const state = new URL(login.authorizationUrl).searchParams.get("state");
+  const duplicated = (engineSession) =>
+    `${engineSession.headers.get("cookie")}; __Host-atlas_login=${login.cookies[0].value}; __Host-atlas_login=${login.cookies[0].value}`;
+  const navigationSession = f.engine.signIn(f.owner);
+  const navigation = await routeAnswer(
+    f.identity,
+    "GET",
+    `/api/identity/better-auth/bridge?state=${state}`,
+    {
+      accept: ["text/html,application/xhtml+xml"],
+      "sec-fetch-dest": ["document"],
+      "sec-fetch-mode": ["navigate"],
+      cookie: [duplicated(navigationSession)],
+    },
+  );
+  assert.equal(navigation.status, 303);
+  assert.equal(navigation.headers.Location, "/#signin-refused");
+  assert.equal(f.engine.sessions.size, 0);
+  const fetchSession = f.engine.signIn(f.owner);
+  const fetched = await routeAnswer(
+    f.identity,
+    "GET",
+    `/api/identity/better-auth/bridge?state=${state}`,
+    { cookie: [duplicated(fetchSession)] },
+  );
+  assert.equal(fetched.status, 400);
+  assert.equal(JSON.parse(fetched.body).code, "invalid-request");
+  assert.equal(f.engine.sessions.size, 0);
+});
+
 test("a bridge navigation the engine cannot answer goes to the unavailable notice", async () => {
   const f = setup();
   f.engine.currentSession = async () => {

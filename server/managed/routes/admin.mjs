@@ -59,6 +59,9 @@ export const ADMIN_BODY_BYTES = Object.freeze({
   bulkSignOut: 16 * 1024,
   // DG-325 DesignDefaultRequest: {"kind": …, "name": ≤64 characters}.
   designDefault: 1024,
+  // DG-397 B3 EmailInvitationRequest: {"email": ≤254 characters}, fully
+  // \u-escaped at most ~1.6 KiB.
+  emailInvitation: 2 * 1024,
 });
 /**
  * DG-130 invitation and DG-198 bulk methods, present when the admin services
@@ -75,6 +78,11 @@ const OPTIONAL_METHODS = Object.freeze([
   "bulkSignOut",
   // DG-382: the render service status read's administration decision.
   "authorizeRenderServiceRead",
+  // DG-397 B3: invitations by email address, only on a personal sign-in
+  // (better-auth) deployment.
+  "listEmailInvitations",
+  "inviteEmail",
+  "cancelEmailInvitation",
 ]);
 
 const ADAPTER_METHODS = Object.freeze([
@@ -454,6 +462,40 @@ const invite = adminRoute(
   },
 );
 
+/**
+ * DG-397 B3: GET /api/v1/admin/email-invitations → EmailInvitationPage;
+ * POST {email} (no If-Match) → 201 EmailInvitation; DELETE
+ * /api/v1/admin/email-invitations/{invitationId} (no body, no If-Match) →
+ * EmailInvitation. 503 without a personal sign-in deployment.
+ */
+const listEmailInvitations = adminRoute(
+  { methods: ["listEmailInvitations"] },
+  async ({ actor, admin }) => ({
+    body: validateAdministrationModel(
+      "EmailInvitationPage",
+      await admin.listEmailInvitations({ actor }),
+    ),
+  }),
+);
+const inviteEmail = adminRoute(
+  { unsafe: true, body: true, status: 201, methods: ["inviteEmail"] },
+  async ({ actor, input, requestId, admin }) => {
+    const { value } = await admin.inviteEmail({ actor, input, requestId });
+    return { body: value, status: 201 };
+  },
+);
+const cancelEmailInvitation = adminRoute(
+  { unsafe: true, methods: ["cancelEmailInvitation"] },
+  async ({ actor, params, requestId, admin }) => {
+    const { value } = await admin.cancelEmailInvitation({
+      actor,
+      invitationId: params.invitationId,
+      requestId,
+    });
+    return { body: value };
+  },
+);
+
 /** DELETE /api/v1/admin/users/{subjectId}/invitation + If-Match (no body). */
 const cancelInvitation = adminRoute(
   { unsafe: true, ifMatch: "required", methods: ["cancelInvitation"] },
@@ -701,6 +743,25 @@ export const adminRoutes = defineRoutes([
     path: "/api/v1/admin/invitations",
     maxBodyBytes: ADMIN_BODY_BYTES.invitation,
     handler: invite,
+  },
+  {
+    name: "admin-email-invitations-list",
+    method: "GET",
+    path: "/api/v1/admin/email-invitations",
+    handler: listEmailInvitations,
+  },
+  {
+    name: "admin-email-invitations-create",
+    method: "POST",
+    path: "/api/v1/admin/email-invitations",
+    maxBodyBytes: ADMIN_BODY_BYTES.emailInvitation,
+    handler: inviteEmail,
+  },
+  {
+    name: "admin-email-invitations-cancel",
+    method: "DELETE",
+    path: "/api/v1/admin/email-invitations/{invitationId}",
+    handler: cancelEmailInvitation,
   },
   {
     name: "admin-users-uninvite",

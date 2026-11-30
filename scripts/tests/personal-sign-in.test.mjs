@@ -1,12 +1,17 @@
 // DG-397 deliverable B2: the personal sign-in page, the owner's passkey settings and the
 // sign-in screen's words on a `better-auth` deployment. Every server answer is a stubbed
-// `fetch`; the browser's WebAuthn ceremony is a stub too.
+// `fetch`; the browser's WebAuthn ceremony is a stub too. The CSS loader is registered here, so
+// a bare `node --test` of this file runs it like the gate does (B2 review NB4).
+import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { runnerImport } from "vite";
+
+// The loader wraps `vite` with the pack modules, so `vite` loads after it registered: a static
+// import would be linked before this file's first line runs (B2 review NB4).
+const { runnerImport } = await import("vite");
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const ui = (

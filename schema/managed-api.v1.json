@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.29.0",
+    "version": "1.30.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -12030,6 +12030,233 @@
         }
       }
     },
+    "/api/v1/admin/email-invitations": {
+      "get": {
+        "operationId": "listEmailInvitations",
+        "summary": "list open email invitations",
+        "description": "DG-397 B3 (contract 1.30.0). Only on a personal sign-in deployment (ATLAS_IDENTITY_PROVIDER=better-auth); with another identity kind 503 service-unavailable. Administrators only; anyone else gets 404 not-found, decided before the request is examined. The open invitations by email address, oldest first, at most 500, each with the inviting administrator. A consumed or cancelled invitation is history and not listed. Reads only: no CSRF, If-Match or audit.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.email-invitation.manage",
+        "x-work-item": "DG-397",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailInvitationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "operationId": "inviteEmail",
+        "summary": "invite a person by email address",
+        "description": "DG-397 B3 (contract 1.30.0, owner decision 2026-11-30). Only on a personal sign-in deployment (ATLAS_IDENTITY_PROVIDER=better-auth); with another identity kind 503 service-unavailable. Administrators only; anyone else gets 404 not-found, decided before the request is examined. Records an open invitation for the address (trimmed, compared case-insensitively, stored lower case). The person's first Google sign-in with that address, marked verified by Google, creates their engine account and consumes the invitation: in one Atlas transaction the person is recorded (identity_provider better-auth, object ID = the engine user's ID) with an ordinary invitation (AdminUser.invitation) by the inviting administrator, audited admin.email-invitation.accept. Without an open invitation the engine creates no account and leaves no row (the owner account comes from setup). A second open invitation for the same address is 409 conflict; a malformed address 400 invalid-input. No email is sent (DG-398). Audited (admin.email-invitation.create, the invitation's ID, never the address).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.email-invitation.manage",
+        "x-work-item": "DG-397",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailInvitationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized result: the open invitation.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailInvitation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/email-invitations/{invitationId}": {
+      "delete": {
+        "operationId": "cancelEmailInvitation",
+        "summary": "cancel an open email invitation",
+        "description": "DG-397 B3 (contract 1.30.0). Only on a personal sign-in deployment (ATLAS_IDENTITY_PROVIDER=better-auth); with another identity kind 503 service-unavailable. Administrators only; anyone else gets 404 not-found, decided before the request is examined. Ends an open invitation by email address; the row stays as history. An unknown, consumed or already cancelled invitation is 404 not-found. A person whose sign-in already consumed it keeps their ordinary invitation: cancel that one on the person (cancelInvitation). Audited (admin.email-invitation.cancel).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.email-invitation.manage",
+        "x-work-item": "DG-397",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "name": "invitationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "EmailInvitation.id."
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled: the invitation as it was while open.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/EmailInvitation" }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/api/v1/admin/bulk/suspension": {
       "post": {
         "operationId": "bulkSuspendUsers",
@@ -16620,6 +16847,7 @@
               }
             }
           },
+          "400": { "$ref": "#/components/responses/Error400" },
           "401": {
             "$ref": "#/components/responses/Error401"
           },
@@ -16631,7 +16859,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine bridge (contract D6): turns the engine session and this browser's login binding cookie (__Host-atlas_login) into a one-time callback code; no domain authority.",
-        "description": "DG-397 (contract 1.25.0). Answered by the Better Auth adapter itself, not the engine. Needs the engine session cookie and the login binding cookie of the same browser; a missing or invalid one, an unknown state, or another query member is 401 authentication-required without a cookie change (a navigation: 303 to a sign-in notice, see 303), after the engine session the request carries is ended. A GET without a side effect on Atlas data; it ends the engine session it reads. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; any other path under /api/identity/better-auth/ than this one, GET error, GET methods and the engine endpoints (with Google configured also sign-in/social and callback/google) answers 404 (the engine's GET get-session among them: its answer carries the engine session token)."
+        "description": "DG-397 (contract 1.25.0). Answered by the Better Auth adapter itself, not the engine. Needs the engine session cookie and the login binding cookie of the same browser; a missing or invalid one, an unknown state, or another query member is 401 authentication-required without a cookie change (a navigation: 303 to a sign-in notice, see 303), after the engine session the request carries is ended. A GET without a side effect on Atlas data; it ends the engine session it reads. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; any other path under /api/identity/better-auth/ than this one, GET error, GET methods and the engine endpoints (with Google configured also sign-in/social and callback/google) answers 404 (the engine's GET get-session among them: its answer carries the engine session token). A duplicated managed cookie (two __Host-atlas_login, for example) is ambiguous: 400 invalid-request for a fetch, 303 /#signin-refused for a navigation, and the engine session the request carries is still ended first (contract 1.30.0, DG-397 B3). Every refusal ends the engine session only when the engine can be asked: if reading or ending it fails, the answer is 503 service-unavailable (a navigation: /#signin-unavailable), no Atlas session is issued, and that engine session stays until its own expiry (at most the login attempt's lifetime, at least 60 seconds)."
       }
     },
     "/api/identity/better-auth/callback/google": {
@@ -16727,7 +16955,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine endpoint (contract D6): the Google OAuth redirect URI (authorization code with PKCE, state in the engine's encrypted cookie); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
-        "description": "DG-397 B1 (contract 1.26.0). The redirect URI of the Google OAuth client: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/callback/google` (GOOGLE_CALLBACK_PATH, docs/managed-identity.md \"Better Auth\"). Only when both Google keys are set; otherwise 404. The engine exchanges the code with Google, creates the engine user on a first Google sign-in (its UUID is the Atlas object ID; subject key better-auth) and keeps no Google token. No account linking (owner decision 2026-11-21, one sign-in method per person): an email that already belongs to an engine user is refused, not linked. A top-level GET from Google, so no Origin rule; the engine's state cookie and PKCE bind it to the browser that started it. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+        "description": "DG-397 B1 (contract 1.26.0). The redirect URI of the Google OAuth client: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/callback/google` (GOOGLE_CALLBACK_PATH, docs/managed-identity.md \"Better Auth\"). Only when both Google keys are set; otherwise 404. The engine exchanges the code with Google, creates the engine user on a first Google sign-in (its UUID is the Atlas object ID; subject key better-auth) only when Google marks the email verified and it matches an open email invitation case-insensitively (inviteEmail, contract 1.30.0, DG-397 B3); otherwise no engine row is written and the browser goes to GET error, which answers 303 /#signin-refused and keeps no Google token. No account linking (owner decision 2026-11-21, one sign-in method per person): an email that already belongs to an engine user is refused, not linked. A top-level GET from Google, so no Origin rule; the engine's state cookie and PKCE bind it to the browser that started it. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
       }
     },
     "/api/identity/better-auth/error": {
@@ -30881,6 +31109,73 @@
         "required": ["person"],
         "additionalProperties": false
       },
+      "EmailInvitationRequest": {
+        "type": "object",
+        "description": "DG-397 B3 (1.30.0): the address to invite on a personal sign-in deployment. Trimmed and compared case-insensitively.",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254
+          }
+        },
+        "required": ["email"],
+        "additionalProperties": false
+      },
+      "EmailInvitation": {
+        "type": "object",
+        "description": "DG-397 B3 (1.30.0): an open invitation by email address. The person's first Google sign-in with that address, verified by Google, creates their account and consumes it.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254
+          },
+          "invitedBy": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "invitedByName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invitedAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          }
+        },
+        "required": ["id", "email", "invitedBy", "invitedByName", "invitedAt"],
+        "additionalProperties": false
+      },
+      "EmailInvitationPage": {
+        "type": "object",
+        "description": "DG-397 B3 (1.30.0): the open email invitations, oldest first, at most 500.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmailInvitation"
+            },
+            "maxItems": 500
+          }
+        },
+        "required": ["items"],
+        "additionalProperties": false
+      },
       "SuspensionRequest": {
         "type": "object",
         "properties": {
@@ -44696,6 +44991,11 @@
       "condition": "Administrator evidence; whether the render service is configured and reachable, never its URL, host or token; reads only, not audited.",
       "workItem": "DG-382"
     },
+    "admin.email-invitation.manage": {
+      "roles": ["platform-administrator"],
+      "condition": "Administrator evidence; personal sign-in deployments only; list, create and cancel open invitations by email address; writes audited.",
+      "workItem": "DG-397"
+    },
     "admin.statistics.read": {
       "roles": ["platform-administrator"],
       "condition": "Administrator evidence; tenant-wide daily counts only, no names, titles or content; reads only, not audited.",
@@ -46969,7 +47269,7 @@
         },
         {
           "family": "admin",
-          "reason": "Administration beyond the existing admin tools (invitations, directory search, bulk suspension and sign-out, starter content, design defaults, render service status) stays in the browser; reopenable later.",
+          "reason": "Administration beyond the existing admin tools (invitations, email invitations (DG-397 B3), directory search, bulk suspension and sign-out, starter content, design defaults, render service status) stays in the browser; reopenable later.",
           "decided": "2026-11-08",
           "decision": "Owner decision 2026-11-08 (RS-29 decision 4)",
           "operations": [
@@ -46982,7 +47282,10 @@
             "getStarterContent",
             "addStarterContent",
             "setDesignDefault",
-            "getRenderServiceStatus"
+            "getRenderServiceStatus",
+            "listEmailInvitations",
+            "inviteEmail",
+            "cancelEmailInvitation"
           ]
         },
         {

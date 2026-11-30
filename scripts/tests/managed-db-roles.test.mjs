@@ -233,7 +233,9 @@ const LOCK_SITES = {
   "postgres.mjs": ["policy_state"],
   // DG-143: a reader's marks for one document, locked before they are replaced.
   "reader-marks-services.mjs": ["reader_marks"],
-  "repositories/administration.mjs": ["subjects"],
+  // DG-397 B3: an open email invitation, locked by the sign-in that
+  // consumes it (UPDATE granted, schema 110).
+  "repositories/administration.mjs": ["subjects", "email_invitations"],
   // DG-203: a thread before its resolve, reopen or re-attach; an entry
   // before its edit or deletion.
   "repositories/comments.mjs": ["comment_threads", "comment_entries"],
@@ -558,6 +560,13 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
     "SELECT",
     "UPDATE",
   ]);
+  // Schema 110 (DG-397 B3): email invitations are inserted, then cancelled
+  // or consumed once, never deleted.
+  assert.deepEqual([...grants.tables.email_invitations].sort(), [
+    "INSERT",
+    "SELECT",
+    "UPDATE",
+  ]);
   const text = readFileSync(
     new URL("../../infra/azure/sql/20-runtime-grants.sql", import.meta.url),
     "utf8",
@@ -694,6 +703,7 @@ test("every statement of the backup modules is covered by 30-backup-role.sql, co
     "folder_owners",
     "administrator_grants",
     "subject_invitations",
+    "email_invitations",
     "policy_state",
   ])
     assert.ok(

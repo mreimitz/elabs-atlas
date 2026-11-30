@@ -450,6 +450,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !BLOCK_ROUTES[route],
   );
   assert.deepEqual(others.sort(), [
+    "DELETE /api/v1/admin/email-invitations/{invitationId}",
     "DELETE /api/v1/admin/users/{subjectId}/invitation",
     "DELETE /api/v1/admin/users/{subjectId}/suspension",
     "DELETE /api/v1/documents/{documentId}",
@@ -462,6 +463,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/auth/login",
     "GET /api/session",
     "GET /api/v1/admin/directory",
+    "GET /api/v1/admin/email-invitations",
     "GET /api/v1/admin/orphaned-folders",
     "GET /api/v1/admin/render-service",
     "GET /api/v1/admin/starter-content",
@@ -548,6 +550,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/auth/logout",
     "POST /api/v1/admin/bulk/sign-out",
     "POST /api/v1/admin/bulk/suspension",
+    "POST /api/v1/admin/email-invitations",
     "POST /api/v1/admin/invitations",
     "POST /api/v1/admin/starter-content",
     "POST /api/v1/admin/users/{subjectId}/invitation/email",
@@ -4949,6 +4952,81 @@ test("DG-325 design default: administrator-only, mounted, closed request and the
     schemas.Error.properties.code.description,
     /409 design-default-in-use/,
   );
+});
+
+// DG-397 B3 (contract 1.30.0, owner decision 2026-11-30).
+test("DG-397 B3 email invitations: administrator operations, mounted, closed shapes, CSRF on writes, excluded from MCP", () => {
+  assert.equal(contract.info.version, "1.30.0");
+  const expected = {
+    listEmailInvitations: [
+      "GET /api/v1/admin/email-invitations",
+      "admin-email-invitations-list",
+      "EmailInvitationPage",
+    ],
+    inviteEmail: [
+      "POST /api/v1/admin/email-invitations",
+      "admin-email-invitations-create",
+      "EmailInvitation",
+    ],
+    cancelEmailInvitation: [
+      "DELETE /api/v1/admin/email-invitations/{invitationId}",
+      "admin-email-invitations-cancel",
+      "EmailInvitation",
+    ],
+  };
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  for (const [operationId, [route, name, model]] of Object.entries(expected)) {
+    const op = operations.find((o) => o.operationId === operationId);
+    assert.ok(op, operationId);
+    assert.equal(`${op.method.toUpperCase()} ${op.path}`, route);
+    assert.equal(op["x-status"], "implemented");
+    assert.equal(op["x-work-item"], "DG-397");
+    assert.equal(op["x-authorization-action"], "admin.email-invitation.manage");
+    assert.equal(op["x-policy-gate"], "G-RESTRICTED-ADMIN");
+    const refs = JSON.stringify(op.parameters);
+    const unsafe = op.method !== "get";
+    assert.equal(
+      refs.includes("#/components/parameters/Csrf"),
+      unsafe,
+      operationId,
+    );
+    assert.equal(
+      refs.includes("#/components/parameters/Origin"),
+      unsafe,
+      operationId,
+    );
+    assert.equal(refs.includes("IfMatch"), false, operationId);
+    const success = op.responses[op.method === "post" ? "201" : "200"];
+    assert.equal(
+      success.content["application/json"].schema.$ref,
+      `#/components/schemas/${model}`,
+    );
+    for (const status of ["401", "404", "503"])
+      assert.ok(op.responses[status], `${operationId} ${status}`);
+    if (op.method === "post")
+      assert.ok(op.responses["409"], "a second open invitation is 409");
+    const concrete = op.path.replace("{invitationId}", sample);
+    assert.equal(managedRoute(concrete, op.method.toUpperCase())?.name, name);
+  }
+  assert.deepEqual(actions["admin.email-invitation.manage"].roles, [
+    "platform-administrator",
+  ]);
+  for (const name of [
+    "EmailInvitation",
+    "EmailInvitationRequest",
+    "EmailInvitationPage",
+  ])
+    assert.equal(schemas[name].additionalProperties, false, name);
+  assert.deepEqual(schemas.EmailInvitationRequest.required, ["email"]);
+  const excluded = contract["x-managed-mcp"].exclusions.excluded.find(
+    (e) => e.family === "admin",
+  );
+  for (const operationId of Object.keys(expected))
+    assert.ok(excluded.operations.includes(operationId), operationId);
+  // The bridge names its 400 for a duplicated cookie (B2 carry-over NB1).
+  const bridge = operations.find((o) => o.operationId === "betterAuthBridge");
+  assert.ok(bridge?.responses["400"]);
+  assert.match(bridge.description, /duplicated managed cookie/);
 });
 
 test("DG-382 render service status: an administrator read, mounted, closed shape, no secrets, excluded from MCP", () => {

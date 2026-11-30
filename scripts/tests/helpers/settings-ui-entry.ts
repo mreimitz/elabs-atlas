@@ -160,11 +160,15 @@ export {
   InviteDialog,
   directoryQuery,
   directorySearchMessage,
+  emailAddressError,
+  emailInviteRefusalMessage,
   invitationEmailOutcome,
   invitationEmailRefusal,
   invitationMessage,
   inviteRefusalMessage,
 } from "../../../src/managed/admin/invite-dialog";
+export { EMAIL_INVITATION_LABELS } from "../../../src/managed/admin/email-invitations";
+export { SignInMethodsProvider } from "../../../src/managed/sign-in/sign-in-methods";
 export { cancelInvitationRefusal } from "../../../src/managed/admin/users-tab";
 export {
   StatusPill,

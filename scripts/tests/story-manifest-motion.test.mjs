@@ -469,7 +469,9 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.28.0 (DG-477) a folder's listDocuments and listLibrary pages A to Z by title.
   // 1.29.0 (DG-397 B2) the Better Auth sign-in methods route, the error finish as a 303,
   // the fixed {} sign-in answers and 403 for a refused passkey registration.
-  assert.equal(contract.info.version, "1.29.0");
+  // 1.30.0 (DG-397 B3) invitations by email address (listEmailInvitations, inviteEmail,
+  // cancelEmailInvitation) and the bridge's 400 for a duplicated cookie.
+  assert.equal(contract.info.version, "1.30.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

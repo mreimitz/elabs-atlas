@@ -116,6 +116,7 @@ test("administration actions are a separate registry, never content or session a
     "admin.announcements.manage",
     "admin.design-defaults.manage",
     "admin.directory.search",
+    "admin.email-invitation.manage",
     "admin.feedback.manage",
     "admin.orphan.list",
     "admin.render-service.read",
@@ -377,6 +378,12 @@ test("DG-130: an active colleague not yet invited can be invited; only an invita
   allowed(decide(f, "admin.render-service.read"));
   denied(
     decide(f, "admin.render-service.read", {}, { subjectId: "bob" }),
+    "invalid-scope",
+  );
+  // DG-397 B3: the email invitations are untargeted too.
+  allowed(decide(f, "admin.email-invitation.manage"));
+  denied(
+    decide(f, "admin.email-invitation.manage", {}, { subjectId: "bob" }),
     "invalid-scope",
   );
   // DG-308: the feedback settings and submissions are untargeted too.
@@ -1001,7 +1008,40 @@ test("administration text and response models are strict", () => {
       (e) => e.code === "unavailable",
       JSON.stringify(change),
     );
+  // DG-397 B3: an open email invitation, strict.
+  const emailInvitation = {
+    id: "00000000-0000-4000-8000-0000000000cc",
+    email: "ivy@example.test",
+    invitedBy: user.id,
+    invitedByName: "Erin",
+    invitedAt: "2026-11-30T08:00:00.000Z",
+  };
+  assert.deepEqual(
+    validateAdministrationModel("EmailInvitationPage", {
+      items: [emailInvitation, { ...emailInvitation, invitedByName: null }],
+    }).items.length,
+    2,
+  );
+  for (const change of [
+    { extra: true },
+    { email: "x" },
+    { invitedAt: "today" },
+    { invitedBy: "nope" },
+    { invitedByName: undefined },
+  ])
+    assert.throws(
+      () =>
+        validateAdministrationModel("EmailInvitation", {
+          ...emailInvitation,
+          ...change,
+        }),
+      (e) => e.code === "unavailable",
+      JSON.stringify(change),
+    );
   assert.deepEqual(Object.values(ADMIN_AUDIT_ACTIONS).sort(), [
+    "admin.email-invitation.accept",
+    "admin.email-invitation.cancel",
+    "admin.email-invitation.create",
     "admin.role.grant",
     "admin.role.revoke",
     "admin.user.invitation-email",

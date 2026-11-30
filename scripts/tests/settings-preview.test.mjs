@@ -72,6 +72,12 @@ function answerShape(method, path, status) {
     return method === "POST"
       ? ["agreed", "CreatedApiKey"]
       : ["agreed", "ApiKeyList"];
+  if (path === "/api/v1/admin/email-invitations")
+    return method === "POST"
+      ? ["contract", "EmailInvitation"]
+      : ["contract", "EmailInvitationPage"];
+  if (path.startsWith("/api/v1/admin/email-invitations/"))
+    return ["contract", "EmailInvitation"];
   if (path === "/api/v1/admin/users") return ["agreed", "AdminUserPage"];
   if (path === "/api/v1/admin/orphaned-folders")
     return ["agreed", "OrphanedFolderPage"];
@@ -87,6 +93,8 @@ function answerShape(method, path, status) {
 function requestShape(method, path) {
   if (path === "/api/v1/me/api-keys" && method === "POST")
     return ["agreed", "CreateApiKeyRequest"];
+  if (path === "/api/v1/admin/email-invitations" && method === "POST")
+    return ["contract", "EmailInvitationRequest"];
   if (path.endsWith("/suspension") && method === "POST")
     return ["agreed", "SuspensionRequest"];
   if (path.endsWith("/administrator"))
@@ -640,6 +648,32 @@ test("in the preview, Settings shows the sample origin and keeps sign-out local"
   assert.ok(!html.includes("http://localhost"));
   // The administrator's sections are there, as for a real administrator session.
   for (const tab of ["Users"]) assert.ok(html.includes(`>${tab}<`), tab);
+});
+
+test("administration: email invitations are listed, created, refused as a repeat or malformed, and cancelled", async () => {
+  const { client } = checkedServer();
+  assert.deepEqual((await client.listEmailInvitations()).items, []);
+  const made = await client.inviteEmail(" New.Person@Example.com ");
+  assert.equal(made.email, "new.person@example.com");
+  assert.equal(made.invitedByName, "Dana Example");
+  assert.deepEqual((await client.listEmailInvitations()).items, [made]);
+  assert.deepEqual(
+    await refusal(client.inviteEmail("new.person@example.com")),
+    {
+      status: 409,
+      code: "conflict",
+    },
+  );
+  assert.deepEqual(await refusal(client.inviteEmail("nobody")), {
+    status: 400,
+    code: "invalid-input",
+  });
+  assert.deepEqual(await client.cancelEmailInvitation(made.id), made);
+  assert.deepEqual((await client.listEmailInvitations()).items, []);
+  assert.deepEqual(await refusal(client.cancelEmailInvitation(made.id)), {
+    status: 404,
+    code: "not-found",
+  });
 });
 
 test("administration: search the directory, invite, refuse a repeat, cancel with If-Match", async () => {

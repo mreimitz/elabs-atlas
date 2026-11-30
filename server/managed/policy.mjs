@@ -90,6 +90,9 @@ export const ADMINISTRATION_ACTIONS = Object.freeze([
   "admin.design-defaults.manage",
   // DG-382: read whether the render service is set up and reachable (untargeted).
   "admin.render-service.read",
+  // DG-397 B3: list, create and cancel invitations by email address on a
+  // personal sign-in deployment (untargeted).
+  "admin.email-invitation.manage",
 ]);
 const roles = ["reader", "contributor", "folder-owner"];
 /**

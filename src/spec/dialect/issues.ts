@@ -118,6 +118,7 @@ export const ISSUE_SEVERITY = {
   "bad-svg": "error",
   "unknown-part": "error",
   // end DG-183
+  "bad-figure": "error", // DG-472: a figure model's finding (docs/dialect-v2.md §16)
 } as const satisfies Record<string, ArchIssueSeverity>;
 
 export type ArchIssueCode = keyof typeof ISSUE_SEVERITY;

@@ -28039,6 +28039,7 @@
             "enum": [
               "ambiguous-entry",
               "ambiguous-story-target",
+              "bad-figure",
               "bad-flow",
               "bad-id",
               "bad-ref",
@@ -45473,7 +45474,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.16.0"
+      "version": "4.17.0"
     },
     "limits": {
       "bodyBytes": 4259840,

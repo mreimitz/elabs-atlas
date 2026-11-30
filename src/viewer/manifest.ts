@@ -625,7 +625,7 @@ function sequenceKeys(
     return;
   }
   // DG-174: an illustration keeps its projection, elements and arrows (DG-182: and its scene;
-  // DG-183: and its free drawing with its parts).
+  // DG-183: and its free drawing with its parts; DG-472: and its figure model).
   if (raw.kind === "illustration") {
     if (Object.hasOwn(raw, "projection")) out.projection = raw.projection;
     if (Object.hasOwn(raw, "elements"))
@@ -644,6 +644,9 @@ function sequenceKeys(
             ]),
           )
         : raw.parts;
+    // DG-472: a figure model, kept as written as a free drawing's svg is: it is plain data and
+    // the compile refuses a model with any finding, so nothing outside the model is drawn.
+    if (Object.hasOwn(raw, "figure")) out.figure = raw.figure;
     return;
   }
   if (raw.kind !== "sequence") return;

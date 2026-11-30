@@ -17,6 +17,9 @@
  * by that distance, which `drawSolids` paints at the thin weight in `ink-mid` with the solid, in
  * its depth order, and only under the line profile (see `CREASE`). A solid without it draws as
  * before.
+ * DG-472: `turnSolid(solid, { axis, about, degrees })` turns a built solid about a line parallel
+ * to x, y or z; its faces, crease, details and exact curves turn with it. An unturned solid
+ * carries no `turned` record and draws as before.
  * Nothing here names a raw colour: fills and strokes are tokens, painted by `paint`.
  */
 import { iso } from "./camera.mjs";
@@ -381,6 +384,130 @@ function insetRing(pts, exact, d, convex) {
   return out;
 }
 
+/**
+ * DG-472: `solid` turned by `degrees` (the right-hand rule) about the line through `about`
+ * (`[x, y, z]`, world pixels) parallel to `axis` (`x`, `y` or `z`): a figure model's `turn`. A new
+ * solid; `solid` itself, its profile and its curves are not touched. Its faces, normals, box,
+ * crease ring, face details and exact curves all turn with it, so a turned solid is drawn with
+ * the faces this camera sees, in their depth order, and under the arc option with exact
+ * elliptical arcs: a turn about the solid's own axis keeps its circles and rounded corners
+ * circular in their plane, a turn off it draws them as the ellipses they project to. Smooth
+ * groups stay. A turned solid may be turned again (the turns compose). A turn of a whole number
+ * of full turns (0 degrees among them) returns a copy with the same placement as `solid` (an
+ * unturned solid gives an unturned copy, drawn byte for byte as `solid`; an already turned one
+ * gives a copy of the turned solid).
+ * The crease's thin rule is measured at rest (a turn does not make a solid thinner), and a crease
+ * or face detail whose face is turned away from the camera is not drawn.
+ */
+export function turnSolid(solid, turn) {
+  if (turn === null || typeof turn !== "object" || Array.isArray(turn))
+    throw new Error(
+      "turnSolid: give the turn as { axis, about: [x, y, z], degrees }",
+    );
+  const { axis, about, degrees } = turn;
+  if (!["x", "y", "z"].includes(axis))
+    throw new Error(
+      `turnSolid: axis must be x, y or z, not ${JSON.stringify(axis)}`,
+    );
+  if (
+    !Array.isArray(about) ||
+    about.length !== 3 ||
+    !about.every(Number.isFinite)
+  )
+    throw new Error(
+      `turnSolid: about must be a point [x, y, z], not ${JSON.stringify(about)}`,
+    );
+  if (!Number.isFinite(degrees))
+    throw new Error(
+      `turnSolid: degrees must be a finite number, not ${JSON.stringify(degrees)}`,
+    );
+  const out = { ...solid, decals: solid.decals.map((d) => ({ ...d })) };
+  if (SOLID_CURVES.has(solid)) SOLID_CURVES.set(out, SOLID_CURVES.get(solid));
+  if (degrees % 360 === 0) return out;
+  const t = (degrees * Math.PI) / 180;
+  const [c, s] = [Math.cos(t), Math.sin(t)];
+  const r =
+    axis === "x"
+      ? [1, 0, 0, 0, c, -s, 0, s, c]
+      : axis === "y"
+        ? [c, 0, s, 0, 1, 0, -s, 0, c]
+        : [c, -s, 0, s, c, 0, 0, 0, 1];
+  // This turn after any earlier one: p -> r (m p + t0 - about) + about.
+  const prev = solid.turned ?? {
+    m: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    t: [0, 0, 0],
+    box: solid.box,
+  };
+  const m = [0, 1, 2].flatMap((i) =>
+    [0, 1, 2].map((j) =>
+      [0, 1, 2].reduce((v, k) => v + r[i * 3 + k] * prev.m[k * 3 + j], 0),
+    ),
+  );
+  const moved = mulVec(
+    r,
+    prev.t.map((v, i) => v - about[i]),
+  );
+  const turned = {
+    m,
+    t: moved.map((v, i) => v + about[i]),
+    box: prev.box,
+  };
+  const around = (p) =>
+    mulVec(
+      r,
+      p.map((v, i) => v - about[i]),
+    ).map((v, i) => v + about[i]);
+  out.faces = solid.faces.map((f) => ({
+    pts: f.pts.map(around),
+    n: mulVec(r, f.n),
+    smooth: f.smooth,
+  }));
+  out.box = boxOf(out.faces.flatMap((f) => f.pts));
+  out.turned = turned;
+  if (solid.crease) out.crease = { ...solid.crease };
+  return out;
+}
+
+/** The 3 x 3 matrix `m` (row major) times `v`. */
+function mulVec(m, v) {
+  return [0, 1, 2].map(
+    (i) => m[i * 3] * v[0] + m[i * 3 + 1] * v[1] + m[i * 3 + 2] * v[2],
+  );
+}
+
+/** World point `p` under a turn record `{ m, t }`: m p + t. */
+function applyTurn({ m, t }, p) {
+  const q = mulVec(m, p);
+  return [q[0] + t[0], q[1] + t[1], q[2] + t[2]];
+}
+
+/** The rest-to-drawn map of a solid (identity for an unturned one) and its normal map. */
+function turnOf(solid) {
+  const tr = solid.turned;
+  if (!tr) return { point: (p) => p, vector: (v) => v };
+  return { point: (p) => applyTurn(tr, p), vector: (v) => mulVec(tr.m, v) };
+}
+
+/** The outward normal of a face of a world box, as `faceFrame` names it. */
+const FRAME_NORMAL = Object.freeze({
+  top: [0, 0, 1],
+  left: [0, 1, 0],
+  right: [1, 0, 0],
+});
+
+/**
+ * The face frame a detail on `solid`'s face `where` is drawn in: `faceFrame` of its box, or for a
+ * turned solid the frame of its box at rest, turned with it (null when that face is turned away
+ * from camera `cam`).
+ */
+function frameOf(solid, where, cam) {
+  if (!solid.turned) return faceFrame(solid.box, where);
+  const { point, vector } = turnOf(solid);
+  if (!facesViewer(vector(FRAME_NORMAL[where]), cam)) return null;
+  const f = faceFrame(solid.turned.box, where);
+  return { ...f, o: point(f.o), u: vector(f.u), v: vector(f.v) };
+}
+
 function finish(faces, o, { convex }) {
   return {
     faces,
@@ -664,8 +791,8 @@ export function solidShape(solid) {
 }
 
 /** The crease ring of a solid as one path in camera `cam`, exact arcs where its curves are known. */
-function creaseNode(cam, { ring, z }, line, arcs) {
-  const proj = ([p, q]) => cam.project([p, q, z]);
+function creaseNode(cam, { ring, z }, line, arcs, point = (p) => p) {
+  const proj = ([p, q]) => cam.project(point([p, q, z]));
   return node("path", {
     d:
       arcs && CURVES.has(ring)
@@ -733,19 +860,24 @@ function drawSolid(cam, solid, icons, arcs, crease) {
         );
     }
   }
-  if (crease && solid.crease)
-    out.push(creaseNode(cam, solid.crease, crease, arcs));
-  for (const { where, shapes } of solid.decals)
-    out.push(
-      ...decalNodes(
-        cam,
-        faceFrame(solid.box, where),
-        shapes,
-        icons,
-        arcs ? { arcs } : undefined,
-      ),
-    );
+  if (crease && solid.crease && creaseSeen(cam, solid))
+    out.push(creaseNode(cam, solid.crease, crease, arcs, turnOf(solid).point));
+  for (const { where, shapes } of solid.decals) {
+    const frame = frameOf(solid, where, cam);
+    if (frame)
+      out.push(
+        ...decalNodes(cam, frame, shapes, icons, arcs ? { arcs } : undefined),
+      );
+  }
   return out;
+}
+
+/**
+ * DG-472: is the top face, the one the crease rings, turned toward the camera? Always so for an
+ * unturned solid (`creaseLine` checks).
+ */
+function creaseSeen(cam, solid) {
+  return !solid.turned || facesViewer(turnOf(solid).vector([0, 0, 1]), cam);
 }
 
 /**
@@ -881,9 +1013,12 @@ function roots(f, t0, t1) {
 function drawCurvedSolid(cam, solid, curve, icons, crease) {
   const { axis, a, slope, pieces } = curve;
   const right = cam.right ?? ISO.right;
-  const proj = (k) => (p) => cam.project(axisPoint(axis, p[0], p[1], a[k]));
+  // DG-472: a turned solid's curves are drawn through its turn (the identity for an unturned one).
+  const turn = turnOf(solid);
+  const proj = (k) => (p) =>
+    cam.project(turn.point(axisPoint(axis, p[0], p[1], a[k])));
   const P = [proj(0), proj(1)];
-  const world = (k, p) => axisPoint(axis, p[0], p[1], a[k]);
+  const world = (k, p) => turn.point(axisPoint(axis, p[0], p[1], a[k]));
   const pointOf = (piece, k, t) =>
     piece.kind === "line"
       ? [
@@ -895,16 +1030,18 @@ function drawCurvedSolid(cam, solid, curve, icons, crease) {
           piece.c[1] + piece.r[k] * Math.sin(t),
         ];
   const normalOf = (piece, t) =>
-    piece.kind === "line"
-      ? unit(
-          axisVector(
-            axis,
-            piece.p1[1] - piece.p0[1],
-            -(piece.p1[0] - piece.p0[0]),
-            0,
-          ),
-        )
-      : unit(axisVector(axis, Math.cos(t), Math.sin(t), slope));
+    turn.vector(
+      piece.kind === "line"
+        ? unit(
+            axisVector(
+              axis,
+              piece.p1[1] - piece.p0[1],
+              -(piece.p1[0] - piece.p0[0]),
+              0,
+            ),
+          )
+        : unit(axisVector(axis, Math.cos(t), Math.sin(t), slope)),
+    );
   // The side split where it turns away, changes screen side or tips past top or bottom.
   const spans = [];
   for (const piece of pieces) {
@@ -1006,7 +1143,7 @@ function drawCurvedSolid(cam, solid, curve, icons, crease) {
   // The caps: a level whose ring has a size, facing its own way along the axis.
   const caps = [0, 1].map((k) => {
     const exists = pieces.some((p) => p.kind === "line" || p.r[k] > EPS);
-    const n = axisVector(axis, 0, 0, k ? 1 : -1);
+    const n = turn.vector(axisVector(axis, 0, 0, k ? 1 : -1));
     return { k, exists, n, seen: exists && facesViewer(n, cam) };
   });
   const ringSegs = (k) => spans.map((s) => seg(s, k));
@@ -1059,14 +1196,13 @@ function drawCurvedSolid(cam, solid, curve, icons, crease) {
         ...stroke(solid.line.stroke, solid.line.weight),
       }),
     );
-  if (crease && solid.crease)
-    out.push(creaseNode(cam, solid.crease, crease, true));
-  for (const { where, shapes } of solid.decals)
-    out.push(
-      ...decalNodes(cam, faceFrame(solid.box, where), shapes, icons, {
-        arcs: true,
-      }),
-    );
+  if (crease && solid.crease && creaseSeen(cam, solid))
+    out.push(creaseNode(cam, solid.crease, crease, true, turn.point));
+  for (const { where, shapes } of solid.decals) {
+    const frame = frameOf(solid, where, cam);
+    if (frame)
+      out.push(...decalNodes(cam, frame, shapes, icons, { arcs: true }));
+  }
   return out;
 }
 

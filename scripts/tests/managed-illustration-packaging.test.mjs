@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  ILLUSTRATION_RUNTIME_ENTRIES,
   runtimeImportGraph,
   stageIllustrationRuntime,
   stageSharedSpecRuntime,
@@ -17,6 +18,21 @@ test("staged illustration service starts its self-URL worker using only packaged
     const toolkit = await stageIllustrationRuntime({ from: root, outDir: out });
     assert.ok(toolkit.includes("src/illustration/authoring/index.mjs"));
     assert.ok(toolkit.includes("src/illustration/kit/scene.mjs"));
+    // DG-472: the figure model build ships with the toolkit; its model files do not.
+    assert.deepEqual(ILLUSTRATION_RUNTIME_ENTRIES, [
+      "src/illustration/authoring/index.mjs",
+      "src/illustration/figure/build.mjs",
+    ]);
+    for (const file of [
+      "src/illustration/figure/build.mjs",
+      "src/illustration/figure/frames.mjs",
+      "src/illustration/figure/derive.mjs",
+      "src/illustration/figure/model.mjs",
+      "src/illustration/figure/still-name.mjs",
+      "src/illustration/figure/drawing-size.mjs",
+    ])
+      assert.ok(toolkit.includes(file), file);
+    assert.ok(!toolkit.some((p) => !p.endsWith(".mjs")));
     assert.ok(!toolkit.some((p) => /samples|fixtures|test/.test(p)));
     const service = "server/managed/illustration-build-services.mjs";
     const source = await runtimeImportGraph(root, [service]);
@@ -56,6 +72,35 @@ test("staged illustration service starts its self-URL worker using only packaged
       assert.equal(result.ok, true);
       assert.ok(result.svg.includes('data-part="cpu"'));
       assert.deepEqual(result.preview, { delivery: "inline", retained: false });
+      // DG-472: the packaged worker builds a figure model's still and frames.
+      const figure = await s.preview({
+        actor: { id: "packaged-user", tenantId: "tenant" },
+        title: "Packaged block",
+        figure: {
+          model: "atlas-figure/1",
+          intro: "stack",
+          hero: "top",
+          parts: [
+            {
+              id: "base",
+              solids: [{ rrect: [-20, -20, 20, 20], r: 2, span: [0, 10] }],
+            },
+            {
+              id: "top",
+              mounts: { on: "base", from: "up" },
+              solids: [{ rrect: [-10, -10, 10, 10], r: 2, span: [10, 20] }],
+            },
+          ],
+        },
+      });
+      assert.equal(figure.ok, true, JSON.stringify(figure.diagnostics));
+      assert.ok(figure.svg.includes('data-part="top"'));
+      assert.deepEqual(Object.keys(figure.frames), [
+        "assembly-25",
+        "assembly-50",
+        "assembly-75",
+      ]);
+      assert.deepEqual(figure.preview, { delivery: "inline", retained: false });
     } finally {
       s.dispose();
     }

@@ -218,6 +218,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "server/managed/**/*.mjs",
   "src/illustration/authoring/*.mjs",
   "src/illustration/kit/*.mjs",
+  // DG-472: the figure model build the illustration builder runs (ILLUSTRATION_RUNTIME_ENTRIES).
+  "src/illustration/figure/*.mjs",
   "src/spec/story-reachability.mjs",
   // DG-366: the element pairing server/managed/story-compile.mjs (L-010) shares with the stage.
   "src/spec/story-pairing.mjs",
@@ -1073,18 +1075,29 @@ export async function runtimeServerModules(from = root) {
   return modules.sort();
 }
 
+/**
+ * DG-306: the entries of the reviewed pure illustration runtime: the recipe toolkit and (DG-472)
+ * the figure model build, both run by server/managed/illustration-build-services.mjs.
+ */
+export const ILLUSTRATION_RUNTIME_ENTRIES = Object.freeze([
+  "src/illustration/authoring/index.mjs",
+  "src/illustration/figure/build.mjs",
+]);
+
 /** DG-306: stage only the reviewed pure toolkit's reachable module closure. */
 export async function stageIllustrationRuntime({ from = root, outDir } = {}) {
   const source = resolve(from);
   const output = resolve(outDir);
   const graph = await runtimeImportGraph(source, [
-    "src/illustration/authoring/index.mjs",
+    ...ILLUSTRATION_RUNTIME_ENTRIES,
   ]);
   if (
     graph.packages.length ||
     graph.files.some(
       (file) =>
-        !/^src\/illustration\/(?:authoring|kit)\/[a-z0-9-]+\.mjs$/.test(file),
+        !/^src\/illustration\/(?:authoring|kit|figure)\/[a-z0-9-]+\.mjs$/.test(
+          file,
+        ),
     )
   )
     throw new Error("Illustration toolkit leaves its pure runtime closure.");

@@ -28,6 +28,7 @@ import { render } from "../../src/illustration/kit/scene.mjs";
 import {
   boxSolid,
   circleProfile,
+  extrudeSolid,
   roundRectProfile,
 } from "../../src/illustration/kit/solid.mjs";
 import {
@@ -395,6 +396,55 @@ test("a line figure has exactly one hero, or one family of identical parts", asy
   );
   assert.deepEqual(family.meta.slots.accent, ["a", "b"]);
   assert.deepEqual(await findings(family.svg, family.meta), []);
+});
+
+test("a family of identical rounded parts at irregular offsets is drawn identically", async () => {
+  // DG-472: three keys with exact arcs, apart by 9.3 and 17.7 world pixels (no whole cell):
+  // every member is drawn as the first one, moved, so the audit reads one family.
+  const key = (id, x, y) =>
+    part(cam, {
+      id,
+      role: "prop",
+      slot: "accent",
+      arcs: true,
+      solids: [
+        extrudeSolid(roundRectProfile(x, y, 30, 22, 6), "z", 0, 9.3, {
+          smooth: true,
+        }),
+      ],
+    });
+  const keys = [key("k1", 0, 0), key("k2", 39.3, 9.3), key("k3", 87, 17.7)];
+  const family = render(keys, LINE);
+  assert.deepEqual(family.meta.slots.accent, ["k1", "k2", "k3"]);
+  assert.match(family.svg, /A\d/, "the keys are drawn with exact arcs");
+  assert.deepEqual(await findings(family.svg, family.meta), []);
+});
+
+test("a family member authored another way is drawn as itself, and the audit refuses the family", async () => {
+  // DG-472: two keys from the same rounded profile, one with smooth sides and one without. The
+  // second is not drawn as the first one's copy, so the audit sees two different parts.
+  const key = (id, x, smooth) =>
+    part(cam, {
+      id,
+      role: "prop",
+      slot: "accent",
+      arcs: true,
+      solids: [
+        extrudeSolid(roundRectProfile(x, 0, 30, 22, 6), "z", 0, 9, {
+          smooth,
+        }),
+      ],
+    });
+  const alone = render([key("k2", 60, false)], LINE).svg;
+  const family = render([key("k1", 0, true), key("k2", 60, false)], LINE);
+  assert.deepEqual(
+    shapesByPart(family.svg).k2.map((s) => s.d),
+    shapesByPart(alone).k2.map((s) => s.d),
+    "k2 is drawn as it is drawn alone",
+  );
+  assert.deepEqual(messages(await findings(family.svg, family.meta), "hero"), [
+    'a line figure has one hero, or one family of identical parts: "k1", "k2" are not the same part',
+  ]);
 });
 
 test("more than 16 solids needs dense: true", async () => {
@@ -1195,5 +1245,207 @@ test("under the line profile both audits flag a crease on congruent solids (the 
   assert.deepEqual(
     messages(await findings(single.svg, single.meta), "dense"),
     [],
+  );
+});
+
+test("heroless: true draws a line figure with no hero, only when asked; without it the refusal stands", () => {
+  const plain = () => [
+    block(cam, {
+      id: "base",
+      at: [0, 0, 0],
+      size: [6, 4],
+      height: 1,
+      crease: 2,
+    }),
+    cube(cam, { id: "lid", at: [1, 1, 1], size: 2 }),
+  ];
+  const needsHero = {
+    message:
+      "render: a line figure needs one hero: give one part, or one family of identical parts, the accent slot",
+  };
+  assert.throws(() => render(plain(), LINE), needsHero);
+  assert.throws(() => render(plain(), { ...LINE, heroless: false }), needsHero);
+  const out = render(plain(), { ...LINE, heroless: true });
+  assert.doesNotMatch(out.svg, /data-slot="accent"|var\(--accent/);
+  // Every part outlined in the silhouette line, the crease still drawn thin in ink-mid.
+  const byPart = shapesByPart(out.svg);
+  for (const id of ["base", "lid"])
+    assert.ok(
+      byPart[id].some((s) => /ink-edge/.test(s.stroke ?? "")),
+      `${id} is outlined in ink-edge`,
+    );
+  assert.ok(
+    byPart.base.some(
+      (s) => /ink-mid/.test(s.stroke ?? "") && s["stroke-width"] === "0.5",
+    ),
+  );
+  assert.equal(out.meta.line.hero, null);
+  assert.equal(out.meta.line.heroless, true);
+  // The plate is fitted as for any line figure.
+  assert.equal(out.meta.viewBox[2] * 4, out.meta.viewBox[3] * 5);
+  // One rule with a part in the accent slot: refused, by name.
+  assert.throws(() => render(figure(), { ...LINE, heroless: true }), {
+    message:
+      'render: heroless: true draws a figure with no hero, but "lid" takes the accent slot: leave heroless out, or the accent slot',
+  });
+  assert.throws(() => render(plain(), { ...LINE, heroless: "yes" }), {
+    message: "render: heroless must be true or false",
+  });
+  assert.throws(
+    () => render(plain(), { ...LINE, heroless: true, hero: "dark-line" }),
+    {
+      message:
+        "render: hero names the hero's drawing, and a heroless figure has no hero: leave hero out",
+    },
+  );
+  assert.throws(
+    () => render(plain(), { camera: cam, title: "Shaded", heroless: true }),
+    {
+      message:
+        'render: "heroless" is a line profile option: pass profile "atlas-line/1" with it',
+    },
+  );
+  // A figure with its hero is drawn exactly as before, its sidecar without the heroless key.
+  assert.equal(
+    Object.hasOwn(render(figure(), LINE).meta.line, "heroless"),
+    false,
+  );
+});
+
+test("plate draws into an earlier render's plate unchanged, so a frame lines up with its still", () => {
+  const still = render(figure(), LINE);
+  // The still drawn again into its own plate is the still, byte for byte.
+  for (const plate of [
+    still.meta,
+    { viewBox: still.meta.viewBox, size: still.meta.size },
+  ]) {
+    const again = render(figure(), { ...LINE, plate });
+    assert.equal(again.svg, still.svg);
+    assert.deepEqual(again.meta, still.meta);
+  }
+  const wide = render(figure(), { ...LINE, plateWidth: 1000 });
+  assert.equal(render(figure(), { ...LINE, plate: wide.meta }).svg, wide.svg);
+  // The lid lifted far past the still's bounds: fitted alone the plate grows; drawn into the
+  // still's plate the view box and size are the still's.
+  const lifted = () => [
+    block(cam, {
+      id: "base",
+      at: [0, 0, 0],
+      size: [6, 4],
+      height: 1,
+      crease: 2,
+    }),
+    cube(cam, { id: "lid", at: [1, 1, 5], size: 2, emphasis: true }),
+  ];
+  assert.notDeepEqual(render(lifted(), LINE).meta.viewBox, still.meta.viewBox);
+  const frame = render(lifted(), { ...LINE, plate: still.meta });
+  assert.deepEqual(frame.meta.viewBox, still.meta.viewBox);
+  assert.deepEqual(frame.meta.size, still.meta.size);
+  assert.deepEqual(frame.meta.line.plate, still.meta.line.plate);
+  assert.equal(frame.meta.line.drawnWidth, still.meta.line.drawnWidth);
+  const head = (svg) => /<svg [^>]*>/.exec(svg)[0];
+  assert.equal(head(frame.svg), head(still.svg));
+  assert.notEqual(frame.svg, still.svg);
+  const b = frame.meta.line.bounds;
+  const s = still.meta.line.bounds;
+  assert.ok(b[1] < s[1], "the lifted lid reaches above the still's bounds");
+});
+
+test("fit together with plate is refused by name, since a given plate is not fitted", () => {
+  const still = render(figure(), LINE);
+  assert.throws(
+    () => render(figure(), { ...LINE, plate: still.meta, fit: 0.7 }),
+    {
+      message:
+        "render: plate is the plate drawn into, so fit (the share of a fitted plate) has no effect: give one of them",
+    },
+  );
+  // Each alone is fine.
+  render(figure(), { ...LINE, plate: still.meta });
+  render(figure(), { ...LINE, fit: 0.7 });
+});
+
+test("a given plate sets the crease scale: the thin rule is measured at its drawn width", () => {
+  const parts = (crease) => [
+    part(cam, {
+      id: "big",
+      role: "prop",
+      slot: "accent",
+      solids: [boxSolid([0, 0, 0, 250, 120, 40])],
+    }),
+    part(cam, {
+      id: "small",
+      role: "prop",
+      solids: [
+        boxSolid([10, 10, 40, 15.5, 15.5, 44], crease ? { crease: 2.5 } : {}),
+      ],
+    }),
+  ];
+  const narrow = render(parts(false), { ...LINE, plateWidth: 320 });
+  assert.doesNotThrow(() => render(parts(true), LINE));
+  assert.throws(() => render(parts(true), { ...LINE, plate: narrow.meta }), {
+    message:
+      "a thin solid carries no crease: its shorter top side is drawn 3.83 px, under 4",
+  });
+});
+
+test("a malformed plate is refused by name", () => {
+  const still = render(figure(), LINE);
+  const tail =
+    ": give an earlier line render's meta, or { viewBox, size } from it";
+  const size = still.meta.size;
+  const cases = [
+    [null, "plate must be an object, not null"],
+    [[0, 0, 100, 80], "plate must be an object, not [0,0,100,80]"],
+    [
+      { size },
+      "plate viewBox must be four whole numbers [x, y, width, height], not undefined",
+    ],
+    [
+      { viewBox: [0, 0, 100], size },
+      "plate viewBox must be four whole numbers [x, y, width, height], not [0,0,100]",
+    ],
+    [
+      { viewBox: [0.5, 0, 100, 80], size },
+      "plate viewBox must be four whole numbers [x, y, width, height], not [0.5,0,100,80]",
+    ],
+    [
+      { viewBox: [0, 0, 100, 90], size },
+      "plate viewBox [0,0,100,90] is not a 5:4 plate whose width is a multiple of 5",
+    ],
+    [
+      { viewBox: [0, 0, -100, -80], size },
+      "plate viewBox [0,0,-100,-80] is not a 5:4 plate whose width is a multiple of 5",
+    ],
+    [
+      { viewBox: [0, 0, 100, 80] },
+      "plate size must be { width, height }, a 5:4 drawn size whose width is a whole multiple of 5, not undefined",
+    ],
+    [
+      { viewBox: [0, 0, 100, 80], size: { width: 500, height: 300 } },
+      'plate size must be { width, height }, a 5:4 drawn size whose width is a whole multiple of 5, not {"width":500,"height":300}',
+    ],
+    [
+      { viewBox: [0, 0, 100, 80], size: { width: 503, height: 402.4 } },
+      'plate size must be { width, height }, a 5:4 drawn size whose width is a whole multiple of 5, not {"width":503,"height":402.4}',
+    ],
+  ];
+  for (const [plate, what] of cases)
+    assert.throws(() => render(figure(), { ...LINE, plate }), {
+      message: `render: ${what}${tail}`,
+    });
+  assert.throws(
+    () => render(figure(), { ...LINE, plate: still.meta, plateWidth: 500 }),
+    {
+      message:
+        "render: plate and plateWidth both set the drawn width: give one of them",
+    },
+  );
+  assert.throws(
+    () => render(figure(), { camera: cam, title: "Shaded", plate: still.meta }),
+    {
+      message:
+        'render: "plate" is a line profile option: pass profile "atlas-line/1" with it',
+    },
   );
 });

@@ -322,7 +322,11 @@ test("all hosted kind examples validate and expose visual selection sketches", a
     assert.ok(sketch.length > 10, kind);
     const guide = KIND_GUIDES[kind];
     if (!guide) continue;
-    for (const example of [guide.example, guide.drawingExample]) {
+    for (const example of [
+      guide.example,
+      guide.drawingExample,
+      guide.figureExample,
+    ]) {
       if (example === undefined) continue;
       const result = await adapter.inspectContent({ yamlText: example });
       assert.equal(
@@ -340,6 +344,12 @@ test("all hosted kind examples validate and expose visual selection sketches", a
   assert.match(drawing, /data-motion="pulse"/);
   assert.match(drawing, /\nparts:\n/);
   assert.match(drawing, /callouts: \[\{ at: status/);
+  // DG-472: the figure example is a figure model body, saved by the hosted content engine above
+  // as any illustration file is; it holds the model, never a still.
+  const figure = KIND_GUIDES.illustration.figureExample;
+  assert.match(figure, /\nfigure:\n {2}model: atlas-figure\/1\n/);
+  assert.doesNotMatch(figure, /\n(?:svg|elements|arrows|scene):/);
+  assert.doesNotMatch(figure, /<svg/);
   // DG-333: the shared session rules are served by guide verb start.
   const start = await guideOf().run({ state: {}, args: { verb: "start" } });
   assert.equal(start.sessionRules, authoringRules({ hosted: true }));

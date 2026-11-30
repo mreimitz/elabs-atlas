@@ -3,6 +3,7 @@
  * `IllustrationSpec` (docs/dialect-v2.md §14). Structural checks: the projection, each element's
  * type and the keys that type reads, `at` and sizes on the flat 8 px grid, a stack's layers, a
  * ring's segments, the one `emphasis: subject`, the arrow sugar and id derivation.
+ * DG-472: a figure model (`figure`) is `normalize-illustration-figure.ts`'s.
  * Cross-references (duplicate ids, arrow ends, `for`, icons, art, notes and story targets) are
  * `validate-illustration.ts`'s. Called by `normalizeArch` with its own `check`, so issues and
  * bad-key handling are the architecture vocabulary's. React-free.
@@ -55,6 +56,10 @@ import {
   isoSize,
 } from "./normalize-illustration-iso";
 import { normalizeIllustrationDrawing } from "./normalize-illustration-svg";
+import {
+  figureWritten,
+  normalizeIllustrationFigure,
+} from "./normalize-illustration-figure";
 import { issue, type ArchIssue } from "./issues";
 import {
   checkEdge,
@@ -591,8 +596,14 @@ export function normalizeIllustration(
     else scene = isoScene(issues, raw.scene, "scene");
   }
 
+  // DG-472: a figure model (the root `figure` and its `parts`) is the whole figure: beside it a
+  // drawing is refused (`bad-figure` on `svg`), not read.
+  const figure = normalizeIllustrationFigure(raw, ctx);
+
   // DG-183: a free drawing (the root `svg` and its `parts`).
-  const drawing = normalizeIllustrationDrawing(raw, ctx);
+  const drawing = figureWritten(raw)
+    ? undefined
+    : normalizeIllustrationDrawing(raw, ctx);
 
   return {
     projection,
@@ -600,5 +611,6 @@ export function normalizeIllustration(
     arrows,
     ...(scene && { scene }),
     ...(drawing && { drawing }),
+    ...(figure && { figure }),
   };
 }

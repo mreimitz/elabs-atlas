@@ -1,0 +1,63 @@
+# DG-472 milestone 1 round trip: the line look fixture "line-crate"
+# (.claude/skills/atlas-illustration/fixtures/line-crate.mjs), written as an
+# atlas-figure/1 model. Numbers are the fixture's model units. Ten solids, one
+# mark (the label plate on the body's front face). Fits version 1 (see
+# ROUND-TRIP.md).
+#
+# The fixture shows its hero in the dark line drawing. That is a host choice
+# (line look profile, rule 9), not a model field.
+diagram: "2"
+kind: illustration
+title: A crate with a lid
+figure:
+  model: atlas-figure/1
+  intro: stack
+  hero: lid
+  parts:
+    - id: feet
+      solids:
+        # Four feet at the corners: two rows, each a repeat of two.
+        - rrect: [-56, -36, -44, -26]
+          r: 2
+          span: [-5, 0]
+          repeat: { count: 2, step: [100, 0, 0] }
+        - rrect: [-56, 26, -44, 36]
+          r: 2
+          span: [-5, 0]
+          repeat: { count: 2, step: [100, 0, 0] }
+    - id: body
+      mounts: { on: feet, from: up }
+      solids:
+        - rrect: [-60, -40, 60, 40]
+          r: 6
+          span: [0, 48]
+          marks:
+            # The label plate: on the front (+y) face, in its (x, z) plane.
+            - { face: front, rrect: [-24, 16, 24, 34], r: 2 }
+    - id: latches
+      mounts: { on: body, from: front }
+      solids:
+        - rrect: [-44, 40, -32, 43]
+          r: 1
+          span: [30, 44]
+          repeat: { count: 2, step: [76, 0, 0] }
+    - id: grip
+      mounts: { on: body, from: side }
+      solids:
+        - { rrect: [60, -14, 63, 14], r: 1, span: [30, 38] }
+    - id: lid
+      mounts: { on: body, from: up }
+      solids:
+        - { rrect: [-63, -43, 63, 43], r: 7, span: [48, 57], crease: 2.6 }
+        - { rrect: [-22, -5, 22, 5], r: 4, span: [57, 62] }
+      states:
+        lift: { move: [0, 0, 4] }
+        off: { move: [0, 0, 16] }
+      on: { hover: lift, click: { to: off, hold: 800 } }
+      clock: tween
+parts:
+  feet: { title: Feet }
+  body: { title: Crate }
+  latches: { title: Latches }
+  grip: { title: Grip }
+  lid: { title: Lid, documentation: Lifts off to show what the crate holds. }

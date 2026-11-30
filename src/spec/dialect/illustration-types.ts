@@ -20,8 +20,9 @@ export const DEFAULT_PROJECTION: IllustrationProjection = "flat";
 
 /** The flat page grid in pixels (`docs/illustration-standard.md`). */
 export const ILLUSTRATION_GRID = 8;
-/** The longest side of the sheet in pixels; `at`, sizes and radii stay inside it. */
-export const ILLUSTRATION_MAX = 4096;
+/** The longest side of the sheet in pixels; `at`, sizes and radii stay inside it (DG-472: one
+ * constant with the shared drawing size). */
+export { ILLUSTRATION_MAX } from "../../illustration/figure/drawing-size.mjs";
 /** At most this many elements, arrows, layers or segments per list. */
 export const ILLUSTRATION_MAX_ITEMS = 300;
 
@@ -409,6 +410,21 @@ export interface IllustrationDrawingSpec {
   height: number;
 }
 
+/**
+ * DG-472: a figure model, the root `figure` and its `parts` (docs/dialect-v2.md §16). The body
+ * is kept as written; the still is derived from it by the compile and never stored here.
+ */
+export interface IllustrationFigureSpec {
+  /** The `figure` body as written (plain data, an `atlas-figure/1` model when `ok`). */
+  model: Readonly<Record<string, unknown>>;
+  /** Whether the model validator and the still's geometry rules accepted it. */
+  ok: boolean;
+  /** The model's part ids in model order (each one named part of the still). */
+  partIds: readonly string[];
+  /** The documentation written under `parts`, by part id (only ids the model has). */
+  parts: Readonly<Record<string, IllustrationPartDoc>>;
+}
+
 export interface IllustrationSpec {
   projection: IllustrationProjection;
   elements: readonly IllustrationElementSpec[];
@@ -417,6 +433,8 @@ export interface IllustrationSpec {
   scene?: IllustrationSceneSpec;
   /** DG-183: a free drawing; the figure then has no elements, arrows or scene. */
   drawing?: IllustrationDrawingSpec;
+  /** DG-472: a figure model; the figure then has no elements, arrows, scene or drawing. */
+  figure?: IllustrationFigureSpec;
 }
 
 /** The ids a drawing carries as parts: every element, layer and segment id. */

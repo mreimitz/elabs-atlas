@@ -1,0 +1,59 @@
+# DG-472 milestone 1 round trip: a container with a hinged lid, written as an
+# atlas-figure/1 model. A carrying case on two foot rails, two hinge knuckles
+# on its back edge and a clasp at the front; the lid (with its handle and the
+# clasp's catch) is the hero and swings open about the hinge line. Nine
+# solids. Fits version 1 as drafted (see ROUND-TRIP.md).
+diagram: "2"
+kind: illustration
+title: A case with a hinged lid
+figure:
+  model: atlas-figure/1
+  intro: stack
+  hero: lid
+  parts:
+    - id: body
+      solids:
+        - { rrect: [-56, -36, 56, 36], r: 5, span: [0, 34] }
+    - id: rails
+      mounts: { on: body, from: [0, 0, -1] }
+      tone: lo
+      solids:
+        - rrect: [-50, -32, -40, 32]
+          r: 2
+          span: [-4, 0]
+          repeat: { count: 2, step: [90, 0, 0] }
+    - id: hinges
+      mounts: { on: body, from: [0, -1, 0] }
+      tone: mid
+      solids:
+        # Knuckles along x on the back face, just under the lid: the footprint
+        # is (y, z).
+        - circle: 2.5
+          at: [-38.5, 31.5]
+          axis: x
+          span: [-40, -28]
+          repeat: { count: 2, step: [68, 0, 0] }
+    - id: clasp
+      mounts: { on: body, from: front }
+      tone: mid
+      solids:
+        - { rrect: [-8, 36, 8, 39], r: 1, span: [22, 32] }
+    - id: lid
+      mounts: { on: body, from: up }
+      solids:
+        - { rrect: [-58, -38, 58, 38], r: 6, span: [34, 44], crease: 2.6 }
+        - { rrect: [-20, -4, 20, 4], r: 3, span: [44, 48] }
+        - { rrect: [-6, 38, 6, 40.5], r: 1, span: [34, 41] }
+      states:
+        # About the hinge line (the knuckles' axis, along x); positive degrees
+        # raise the front edge (the right-hand rule about +x).
+        ajar: { turn: { about: [0, -38.5, 31.5], axis: x, degrees: 14 } }
+        open: { turn: { about: [0, -38.5, 31.5], axis: x, degrees: 105 } }
+      on: { hover: ajar, click: { to: open, hold: 1500 } }
+      clock: spring
+parts:
+  body: { title: Case }
+  rails: { title: Foot rails }
+  hinges: { title: Hinges }
+  clasp: { title: Clasp }
+  lid: { title: Lid, documentation: Swings open on its hinges. }

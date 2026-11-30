@@ -8,8 +8,9 @@ import { inputObject } from "./schemas.mjs";
 // DG-463 to DG-466 (story_template_schema) to 4.12.0, DG-467 and DG-468 (diagram embed frames,
 // canvas none, one frame per embed) to 4.13.0, DG-469 (document_write repin) to 4.14.0,
 // DG-471 (illustration_build line profile atlas-line/1, hero and dense) to 4.15.0, DG-477 (a
-// folder's document_list and library_list pages A to Z by title) to 4.16.0.
-export const MCP_CONTRACT_VERSION = "4.16.0";
+// folder's document_list and library_list pages A to Z by title) to 4.16.0, DG-472
+// (illustration_build, _validate and _preview take an atlas-figure/1 model) to 4.17.0.
+export const MCP_CONTRACT_VERSION = "4.17.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

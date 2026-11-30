@@ -5,17 +5,24 @@
  * (`renderIllustration`), for its size and for what it cannot draw (an arrow between overlapping
  * shapes: `arrow-not-drawn`). DG-183: a free drawing (the root `svg`) is not rendered here: the
  * figure carries its text and part documentation, and the node draws it through the client
- * sanitiser in figure mode. Total: never throws. React-free.
+ * sanitiser in figure mode. DG-472: a figure model's still is derived here (`figureStill`) and
+ * then drawn as a free drawing is. Total: never throws. React-free.
  */
 import {
   renderIllustration,
   type IllustrationRender,
 } from "../../illustration/kind/render-scene";
+import { deriveStill } from "../../illustration/figure/derive.mjs";
+import { figureStillName } from "../../illustration/figure/still-name.mjs";
+import { checkSvgText } from "../../../server/managed/svg-contract.mjs";
 import {
   DEFAULT_PROJECTION,
   type IllustrationDrawingSpec,
+  type IllustrationFigureSpec,
   type IllustrationSpec,
 } from "../dialect/illustration-types";
+import { figureIssue } from "../dialect/normalize-illustration-figure";
+import { drawingSize } from "../dialect/normalize-illustration-svg";
 import { issue, type ArchIssue } from "../dialect/issues";
 import type { ArchDiagram } from "../dialect/types";
 import {
@@ -55,6 +62,7 @@ export function figureId(spec: IllustrationSpec): string {
     ...spec.elements.map((e) => e.id),
     ...spec.arrows.map((a) => a.id),
     ...(spec.drawing?.partIds ?? []),
+    ...(spec.figure?.partIds ?? []),
   ]);
   if (!taken.has("figure")) return "figure";
   for (let n = 2; ; n += 1) if (!taken.has(`figure-${n}`)) return `figure-${n}`;
@@ -111,12 +119,73 @@ export function drawingFigureData(
   };
 }
 
+/**
+ * DG-472: a figure model's still, derived here from the model under the line look and handed on
+ * as a free drawing is: its SVG text, each model part one `data-part`, its size and its parts'
+ * documentation. Never stored in the file or the normalized figure. A model the dialect refused
+ * is not derived (its issues are already reported); a still the kit refuses, or one the free
+ * drawing's figure contract (`checkSvgText`, figure mode) refuses or cannot size, is a
+ * `bad-figure` issue and an empty still. Deterministic for the same model and title; never throws.
+ */
+export function figureStill(
+  title: string,
+  figure: IllustrationFigureSpec,
+): { drawing: IllustrationDrawingSpec; issues: ArchIssue[] } {
+  const refused: IllustrationDrawingSpec = {
+    svg: "",
+    ok: false,
+    partIds: figure.partIds,
+    parts: figure.parts,
+    width: 0,
+    height: 0,
+  };
+  if (!figure.ok) return { drawing: refused, issues: [] };
+  let still: ReturnType<typeof deriveStill>;
+  try {
+    still = deriveStill(figure.model, { title: figureStillName(title) });
+  } catch (error) {
+    const message = `figure: the still cannot be derived: ${error instanceof Error ? error.message : String(error)}`;
+    return {
+      drawing: refused,
+      issues: [figureIssue({ path: "figure", message })],
+    };
+  }
+  if (!still.ok)
+    return { drawing: refused, issues: still.findings.map(figureIssue) };
+  // The still is handed on as a free drawing is, so it meets the free drawing's contract.
+  const checked = checkSvgText(still.svg, { figure: true });
+  const size = checked.ok ? drawingSize(still.svg) : undefined;
+  if (!checked.ok || !size) {
+    const why = checked.ok ? "it has no size" : checked.message;
+    const message = `figure: the still could not be drawn: ${why}`;
+    return {
+      drawing: refused,
+      issues: [figureIssue({ path: "figure", message })],
+    };
+  }
+  return {
+    drawing: {
+      svg: still.svg,
+      ok: true,
+      partIds: figure.partIds,
+      parts: figure.parts,
+      width: size.width,
+      height: size.height,
+    },
+    issues: [],
+  };
+}
+
 export function compileIllustration(
   ast: ArchDiagram,
 ): IllustrationCompileResult {
   const illustration = ast.illustration ?? EMPTY;
   const title = illustrationTitle(ast);
-  const free = illustration.drawing;
+  // DG-472: a figure model is drawn as its derived still, through the free drawing's path.
+  const still = illustration.figure
+    ? figureStill(title, illustration.figure)
+    : undefined;
+  const free = still ? still.drawing : illustration.drawing;
   const drawn: IllustrationRender = free
     ? {
         svg: null,
@@ -166,6 +235,7 @@ export function compileIllustration(
       p.message,
     ),
   );
+  if (still) issues.push(...still.issues);
   return { issues, spec, view, origin: { "nodes[0]": "elements" } };
 }
 

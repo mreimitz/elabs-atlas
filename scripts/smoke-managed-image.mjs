@@ -9,6 +9,7 @@ import { setTimeout } from "node:timers/promises";
 import {
   BACKUP_ONLY_MODULES,
   DEVELOPMENT_ONLY_MODULES,
+  ILLUSTRATION_RUNTIME_ENTRIES,
   RUNTIME_DEPENDENCIES,
   runtimeImportGraph,
   runtimeServerModules,
@@ -296,6 +297,7 @@ for (const path of [
   '/server/managed/start.mjs',
   '/src/illustration/authoring/index.mjs',
   '/src/illustration/kit/scene.mjs',
+  '/src/illustration/figure/build.mjs',
   '/node_modules/pg/package.json',
   '/schema/managed-api.v1.json',
   '/docs/managed-server.md',
@@ -525,11 +527,8 @@ try {
     await inContainer(name, allowlistScript, {
       SMOKE_RUNTIME_DEPENDENCIES: JSON.stringify(RUNTIME_DEPENDENCIES),
       SMOKE_ILLUSTRATION_FILES: JSON.stringify(
-        (
-          await runtimeImportGraph(repoRoot, [
-            "src/illustration/authoring/index.mjs",
-          ])
-        ).files,
+        (await runtimeImportGraph(repoRoot, [...ILLUSTRATION_RUNTIME_ENTRIES]))
+          .files,
       ),
       // DG-447: the shared spec modules the build stages on purpose for the managed server.
       SMOKE_SHARED_SPEC_FILES: JSON.stringify([

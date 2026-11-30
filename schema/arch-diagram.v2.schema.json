@@ -614,6 +614,9 @@
         "elements": {
           "$ref": "#/$defs/rootIllustrationElements"
         },
+        "figure": {
+          "$ref": "#/$defs/rootIllustrationFigure"
+        },
         "kind": {
           "const": "illustration",
           "description": "What this diagram is: architecture (the default), marketecture, process, sequence, erd, tree or illustration."
@@ -5368,6 +5371,451 @@
         },
         "additionalProperties": false
       }
+    },
+    "rootIllustrationFigure": {
+      "type": "object",
+      "description": "A figure model instead of elements, arrows, a scene or svg: an object described as data (atlas-figure/1). Atlas derives the still from it in the line look; the still is never written in the file. At most 24 parts, 80 solids and 4 states per part. The root parts documents each model part by id; story targets, notes and callouts name those ids.",
+      "properties": {
+        "model": {
+          "const": "atlas-figure/1",
+          "description": "The model identifier: atlas-figure/1."
+        },
+        "intro": {
+          "type": "string",
+          "enum": ["stack", "draw", "none"],
+          "description": "How it first appears: stack (each part arrives along its mounts.from, the hero last), draw (its lines draw on) or none."
+        },
+        "hero": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "description": "The hero: the one part that has states."
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "minItems": 2,
+              "maxItems": 12,
+              "uniqueItems": true,
+              "description": "A hero family: 2 to 12 part ids of identical parts (the same solids up to a move, the same states, on and clock), each acting alone."
+            }
+          ],
+          "description": "The hero part's id, or a list of ids naming one hero family. The hero is drawn in the hero drawing and takes no tone."
+        },
+        "parts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "items": {
+            "$ref": "#/$defs/illFigurePart"
+          },
+          "description": "The parts, at most 24. The first is the root and mounts on nothing; every later part mounts on an earlier one."
+        },
+        "dense": {
+          "type": "boolean",
+          "description": "true when the figure has more than 16 solids (repeats counted), as the line look requires."
+        }
+      },
+      "required": ["model", "intro", "hero", "parts"],
+      "additionalProperties": false
+    },
+    "illFigurePart": {
+      "type": "object",
+      "description": "One part of a figure model: one named part of the still.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+          "description": "The part's id: the still's part id, named by the root parts, story targets, notes and callouts."
+        },
+        "mounts": {
+          "type": "object",
+          "description": "What the part mounts on (required on every part but the first): an earlier part and the face it is seated on.",
+          "properties": {
+            "on": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "description": "The id of an earlier part."
+            },
+            "from": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["up", "front", "side"],
+                  "description": "up (+z), front (+y) or side (+x)."
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -1,
+                    "maximum": 1
+                  },
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "description": "A unit axis vector: one of [±1, 0, 0], [0, ±1, 0], [0, 0, ±1]."
+                }
+              ],
+              "description": "The face of that part it is seated on, by its outward direction: up, front, side, or a unit axis vector."
+            }
+          },
+          "required": ["on", "from"],
+          "additionalProperties": false
+        },
+        "solids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 80,
+          "items": {
+            "$ref": "#/$defs/illFigureSolid"
+          },
+          "description": "The part's solids; at most 80 in the figure, repeats counted."
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["edge", "mid", "lo"],
+          "description": "A part that is not the hero: edge (the default outline), mid or lo (lighter)."
+        },
+        "states": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 4,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+            "not": {
+              "const": "rest"
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/illFigureState"
+          },
+          "description": "The hero's named poses, at most 4; rest is the pose every part returns to and names no state. Parts mounted on the hero follow it."
+        },
+        "on": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "hover": {
+              "type": "string",
+              "description": "The state the part takes while pointed at."
+            },
+            "click": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "The state a click takes it to, kept until the pointer leaves."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "to": {
+                      "type": "string",
+                      "description": "The state a click takes it to."
+                    },
+                    "hold": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 5000,
+                      "description": "How long it holds that state, in milliseconds (0 to 5000), before returning to rest."
+                    }
+                  },
+                  "required": ["to", "hold"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "A state name, or { to, hold } to return after hold milliseconds."
+            }
+          },
+          "additionalProperties": false,
+          "description": "With states: the pointer events, hover and click, each naming a state of this part."
+        },
+        "clock": {
+          "type": "string",
+          "enum": ["tween", "spring"],
+          "description": "With states (required there): how the part moves between poses, tween or spring."
+        }
+      },
+      "required": ["id", "solids"],
+      "additionalProperties": false
+    },
+    "illFigureSolid": {
+      "type": "object",
+      "description": "A solid: one footprint (rrect, circle or polygon) extruded along axis over span, in model units.",
+      "properties": {
+        "rrect": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1000,
+            "maximum": 1000
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "A rounded rectangle [u0, v0, u1, v1] in model units, u1 above u0 and v1 above v0."
+        },
+        "r": {
+          "type": "number",
+          "minimum": 0,
+          "description": "With rrect: the corner radius, at most half the shorter side (default 0, a sharp box)."
+        },
+        "circle": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000,
+          "description": "A circle's radius; at places it."
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1000,
+            "maximum": 1000
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "With circle: its centre [u, v] in model units."
+        },
+        "polygon": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000,
+              "maximum": 1000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "A point [u, v]."
+          },
+          "minItems": 3,
+          "maxItems": 64,
+          "description": "A simple polygon of 3 to 64 points [u, v]."
+        },
+        "axis": {
+          "type": "string",
+          "enum": ["x", "y", "z"],
+          "description": "The extrusion axis (default z): the footprint's (u, v) is (x, y) along z, (y, z) along x, (x, z) along y."
+        },
+        "span": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1000,
+            "maximum": 1000
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "[start, end] along the axis, end above start. Required."
+        },
+        "crease": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "The line look's inset ring on an upright solid's top (axis z), under half the footprint's shorter side; not on a repeat."
+        },
+        "marks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/illFigureMark"
+          },
+          "description": "Flat marks on one face, drawn thin; at most 32 in the figure, not on a repeat, never text."
+        },
+        "repeat": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 24,
+              "description": "How many copies (2 to 24)."
+            },
+            "step": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -1000,
+                "maximum": 1000
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "The move [dx, dy, dz] from one copy to the next."
+            }
+          },
+          "required": ["count", "step"],
+          "additionalProperties": false,
+          "description": "Copies of the solid, each moved by step."
+        }
+      },
+      "required": ["span"],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "rrect": true
+          },
+          "required": ["rrect"]
+        },
+        {
+          "properties": {
+            "circle": true
+          },
+          "required": ["circle"]
+        },
+        {
+          "properties": {
+            "polygon": true
+          },
+          "required": ["polygon"]
+        }
+      ],
+      "dependentRequired": {
+        "r": ["rrect"],
+        "at": ["circle"],
+        "circle": ["at"]
+      }
+    },
+    "illFigureMark": {
+      "type": "object",
+      "description": "A flat mark on one face of its solid, in model units in the face's plane: one shape.",
+      "properties": {
+        "face": {
+          "type": "string",
+          "enum": ["up", "front", "side"],
+          "description": "The face: up, front or side."
+        },
+        "line": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000,
+              "maximum": 1000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "An end [u, v]."
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "A line between two different points."
+        },
+        "rrect": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1000,
+            "maximum": 1000
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "A rounded rectangle [u0, v0, u1, v1] in model units, u1 above u0 and v1 above v0."
+        },
+        "r": {
+          "type": "number",
+          "minimum": 0,
+          "description": "With rrect: the corner radius, at most half the shorter side (default 0, a sharp box)."
+        },
+        "circle": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000,
+          "description": "A dot's radius; at places it."
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1000,
+            "maximum": 1000
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "With circle: its centre [u, v]."
+        }
+      },
+      "required": ["face"],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "line": true
+          },
+          "required": ["line"]
+        },
+        {
+          "properties": {
+            "rrect": true
+          },
+          "required": ["rrect"]
+        },
+        {
+          "properties": {
+            "circle": true
+          },
+          "required": ["circle"]
+        }
+      ],
+      "dependentRequired": {
+        "r": ["rrect"],
+        "at": ["circle"],
+        "circle": ["at"]
+      }
+    },
+    "illFigureState": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "move": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1000,
+            "maximum": 1000
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "A move [dx, dy, dz] in model units."
+        },
+        "turn": {
+          "type": "object",
+          "properties": {
+            "about": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -1000,
+                "maximum": 1000
+              },
+              "minItems": 3,
+              "maxItems": 3,
+              "description": "A point on the turning line [x, y, z]."
+            },
+            "axis": {
+              "type": "string",
+              "enum": ["x", "y", "z"],
+              "description": "The line's direction: x, y or z."
+            },
+            "degrees": {
+              "type": "number",
+              "minimum": -360,
+              "maximum": 360,
+              "description": "The turn in degrees, right-hand rule about the positive axis."
+            }
+          },
+          "required": ["about", "axis", "degrees"],
+          "additionalProperties": false,
+          "description": "A turn about a line; applied before the move."
+        }
+      },
+      "additionalProperties": false,
+      "description": "A pose: a move, a turn or both."
     },
     "illElement": {
       "type": "object",

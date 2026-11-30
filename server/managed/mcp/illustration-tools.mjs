@@ -2,6 +2,8 @@ import {
   BUILD_SCHEMA,
   TOOLKIT_VERSION,
 } from "../../../src/illustration/authoring/index.mjs";
+import { FIGURE_BUILD_TITLE_MAX } from "../../../src/illustration/figure/build.mjs";
+import { FIGURE_MODEL } from "../../../src/illustration/figure/model.mjs";
 import { ILLUSTRATION_BUILD_LIMITS } from "../illustration-build-services.mjs";
 
 /** Hosted authoring is computation only. Saving stays in diagram_create/write. */
@@ -27,17 +29,40 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
   input.description =
     "A closed, versioned illustration recipe. Data only; no references, code, files or URLs are resolved.";
   input.properties.parts.items = partAt(1);
+  // DG-472 (tool contract 4.17.0): a figure model is a sibling argument, add-only. `input` keeps
+  // its schema; exactly one of `input` and `figure` is given, and `title` only with `figure`
+  // (the file's root title beside its `figure` body). The model is checked by the builder, so a
+  // refused model is a `bad-figure` diagnostic with its path, not a schema error.
   const inputSchema = {
     type: "object",
     additionalProperties: false,
-    properties: { input },
-    required: ["input"],
+    properties: {
+      input,
+      figure: {
+        type: "object",
+        description: `A figure model (${FIGURE_MODEL}): the body an illustration file holds under figure (dialect v2 section 16). Data only; checked by the builder, which answers a refused model with bad-figure diagnostics.`,
+      },
+      title: {
+        type: "string",
+        maxLength: FIGURE_BUILD_TITLE_MAX,
+        description:
+          "With figure only: the file's title, which names the still (aria-label and title; its first 160 characters).",
+      },
+    },
+    // Neither alone is required in every call (as file_import's data or url); oneOf says which.
+    required: [],
+    oneOf: [
+      { type: "object", properties: { input: true }, required: ["input"] },
+      { type: "object", properties: { figure: true }, required: ["figure"] },
+    ],
+    dependentRequired: { title: ["figure"] },
   };
   const capabilities = [
     { category: "schema", id: "atlas-illustration-build", version: "1" },
     { category: "profile", id: "atlas-legacy", version: "1" },
     { category: "profile", id: "atlas-brand", version: "1" },
     { category: "profile", id: "atlas-line", version: "1" },
+    { category: "schema", id: "atlas-figure", version: "1" },
     ...definitions.part.oneOf.flatMap(({ properties }) => {
       if (!properties.recipe) return [];
       const ids = properties.recipe.enum ?? [properties.recipe.const];
@@ -59,25 +84,32 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
       parts: [{ id: "cpu", recipe: "processor", version: 1, at: [0, 0, 0] }],
     },
   };
+  // DG-472: `input` (a recipe) or `figure` (a model), exactly one; `title` with `figure` only.
+  const args = "`input` or `figure` (exactly one), `title` (only with figure)";
   const reference = {
     illustration_build: {
+      arguments: args,
       whenNot: "only checking; use illustration_validate.",
       errors: ["invalid-request", "request-too-large", "forbidden"],
       result:
-        "Inline SVG, sidecar, normalized input and diagnostics; no saved artifact. themeProfile atlas-line/1 (the line look) alone takes hero and dense",
+        "Inline SVG, sidecar, normalized input and diagnostics; no saved artifact. themeProfile atlas-line/1 (the line look) alone takes hero and dense. With figure: the still (svg, sidecar), frames keyed assembly-25, assembly-50, assembly-75 and click, omitted (frames not drawn, or left out from the last to keep the result within its size) and diagnostics (bad-figure with the model path); nothing stored",
       operation:
         "Bounded builder; session authorization before and after computation",
     },
     illustration_validate: {
+      arguments: args,
       whenNot: "the drawing; use illustration_build.",
       errors: ["invalid-request", "request-too-large", "forbidden"],
-      result: "Recipe validity and diagnostics",
+      result:
+        "Recipe or figure validity and diagnostics (a refused figure: bad-figure with the model path)",
       operation: "Same builder authorization",
     },
     illustration_preview: {
+      arguments: args,
       whenNot: "saving; use diagram_create or diagram_write.",
       errors: ["invalid-request", "request-too-large", "forbidden"],
-      result: "Inline SVG and sidecar; no retained preview or public URL",
+      result:
+        "Inline SVG and sidecar (with figure: also the named frames); no retained preview or public URL",
       operation: "Same builder authorization",
     },
   };
@@ -85,12 +117,12 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
     [
       "build",
       "Build illustration",
-      "Return deterministic SVG, sidecar, normalizedInput and diagnostics from allowlisted recipes.",
+      "Return deterministic SVG, sidecar, normalizedInput and diagnostics from allowlisted recipes, or a figure model's still and named frames.",
     ],
     [
       "validate",
       "Validate illustration recipe",
-      "Build and check the recipe without returning the drawing; return valid and diagnostics.",
+      "Build and check the recipe or a figure model without returning the drawing; return valid and diagnostics.",
     ],
     [
       "preview",
@@ -107,7 +139,10 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
         description +
         " Toolkit " +
         TOOLKIT_VERSION +
-        ". Input is declarative data only: no code, network, files or stored references. Does not create a document or revision. Save successful SVG as kind illustration YAML through existing diagram_create or diagram_write, with their permission, etag and expectedRevisionId rules.",
+        ". Input is declarative data only: no code, network, files or stored references. Does not create a document or revision. Save successful SVG as kind illustration YAML through existing diagram_create or diagram_write, with their permission, etag and expectedRevisionId rules." +
+        " Or give figure (an " +
+        FIGURE_MODEL +
+        " model) and optional title instead of input: the result is the derived still and the named frames assembly-25, assembly-50, assembly-75 and click, inline only. Save a figure as an illustration file whose figure key holds the model (never the still) through the same diagram tools.",
       inputSchema,
       maxBodyBytes: envelope(ILLUSTRATION_BUILD_LIMITS.inputBytes),
       kind: "read",
@@ -115,7 +150,14 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
       cost: 4,
       authoringCapabilities: capabilities,
       run: ({ actor, args, signal }) =>
-        illustrationBuild[method]({ actor, input: args.input, signal }),
+        Object.hasOwn(args, "figure")
+          ? illustrationBuild[method]({
+              actor,
+              figure: args.figure,
+              ...(Object.hasOwn(args, "title") ? { title: args.title } : {}),
+              signal,
+            })
+          : illustrationBuild[method]({ actor, input: args.input, signal }),
     }),
   );
 }

@@ -229,6 +229,8 @@ export const DIAGNOSTIC_MEANINGS = Object.freeze({
     "The entry mixes zone keys (kind, owner, provider, collapsed, direction, children) with node keys (type, variant, badges, tone, href, text); split it into a zone and a node.",
   "parent-conflict":
     "The entry is nested in one zone but names another in parent:; keep one.",
+  "bad-figure":
+    "The figure model or its derived still is refused at the path named (figure.parts[2].mounts.on); fix that field, or keep figure as the file's only body.",
   "bad-flow":
     'Write a flow as "a -> b", "a <- b" or "a <-> b" between ids; its mapping must not repeat from, to or direction.',
   "duplicate-id": "The id is used twice; zones and nodes share one id space.",

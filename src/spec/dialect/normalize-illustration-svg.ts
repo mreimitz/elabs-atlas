@@ -9,8 +9,8 @@
  */
 import { checkSvgText } from "../../../server/managed/svg-contract.mjs";
 import { ILLUSTRATION_PART_DEF } from "./illustration-definitions";
+import { drawingSize } from "../../illustration/figure/drawing-size.mjs";
 import {
-  ILLUSTRATION_MAX,
   type IllustrationDrawingSpec,
   type IllustrationPartDoc,
 } from "./illustration-types";
@@ -22,52 +22,8 @@ import { joinPath } from "./source-map";
 /** The root keys a free drawing replaces. */
 export const DRAWING_EXCLUDES = ["elements", "arrows", "scene"] as const;
 
-/** A number attribute of the drawing's root start tag (`width="320"`, `width="320px"`). */
-function rootNumber(tag: string, name: string): number | undefined {
-  const match = new RegExp(
-    `\\s${name}\\s*=\\s*(["'])\\s*([^"']*?)\\s*\\1`,
-  ).exec(tag);
-  if (!match) return undefined;
-  const value = /^(\d+(?:\.\d+)?)(?:px)?$/.exec(match[2] ?? "");
-  const n = value ? Number(value[1]) : NaN;
-  return n > 0 ? n : undefined;
-}
-
-/** The drawing's size: its width and height, else its viewBox; capped at the figure maximum. */
-export function drawingSize(
-  svg: string,
-): { width: number; height: number } | undefined {
-  const tag = /<svg\b[^>]*>/.exec(svg)?.[0] ?? "";
-  const box = /\sviewBox\s*=\s*(["'])([^"']*)\1/
-    .exec(tag)?.[2]
-    ?.trim()
-    .split(/[\s,]+/)
-    .map(Number);
-  const boxed =
-    box?.length === 4 &&
-    box.every(Number.isFinite) &&
-    box[2]! > 0 &&
-    box[3]! > 0
-      ? { width: box[2]!, height: box[3]! }
-      : undefined;
-  const w = rootNumber(tag, "width");
-  const h = rootNumber(tag, "height");
-  let size =
-    w && h
-      ? { width: w, height: h }
-      : boxed && w
-        ? { width: w, height: (w * boxed.height) / boxed.width }
-        : boxed && h
-          ? { width: (h * boxed.width) / boxed.height, height: h }
-          : boxed;
-  if (!size) return undefined;
-  const scale = Math.min(
-    1,
-    ILLUSTRATION_MAX / Math.max(size.width, size.height),
-  );
-  size = { width: size.width * scale, height: size.height * scale };
-  return { width: Math.round(size.width), height: Math.round(size.height) };
-}
+/** The drawing's size (DG-472: shared with the hosted figure build, so the two cannot drift). */
+export { drawingSize };
 
 /** The 1-based line and column of `offset` in `text`. */
 function lineOf(text: string, offset: number): { line: number; col: number } {

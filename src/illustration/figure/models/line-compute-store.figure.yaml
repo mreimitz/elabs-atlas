@@ -1,0 +1,51 @@
+# DG-472 milestone 1 round trip: the line look fixture "line-compute-store"
+# (.claude/skills/atlas-illustration/fixtures/line-compute-store.mjs, look "line"),
+# written as an atlas-figure/1 model. Numbers are the fixture's model units.
+# Twelve solids. Fits version 1 as drafted (see ROUND-TRIP.md).
+diagram: "2"
+kind: illustration
+title: A store beside a compute block
+figure:
+  model: atlas-figure/1
+  intro: stack
+  hero: lid
+  parts:
+    - id: base
+      solids:
+        - { rrect: [-78, -52, 78, 52], r: 14, span: [-8, 0], crease: 2.6 }
+    - id: compute
+      mounts: { on: base, from: up }
+      solids:
+        - { rrect: [-66, -30, -6, 40], r: 7, span: [0, 46] }
+        - { rrect: [-58, -22, -14, 32], r: 5, span: [46, 50], crease: 2.6 }
+        - rrect: [-52, -14, -47, 24]
+          r: 1.5
+          span: [50, 52]
+          repeat: { count: 4, step: [9, 0, 0] }
+    - id: feed
+      mounts: { on: compute, from: side }
+      solids:
+        - { circle: 4.5, at: [-6, 12], axis: x, span: [-6, 15.8] }
+    - id: store
+      mounts: { on: base, from: up }
+      solids:
+        # Congruent discs carry no crease (the dense rule; a repeat omits it).
+        - circle: 26
+          at: [42, -6]
+          span: [0, 10]
+          repeat: { count: 3, step: [0, 0, 13] }
+    - id: lid
+      mounts: { on: store, from: up }
+      solids:
+        - { circle: 26, at: [42, -6], span: [39, 49], crease: 2.6 }
+      states:
+        peek: { move: [0, 0, 3] }
+        open: { move: [0, 0, 12] }
+      on: { hover: peek, click: { to: open, hold: 600 } }
+      clock: spring
+parts:
+  base: { title: Base plate }
+  compute: { title: Compute }
+  feed: { title: Feed, documentation: Carries data from compute to the store. }
+  store: { title: Store }
+  lid: { title: Store lid, documentation: Opens to show what is kept. }

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import {
+  ILLUSTRATION_RUNTIME_ENTRIES,
   runtimeImportGraph,
   runtimeServerModules,
   sharedSpecRuntimeFiles,
@@ -17,9 +18,11 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 test("image source allowlist accepts only the exact native illustration closure", async () => {
   const out = fs.mkdtempSync(join(tmpdir(), "atlas-illustration-smoke-"));
   try {
+    // DG-472: the closure of both runtime entries, the recipe toolkit and the figure build.
     const expected = (
-      await runtimeImportGraph(root, ["src/illustration/authoring/index.mjs"])
+      await runtimeImportGraph(root, [...ILLUSTRATION_RUNTIME_ENTRIES])
     ).files;
+    assert.ok(expected.includes("src/illustration/figure/build.mjs"));
     await stageIllustrationRuntime({ from: root, outDir: out });
     const check = () =>
       assertIllustrationRuntimeTree(fs, assert, out, expected);
@@ -34,6 +37,7 @@ test("image source allowlist accepts only the exact native illustration closure"
       "src/illustration/authoring/samples.mjs",
       "src/illustration/kit/unreachable.mjs",
       "src/illustration/authoring/.env",
+      "src/illustration/figure/unreachable.mjs",
     ]) {
       fs.writeFileSync(join(out, extra), "");
       assert.throws(check, /outside native runtime closure/);

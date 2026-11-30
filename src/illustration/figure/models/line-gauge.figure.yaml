@@ -1,0 +1,75 @@
+# DG-472 milestone 1 round trip: the line look fixture "line-gauge"
+# (.claude/skills/atlas-illustration/fixtures/line-gauge.mjs), written as an
+# atlas-figure/1 model. Numbers are the fixture's model units; the pointer's
+# kite is the fixture's needle(-35) and the eleven ticks its marks round the
+# housing's far arc, both rounded to three decimals. Eight solids, eleven
+# marks. Fits version 1 (see ROUND-TRIP.md).
+#
+# The fixture shows its hero in the solid accent drawing. That is a host choice
+# (line look profile, rule 9), not a model field.
+diagram: "2"
+kind: illustration
+title: A gauge with a pointer
+figure:
+  model: atlas-figure/1
+  intro: stack
+  hero: pointer
+  parts:
+    - id: base
+      solids:
+        - { rrect: [-60, -50, 60, 50], r: 10, span: [-6, 0], crease: 2.6 }
+    - id: terminal
+      mounts: { on: base, from: up }
+      solids:
+        - { rrect: [-52, -44, -30, -34], r: 1.5, span: [0, 9] }
+    - id: lug
+      mounts: { on: base, from: up }
+      solids:
+        - { rrect: [47, -10, 57, 6], r: 2, span: [0, 5] }
+    - id: knobs
+      mounts: { on: base, from: up }
+      solids:
+        - circle: 5
+          at: [-50, 40]
+          span: [0, 7]
+          repeat: { count: 2, step: [13, 0, 0] }
+    - id: housing
+      mounts: { on: base, from: up }
+      solids:
+        - circle: 38
+          at: [8, -4]
+          span: [0, 14]
+          crease: 2.6
+          marks:
+            # Eleven ticks inside the crease, every fifth one longer.
+            - { face: up, line: [[-22.07, -14.945], [-15.492, -12.551]] }
+            - { face: up, line: [[-18.529, -21.894], [-15.213, -19.657]] }
+            - { face: up, line: [[-13.412, -27.781], [-10.736, -24.808]] }
+            - { face: up, line: [[-7.023, -32.254], [-5.145, -28.723]] }
+            - { face: up, line: [[0.258, -35.049], [1.226, -31.168]] }
+            - { face: up, line: [[8, -36], [8, -29]] }
+            - { face: up, line: [[15.742, -35.049], [14.774, -31.168]] }
+            - { face: up, line: [[23.023, -32.254], [21.145, -28.723]] }
+            - { face: up, line: [[29.412, -27.781], [26.736, -24.808]] }
+            - { face: up, line: [[34.529, -21.894], [31.213, -19.657]] }
+            - { face: up, line: [[38.07, -14.945], [31.492, -12.551]] }
+    - id: pointer
+      mounts: { on: housing, from: up }
+      solids:
+        - polygon:
+            [[2.266, 0.015], [6.509, -6.13], [30.117, -19.487], [9.491, -1.87]]
+          span: [14, 15.5]
+        - { circle: 3.5, at: [8, -4], span: [14, 17.5] }
+      states:
+        # Turns about the hub, towards the low end of the scale.
+        nudge: { turn: { about: [8, -4, 0], axis: z, degrees: -12 } }
+        read: { turn: { about: [8, -4, 0], axis: z, degrees: -110 } }
+      on: { hover: nudge, click: { to: read, hold: 1500 } }
+      clock: spring
+parts:
+  base: { title: Base plate }
+  terminal: { title: Terminal block }
+  lug: { title: Mounting lug }
+  knobs: { title: Knobs }
+  housing: { title: Gauge }
+  pointer: { title: Pointer, documentation: Swings to show the reading. }

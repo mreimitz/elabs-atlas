@@ -425,6 +425,7 @@ import { runDetourKeysWalk } from "./helpers/detour-keys-walk.mjs";
 import { runBuildModeWalk } from "./helpers/build-mode-walk.mjs";
 import { runIllustrationStoryWalk } from "./helpers/illustration-story-walk.mjs";
 import { runLineIllustrationWalk } from "./helpers/line-illustration-walk.mjs";
+import { runFigureModelWalk } from "./helpers/figure-model-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
 import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
@@ -58570,6 +58571,28 @@ async function lineIllustrationWalk(origin, people) {
 }
 
 /**
+ * Step 21v, continued (DG-472 milestone 7): a figure model made through hosted MCP (validate,
+ * build, preview, diagram_create) opens in the canvas as its derived still, embeds in a document
+ * and prints (`helpers/figure-model-walk.mjs`).
+ */
+async function figureModelWalk(origin, people) {
+  return runFigureModelWalk(origin, people, {
+    api,
+    check,
+    verify,
+    shot,
+    mcpClient,
+    openDocumentEditor,
+    preferTheme,
+    keepTheme,
+    restoreTheme,
+    appliedTheme,
+    LIGHT,
+    DARK,
+  });
+}
+
+/**
  * Step 21v, continued (DG-171): the Catalog page has an "Illustration Primitives" folder of its
  * own, and its eight drawings (the illustration kit's ready-made figures) are drawn, on the shelf
  * and on the folder's own page.
@@ -92645,6 +92668,8 @@ function walkSteps(origin) {
     admin(illustrationStoryWalk),
     // DG-471 (milestone 7): line figures on every surface; existing figures unchanged.
     admin(lineIllustrationWalk),
+    // DG-472 (milestone 7): a figure model made through MCP on the canvas, in a document, in print.
+    admin(figureModelWalk),
     // DG-324 (H12): a drawing in a story takes the story's theme; alone it does not.
     admin(themedDiagramWalk),
     // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,

@@ -2,7 +2,8 @@
  * DG-174 — cross-reference checks of an illustration file (docs/dialect-v2.md §14): one id space
  * for elements, layers, segments and arrows; arrow ends; a label's or leader's `for`; authored
  * icons and art; notes and story targets (an element, an arrow, or `<element>#<part>` naming one
- * of that element's layers or segments; DG-183: in a free drawing, a `data-part` id of the drawing).
+ * of that element's layers or segments; DG-183: in a free drawing, a `data-part` id of the drawing;
+ * DG-472: in a figure model, a part id of the model).
  * Structural checks are `normalize-illustration.ts`'s.
  * Pure and React-free.
  */
@@ -32,6 +33,11 @@ export function illustrationTarget(
   | { kind: "element"; element: string; part?: string }
   | { kind: "arrow"; arrow: string }
   | undefined {
+  // DG-472: a figure model's parts are its part ids.
+  if (spec.figure)
+    return spec.figure.partIds.includes(target)
+      ? { kind: "element", element: target }
+      : undefined;
   // DG-183: a free drawing's parts are its `data-part` ids.
   if (spec.drawing)
     return spec.drawing.partIds.includes(target)
@@ -215,6 +221,49 @@ export function validateIllustration(
           `"${element.art}" is not a drawing reference; write design/<slug>, catalog/illustration-primitives/<slug> or ws/<id>. The tile is drawn with its icon.`,
         ),
       );
+  }
+
+  // DG-472: a figure model's notes, story targets and callouts name its parts.
+  if (spec.figure) {
+    if (!spec.figure.ok) return out; // the model is already refused
+    const parts = new Set(spec.figure.partIds);
+    const unknown = (
+      path: string,
+      id: string,
+      code: "unknown-note-target" | "unknown-story-target",
+    ) => {
+      const near = nearestName(id, parts);
+      out.push({
+        ...issue(
+          code,
+          path,
+          `The figure has no part "${id}"${near ? `; did you mean "${near}"?` : "."}`,
+        ),
+        ...(near ? { suggestion: near } : {}),
+      });
+    };
+    ast.notes.forEach((note) => {
+      if (!parts.has(note.at))
+        unknown(joinPath(note.path, "at"), note.at, "unknown-note-target");
+    });
+    for (const step of ast.story?.steps ?? []) {
+      step.targets.forEach((target, j) => {
+        if (!parts.has(target))
+          unknown(
+            `${joinPath(step.path, "targets")}[${j}]`,
+            target,
+            "unknown-story-target",
+          );
+      });
+      for (const callout of step.callouts)
+        if (!parts.has(callout.at))
+          unknown(
+            joinPath(callout.path, "at"),
+            callout.at,
+            "unknown-story-target",
+          );
+    }
+    return out;
   }
 
   // DG-183: a free drawing's notes, story targets and callouts name its parts.

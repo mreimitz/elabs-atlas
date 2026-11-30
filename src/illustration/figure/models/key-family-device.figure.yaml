@@ -1,0 +1,93 @@
+# DG-472 milestone 1 round trip: a device with a family of keys, written as an
+# atlas-figure/1 model. A keypad of six identical keys in two rows of three on
+# a rounded body, a status lamp and a cable from the side. The six keys are
+# the hero family: identical in shape, each its own part that presses alone,
+# each with the same states, `on` and `clock`, written out on each. The keys
+# rest 2 units above the body's top, so a pressed key (move -2) touches it
+# exactly and never sinks into it. Nine solids. Fits version 1 (see
+# ROUND-TRIP.md).
+diagram: "2"
+kind: illustration
+title: A keypad with six keys
+figure:
+  model: atlas-figure/1
+  intro: stack
+  hero: [key-1, key-2, key-3, key-4, key-5, key-6]
+  parts:
+    - id: body
+      solids:
+        - { rrect: [-44, -34, 44, 34], r: 8, span: [0, 20], crease: 2.5 }
+    - id: lamp
+      mounts: { on: body, from: up }
+      tone: lo
+      solids:
+        - { circle: 2.5, at: [22, 24], span: [20, 21.5] }
+    - id: cable
+      mounts: { on: body, from: side }
+      tone: mid
+      solids:
+        - { circle: 3, at: [0, 8], axis: x, span: [44, 56] }
+    - id: key-1
+      mounts: { on: body, from: up }
+      solids:
+        - { rrect: [-27, -22, -13, -8], r: 2.5, span: [22, 28] }
+      states:
+        ready: { move: [0, 0, 1] }
+        pressed: { move: [0, 0, -2] }
+      on: { hover: ready, click: { to: pressed, hold: 200 } }
+      clock: tween
+    - id: key-2
+      mounts: { on: body, from: up }
+      solids:
+        - { rrect: [-7, -22, 7, -8], r: 2.5, span: [22, 28] }
+      states:
+        ready: { move: [0, 0, 1] }
+        pressed: { move: [0, 0, -2] }
+      on: { hover: ready, click: { to: pressed, hold: 200 } }
+      clock: tween
+    - id: key-3
+      mounts: { on: body, from: up }
+      solids:
+        - { rrect: [13, -22, 27, -8], r: 2.5, span: [22, 28] }
+      states:
+        ready: { move: [0, 0, 1] }
+        pressed: { move: [0, 0, -2] }
+      on: { hover: ready, click: { to: pressed, hold: 200 } }
+      clock: tween
+    - id: key-4
+      mounts: { on: body, from: up }
+      solids:
+        - { rrect: [-27, -2, -13, 12], r: 2.5, span: [22, 28] }
+      states:
+        ready: { move: [0, 0, 1] }
+        pressed: { move: [0, 0, -2] }
+      on: { hover: ready, click: { to: pressed, hold: 200 } }
+      clock: tween
+    - id: key-5
+      mounts: { on: body, from: up }
+      solids:
+        - { rrect: [-7, -2, 7, 12], r: 2.5, span: [22, 28] }
+      states:
+        ready: { move: [0, 0, 1] }
+        pressed: { move: [0, 0, -2] }
+      on: { hover: ready, click: { to: pressed, hold: 200 } }
+      clock: tween
+    - id: key-6
+      mounts: { on: body, from: up }
+      solids:
+        - { rrect: [13, -2, 27, 12], r: 2.5, span: [22, 28] }
+      states:
+        ready: { move: [0, 0, 1] }
+        pressed: { move: [0, 0, -2] }
+      on: { hover: ready, click: { to: pressed, hold: 200 } }
+      clock: tween
+parts:
+  body: { title: Keypad }
+  lamp: { title: Status lamp }
+  cable: { title: Cable }
+  key-1: { title: Key 1, documentation: Press to send command 1. }
+  key-2: { title: Key 2, documentation: Press to send command 2. }
+  key-3: { title: Key 3, documentation: Press to send command 3. }
+  key-4: { title: Key 4, documentation: Press to send command 4. }
+  key-5: { title: Key 5, documentation: Press to send command 5. }
+  key-6: { title: Key 6, documentation: Press to send command 6. }

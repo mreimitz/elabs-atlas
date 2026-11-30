@@ -1,0 +1,56 @@
+# DG-472 milestone 1 round trip: an instrument with a turning part, written as
+# an atlas-figure/1 model. A bench instrument on two foot rails, a raised
+# display block on top and three jacks on the front; the selector knob on the
+# front face (a disc along y with a grip bar) is the hero and turns about its
+# own horizontal axis, unlike the gauge's pointer, which turns about z. Nine
+# solids. Fits version 1 as drafted (see ROUND-TRIP.md).
+diagram: "2"
+kind: illustration
+title: An instrument with a selector knob
+figure:
+  model: atlas-figure/1
+  intro: draw
+  hero: knob
+  parts:
+    - id: case
+      solids:
+        - { rrect: [-50, -34, 50, 34], r: 6, span: [0, 30], crease: 2.5 }
+    - id: rails
+      mounts: { on: case, from: [0, 0, -1] }
+      tone: lo
+      solids:
+        - rrect: [-46, -30, -36, 30]
+          r: 2
+          span: [-3, 0]
+          repeat: { count: 2, step: [82, 0, 0] }
+    - id: display
+      mounts: { on: case, from: up }
+      tone: mid
+      solids:
+        - { rrect: [-40, -22, 0, 22], r: 3, span: [30, 32] }
+    - id: jacks
+      mounts: { on: case, from: front }
+      solids:
+        # Along y on the front face: the footprint is (x, z).
+        - circle: 3
+          at: [-32, 12]
+          axis: y
+          span: [34, 37]
+          repeat: { count: 3, step: [12, 0, 0] }
+    - id: knob
+      mounts: { on: case, from: front }
+      solids:
+        - { circle: 10, at: [26, 15], axis: y, span: [34, 41] }
+        - { rrect: [24, 7, 28, 23], r: 1.5, axis: y, span: [41, 44] }
+      states:
+        detent: { turn: { about: [26, 34, 15], axis: y, degrees: -45 } }
+        far: { turn: { about: [26, 34, 15], axis: y, degrees: -135 } }
+      # A click without hold keeps the knob at "far" until the pointer leaves.
+      on: { hover: detent, click: far }
+      clock: tween
+parts:
+  case: { title: Instrument }
+  rails: { title: Foot rails }
+  display: { title: Display }
+  jacks: { title: Jacks }
+  knob: { title: Selector, documentation: Turns to choose the range. }

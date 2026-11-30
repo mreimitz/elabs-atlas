@@ -279,15 +279,45 @@ function projectionOf(camera) {
  *
  * DG-471: `profile: "atlas-line/1"` draws the figure in the line look (`lineRender`), with its
  * own options `hero`, `fit`, `poses`, `plateWidth` and `dense`. Without it, nothing changes.
+ *
+ * DG-472: under the line profile, `lineTones` (`{ partId: token }`, optional) outlines a part that
+ * is not the hero in another line tone of `LINE_PART_TONES` instead of `ink-edge`. Left out,
+ * every outline is drawn exactly as before.
+ *
+ * DG-472: two more line options, each read only when given. `heroless: true` draws a line figure
+ * with no hero (no part in the accent slot; one that is there is refused). `plate` draws into the
+ * plate of an earlier line render instead of fitting one: give that render's `meta` (or
+ * `{ viewBox, size }` from it), and the view box, the drawn size and the crease scale are taken
+ * from it unchanged, so a frame lines up with its still.
  */
 export function render(parts, options = {}) {
-  const { profile, hero, fit, poses, plateWidth, dense, ...rest } = options;
+  const {
+    profile,
+    hero,
+    fit,
+    poses,
+    plateWidth,
+    dense,
+    lineTones,
+    heroless,
+    plate,
+    ...rest
+  } = options;
   if (profile !== undefined && !REGISTERED_PROFILES.includes(profile))
     throw new Error(
       `render: unknown profile ${JSON.stringify(profile)}: use ${REGISTERED_PROFILES.join(", ")}, or leave it out`,
     );
   if (profile === LINE_PROFILE)
-    return lineRender(parts, rest, { hero, fit, poses, plateWidth, dense });
+    return lineRender(parts, rest, {
+      hero,
+      fit,
+      poses,
+      plateWidth,
+      dense,
+      lineTones,
+      heroless,
+      plate,
+    });
   const extra = LINE_OPTIONS.find((k) => options[k] !== undefined);
   if (extra)
     throw new Error(
@@ -296,7 +326,26 @@ export function render(parts, options = {}) {
   return renderParts(parts, rest, null);
 }
 
-const LINE_OPTIONS = ["hero", "fit", "poses", "plateWidth", "dense"];
+const LINE_OPTIONS = [
+  "hero",
+  "fit",
+  "poses",
+  "plateWidth",
+  "dense",
+  "lineTones",
+  "heroless",
+  "plate",
+];
+
+/**
+ * DG-472: the line tones a part that is not the hero may be outlined in under `render`'s
+ * `lineTones` option: the silhouette (the default), the inner line and the flat mark tone.
+ */
+export const LINE_PART_TONES = Object.freeze([
+  "ink-edge",
+  "ink-mid",
+  "ink-mark",
+]);
 
 /** The first `wash` or `shade` fill among `elements` and their children, or null. */
 function washOf(elements) {
@@ -435,6 +484,149 @@ function renderParts(
 // ------------------------------------------------------------ the line look (DG-471)
 
 /**
+ * DG-472: for a hero family of two or more members, the parts of each later member that are drawn
+ * as the first member's, moved: `Map(part, { from: first member's part, by: [dx, dy] })`, `by`
+ * the screen offset of the members' low corners in hundredths of a pixel. A member matches when
+ * its parts pair with the first member's part for part: the same solids at the same place from
+ * the member's low corner (`solidShape`), and the same drawing options. Empty when there is no
+ * family, or no member matches.
+ */
+function familyCopies(cam, heroParts, recOf, solidsUnder) {
+  const copies = new Map();
+  if (heroParts.length < 2) return copies;
+  const lowOf = (p) =>
+    [0, 1, 2].map((i) => Math.min(...solidsUnder(p).map((x) => x.box[i])));
+  const placed = (x, low) =>
+    JSON.stringify([
+      solidShape(x),
+      x.box.map((v, i) => Number(num(v - low[i % 3]))),
+      x.repeated === true,
+    ]);
+  const sameOptions = (a, b) =>
+    [...new Set([...Object.keys(a), ...Object.keys(b)])].every(
+      (k) => k === "object" || k === "profile" || a[k] === b[k],
+    );
+  const [first, ...rest] = heroParts;
+  const low0 = lowOf(first);
+  const [fx, fy] = cam.project(low0);
+  for (const member of rest) {
+    const low = lowOf(member);
+    const pairs = [];
+    const match = (a, b) => {
+      const ra = recOf.get(a);
+      const rb = recOf.get(b);
+      if (!ra !== !rb) return false;
+      if (ra) {
+        if (
+          ra.solids.length !== rb.solids.length ||
+          !sameOptions(ra.options, rb.options) ||
+          ra.solids.some(
+            (x, i) => placed(x, low0) !== placed(rb.solids[i], low),
+          )
+        )
+          return false;
+        pairs.push([a, b]);
+      }
+      const ca = a.parts ?? [];
+      const cb = b.parts ?? [];
+      return ca.length === cb.length && ca.every((c, i) => match(c, cb[i]));
+    };
+    if (!match(first, member)) continue;
+    const [mx, my] = cam.project(low);
+    const by = [Number(num(mx - fx)), Number(num(my - fy))];
+    for (const [from, part] of pairs) copies.set(part, { from, by });
+  }
+  return copies;
+}
+
+/** A path's data moved by `[dx, dy]`: its absolute M, L and A commands; null for any other. */
+function shiftPath(d, [dx, dy]) {
+  const tokens = d.match(/[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi);
+  if (!tokens || tokens.join("").length !== d.replace(/[\s,]/g, "").length)
+    return null;
+  const shift = (v, by) => String(Number(num(Number(v) + by)));
+  let out = "";
+  let command = null;
+  let at = 0;
+  let last = "";
+  for (const t of tokens) {
+    if (/^[A-Za-z]$/.test(t)) {
+      if (!"MLAZ".includes(t)) return null;
+      command = t;
+      at = 0;
+      out += t;
+      last = "command";
+      continue;
+    }
+    if (command === null || command === "Z") return null;
+    const size = command === "A" ? 7 : 2;
+    const k = at % size;
+    const x = size === 7 ? k === 5 : k === 0;
+    const y = size === 7 ? k === 6 : k === 1;
+    const value = x ? shift(t, dx) : y ? shift(t, dy) : t;
+    out += last === "number" ? ` ${value}` : value;
+    at += 1;
+    last = "number";
+  }
+  return out;
+}
+
+/**
+ * DG-472: drawn element nodes moved on screen by `[dx, dy]`: path data, and the translation of
+ * a `matrix(...)` transform (what it holds is left as drawn). Null when a node places itself any
+ * other way, so its member is drawn on its own instead.
+ */
+function shiftNodes(nodes, by) {
+  const out = [];
+  for (const n of nodes) {
+    const attrs = { ...n.attrs };
+    let children = n.children;
+    if (attrs.transform != null) {
+      const m = /^matrix\(([^)]*)\)$/.exec(String(attrs.transform).trim());
+      const v = m?.[1]
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      if (!v || v.length !== 6 || !v.every(Number.isFinite)) return null;
+      attrs.transform = `matrix(${[...v.slice(0, 4), v[4] + by[0], v[5] + by[1]].join(" ")})`;
+    } else {
+      const placing = ["x", "y", "cx", "cy", "x1", "y1", "x2", "y2", "points"];
+      if (placing.some((k) => attrs[k] != null)) return null;
+      if (attrs.d != null) {
+        attrs.d = shiftPath(String(attrs.d), by);
+        if (attrs.d === null) return null;
+      }
+      children = shiftNodes(children ?? [], by);
+      if (!children) return null;
+    }
+    out.push({ ...n, attrs, children });
+  }
+  return out;
+}
+
+/**
+ * DG-472: the structure of drawn element nodes: the node tree and every attribute, with the
+ * numbers in path data and transforms masked (the command letters stay), so two drawings that
+ * differ only in where they stand read the same, and any other difference does not.
+ */
+function drawnShape(nodes) {
+  const mask = (v) =>
+    String(v).replace(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, "#");
+  const shape = (list) =>
+    (list ?? []).map((n) => ({
+      ...n,
+      attrs: Object.fromEntries(
+        Object.entries(n.attrs ?? {}).map(([k, v]) => [
+          k,
+          k === "d" || k === "transform" ? mask(v) : v,
+        ]),
+      ),
+      children: shape(n.children),
+    }));
+  return JSON.stringify(shape(nodes));
+}
+
+/**
  * DG-471: render under the line profile (RS-15 line look). Every part drawn from solids is drawn
  * again in the line look: faces `paper`, outlines 1 px (`ink-edge`, or the hero drawing's token on
  * the hero; the solid-accent drawing also fills the hero's tops `accent` and its sides
@@ -452,6 +644,23 @@ function lineRender(parts, rest, o) {
   if (cam.kind === "flat" || !cam.view)
     throw new Error(
       `render: the line profile draws solids, which need a 3D camera such as iso`,
+    );
+  // DG-472: a figure drawn with no hero, only when asked.
+  if (o.heroless !== undefined && typeof o.heroless !== "boolean")
+    throw new Error(`render: heroless must be true or false`);
+  const heroless = o.heroless === true;
+  if (heroless && o.hero !== undefined)
+    throw new Error(
+      `render: hero names the hero's drawing, and a heroless figure has no hero: leave hero out`,
+    );
+  const given = givenPlate(o.plate);
+  if (given && o.plateWidth !== undefined)
+    throw new Error(
+      `render: plate and plateWidth both set the drawn width: give one of them`,
+    );
+  if (given && o.fit !== undefined)
+    throw new Error(
+      `render: plate is the plate drawn into, so fit (the share of a fitted plate) has no effect: give one of them`,
     );
   const names = Object.keys(LINE_HEROES);
   const heroes = `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`;
@@ -518,7 +727,34 @@ function lineRender(parts, rest, o) {
     for (const c of p.parts ?? []) walk(c, inHero || isHero);
   };
   for (const p of parts) walk(p, false);
-  if (!heroParts.length)
+  // DG-472: an outline tone per part, read only when given.
+  const lineTones = o.lineTones !== undefined ? o.lineTones : {};
+  if (
+    lineTones === null ||
+    typeof lineTones !== "object" ||
+    Array.isArray(lineTones)
+  )
+    throw new Error(`render: lineTones must be { partId: token }`);
+  for (const [id, token] of Object.entries(lineTones)) {
+    const rec = records.find((r) => r.part.id === id);
+    if (!rec)
+      throw new Error(
+        `render: lineTones names "${id}", which is not a part drawn from solids`,
+      );
+    if (rec.hero)
+      throw new Error(
+        `render: lineTones names "${id}", which the hero holds: the hero is outlined in its hero drawing`,
+      );
+    if (!LINE_PART_TONES.includes(token))
+      throw new Error(
+        `render: lineTones gives "${id}" ${JSON.stringify(token)}: use ${LINE_PART_TONES.join(", ")}`,
+      );
+  }
+  if (heroless && heroParts.length)
+    throw new Error(
+      `render: heroless: true draws a figure with no hero, but ${heroParts.map((p) => `"${p.id}"`).join(", ")} ${heroParts.length === 1 ? "takes" : "take"} the accent slot: leave heroless out, or the accent slot`,
+    );
+  if (!heroParts.length && !heroless)
     throw new Error(
       `render: a line figure needs one hero: give one part, or one family of identical parts, the accent slot`,
     );
@@ -569,7 +805,11 @@ function lineRender(parts, rest, o) {
   const lineOf = new Map(
     records.map((r) => [
       r.part,
-      r.hero ? LINE_HEROES[hero].line : LINE_LOOK.edge,
+      r.hero
+        ? LINE_HEROES[hero].line
+        : Object.hasOwn(lineTones, r.part.id)
+          ? lineTones[r.part.id]
+          : LINE_LOOK.edge,
     ]),
   );
   // A filled hero drawing (solid-accent) paints the hero's tops and sides; every other part stays paper.
@@ -577,7 +817,12 @@ function lineRender(parts, rest, o) {
     records.map((r) => [r.part, r.hero ? LINE_HEROES[hero].faces : undefined]),
   );
   const recOf = new Map(records.map((r) => [r.part, r.rec]));
-  const redraw = (p, crease, scale) => {
+  // DG-472: each later member of a hero family is drawn as the first member, moved on screen by
+  // the projected offset of its low corner, so float noise at another position cannot change its
+  // face order or its arcs. A member whose parts do not match the first one's part for part is
+  // drawn on its own, as before.
+  const copyOf = familyCopies(cam, heroParts, recOf, solidsUnder);
+  const redraw = (p, crease, scale, drawn = new Map()) => {
     const q = {};
     for (const k of Object.keys(p))
       if (k !== "elements" && k !== "parts") q[k] = p[k];
@@ -591,13 +836,36 @@ function lineRender(parts, rest, o) {
           { ...rec.options, profile: LINE_PROFILE, object, scale },
         )
       : p.elements;
-    q.parts = (p.parts ?? []).map((c) => redraw(c, crease, scale));
+    drawn.set(p, q.elements);
+    q.parts = (p.parts ?? []).map((c) => redraw(c, crease, scale, drawn));
     return q;
+  };
+  const drawAll = (crease, scale) => {
+    const drawn = new Map();
+    const out = parts.map((p) => redraw(p, crease, scale, drawn));
+    if (!copyOf.size) return out;
+    const place = (q, p) => {
+      const copy = copyOf.get(p);
+      const shifted = copy && shiftNodes(drawn.get(copy.from), copy.by);
+      // The copy stands in only for a drawing of the same structure: a member authored another
+      // way (exact curves, smooth groups) keeps its own drawing, so the audit still sees it.
+      const moved =
+        shifted && drawnShape(shifted) === drawnShape(q.elements)
+          ? shifted
+          : null;
+      const own = p.parts ?? [];
+      return {
+        ...q,
+        ...(moved ? { elements: moved } : {}),
+        parts: q.parts.map((c, i) => place(c, own[i])),
+      };
+    };
+    return out.map((q, i) => place(q, parts[i]));
   };
 
   // The fit, measured without creases (a crease lies inside its top face).
   const view = cam.view;
-  const measured = parts.map((p) => redraw(p, false, 1));
+  const measured = drawAll(false, 1);
   const rectOfPart = new Map();
   const index = (q) => {
     rectOfPart.set(q.id, nodeRect(partNode(q, view)));
@@ -638,6 +906,46 @@ function lineRender(parts, rest, o) {
   const by0 = bounds.y0 - 1;
   const bw = bounds.x1 + 1 - bx0;
   const bh = bounds.y1 + 1 - by0;
+  // DG-472: a given plate is drawn into unchanged, its view box, drawn size and crease scale.
+  const { x0, y0, W, H, drawnWidth } = given
+    ? {
+        x0: given.viewBox[0],
+        y0: given.viewBox[1],
+        W: given.viewBox[2],
+        H: given.viewBox[3],
+        drawnWidth: given.size.width,
+      }
+    : fittedPlate(o, { bx0, by0, bw, bh }, fit);
+  const final = drawAll(true, drawnWidth / W);
+  const out = renderParts(final, rest, {
+    viewBox: [x0, y0, W, H],
+    size: {
+      width: drawnWidth,
+      height: (drawnWidth * LINE_LOOK.plate[1]) / LINE_LOOK.plate[0],
+    },
+  });
+  out.meta.authoring = { themeProfile: LINE_PROFILE };
+  out.meta.line = {
+    hero: heroless ? null : hero,
+    ...(heroless ? { heroless: true } : {}),
+    fit,
+    share: Number(num(bw / W, 3)),
+    bounds: [bx0, by0, bw, bh].map((v) => Number(num(v))),
+    plate: [W, H],
+    drawnWidth,
+    solids: count,
+    dense: o.dense === true,
+    poses: poses.length,
+  };
+  return out;
+}
+
+/**
+ * The plate `render` fits to a figure's bounds (`bx0`, `by0`, `bw`, `bh`) at `fit`: `{ x0, y0, W,
+ * H, drawnWidth }`.
+ */
+function fittedPlate(o, { bx0, by0, bw, bh }, fit) {
+  const [lo, hi] = LINE_LOOK.fits;
   // The plate width: a multiple of 5 (its 4/5 height stays whole) holding the share in range.
   const least = Math.ceil(bw / hi / 5) * 5;
   const most = Math.floor(bw / lo / 5) * 5;
@@ -660,27 +968,46 @@ function lineRender(parts, rest, o) {
     );
   const x0 = Math.round(bx0 + bw / 2 - W / 2);
   const y0 = Math.round(by0 + bh / 2 - H / 2);
-  const final = parts.map((p) => redraw(p, true, drawnWidth / W));
-  const out = renderParts(final, rest, {
-    viewBox: [x0, y0, W, H],
-    size: {
-      width: drawnWidth,
-      height: (drawnWidth * LINE_LOOK.plate[1]) / LINE_LOOK.plate[0],
-    },
-  });
-  out.meta.authoring = { themeProfile: LINE_PROFILE };
-  out.meta.line = {
-    hero,
-    fit,
-    share: Number(num(bw / W, 3)),
-    bounds: [bx0, by0, bw, bh].map((v) => Number(num(v))),
-    plate: [W, H],
-    drawnWidth,
-    solids: count,
-    dense: o.dense === true,
-    poses: poses.length,
-  };
-  return out;
+  return { x0, y0, W, H, drawnWidth };
+}
+
+/**
+ * DG-472: the plate of an earlier line render, given as `render`'s `plate` option (that render's
+ * `meta`, or `{ viewBox, size }` from it), checked: a whole-pixel view box whose width is a
+ * multiple of the plate's 5 and whose height is 4/5 of it, and a drawn size of the same kind.
+ * Null when none is given.
+ */
+function givenPlate(plate) {
+  if (plate === undefined) return null;
+  const [pw, ph] = LINE_LOOK.plate;
+  const refuse = (what) =>
+    new Error(
+      `render: plate ${what}: give an earlier line render's meta, or { viewBox, size } from it`,
+    );
+  if (plate === null || typeof plate !== "object" || Array.isArray(plate))
+    throw refuse(`must be an object, not ${JSON.stringify(plate)}`);
+  const vb = plate.viewBox;
+  if (!Array.isArray(vb) || vb.length !== 4 || !vb.every(Number.isInteger))
+    throw refuse(
+      `viewBox must be four whole numbers [x, y, width, height], not ${JSON.stringify(vb)}`,
+    );
+  if (!(vb[2] > 0) || vb[2] % pw !== 0 || vb[3] * pw !== vb[2] * ph)
+    throw refuse(
+      `viewBox ${JSON.stringify(vb)} is not a ${pw}:${ph} plate whose width is a multiple of ${pw}`,
+    );
+  const size = plate.size;
+  if (
+    size === null ||
+    typeof size !== "object" ||
+    !Number.isInteger(size.width) ||
+    !(size.width > 0) ||
+    size.width % pw !== 0 ||
+    size.height !== (size.width * ph) / pw
+  )
+    throw refuse(
+      `size must be { width, height }, a ${pw}:${ph} drawn size whose width is a whole multiple of ${pw}, not ${JSON.stringify(size)}`,
+    );
+  return { viewBox: [...vb], size: { width: size.width, height: size.height } };
 }
 
 // ------------------------------------------------------------ meta JSON

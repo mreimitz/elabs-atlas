@@ -18,7 +18,7 @@ export function assertIllustrationRuntimeTree(
   for (const file of illustrationFiles)
     assert.match(
       file,
-      /^src\/illustration\/(?:authoring|kit)\/[a-z0-9-]+\.mjs$/,
+      /^src\/illustration\/(?:authoring|kit|figure)\/[a-z0-9-]+\.mjs$/,
     );
   assert.ok(illustrationFiles.includes("src/illustration/authoring/index.mjs"));
   assert.ok(Array.isArray(sharedFiles));

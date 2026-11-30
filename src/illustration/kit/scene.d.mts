@@ -36,6 +36,24 @@ export declare function render(
     poses?: Record<string, [number, number, number]>[];
     plateWidth?: number;
     dense?: boolean;
+    /** DG-472: under the line profile, the outline tone of a part that is not the hero. */
+    lineTones?: Record<string, "ink-edge" | "ink-mid" | "ink-mark">;
+    /** DG-472: under the line profile, a figure with no hero (no part in the accent slot). */
+    heroless?: boolean;
+    /**
+     * DG-472: under the line profile, the plate of an earlier line render (its `meta`, or
+     * `{ viewBox, size }` from it), drawn into unchanged instead of fitting one.
+     */
+    plate?: {
+      viewBox: [number, number, number, number];
+      size: { width: number; height: number };
+    };
   },
 ): { svg: string; meta: RenderMeta };
+/** DG-472: the outline tones `lineTones` may give a part that is not the hero. */
+export declare const LINE_PART_TONES: readonly [
+  "ink-edge",
+  "ink-mid",
+  "ink-mark",
+];
 export declare function metaJson(value: unknown): string;

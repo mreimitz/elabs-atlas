@@ -134,6 +134,9 @@ The enabled illustration builder advertises `atlas-legacy/1`, the opt-in
 contains `"1"`). Discovery tests compare advertised profiles against each
 registered builder tool's input schema. No profile is advertised when the
 builder is disabled, and an unlisted profile version fails compatibility.
+From tool contract 4.17.0 (DG-472) the enabled builder also advertises the
+`schema` entry `atlas-figure` version `1`: its three tools take a figure model
+(`figure`, with an optional `title`) instead of a recipe `input`.
 
 ## Verification boundary
 

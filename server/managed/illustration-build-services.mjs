@@ -9,6 +9,12 @@ import {
   validateBuildInput,
   BUILD_LIMITS,
 } from "../../src/illustration/authoring/index.mjs";
+import {
+  FRAME_NAMES,
+  buildFigure,
+  drawingSize,
+  figureBuildInput,
+} from "../../src/illustration/figure/build.mjs";
 import { checkSvgText } from "./svg-contract.mjs";
 import { StoreError, withLimitReason } from "./store-errors.mjs";
 import { TransportError } from "./routes/transport.mjs";
@@ -118,6 +124,112 @@ function checkedBuild(input, palette) {
   return result;
 }
 
+/** DG-472: the drawn SVG's bytes. */
+const bytes = (value) => Buffer.byteLength(value, "utf8");
+
+/**
+ * DG-472: why a figure's still cannot be returned, or null. The still is bounded as the dialect
+ * compile bounds it, with its messages: the figure contract (`checkSvgText` in figure mode, whose
+ * 256 KiB is counted in characters), then no size (`drawingSize`). The recipe build's
+ * `svgBytes` (UTF-8 bytes) is not applied to the still, so a still the dialect accepts is never
+ * refused here; it still bounds every recipe drawing and every frame. Each refusal is a
+ * `bad-figure` diagnostic at `figure`, never thrown.
+ */
+function stillProblem(svg, sidecar) {
+  const safe = checkSvgText(svg, { figure: true });
+  if (!safe.ok) return safe.message;
+  if (!drawingSize(svg)) return "it has no size";
+  // A defensive guard only: no figure the dialect accepts comes near it (its parts list is a few
+  // kilobytes at the model's part limits against 64 KiB), and it is reported as bad-figure too.
+  if (bytes(JSON.stringify(sidecar)) > BUILD_LIMITS.sidecarBytes)
+    return `its parts description is larger than ${BUILD_LIMITS.sidecarBytes} bytes`;
+  return null;
+}
+
+/** DG-472: the reason a frame is left out because the result would be too large. */
+export const FIGURE_FRAME_SIZE_REASON = `size: the result with this frame would be larger than ${ILLUSTRATION_BUILD_LIMITS.resultBytes} bytes; whole frames are left out from the last`;
+
+/**
+ * DG-472: a figure model's still and named frames (`buildFigure`), checked as the dialect compile
+ * checks the still. A still it refuses is a `bad-figure` diagnostic at `figure`. Every still the
+ * dialect accepts is returned: a frame over the SVG bound or refused by the figure contract is
+ * listed in `omitted`, and when the result would exceed `resultBytes`, whole frames are left out
+ * from the last (`FRAME_NAMES` order) with `FIGURE_FRAME_SIZE_REASON`. `validate: true` returns
+ * `{ ok, diagnostics }` only, so no drawing crosses from the worker.
+ */
+function checkedFigure({ figure, title, validate = false }) {
+  const built = buildFigure({ figure, title });
+  const why = built.ok ? stillProblem(built.svg, built.sidecar) : null;
+  const result = why
+    ? {
+        ok: false,
+        svg: null,
+        sidecar: null,
+        frames: null,
+        omitted: [],
+        diagnostics: [
+          {
+            code: "bad-figure",
+            path: "figure",
+            message: `figure: the still could not be drawn: ${why}`,
+          },
+        ],
+      }
+    : built;
+  if (validate) return { ok: result.ok, diagnostics: result.diagnostics };
+  if (!result.ok) return result;
+  const frames = {};
+  const omitted = [...result.omitted];
+  for (const [name, frame] of Object.entries(result.frames)) {
+    if (bytes(frame.svg) > BUILD_LIMITS.svgBytes) {
+      omitted.push({
+        name,
+        reason: `size: the frame is larger than ${BUILD_LIMITS.svgBytes} bytes`,
+      });
+      continue;
+    }
+    const safe = checkSvgText(frame.svg, { figure: true });
+    if (!safe.ok) {
+      omitted.push({ name, reason: `contract: ${safe.message}` });
+      continue;
+    }
+    frames[name] = frame;
+  }
+  const kept = Object.keys(frames);
+  const out = () => ({ ...result, frames, omitted: ordered(omitted) });
+  while (
+    kept.length &&
+    bytes(JSON.stringify(out())) > ILLUSTRATION_BUILD_LIMITS.resultBytes
+  ) {
+    const name = kept.pop();
+    delete frames[name];
+    omitted.push({ name, reason: FIGURE_FRAME_SIZE_REASON });
+  }
+  return out();
+}
+
+/** Omitted frames in `FRAME_NAMES` order, as `deriveFrames` lists them. */
+const ordered = (omitted) =>
+  [...omitted].sort(
+    (a, b) => FRAME_NAMES.indexOf(a.name) - FRAME_NAMES.indexOf(b.name),
+  );
+
+/** DG-472: the worker kind of a figure build (`checkedFigure`). */
+const FIGURE_WORKER = "atlas-figure-build-v1";
+
+if (!isMainThread && workerData?.kind === FIGURE_WORKER) {
+  try {
+    parentPort.postMessage({ result: checkedFigure(workerData.input) });
+  } catch (error) {
+    parentPort.postMessage({
+      error:
+        error instanceof IllustrationBuildError ? error.reason : "unavailable",
+    });
+  } finally {
+    parentPort.close();
+  }
+}
+
 if (!isMainThread && workerData?.kind === "atlas-illustration-build-v1") {
   try {
     parentPort.postMessage({
@@ -147,9 +259,9 @@ async function packPalette(themeProfile) {
 // Shared across service instances and API keys, keyed by tenant + subject.
 let inFlight = 0;
 const people = new Map();
-const defaultWorker = (input, palette) =>
+const defaultWorker = (input, palette, kind = "atlas-illustration-build-v1") =>
   new Worker(new URL(import.meta.url), {
-    workerData: { kind: "atlas-illustration-build-v1", input, palette },
+    workerData: { kind, input, palette },
     env: {},
     execArgv: [],
     resourceLimits: {
@@ -169,6 +281,11 @@ const defaultWorker = (input, palette) =>
  * and the three line tones under `atlas-line/1`, DG-471), from the
  * theme in use (the pack's content theme); it runs here, on the main thread, so the worker still
  * imports only the pure toolkit and receives the colours as data. Never a request field.
+ * DG-472: a call with `figure` (an `atlas-figure/1` model, optional `title`) builds the model's
+ * still and named frames instead (`checkedFigure`), with the same authorization, admission,
+ * time and size bounds, no palette, and the worker kind `atlas-figure-build-v1`
+ * (`workerFactory(call, null, kind)`; `validate: true` in the call when validating, so only
+ * `{ ok, diagnostics }` comes back). A call with both `input` and `figure` is refused.
  */
 export function createIllustrationBuildServices({
   authorize,
@@ -188,14 +305,24 @@ export function createIllustrationBuildServices({
   const active = new Set();
   let disposed = false;
 
-  async function run({ actor, input, signal } = {}) {
+  async function run(call = {}, { validate = false } = {}) {
+    const { actor, input, signal } = call;
     if (!actor?.id || !actor?.tenantId)
       throw new StoreError("authentication-required");
     await authorize({ actor });
     if (disposed) throw new IllustrationBuildError("unavailable");
     if (signal?.aborted) throw new IllustrationBuildError("cancelled");
-    const validation = preflightIllustrationInput(input);
-    if (!validation.ok) return { ...validation, svg: null, sidecar: null };
+    const figure = Object.hasOwn(call, "figure");
+    let validation;
+    let figureCall;
+    if (figure) {
+      figureCall = figureBuildInput(call);
+      if (!figureCall.ok || Object.hasOwn(call, "input"))
+        throw new IllustrationBuildError("invalid-input");
+    } else {
+      validation = preflightIllustrationInput(input);
+      if (!validation.ok) return { ...validation, svg: null, sidecar: null };
+    }
     const person = JSON.stringify([actor.tenantId, actor.id]);
     if (
       inFlight >= ILLUSTRATION_BUILD_LIMITS.workers ||
@@ -207,15 +334,17 @@ export function createIllustrationBuildServices({
     people.set(person, (people.get(person) ?? 0) + 1);
     let worker;
     try {
-      let colours;
-      try {
-        colours = await palette(validation.normalizedInput.themeProfile);
-      } catch {
-        throw new IllustrationBuildError("unavailable");
+      let colours = null;
+      if (!figure) {
+        try {
+          colours = await palette(validation.normalizedInput.themeProfile);
+        } catch {
+          throw new IllustrationBuildError("unavailable");
+        }
+        // Disposal or an abort while the colours load cancels this call, as it would a running one.
+        if (disposed || signal?.aborted)
+          throw new IllustrationBuildError("cancelled");
       }
-      // Disposal or an abort while the colours load cancels this call, as it would a running one.
-      if (disposed || signal?.aborted)
-        throw new IllustrationBuildError("cancelled");
       const result = await new Promise((resolve, reject) => {
         let finishing = false;
         let timer;
@@ -246,7 +375,17 @@ export function createIllustrationBuildServices({
         }, timeoutMs);
         signal?.addEventListener("abort", abort, { once: true });
         try {
-          worker = workerFactory(validation.normalizedInput, colours);
+          worker = figure
+            ? workerFactory(
+                {
+                  figure: figureCall.figure,
+                  title: figureCall.title,
+                  ...(validate ? { validate: true } : {}),
+                },
+                null,
+                FIGURE_WORKER,
+              )
+            : workerFactory(validation.normalizedInput, colours);
           // Do not buffer accidental worker output or reveal input through logs.
           worker.stdout?.resume();
           worker.stderr?.resume();
@@ -296,7 +435,8 @@ export function createIllustrationBuildServices({
       preview: { delivery: "inline", retained: false },
     }),
     validate: async (input) => {
-      const result = await run(input);
+      // DG-472: a figure's validation brings back no drawing (`checkedFigure`).
+      const result = await run(input, { validate: true });
       return { valid: result.ok, diagnostics: result.diagnostics };
     },
     dispose() {

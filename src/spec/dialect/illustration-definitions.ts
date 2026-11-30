@@ -1,7 +1,8 @@
 /**
  * DG-174 — the illustration vocabulary's field definitions (docs/dialect-v2.md §14). A
  * `diagram: "2"`, `kind: illustration` file is checked with ROOT_DEF_ILLUSTRATION: the v2 root
- * plus `projection`, `elements`, `arrows`, (DG-182, iso) `scene` and (DG-183) `svg` with `parts`. List items are open here and checked entry by entry
+ * plus `projection`, `elements`, `arrows`, (DG-182, iso) `scene`, (DG-183) `svg` with `parts` and
+ * (DG-472) `figure`, a figure model, with `parts`. List items are open here and checked entry by entry
  * (ELEMENT_DEF and its per-type key table, ARROW_DEF), so one bad entry does not hide the others.
  * React-free.
  */
@@ -474,6 +475,7 @@ export interface RootInputIllustration extends RootInputV2 {
   scene?: Record<string, unknown>;
   svg?: string;
   parts?: Record<string, unknown>;
+  figure?: Record<string, unknown>;
 }
 
 export const ROOT_DEF_ILLUSTRATION = defineComponent<RootInputIllustration>()({
@@ -522,6 +524,14 @@ export const ROOT_DEF_ILLUSTRATION = defineComponent<RootInputIllustration>()({
       open: true,
       description:
         "With svg: a title and documentation for each data-part id of the drawing (its hover card). Story targets, notes and callouts name those ids.",
+    }),
+    // DG-472: a figure model instead of elements; checked in normalize-illustration-figure.ts
+    // by the model's own validator (src/illustration/figure/model.mjs).
+    figure: field.object({
+      fields: {},
+      open: true,
+      description:
+        "A figure model instead of elements, arrows, a scene or svg: an object described as data (model: atlas-figure/1, intro, hero, parts, dense). Atlas derives the still from it in the line look; the still is never written in the file. Each model part is one named part: the root parts documents it by id, and story targets, notes and callouts name it.",
     }),
   },
   codeOnly: [],

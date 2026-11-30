@@ -19,6 +19,11 @@ import {
 } from "./illustration-definitions";
 import { ISO_MAX_DETAILS } from "./illustration-iso";
 import {
+  FIGURE_LIMITS,
+  FIGURE_MODEL,
+  FIGURE_WORDS,
+} from "../../illustration/figure/model.mjs";
+import {
   ILLUSTRATION_ARROW_PATTERN,
   ILLUSTRATION_COMMON_KEYS,
   ILLUSTRATION_DETAIL_PRESETS,
@@ -130,6 +135,322 @@ function detailSchema(): JsonSchema {
   };
 }
 
+/**
+ * DG-472: a figure model's `$defs`, from the model's own bounds and word lists
+ * (`src/illustration/figure/model.mjs`), so the schema and the validator cannot drift. The
+ * schema checks shape, words and plain bounds; what depends on more than one field (mounting
+ * order and cycles, the hero family, a mark inside its face, a seated part, the crease share)
+ * is the validator's alone.
+ */
+function figureSchemas(): Record<string, JsonSchema> {
+  const L = FIGURE_LIMITS;
+  const coord = (description?: string): JsonSchema => ({
+    type: "number",
+    minimum: -L.coordinate,
+    maximum: L.coordinate,
+    ...(description ? { description } : {}),
+  });
+  const tuple = (n: number, description: string): JsonSchema => ({
+    type: "array",
+    items: coord(),
+    minItems: n,
+    maxItems: n,
+    description,
+  });
+  const words = (values: readonly string[], description: string) => ({
+    type: "string",
+    enum: [...values],
+    description,
+  });
+  const id = (description: string): JsonSchema => ({
+    type: "string",
+    pattern: ILLUSTRATION_PART_ID_RE.source,
+    description,
+  });
+  const radius = (description: string): JsonSchema => ({
+    type: "number",
+    exclusiveMinimum: 0,
+    maximum: L.coordinate,
+    description,
+  });
+  const rrect = tuple(
+    4,
+    "A rounded rectangle [u0, v0, u1, v1] in model units, u1 above u0 and v1 above v0.",
+  );
+  const r: JsonSchema = {
+    type: "number",
+    minimum: 0,
+    description:
+      "With rrect: the corner radius, at most half the shorter side (default 0, a sharp box).",
+  };
+  const at = tuple(2, "With circle: its centre [u, v] in model units.");
+  /** Exactly one of `keys`, each declared in its branch for Ajv's strictRequired. */
+  const oneOf = (keys: readonly string[]): JsonSchema[] =>
+    keys.map((key) => ({ properties: { [key]: true }, required: [key] }));
+  const pairs = (fields: Record<string, string>) => ({
+    dependentRequired: Object.fromEntries(
+      Object.entries(fields).map(([key, needs]) => [key, [needs]]),
+    ),
+  });
+  return {
+    rootIllustrationFigure: {
+      type: "object",
+      description: `A figure model instead of elements, arrows, a scene or svg: an object described as data (${FIGURE_MODEL}). Atlas derives the still from it in the line look; the still is never written in the file. At most ${L.parts} parts, ${L.solids} solids and ${L.states} states per part. The root parts documents each model part by id; story targets, notes and callouts name those ids.`,
+      properties: {
+        model: {
+          const: FIGURE_MODEL,
+          description: `The model identifier: ${FIGURE_MODEL}.`,
+        },
+        intro: words(
+          FIGURE_WORDS.intro,
+          "How it first appears: stack (each part arrives along its mounts.from, the hero last), draw (its lines draw on) or none.",
+        ),
+        hero: {
+          anyOf: [
+            id("The hero: the one part that has states."),
+            {
+              type: "array",
+              items: {
+                type: "string",
+                pattern: ILLUSTRATION_PART_ID_RE.source,
+              },
+              minItems: L.family[0],
+              maxItems: L.family[1],
+              uniqueItems: true,
+              description: `A hero family: ${L.family[0]} to ${L.family[1]} part ids of identical parts (the same solids up to a move, the same states, on and clock), each acting alone.`,
+            },
+          ],
+          description:
+            "The hero part's id, or a list of ids naming one hero family. The hero is drawn in the hero drawing and takes no tone.",
+        },
+        parts: {
+          type: "array",
+          minItems: 1,
+          maxItems: L.parts,
+          items: { $ref: "#/$defs/illFigurePart" },
+          description: `The parts, at most ${L.parts}. The first is the root and mounts on nothing; every later part mounts on an earlier one.`,
+        },
+        dense: {
+          type: "boolean",
+          description: `true when the figure has more than ${L.dense} solids (repeats counted), as the line look requires.`,
+        },
+      },
+      required: ["model", "intro", "hero", "parts"],
+      additionalProperties: false,
+    },
+    illFigurePart: {
+      type: "object",
+      description: "One part of a figure model: one named part of the still.",
+      properties: {
+        id: id(
+          "The part's id: the still's part id, named by the root parts, story targets, notes and callouts.",
+        ),
+        mounts: {
+          type: "object",
+          description:
+            "What the part mounts on (required on every part but the first): an earlier part and the face it is seated on.",
+          properties: {
+            on: id("The id of an earlier part."),
+            from: {
+              anyOf: [
+                words(FIGURE_WORDS.from, "up (+z), front (+y) or side (+x)."),
+                {
+                  type: "array",
+                  items: { type: "number", minimum: -1, maximum: 1 },
+                  minItems: 3,
+                  maxItems: 3,
+                  description:
+                    "A unit axis vector: one of [±1, 0, 0], [0, ±1, 0], [0, 0, ±1].",
+                },
+              ],
+              description:
+                "The face of that part it is seated on, by its outward direction: up, front, side, or a unit axis vector.",
+            },
+          },
+          required: ["on", "from"],
+          additionalProperties: false,
+        },
+        solids: {
+          type: "array",
+          minItems: 1,
+          maxItems: L.solids,
+          items: { $ref: "#/$defs/illFigureSolid" },
+          description: `The part's solids; at most ${L.solids} in the figure, repeats counted.`,
+        },
+        tone: words(
+          FIGURE_WORDS.tone,
+          "A part that is not the hero: edge (the default outline), mid or lo (lighter).",
+        ),
+        states: {
+          type: "object",
+          minProperties: 1,
+          maxProperties: L.states,
+          propertyNames: {
+            pattern: ILLUSTRATION_PART_ID_RE.source,
+            not: { const: "rest" },
+          },
+          additionalProperties: { $ref: "#/$defs/illFigureState" },
+          description: `The hero's named poses, at most ${L.states}; rest is the pose every part returns to and names no state. Parts mounted on the hero follow it.`,
+        },
+        on: {
+          type: "object",
+          minProperties: 1,
+          properties: {
+            hover: {
+              type: "string",
+              description: "The state the part takes while pointed at.",
+            },
+            click: {
+              anyOf: [
+                {
+                  type: "string",
+                  description:
+                    "The state a click takes it to, kept until the pointer leaves.",
+                },
+                {
+                  type: "object",
+                  properties: {
+                    to: {
+                      type: "string",
+                      description: "The state a click takes it to.",
+                    },
+                    hold: {
+                      type: "integer",
+                      minimum: L.hold[0],
+                      maximum: L.hold[1],
+                      description: `How long it holds that state, in milliseconds (${L.hold[0]} to ${L.hold[1]}), before returning to rest.`,
+                    },
+                  },
+                  required: ["to", "hold"],
+                  additionalProperties: false,
+                },
+              ],
+              description:
+                "A state name, or { to, hold } to return after hold milliseconds.",
+            },
+          },
+          additionalProperties: false,
+          description:
+            "With states: the pointer events, hover and click, each naming a state of this part.",
+        },
+        clock: words(
+          FIGURE_WORDS.clock,
+          "With states (required there): how the part moves between poses, tween or spring.",
+        ),
+      },
+      required: ["id", "solids"],
+      additionalProperties: false,
+    },
+    illFigureSolid: {
+      type: "object",
+      description:
+        "A solid: one footprint (rrect, circle or polygon) extruded along axis over span, in model units.",
+      properties: {
+        rrect,
+        r,
+        circle: radius("A circle's radius; at places it."),
+        at,
+        polygon: {
+          type: "array",
+          items: tuple(2, "A point [u, v]."),
+          minItems: L.polygon[0],
+          maxItems: L.polygon[1],
+          description: `A simple polygon of ${L.polygon[0]} to ${L.polygon[1]} points [u, v].`,
+        },
+        axis: words(
+          FIGURE_WORDS.axis,
+          "The extrusion axis (default z): the footprint's (u, v) is (x, y) along z, (y, z) along x, (x, z) along y.",
+        ),
+        span: tuple(
+          2,
+          "[start, end] along the axis, end above start. Required.",
+        ),
+        crease: {
+          type: "number",
+          exclusiveMinimum: 0,
+          description:
+            "The line look's inset ring on an upright solid's top (axis z), under half the footprint's shorter side; not on a repeat.",
+        },
+        marks: {
+          type: "array",
+          minItems: 1,
+          maxItems: L.marks,
+          items: { $ref: "#/$defs/illFigureMark" },
+          description: `Flat marks on one face, drawn thin; at most ${L.marks} in the figure, not on a repeat, never text.`,
+        },
+        repeat: {
+          type: "object",
+          properties: {
+            count: {
+              type: "integer",
+              minimum: L.repeat[0],
+              maximum: L.repeat[1],
+              description: `How many copies (${L.repeat[0]} to ${L.repeat[1]}).`,
+            },
+            step: tuple(3, "The move [dx, dy, dz] from one copy to the next."),
+          },
+          required: ["count", "step"],
+          additionalProperties: false,
+          description: "Copies of the solid, each moved by step.",
+        },
+      },
+      required: ["span"],
+      additionalProperties: false,
+      oneOf: oneOf(["rrect", "circle", "polygon"]),
+      ...pairs({ r: "rrect", at: "circle", circle: "at" }),
+    },
+    illFigureMark: {
+      type: "object",
+      description:
+        "A flat mark on one face of its solid, in model units in the face's plane: one shape.",
+      properties: {
+        face: words(FIGURE_WORDS.face, "The face: up, front or side."),
+        line: {
+          type: "array",
+          items: tuple(2, "An end [u, v]."),
+          minItems: 2,
+          maxItems: 2,
+          description: "A line between two different points.",
+        },
+        rrect,
+        r,
+        circle: radius("A dot's radius; at places it."),
+        at: tuple(2, "With circle: its centre [u, v]."),
+      },
+      required: ["face"],
+      additionalProperties: false,
+      oneOf: oneOf(["line", "rrect", "circle"]),
+      ...pairs({ r: "rrect", at: "circle", circle: "at" }),
+    },
+    illFigureState: {
+      type: "object",
+      minProperties: 1,
+      properties: {
+        move: tuple(3, "A move [dx, dy, dz] in model units."),
+        turn: {
+          type: "object",
+          properties: {
+            about: tuple(3, "A point on the turning line [x, y, z]."),
+            axis: words(FIGURE_WORDS.axis, "The line's direction: x, y or z."),
+            degrees: {
+              type: "number",
+              minimum: -L.degrees,
+              maximum: L.degrees,
+              description:
+                "The turn in degrees, right-hand rule about the positive axis.",
+            },
+          },
+          required: ["about", "axis", "degrees"],
+          additionalProperties: false,
+          description: "A turn about a line; applied before the move.",
+        },
+      },
+      additionalProperties: false,
+      description: "A pose: a move, a turn or both.",
+    },
+  };
+}
+
 export function illustrationSchemas(): IllustrationSchemas {
   const root = props(toJsonSchema(ROOT_DEF_ILLUSTRATION));
   const list = (key: string, item: string): JsonSchema => {
@@ -173,6 +494,8 @@ export function illustrationSchemas(): IllustrationSchemas {
       scene: { $ref: "#/$defs/rootIllustrationScene" },
       svg: { $ref: "#/$defs/rootIllustrationSvg" },
       parts: { $ref: "#/$defs/rootIllustrationParts" },
+      // DG-472: a figure model.
+      figure: { $ref: "#/$defs/rootIllustrationFigure" },
     },
     defs: {
       rootIllustrationArrows: list("arrows", "illArrowItem"),
@@ -202,6 +525,8 @@ export function illustrationSchemas(): IllustrationSchemas {
           additionalProperties: false,
         },
       },
+      // DG-472: a figure model, its parts, solids, marks and states.
+      ...figureSchemas(),
       illElement: {
         ...element,
         properties: {

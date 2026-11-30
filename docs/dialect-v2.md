@@ -2291,6 +2291,7 @@ story:
 | `projection` | `flat` (the default) or `iso` (section 15).                     |
 | `elements`   | The figure's elements, drawn in file order (later ones on top). |
 | `arrows`     | Arrows between shapes, drawn after every element.               |
+| `figure`     | A figure model instead of elements and arrows (section 16).     |
 
 The architecture, sequence, process, tree and ERD keys (`zones`, `nodes`, `flows`, `direction`,
 `nodeStyle`, `visual`, `items`, `labelMode`, `labelPlacement`, `acts`) are `not-for-kind`. `title`,
@@ -2718,3 +2719,130 @@ scene:
 Isometric `label`, `caption`, `card` and `hexagon` elements accept `textPlane: top` to
 project their text onto the top surface. The default, `textPlane: screen`, preserves upright
 text and existing diagrams. This changes the text basis, not the element's placement or ID.
+
+## 16. Figure models (DG-472)
+
+An illustration may be described as an object instead of placed or drawn: the root `figure` holds
+one `atlas-figure/1` model (solids, how the parts mount on one another, one hero or one hero
+family and its states), and `parts` documents the model's parts. Atlas derives the still from the
+model in the line look. A figure is the whole figure: exactly one of the four bodies `elements`
+(with `arrows`), `scene`, `svg` and `figure` is written.
+
+```yaml
+diagram: "2"
+kind: illustration
+title: A crate with a lid
+figure:
+  model: atlas-figure/1
+  intro: stack
+  hero: lid
+  parts:
+    - id: body
+      solids:
+        - rrect: [-60, -40, 60, 40]
+          r: 6
+          span: [0, 48]
+          marks:
+            - { face: front, rrect: [-24, 16, 24, 34], r: 2 }
+    - id: lid
+      mounts: { on: body, from: up }
+      solids:
+        - { rrect: [-63, -43, 63, 43], r: 7, span: [48, 57], crease: 2.6 }
+      states:
+        lift: { move: [0, 0, 4] }
+        off: { move: [0, 0, 16] }
+      on: { hover: lift, click: { to: off, hold: 800 } }
+      clock: tween
+parts:
+  body: { title: Crate }
+  lid: { title: Lid, documentation: Lifts off to show what the crate holds. }
+story:
+  steps:
+    - {
+        title: The lid,
+        targets: [lid],
+        callouts: [{ at: body, text: Holds the parts. }],
+      }
+```
+
+Six worked models: `src/illustration/figure/models/*.figure.yaml`.
+
+### 16.1 The model
+
+A model is data. Every value is a number, a part or state id, a word from a closed list, or (only
+`dense`) `true` or `false`. There are no expressions, no script, no reference outside the file,
+no colour and no timing value other than `hold`. An unknown field is refused at every level.
+
+| Field                | Value                                                                                                                                                                                                                 |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`              | `atlas-figure/1` (required).                                                                                                                                                                                          |
+| `intro`              | `stack` (each part arrives along its `mounts.from`, the hero last), `draw` (its lines draw on) or `none` (required).                                                                                                  |
+| `hero`               | One part id, or a hero family: a list of 2 to 12 part ids with the same solids up to a move and the same states, `on` and `clock` (required).                                                                         |
+| `parts`              | 1 to 24 parts (required). The first is the root and mounts on nothing; every other part mounts on one earlier part, without a cycle.                                                                                  |
+| `dense`              | `true` when the figure has more than 16 solids (repeats counted).                                                                                                                                                     |
+| part `id`            | A part id (`[A-Za-z][A-Za-z0-9_-]{0,63}`), unique in the figure.                                                                                                                                                      |
+| part `mounts`        | `{ on: <part id>, from: up \| front \| side \| [x, y, z] }`: the part it rests on and the direction it arrives from (a word, or a unit axis vector: one of `[±1, 0, 0]`, `[0, ±1, 0]`, `[0, 0, ±1]`).                 |
+| part `solids`        | 1 or more solids; at most 80 in the figure, repeats counted.                                                                                                                                                          |
+| part `tone`          | `edge`, `mid` or `lo`. The hero takes no tone.                                                                                                                                                                        |
+| part `states`        | Only on the hero or a part of its family: 1 to 4 named poses `{ move: [x, y, z], turn: { about: [x, y, z], axis: x \| y \| z, degrees } }`. `rest` is the pose every part returns to and is not a state name.         |
+| part `on`            | `{ hover: <state>, click: <state> \| { to: <state>, hold: 0..5000 } }`; `hold` is milliseconds.                                                                                                                       |
+| part `clock`         | `tween` or `spring`.                                                                                                                                                                                                  |
+| solid footprint      | Exactly one of `rrect: [x0, y0, x1, y1]` (with optional corner `r`), `circle: <radius>` with `at: [x, y]`, or `polygon:` 3 to 64 points `[x, y]`.                                                                     |
+| solid `axis`, `span` | The axis it is extruded along (`x`, `y` or `z`, default `z`) and the extent `[from, to]` along it.                                                                                                                    |
+| solid `crease`       | A number: the ring drawn round an upright solid's top (axis `z` only, never on a repeated solid; under half the footprint's shorter side).                                                                            |
+| solid `marks`        | Line drawings on one face (a `line` has exactly two ends, and they differ): `{ face: up \| front \| side, line: [[x, y], [x, y]] \| rrect: […] (with `r`) \| circle: <radius> with `at` }`; at most 32 in the figure. |
+| solid `repeat`       | `{ count: 2..24, step: [x, y, z] }`: the solid repeated along a step.                                                                                                                                                 |
+
+Every coordinate, radius, move and step lies within plus or minus 1000 model units; `degrees`
+within plus or minus 360. The still's geometry is checked too: a part rests on the face it mounts
+on, and no state pushes a part into the part it mounts on.
+
+### 16.2 The still is derived
+
+The still is never written in the file and never stored beside the model: the normalized document
+keeps the model exactly as written, and the compile derives the still from it, the same still for
+the same model and title. The figure node's data carries it as a free drawing's does (section
+14.9: `svg`, `parts`, `partCount`), so the canvas, the published viewer and an exported view draw
+it through the free drawing's path; the viewer manifest keeps `figure` and `parts`. A refused
+model is not derived (`svg` is empty). The still's accessible name (its root label and title) is
+the figure's title without what the figure contract refuses in an attribute value (colons, hidden
+characters, characters XML does not allow, backslashes; brackets become square brackets), at most
+160 characters, while the figure keeps the title as written.
+
+Named frames (the assembly part of the way through, the hero in its click state) are not part of
+the file format. The hosted build tools return them with the still, in the response only
+([hosted MCP tools](managed-mcp.md)).
+
+### 16.3 Parts, stories and notes
+
+Each model part is a named part of the figure: hover, keyboard focus, story highlights and
+callouts work on it. `parts.<id>` takes `title` and `documentation` (Markdown), shown in the part's
+hover card. A `parts` key that names no model part is `unknown-part`, with the nearest id as a
+quick fix. A story target, a callout's `at` and a note's `at` must be a model part id, else
+`unknown-story-target` or `unknown-note-target` (`The figure has no part "…"`, with the nearest
+id).
+
+### 16.4 Refusals
+
+- `figure` beside `elements`, `arrows`, `scene` or `svg` is a `bad-figure` error on that key.
+- `figure` that is not a mapping is `wrong-type`.
+- `projection` beside `figure` is accepted and ignored, as beside a free drawing: the still is
+  always drawn at the line look's camera.
+- Every finding of the model and of its still's geometry is a `bad-figure` error on the field it
+  names, for example `figure.parts[2].mounts.on` for a mounting cycle or
+  `figure.parts[0].solids[0].repeat.count` for a count out of bounds. The message begins with that
+  path. Nothing in a figure throws; every refusal is an issue.
+- A still the figure contract (section 14.9) refuses, or one with no size, is a `bad-figure` error at
+  `figure`, and its `svg` is empty.
+
+| Code           | Severity | Message (template)                                                                                           |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `bad-figure`   | error    | `<path>: <what is wrong>`; or `A figure model (figure) is the whole figure; remove <key>, or remove figure.` |
+| `unknown-part` | error    | `The figure has no part "<id>"; did you mean "<near>"?` (on the `parts` key)                                 |
+
+### 16.5 Not in version 1
+
+A part that follows the pointer continuously, cut-outs and openings, more than one hero family,
+free curves, text on a face, camera moves written in the file, and choosing the hero drawing
+(accent line, dark line, solid accent) in the file. The still always draws the hero in the kit's
+default, the accent line: its outline in the accent token, its faces paper like every other part.

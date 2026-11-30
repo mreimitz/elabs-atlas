@@ -952,3 +952,75 @@ test("single sends (DG-403 B2): a person adapter with only a BCC send cannot sen
   assert.equal(canSendMail(none), false);
   assert.equal(canSendMail(none, { bulk: true }), false);
 });
+
+test("invitation recipient (DG-398): smtp delivers to the invitation's address; graph-delegated and none never send it; a malformed or mixed recipient is refused", async (t) => {
+  const h = await smtpHarness(t);
+  const message = fiveMessages().invitation;
+  const invited = "new.person@example.invalid";
+  assert.deepEqual(
+    await sendThroughMail(h.mail, {
+      from: { kind: "system" },
+      to: { invitation: invited },
+      message,
+    }),
+    { status: "sent", address: invited },
+  );
+  assert.equal(h.receiver.messages.length, 1);
+  const got = received(h.receiver.messages[0]);
+  assert.deepEqual(got.to, [invited]);
+  assert.equal(got.from, "atlas@example.invalid");
+  for (const to of [
+    { invitation: "Name <new.person@example.invalid>" },
+    { invitation: "new.person@example.invalid\r\nBcc: x@example.invalid" },
+    { invitation: "nobody" },
+    { invitation: invited, objectId: RECIPIENT_ID },
+  ])
+    await assert.rejects(
+      h.mail.send({
+        from: { kind: "system" },
+        to,
+        subject: message.subject,
+        html: message.html,
+      }),
+      TypeError,
+    );
+  await assert.rejects(
+    h.mail.send({
+      from: { kind: "system" },
+      to: { sender: true, invitation: invited },
+      bcc: [RECIPIENT_ID],
+      subject: message.subject,
+      html: message.html,
+    }),
+    TypeError,
+  );
+  assert.equal(h.receiver.messages.length, 1);
+  const sent = [];
+  const graph = createMail({
+    config: { adapter: "graph-delegated" },
+    identityKind: "entra",
+    directory: memberDirectory({
+      sendMail: async (args) => {
+        sent.push(args);
+        return { status: "sent", address: invited };
+      },
+    }),
+  });
+  assert.deepEqual(
+    await sendThroughMail(graph, {
+      from: { kind: "person", subjectId: SENDER_ID },
+      to: { invitation: invited },
+      message,
+    }),
+    { status: "unavailable" },
+  );
+  assert.deepEqual(sent, []);
+  assert.deepEqual(
+    await sendThroughMail(createNoMail(), {
+      from: { kind: "system" },
+      to: { invitation: invited },
+      message,
+    }),
+    { status: "unavailable" },
+  );
+});

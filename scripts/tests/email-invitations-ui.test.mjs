@@ -170,6 +170,48 @@ test("the parsers accept exactly the contract's EmailInvitation and page, and re
   );
 });
 
+// DG-398 (contract 1.36.0): the create answer names how the sign-in link went out and, unless
+// Atlas emailed it, the link to copy.
+test("the create answer's parser reads exactly the contract's EmailInvitationCreated", async () => {
+  const valid = managedValidator("EmailInvitationCreated");
+  const item = invitationOf();
+  const link = `https://atlas.example.test/sign-in#invitation=${item.id}.${"A".repeat(43)}`;
+  for (const created of [
+    { ...item, delivery: "sent" },
+    { ...item, delivery: "copy-link", link },
+    { ...item, delivery: "not-sent", link },
+  ]) {
+    assert.equal(valid(created), true, JSON.stringify(valid.errors));
+    assert.deepEqual(
+      settings.adminGuards.parseEmailInvitationCreated(created),
+      created,
+    );
+  }
+  // The older answer (no delivery) still reads; the contract now requires it.
+  assert.equal(valid(item), false);
+  assert.deepEqual(
+    settings.adminGuards.parseEmailInvitationCreated(item),
+    item,
+  );
+  for (const bad of [
+    { ...item, delivery: "mailed" },
+    { ...item, delivery: "copy-link", link: "javascript:alert(1)" },
+    { ...item, delivery: "copy-link", link: 7 },
+    { ...item, delivery: "sent", extra: 1 },
+  ])
+    assert.throws(
+      () => settings.adminGuards.parseEmailInvitationCreated(bad),
+      /Unexpected managed response/,
+      JSON.stringify(bad),
+    );
+  const created = { ...item, delivery: "copy-link", link };
+  const scripted = script({
+    "GET /api/auth/csrf": csrf,
+    "POST /api/v1/admin/email-invitations": () => respond(201, created),
+  });
+  assert.deepEqual(await scripted.client.inviteEmail(item.email), created);
+});
+
 test("the client lists, creates and cancels; both writes carry the CSRF token, none an If-Match", async () => {
   const item = invitationOf();
   const scripted = script({

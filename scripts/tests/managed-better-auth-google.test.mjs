@@ -615,11 +615,13 @@ test("google: an email that already signs in with a password is refused with a p
   }
 });
 
-test("B2: GET methods names exactly google and passkey, no-store; Google follows the keys", async (t) => {
+// DG-398 (1.36.0) added `passwordReset` to the exact answer: false here, where no mail port is
+// attached (managed-better-auth-invitation.test.mjs covers true).
+test("B2: GET methods names exactly google, passkey and passwordReset, no-store; Google follows the keys", async (t) => {
   stubGoogle(t, { current: {} });
   for (const [google, expected] of [
-    [GOOGLE, { google: true, passkey: true }],
-    [null, { google: false, passkey: true }],
+    [GOOGLE, { google: true, passkey: true, passwordReset: false }],
+    [null, { google: false, passkey: true, passwordReset: false }],
   ]) {
     const f = setup({ google });
     t.after(() => f.engine.close());

@@ -317,6 +317,9 @@ function servicesFrom(env) {
     // with that kind; its pool size, absent, is the adapter's default (3).
     if (env.ATLAS_IDENTITY_PROVIDER === "better-auth") {
       identity.secret = env[AUTH_SECRET_ENVIRONMENT];
+      // DG-398: the admission form (loadManagedConfig already refused a
+      // value it does not enforce).
+      identity.admissionPolicy = admissionPolicyFor(env);
       if (present(env[IDENTITY_POOL_ENVIRONMENT]))
         identity.poolMax = integer(env[IDENTITY_POOL_ENVIRONMENT]);
       if (
@@ -510,6 +513,53 @@ export function releaseFromEnv(env = process.env) {
   });
 }
 
+/** DG-398: the setting that names how people are admitted. */
+export const ADMISSION_POLICY_ENVIRONMENT = "ATLAS_ADMISSION_POLICY";
+/**
+ * DG-398 (owner decision 2026-11-21): the admission forms Atlas builds.
+ * `invitation` (an administrator invites an address; the invited person
+ * accepts a link or signs in with Google under that address) for Better Auth
+ * without single sign-on; `directory-groups` (membership of an approved
+ * directory group) for Entra, the development identity and Better Auth with
+ * single sign-on. `domain` and `open` are not built, and no setting admits
+ * everyone.
+ */
+export const ADMISSION_POLICIES = Object.freeze([
+  "directory-groups",
+  "invitation",
+]);
+
+/**
+ * DG-398: the deployment's admission form. Unset, empty or blank means the
+ * form its sign-in method has; a set value must name that same form, so a
+ * deployment never starts with no form, with an unbuilt one (`domain`,
+ * `open`), or with one its sign-in method cannot enforce. Throws a
+ * ManagedConfigError naming the setting; the value (not a secret) is named
+ * up to 64 characters.
+ */
+export function admissionPolicyFor(env = process.env) {
+  const sso =
+    env.ATLAS_IDENTITY_PROVIDER === "better-auth" &&
+    Object.values(BETTER_AUTH_SSO_ENVIRONMENT).some((name) =>
+      present(env[name]),
+    );
+  const expected =
+    env.ATLAS_IDENTITY_PROVIDER === "better-auth" && !sso
+      ? "invitation"
+      : "directory-groups";
+  const set = env[ADMISSION_POLICY_ENVIRONMENT];
+  if (typeof set !== "string" || set.trim() === "") return expected;
+  const value = set.trim();
+  if (value === expected) return expected;
+  const shown = JSON.stringify(value.slice(0, 64));
+  throw new ManagedConfigError(
+    ADMISSION_POLICIES.includes(value)
+      ? `ATLAS_ADMISSION_POLICY is set to ${shown}, which this sign-in method does not enforce. Set it to ${expected}, or unset it for the default.`
+      : `ATLAS_ADMISSION_POLICY is set to ${shown}, which is not an admission form Atlas builds. Set it to ${expected}, or unset it for the default.`,
+    { setting: ADMISSION_POLICY_ENVIRONMENT, value: value.slice(0, 64) },
+  );
+}
+
 /** Environment config is deployment metadata, never identity or readiness proof. */
 export function loadManagedConfig(env = process.env) {
   const host = env.ATLAS_HOST ?? "127.0.0.1";
@@ -582,6 +632,9 @@ export function loadManagedConfig(env = process.env) {
         `${ssoMissing} is not set. Single sign-on needs ATLAS_AUTH_SSO_ISSUER, ATLAS_AUTH_SSO_CLIENT_ID, ATLAS_AUTH_SSO_CLIENT_SECRET and ATLAS_AUTH_SSO_ADMISSION_GROUPS; set ${ssoMissing}, or unset every ATLAS_AUTH_SSO_ key for no single sign-on.`,
       );
   }
+  // DG-398 (owner 2026-11-21): every deployment admits by exactly one form,
+  // and a value Atlas does not build stops the start, naming the key.
+  admissionPolicyFor(env);
   // Non-enumerable: service inputs carry secrets and must never be serialized,
   // spread into logs, or copied by accident.
   Object.defineProperty(config, "services", {

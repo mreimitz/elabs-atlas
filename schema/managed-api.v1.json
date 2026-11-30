@@ -12821,7 +12821,7 @@
       "post": {
         "operationId": "inviteEmail",
         "summary": "invite a person by email address",
-        "description": "DG-397 B3 (contract 1.30.0, owner decision 2026-11-30). Only on a personal sign-in deployment (ATLAS_IDENTITY_PROVIDER=better-auth); with another identity kind 503 service-unavailable. Administrators only; anyone else gets 404 not-found, decided before the request is examined. Records an open invitation for the address (trimmed, compared case-insensitively, stored lower case). The person's first Google sign-in with that address, marked verified by Google, creates their engine account and consumes the invitation: in one Atlas transaction the person is recorded (identity_provider better-auth, object ID = the engine user's ID) with an ordinary invitation (AdminUser.invitation) by the inviting administrator, audited admin.email-invitation.accept. Without an open invitation the engine creates no account and leaves no row (the owner account comes from setup). A second open invitation for the same address is 409 conflict; a malformed address 400 invalid-input. No email is sent (DG-398). Audited (admin.email-invitation.create, the invitation's ID, never the address).",
+        "description": "DG-397 B3 (contract 1.30.0, owner decision 2026-11-30). Only on a personal sign-in deployment (ATLAS_IDENTITY_PROVIDER=better-auth); with another identity kind 503 service-unavailable. Administrators only; anyone else gets 404 not-found, decided before the request is examined. Records an open invitation for the address (trimmed, compared case-insensitively, stored lower case). The person's first Google sign-in with that address, marked verified by Google, creates their engine account and consumes the invitation: in one Atlas transaction the person is recorded (identity_provider better-auth, object ID = the engine user's ID) with an ordinary invitation (AdminUser.invitation) by the inviting administrator, audited admin.email-invitation.accept. Without an open invitation the engine creates no account and leaves no row (the owner account comes from setup). A second open invitation for the same address is 409 conflict; a malformed address 400 invalid-input. Since contract 1.36.0 (DG-398) the answer is EmailInvitationCreated: the invitation also carries a one-time sign-in link (`${ATLAS_PUBLIC_ORIGIN}/sign-in#invitation=<invitation id>.<token>`, a 256-bit token of which Atlas stores only the SHA-256 hash), with which the invited person chooses a password (betterAuthAcceptInvitation). With a usable system sender Atlas emails the link in the Atlas invitation design (delivery sent); with ATLAS_MAIL=none the answer carries the link to copy (delivery copy-link); when the email cannot go (no usable sender, the sending limit of inviteEmail's invitation email, or a refusal) the invitation still stands and the answer carries the link (delivery not-sent): never a server error for the email. Audited (admin.email-invitation.create, the invitation's ID, never the address, the token or its hash).",
         "security": [
           {
             "managedSession": []
@@ -12870,7 +12870,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EmailInvitation"
+                  "$ref": "#/components/schemas/EmailInvitationCreated"
                 }
               }
             }
@@ -18009,7 +18009,7 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["google", "passkey"],
+                  "required": ["google", "passkey", "passwordReset"],
                   "properties": {
                     "google": {
                       "type": "boolean",
@@ -18018,6 +18018,10 @@
                     "passkey": {
                       "type": "boolean",
                       "description": "Always true with this provider: the passkey sign-in routes are always mounted (a passkey is optional for the owner, so a person may have none)."
+                    },
+                    "passwordReset": {
+                      "type": "boolean",
+                      "description": "Since contract 1.36.0 (DG-398): true when \"Forgot password\" works here, that is when the deployment has a usable system sender (ATLAS_MAIL smtp with ATLAS_MAIL_FROM); then betterAuthRequestPasswordReset and betterAuthResetPassword are mounted. False otherwise: the page shows no Forgot link and both routes answer 404."
                     }
                   }
                 }
@@ -18029,7 +18033,307 @@
           }
         },
         "x-auth-protocol-exception": "Identity adapter configuration read (contract D6): tells the sign-in page which methods to offer, before any session; names no person, no secret and grants no authority.",
-        "description": "DG-397 B2 (contract 1.29.0). Answered by the Better Auth adapter itself, never the engine: the sign-in page (/sign-in?state=, where beginLogin sends a better-auth deployment) asks which methods to offer. Public, no cookie read or set, Cache-Control no-store; a query string is ignored. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth, with or without Google. With another kind (entra, development) the path is not an Atlas route: the foundation answers it as any unknown /api/ path without a session, 401 authentication-required, and the page reads any answer but 200 as no personal sign-in methods (not a Better Auth deployment)."
+        "description": "DG-397 B2 (contract 1.29.0). Answered by the Better Auth adapter itself, never the engine: the sign-in page (/sign-in?state=, where beginLogin sends a better-auth deployment) asks which methods to offer. Public, no cookie read or set, Cache-Control no-store; a query string is ignored. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth, with or without Google. With another kind (entra, development) the path is not an Atlas route: the foundation answers it as any unknown /api/ path without a session, 401 authentication-required, and the page reads any answer but 200 as no personal sign-in methods (not a Better Auth deployment). Since contract 1.36.0 (DG-398) the answer also names passwordReset."
+      }
+    },
+    "/api/identity/better-auth/request-password-reset": {
+      "post": {
+        "operationId": "betterAuthRequestPasswordReset",
+        "summary": "betterAuthRequestPasswordReset",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-398",
+        "parameters": [{ "$ref": "#/components/parameters/Origin" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["email"],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 254
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Always the same answer, whatever the address: exactly {}. A reset email goes out only when the address belongs to a person with a password account (never to a Google or single sign-on person, and with single sign-on on only to the owner account).",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Exactly {}.",
+                  "additionalProperties": false,
+                  "maxProperties": 0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid-request: a body other than exactly {email}.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "csrf-invalid: the same-origin rule (exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "not-found: the deployment has no usable system sender (betterAuthSignInMethods answers passwordReset false), so no reset is offered and nothing is sent; or the identity kind is not better-auth.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": {
+            "description": "request-too-large: a body over 16384 bytes, declared in Content-Length or sent; the connection is closed. Before the engine sees the request.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "429": {
+            "description": "capacity-exceeded: the engine's limiter, three requests a minute per client address (the TCP peer Atlas passes as X-Atlas-Client-Address).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6): starts a password reset before any session; names no person and grants no Atlas authority.",
+        "description": "DG-398 (contract 1.36.0, owner decision 2026-11-30). \"Forgot password\": asks for a reset link. Only when the deployment has a usable system sender (otherwise 404 and nothing is sent). Same-origin only, as betterAuthSignInEmail. Atlas sends the engine exactly {email} (no redirect target). When the address belongs to an engine user with a password account, the engine stores a single-use token in auth.verification (lifetime 30 minutes) and Atlas emails `${ATLAS_PUBLIC_ORIGIN}/sign-in#reset=<token>` from the system sender, through the mail port, in the Atlas email design; the send happens after the answer, so the answer and its timing do not tell whether the address is known. A Google or single sign-on person gets no email and no token, and a reset never creates a password account. With single sign-on on (ATLAS_AUTH_SSO_*), only the owner account can reset. There is no administrator-issued reset. Errors are Atlas's managed Error, never the engine's text. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+      }
+    },
+    "/api/identity/better-auth/reset-password": {
+      "post": {
+        "operationId": "betterAuthResetPassword",
+        "summary": "betterAuthResetPassword",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-398",
+        "parameters": [{ "$ref": "#/components/parameters/Origin" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["token", "newPassword"],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{16,64}$"
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The password is changed: exactly {}. The token is used up, and every engine session of the person ends; the person signs in again with the new password.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Exactly {}.",
+                  "additionalProperties": false,
+                  "maxProperties": 0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid-request: a body other than exactly {token, newPassword}, a password outside 12 to 128 characters, or a token that is unknown, used or expired (one answer for all).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "csrf-invalid: the same-origin rule (exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "not-found: the deployment has no usable system sender, or the identity kind is not better-auth.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": {
+            "description": "request-too-large: a body over 16384 bytes, declared in Content-Length or sent; the connection is closed. Before the engine sees the request.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "429": {
+            "description": "capacity-exceeded: the engine's limiter, five attempts a minute per client address.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6): completes a password reset with the emailed single-use token; creates no session and grants no Atlas authority.",
+        "description": "DG-398 (contract 1.36.0, owner decision 2026-11-30). Sets a new password with the token from a reset email (the sign-in page reads it from the link's fragment `#reset=`). Only when the deployment has a usable system sender (otherwise 404). Same-origin only, as betterAuthSignInEmail. The token works once and for 30 minutes; it changes only an existing password account's password (the runtime role may update only auth.account's password and updatedAt). Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+      }
+    },
+    "/api/identity/better-auth/invitation/accept": {
+      "post": {
+        "operationId": "betterAuthAcceptInvitation",
+        "summary": "betterAuthAcceptInvitation",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-398",
+        "parameters": [{ "$ref": "#/components/parameters/Origin" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["invitation", "password"],
+                "properties": {
+                  "invitation": {
+                    "type": "string",
+                    "description": "The link fragment `<invitation id>.<token>` (the page reads it from `#invitation=`).",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.[A-Za-z0-9_-]{43}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 128
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "The display name; without it the address's part before @."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted: the engine user (address verified) and its password account exist and the person is admitted with the invitation. The body names the address to sign in with; no cookie is set, the page then signs in with betterAuthSignInEmail.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["email"],
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 254
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid-request for a body other than {invitation, password, name?} or a password outside 12 to 128 characters; invitation-invalid for a link that is unknown, used, cancelled or wrong (one answer for all; ask for a new invitation).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "403": {
+            "description": "csrf-invalid: the same-origin rule (exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it).",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "not-found: the deployment does not admit by invitation (ATLAS_ADMISSION_POLICY is directory-groups), or the identity kind is not better-auth.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "409": {
+            "description": "conflict: the address already has an account; sign in instead. Nothing changes.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "413": {
+            "description": "request-too-large: a body over 16384 bytes, declared in Content-Length or sent; the connection is closed. Before the engine sees the request.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "x-auth-protocol-exception": "Identity adapter endpoint (contract D6): admits an invited person by the invitation's secret link before any session; grants only what the invitation grants.",
+        "description": "DG-398 deliverable A (contract 1.36.0). Answered by the Better Auth adapter itself. Only while the deployment admits by invitation (ATLAS_ADMISSION_POLICY invitation, the only form without single sign-on). Same-origin only, as betterAuthSignInEmail. Atlas hashes the link's token (SHA-256) and compares it in constant time with the open invitation's stored hash, then creates the engine user with the invitation's address marked verified (owner decision 2026-11-30: no confirmation email) and its password account, and consumes the invitation in the same Atlas transaction that records the person (audited admin.email-invitation.accept; the token and its hash are never logged or audited). A link works once. An invitation made before contract 1.36.0 has no link; its address is admitted by Google sign-in only. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
       }
     },
     "/api/identity/better-auth/passkey/generate-authenticate-options": {
@@ -28238,7 +28542,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock).",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation).",
             "maxLength": 4096
           },
           "requestId": {
@@ -32844,6 +33148,42 @@
           }
         },
         "required": ["id", "email", "invitedBy", "invitedByName", "invitedAt"],
+        "additionalProperties": false
+      },
+      "EmailInvitationCreated": {
+        "type": "object",
+        "description": "DG-398 (1.36.0, contract E mail criterion 3): the new open invitation and how it reaches the person. `delivery` `sent`: the system sender accepted the invitation email, which carries the link; no `link` here. `copy-link`: the deployment sends no email (`ATLAS_MAIL=none`); `not-sent`: email is configured but this invitation was not sent (no usable sender, the sending limit, or a refusal). Both carry `link`, the one-time invitation link to pass on; it is shown only in this answer, never stored, logged or audited (Atlas keeps its token's SHA-256 hash). Opening it lets the invited person choose a password. Without a configured public origin there is no link and only Google sign-in admits the person.",
+        "properties": {
+          "id": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+          "invitedBy": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "invitedByName": {
+            "anyOf": [
+              { "type": "string", "maxLength": 256 },
+              { "type": "null" }
+            ]
+          },
+          "invitedAt": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 64
+          },
+          "delivery": { "enum": ["sent", "copy-link", "not-sent"] },
+          "link": {
+            "type": "string",
+            "format": "uri",
+            "minLength": 8,
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "invitedBy",
+          "invitedByName",
+          "invitedAt",
+          "delivery"
+        ],
         "additionalProperties": false
       },
       "EmailInvitationPage": {
@@ -49009,7 +49349,10 @@
             "betterAuthPasskeySignInOptions",
             "betterAuthPasskeySignIn",
             "betterAuthPasskeyRegistrationOptions",
-            "betterAuthPasskeyRegistration"
+            "betterAuthPasskeyRegistration",
+            "betterAuthRequestPasswordReset",
+            "betterAuthResetPassword",
+            "betterAuthAcceptInvitation"
           ]
         },
         {

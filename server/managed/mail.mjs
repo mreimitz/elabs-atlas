@@ -14,7 +14,10 @@ import { createSmtpMail, smtpConfigFrom } from "./mail-smtp.mjs";
  *
  * - `from` is `{ kind: "person", subjectId }` (the acting person's own
  *   mailbox) or `{ kind: "system" }` (the deployment's one sender address).
- * - `to` is `{ objectId }`: the directory object ID of one member. Addresses
+ * - `to` is `{ objectId }`: the directory object ID of one member, or
+ *   (DG-398) `{ invitation }`: the address of an open email invitation, read
+ *   from the stored invitation row and never from a request; only the
+ *   system sender delivers it (`smtp`). Addresses
  *   never come from a request; the adapter resolves them from the directory.
  *   A message with `bcc` (announcements only, at most 99 object IDs) has
  *   `to: { sender: true }`: To the person the request acts as (the
@@ -105,6 +108,19 @@ const subjectLine = (value) =>
   [...value].length <= SUBJECT_MAX &&
   ![...value].some((ch) => ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127);
 
+// DG-398: an invitation recipient is one plain address (the stored,
+// normalised invitation row's), nothing a header could be built from; the
+// same shape mail-smtp.mjs delivers to. `to: {invitation}` is reserved for
+// deliverEmailInvitation (admin-services.mjs), which passes the address of
+// the invitation row it has just stored, never a request's text; every
+// other sender addresses a person by `objectId`.
+const INVITATION_ADDRESS =
+  /^[^\s@<>",;:\\()[\]]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
+const invitationAddress = (value) =>
+  typeof value === "string" &&
+  value.length <= 254 &&
+  INVITATION_ADDRESS.test(value);
+
 /** Throws TypeError unless `request` is a well-formed send request. */
 function checkRequest(request) {
   const { from, to, bcc, subject, html, attachments } = request ?? {};
@@ -114,8 +130,12 @@ function checkRequest(request) {
       (from.kind !== "person" || typeof from.subjectId !== "string")) ||
     !to ||
     (bcc === undefined
-      ? typeof to.objectId !== "string" || !objectIdPattern.test(to.objectId)
-      : to.sender !== true || to.objectId !== undefined) ||
+      ? to.invitation !== undefined
+        ? !invitationAddress(to.invitation) || to.objectId !== undefined
+        : typeof to.objectId !== "string" || !objectIdPattern.test(to.objectId)
+      : to.sender !== true ||
+        to.objectId !== undefined ||
+        to.invitation !== undefined) ||
     (bcc !== undefined &&
       (!Array.isArray(bcc) ||
         bcc.length > MAIL_BCC_MAX ||
@@ -172,7 +192,9 @@ export function createGraphDelegatedMail({ directory } = {}) {
             attachments,
           });
         } else {
-          if (!single)
+          // DG-398: an invitation goes to an address nobody in the directory
+          // holds yet; a person's mailbox never sends it.
+          if (!single || to.invitation !== undefined)
             throw new MailError("mail-unavailable", { outcome: "unavailable" });
           outcome = await directory.sendMail({
             objectId: to.objectId,

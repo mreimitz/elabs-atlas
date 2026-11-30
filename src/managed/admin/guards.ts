@@ -248,6 +248,52 @@ export function parseEmailInvitation(
   };
 }
 
+/** How a new invitation's link reached the person (contract 1.36.0, DG-398). */
+export const EMAIL_INVITATION_DELIVERIES = [
+  "sent",
+  "copy-link",
+  "not-sent",
+] as const;
+export type EmailInvitationDelivery =
+  (typeof EMAIL_INVITATION_DELIVERIES)[number];
+
+/**
+ * `EmailInvitationCreated` (contract 1.36.0, DG-398): the invitation the create answer names,
+ * plus how its sign-in link was delivered and, unless Atlas emailed it, the link to copy. Both
+ * extra keys are optional here so an answer in the older `EmailInvitation` shape still reads.
+ */
+export interface EmailInvitationCreated extends EmailInvitation {
+  delivery?: EmailInvitationDelivery;
+  link?: string;
+}
+
+export function parseEmailInvitationCreated(
+  value: unknown,
+  where = "EmailInvitationCreated",
+): EmailInvitationCreated {
+  const v = shape(
+    value,
+    where,
+    ["id", "email", "invitedBy", "invitedByName", "invitedAt"],
+    ["delivery", "link"],
+  );
+  const { delivery, link, ...base } = v;
+  const created: EmailInvitationCreated = parseEmailInvitation(base, where);
+  if ("delivery" in v)
+    created.delivery = oneOf(
+      delivery,
+      `${where}.delivery`,
+      EMAIL_INVITATION_DELIVERIES,
+    );
+  if ("link" in v)
+    created.link = string(link, `${where}.link`, {
+      min: 8,
+      max: 2048,
+      pattern: /^https?:\/\/[^\s]+$/,
+    });
+  return created;
+}
+
 /** `EmailInvitationPage`: the open invitations, oldest first, at most 500. */
 export function parseEmailInvitationPage(
   value: unknown,

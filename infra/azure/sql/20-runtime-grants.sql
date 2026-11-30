@@ -577,9 +577,10 @@ GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;
 -- dist/oauth2/link-account.mjs, internalAdapter.updateUser; the adapter adds
 -- "updatedAt"). No other UPDATE (session refresh is off,
 -- updateAccountOnSignIn is off, account linking is off, no route changes
--- anything else of a user or an account), no DELETE of a user or an account
--- (removing an engine account is an operator action as the migrator; ON
--- DELETE CASCADE ends its sessions), no TRUNCATE.
+-- anything else of a user or an account but the password reset below), no
+-- DELETE of a user or an account (removing an engine account is an
+-- operator action as the migrator; ON DELETE CASCADE ends its sessions), no
+-- TRUNCATE.
 -- Passkeys (DG-397 B1b, schema 107, @better-auth/passkey 1.7.29): Atlas's
 -- owner registration inserts one passkey row; a passkey sign-in reads it and
 -- updates only its signature "counter" (verify-authentication's one
@@ -595,6 +596,15 @@ GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;
 -- administrator group was among them, and when), and a sign-in the mapped
 -- groups refuse deletes it. A new person's sign-in inserts the user and the
 -- account rows the grants above already allow.
+-- Password reset (DG-398, owner decision 2026-11-30): a reset request keeps
+-- its single-use token in auth.verification for 30 minutes (the rows the
+-- grants above allow: insert, read, delete on use), and the reset itself
+-- updates only the credential account's "password" (better-auth 1.7.29
+-- internalAdapter.updatePassword; the adapter adds "updatedAt") and deletes
+-- the person's engine sessions. A reset never inserts an account: Atlas's
+-- account hook refuses a password account outside the owner claim and an
+-- accepted invitation. An accepted invitation inserts the user and its
+-- credential account the grants above already allow.
 REVOKE ALL ON ALL TABLES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA auth FROM atlas_runtime;
@@ -603,6 +613,7 @@ GRANT USAGE ON SCHEMA auth TO atlas_runtime;
 GRANT SELECT, INSERT ON auth."user" TO atlas_runtime;
 GRANT UPDATE ("emailVerified", "updatedAt") ON auth."user" TO atlas_runtime;
 GRANT SELECT, INSERT ON auth.account TO atlas_runtime;
+GRANT UPDATE ("password", "updatedAt") ON auth.account TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON auth.session TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON auth.verification TO atlas_runtime;
 GRANT SELECT, INSERT ON auth.passkey TO atlas_runtime;

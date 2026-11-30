@@ -44,6 +44,7 @@ import {
   createBetterAuthEngine,
   createBetterAuthIdentity,
   createEmailInvitationAdmission,
+  createPasswordResetSignOut,
 } from "../../server/managed/identity-port/better-auth.mjs";
 import {
   apiKeyEvidenceTiming,
@@ -52,8 +53,12 @@ import {
   registerApiKeyRevocation,
 } from "../../server/managed/api-keys.mjs";
 import { createCredentialRevocations } from "../../server/managed/identity.mjs";
-import { createAdminServices } from "../../server/managed/admin-services.mjs";
+import {
+  createAdminServices,
+  invitationTokenHash,
+} from "../../server/managed/admin-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
+import { createMail } from "../../server/managed/mail.mjs";
 import { betterAuthInput } from "../tests/helpers/better-auth-fake.mjs";
 import { readRuntimeGrants } from "../tests/helpers/runtime-grants.mjs";
 import {
@@ -143,8 +148,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   const at104 = MIGRATION_FILES.slice(0, 104);
   assert.equal(at104.at(-1), "104-subject-key-guards.sql");
   // DG-399: 113 adds auth."atlasSsoMember" (111, 112, 114 and 115 are other
-  // items': DG-401 slice A, DG-487, DG-401 slice B).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 115);
+  // items': DG-401 slice A, DG-487, DG-401 slice B); DG-398: 116 adds the
+  // invitation link's token hash.
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 116);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -576,16 +582,23 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   let offset = 0;
   const clock = () => Date.now() + offset;
   const config = validateBetterAuthIdentityConfig(betterAuthInput());
-  const engine = createBetterAuthEngine({
-    config,
-    database: { connectionString: runtimeUrl, ssl: false },
-  });
-  cleanups.push(() => engine.close());
   const store = createPostgresStore({
     connectionString: runtimeUrl,
     ssl: false,
   });
   cleanups.push(() => store.close());
+  // As createBetterAuthIdentity assembles it: a password reset ends the
+  // person's Atlas sessions (DG-398, owner decision 2026-11-30).
+  const engine = createBetterAuthEngine({
+    config,
+    database: { connectionString: runtimeUrl, ssl: false },
+    signOut: createPasswordResetSignOut({
+      store,
+      tenantId: config.tenantId,
+      clock,
+    }),
+  });
+  cleanups.push(() => engine.close());
   const identity = createBetterAuthIdentity({
     config,
     store,
@@ -895,6 +908,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       }),
       credentialRevocations,
       invitationOrigin: ORIGIN,
+      admissionPolicy: config.admissionPolicy,
       identityProvider: "better-auth",
     });
     await admin.invite({
@@ -1115,7 +1129,12 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
           groupObjectId: BETTER_AUTH_OWNER_GROUP,
         }),
         credentialRevocations,
+        // As composition wires it: ATLAS_MAIL unset under Better Auth is
+        // the "none" adapter (without it the services fall back to the
+        // Entra mailbox send, which this deployment has not).
+        mail: createMail({ config: undefined, identityKind: "better-auth" }),
         invitationOrigin: ORIGIN,
+        admissionPolicy: config.admissionPolicy,
         identityProvider: "better-auth",
       });
       // The owner's engine user was deleted above: a new owner account
@@ -1198,6 +1217,109 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         (await admin.listEmailInvitations({ actor })).items.map((i) => i.id),
         [invited.value.id],
       );
+
+      // DG-398 (schema 116): without mail the answer carries the one-time
+      // link to copy; the row keeps only its token's SHA-256 hash, which
+      // never changes, and the audit names neither.
+      assert.equal(invited.value.delivery, "copy-link");
+      const linkOf = (answer) => {
+        const url = new URL(answer.value.link);
+        assert.equal(url.origin, ORIGIN);
+        assert.equal(url.pathname, "/sign-in");
+        const [id, token] = url.hash.slice("#invitation=".length).split(".");
+        assert.equal(id, answer.value.id);
+        return token;
+      };
+      const firstToken = linkOf(invited);
+      const storedHash = async (id) =>
+        (
+          await db.query(
+            "SELECT token_hash FROM public.email_invitations WHERE id = $1",
+            [id],
+          )
+        ).rows[0].token_hash;
+      assert.equal(
+        await storedHash(invited.value.id),
+        invitationTokenHash(firstToken),
+      );
+      await assert.rejects(
+        db.query(
+          "UPDATE public.email_invitations SET token_hash = $2 WHERE id = $1",
+          [invited.value.id, "0".repeat(64)],
+        ),
+        (error) => error.code === "23514",
+      );
+      await assert.rejects(
+        db.query(
+          "INSERT INTO public.email_invitations(id, tenant_id, email, invited_by, token_hash) VALUES (gen_random_uuid(), $1, $2, $3, $4)",
+          [config.tenantId, "hash.case@example.test", actor.id, "ABC"],
+        ),
+        (error) => error.code === "23514",
+      );
+
+      // The invited person accepts the link with a password: the real
+      // admission over the store (runtime role) records them, the engine
+      // user's address is verified and its password account exists.
+      const ivy = await inviteEmail("ivy.invited@example.test");
+      const ivyToken = linkOf(ivy);
+      const accept = (invitationId, token) =>
+        googleEngine.acceptInvitation({
+          invitationId,
+          token,
+          password: "a-long-enough-password",
+        });
+      const atlasBeforeAccept = await atlasRows();
+      assert.notEqual(
+        (await accept(ivy.value.id, firstToken)).status,
+        "accepted",
+        "another invitation's token",
+      );
+      assert.notEqual(
+        (await accept(ivy.value.id, "A".repeat(43))).status,
+        "accepted",
+        "a wrong token",
+      );
+      assert.deepEqual(await atlasRows(), atlasBeforeAccept);
+      assert.deepEqual(await accept(ivy.value.id, ivyToken), {
+        status: "accepted",
+        email: "ivy.invited@example.test",
+      });
+      const [ivyUser] = (
+        await db.query(
+          'SELECT "id", "emailVerified" FROM "auth"."user" WHERE "email" = $1',
+          ["ivy.invited@example.test"],
+        )
+      ).rows;
+      assert.equal(ivyUser.emailVerified, true);
+      assert.deepEqual(
+        (
+          await db.query(
+            'SELECT "providerId", "password" IS NOT NULL AS "hasPassword" FROM "auth"."account" WHERE "userId" = $1',
+            [ivyUser.id],
+          )
+        ).rows,
+        [{ providerId: "credential", hasPassword: true }],
+      );
+      assert.notEqual((await invitationRow(ivy.value.id)).consumed_at, null);
+      assert.notEqual(
+        (await accept(ivy.value.id, ivyToken)).status,
+        "accepted",
+        "a used link",
+      );
+      const auditText = JSON.stringify(
+        (
+          await db.query(
+            "SELECT * FROM public.audit WHERE action LIKE 'admin.email-invitation.%'",
+          )
+        ).rows,
+      );
+      for (const secret of [
+        firstToken,
+        ivyToken,
+        invitationTokenHash(firstToken),
+        invitationTokenHash(ivyToken),
+      ])
+        assert.ok(!auditText.includes(secret));
 
       // Invited, but Google does not mark the address verified: refused,
       // the invitation stays open.
@@ -1351,6 +1473,92 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       // consumed, cancelled): each one token exchange and nothing else.
       assert.equal(calls.length, 6);
       assert.deepEqual(calls, Array(6).fill(tokenEndpoint));
+    },
+  );
+
+  await t.test(
+    "a password reset under the runtime role changes only the password (the column grant), ends every Atlas session of the person and leaves the personal API key working (DG-398)",
+    async () => {
+      // A system sender that records the reset email (mail.mjs's port shape).
+      const sent = [];
+      engine.attachMail(
+        Object.freeze({
+          adapter: "smtp",
+          capabilities: { sendAsPerson: false, sendAsSystem: true },
+          personMailbox: false,
+          triggered: { kind: "system", able: true, single: true, bulk: true },
+          bulk: true,
+          async send(request) {
+            sent.push(request);
+            return { accepted: true, recipient: OWNER.email };
+          },
+          async ready() {
+            return true;
+          },
+        }),
+      );
+      const engineCall = (path, body, address) =>
+        engine.handle(
+          new Request(`${ORIGIN}/api/identity/better-auth/${path}`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              origin: ORIGIN,
+              [ENGINE_CLIENT_ADDRESS_HEADER]: address,
+            },
+            body: JSON.stringify(body),
+          }),
+        );
+      const first = await signIn();
+      const other = await signIn();
+      const actor = await identity.authenticate(tokens(first));
+      await identity.authenticate(tokens(other));
+      const key = await keys.create({
+        actor,
+        input: { name: "Reset survivor", validity: "30d" },
+        requestId: randomUUID(),
+      });
+      const ownerId = actor.objectId;
+      const passwordOf = async () =>
+        (
+          await db.query(
+            `SELECT "password" FROM "auth"."account" WHERE "userId" = $1 AND "providerId" = 'credential'`,
+            [ownerId],
+          )
+        ).rows[0].password;
+      const before = await passwordOf();
+      const asked = await engineCall(
+        "request-password-reset",
+        { email: OWNER.email },
+        "198.51.100.250",
+      );
+      assert.equal(asked.status, 200);
+      // The send does not hold up the answer.
+      for (let i = 0; i < 100 && sent.length === 0; i += 1)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(sent.length, 1);
+      const token = /#reset=([A-Za-z0-9_-]+)/.exec(sent[0].html)[1];
+      const reset = await engineCall(
+        "reset-password",
+        { token, newPassword: "owner-password-after-reset" },
+        "198.51.100.251",
+      );
+      assert.equal(reset.status, 200, await reset.text());
+      // The runtime role updated the password column (its column-limited grant).
+      assert.notEqual(await passwordOf(), before);
+      assert.equal(await engineSessions(ownerId), 0);
+      // Both Atlas browser sessions are refused; the API key still works.
+      for (const session of [first, other])
+        await assert.rejects(identity.authenticate(tokens(session)), refused);
+      const keyActor = await keyAuth.authenticateApiKey(key.secret, {
+        requestId: randomUUID(),
+      });
+      assert.equal(keyActor.id, actor.id);
+      // The new password signs in.
+      assert.equal(
+        (await engineSignIn(OWNER.email, "owner-password-after-reset")).status,
+        200,
+      );
     },
   );
 });

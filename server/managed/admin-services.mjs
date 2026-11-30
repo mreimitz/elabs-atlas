@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import contract from "./managed-contract.mjs";
@@ -31,6 +31,7 @@ import {
   createInvitationEmailLimit,
   invitationEmail,
 } from "./invitation-email.mjs";
+import { accountInviteEmail } from "./atlas-email.mjs";
 
 /**
  * Administration services (owner decisions 2026-10-04; DG-72, DG-73).
@@ -298,6 +299,31 @@ export const ADMINISTRATION_SCHEMAS = deepFreeze({
       invitedAt: { type: "string", format: "date-time", maxLength: 64 },
     },
     required: ["id", "email", "invitedBy", "invitedByName", "invitedAt"],
+    additionalProperties: false,
+  },
+  EmailInvitationCreated: {
+    type: "object",
+    description:
+      "DG-398 (1.36.0, contract E mail criterion 3): the new open invitation and how it reaches the person. `delivery` `sent`: the system sender accepted the invitation email, which carries the link; no `link` here. `copy-link`: the deployment sends no email (`ATLAS_MAIL=none`); `not-sent`: email is configured but this invitation was not sent (no usable sender, the sending limit, or a refusal). Both carry `link`, the one-time invitation link to pass on; it is shown only in this answer, never stored, logged or audited (Atlas keeps its token's SHA-256 hash). Opening it lets the invited person choose a password. Without a configured public origin there is no link and only Google sign-in admits the person.",
+    properties: {
+      id: uuidSchema,
+      email: { type: "string", minLength: 3, maxLength: 254 },
+      invitedBy: uuidSchema,
+      invitedByName: {
+        anyOf: [{ type: "string", maxLength: 256 }, { type: "null" }],
+      },
+      invitedAt: { type: "string", format: "date-time", maxLength: 64 },
+      delivery: { enum: ["sent", "copy-link", "not-sent"] },
+      link: { type: "string", format: "uri", minLength: 8, maxLength: 2048 },
+    },
+    required: [
+      "id",
+      "email",
+      "invitedBy",
+      "invitedByName",
+      "invitedAt",
+      "delivery",
+    ],
     additionalProperties: false,
   },
   EmailInvitationPage: {
@@ -656,14 +682,91 @@ function canonicalJson(value) {
   return JSON.stringify(value);
 }
 
+// DG-398: an invitation link's token, 256 random bits (base64url), and the
+// hash stored for it (SHA-256, lower-case hex; migration 116).
+const INVITATION_TOKEN_BYTES = 32;
+export const invitationTokenHash = (token) =>
+  createHash("sha256").update(token, "utf8").digest("hex");
+
+/**
+ * DG-398: a new email invitation's link token (256 random bits, base64url),
+ * or null when there is no link: no public origin to link to, or a
+ * deployment that does not admit by invitation (`admissionPolicy`; single
+ * sign-on admits by directory groups and has no accept route).
+ */
+export function newInvitationToken({ invitationOrigin, admissionPolicy }) {
+  return invitationOrigin && admissionPolicy === "invitation"
+    ? randomBytes(INVITATION_TOKEN_BYTES).toString("base64url")
+    : null;
+}
+
+/**
+ * DG-398 (contract E mail criterion 3): how a new email invitation reaches
+ * the person, `{delivery, link?}`. `copy-link` when the deployment sends no
+ * email, `not-sent` when it sends but this one did not go (no usable
+ * sender, the per-administrator and per-invitee limit, a design or send
+ * failure), both with the link to pass on; `sent` once the system sender
+ * accepted it. Never throws: the invitation is already committed. `token`
+ * null (`newInvitationToken`: no public origin to link to, or a deployment
+ * that does not admit by invitation) is `not-sent` without a link.
+ */
+export async function deliverEmailInvitation({
+  mailer,
+  emailLimit,
+  invitationOrigin,
+  actorId,
+  invitation,
+  token,
+}) {
+  if (token === null) return { delivery: "not-sent" };
+  const link = `${invitationOrigin}/sign-in#invitation=${invitation.id}.${token}`;
+  if (mailOff(mailer)) return { delivery: "copy-link", link };
+  const notSent = { delivery: "not-sent", link };
+  if (!canSendMail(mailer)) return notSent;
+  let message;
+  try {
+    message = accountInviteEmail({
+      inviterName: invitation.invitedByName?.trim()
+        ? invitation.invitedByName
+        : "Your administrator",
+      origin: invitationOrigin,
+      link,
+    });
+  } catch {
+    return notSent;
+  }
+  const release = emailLimit.reserve({
+    administrator: actorId,
+    invitee: invitation.id,
+  });
+  if (!release) return notSent;
+  let outcome;
+  try {
+    outcome = await sendThroughMail(mailer, {
+      from: senderFor(mailer, actorId),
+      to: { invitation: invitation.email },
+      message,
+    });
+  } catch {
+    // Unknown whether it left: the reservation stays taken.
+    return notSent;
+  }
+  if (outcome?.status === "sent") return { delivery: "sent" };
+  if (outcome?.status !== "uncertain") release();
+  return notSent;
+}
+
 /**
  * `createAdminServices({store,tenantId,clock?,limits?,readBudget?,
  * administratorEvidence?,credentialRevocations?,directory?,
- * principalSearchLimiter?,invitationOrigin?,invitationEmailLimit?})`.
+ * principalSearchLimiter?,invitationOrigin?,invitationEmailLimit?,
+ * admissionPolicy?})`.
  *
  * - `invitationOrigin`: the configured public origin the invitation email
  *   names (never a request header); without it, or without a directory that
  *   can send mail, `sendInvitationEmail` answers `unavailable`.
+ * - `admissionPolicy`: the identity's admission form (DG-398); a new email
+ *   invitation has a link only under `invitation`.
  * - `invitationEmailLimit`: `createInvitationEmailLimit(...)`; default one
  *   per service instance over its clock.
  * - `administratorEvidence`: the group seam `{configured,groupObjectId,
@@ -685,6 +788,9 @@ export function createAdminServices(config) {
     principalSearchLimiter,
     invitationOrigin,
     invitationEmailLimit,
+    // DG-398: the deployment's admission form; an email invitation carries
+    // a link only under `invitation`.
+    admissionPolicy,
     // DG-397 (DG-396 carry-over 4): the composed identity's kind, recorded
     // as `identity_provider` of a person an invitation creates. Absent: the
     // repository default (`entra`).
@@ -973,12 +1079,19 @@ export function createAdminServices(config) {
           ADMIN_AUDIT_ACTIONS.emailInvite,
           requestId,
         );
+        // DG-398: the link's secret. Only its SHA-256 hash is stored; the
+        // token is in this answer or the email, never in a log or audit.
+        const token = newInvitationToken({
+          invitationOrigin,
+          admissionPolicy,
+        });
         const created = await store.transaction(async (tx) => {
           await manageEmailInvitations(tx, actor);
           const invitation = await tx.administration.inviteEmail({
             tenantId,
             email,
             invitedBy: actor.id,
+            tokenHash: token === null ? null : invitationTokenHash(token),
           });
           await tx.audit.append({
             ...audit,
@@ -987,8 +1100,21 @@ export function createAdminServices(config) {
           });
           return invitation;
         });
+        // After the commit: a delivery problem never undoes the invitation
+        // and never answers a server error (contract E mail criterion 3).
+        const delivered = await deliverEmailInvitation({
+          mailer,
+          emailLimit,
+          invitationOrigin,
+          actorId: actor.id,
+          invitation: created,
+          token,
+        });
         return {
-          value: validateAdministrationModel("EmailInvitation", created),
+          value: validateAdministrationModel("EmailInvitationCreated", {
+            ...created,
+            ...delivered,
+          }),
           status: 201,
         };
       },

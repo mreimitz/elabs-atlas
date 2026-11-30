@@ -182,6 +182,19 @@ export function memoryStore(clock) {
             }
           return count;
         },
+        // The repository's administrative end of every session (forced
+        // sign-out, DG-398's password reset): no loss of eligibility recorded.
+        revokeAll: async ({ subjectId, now }) => {
+          if (!write) throw Error();
+          let count = 0;
+          for (const row of state.sessions.values())
+            if (row.subjectId === subjectId && !row.revokedAt) {
+              row.revokedAt = now;
+              row.version = String(+row.version + 1);
+              count++;
+            }
+          return count;
+        },
         touch: async ({ id, version, idleExpiresAt, now, eligibility }) => {
           const row = state.sessions.get(id);
           if (

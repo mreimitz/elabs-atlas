@@ -148,8 +148,10 @@ import {
   parseAdminUser,
   parseAdminUserPage,
   parseEmailInvitation,
+  parseEmailInvitationCreated,
   parseEmailInvitationPage,
   type EmailInvitation,
+  type EmailInvitationCreated,
   parseInvitationEmailResult,
   parseOrphanedFolderPage,
   parseRecovery,
@@ -1569,7 +1571,7 @@ export interface ManagedClient {
     signal?: AbortSignal,
   ): Promise<{ items: EmailInvitation[] }>;
   /** 201 with the invitation; 409 `conflict` when the address already has an open one, 400 `invalid-input`. */
-  inviteEmail(email: string): Promise<EmailInvitation>;
+  inviteEmail(email: string): Promise<EmailInvitationCreated>;
   /** Ends an open invitation; 404 when it is unknown, consumed or already cancelled. */
   cancelEmailInvitation(invitationId: string): Promise<EmailInvitation>;
   /**
@@ -3393,7 +3395,7 @@ export function createManagedClient(
         await command("POST", `${V1}/admin/email-invitations`, {
           body: { email },
         }),
-        parseEmailInvitation,
+        parseEmailInvitationCreated,
       ),
     cancelEmailInvitation: async (invitationId) =>
       json(

@@ -1,7 +1,8 @@
 /**
  * Which personal sign-in methods this deployment offers (DG-397). A deployment of the
  * `better-auth` identity kind answers `GET /api/identity/better-auth/methods` with 200
- * `{"google": boolean, "passkey": boolean}`. Any other answer (the foundation's 401 on a
+ * `{"google": boolean, "passkey": boolean, "passwordReset": boolean}` (the last key since
+ * contract 1.36.0, DG-398; an answer without it still reads). Any other answer (the foundation's 401 on a
  * deployment without the adapter, a 404 or 503, a malformed body, a network failure or no answer
  * within five seconds) means "not personal
  * sign-in": the screens keep the organization sign-in flow and wording.
@@ -16,6 +17,11 @@ import { createContext, useContext } from "react";
 export type SignInMethods = {
   readonly google: boolean;
   readonly passkey: boolean;
+  /**
+   * Whether "Forgot password" works here (contract 1.36.0, DG-398): only with a usable system
+   * sender. Absent in an older answer, which means it does not.
+   */
+  readonly passwordReset?: boolean;
 };
 
 export const SIGN_IN_METHODS_URL = "/api/identity/better-auth/methods";
@@ -31,9 +37,19 @@ export function parseSignInMethods(
   if (status !== 200) return null;
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const record = body as Record<string, unknown>;
-  if (Object.keys(record).sort().join(",") !== "google,passkey") return null;
+  const keys = Object.keys(record).sort().join(",");
+  if (keys !== "google,passkey" && keys !== "google,passkey,passwordReset")
+    return null;
   if (typeof record.google !== "boolean" || typeof record.passkey !== "boolean")
     return null;
+  if ("passwordReset" in record) {
+    if (typeof record.passwordReset !== "boolean") return null;
+    return Object.freeze({
+      google: record.google,
+      passkey: record.passkey,
+      passwordReset: record.passwordReset,
+    });
+  }
   return Object.freeze({ google: record.google, passkey: record.passkey });
 }
 

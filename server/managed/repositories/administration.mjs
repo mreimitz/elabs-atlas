@@ -435,16 +435,19 @@ export function administrationRepositories(tx) {
        * normalised (`normaliseInvitationEmail`); a second open invitation for
        * it is refused by the partial unique index (`conflict`).
        */
-      async inviteEmail({ tenantId, email, invitedBy }) {
+      async inviteEmail({ tenantId, email, invitedBy, tokenHash = null }) {
         tx.write();
         uuid(tenantId);
         uuid(invitedBy);
         if (normaliseInvitationEmail(email) !== email) bad();
+        // DG-398 (schema 116): the SHA-256 hash of the invitation link's
+        // token, never the token.
+        if (tokenHash !== null && !TOKEN_HASH.test(tokenHash)) bad();
         const created = (
           await tx.query(
-            `WITH e AS (INSERT INTO email_invitations(id,tenant_id,email,invited_by) VALUES($1,$2,$3,$4) RETURNING id,email,invited_by,invited_at)
+            `WITH e AS (INSERT INTO email_invitations(id,tenant_id,email,invited_by,token_hash) VALUES($1,$2,$3,$4,$5) RETURNING id,email,invited_by,invited_at)
              SELECT e.*,s.display_name AS invited_by_name FROM e JOIN subjects s ON s.id=e.invited_by`,
-            [randomUUID(), tenantId, email, invitedBy],
+            [randomUUID(), tenantId, email, invitedBy, tokenHash],
           )
         ).rows[0];
         return emailInvitationRecord(created);
@@ -475,11 +478,33 @@ export function administrationRepositories(tx) {
         if (normaliseInvitationEmail(email) !== email) return null;
         const found = (
           await tx.query(
-            "SELECT id,email,invited_by,invited_at FROM email_invitations WHERE tenant_id=$1 AND email=$2 AND cancelled_at IS NULL AND consumed_at IS NULL FOR UPDATE",
+            "SELECT id,email,invited_by,invited_at,token_hash FROM email_invitations WHERE tenant_id=$1 AND email=$2 AND cancelled_at IS NULL AND consumed_at IS NULL FOR UPDATE",
             [tenantId, email],
           )
         ).rows[0];
-        return found ? emailInvitationRecord(found) : null;
+        // `tokenHash` (schema 116) stays inside the server: the admission
+        // compares it, no answer carries it.
+        return found
+          ? { ...emailInvitationRecord(found), tokenHash: found.token_hash }
+          : null;
+      },
+      /**
+       * DG-398: the open invitation `id` of the tenant with its address and
+       * link token hash (null before schema 116), for the invitation accept
+       * route; null when it is not open.
+       */
+      async openEmailInvitation({ tenantId, id }) {
+        uuid(tenantId);
+        uuid(id);
+        const found = (
+          await tx.query(
+            "SELECT id,email,token_hash FROM email_invitations WHERE tenant_id=$1 AND id=$2 AND cancelled_at IS NULL AND consumed_at IS NULL",
+            [tenantId, id],
+          )
+        ).rows[0];
+        return found
+          ? { id: found.id, email: found.email, tokenHash: found.token_hash }
+          : null;
       },
       /** Marks a locked open invitation consumed by `consumedBy`. */
       async consumeEmailInvitation({ tenantId, id, consumedBy }) {
@@ -498,6 +523,9 @@ export function administrationRepositories(tx) {
     },
   };
 }
+
+// DG-398 (schema 116): an invitation link token's SHA-256 hash, lower-case hex.
+const TOKEN_HASH = /^[0-9a-f]{64}$/;
 
 /**
  * DG-397 B3: an invitation address as stored (schema 110): trimmed, lower

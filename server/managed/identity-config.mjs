@@ -349,6 +349,14 @@ function validateBetterAuth(input, development) {
       google = Object.freeze({ clientId, clientSecret });
     }
     const sso = validateSso(input.sso, development);
+    // DG-398 (owner 2026-11-21): the one admission form this configuration
+    // enforces; absent is that form, any other value is refused.
+    const admissionPolicy = sso ? "directory-groups" : "invitation";
+    if (
+      input.admissionPolicy !== undefined &&
+      input.admissionPolicy !== admissionPolicy
+    )
+      throw 0;
     for (const [name, max] of Object.entries({
       absoluteSessionMs: 604800000,
       idleSessionMs: 604800000,
@@ -383,6 +391,7 @@ function validateBetterAuth(input, development) {
       poolMax,
       google,
       sso,
+      admissionPolicy,
       tenantId: BETTER_AUTH_ORGANIZATION_PLACEHOLDER,
       absoluteSessionMs: input.absoluteSessionMs,
       idleSessionMs: input.idleSessionMs,

@@ -19,6 +19,8 @@ import { postgresPoolOptions } from "../postgres-options.mjs";
 import { isNavigation } from "../http.mjs";
 import { normaliseInvitationEmail } from "../repositories/administration.mjs";
 import { StoreError } from "../store-errors.mjs";
+import { canSendMail, sendThroughMail } from "../mail.mjs";
+import { passwordResetEmail, verifyAddressEmail } from "../atlas-email.mjs";
 import {
   COOKIE_NAMES,
   managedCookies,
@@ -141,6 +143,35 @@ const ENGINE_ENDPOINTS = Object.freeze([
   "GET /passkey/generate-authenticate-options",
   "POST /passkey/verify-authentication",
 ]);
+// DG-398 (owner decision 2026-11-30): the self-service password reset,
+// forwarded only while the deployment has a usable system sender; otherwise
+// both answer 404 and nothing is sent. The request always answers the same
+// fixed `{}`, whether or not the address has a password account.
+const PASSWORD_RESET_ENDPOINTS = Object.freeze([
+  "POST /request-password-reset",
+  "POST /reset-password",
+]);
+// A reset link works once, for 30 minutes (the engine's token in
+// auth.verification).
+export const PASSWORD_RESET_TTL_SECONDS = 1800;
+// The engine's limiter per client address: three reset emails asked (the
+// engine's own default for that path, pinned here) and five reset attempts
+// a minute (Atlas's setting).
+const PASSWORD_RESET_RATE_LIMIT = Object.freeze({
+  "/request-password-reset": Object.freeze({ window: 60, max: 3 }),
+  "/reset-password": Object.freeze({ window: 60, max: 5 }),
+});
+// The engine's password bounds (its defaults, minimum set by Atlas).
+const PASSWORD_MIN = 12;
+const PASSWORD_MAX = 128;
+// DG-398: the invitation accept route (Atlas's own, not the engine's), only
+// while the deployment admits by invitation.
+const INVITATION_ACCEPT_PATH = `${PREFIX}invitation/accept`;
+// `<invitation id>.<token>`: the link fragment the invitation carries.
+const INVITATION_LINK =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
+// The reset token the engine generated (24 characters) as the page sends it.
+const RESET_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 // Atlas's own passkey registration (owner only, Atlas session and CSRF).
 const PASSKEY_REGISTRATION_OPTIONS_PATH = `${PREFIX}passkey/registration/options`;
 const PASSKEY_REGISTRATION_PATH = `${PREFIX}passkey/registration`;
@@ -648,6 +679,9 @@ export function createBetterAuthIdentityParts({
         engine,
         google: !!config.google,
         sso: !!config.sso,
+        // DG-398: the invitation accept route is mounted only while the
+        // deployment admits by invitation.
+        invitations: config.admissionPolicy === "invitation",
       }),
       // Owner decision 2026-11-21: the first account (the owner) is the
       // administrator. Composition makes this the administrator group seam
@@ -674,6 +708,86 @@ async function readBody(req, limit) {
   }
   return Buffer.concat(chunks);
 }
+
+/** A JSON object with exactly `keys` (`optional` may be absent), or 400. */
+function exactBody(raw, keys, optional = []) {
+  let input;
+  try {
+    input = JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new IdentityError("invalid-request");
+  }
+  if (
+    !input ||
+    typeof input !== "object" ||
+    Array.isArray(input) ||
+    keys.some((key) => !Object.hasOwn(input, key)) ||
+    Object.keys(input).some(
+      (key) => !keys.includes(key) && !optional.includes(key),
+    )
+  )
+    throw new IdentityError("invalid-request");
+  return input;
+}
+
+const passwordText = (value) =>
+  typeof value === "string" &&
+  value.length >= PASSWORD_MIN &&
+  value.length <= PASSWORD_MAX;
+
+/**
+ * DG-398: the reset request body, exactly `{email}`; the engine gets that
+ * and nothing else (no `redirectTo`).
+ */
+function resetRequestBody(raw) {
+  const { email } = exactBody(raw, ["email"]);
+  if (typeof email !== "string" || email.length < 3 || email.length > 254)
+    throw new IdentityError("invalid-request");
+  return JSON.stringify({ email });
+}
+
+/** DG-398: the reset body, exactly `{token, newPassword}`. */
+function resetBody(raw) {
+  const { token, newPassword } = exactBody(raw, ["token", "newPassword"]);
+  if (
+    typeof token !== "string" ||
+    !RESET_TOKEN.test(token) ||
+    !passwordText(newPassword)
+  )
+    throw new IdentityError("invalid-request");
+  return JSON.stringify({ token, newPassword });
+}
+
+/**
+ * DG-398: the invitation accept body, exactly `{invitation, password}` plus
+ * an optional display `name`; `invitation` is the link's
+ * `<invitation id>.<token>`.
+ */
+function invitationAcceptBody(raw) {
+  const input = exactBody(raw, ["invitation", "password"], ["name"]);
+  const link =
+    typeof input.invitation === "string"
+      ? INVITATION_LINK.exec(input.invitation)
+      : null;
+  if (
+    !link ||
+    !passwordText(input.password) ||
+    (input.name !== undefined && !engineName(input.name))
+  )
+    throw new IdentityError("invalid-request");
+  return {
+    invitationId: link[1],
+    token: link[2],
+    password: input.password,
+    name: input.name,
+  };
+}
+
+const engineName = (value) =>
+  typeof value === "string" &&
+  value.trim().length >= 1 &&
+  value.length <= 256 &&
+  ![...value].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
 
 /**
  * The engine body of a Google sign-in, written by Atlas: the page sends
@@ -878,7 +992,40 @@ const SIGN_IN_ENDPOINTS = Object.freeze([
  * The engine's answer to the browser: status, type, cookies, no-store. A
  * redirect has no body; a successful sign-in (`signIn`) has the fixed `{}`.
  */
-async function sendEngineAnswer(req, res, answer, origin, { signIn } = {}) {
+async function sendEngineAnswer(
+  req,
+  res,
+  answer,
+  origin,
+  { signIn, fixed, requestId } = {},
+) {
+  // DG-398: the reset endpoints answer only Atlas's own bodies: the fixed
+  // `{}`, the limiter's 429, or one 400 for any refused token or password,
+  // never the engine's text.
+  if (fixed === true) {
+    const cookies = answer.headers.getSetCookie?.() ?? [];
+    if (answer.status === 200) {
+      const text = "{}";
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": text.length,
+        "Cache-Control": "no-store",
+        ...(cookies.length ? { "Set-Cookie": cookies } : {}),
+      });
+      res.end(text);
+    } else if (answer.status === 429)
+      jsonAnswer(
+        res,
+        429,
+        "capacity-exceeded",
+        "Too many requests. Try again later.",
+        requestId,
+      );
+    else if (answer.status >= 400 && answer.status < 500)
+      jsonAnswer(res, 400, "invalid-request", "Invalid request.", requestId);
+    else throw new Error("engine answer refused");
+    return;
+  }
   const headers = { "Cache-Control": "no-store" };
   const type = answer.headers.get("content-type");
   if (type) headers["Content-Type"] = type;
@@ -921,6 +1068,44 @@ const jsonAnswer = (res, status, code, message, requestId) => {
 };
 
 /**
+ * DG-398: `POST /api/identity/better-auth/invitation/accept`. Same-origin,
+ * body `{invitation, password, name?}`. 200 `{email}` (the address to sign
+ * in with, the invitation's own) once the engine user, its password account
+ * and the Atlas admission exist; 400 `invitation-invalid` for a link that is
+ * unknown, used, cancelled or wrong (one answer for all); 409 `conflict`
+ * when the address already has an account. The token is never logged.
+ */
+async function invitationAccept({ req, res, identity, extras, requestId }) {
+  assertSameOriginPost(req, identity.origin);
+  const input = invitationAcceptBody(await readBody(req, MAX_BODY_BYTES));
+  const outcome = await extras.engine.acceptInvitation(input);
+  if (outcome?.status === "accepted") {
+    const text = JSON.stringify({ email: outcome.email });
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Length": Buffer.byteLength(text),
+      "Cache-Control": "no-store",
+    });
+    res.end(text);
+  } else if (outcome?.status === "exists")
+    jsonAnswer(
+      res,
+      409,
+      "conflict",
+      "This address already has an account. Sign in instead.",
+      requestId,
+    );
+  else
+    jsonAnswer(
+      res,
+      400,
+      "invitation-invalid",
+      "This invitation link is not valid any more. Ask for a new invitation.",
+      requestId,
+    );
+}
+
+/**
  * The adapter's route mount (contract D1 `routes`): `handle({req,res,
  * identity,requestId})` answers every path under `/api/identity/better-auth/`.
  * `endpoints` is every "METHOD path" it answers other than 404, the set
@@ -937,6 +1122,10 @@ export const betterAuthRoutes = Object.freeze({
     `GET ${METHODS_PATH}`,
     `POST ${PASSKEY_REGISTRATION_OPTIONS_PATH}`,
     `POST ${PASSKEY_REGISTRATION_PATH}`,
+    ...PASSWORD_RESET_ENDPOINTS.map((endpoint) =>
+      endpoint.replace(" /", ` ${PREFIX}`),
+    ),
+    `POST ${INVITATION_ACCEPT_PATH}`,
   ]),
   async handle({ req, res, identity, requestId }) {
     const extras = identity?.betterAuth;
@@ -1023,6 +1212,9 @@ export const betterAuthRoutes = Object.freeze({
         const text = JSON.stringify({
           google: extras.google === true,
           passkey: true,
+          // DG-398: whether the page offers "Forgot password" (a usable
+          // system sender; owner decision 2026-11-30).
+          passwordReset: extras.engine.passwordReset?.() === true,
         });
         res.writeHead(200, {
           "Content-Type": "application/json; charset=utf-8",
@@ -1040,11 +1232,21 @@ export const betterAuthRoutes = Object.freeze({
         await passkeyRegistration({ req, res, identity, extras, url });
         return true;
       }
+      if (
+        url.pathname === INVITATION_ACCEPT_PATH &&
+        req.method === "POST" &&
+        extras.invitations === true
+      ) {
+        await invitationAccept({ req, res, identity, extras, requestId });
+        return true;
+      }
       const endpoint = `${req.method} ${url.pathname.slice(BETTER_AUTH_BASE_PATH.length)}`;
+      const reset = PASSWORD_RESET_ENDPOINTS.includes(endpoint);
       if (
         !ENGINE_ENDPOINTS.includes(endpoint) &&
         !(extras.google === true && GOOGLE_ENDPOINTS.includes(endpoint)) &&
-        !(extras.sso === true && SSO_ENDPOINTS.includes(endpoint))
+        !(extras.sso === true && SSO_ENDPOINTS.includes(endpoint)) &&
+        !(reset && extras.engine.passwordReset?.() === true)
       ) {
         jsonAnswer(res, 404, "not-found", "Resource was not found.", requestId);
         return true;
@@ -1064,11 +1266,15 @@ export const betterAuthRoutes = Object.freeze({
         req.method === "POST" ? await readBody(req, MAX_BODY_BYTES) : undefined;
       if (endpoint === "POST /sign-in/social") body = socialBody(body);
       if (endpoint === "POST /sign-in/sso") body = ssoBody(body);
+      if (endpoint === "POST /request-password-reset")
+        body = resetRequestBody(body);
+      if (endpoint === "POST /reset-password") body = resetBody(body);
       // The canonical configured origin, never the Host header.
       const forwarded = headersOf(req, { clientAddress: true });
       if (
         endpoint === "POST /sign-in/social" ||
-        endpoint === "POST /sign-in/sso"
+        endpoint === "POST /sign-in/sso" ||
+        reset
       )
         forwarded.set("content-type", "application/json");
       const answer = await extras.engine.handle(
@@ -1080,6 +1286,8 @@ export const betterAuthRoutes = Object.freeze({
       );
       await sendEngineAnswer(req, res, answer, origin, {
         signIn: SIGN_IN_ENDPOINTS.includes(endpoint),
+        fixed: reset,
+        requestId,
       });
       return true;
     } catch (error) {
@@ -1225,17 +1433,77 @@ export function assertNoEngineOverrides(env = process.env) {
     );
 }
 
+/**
+ * DG-398 (owner decision 2026-11-30): the engine's two messages, the
+ * password reset and the address confirmation, as the engine's callbacks
+ * call them (`{user, url, token}`). Only the system sender of the mail port
+ * `mail()` sends them, in the Atlas design, to the engine user's address
+ * (the directory resolves `user.id`). The link is Atlas's sign-in page with
+ * the token in its fragment (never the engine's URL). Fire and forget, so
+ * the answer and its timing never tell whether the address has a password
+ * account; a failure is dropped (the person asks again). The token reaches
+ * only the email, never a log. `available()`: whether a message can go.
+ */
+export function createEngineMessages({ config, mail }) {
+  const systemMail = () => {
+    const port = mail();
+    return port?.triggered?.kind === "system" && canSendMail(port)
+      ? port
+      : null;
+  };
+  const deliver = (user, design) => {
+    const port = systemMail();
+    if (!port || typeof user?.id !== "string" || !objectIdPattern.test(user.id))
+      return;
+    let message;
+    try {
+      message = design();
+    } catch {
+      return;
+    }
+    sendThroughMail(port, {
+      from: { kind: "system" },
+      to: { objectId: user.id.toLowerCase() },
+      message,
+    }).catch(() => {});
+  };
+  const link = (key, token) =>
+    `${config.origin}${SIGN_IN_PAGE_PATH}#${key}=${encodeURIComponent(token)}`;
+  return Object.freeze({
+    available: () => systemMail() !== null,
+    passwordReset: ({ user, token }) =>
+      deliver(user, () =>
+        passwordResetEmail({
+          origin: config.origin,
+          link: link("reset", token),
+        }),
+      ),
+    verifyAddress: ({ user, token }) =>
+      deliver(user, () =>
+        verifyAddressEmail({
+          origin: config.origin,
+          link: link("verify", token),
+        }),
+      ),
+  });
+}
+
 export function createBetterAuthEngine({
   config,
   database,
   load,
   admission,
   breakGlass,
+  signOut,
 } = {}) {
   // At composition, before the server listens: a refused variable stops
   // the start, not the first sign-in.
   assertNoEngineOverrides();
   let pending = null;
+  // DG-398: the mail port, attached after composition built it (it needs
+  // the identity's directory, so it comes later).
+  let mail = null;
+  const messages = createEngineMessages({ config, mail: () => mail });
   // The challenge sweep runs at most once per CHALLENGE_SWEEP_INTERVAL_MS in
   // this process, not on every ceremony start. A failed sweep is retried by
   // the next ceremony.
@@ -1291,6 +1559,8 @@ export function createBetterAuthEngine({
           sso,
           admission,
           breakGlass,
+          signOut,
+          messages,
         }),
       );
       return { auth, pool, context: await auth.$context };
@@ -1407,13 +1677,112 @@ export function createBetterAuthEngine({
         }),
       );
       if (!user) throw unavailable();
-      await context.internalAdapter.linkAccount({
-        userId: user.id,
-        providerId: "credential",
-        accountId: user.id,
-        password: hashed,
-      });
+      // DG-398: the account hook admits a password account only under a
+      // claim.
+      await ownerClaim.run(true, () =>
+        context.internalAdapter.linkAccount({
+          userId: user.id,
+          providerId: "credential",
+          accountId: user.id,
+          password: hashed,
+        }),
+      );
       return { id: user.id };
+    },
+    /**
+     * DG-398: attaches the mail port (composition, after createMail). The
+     * password reset and the engine's address confirmation send through it.
+     */
+    attachMail(port) {
+      mail = port ?? null;
+    },
+    /**
+     * DG-398 (owner decision 2026-11-30): whether "Forgot password" is
+     * offered, that is whether the system sender can send one message.
+     */
+    passwordReset() {
+      return messages.available();
+    },
+    /**
+     * DG-398: accepts the email invitation `invitationId` whose link token
+     * is `token`, creating the engine user (address verified, owner decision
+     * 2026-11-30) and its password account. `{status:"accepted", email}`,
+     * `{status:"exists"}` when the address has an engine user, or
+     * `{status:"invalid"}` for anything else (unknown, used, cancelled,
+     * wrong token, not the invitation form).
+     */
+    async acceptInvitation({ invitationId, token, password, name }) {
+      if (
+        config.admissionPolicy !== "invitation" ||
+        typeof admission?.lookup !== "function" ||
+        typeof token !== "string" ||
+        !passwordText(password)
+      )
+        return { status: "invalid" };
+      const tokenHash = invitationTokenHashOf(token);
+      const invitation = await admission.lookup({ invitationId, tokenHash });
+      if (!invitation) return { status: "invalid" };
+      const { context } = await engine();
+      if (await context.internalAdapter.findUserByEmail(invitation.email))
+        return { status: "exists" };
+      const hashed = await context.password.hash(password);
+      const id = randomUUID();
+      const displayName = name?.trim() || invitation.email.split("@")[0];
+      // One engine transaction: the user, the password account and, last,
+      // the Atlas admission (which checks the link again under its lock and
+      // consumes it). A failed write or a refused admission rolls the
+      // engine rows back, and a failed engine write leaves the link usable.
+      // Written with the engine's adapter directly, so no engine hook (they
+      // refuse every other creation) is involved.
+      const refused = new Error("invitation refused");
+      const duplicate = new Error("address taken");
+      try {
+        await context.adapter.transaction(async (trx) => {
+          const now = new Date();
+          await trx
+            .create({
+              model: "user",
+              data: {
+                id,
+                email: invitation.email,
+                name: displayName,
+                emailVerified: true,
+                atlasOwner: false,
+                createdAt: now,
+                updatedAt: now,
+              },
+              forceAllowId: true,
+            })
+            .catch((error) => {
+              // A racing acceptance of the same address inserted first.
+              throw uniqueViolation(error) ? duplicate : error;
+            });
+          await trx.create({
+            model: "account",
+            data: {
+              userId: id,
+              providerId: "credential",
+              accountId: id,
+              password: hashed,
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+          const admitted = await admission.admit({
+            id,
+            email: invitation.email,
+            name: displayName,
+            invitationId,
+            tokenHash,
+          });
+          if (admitted !== true) throw refused;
+        });
+      } catch (error) {
+        if (error === refused) return { status: "invalid" };
+        if (error === duplicate) return { status: "exists" };
+        throw error;
+      }
+      return { status: "accepted", email: invitation.email };
     },
     async close() {
       if (!pending) return;
@@ -1497,6 +1866,32 @@ function passkeyPlugin(config, passkey) {
 // Set only while `createOwnerAccount` creates the owner (setup, DG-401;
 // tests until then): the owner claim of the user hook.
 const ownerClaim = new AsyncLocalStorage();
+
+/**
+ * DG-398: PostgreSQL's unique_violation (23505), as the engine's adapter
+ * passes it on (the driver's error or its cause).
+ */
+const uniqueViolation = (error) =>
+  error?.code === "23505" || error?.cause?.code === "23505";
+
+/** DG-398: an invitation link token's stored form (SHA-256, hex). */
+const invitationTokenHashOf = (token) =>
+  createHash("sha256").update(token, "utf8").digest("hex");
+
+/** DG-398: two token hashes compared in constant time. */
+function sameTokenHash(stored, presented) {
+  if (
+    typeof stored !== "string" ||
+    typeof presented !== "string" ||
+    !/^[0-9a-f]{64}$/.test(stored) ||
+    !/^[0-9a-f]{64}$/.test(presented)
+  )
+    return false;
+  return timingSafeEqual(
+    Buffer.from(stored, "hex"),
+    Buffer.from(presented, "hex"),
+  );
+}
 // DG-399: one engine request's single sign-on outcome (`refusedUserId`, an
 // admitted person the mapped groups now refuse), read after the engine's
 // transaction ends (createBetterAuthEngine `handle`).
@@ -1603,6 +1998,34 @@ export function resolveSsoUser(config, clock = Date.now) {
 }
 
 /**
+ * DG-398 (owner decision 2026-11-30): the verification hook. A reset token
+ * is created only for a person who has a password account (with single
+ * sign-on on, only the owner); for anyone else the engine drops it silently
+ * and answers the same, and no email goes. Other rows pass.
+ */
+export function passwordResetGate(config) {
+  return async (verification, context) => {
+    if (
+      typeof verification?.identifier !== "string" ||
+      !verification.identifier.startsWith("reset-password:")
+    )
+      return;
+    const adapter = context?.context?.internalAdapter;
+    if (!adapter || typeof verification.value !== "string") return false;
+    try {
+      if (!(await adapter.findCredentialAccount(verification.value)))
+        return false;
+      if (config.sso) {
+        const user = await adapter.findUserById(verification.value);
+        if (user?.atlasOwner !== true) return false;
+      }
+    } catch {
+      return false;
+    }
+  };
+}
+
+/**
  * DG-399: the engine's session hook for the local sign-ins. With single
  * sign-on on, a password or passkey sign-in starts an engine session only
  * for the owner account (the break-glass administrator), and only after
@@ -1629,6 +2052,42 @@ export function localSignInGate(config, breakGlass) {
       return false;
     }
   };
+}
+
+/**
+ * DG-398 (owner decision 2026-11-30, password reset sessions): a completed
+ * password reset signs the person out of Atlas in every browser. In one Atlas
+ * store transaction it finds the person's subject and ends every Atlas
+ * session with the forced sign-out's `sessions.revokeAll` (no loss of
+ * eligibility is recorded); personal API keys are left alone. A person Atlas
+ * never admitted has no subject and nothing to end.
+ */
+export function createPasswordResetSignOut({
+  store,
+  tenantId,
+  clock = Date.now,
+}) {
+  return Object.freeze({
+    async endSessions(userId) {
+      if (typeof userId !== "string" || !objectIdPattern.test(userId))
+        throw unavailable();
+      return store.transaction(
+        async (tx) => {
+          const subject = await tx.subjects.find({
+            tenantId,
+            objectId: userId.toLowerCase(),
+          });
+          return subject
+            ? tx.sessions.revokeAll({
+                subjectId: subject.id,
+                now: new Date(clock()),
+              })
+            : 0;
+        },
+        { policyMutation: true },
+      );
+    },
+  });
 }
 
 /**
@@ -1781,7 +2240,25 @@ export function engineUserCreation(config, admission) {
  */
 export function createEmailInvitationAdmission({ store, tenantId }) {
   return Object.freeze({
-    async admit({ id, email, name }) {
+    /**
+     * DG-398: the open invitation `invitationId` when `tokenHash` matches
+     * its stored hash (constant time): `{id, email}`, else null. An
+     * invitation stored before schema 116 has no hash and never matches.
+     */
+    async lookup({ invitationId, tokenHash }) {
+      if (
+        typeof invitationId !== "string" ||
+        !objectIdPattern.test(invitationId)
+      )
+        return null;
+      const found = await store.read((tx) =>
+        tx.administration.openEmailInvitation({ tenantId, id: invitationId }),
+      );
+      return found && sameTokenHash(found.tokenHash, tokenHash)
+        ? { id: found.id, email: found.email }
+        : null;
+    },
+    async admit({ id, email, name, invitationId, tokenHash }) {
       const address = normaliseInvitationEmail(email);
       if (address === null || !objectIdPattern.test(id)) return false;
       return store.transaction(
@@ -1791,6 +2268,14 @@ export function createEmailInvitationAdmission({ store, tenantId }) {
             email: address,
           });
           if (!invitation) return false;
+          // DG-398: a link acceptance admits only through that invitation
+          // and its token, checked again under the lock.
+          if (
+            invitationId !== undefined &&
+            (invitation.id !== invitationId ||
+              !sameTokenHash(invitation.tokenHash, tokenHash))
+          )
+            return false;
           const subject = await tx.subjects.upsert({
             tenantId,
             objectId: id,
@@ -1839,7 +2324,15 @@ export function createEmailInvitationAdmission({ store, tenantId }) {
 export function betterAuthOptions(
   config,
   database,
-  { passkey, sso, admission, breakGlass, clock = Date.now } = {},
+  {
+    passkey,
+    sso,
+    admission,
+    breakGlass,
+    signOut,
+    messages,
+    clock = Date.now,
+  } = {},
 ) {
   if (typeof passkey !== "function")
     throw new TypeError("betterAuthOptions needs the passkey plugin.");
@@ -1856,7 +2349,35 @@ export function betterAuthOptions(
       // No public sign-up: the owner account comes from setup (DG-401;
       // tests create it directly), everyone else by invitation.
       disableSignUp: true,
-      minPasswordLength: 12,
+      minPasswordLength: PASSWORD_MIN,
+      maxPasswordLength: PASSWORD_MAX,
+      // DG-398 (owner decision 2026-11-30): the self-service reset. The link
+      // works once, for 30 minutes; a reset ends the person's engine
+      // sessions and (owner decision 2026-11-30, password reset sessions)
+      // every Atlas session, after the engine committed the new password.
+      // Personal API keys keep working. The message goes through the mail
+      // port (fire and forget, so the answer is the same whether or not it
+      // was sent).
+      resetPasswordTokenExpiresIn: PASSWORD_RESET_TTL_SECONDS,
+      revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }) => {
+        await signOut?.endSessions(user.id);
+      },
+      sendResetPassword: async (data) => {
+        messages?.passwordReset(data);
+      },
+    },
+    // DG-398 (owner decision 2026-11-30): accepting an invitation marks the
+    // address verified, so no flow asks for a confirmation; if the engine
+    // ever sends one it goes through the mail port and the Atlas design.
+    // Atlas forwards no verification route (the allowlist).
+    emailVerification: {
+      sendOnSignUp: false,
+      sendOnSignIn: false,
+      autoSignInAfterVerification: false,
+      sendVerificationEmail: async (data) => {
+        messages?.verifyAddress(data);
+      },
     },
     user: {
       additionalFields: {
@@ -1883,17 +2404,19 @@ export function betterAuthOptions(
     telemetry: { enabled: false },
     // One person, one sign-in method (owner decision 2026-11-21): a Google
     // sign-in never joins an existing engine user; it is refused instead.
-    // The engine never updates an account row (the runtime has no UPDATE on
-    // auth.account; its one UPDATE is a user's emailVerified and updatedAt,
+    // The engine updates an account row only for a password reset (the
+    // runtime's one UPDATE on auth.account is password and updatedAt, DG-398;
+    // on auth.user a user's emailVerified and updatedAt,
     // infra/azure/sql/20-runtime-grants.sql) and keeps no Google token
     // (`databaseHooks`).
     account: {
       accountLinking: { enabled: false },
       updateAccountOnSignIn: false,
       // The OAuth state lives in an encrypted cookie under the base path,
-      // never in auth.verification. That table holds only the passkey
-      // plugin's WebAuthn challenges (the runtime may select, insert and
-      // delete its rows, infra/azure/sql/20-runtime-grants.sql).
+      // never in auth.verification. That table holds the passkey plugin's
+      // WebAuthn challenges and (DG-398) the password reset tokens (the
+      // runtime may select, insert and delete its rows,
+      // infra/azure/sql/20-runtime-grants.sql).
       storeStateStrategy: "cookie",
     },
     ...(config.google
@@ -1910,26 +2433,35 @@ export function betterAuthOptions(
     databaseHooks: {
       user: { create: { before: engineUserCreation(config, admission) } },
       session: { create: { before: localSignInGate(config, breakGlass) } },
-      ...(config.google || config.sso
-        ? {
-            account: {
-              create: {
-                // Atlas calls no Google or identity provider API: the
-                // tokens are never stored.
-                before: async (account) => ({
-                  data: {
-                    ...account,
-                    accessToken: null,
-                    refreshToken: null,
-                    idToken: null,
-                    accessTokenExpiresAt: null,
-                    refreshTokenExpiresAt: null,
-                  },
-                }),
+      account: {
+        create: {
+          // DG-398: a password account only for the owner (an accepted
+          // invitation writes its own through the adapter, no hook); never
+          // by a reset for a Google or single sign-on
+          // person (the engine would otherwise create one). Atlas calls no
+          // Google or identity provider API: the tokens are never stored.
+          before: async (account) => {
+            if (
+              account?.providerId === "credential" &&
+              ownerClaim.getStore() !== true
+            )
+              return false;
+            return {
+              data: {
+                ...account,
+                accessToken: null,
+                refreshToken: null,
+                idToken: null,
+                accessTokenExpiresAt: null,
+                refreshTokenExpiresAt: null,
               },
-            },
-          }
-        : {}),
+            };
+          },
+        },
+      },
+      verification: {
+        create: { before: passwordResetGate(config) },
+      },
     },
     // An engine error redirect lands on Atlas's own plain answer.
     onAPIError: { errorURL: `${config.origin}${ERROR_PATH}` },
@@ -1945,6 +2477,7 @@ export function betterAuthOptions(
       customRules: {
         "/passkey/generate-authenticate-options": PASSKEY_RATE_LIMIT,
         "/passkey/verify-authentication": PASSKEY_RATE_LIMIT,
+        ...PASSWORD_RESET_RATE_LIMIT,
       },
     },
     plugins: [
@@ -1972,7 +2505,12 @@ export function betterAuthOptions(
 
 /**
  * `createBetterAuthIdentity({config,store,clock,readinessCacheMs,logger,
- * engine?,database?})`: the adapter assembled with the shared session layer.
+ * engine?,database?,engineFactory?})`: the adapter assembled with the shared
+ * session layer. `engineFactory` is for tests only (default
+ * `createBetterAuthEngine`): it receives the engine options this function
+ * builds, so a test can give the engine an in-memory database and still
+ * exercise the default wiring. Composition never passes it, and nothing
+ * reads it from the environment.
  */
 export function createBetterAuthIdentity({
   config,
@@ -1982,10 +2520,11 @@ export function createBetterAuthIdentity({
   logger,
   engine,
   database,
+  engineFactory = createBetterAuthEngine,
 }) {
   const used =
     engine ??
-    createBetterAuthEngine({
+    engineFactory({
       config,
       database,
       admission: createEmailInvitationAdmission({
@@ -1993,6 +2532,11 @@ export function createBetterAuthIdentity({
         tenantId: config.tenantId,
       }),
       breakGlass: createBreakGlassAudit({ store, tenantId: config.tenantId }),
+      signOut: createPasswordResetSignOut({
+        store,
+        tenantId: config.tenantId,
+        clock,
+      }),
     });
   const identity = assembleIdentity({
     kind: "better-auth",
@@ -2013,6 +2557,8 @@ export function createBetterAuthIdentity({
   return Object.freeze({
     ...identity,
     origin: config.origin,
+    // DG-398: composition attaches the mail port once it exists.
+    attachMail: (port) => used.attachMail?.(port),
     close: () => used.close?.(),
   });
 }

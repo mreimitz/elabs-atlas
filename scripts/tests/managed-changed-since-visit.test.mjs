@@ -162,6 +162,9 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // its MCP verb activity recent.
   // 1.41.0 (DG-401 slice B) the setup wizard's sign-in and mail tests and saves
   // (startSetupSignInTest, putSetupSignIn, testSetupMail, putSetupMail).
+  // 1.36.0 (DG-398, landed after 1.41.0) the invitation accept route, the
+  // password reset pair and the methods answer's passwordReset, inside the
+  // auth MCP exclusion, and the invitation create answer's delivery and link.
   assert.equal(managedContract.info.version, "1.41.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",

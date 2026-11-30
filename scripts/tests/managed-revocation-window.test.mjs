@@ -782,6 +782,14 @@ const identityExemptions = [
     /tx\.sessions\.getValid\([^]*tx\.sessions\.revoke\(/,
     "logout; reduces access and must run at any time",
   ],
+  [
+    /trx\s*\.create\(\{\s*model: "user"[^]*trx\.create\(\{\s*model: "account"[^]*admission\.admit\(/,
+    "invitation acceptance (DG-398): the engine's user and password account for a person the Atlas admission admits in the same transaction, through its own reviewed subjects.upsert site; issues no session",
+  ],
+  [
+    /tx\.sessions\.revokeAll\(/,
+    "password reset sign-out (DG-398): ends every Atlas session of the person; reduces access and must run at any time",
+  ],
 ];
 // API key authentication sites. api-keys.mjs is the identity layer for the
 // personal API key credential, so its authentication cannot call the gate;
@@ -1147,7 +1155,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // sign-on records its audit entry with the owner's subject in one
     // transaction (createBreakGlassAudit; reviewed identity exemption:
     // subjects.upsert). It is the sign-in's own record, before any session.
-    "identity-port/better-auth.mjs": 4,
+    // DG-398: the invitation acceptance's engine transaction and the
+    // password reset's sign-out everywhere (reviewed identity exemptions
+    // above).
+    "identity-port/better-auth.mjs": 6,
     // The document export record (DG-141) and the DG-226 story PDF record
     // (recordStoryPdf); each gates directly with c.authenticate(tx).
     "export-records.mjs": 2,
@@ -1302,8 +1313,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // settings write, before any person exists. DG-399 added one: the
   // break-glass owner sign-in's audit record (subjects.upsert). DG-401
   // slice B seven more: the test sign-in's and test email's records and the
-  // two connection saves.
-  assert.equal(exempted.length, 50);
+  // two connection saves. DG-398 added two: the invitation acceptance's
+  // engine transaction (user, password account, then the Atlas admission)
+  // and the password reset's sign-out everywhere.
+  assert.equal(exempted.length, 52);
 });
 
 test("evidence time is taken before the first directory request", async () => {

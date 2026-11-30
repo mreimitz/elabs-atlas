@@ -363,6 +363,89 @@ export function inviteEmail({ inviterName, origin }) {
   });
 }
 
+/**
+ * DG-398: a link that carries a secret (an invitation or reset token) must
+ * stay on the configured public origin; anything else is refused.
+ */
+function linkOn(origin, link) {
+  home(origin);
+  if (typeof link !== "string" || link.length > 2048)
+    throw new TypeError("Invalid link.");
+  const url = new URL(link);
+  if (url.origin !== origin || url.username || url.password)
+    throw new TypeError("Invalid link.");
+  return url.href;
+}
+
+// DG-398: the password account's messages are not tied to Microsoft.
+const PASSWORD_NOTE =
+  "Atlas never asks for your password by email. Only open this link on the Atlas address you know.";
+
+export const ACCOUNT_INVITE_EMAIL_SUBJECT = "You're invited to Atlas";
+
+/**
+ * DG-398 (contract E mail criterion 3): the invitation on a team sign-in
+ * deployment. `link` (on `origin`) carries the invitation's secret token;
+ * opening it lets the person choose a password. The token is never logged.
+ */
+export function accountInviteEmail({ inviterName, origin, link }) {
+  const inviter = line(inviterName, 256, "inviter name"),
+    url = linkOn(origin, link);
+  return message(ACCOUNT_INVITE_EMAIL_SUBJECT, {
+    preheader: `${inviter} invited you. Open the link to choose your password; there is nothing to install.`,
+    eyebrow: "Invitation",
+    headline: ACCOUNT_INVITE_EMAIL_SUBJECT,
+    bodyHtml: `${strong(inviter)} invited you to Atlas, ${escText(DESCRIPTION)}. Open the invitation to choose your password: there is nothing to install. The link works once.`,
+    action: "Accept the invitation",
+    url,
+    noticeHtml: `You are receiving this because ${esc(inviter)} invited you to Atlas. If you did not expect it, ignore this email. ${escText(PASSWORD_NOTE)}`,
+  });
+}
+
+export const PASSWORD_RESET_EMAIL_SUBJECT = "Reset your Atlas password";
+
+/**
+ * DG-398 (owner decision 2026-11-30): the self-service password reset, from
+ * the system sender. `link` (on `origin`) works once, for 30 minutes; the
+ * reset signs the person out of Atlas in every browser (owner decision
+ * 2026-11-30). It promises nothing about personal API keys.
+ */
+export function passwordResetEmail({ origin, link }) {
+  const url = linkOn(origin, link);
+  return message(PASSWORD_RESET_EMAIL_SUBJECT, {
+    preheader:
+      "Someone asked to reset your Atlas password. The link works once, for 30 minutes.",
+    eyebrow: "Password",
+    headline: PASSWORD_RESET_EMAIL_SUBJECT,
+    bodyHtml: `Someone asked to reset the password of your Atlas account. Open the link to choose a new one; it works once, for 30 minutes, and signs you out of Atlas in every browser.`,
+    action: "Choose a new password",
+    url,
+    noticeHtml: `If you did not ask for this, ignore this email: your password stays as it is. ${escText(PASSWORD_NOTE)}`,
+  });
+}
+
+export const VERIFY_ADDRESS_EMAIL_SUBJECT =
+  "Confirm your email address for Atlas";
+
+/**
+ * DG-398 (owner decision 2026-11-30): the address confirmation the engine
+ * may ask for. Accepting an invitation already confirms the address, so no
+ * Atlas flow sends this today; it exists so the engine's message goes
+ * through the mail port and this design if it ever does.
+ */
+export function verifyAddressEmail({ origin, link }) {
+  const url = linkOn(origin, link);
+  return message(VERIFY_ADDRESS_EMAIL_SUBJECT, {
+    preheader: "Confirm this address for your Atlas account.",
+    eyebrow: "Email address",
+    headline: VERIFY_ADDRESS_EMAIL_SUBJECT,
+    bodyHtml: `Confirm that this address belongs to your Atlas account. The link works once.`,
+    action: "Confirm the address",
+    url,
+    noticeHtml: `If you did not ask for this, ignore this email. ${escText(PASSWORD_NOTE)}`,
+  });
+}
+
 /** Folder roles by their names in the sharing dialog (ROLE_LABELS). */
 const ROLES = Object.freeze({
   reader: {

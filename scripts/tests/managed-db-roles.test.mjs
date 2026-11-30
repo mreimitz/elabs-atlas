@@ -358,7 +358,8 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
       passkey: "INSERT,SELECT",
       session: "DELETE,INSERT,SELECT",
       user: "INSERT,SELECT",
-      // The passkey plugin's challenges: insert, read, delete; never update.
+      // The passkey plugin's challenges and (DG-398) the password reset
+      // tokens: insert, read, delete on use; never update.
       verification: "DELETE,INSERT,SELECT",
     },
   );
@@ -376,6 +377,10 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
       // DG-399: a later single sign-on re-decides the administrator flag.
       "atlasSsoMember.administrator": "UPDATE",
       "atlasSsoMember.decidedAt": "UPDATE",
+      // DG-398: a password reset sets the credential account's password
+      // (the engine adds updatedAt); nothing else of an account changes.
+      "account.password": "UPDATE",
+      "account.updatedAt": "UPDATE",
       "passkey.counter": "UPDATE",
       "user.emailVerified": "UPDATE",
       "user.updatedAt": "UPDATE",

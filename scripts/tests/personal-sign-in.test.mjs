@@ -84,6 +84,26 @@ test("methods: exactly the contract's 200 body is personal sign-in, anything els
     );
 });
 
+// DG-398 (contract 1.36.0): the answer also says whether "Forgot password" works here. An
+// answer without the key (before 1.36.0) still reads; a wrong type or another key does not.
+test("methods: the passwordReset key is read when present, and only as a boolean", async () => {
+  for (const passwordReset of [true, false])
+    assert.deepEqual(
+      await ui.loadSignInMethods(
+        stub([200, { google: true, passkey: false, passwordReset }]).fetch,
+      ),
+      { google: true, passkey: false, passwordReset },
+    );
+  assert.deepEqual(ui.parseSignInMethods(200, BOTH), BOTH);
+  for (const body of [
+    { ...BOTH, passwordReset: "yes" },
+    { ...BOTH, passwordReset: null },
+    { ...BOTH, passwordReset: true, password: true },
+    { google: true, passwordReset: true },
+  ])
+    assert.equal(ui.parseSignInMethods(200, body), null, JSON.stringify(body));
+});
+
 // Review round 1 of DG-397 B2: a server that never answers cannot hold the
 // gate on "Checking your session…"; the question gives up after 5 s.
 test("methods: the question is bounded by a five-second timeout, and a timeout is no methods", async () => {

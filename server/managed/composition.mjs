@@ -1199,6 +1199,9 @@ function composeWith({
         directory: identity.principals,
         logger: (event) => logSafely(logger ?? (() => {}), event),
       });
+      // DG-398: the Better Auth engine sends its password reset (and any
+      // address confirmation) through the same port, from the system sender.
+      identity.attachMail?.(mail);
       // DG-259: a product icon its catalog entry draws already writes no
       // catalog revision; only the review services and the starter seed
       // project a product's icon, so only they receive the reader.
@@ -1928,6 +1931,9 @@ function composeWith({
           // Owner decision 2026-10-11: the invitation email names the
           // configured public origin (the callback's), never a request header.
           invitationOrigin: identityConfig.origin,
+          // DG-398: an email invitation carries a link only when the
+          // deployment admits by invitation.
+          admissionPolicy: identityConfig.admissionPolicy,
           // DG-309: one limit shared with the fix notice email.
           invitationEmailLimit,
         }),

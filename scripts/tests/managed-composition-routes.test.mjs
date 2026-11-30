@@ -547,6 +547,8 @@ test("administration shares one administrator group seam and one credential revo
     assert.equal(config(name).administratorEvidence, groupSeam, name);
   assert.deepEqual(Object.keys(config("admin")).sort(), [
     "administratorEvidence",
+    // DG-398: an email invitation has a link only under `invitation`.
+    "admissionPolicy",
     "clock",
     "credentialRevocations",
     "directory",

@@ -433,9 +433,15 @@ test("DG-397 B2 Better Auth answers are the shapes the server sends", () => {
   );
   const answer = methods.responses[200].content["application/json"].schema;
   assert.equal(answer.additionalProperties, false);
-  assert.deepEqual(answer.required, ["google", "passkey"]);
-  assert.deepEqual(Object.keys(answer.properties), ["google", "passkey"]);
-  for (const name of ["google", "passkey"])
+  // Since 1.36.0 (DG-398) the answer also names passwordReset, whether "Forgot password"
+  // works on this deployment.
+  assert.deepEqual(answer.required, ["google", "passkey", "passwordReset"]);
+  assert.deepEqual(Object.keys(answer.properties), [
+    "google",
+    "passkey",
+    "passwordReset",
+  ]);
+  for (const name of ["google", "passkey", "passwordReset"])
     assert.equal(answer.properties[name].type, "boolean", name);
 
   const error = byId.betterAuthError;
@@ -5100,10 +5106,12 @@ test("DG-397 B3 email invitations: administrator operations, mounted, closed sha
       "admin-email-invitations-list",
       "EmailInvitationPage",
     ],
+    // Since 1.36.0 (DG-398) the create answer also says how the sign-in link went out
+    // (EmailInvitationCreated); the DG-398 test below holds its shape.
     inviteEmail: [
       "POST /api/v1/admin/email-invitations",
       "admin-email-invitations-create",
-      "EmailInvitation",
+      "EmailInvitationCreated",
     ],
     cancelEmailInvitation: [
       "DELETE /api/v1/admin/email-invitations/{invitationId}",
@@ -5607,4 +5615,95 @@ test("DG-487 recent work: listMyRecent mounted, its query, the closed RecentWork
   assert.match(tool.authorization, /recent \(listMyRecent/);
   assert.match(tool.authorization, /purpose me\.recent/);
   assert.match(tool.authorization, /records no view/);
+});
+
+// DG-398 deliverable A (contract 1.36.0, owner decisions 2026-11-21 and 2026-11-30; landed
+// after 1.41.0, so the exact version is asserted by the DG-401 test above): the invitation
+// accept route and the password reset pair under the identity prefix, public and same-origin,
+// answering only Atlas's managed Error; the create answer's delivery and link; all excluded
+// from MCP with the auth family. 1.34.0 and 1.35.0 belong to DG-487 and DG-488.
+test("DG-398 A invitation link and password reset: routes, closed shapes, delivery, contract 1.36.0", () => {
+  const byId = Object.fromEntries(operations.map((op) => [op.operationId, op]));
+  const expected = {
+    betterAuthRequestPasswordReset: [
+      "/api/identity/better-auth/request-password-reset",
+      ["email"],
+      ["200", "400", "403", "404", "413", "429", "503"],
+    ],
+    betterAuthResetPassword: [
+      "/api/identity/better-auth/reset-password",
+      ["token", "newPassword"],
+      ["200", "400", "403", "404", "413", "429", "503"],
+    ],
+    betterAuthAcceptInvitation: [
+      "/api/identity/better-auth/invitation/accept",
+      ["invitation", "password"],
+      ["200", "400", "403", "404", "409", "413", "503"],
+    ],
+  };
+  const auth = contract["x-managed-mcp"].exclusions.excluded.find(
+    (entry) => entry.family === "auth",
+  );
+  for (const [operationId, [path, required, codes]] of Object.entries(
+    expected,
+  )) {
+    const op = byId[operationId];
+    assert.ok(op, operationId);
+    assert.equal(op.method, "post");
+    assert.equal(op.path, path);
+    assert.equal(op["x-work-item"], "DG-398");
+    assert.equal(op["x-status"], "implemented");
+    assert.deepEqual(op.security, []);
+    assert.ok(!IDENTITY_ENGINE_OPERATIONS.includes(operationId));
+    assert.deepEqual(Object.keys(op.responses).sort(), codes);
+    const body = op.requestBody.content["application/json"].schema;
+    assert.equal(body.additionalProperties, false, operationId);
+    assert.deepEqual(body.required, required, operationId);
+    // Atlas's own error body only: the engine's text never reaches the page.
+    for (const [code, raw] of Object.entries(op.responses))
+      if (Number(code) >= 400)
+        assert.deepEqual(
+          resolve(raw).content["application/json"].schema,
+          { $ref: "#/components/schemas/Error" },
+          `${operationId} ${code}`,
+        );
+    assert.ok(auth.operations.includes(operationId), operationId);
+    assert.ok(
+      [...betterAuthRoutes.endpoints].includes(`POST ${path}`),
+      operationId,
+    );
+  }
+  // The fixed answers: exactly {} for both reset steps.
+  for (const id of [
+    "betterAuthRequestPasswordReset",
+    "betterAuthResetPassword",
+  ])
+    assert.equal(
+      byId[id].responses[200].content["application/json"].schema.maxProperties,
+      0,
+      id,
+    );
+  assert.match(byId.betterAuthRequestPasswordReset.description, /30 minutes/);
+  assert.match(byId.betterAuthAcceptInvitation.description, /constant time/);
+  assert.match(
+    schemas.Error.properties.code.description,
+    /400 invitation-invalid/,
+  );
+  // The create answer: how the link went out, and the link unless Atlas emailed it.
+  validateManagedModel("EmailInvitationCreated", {
+    id: "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30",
+    email: "new.person@example.test",
+    invitedBy: "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+    invitedByName: null,
+    invitedAt: "2026-11-30T10:00:00.000Z",
+    delivery: "copy-link",
+    link: "https://atlas.example.test/sign-in#invitation=0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30.AAAA",
+  });
+  assert.deepEqual(schemas.EmailInvitationCreated.properties.delivery.enum, [
+    "sent",
+    "copy-link",
+    "not-sent",
+  ]);
+  assert.ok(schemas.EmailInvitationCreated.required.includes("delivery"));
+  assert.ok(!schemas.EmailInvitationCreated.required.includes("link"));
 });

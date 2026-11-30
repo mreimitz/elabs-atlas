@@ -259,6 +259,13 @@ export function createSmtpMail({
     async send({ from, to, bcc, ...message }) {
       if (from.kind !== "system")
         throw new MailError("mail-unavailable", { outcome: "unavailable" });
+      // DG-398: an email invitation's address, from the stored row (the
+      // port already checked its shape); nobody holds it in the directory.
+      if (bcc === undefined && to.invitation !== undefined) {
+        if (!validAddress(to.invitation)) throw mailErrorFor("no-address");
+        await deliver({ to: to.invitation }, message);
+        return { accepted: true, recipient: to.invitation };
+      }
       if (bcc === undefined) {
         const person = await recipient(to.objectId.toLowerCase());
         if (person.status !== "member") throw mailErrorFor(person.status);

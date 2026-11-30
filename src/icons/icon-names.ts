@@ -13,7 +13,7 @@ const names = new Set([
  * `#spec-check` view builds it, orchestrator addition 16).
  *
  * DG-35: React-free (the index JSON and a name list, not `register-packs.ts` or
- * `lucide-map.ts`), so the dev server can load it through `server/spec-bridge.mjs`.
+ * `lucide-map.ts`), so Node can load it (the content engine and the MCP parity tests).
  */
 export const ICON_NAMES: ReadonlySet<string> = names;
 

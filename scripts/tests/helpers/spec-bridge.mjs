@@ -1,15 +1,14 @@
 /**
- * DG-35 — runs the app's React-free spec code in Node, through the dev server's own module
- * pipeline: `server.ssrLoadModule` (Vite 6, `ViteDevServer`) transforms and evaluates
- * `src/server-surface.ts` and everything it imports, exactly as the browser build sees them.
+ * Test helper: runs the app's React-free spec code in Node, through a Vite dev server's own
+ * module pipeline (`server.ssrLoadModule` transforms and evaluates `src/server-surface.ts` and
+ * everything it imports, exactly as the browser build sees them), with the release catalog from
+ * `server/catalog-fs.mjs`. The MCP parity and guidance tests compare the hosted tools against it.
  *
- * No cache here: Vite's SSR module runner keeps the evaluated module, and a file change
- * invalidates it (the watcher's `change` → `moduleGraph.onFileChange`), so the next call
- * returns the edited code. Load lazily, per call — never inside `configureServer` itself,
- * where the server is not listening yet.
+ * It was `server/spec-bridge.mjs`, the local mode's checker; DG-113 retired that mode, and only
+ * these tests still use it. Without a workspace on disk, `ref: ws/…` and `ref: lib/…` resolve to
+ * nothing (`null`): the tests that compare references load them through the hosted server.
  */
-import { readReference as read } from "./components-fs.mjs";
-import { customIcons, readAll } from "./catalog-fs.mjs"; // DG-26 (1b): catalog references need the catalog
+import { customIcons, readAll } from "../../../server/catalog-fs.mjs";
 
 /** Served path of the surface module (root-relative, like a browser import). */
 export const SURFACE = "/src/server-surface.ts";
@@ -50,13 +49,7 @@ export function createSpecBridge(server) {
     const surface = await load();
     return surface.checkDiagramResolved(
       text,
-      async (path) => {
-        try {
-          return await read(path);
-        } catch (error) {
-          return error.status === 404 ? null : { error: error.message };
-        }
-      },
+      async () => null,
       await catalogEntries(),
     );
   }

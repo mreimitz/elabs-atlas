@@ -28,4 +28,4 @@ MCP `catalog_get` includes documentation. The catalog metadata fill tool preserv
 
 ## Verification
 
-`node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/documentation-contract.test.mjs` verifies additive dialect types/schema, UTF-8 bounds, normalization/compilation, publishing retention, server/bundle parity, comment and metadata preservation, blank/no-op saves, icon-only and part storage, stale/concurrent writes, exact hierarchy references, anchor/symlink protection, fill-loop separation and guarded HTTP routes. Every persistence fixture lives in a temporary isolated app directory; the shared workspace and catalog are not modified.
+The hosted catalog tests cover documentation reads and writes: `scripts/tests/managed-catalog.test.mjs`, `scripts/tests/managed-catalog-routes.test.mjs` and `scripts/tests/managed-catalog-policy.test.mjs`. The local file-mode contract test (`documentation-contract.test.mjs`) went with the local mode (DG-113).

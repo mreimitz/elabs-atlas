@@ -19,7 +19,7 @@ import {
 } from "../../server/managed/mcp/protocol.mjs";
 import { createAuthoringServices } from "../../server/managed/authoring-services.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
-import { createSpecBridge } from "../../server/spec-bridge.mjs";
+import { createSpecBridge } from "./helpers/spec-bridge.mjs";
 import { COMPOSE_EDITS } from "../../server/compose-edits.mjs";
 import {
   erdFromTablesAndKeys,

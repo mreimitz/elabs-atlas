@@ -1,6 +1,6 @@
 /**
- * DG-35 — the React-free surface the dev server loads with Vite's `ssrLoadModule`
- * (`server/spec-bridge.mjs`). Everything here must stay free of React, the DOM and
+ * DG-35 — the React-free surface a Vite dev server loads with `ssrLoadModule` (the MCP parity
+ * tests, `scripts/tests/helpers/spec-bridge.mjs`). Everything here must stay free of React, the DOM and
  * `lucide-react`: the MCP tools run it in Node. Add an export here, never a React module.
  */
 import { loadComponentFiles, type LoadFile } from "./spec/compose/resolver";

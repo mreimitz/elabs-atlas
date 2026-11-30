@@ -38,7 +38,7 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
 import { testViteServer } from "../tests/helpers/vite-server.mjs";
 import { createAuthoringServices } from "../../server/managed/authoring-services.mjs";
-import { createSpecBridge } from "../../server/spec-bridge.mjs";
+import { createSpecBridge } from "../tests/helpers/spec-bridge.mjs";
 import * as catalogFs from "../../server/catalog-fs.mjs";
 import { COMPOSE_EDITS } from "../../server/compose-edits.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";

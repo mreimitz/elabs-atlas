@@ -42,7 +42,7 @@ Equivalent MCP tools: `component_status`, `component_create`, `component_matches
 
 ## Verification
 
-`component-lifecycle.test.mjs` uses disposable workspaces to exercise creation, canonical linking, stable release resolution after edits, republishing, moves/trash, occurrence selection, preserved comments/edges/overrides, revision conflicts, draft dependencies and cycles. The standard `pnpm check` gate covers types, lint, tests, production viewer/app builds and strict brand-ui audit. Browser mutation checks use an isolated copy of the app.
+The hosted component tests cover the lifecycle: `scripts/tests/managed-component-edit.test.mjs`, `managed-component-reads.test.mjs` and `managed-component-snapshot.test.mjs`, and the database suites `scripts/integration/managed-components.test.mjs` and `managed-component-source.test.mjs`. The local file-mode test (`component-lifecycle.test.mjs`) went with the local mode (DG-113). The standard `pnpm check` gate covers types, lint, tests, production viewer/app builds and strict brand-ui audit.
 
 ## Drill-in references from other kinds (DG-93 D4b)
 

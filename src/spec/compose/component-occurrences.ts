@@ -1,8 +1,8 @@
 /**
- * Catalog occurrences a published component may replace (DG-93 D4b, DG-110). One implementation
- * for local mode (`server/components-fs.mjs`, through `src/server-surface.ts`) and hosted mode
- * (`server/managed/component-services.mjs`, through the private content engine), so both offer
- * the same occurrences and block the same ones.
+ * Catalog occurrences a published component may replace (DG-93 D4b, DG-110). The hosted
+ * component services (`server/managed/component-services.mjs`, through the private content
+ * engine) and the editor share this one implementation, so both offer the same occurrences and
+ * block the same ones.
  *
  * Pure: the caller supplies `check`, its own catalog-aware `checkText` for one text. Nothing here
  * reads files, the catalog or the network.

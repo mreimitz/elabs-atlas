@@ -349,7 +349,6 @@ test("only test code gets the test loader's Vite; build scripts and configs get 
     "scripts/build-managed-engine.mjs",
     "scripts/build-viewer.mjs",
     "scripts/dev-managed.mjs",
-    "server/spec-bridge.mjs",
     "node_modules/@vitejs/plugin-react/dist/index.js",
   ])
     assert.equal(await from(path), real.url, path);

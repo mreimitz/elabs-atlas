@@ -113,7 +113,7 @@ export {
   readOverrideSource,
 } from "../../src/spec/override-source";
 
-/** One issue as local mode's spec bridge reports it (`server/spec-bridge.mjs`, `validate`). */
+/** One issue as `spec_compile` reports it (the shape the retired local spec bridge's `validate` had). */
 export interface CompiledIssue {
   severity: string;
   code: string;

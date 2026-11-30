@@ -1,5 +1,5 @@
 // DG-347: the catalog on disk with the active organization pack's catalog over it, for Node readers
-// (the retiring local catalog `server/catalog-fs.mjs` and tests). The bundled release catalog
+// (the read-only repository catalog `server/catalog-fs.mjs`, the build and tests). The bundled release catalog
 // (`src/catalog/release-catalog.ts`) layers the same texts the same way through the build plugin.
 // Local only: `server/managed/` never imports this module.
 import { existsSync, readdirSync, readFileSync } from "node:fs";

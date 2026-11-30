@@ -1,6 +1,6 @@
 /**
- * DG-35 — the `lucide/<name>` names as plain strings, React-free, so the dev server (the MCP
- * tools, through `server/spec-bridge.mjs`) can check `icon:` values without loading
+ * DG-35 — the `lucide/<name>` names as plain strings, React-free, so Node (the content engine
+ * behind the MCP tools) can check `icon:` values without loading
  * `lucide-react`. `lucide-map.ts` maps each name to its glyph and is typed against this list
  * (`satisfies Record<LucideIconName, LucideIcon>`), so the two cannot drift.
  */

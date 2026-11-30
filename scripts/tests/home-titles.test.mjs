@@ -2,9 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Parser, parseDocument } from "yaml";
+import { isAlias, isScalar, Parser, parseDocument } from "yaml";
 import { runnerImport } from "vite";
-import { titleOf } from "../../server/workspace-fs.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const {
   module: { titleWithCopySuffix, splitCopySuffix },
@@ -13,6 +12,25 @@ const {
   configFile: false,
   logLevel: "error",
 });
+/**
+ * The top-level string title as a reader sees it: a single scalar alias resolves, anything else
+ * (no title, not a string, a collection or unresolved alias, invalid YAML) reads as none. The
+ * copy tests use it to check that a copy still reads as a title. It was the local Home's
+ * `titleOf` in `server/workspace-fs.mjs`, which DG-113 removed with the local mode.
+ */
+function titleOf(text) {
+  try {
+    const doc = parseDocument(text);
+    if (doc.errors.length > 0) return null;
+    const node = doc.get("title", true);
+    const title = isAlias(node) ? node.resolve(doc) : node;
+    return isScalar(title) && typeof title.value === "string"
+      ? title.value.trim() || null
+      : null;
+  } catch {
+    return null;
+  }
+}
 const comments = (text) => {
   const result = [];
   function walk(token) {

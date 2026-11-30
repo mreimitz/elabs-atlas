@@ -11,17 +11,18 @@ import { fileURLToPath } from "node:url";
 const root = normalize(join(dirname(fileURLToPath(import.meta.url)), "../.."));
 const managedRoot = join(root, "server/managed");
 
+// DG-113 removed the local workspace, component and checker modules (`workspace-fs`,
+// `components-fs`, `component-lifecycle`, `spec-bridge`) and `server/mcp/`; what is left on disk
+// serves the dev server, the build and the tests, never the production runtime.
 const LOCAL_ONLY = [
-  "server/workspace-fs.mjs",
   "server/viewer-plugin.mjs",
+  // The release catalog read from disk (repository scripts and the MCP parity tests).
   "server/catalog-fs.mjs",
-  "server/components-fs.mjs",
-  "server/component-lifecycle.mjs",
-  "server/spec-bridge.mjs",
-  // DG-347: the catalog files on disk with the pack layered over them (local reader and tests).
+  // DG-347: the catalog files on disk with the pack layered over them (build and catalog reader).
   "server/pack-catalog-files.mjs",
 ];
-const LOCAL_ONLY_DIRS = ["server/mcp/"];
+// The test helpers, among them the spec checker the MCP parity tests compare against.
+const LOCAL_ONLY_DIRS = ["scripts/tests/"];
 
 function sources(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

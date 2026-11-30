@@ -1,7 +1,7 @@
 /**
- * DG-112 — the hosted authoring helpers behind MCP `spec_compile` and `compose_*`: local
- * mode's spec bridge (`server/spec-bridge.mjs`) over the private content engine and the
- * tenant catalog instead of the Vite module graph and `catalog/*.yaml`.
+ * DG-112 — the hosted authoring helpers behind MCP `spec_compile` and `compose_*`: the retired
+ * local mode's spec bridge, over the private content engine and the tenant catalog instead of
+ * the Vite module graph and `catalog/*.yaml`.
  *
  * - The catalog is read through the hosted catalog services' `readAll({ actor })`, which
  *   authenticates and rechecks the actor in its own read transaction (any signed-in person,

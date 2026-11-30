@@ -56,7 +56,6 @@ node --test scripts/tests/component-resolver.test.mjs
 node --test scripts/tests/inline-expansion.test.mjs
 node --test scripts/tests/composite-navigation.test.mjs
 node --test scripts/tests/composite-ports.test.mjs
-node --test scripts/tests/catalog-generic.test.mjs
 node --test scripts/tests/live-view-url.test.mjs
 ```
 

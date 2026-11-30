@@ -18,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 import { packBuildOptions } from "../authoring-package.mjs";
-import { createSpecBridge } from "../../server/spec-bridge.mjs";
+import { createSpecBridge } from "./helpers/spec-bridge.mjs";
 import { AUTHORING_RULES } from "../../server/authoring-guidance.mjs";
 import {
   MANAGED_PROMPTS,

@@ -1,9 +1,9 @@
 /**
  * The catalog's pure core: text in, text out. Everything here works on YAML source texts, icon
  * names and plain values; nothing reads a disk, resolves a name or touches the network, so the
- * local file layer (`catalog-fs.mjs`) and the hosted database layer (`server/managed/`) share the
- * same editors, validators and merge. Failures are `CatalogError` (a status and a message); the
- * file layer turns them into its own error type.
+ * read-only repository reader (`catalog-fs.mjs`) and the hosted database layer (`server/managed/`)
+ * share the same editors, validators and merge. Failures are `CatalogError` (a status and a
+ * message).
  */
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";

@@ -2,8 +2,8 @@
  * DG-35 — text → dialect check (DG-09) → `compileArch` → `validateFlowSpec`, without the React
  * Flow projection. React-free: the arch definitions come from `compile/arch-definitions.ts`
  * (the same object `createArchRegistry().definitions` returns), and the icon names are a
- * parameter. `state/compile-text.ts` calls it and adds the decorated graph; the dev server's
- * MCP tools call it through `server/spec-bridge.mjs`.
+ * parameter. `state/compile-text.ts` calls it and adds the decorated graph; the hosted MCP tools
+ * call it through the private content engine.
  */
 import {
   checkArchYaml,

@@ -467,7 +467,7 @@ test("the base starters directory lists Blank and the Deployment starter for arc
         "utf8",
       ),
     });
-  // Every file local mode lists as a diagram (`.yaml` and `.yml`, server/workspace-fs.mjs);
+  // Every template file read as a diagram (`.yaml` and `.yml`);
   // the story-template manifest among them is not a diagram template (DG-222).
   for (const name of (await readdir(`${root}workspace/templates`)).filter((n) =>
     /\.ya?ml$/i.test(n),

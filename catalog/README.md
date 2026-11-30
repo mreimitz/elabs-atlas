@@ -227,13 +227,8 @@ the same localhost Host/Origin guard and bounded JSON body as workspace writes, 
 serialized and atomically saved. A stale save refreshes the catalog and keeps the dialog open
 so the user can retry. See `schema/catalog-folders.v1.schema.json` for the data contracts.
 
-After editing placements by hand, run `node scripts/migrate-catalog-paths.mjs` to preview
-owned workspace reference changes, then add `--write` to apply them. It rewrites legacy
-`vendor/slug` aliases and paths left stale by moving an entry to another folder (same vendor
-and slug). The migration checks
-references and compiled drawing equivalence before changing files, preserves surrounding
-YAML formatting and is idempotent. New metadata entries without a placement appear at their
-vendor root until assigned to a folder.
+New metadata entries without a placement appear at their vendor root until assigned to a
+folder.
 
 ## Technical layout defaults
 

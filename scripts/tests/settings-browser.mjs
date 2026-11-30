@@ -969,6 +969,14 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
         }),
       );
     }
+    // DG-132: Done first asks whether the save locks anyone out of diagrams; here it never does.
+    if (
+      (m = path.match(
+        /^\/api\/v1\/folders\/([0-9a-f-]{36})\/grants\/preview$/,
+      )) &&
+      method === "POST"
+    )
+      return route.fulfill(json(200, { locksOutDiagramUsers: false }));
     if (
       (m = path.match(/^\/api\/v1\/folders\/([0-9a-f-]{36})\/grants$/)) &&
       method === "PUT"
@@ -1414,7 +1422,7 @@ async function managedEmployee(browser) {
   check(
     `${label}: Access… lets the folder's owner change its people in the same dialog`,
     (await access
-      .getByRole("searchbox", { name: "Find a colleague by name" })
+      .getByRole("combobox", { name: "Find a colleague by name" })
       .isVisible()) &&
       (await access
         .getByRole("button", { name: "Done", exact: true })
@@ -1987,7 +1995,7 @@ async function managedAdministrator(browser) {
   check(
     `${label}: Administration sections for an administrator`,
     names.join("|") ===
-      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics",
+      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements",
     names.join("|"),
   );
   check(
@@ -3003,7 +3011,7 @@ async function managedShareSearch(browser) {
     await menu.getByRole("menuitem", { name: "Share…" }).click();
     const share = page.getByRole("dialog", { name: "Share “Team Platform”" });
     await expect(share.getByText("Dana Example")).toBeVisible();
-    const box = share.getByRole("searchbox", {
+    const box = share.getByRole("combobox", {
       name: "Find a colleague by name",
     });
     const status = share.locator('[data-slot="share-search-status"]');
@@ -3037,7 +3045,7 @@ async function managedShareSearch(browser) {
         searches()[0].endsWith("?query=Pri&type=user&limit=20"),
       searches().join(", "),
     );
-    const results = share.getByRole("list", { name: "Colleagues found" });
+    const results = share.getByRole("listbox", { name: "Colleagues found" });
     check(
       `${label}: a colleague who already has access reads "Has access"`,
       (await results
@@ -3069,7 +3077,7 @@ async function managedShareSearch(browser) {
     await share.getByRole("combobox", { name: "Role", exact: true }).click();
     await page.getByRole("option", { name: "Contributor" }).click();
     await box.click();
-    await share.getByRole("button", { name: "Add Priyanka Shah" }).click();
+    await share.getByRole("option", { name: "Add Priyanka Shah" }).click();
     const added = share.locator('[data-slot="managed-grant"]', {
       hasText: "Priyanka Shah",
     });
@@ -3145,7 +3153,7 @@ async function managedShareSearch(browser) {
       const dialog = page.getByRole("dialog", {
         name: "Share “Team Platform”",
       });
-      const field = dialog.getByRole("searchbox", {
+      const field = dialog.getByRole("combobox", {
         name: "Find a colleague by name",
       });
       await field.fill("Pri");
@@ -3740,7 +3748,7 @@ async function managedLayout(browser) {
     check(
       `${label}: every section, Administration included`,
       names.join("|") ===
-        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics",
+        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements",
       names.join("|"),
     );
     check(

@@ -11,7 +11,7 @@
  * - Roles: Reader, Contributor, Co-owner (`folder-owner`). Co-owners are also the `owners`
  *   the request carries, so at least one must remain.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@elabs-ai/components-ui";
 import {
   ManagedApiError,
@@ -29,7 +29,7 @@ import type {
   Page,
   PrincipalDisplay,
 } from "./guards";
-import { PersonAvatar } from "./person-avatar";
+import { namesakeDetails, type PeoplePickerOption } from "./people-picker";
 import { managedClient } from "./store";
 import { loginUrl } from "../workspace/client";
 
@@ -374,7 +374,7 @@ export function SignInAgainButton() {
   return (
     <Button
       size="sm"
-      variant="outline"
+      variant="secondary"
       data-slot="directory-sign-in"
       onClick={() => window.location.assign(loginUrl(window.location))}
     >
@@ -383,43 +383,25 @@ export function SignInAgainButton() {
   );
 }
 
-/** The found colleagues, each with the caller's own action or badge (same list in both pickers). */
-export function ColleagueResults({
-  items,
-  action,
-}: {
-  items: readonly PrincipalDisplay[];
-  action: (item: PrincipalDisplay) => ReactNode;
-}) {
-  const names = new Map<string, number>();
-  for (const item of items)
-    names.set(item.displayName, (names.get(item.displayName) ?? 0) + 1);
-  return (
-    <ul
-      aria-label={SHARE_LABELS.results}
-      data-slot="share-search-results"
-      className="flex flex-col gap-1"
-    >
-      {items.map((item) => (
-        <li
-          key={item.objectId}
-          data-slot="share-search-result"
-          className="flex items-center gap-2 rounded-md border border-border px-2 py-1"
-        >
-          <PersonAvatar subjectId={item.subjectId} name={item.displayName} />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate" title={item.displayName}>
-              {item.displayName}
-            </span>
-            {(names.get(item.displayName) ?? 0) > 1 ? (
-              <span className="truncate font-mono text-meta text-muted-foreground">
-                {SHARE_LABELS.resultId(item.objectId)}
-              </span>
-            ) : null}
-          </span>
-          {action(item)}
-        </li>
-      ))}
-    </ul>
+/**
+ * The found colleagues as people-picker rows (the same rows in every colleague picker): a person
+ * `state` names (already added, has access, chosen) reads it and is not offered again; two
+ * namesakes each show a short directory id.
+ */
+export function colleagueOptions(
+  items: readonly PrincipalDisplay[],
+  state: (item: PrincipalDisplay) => string | null,
+  label: (name: string) => string,
+): PeoplePickerOption[] {
+  const detail = namesakeDetails(items, (item) =>
+    SHARE_LABELS.resultId(item.objectId),
   );
+  return items.map((item) => ({
+    key: item.objectId,
+    subjectId: item.subjectId,
+    name: item.displayName,
+    detail: detail(item),
+    state: state(item),
+    label: label(item.displayName),
+  }));
 }

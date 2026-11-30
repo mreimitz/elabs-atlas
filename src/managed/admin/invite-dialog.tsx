@@ -11,12 +11,11 @@
  */
 import { organizationName, productName, wording } from "../../pack/wording";
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, Copy, Mail, Plus, X } from "lucide-react";
+import { Copy, Mail, X } from "lucide-react";
 import {
   Alert,
   AlertDescription,
   Badge,
-  Button,
   Dialog,
   Input,
   Label,
@@ -33,6 +32,7 @@ import { isAbort, isManagedApiError, managedErrorMessage } from "../client";
 import { loginUrl } from "../../workspace/client";
 import { managedClient } from "../store";
 import { PersonAvatar } from "../person-avatar";
+import { PeoplePicker } from "../people-picker";
 import { SEARCH_DEBOUNCE_MS, searchText } from "../share-dialog";
 import { ADMIN_LABELS, adminErrorMessage, useCommandGuard } from "./common";
 import type {
@@ -520,51 +520,43 @@ export function InviteDialog({
             onClick: () => void send(),
           }}
         >
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${id}-search`}>{INVITE_LABELS.searchLabel}</Label>
-            <Input
-              ref={searchRef}
-              id={`${id}-search`}
-              type="search"
-              data-slot="admin-invite-search"
-              value={text}
-              autoComplete="off"
-              spellCheck={false}
-              enterKeyHint="search"
-              maxLength={DIRECTORY_SEARCH_MAX}
-              aria-describedby={`${id}-status`}
-              onChange={(event) => {
-                setText(event.target.value);
-                setError(null);
-              }}
-            />
-          </div>
-          <Text
-            id={`${id}-status`}
-            variant="caption"
-            tone="muted"
-            role="status"
-            aria-live="polite"
-          >
-            {statusLine(search)}
-          </Text>
-          {results.length > 0 ? (
-            <ul
-              aria-label={INVITE_LABELS.results}
-              data-slot="admin-invite-results"
-              className="flex max-h-48 flex-col gap-1 overflow-y-auto"
-            >
-              {results.map((entry) => (
-                <ResultRow
-                  key={entry.objectId}
-                  entry={entry}
-                  chosen={chosenIds.has(entry.objectId)}
-                  disabled={guard.pending}
-                  onAdd={() => add(entry)}
-                />
-              ))}
-            </ul>
-          ) : null}
+          <PeoplePicker
+            label={INVITE_LABELS.searchLabel}
+            listLabel={INVITE_LABELS.results}
+            inputRef={searchRef}
+            slot="admin-invite-search"
+            listSlot="admin-invite-results"
+            optionSlot="admin-invite-result"
+            multiple
+            disabled={guard.pending}
+            maxLength={DIRECTORY_SEARCH_MAX}
+            value={text}
+            onValueChange={(next) => {
+              setText(next);
+              setError(null);
+            }}
+            options={results.map((entry) => ({
+              key: entry.objectId,
+              subjectId: entry.subjectId,
+              name: entry.displayName,
+              detail:
+                entry.access === "group"
+                  ? `${entry.mail ?? INVITE_LABELS.noMail} · ${INVITE_LABELS.group}`
+                  : (entry.mail ?? INVITE_LABELS.noMail),
+              state:
+                entry.access === "invited"
+                  ? INVITE_LABELS.invited
+                  : chosenIds.has(entry.objectId)
+                    ? INVITE_LABELS.added
+                    : null,
+              label: INVITE_LABELS.addName(entry.displayName),
+            }))}
+            onPick={(key) => {
+              const entry = results.find((item) => item.objectId === key);
+              if (entry) add(entry);
+            }}
+            status={statusLine(search)}
+          />
           <div className="flex flex-col gap-1">
             <Text variant="meta" tone="muted" id={`${id}-chips`}>
               {INVITE_LABELS.chips}
@@ -660,62 +652,5 @@ export function InviteDialog({
         </DialogShell>
       )}
     </Dialog>
-  );
-}
-
-function ResultRow({
-  entry,
-  chosen,
-  disabled,
-  onAdd,
-}: {
-  entry: AdminDirectoryEntry;
-  chosen: boolean;
-  disabled: boolean;
-  onAdd: () => void;
-}) {
-  const invited = entry.access === "invited";
-  const group = entry.access === "group";
-  return (
-    <li
-      data-slot="admin-invite-result"
-      data-access={invited ? "invited" : entry.access}
-      className="flex items-center gap-2 rounded-md border border-border px-2 py-1"
-    >
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate" title={entry.displayName}>
-          {entry.displayName}
-        </span>
-        <span
-          className="truncate text-meta text-muted-foreground"
-          title={entry.mail ?? undefined}
-        >
-          {entry.mail ?? INVITE_LABELS.noMail}
-        </span>
-        {group && !invited ? (
-          <span className="text-meta text-muted-foreground">
-            {INVITE_LABELS.group}
-          </span>
-        ) : null}
-      </span>
-      {invited || chosen ? (
-        <Badge variant="success">
-          <Check aria-hidden="true" className="size-3" />
-          {invited ? INVITE_LABELS.invited : INVITE_LABELS.added}
-        </Badge>
-      ) : (
-        <Button
-          type="button"
-          size="sm"
-          variant={group ? "outline" : "default"}
-          disabled={disabled}
-          aria-label={INVITE_LABELS.addName(entry.displayName)}
-          onClick={onAdd}
-        >
-          <Plus aria-hidden="true" />
-          {INVITE_LABELS.add}
-        </Button>
-      )}
-    </li>
   );
 }

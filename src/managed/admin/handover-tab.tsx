@@ -23,7 +23,6 @@ import {
   Alert,
   AlertDescription,
   Button,
-  Combobox,
   Dialog,
   Label,
   Text,
@@ -46,6 +45,7 @@ import {
 } from "./common";
 import type { AdminUser, OrphanedFolder } from "./guards";
 import { PersonAvatar } from "../person-avatar";
+import { PeoplePicker } from "../people-picker";
 import { foldersLeftBy } from "./users-model";
 
 /** A recovery reason or ticket reference: at most 4,096 characters each. */
@@ -79,8 +79,8 @@ export const HANDOVER_LABELS = {
     "The new owner can manage who has access to this folder. Nothing in it is opened or changed.",
   newOwner: "New owner",
   ownerPlaceholder: "Choose a colleague…",
-  ownerSearch: "Search loaded people…",
   ownerEmpty: "Nobody loaded so far matches.",
+  ownerChosen: "Chosen",
   ownerHint:
     "Only active colleagues whose directory status is eligible are listed. You cannot hand a folder to yourself.",
   noOwners: "No eligible colleague loaded so far.",
@@ -496,6 +496,7 @@ function HandoverForm({
   const people = useAdminPeople("active");
   const owners = handoverOwners(people.state.items, selfId);
   const [ownerId, setOwnerId] = useState("");
+  const [ownerText, setOwnerText] = useState("");
   const [reason, setReason] = useState("");
   const [ticket, setTicket] = useState("");
   const [problems, setProblems] = useState<Problems>({
@@ -559,8 +560,20 @@ function HandoverForm({
     }
   };
 
-  const ownerLabel = `${id}-owner`;
-  const ownerTrigger = `${id}-owner-trigger`;
+  const chosenOwner = owners.find((user) => user.id === ownerId) ?? null;
+  // Typed text filters the people loaded so far; the chosen name in the field shows them all.
+  const needle =
+    ownerText === chosenOwner?.displayName
+      ? ""
+      : ownerText.trim().toLocaleLowerCase();
+  const ownerOptions = owners
+    .filter((user) => user.displayName.toLocaleLowerCase().includes(needle))
+    .map((user) => ({
+      key: user.id,
+      subjectId: user.id,
+      name: user.displayName,
+      state: user.id === ownerId ? HANDOVER_LABELS.ownerChosen : null,
+    }));
   return (
     <DialogShell
       data-slot="admin-handover"
@@ -589,46 +602,56 @@ function HandoverForm({
       ) : null}
       <HandoverFolderList folders={folders} />
       <div className="flex flex-col gap-2">
-        <Label id={ownerLabel} htmlFor={ownerTrigger}>
-          {HANDOVER_LABELS.newOwner}
-        </Label>
         {people.state.status === "error" && people.state.items.length === 0 ? (
-          <LoadFailure
-            neutral
-            message={
-              isAdminUnavailable(people.state.errorStatus)
-                ? ADMIN_LABELS.unavailable
-                : people.state.error
-            }
-            onRetry={() => void people.pager.retry()}
-          />
+          <>
+            <Label>{HANDOVER_LABELS.newOwner}</Label>
+            <LoadFailure
+              neutral
+              message={
+                isAdminUnavailable(people.state.errorStatus)
+                  ? ADMIN_LABELS.unavailable
+                  : people.state.error
+              }
+              onRetry={() => void people.pager.retry()}
+            />
+          </>
         ) : (
-          <Combobox
-            id={ownerTrigger}
-            aria-labelledby={`${ownerLabel} ${ownerTrigger}`}
-            options={owners.map((user) => ({
-              value: user.id,
-              label: user.displayName,
-            }))}
-            value={ownerId}
-            onValueChange={(next) => {
-              setOwnerId(next);
-              setError(null);
-              setProblems((p) => ({ ...p, owner: null }));
-            }}
+          <PeoplePicker
+            label={HANDOVER_LABELS.newOwner}
+            listLabel={HANDOVER_LABELS.newOwner}
+            slot="admin-handover-owner"
             placeholder={
               people.state.status === "loading" && owners.length === 0
                 ? ADMIN_LABELS.loading
                 : HANDOVER_LABELS.ownerPlaceholder
             }
-            searchPlaceholder={HANDOVER_LABELS.ownerSearch}
-            emptyText={HANDOVER_LABELS.ownerEmpty}
-            triggerProps={{
-              "aria-invalid": problems.owner !== null || undefined,
-              "aria-describedby": problems.owner
-                ? `${id}-owner-hint ${id}-owner-error`
-                : `${id}-owner-hint`,
+            value={ownerText}
+            onValueChange={(next) => {
+              setOwnerText(next);
+              if (next !== chosenOwner?.displayName) setOwnerId("");
             }}
+            options={ownerOptions}
+            onPick={(key) => {
+              const user = owners.find((candidate) => candidate.id === key);
+              if (!user) return;
+              setOwnerId(user.id);
+              setOwnerText(user.displayName);
+              setError(null);
+              setProblems((p) => ({ ...p, owner: null }));
+            }}
+            status={
+              ownerText.trim() !== "" &&
+              ownerText !== chosenOwner?.displayName &&
+              ownerOptions.length === 0
+                ? HANDOVER_LABELS.ownerEmpty
+                : ""
+            }
+            invalid={problems.owner !== null}
+            describedBy={
+              problems.owner
+                ? `${id}-owner-hint ${id}-owner-error`
+                : `${id}-owner-hint`
+            }
           />
         )}
         <Text variant="meta" tone="muted" id={`${id}-owner-hint`}>

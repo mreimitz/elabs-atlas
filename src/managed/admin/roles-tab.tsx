@@ -57,7 +57,6 @@ export const ROLES_LABELS = {
     "Choose an active colleague whose directory status is eligible. Every change is recorded in the audit log.",
   person: "Colleague",
   personPlaceholder: "Choose a colleague…",
-  personSearch: "Search loaded people…",
   personEmpty: "Nobody loaded so far matches.",
   noCandidates:
     "No colleague loaded so far can be granted the role. Only people who have signed in to Atlas at least once, or who were invited, can be chosen.",

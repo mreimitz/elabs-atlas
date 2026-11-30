@@ -590,7 +590,7 @@ test("Invite as administrator: each follow-up PUT carries the invite's ETag; a r
     await until(() => byLabel("Add Eve Newcomer"), "the results");
     await click(byLabel("Add Eve Newcomer"));
     await click(byLabel("Add Fay Newcomer"));
-    const trigger = document.querySelector("[role=combobox]");
+    const trigger = document.querySelector("button[role=combobox]");
     assert.ok(trigger, "the role select");
     // jsdom lacks the pointer-capture and scroll calls Radix Select makes.
     for (const proto of [window.HTMLElement.prototype]) {

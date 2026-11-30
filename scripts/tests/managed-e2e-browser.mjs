@@ -6191,7 +6191,7 @@ async function singleAssetShareWalk(
   );
   await access.locator('[data-slot="share-search"]').fill(who);
   await access
-    .getByRole("button", { name: `Add ${readerName}`, exact: true })
+    .getByRole("option", { name: `Add ${readerName}`, exact: true })
     .click({ timeout: 30000 });
   const readerRow = access.locator('[data-slot="managed-grant"]', {
     hasText: readerName,
@@ -6336,7 +6336,7 @@ async function singleAssetShareWalk(
   );
   await coOwned.locator('[data-slot="share-search"]').fill(third);
   await coOwned
-    .getByRole("button", { name: `Add ${thirdName}`, exact: true })
+    .getByRole("option", { name: `Add ${thirdName}`, exact: true })
     .click({ timeout: 30000 });
   const thirdRow = coOwned.locator('[data-slot="managed-grant"]', {
     hasText: thirdName,
@@ -6880,7 +6880,7 @@ async function shareWithEveryone(
   await share
     .getByLabel("Find a colleague by name")
     .fill(colleagueName.split(" ")[0]);
-  const addColleague = share.getByRole("button", {
+  const addColleague = share.getByRole("option", {
     name: `Add ${colleagueName}`,
     exact: true,
   });
@@ -8801,7 +8801,10 @@ async function publicCoOwnerWalk(
     `${who}: Access of an ordinary Public folder searches people to add as Co-owner, the only role`,
     async () => {
       await expect(search).toBeVisible({ timeout: 30000 });
-      await expect(addSection.getByRole("combobox")).toHaveCount(0);
+      // One role only: no role menu beside the search.
+      await expect(
+        addSection.getByRole("combobox", { name: "Role", exact: true }),
+      ).toHaveCount(0);
       await expect(addSection).toContainText("Co-owner");
       await expect(
         access.locator('[data-slot="managed-grant-locked"]'),
@@ -8819,7 +8822,7 @@ async function publicCoOwnerWalk(
   };
   const empty = await sizeOf();
   await search.fill(other);
-  const addOther = access.getByRole("button", {
+  const addOther = access.getByRole("option", {
     name: `Add ${colleagueName}`,
     exact: true,
   });
@@ -8848,16 +8851,16 @@ async function publicCoOwnerWalk(
   );
   await shot(admin, "public-access-co-owner-added");
   await search.focus();
-  await expect(access.locator('[data-slot="share-search-panel"]')).toBeVisible({
-    timeout: 30000,
-  });
+  await expect(
+    access.locator('[data-slot="share-search-results"]'),
+  ).toBeVisible({ timeout: 30000 });
   await admin.keyboard.press("Escape");
   await verify(
     `${who}: Escape closes the search results first and leaves the dialog open`,
     async () => {
       await expect(
-        access.locator('[data-slot="share-search-panel"]'),
-      ).toHaveCount(0);
+        access.locator('[data-slot="share-search-results"]'),
+      ).toBeHidden();
       await expect(access).toBeVisible();
       await expect(otherRow).toBeVisible();
     },
@@ -9016,15 +9019,17 @@ async function publicCoOwnerWalk(
     );
     await shot(colleague, "public-access-co-owner-phone-dark");
     await colleague.keyboard.type("Dana");
-    const addDana = phone.getByRole("button", {
+    const addDana = phone.getByRole("option", {
       name: "Add Dana Reviewer",
       exact: true,
     });
     await expect(addDana).toBeEnabled({ timeout: 30000 });
-    await colleague.keyboard.press("Tab");
     await verify(
-      `Access (keyboard): Tab from the search reaches its first Add`,
-      () => expect(addDana).toBeFocused(),
+      `Access (keyboard): the first match is highlighted while focus stays in the search`,
+      async () => {
+        await expect(phoneSearch).toBeFocused();
+        await expect(addDana).toHaveAttribute("aria-selected", "true");
+      },
     );
     await colleague.keyboard.press("Enter");
     await verify(
@@ -13903,7 +13908,7 @@ async function folderPublishWalk(
         '[data-slot="managed-publish-folder-people"]',
       );
       await expect(
-        picker.getByRole("searchbox", { name: "Add a colleague by name" }),
+        picker.getByRole("combobox", { name: "Add a colleague by name" }),
       ).toBeVisible();
       await expect(picker).toContainText("Can always see it");
       await expect(picker).toContainText(`You (${authorName})`);
@@ -13916,13 +13921,13 @@ async function folderPublishWalk(
   // (owner report 2026-11-06: every result said "Not in Atlas yet" and nobody could be added).
   const picker = dialog.locator('[data-slot="managed-publish-folder-people"]');
   await picker
-    .getByRole("searchbox", { name: "Add a colleague by name" })
+    .getByRole("combobox", { name: "Add a colleague by name" })
     .fill("Dana");
   await verify(
     `${writer}: the colleague search offers Dana, Add puts her on the list, and Next is on`,
     async () => {
       await picker
-        .getByRole("button", { name: /^Add Dana Reviewer/ })
+        .getByRole("option", { name: /^Add Dana Reviewer/ })
         .click({ timeout: 30000 });
       await expect(
         picker.getByRole("list", { name: "Chosen people" }),
@@ -15565,12 +15570,15 @@ async function accessDialogWalk(origin, { admin, adminName }) {
   await shot(admin, "access-dialog-inherited");
 
   // Add Chris as a Contributor: nothing is written before Done.
-  await access.locator('[data-slot="share-add"]').getByRole("combobox").click();
+  await access
+    .locator('[data-slot="share-add"]')
+    .getByRole("combobox", { name: "Role", exact: true })
+    .click();
   await admin.getByRole("option", { name: /^Contributor/ }).click();
   // The closing role list hands focus back to its button, which would close the results.
   await expect(admin.getByRole("listbox")).toHaveCount(0);
   await access.locator('[data-slot="share-search"]').fill("Chris Colleague");
-  const addChris = access.getByRole("button", {
+  const addChris = access.getByRole("option", {
     name: "Add Chris Colleague",
     exact: true,
   });
@@ -15649,7 +15657,7 @@ async function accessDialogWalk(origin, { admin, adminName }) {
   const beforeCancel = await listed();
   await openAccess();
   await access.locator('[data-slot="share-search"]').fill("Dana Reviewer");
-  const addDana = access.getByRole("button", {
+  const addDana = access.getByRole("option", {
     name: "Add Dana Reviewer",
     exact: true,
   });
@@ -32873,7 +32881,7 @@ async function productEditWalk(
           .getByLabel("Find a colleague by name")
           .fill(readerName.split(" ")[0]);
         await personDialog
-          .getByRole("button", { name: `Choose ${readerName}` })
+          .getByRole("option", { name: `Choose ${readerName}` })
           .click({ timeout: 30000 });
         await personDialog.getByRole("button", { name: "Add" }).click();
         await expect(personDialog).toBeHidden({ timeout: 10000 });
@@ -59303,7 +59311,7 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
     bodyRing: "rule",
   });
   await dialog.getByLabel("Find a colleague by name").fill("Eve");
-  const addEve = dialog.getByRole("button", { name: "Add Eve Newcomer" });
+  const addEve = dialog.getByRole("option", { name: "Add Eve Newcomer" });
   await expect(addEve).toBeEnabled({ timeout: 30000 });
   await addEve.click();
   await verify(
@@ -59324,7 +59332,7 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
   await shot(admin, "admin-invite-search");
   // DG-198: a second person joins the same invitation.
   await dialog.getByLabel("Find a colleague by name").fill("Fay");
-  const addFay = dialog.getByRole("button", { name: "Add Fay Newcomer" });
+  const addFay = dialog.getByRole("option", { name: "Add Fay Newcomer" });
   await expect(addFay).toBeEnabled({ timeout: 30000 });
   await addFay.click();
   await verify(
@@ -69791,7 +69799,7 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
   await shot(owner, "owner-transfer-access");
   await dialog.getByRole("button", { name: "Change owner…" }).click();
   await dialog.getByLabel("Find the new owner by name").fill("Chris Colleague");
-  const choose = dialog.getByRole("button", {
+  const choose = dialog.getByRole("option", {
     name: "Make Chris Colleague owner",
   });
   await verify("Owner: the colleague search finds Chris", () =>
@@ -69867,8 +69875,10 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
     granted.status === 200,
     `${granted.status} ${granted.body?.code ?? ""}`,
   );
+  // The refusal cleared the choice; back in the search, Chris is offered again.
+  await dialog.getByLabel("Find the new owner by name").click();
   await dialog
-    .getByRole("button", { name: "Make Chris Colleague owner" })
+    .getByRole("option", { name: "Make Chris Colleague owner" })
     .click();
   const changed = await responseTo(
     owner,
@@ -70045,13 +70055,18 @@ async function ownerTransferWalk(browser, origin, { ownerName }) {
       ).toBeFocused({ timeout: 10000 }),
   );
   await owner.keyboard.type("Dana Reviewer");
-  const makeDana = keyboardAccess.getByRole("button", {
+  const makeDana = keyboardAccess.getByRole("option", {
     name: "Make Dana Reviewer owner",
   });
   await expect(makeDana).toBeVisible({ timeout: 30000 });
-  check(
-    "Change owner (keyboard): Tab reaches the found colleague's Make owner button",
-    await tabTo(owner, makeDana),
+  await verify(
+    "Change owner (keyboard): the found colleague is highlighted while the cursor stays in the search",
+    async () => {
+      await expect(
+        keyboardAccess.getByLabel("Find the new owner by name"),
+      ).toBeFocused();
+      await expect(makeDana).toHaveAttribute("aria-selected", "true");
+    },
   );
   await owner.keyboard.press("Enter");
   const keyboardConfirm = keyboardAccess
@@ -70243,7 +70258,7 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
   await shot(dana, "public-handover-access-light");
   await dialog.getByRole("button", { name: "Change owner…" }).click();
   await dialog.getByLabel("Find the new owner by name").fill("Chris Colleague");
-  const choose = dialog.getByRole("button", {
+  const choose = dialog.getByRole("option", {
     name: "Make Chris Colleague owner",
   });
   await verify("Dana: the colleague search finds Chris", () =>

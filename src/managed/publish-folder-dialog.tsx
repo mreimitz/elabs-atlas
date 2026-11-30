@@ -42,7 +42,6 @@ import {
   AlertTitle,
   Button,
   Dialog,
-  Input,
   Label,
   RadioGroup,
   RadioGroupItem,
@@ -116,7 +115,8 @@ import {
   type PublishStepId,
 } from "./publish-steps";
 import { formatWhen, useManagedSession } from "./session";
-import { useColleagueSearch } from "./share-dialog";
+import { colleagueOptions, useColleagueSearch } from "./share-dialog";
+import { PeoplePicker } from "./people-picker";
 import {
   managedClient,
   managedNavActions,
@@ -950,7 +950,7 @@ function Audience({
         </ul>
       ) : null}
       {!fixed && access === "people" ? (
-        <PeoplePicker
+        <PublicationPeople
           folderId={folderId}
           people={people}
           onPeople={onPeople}
@@ -1003,7 +1003,7 @@ function PersonRow({
 }
 
 /** The colleague search, the chosen people and who always sees the folder. */
-function PeoplePicker({
+function PublicationPeople({
   folderId,
   people,
   onPeople,
@@ -1018,7 +1018,6 @@ function PeoplePicker({
   you: { id: string; displayName: string } | null;
   coOwner: CoOwner | null;
 }) {
-  const inputId = useId();
   const [text, setText] = useState("");
   const { search, available } = useColleagueSearch(folderId, text);
   const chosen = new Set(people.map((person) => person.objectId));
@@ -1059,59 +1058,25 @@ function PeoplePicker({
       data-slot="managed-publish-folder-people"
       className="flex flex-col gap-2"
     >
-      <Label htmlFor={inputId} className="sr-only">
-        {L.findPerson}
-      </Label>
-      <Input
-        id={inputId}
-        type="search"
-        value={text}
+      <PeoplePicker
+        label={L.findPerson}
+        labelHidden
         placeholder={L.findPerson}
+        listLabel={L.findPerson}
         disabled={disabled || !available || full}
-        aria-describedby={`${inputId}-status`}
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(event) => setText(event.target.value)}
+        value={text}
+        onValueChange={setText}
+        options={colleagueOptions(
+          results,
+          (item) => (chosen.has(item.objectId) ? L.addedBadge : null),
+          L.add,
+        )}
+        onPick={(key) => {
+          const item = results.find((result) => result.objectId === key);
+          if (item) add(item);
+        }}
+        status={status}
       />
-      <Text
-        variant="meta"
-        tone="muted"
-        id={`${inputId}-status`}
-        aria-live="polite"
-        className={status ? undefined : "sr-only"}
-      >
-        {status}
-      </Text>
-      {results.length > 0 ? (
-        <ul
-          aria-label={L.findPerson}
-          className="flex max-h-[12.25rem] flex-col overflow-y-auto rounded-md border border-border"
-        >
-          {results.map((item) => (
-            <PersonRow
-              key={item.objectId}
-              subjectId={item.subjectId}
-              name={item.displayName}
-            >
-              {chosen.has(item.objectId) ? (
-                <span className="shrink-0 text-meta text-muted-foreground">
-                  {L.addedBadge}
-                </span>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={disabled || full}
-                  aria-label={L.add(item.displayName)}
-                  onClick={() => add(item)}
-                >
-                  {L.addButton}
-                </Button>
-              )}
-            </PersonRow>
-          ))}
-        </ul>
-      ) : null}
       <h4 className="mt-1 text-meta font-semibold uppercase tracking-wide text-muted-foreground">
         {L.chosenCount(people.length)}
       </h4>

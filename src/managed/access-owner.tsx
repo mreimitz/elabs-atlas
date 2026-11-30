@@ -14,8 +14,6 @@ import {
   AlertDescription,
   Badge,
   Button,
-  Input,
-  Label,
   Text,
 } from "@elabs-ai/components-ui";
 import {
@@ -25,8 +23,9 @@ import {
 } from "./client";
 import type { ManagedDocument, PrincipalDisplay } from "./guards";
 import { PersonAvatar } from "./person-avatar";
+import { PeoplePicker } from "./people-picker";
 import {
-  ColleagueResults,
+  colleagueOptions,
   SEARCH_MAX_CHARACTERS,
   SHARE_LABELS,
   SignInAgainButton,
@@ -145,6 +144,7 @@ export function ChangeOwner({
     undefined,
     documentId,
   );
+  const results = search.kind === "results" ? search.items : [];
   const keep = () => {
     onStage(null);
     onPicking(false);
@@ -195,64 +195,45 @@ export function ChangeOwner({
       aria-labelledby={`${id}-title`}
       data-slot="owner-change"
       data-picking=""
-      className="flex flex-col gap-3 rounded-md border border-border p-3"
+      className="flex flex-col gap-3"
     >
       <h3 id={`${id}-title`} className="font-medium">
         {OWNER_LABELS.title}
       </h3>
       {available ? (
-        <div className="flex flex-col gap-1">
-          <Label htmlFor={`${id}-search`}>{OWNER_LABELS.searchLabel}</Label>
-          <Input
-            id={`${id}-search`}
-            type="search"
-            data-slot="owner-search"
-            // "Change owner…" is gone once pressed: the search takes keyboard focus from it.
-            autoFocus
-            value={text}
-            autoComplete="off"
-            spellCheck={false}
-            enterKeyHint="search"
-            maxLength={SEARCH_MAX_CHARACTERS}
-            aria-describedby={`${id}-status`}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <p
-            id={`${id}-status`}
-            role="status"
-            aria-live="polite"
-            className="text-meta text-muted-foreground"
-          >
-            {colleagueStatus(search, null)}
-          </p>
-          {search.kind === "error" && search.signIn ? (
-            <SignInAgainButton />
-          ) : null}
-        </div>
+        <PeoplePicker
+          label={OWNER_LABELS.searchLabel}
+          listLabel={SHARE_LABELS.results}
+          slot="owner-search"
+          listSlot="share-search-results"
+          optionSlot="share-search-result"
+          // "Change owner…" is gone once pressed: the search takes keyboard focus from it.
+          autoFocus
+          maxLength={SEARCH_MAX_CHARACTERS}
+          value={text}
+          onValueChange={setText}
+          options={colleagueOptions(
+            results,
+            (item) =>
+              staged?.objectId === item.objectId ? OWNER_LABELS.chosen : null,
+            OWNER_LABELS.choose,
+          )}
+          onPick={(key) => {
+            const item = results.find((result) => result.objectId === key);
+            if (item) onStage(item);
+          }}
+          status={colleagueStatus(search, null)}
+          footer={
+            search.kind === "error" && search.signIn ? (
+              <SignInAgainButton />
+            ) : null
+          }
+        />
       ) : (
         <Text variant="meta" tone="muted" role="status">
           {SHARE_LABELS.searchUnavailable}
         </Text>
       )}
-      {search.kind === "results" && search.items.length > 0 ? (
-        <ColleagueResults
-          items={search.items}
-          action={(item) =>
-            staged?.objectId === item.objectId ? (
-              <Badge variant="secondary">{OWNER_LABELS.chosen}</Badge>
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                aria-label={OWNER_LABELS.choose(item.displayName)}
-                onClick={() => onStage(item)}
-              >
-                {OWNER_LABELS.chooseButton}
-              </Button>
-            )
-          }
-        />
-      ) : null}
       <div
         className="flex flex-col items-start gap-2"
         // The staged choice comes into view, as the rows' confirmations do.

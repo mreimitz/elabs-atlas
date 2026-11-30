@@ -9,19 +9,12 @@
  * scopes"). A listed candidate is chosen by subject id. The write runs in `onSubmit`; a refusal
  * stays in the dialog as an alert.
  */
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import {
-  Badge,
-  Button,
-  Dialog,
-  Input,
-  Label,
-  Text,
-} from "@elabs-ai/components-ui";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Badge, Button, Dialog, Text } from "@elabs-ai/components-ui";
 import { DialogShell } from "../../shell/dialog-shell";
 import { managedErrorMessage, type OwnerSelection } from "../client";
 import {
-  ColleagueResults,
+  colleagueOptions,
   SEARCH_MAX_CHARACTERS,
   SHARE_LABELS,
   SignInAgainButton,
@@ -29,6 +22,7 @@ import {
   useColleagueSearch,
 } from "../share-dialog";
 import { PersonAvatar } from "../person-avatar";
+import { PeoplePicker } from "../people-picker";
 import type { PersonView } from "./project-view";
 
 export const PERSON_DIALOG_LABELS = {
@@ -88,7 +82,6 @@ export function ProjectPersonDialog({
   /** `data-slot` of the dialog, for tests. */
   slot: string;
 }) {
-  const ids = useId();
   const [text, setText] = useState("");
   const [staged, setStaged] = useState<PersonChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +131,7 @@ export function ProjectPersonDialog({
       <Button
         type="button"
         size="sm"
-        variant="outline"
+        variant="secondary"
         data-choose-person={key}
         aria-label={PERSON_DIALOG_LABELS.chooseOf(choice.displayName)}
         onClick={() => setStaged(choice)}
@@ -196,7 +189,7 @@ export function ProjectPersonDialog({
                     <li
                       key={person.id}
                       data-candidate={person.id}
-                      className="flex items-center gap-2 rounded-md border border-border px-2 py-1"
+                      className="flex items-center gap-2.5 px-2 py-1.5"
                     >
                       <PersonAvatar subjectId={person.id} name={name} />
                       <span className="min-w-0 flex-1 truncate">{name}</span>
@@ -211,60 +204,49 @@ export function ProjectPersonDialog({
               </ul>
             )
           ) : available ? (
-            <div className="flex flex-col gap-1">
-              <Label htmlFor={`${ids}-search`}>
-                {PERSON_DIALOG_LABELS.search}
-              </Label>
-              <Input
-                id={`${ids}-search`}
-                type="search"
-                data-slot="project-person-search"
-                value={text}
-                autoComplete="off"
-                spellCheck={false}
-                enterKeyHint="search"
-                maxLength={SEARCH_MAX_CHARACTERS}
-                aria-describedby={`${ids}-status`}
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={(event) => {
-                  // Enter searches as the user types; it never submits half a choice.
-                  if (event.key === "Enter" && staged === null)
-                    event.preventDefault();
-                }}
-              />
-              <p
-                id={`${ids}-status`}
-                role="status"
-                aria-live="polite"
-                className="text-meta text-muted-foreground"
-              >
-                {colleagueStatus(search, null)}
-              </p>
-              {search.kind === "error" && search.signIn ? (
-                <SignInAgainButton />
-              ) : null}
-            </div>
+            <PeoplePicker
+              label={PERSON_DIALOG_LABELS.search}
+              listLabel={SHARE_LABELS.results}
+              slot="project-person-search"
+              listSlot="share-search-results"
+              optionSlot="share-search-result"
+              maxLength={SEARCH_MAX_CHARACTERS}
+              value={text}
+              onValueChange={setText}
+              options={colleagueOptions(
+                found,
+                (item) =>
+                  staged !== null &&
+                  choiceKey(staged.person) === `user:${item.objectId}`
+                    ? PERSON_DIALOG_LABELS.chosen
+                    : null,
+                PERSON_DIALOG_LABELS.chooseOf,
+              )}
+              onPick={(key) => {
+                const item = found.find((result) => result.objectId === key);
+                if (item)
+                  setStaged({
+                    person: {
+                      type: "user",
+                      tenantId: item.tenantId,
+                      objectId: item.objectId,
+                    },
+                    subjectId: item.subjectId,
+                    displayName: item.displayName,
+                  });
+              }}
+              status={colleagueStatus(search, null)}
+              footer={
+                search.kind === "error" && search.signIn ? (
+                  <SignInAgainButton />
+                ) : null
+              }
+            />
           ) : (
             <Text variant="meta" tone="muted" role="status">
               {SHARE_LABELS.searchUnavailable}
             </Text>
           )}
-          {candidates === undefined && found.length > 0 ? (
-            <ColleagueResults
-              items={found}
-              action={(item) =>
-                chooseButton({
-                  person: {
-                    type: "user",
-                    tenantId: item.tenantId,
-                    objectId: item.objectId,
-                  },
-                  subjectId: item.subjectId,
-                  displayName: item.displayName,
-                })
-              }
-            />
-          ) : null}
           {error ? (
             <p role="alert" className="text-meta text-destructive">
               {error}

@@ -18,7 +18,6 @@
  *   Public only).
  */
 import {
-  useEffect,
   useId,
   useRef,
   useState,
@@ -50,7 +49,7 @@ import {
 import type { FolderRole, PrincipalDisplay } from "./guards";
 import { EVERYONE_SIGNED_IN_NAME, everyoneSignedIn } from "./guards";
 import {
-  ColleagueResults,
+  colleagueOptions,
   ROLE_LABELS,
   SEARCH_MAX_CHARACTERS,
   SHARE_LABELS,
@@ -59,6 +58,7 @@ import {
   useColleagueSearch,
 } from "./share-dialog";
 import { PersonAvatar } from "./person-avatar";
+import { PeoplePicker } from "./people-picker";
 import { CANONICAL_UUID } from "./uuid";
 
 export const PEOPLE_LABELS = {
@@ -175,7 +175,6 @@ export function AddPeople({
   const id = useId();
   const [text, setText] = useState("");
   const [added, setAdded] = useState<string | null>(null);
-  const [showResults, setShowResults] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const { search, available } = useColleagueSearch(
     folderId,
@@ -185,25 +184,11 @@ export function AddPeople({
   );
 
   const results = search.kind === "results" ? search.items : [];
-  const open = showResults && results.length > 0;
-  useEffect(() => {
-    escapeRef.current = () => {
-      if (!open) return false;
-      // Focus first: focusing the search from a result would otherwise reopen the panel.
-      searchRef.current?.focus();
-      setShowResults(false);
-      return true;
-    };
-    return () => {
-      escapeRef.current = null;
-    };
-  }, [open, escapeRef]);
 
   const add = (principal: PrincipalDisplay) => {
     onAdd(principal, role);
     setAdded(principal.displayName);
-    // The result's Add turns into an "Added" badge: keep focus in the search.
-    searchRef.current?.focus();
+    // The row now reads "Added"; focus never left the search.
   };
   const roles = addRoles(inPublic, hidden);
 
@@ -219,82 +204,50 @@ export function AddPeople({
       </h3>
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         {available ? (
-          <div
-            className="relative flex min-w-48 flex-1 flex-col gap-1"
-            onBlur={(event) => {
-              const next = event.relatedTarget;
-              if (!(next instanceof Node && event.currentTarget.contains(next)))
-                setShowResults(false);
+          <PeoplePicker
+            className="min-w-48 flex-1"
+            label={SHARE_LABELS.searchLabel}
+            listLabel={SHARE_LABELS.results}
+            inputRef={searchRef}
+            slot="share-search"
+            statusSlot="share-search-status"
+            statusState={search.kind}
+            listSlot="share-search-results"
+            optionSlot="share-search-result"
+            // The dialog opens to add someone: the search takes focus once the list is read.
+            autoFocus
+            multiple
+            maxLength={SEARCH_MAX_CHARACTERS}
+            value={text}
+            onValueChange={(next) => {
+              setText(next);
+              setAdded(null);
             }}
-          >
-            <Label htmlFor={`${id}-search`}>{SHARE_LABELS.searchLabel}</Label>
-            <Input
-              ref={searchRef}
-              id={`${id}-search`}
-              type="search"
-              data-slot="share-search"
-              // The dialog opens to add someone: the search takes focus once the list is read.
-              autoFocus
-              value={text}
-              autoComplete="off"
-              spellCheck={false}
-              enterKeyHint="search"
-              maxLength={SEARCH_MAX_CHARACTERS}
-              aria-describedby={`${id}-status`}
-              onFocus={() => setShowResults(true)}
-              onChange={(event) => {
-                setText(event.target.value);
-                setAdded(null);
-                setShowResults(true);
-              }}
-            />
-            <p
-              id={`${id}-status`}
-              role="status"
-              aria-live="polite"
-              data-slot="share-search-status"
-              data-state={search.kind}
-              // Two lines reserved: the list below never moves while the status changes.
-              className="min-h-[2lh] text-meta text-muted-foreground"
-            >
-              {colleagueStatus(search, added)}
-            </p>
-            {search.kind === "error" && search.signIn ? (
-              <SignInAgainButton />
-            ) : null}
-            {open ? (
-              <div
-                data-slot="share-search-panel"
-                className="absolute inset-x-0 top-full z-10 mt-1 max-h-[min(16rem,40dvh)] overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-popover"
-                // A press on a result keeps focus in the add row, so the panel stays open
-                // for the click (Safari never focuses a pressed button).
-                onMouseDown={(event) => event.preventDefault()}
-              >
-                <ColleagueResults
-                  items={results}
-                  action={(item) => {
-                    const row = listed(rows, item);
-                    return row ? (
-                      <Badge variant="secondary">
-                        {row.saved
-                          ? SHARE_LABELS.hasAccess
-                          : SHARE_LABELS.addedBadge}
-                      </Badge>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        aria-label={SHARE_LABELS.addResult(item.displayName)}
-                        onClick={() => add(item)}
-                      >
-                        {SHARE_LABELS.add}
-                      </Button>
-                    );
-                  }}
-                />
-              </div>
-            ) : null}
-          </div>
+            options={colleagueOptions(
+              results,
+              (item) => {
+                const row = listed(rows, item);
+                return row
+                  ? row.saved
+                    ? SHARE_LABELS.hasAccess
+                    : SHARE_LABELS.addedBadge
+                  : null;
+              },
+              SHARE_LABELS.addResult,
+            )}
+            onPick={(key) => {
+              const item = results.find((result) => result.objectId === key);
+              if (item) add(item);
+            }}
+            status={colleagueStatus(search, added)}
+            reserveStatus
+            footer={
+              search.kind === "error" && search.signIn ? (
+                <SignInAgainButton />
+              ) : null
+            }
+            escapeRef={escapeRef}
+          />
         ) : (
           <p
             role="status"

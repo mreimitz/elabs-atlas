@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-11-30
+
+* **Added from DG-471 (line figures)**: the owner's review of the line figures' contact sheet and of the recorded known limit (0.5 px lines lighter on ordinary-resolution screens); every other DG-471 check ran locally, including the hosted browser walk.
+
 ## 2026-11-29
 
 * **Added from DG-465 (story render first call)**: a live cold first call of the story verb render answers within the 45 s long-call budget and the production proxy lets that answer through (Production readings section).

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-29T22:16:23Z"
+timestamp: "2026-11-30T02:44:49Z"
 status: "active"
 ---
 
@@ -105,7 +105,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-457-readiness-accepts-a-newer](DG-457-readiness-accepts-a-newer/item.md) — Readiness accepts a newer add-only database schema · `planned`
 * [DG-462-core-tests-under-pack](DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `planned`
-* [DG-471-line-look-profile-for](DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `active`
 * [DG-472-figure-model-an-object](DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `planned`
 * [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `active`
 * [DG-474-live-figures-assembly-hero](DG-474-live-figures-assembly-hero/item.md) — Live figures: assembly, hero response, turn and zoom · `planned`
@@ -466,6 +465,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-468-frameless-diagram-canvas](completed/DG-468-frameless-diagram-canvas/item.md) — Frameless diagram canvas and one frame per embed · `done`
 * [DG-469-stale-embed-pins](completed/DG-469-stale-embed-pins/item.md) — Stale embed pins are shown to the author and can be updated · `done`
 * [DG-470-illustration-kit-camera-as](completed/DG-470-illustration-kit-camera-as/item.md) — Illustration kit: camera as a parameter and exact curves · `done`
+* [DG-471-line-look-profile-for](completed/DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

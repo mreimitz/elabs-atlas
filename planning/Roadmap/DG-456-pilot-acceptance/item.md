@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-11-24T17:15:00Z"
+timestamp: "2026-11-30T02:44:30Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -111,6 +111,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The retention periods (G-RETENTION) and the operations gate (G-OPS) are decided by the owner (from DG-65)
 - [ ] The log sink and its retention are set up and checked (from DG-64)
 - [ ] The monthly cost is recorded next to the owner's budget (from DG-78)
+- [ ] The owner reviews the line figures' contact sheet (both themes and schemes, plate widths 320 and 960 px, 4 times crops of every junction, in RS-15 outputs) and the known limit that 0.5 px lines read lighter than their targets on an ordinary-resolution screen (from DG-471)
 
 ### Production readings (measurements on the live server)
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Illustration kit: camera as a parameter and exact curves"
 description: "The illustration kit projects solids for any azimuth and elevation, offers the 2:1 view beside the 30 degree isometric view, and can write circles and rounded corners as exact arcs. Every existing fixture and saved asset keeps its bytes."
 tags: ["roadmap", "DG-470"]
-timestamp: "2026-11-29T18:13:46Z"
+timestamp: "2026-11-30T02:44:49Z"
 status: "done"
 depends_on: []
 mcp: "n/a: kit geometry and serialisation only; no hosted capability is added or changed"
@@ -46,7 +46,7 @@ Each milestone above is one bounded deliverable that ends in a commit. Implement
 ## Boundaries
 
 - No existing fixture, catalog primitive or saved asset changes a byte. The arc option stays off for every existing profile; the research proposal's unscoped wording is narrowed here on purpose.
-- No new token, weight, profile or contract text: those belong to [DG-471](../../DG-471-line-look-profile-for/item.md).
+- No new token, weight, profile or contract text: those belong to [DG-471](../DG-471-line-look-profile-for/item.md).
 - The toolkit version and its reproducible old builds are untouched.
 
 ## Stop conditions

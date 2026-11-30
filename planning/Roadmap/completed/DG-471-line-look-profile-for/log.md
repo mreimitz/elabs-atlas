@@ -6,6 +6,7 @@
 * **Browser proof (milestone 7)**: walk step `lineIllustrationWalk` in hosted mode, exit 0, 118 checks: the three line fixtures and one shaded fixture on the canvas, in a document (light and dark), in the print capture (line accent `#677130`, 5.05 on paper; the shaded figure keeps `#D0E268`), in the exported viewer, and the theme editor's preview strokes the three line tones; the painted side tone equals the value computed from the saved accent. Not covered: phone width. Reviewer carry-overs: compare the shaded figure's seven old roles to the pack, pin the dark line tones to pack values, delete the walk's documents and assets.
 * **Owner step moved to DG-456**: the owner's look at the contact sheet (both themes, 320 and 960 px, junction crops).
 * **Contract note**: the event theme's illustration snapshot gains the line roles; every existing role keeps its value (additive change).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-02. 7 milestone(s) ticked. (task board waived)
 
 ## 2026-11-29
 

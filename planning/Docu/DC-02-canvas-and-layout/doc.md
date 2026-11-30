@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Canvas and layout"
 description: "Diagram primitives on the canvas (nodes, zones, edges, legend), layout from the spec, manual layout, composite rendering and the visual pass."
 tags: ["documentation", "DC-02"]
-timestamp: "2026-11-29T18:13:46Z"
+timestamp: "2026-11-30T02:44:49Z"
 status: "current"
 ---
 
@@ -794,6 +794,26 @@ Completed 2026-11-29. Roadmap item: [DG-470](/Roadmap/completed/DG-470-illustrat
 - `scripts/tests/illustration-camera-view.test.mjs`
 - `scripts/tests/illustration-camera-2to1.test.mjs`
 - `scripts/tests/illustration-arcs.test.mjs`
+
+### DG-471 — Line look profile for object figures
+
+Completed 2026-11-30. Roadmap item: [DG-471](/Roadmap/completed/DG-471-line-look-profile-for/item.md).
+
+**Shipped:** A line look profile for object figures (atlas-line/1): every face filled with the ground, one 1 px outline, a 0.5 px crease ring on solids (none on repeated or thin ones), three new line tokens (ink-edge, ink-mid, ink-mark) with theme roles, and one hero part drawn as an accent line by default, a dark line, or a solid accent part whose side tone is computed from each theme's accent; fitted to a 5:4 plate over every declared pose, with its own audit rules (one hero, no text, tops above sides). Three fixtures (line-compute-store, line-crate, line-gauge) built byte-identically with zero findings, and a contact sheet in RS-15 outputs. In print without the whitepaper design, a line figure prints a darker accent of the theme's own (4.5 against the paper); every existing picture keeps its print colours. Hosted builds and MCP accept the profile with optional hero and dense (contract 4.15.0, docs/managed-mcp.md row, kind guide, skills, docs/illustration-standard.md). Hosted browser walk lineIllustrationWalk: canvas, document, print, exported viewer, theme preview. Existing assets keep their bytes; the shaded profiles still refuse 0.5 px and have no crease. Commits 0a5eaa51 and 71ccdd66.
+
+**Planned vs delivered:** A theme's own hex accent under a line figure in plain print is darkened only when it measures under 4.5 on white (lead judgement inside the owner's 4.5 goal); a whitepaper print with an own accent such as #009845 stays at 3.60, outside the decision's scope.
+
+**Known gaps:** Owner review of the contact sheet and of the known limit (0.5 px lines lighter on ordinary-resolution screens) moved to DG-456. Phone width not covered by the browser walk.
+
+**Where the code lives:**
+
+- `src/illustration/kit/tokens.mjs`
+- `src/illustration/kit/solid.mjs`
+- `src/illustration/authoring/profiles-v1.mjs`
+- `src/illustration/inline/print-tokens.ts`
+- `src/illustration/inline/tokens.ts`
+- `server/managed/mcp/authoring-capabilities.mjs`
+- `scripts/tests/helpers/line-illustration-walk.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

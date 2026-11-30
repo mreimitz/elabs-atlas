@@ -17,6 +17,7 @@ import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { installEditorDom } from "./helpers/editor-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
@@ -253,6 +254,21 @@ function rangeOf(prose, quote, from = 0) {
 
 const wait = (ms) =>
   React.act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+/**
+ * Reads `read` until `done` holds of what it returns, at most `ms` (about every 10 ms), and
+ * returns the last reading. A fixed sleep before reading drawn marks was too short under the
+ * whole suite's load; the caller still asserts the reading, so nothing is loosened.
+ */
+async function settled(read, done, ms = 2000) {
+  const deadline = Date.now() + ms;
+  let reading = read();
+  while (!done(reading) && Date.now() < deadline) {
+    await wait(10);
+    reading = read();
+  }
+  return reading;
+}
 
 function bind() {
   m.comments.store.set({
@@ -1547,8 +1563,15 @@ test("DG-271: a presentation's overlay draws the marks and their chips, and no w
     const { scroller, prose, unmount } = await mount(TEXT, overlay);
     installLayout(prose);
     try {
-      await wait(40);
-      const marks = scroller.querySelector('[data-slot="comment-marks"]');
+      // Drawn: the mark, and in a presentation its chip's avatar.
+      const marks = await settled(
+        () => scroller.querySelector('[data-slot="comment-marks"]'),
+        (drawn) =>
+          (drawn?.querySelectorAll("[data-mark-kind]").length ?? 0) > 0 &&
+          (!props.readOnly ||
+            drawn.querySelectorAll('[data-slot="comment-chip-avatar"]').length >
+              0),
+      );
       await select(prose, "Pay the bill");
       const event = new window.KeyboardEvent("keydown", {
         code: "KeyM",
@@ -1612,11 +1635,7 @@ test("DG-271: while a presentation's reader is open its chips give way and the m
   });
   const { scroller, prose, unmount } = await mount(TEXT, overlay);
   installLayout(prose);
-  const drawn = async (panelOpen) => {
-    await React.act(async () => {
-      m.comments.store.set({ ...m.comments.store.get(), panelOpen });
-    });
-    await wait(40);
+  const read = () => {
     const marks = scroller.querySelector('[data-slot="comment-marks"]');
     return {
       marks: marks?.querySelectorAll("[data-mark-kind]").length ?? 0,
@@ -1625,16 +1644,25 @@ test("DG-271: while a presentation's reader is open its chips give way and the m
         0,
     };
   };
+  // What the overlay draws once it has caught up with `panelOpen` (or 2 s have passed).
+  const drawn = async (panelOpen, expected) => {
+    await React.act(async () => {
+      m.comments.store.set({ ...m.comments.store.get(), panelOpen });
+    });
+    return settled(read, (reading) => isDeepStrictEqual(reading, expected));
+  };
   try {
-    assert.deepEqual(await drawn(false), { marks: 1, chips: 1 }, "closed");
+    const closed = { marks: 1, chips: 1 };
+    const open = { marks: 1, chips: 0 };
+    assert.deepEqual(await drawn(false, closed), closed, "closed");
     assert.deepEqual(
-      await drawn(true),
-      { marks: 1, chips: 0 },
+      await drawn(true, open),
+      open,
       "the reader open: the mark alone",
     );
     assert.deepEqual(
-      await drawn(false),
-      { marks: 1, chips: 1 },
+      await drawn(false, closed),
+      closed,
       "closed again: the chip is back",
     );
   } finally {
@@ -1673,8 +1701,15 @@ test("DG-271: the paged view draws its marks, their chips right of its pages; pa
     await React.act(async () => {
       prose.append(...pages);
     });
-    await wait(40);
     const marks = () => scroller.querySelector('[data-slot="comment-marks"]');
+    const count = (selector) => marks()?.querySelectorAll(selector).length ?? 0;
+    await settled(
+      () => [
+        count("[data-mark-kind]"),
+        count('[data-slot="comment-chip-avatar"]'),
+      ],
+      ([drawn, avatars]) => drawn === 2 && avatars === 2,
+    );
     assert.deepEqual(
       [...marks().querySelectorAll("[data-mark-kind]")]
         .map((el) => el.getAttribute("data-thread"))
@@ -1699,7 +1734,13 @@ test("DG-271: the paged view draws its marks, their chips right of its pages; pa
     await React.act(async () => {
       prose.append(document.createElement("p"));
     });
-    await wait(40);
+    await settled(
+      () => [
+        count("[data-mark-kind]"),
+        count('[data-slot="comment-chip-avatar"]'),
+      ],
+      ([drawn, avatars]) => drawn === 2 && avatars === 0,
+    );
     assert.equal(
       marks().querySelectorAll("[data-mark-kind]").length,
       2,

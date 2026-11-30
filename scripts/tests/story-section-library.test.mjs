@@ -277,6 +277,32 @@ test("a query matching more stories than the bound reads 12 and says so", async 
   assert.ok(titles(found).includes(sectionTitle(21)));
 });
 
+test("a section's exact name is read first, however many wider matches the search answers before it", async () => {
+  // The search answers in document order: here twenty stories whose section only holds the
+  // typed words come before the one named exactly that, and the bound reads 12.
+  const asked = sectionTitle(40);
+  const { library } = pickerOver({
+    count: 40,
+    search: (_, all) =>
+      all.slice(12).map((id, at) => ({
+        id,
+        kind: "story",
+        title: `Story ${id}`,
+        titleMatch: false,
+        matches: [
+          {
+            field: "boxTitle",
+            text: sectionTitle(at + 13),
+            ranges: [],
+          },
+        ],
+      })),
+  });
+  const found = await library.findSections(asked, signal());
+  assert.equal(found.cut, "search", "more stories matched than were read");
+  assert.equal(titles(found)[0], asked);
+});
+
 test("a search that stopped at its page cap says the answer may be short", async () => {
   const { library } = pickerOver({
     count: 2,

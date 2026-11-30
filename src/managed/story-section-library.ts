@@ -21,7 +21,7 @@
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import { normalizeText, queryWords } from "../spec/search-fields";
 import type { ManagedClient } from "./client";
-import type { DocumentKind, SubjectDisplay } from "./guards";
+import type { DocumentKind, SearchHit, SubjectDisplay } from "./guards";
 import type { StoryManifest } from "../story-player/manifest";
 import type { ChooserAsset } from "../story-studio/studio-chooser";
 import type {
@@ -54,6 +54,15 @@ const SECTION_ORDER = new Intl.Collator(undefined, {
   sensitivity: "base",
 });
 const LISTING_MS = 30_000;
+
+/**
+ * How close a name is to what was typed: 0 the exact name, 1 a name that begins with it, 2 any
+ * other match (the words match anywhere, so "Pricing 1" also finds "Pricing 11").
+ */
+function closeness(name: string | undefined, typed: string): number {
+  const held = normalizeText(name ?? "");
+  return held === typed ? 0 : held.startsWith(typed) ? 1 : 2;
+}
 
 /** An Atlas document's own page, opened in a new tab by the links that take it. */
 export const documentHref = (documentId: string) => `#m/doc/${documentId}`;
@@ -265,10 +274,26 @@ export function createHostedSectionLibrary({
   /** The stories the hosted search finds for a query, read up to the bound. */
   const storiesFound = async (text: string, signal: AbortSignal) => {
     const found = await searchHosted(reads, text, signal);
+    // The search answers in document order, not by match: before the bound cuts the hits, the
+    // stories whose title or a section's title (a box title in the index) is what was typed come
+    // first, then those where one begins with it, so an exact name is never cut behind wider
+    // matches ("Pricing 1" also finds "Pricing 10" to "Pricing 19").
+    const typed = normalizeText(text);
+    const nearest = (hit: SearchHit) =>
+      Math.min(
+        closeness(hit.title, typed),
+        ...(hit.matches ?? [])
+          .filter(
+            (match) => match.field === "title" || match.field === "boxTitle",
+          )
+          .map((match) => closeness(match.text, typed)),
+      );
     const ids = [
       ...new Set(
         found.hits
           .filter((hit) => hit.kind === "story" && hit.id !== storyId)
+          .map((hit, at) => ({ id: hit.id, rank: nearest(hit), at }))
+          .sort((a, b) => a.rank - b.rank || a.at - b.at)
           .map((hit) => hit.id),
       ),
     ];
@@ -306,10 +331,7 @@ export function createHostedSectionLibrary({
       // A section's exact name stands first, then names that begin with what was typed: the
       // words match anywhere, so "Pricing 1" also finds "Pricing 11".
       const typed = normalizeText(query.trim());
-      const rank = (title: string | undefined) => {
-        const name = normalizeText(title ?? "");
-        return name === typed ? 0 : name.startsWith(typed) ? 1 : 2;
-      };
+      const rank = (title: string | undefined) => closeness(title, typed);
       // P6: within a rank the list reads by section title (numbers in order, "2" before "11"),
       // never in the order the story reads happened to answer.
       sections.sort(

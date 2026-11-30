@@ -6417,12 +6417,19 @@ async function sharedWithMeTreeWalk(
   const mineName = `DG-300 sorted ${suffix}`;
   const session = (await sessionStatus(owner)).body;
   const rootId = await personalRootId(owner);
+  // The search answers 409 when a sharing policy changes during its first page, and the route
+  // says to ask again: other walks change policies while this one sets up. It is asked up to
+  // three times on a 409 only, each retry printed; any other answer stands.
   const principal = async (displayName) => {
-    const found = await api(
-      owner,
-      "GET",
-      `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
+    const path = `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(displayName)}&type=user`;
+    let found = await api(owner, "GET", path);
+    for (let attempt = 2; found.status === 409 && attempt <= 3; attempt++) {
+      console.log(
+        `NOTE GET ${path} answered 409 ${found.body?.code}; attempt ${attempt} of 3`,
+      );
+      await owner.waitForTimeout(500 * attempt);
+      found = await api(owner, "GET", path);
+    }
     const hit = found.body?.items?.find((p) => p.displayName === displayName);
     return (
       hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
@@ -6430,6 +6437,10 @@ async function sharedWithMeTreeWalk(
   };
   const self = await principal(session?.subject?.displayName ?? ownerName);
   const second = await principal(readerName);
+  check(
+    `Setup: ${by}'s principal search finds ${by} and ${who}`,
+    Boolean(self && second),
+  );
   const shared = await api(owner, "POST", "/api/v1/folders", {
     parentId: null,
     name: sharedName,
@@ -6526,10 +6537,25 @@ async function sharedWithMeTreeWalk(
   );
   await shot(reader, "shared-with-me-own-folder");
 
-  // Drag the shared folder onto the reader's folder.
-  const dragged = await responseTo(reader, isMove, () =>
-    itemRow().dragTo(mineButton()),
-  );
+  // Drag the shared folder onto the reader's folder. Earlier steps leave Chris many shares, so
+  // the two rows can sit a sidebar's height apart: a pointer drag whose target must first be
+  // scrolled into view never starts in Chromium (Playwright's dragTo scrolls before it moves).
+  // So the drag starts on the share, the sidebar scrolls the folder into view mid-drag (as the
+  // edge autoscroll does for a person), and the pointer drops on it.
+  const dragged = await responseTo(reader, isMove, async () => {
+    await itemRow().hover();
+    await reader.mouse.down();
+    const from = await itemRow().boundingBox();
+    await reader.mouse.move(from.x + 20, from.y + 4, { steps: 4 });
+    await mineButton().evaluate((el) =>
+      el.scrollIntoView({ block: "nearest" }),
+    );
+    const to = await mineButton().boundingBox();
+    await reader.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+      steps: 8,
+    });
+    await reader.mouse.up();
+  });
   check(
     `${who}: dragging the shared folder onto "${mineName}" moves it (200)`,
     dragged.status() === 200,
@@ -84634,7 +84660,25 @@ async function storyKeyboardWalk(origin, { admin }) {
       )) && ok;
     await admin.keyboard.press("Enter");
     await expect(admin).toHaveURL(at(offRoute), { timeout: 30000 });
-    ok = (await reach("scene back", '[data-explore="back-to-story"]')) && ok;
+    // The scene view moves no focus of its own (explore.tsx focuses only the opening and a
+    // route map), so the focus falls to the page: from its top the search would cross every
+    // sidebar row earlier steps left, more than its 80 presses. Start in the scene, as on the
+    // route map: Back to story sits in the bar just before it.
+    const sceneView = admin.locator('[data-slot="explore-scene"]');
+    await expect(sceneView).toBeVisible({ timeout: 30000 });
+    await sceneView.evaluate((scene) =>
+      scene
+        .querySelector(
+          'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        )
+        ?.focus(),
+    );
+    ok =
+      (await reach(
+        "scene back",
+        '[data-explore="back-to-story"]',
+        "Shift+Tab",
+      )) && ok;
     await admin.keyboard.press("Enter");
     await expect(opening).toBeVisible({ timeout: 30000 });
     // The scene stood alone, so the page comes back on the Scenes tab, its card focused.
@@ -88517,6 +88561,9 @@ async function storyStudioWireParts(origin, { admin, reader, readerName }) {
     await expect(small).toBeVisible({ timeout: 15000 });
     await shot(admin, `wire-phone-chooser-${name}`);
     await small.locator('[data-kind="reuse"]').click();
+    // The source's own section, found by search as on the desktop: the unsearched list reads only
+    // some stories, which after earlier steps need not include one with a section.
+    await expect(await wireSection(small)).toBeVisible({ timeout: 30000 });
     // P7: a phone section row draws as an asset row does, the avatar only, so the title keeps
     // the width; no owner name squeezes it.
     const sectionOwner = small.locator('[data-slot="chooser-section-owner"]');
@@ -91298,6 +91345,8 @@ async function securityHeadersWalk(origin, { admin, adminName }) {
   });
   let listening = false;
   let folderId = null;
+  /** The account's stored preview views, set aside while the step reads its document. */
+  let viewsBefore = null;
   // Teardown state: whatever is still open when the step ends, normally or not.
   let cdp = null;
   let relayRoute = null;
@@ -91477,6 +91526,18 @@ async function securityHeadersWalk(origin, { admin, adminName }) {
       `${saved.status} ${saved.body?.code ?? ""} ${saved.body?.error ?? ""}`,
     );
 
+    // The preview view is stored per account: an earlier step can leave the Pages view chosen,
+    // which draws no Web preview. Set aside, so this page opens in the default Web view, and put
+    // back when the step ends.
+    viewsBefore = await admin.evaluate(() => {
+      const kept = {};
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith("atlas.managed.document-preview.")) {
+          kept[key] = localStorage.getItem(key);
+          localStorage.removeItem(key);
+        }
+      return kept;
+    });
     const reader = await open();
     await reader.goto(`${origin}/#m/doc/${docId}`, {
       waitUntil: "domcontentloaded",
@@ -91970,6 +92031,16 @@ async function securityHeadersWalk(origin, { admin, adminName }) {
       await relayRoute.page.unroute(relayRoute.url).catch(() => {});
     await Promise.all([...relaying]);
     for (const page of pages) await page.close().catch(() => {});
+    if (viewsBefore)
+      await admin
+        .evaluate((views) => {
+          for (const key of Object.keys(localStorage))
+            if (key.startsWith("atlas.managed.document-preview."))
+              localStorage.removeItem(key);
+          for (const [key, value] of Object.entries(views))
+            localStorage.setItem(key, value);
+        }, viewsBefore)
+        .catch(() => {});
     if (listening) {
       const closed = new Promise((resolve) => otherSite.close(resolve));
       otherSite.closeAllConnections();

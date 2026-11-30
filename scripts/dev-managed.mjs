@@ -2225,6 +2225,10 @@ export async function startDevManaged(
       output.event("dev-managed-seeded", { seed });
     }
     lifecycle.check();
+    // DG-401: as the managed server's own start, a setup token while setup is still open (an
+    // empty development database with no owner account and no seeded person; otherwise nothing
+    // is issued). It is logged once and never throws.
+    await composed.issueSetupToken().catch(() => {});
 
     const [
       { startManagedServer },

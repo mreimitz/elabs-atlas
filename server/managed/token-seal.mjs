@@ -1,6 +1,7 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHmac,
   hkdfSync,
   randomBytes,
 } from "node:crypto";
@@ -46,6 +47,8 @@ export const RENDER_GRANT_SEAL_INFO = "atlas-render-grant-v1";
 export const STORY_RENDER_IMAGE_SEAL_INFO = "atlas-story-render-image-v1";
 /** A secret deployment setting's own HKDF info string (DG-401). */
 export const DEPLOYMENT_SETTING_SEAL_INFO = "atlas-deployment-setting-v1";
+/** HKDF info of the key the setup wizard's tested-values digests are keyed with. */
+export const SETUP_TEST_DIGEST_INFO = "atlas-setup-test-digest-v1";
 /** Longest refresh token sealed, in UTF-8 bytes (directory.mjs MAX_TOKEN_LENGTH). */
 export const MAX_SEALED_TOKEN_BYTES = 16384;
 /** Longest sealed text; the table's CHECK constraint holds the same bound. */
@@ -313,4 +316,24 @@ export function createDeploymentSettingSeal(keys) {
       }
     },
   });
+}
+
+/**
+ * The setup wizard's record of values that passed a test (DG-401): an HMAC
+ * of their digest under a key derived from the current cursor key, so a
+ * stored record cannot be used to guess a password or client secret
+ * offline. After a key rotation the values need one new test.
+ */
+export function createSetupTestDigest(keys) {
+  const { current, ring } = normalizeKeyring(keys);
+  const key = Buffer.from(
+    hkdfSync(
+      "sha256",
+      ring.get(current),
+      Buffer.alloc(0),
+      Buffer.from(SETUP_TEST_DIGEST_INFO),
+      KEY_BYTES,
+    ),
+  );
+  return (digest) => createHmac("sha256", key).update(digest).digest();
 }

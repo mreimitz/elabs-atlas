@@ -189,6 +189,14 @@ function codeUses() {
     if (known.has(m[1])) uses.SELECT.add(m[1]);
   for (const m of code.matchAll(/\bINSERT INTO\s+(?:public\.)?([a-z_]+)/g))
     uses.INSERT.add(m[1]);
+  // The columns each INSERT statement names (read only for tables granted
+  // INSERT column by column).
+  uses.inserted = {};
+  for (const m of code.matchAll(
+    /\bINSERT INTO\s+(?:public\.)?([a-z_]+)\s*\(([a-z_, ]+)\)/g,
+  ))
+    for (const column of m[2].split(",").map((c) => c.trim()))
+      (uses.inserted[m[1]] ??= new Set()).add(column);
   for (const m of code.matchAll(/\bUPDATE\s+(?:public\.)?([a-z_]+)\s+SET\b/g))
     uses.UPDATE.add(m[1]);
   for (const m of code.matchAll(/\bDELETE FROM\s+(?:public\.)?([a-z_]+)/g))
@@ -238,8 +246,9 @@ const LOCK_SITES = {
   // consumes it (UPDATE granted, schema 110).
   "repositories/administration.mjs": ["subjects", "email_invitations"],
   // DG-401: the setup state's singleton row, before a token is issued or
-  // exchanged (UPDATE of its token and session columns, schema 113).
-  "repositories/setup.mjs": ["setup_state"],
+  // exchanged (UPDATE of its token and session columns, schema 112), and
+  // before a pending test sign-in is spent (its probe columns, schema 115).
+  "repositories/setup.mjs": ["setup_state", "setup_state"],
   // DG-203: a thread before its resolve, reopen or re-attach; an entry
   // before its edit or deletion.
   "repositories/comments.mjs": ["comment_threads", "comment_entries"],
@@ -626,8 +635,16 @@ test("every statement of the server is covered by a grant", () => {
     assert.fail(`runtime code uses the ${m[1]} table: ${m[0]}`);
   for (const table of uses.SELECT)
     assert.ok(grants.tables[table]?.has("SELECT"), `SELECT ${table}`);
-  for (const table of uses.INSERT)
-    assert.ok(grants.tables[table]?.has("INSERT"), `INSERT ${table}`);
+  for (const table of uses.INSERT) {
+    if (grants.tables[table]?.has("INSERT")) continue;
+    // INSERT granted column by column: every column a statement names.
+    assert.ok(uses.inserted[table]?.size, `INSERT ${table}`);
+    for (const column of uses.inserted[table])
+      assert.ok(
+        grants.columns[`${table}.${column}`]?.has("INSERT"),
+        `INSERT ${table}.${column}`,
+      );
+  }
   for (const table of uses.UPDATE) {
     if (grants.tables[table]?.has("UPDATE")) continue;
     // UPDATE granted column by column: every column a statement sets.
@@ -800,8 +817,15 @@ test("no privilege beyond what the server and its triggers use", () => {
   // that sets it; a table its statements update column by column gets no
   // column they do not set.
   const lockTables = new Set(Object.values(LOCK_SITES).flat());
-  for (const column of Object.keys(grants.columns)) {
+  for (const [column, privileges] of Object.entries(grants.columns)) {
     const [table, name] = column.split(".");
+    // Column INSERT only for a column an INSERT statement names.
+    if (privileges.has("INSERT"))
+      assert.ok(
+        uses.inserted[table]?.has(name),
+        `column INSERT ${column} is granted but unused`,
+      );
+    if (!privileges.has("UPDATE")) continue;
     const upsert = new RegExp(
       `INSERT INTO\\s+(?:public\\.)?${table}\\b[^"'\`]*?DO UPDATE SET [^"'\`]*\\b${name}\\s*=`,
     ).test(code);
@@ -953,11 +977,21 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "file_import_jobs.state": "UPDATE",
     // DG-403: a daily job's last day moves forward in its upsert only.
     "scheduled_job_days.last_day": "UPDATE",
-    // DG-401: the setup token and session change in place; never completed_at.
+    // DG-401: the first row names only the singleton and the token; the
+    // token, session, pending test sign-in, its result and the tested
+    // digests change in place; never completed_at.
+    "setup_state.mail_tested": "UPDATE",
+    "setup_state.probe_binding_hash": "UPDATE",
+    "setup_state.probe_draft": "UPDATE",
+    "setup_state.probe_expires_at": "UPDATE",
+    "setup_state.probe_state_hash": "UPDATE",
     "setup_state.session_expires_at": "UPDATE",
     "setup_state.session_hash": "UPDATE",
-    "setup_state.token_hash": "UPDATE",
-    "setup_state.token_issued_at": "UPDATE",
+    "setup_state.sign_in_result": "UPDATE",
+    "setup_state.sign_in_tested": "UPDATE",
+    "setup_state.singleton": "INSERT",
+    "setup_state.token_hash": "INSERT,UPDATE",
+    "setup_state.token_issued_at": "INSERT,UPDATE",
     "setup_state.token_used_at": "UPDATE",
     // DG-401: a stored setting's value is replaced in its upsert; never its key.
     "deployment_settings.sealed": "UPDATE",

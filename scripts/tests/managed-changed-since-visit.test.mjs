@@ -160,7 +160,9 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // putSetupOrganization), mounted and excluded from MCP (owner 2026-11-30).
   // 1.34.0 (DG-487, landed after 1.40.0) listMyRecent, the person's recent work, and
   // its MCP verb activity recent.
-  assert.equal(managedContract.info.version, "1.40.0");
+  // 1.41.0 (DG-401 slice B) the setup wizard's sign-in and mail tests and saves
+  // (startSetupSignInTest, putSetupSignIn, testSetupMail, putSetupMail).
+  assert.equal(managedContract.info.version, "1.41.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

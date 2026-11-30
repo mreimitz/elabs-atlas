@@ -142,8 +142,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // Schema 103 first, then 104, from a directory holding only the prefix.
   const at104 = MIGRATION_FILES.slice(0, 104);
   assert.equal(at104.at(-1), "104-subject-key-guards.sql");
-  // DG-399: 113 adds auth."atlasSsoMember" (111 and 112 are other items').
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 113);
+  // DG-399: 113 adds auth."atlasSsoMember" (111, 112, 114 and 115 are other
+  // items': DG-401 slice A, DG-487, DG-401 slice B).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 115);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))

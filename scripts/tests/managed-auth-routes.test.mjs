@@ -1049,7 +1049,7 @@ test("environment maps to validated identity input and secrets stay non-enumerab
     convertService: null,
     // DG-401: the setup wizard reads the deployment environment (no keys
     // set here) and the public origin (unset).
-    setup: { environment: {}, publicOrigin: null },
+    setup: { environment: {}, publicOrigin: null, secrets: {} },
   });
 });
 

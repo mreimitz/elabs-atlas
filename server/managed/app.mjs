@@ -23,7 +23,7 @@ import { serveCatalogImage } from "./routes/catalog.mjs";
 import { mcpStatus, mcpTooLarge } from "./routes/mcp.mjs";
 import { publicError } from "./routes/transport.mjs";
 import { RUN_DUE_PATH, runDueRoute } from "./scheduler-trigger.mjs";
-import { SETUP_PATH_PREFIX, setupRoute } from "./setup.mjs";
+import { SETUP_PATH_PREFIX, setupCallback, setupRoute } from "./setup.mjs";
 
 const lifecycle = new WeakMap();
 const maxBodyBytes = 65536;
@@ -164,6 +164,23 @@ export async function createManagedServer({
           dependencies,
           logger,
         });
+      }
+      // DG-401 slice B: a setup test sign-in returns to the address a real
+      // sign-in uses. Only a callback whose probe cookie and state match the
+      // one pending test is the wizard's; every other one goes on to
+      // identity unchanged.
+      if (
+        await setupCallback({
+          req,
+          res,
+          path,
+          requestId,
+          dependencies,
+          logger,
+        })
+      ) {
+        route = "setup-callback";
+        return;
       }
       // DG-226: a render grant request runs as its requester, scoped to the
       // grant's reads (render-grant.mjs), or is refused here.

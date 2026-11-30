@@ -464,7 +464,8 @@ test("an environment key wins over a stored setting and the state names it", asy
     name: "Stored Org",
     shortName: "Acme",
   });
-  // The configuration reads exactly the two organization keys.
+  // The configuration carries only the setup keys that are set (no secret
+  // here, so none).
   assert.deepEqual(
     loadManagedConfig({
       ATLAS_PUBLIC_ORIGIN: ORIGIN,
@@ -473,6 +474,7 @@ test("an environment key wins over a stored setting and the state names it", asy
     {
       publicOrigin: ORIGIN,
       environment: { ATLAS_ORGANIZATION_NAME: "Env Org" },
+      secrets: {},
     },
   );
 });

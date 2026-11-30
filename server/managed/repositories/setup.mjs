@@ -1,14 +1,16 @@
 import { StoreError } from "../store-errors.mjs";
 
 /**
- * DG-401 setup state and deployment settings (migration 112). The setup
- * service (setup.mjs) is the only caller. Hashes are 32-byte SHA-256
- * digests; no token, session secret or plain secret setting ever reaches
- * this module.
+ * DG-401 setup state and deployment settings (migrations 112 and 115). The
+ * setup service (setup.mjs) is the only caller. Hashes are 32-byte SHA-256
+ * digests; no token, session secret, OAuth state, binding secret or plain
+ * secret setting ever reaches this module (a pending test sign-in arrives
+ * already sealed).
  */
 const SETTING_KEY = /^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31}){1,3}$/;
 const MAX_KEYS = 64;
 const MAX_VALUE_BYTES = 22000;
+const MAX_RESULT_BYTES = 2000;
 
 const bad = () => {
   throw new StoreError("invalid-input");
@@ -39,17 +41,24 @@ export function setupRepositories(tx) {
       async state({ lock = false } = {}) {
         if (lock) tx.write();
         const { rows } = await tx.query(
-          `SELECT token_hash, token_issued_at, token_used_at, session_hash, session_expires_at, completed_at FROM public.setup_state WHERE singleton${lock ? " FOR UPDATE" : ""}`,
+          `SELECT token_hash, token_issued_at, token_used_at, session_hash, session_expires_at, completed_at,
+             sign_in_result, sign_in_tested, mail_tested
+           FROM public.setup_state WHERE singleton${lock ? " FOR UPDATE" : ""}`,
         );
         return rows[0] ?? null;
       },
-      /** A new token: its hash replaces the old, any use and session end. */
+      /**
+       * A new token: its hash replaces the old, any use, session and pending
+       * test sign-in end. The tested digests stay: they describe values,
+       * not a session.
+       */
       async issueToken(hash, at) {
         tx.write();
         await tx.query(
           `INSERT INTO public.setup_state(singleton, token_hash, token_issued_at) VALUES (true, $1, $2)
            ON CONFLICT (singleton) DO UPDATE SET token_hash = EXCLUDED.token_hash, token_issued_at = EXCLUDED.token_issued_at,
-             token_used_at = NULL, session_hash = NULL, session_expires_at = NULL
+             token_used_at = NULL, session_hash = NULL, session_expires_at = NULL,
+             probe_state_hash = NULL, probe_binding_hash = NULL, probe_draft = NULL, probe_expires_at = NULL
            WHERE setup_state.completed_at IS NULL`,
           [digest(hash), time(at)],
         );
@@ -63,6 +72,74 @@ export function setupRepositories(tx) {
           [digest(sessionHash), time(expiresAt), time(at)],
         );
         return rowCount === 1;
+      },
+      /**
+       * Holds one pending test sign-in (replacing any earlier one) and clears
+       * the last result; true when held (setup incomplete, a session live).
+       * `sealed` is the sealed attempt.
+       */
+      async holdProbe({ stateHash, bindingHash, sealed, expiresAt }) {
+        if (
+          typeof sealed !== "string" ||
+          Buffer.byteLength(sealed) > MAX_VALUE_BYTES
+        )
+          bad();
+        tx.write();
+        const { rowCount } = await tx.query(
+          `UPDATE public.setup_state SET probe_state_hash = $1, probe_binding_hash = $2, probe_draft = $3,
+             probe_expires_at = $4, sign_in_result = NULL
+           WHERE singleton AND completed_at IS NULL AND session_hash IS NOT NULL`,
+          [digest(stateHash), digest(bindingHash), sealed, time(expiresAt)],
+        );
+        return rowCount === 1;
+      },
+      /**
+       * Spends the pending test sign-in whose state and binding hashes both
+       * match and which has not expired at `at`: returns its sealed attempt
+       * and clears it, so it works once. Null for anything else (none, a
+       * mismatch, expired, or setup complete); nothing changes then.
+       */
+      async takeProbe({ stateHash, bindingHash, at }) {
+        tx.write();
+        const { rows } = await tx.query(
+          `SELECT probe_draft FROM public.setup_state
+           WHERE singleton AND completed_at IS NULL AND probe_state_hash = $1 AND probe_binding_hash = $2
+             AND probe_expires_at > $3
+           FOR UPDATE`,
+          [digest(stateHash), digest(bindingHash), time(at)],
+        );
+        if (!rows[0]) return null;
+        await tx.query(
+          `UPDATE public.setup_state SET probe_state_hash = NULL, probe_binding_hash = NULL, probe_draft = NULL,
+             probe_expires_at = NULL
+           WHERE singleton AND completed_at IS NULL`,
+        );
+        return rows[0].probe_draft;
+      },
+      /**
+       * Records a test sign-in's outcome (a JSON ProbeResult) and, when it
+       * passed, the digest of the values it tested (else null).
+       */
+      async recordSignInResult(result, tested) {
+        if (
+          typeof result !== "string" ||
+          Buffer.byteLength(result) > MAX_RESULT_BYTES
+        )
+          bad();
+        tx.write();
+        await tx.query(
+          `UPDATE public.setup_state SET sign_in_result = $1, sign_in_tested = $2
+           WHERE singleton AND completed_at IS NULL`,
+          [result, tested === null ? null : digest(tested)],
+        );
+      },
+      /** Records the digest of the mail values that last passed a test (or null). */
+      async recordMailTested(tested) {
+        tx.write();
+        await tx.query(
+          `UPDATE public.setup_state SET mail_tested = $1 WHERE singleton AND completed_at IS NULL`,
+          [tested === null ? null : digest(tested)],
+        );
       },
       /** A Map from each stored key of `keys` to `{ value, sealed }`. */
       async settings(keys) {

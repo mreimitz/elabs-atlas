@@ -30,7 +30,8 @@ const TIMEOUT_MS = Object.freeze({
 });
 const LOOKUPS = 6;
 
-const validAddress = (value) =>
+/** One plain address, as the sender must be (also the setup mail test's recipient). */
+export const validAddress = (value) =>
   typeof value === "string" && value.length <= 320 && ADDRESS.test(value);
 
 /**

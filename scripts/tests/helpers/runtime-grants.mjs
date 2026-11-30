@@ -88,11 +88,13 @@ export function parseRuntimeGrants(text) {
       schemaUsage = true;
     else if (
       (match = statement.match(
-        /^GRANT UPDATE \(([a-z_, ]+)\) ON public\.([a-z_]+) TO atlas_runtime$/,
+        /^GRANT (INSERT|UPDATE) \(([a-z_, ]+)\) ON public\.([a-z_]+) TO atlas_runtime$/,
       ))
     )
-      for (const column of match[1].split(",").map((c) => c.trim()))
-        (columns[`${match[2]}.${column}`] ??= new Set()).add("UPDATE");
+      // Column UPDATE, and column INSERT (DG-401: setup_state's first row
+      // names only the singleton and the token).
+      for (const column of match[2].split(",").map((c) => c.trim()))
+        (columns[`${match[3]}.${column}`] ??= new Set()).add(match[1]);
     else if (
       (match = statement.match(
         /^GRANT ([A-Z, ]+) ON public\.([a-z_]+) TO atlas_runtime$/,

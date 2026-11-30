@@ -2,7 +2,19 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { ORGANIZATION_ENVIRONMENT } from "./config.mjs";
 import { failure, json, logRequestFailed, logSafely } from "./http.mjs";
 import { readJsonBody, requireJsonContentType } from "./routes/body.mjs";
-import { createDeploymentSettingSeal } from "./token-seal.mjs";
+import {
+  CONNECTION_SETTING_KEYS,
+  ConnectionError,
+  connectionState,
+  mailFrom,
+  signInFrom,
+} from "./setup-connections.mjs";
+import { createSetupProbes, SIGN_IN_PROVIDERS } from "./setup-probes.mjs";
+import { validAddress } from "./mail-smtp.mjs";
+import {
+  createDeploymentSettingSeal,
+  createSetupTestDigest,
+} from "./token-seal.mjs";
 
 /**
  * DG-401 (setup wizard on an empty database), slice A: the server core.
@@ -30,6 +42,19 @@ import { createDeploymentSettingSeal } from "./token-seal.mjs";
  * store one and says why. A secret's value never comes back: the state
  * answers `""` and whether one is held.
  *
+ * Slice B: sign-in and mail. `POST /api/setup/sign-in/test` starts a real
+ * test sign-in with the draft's values and answers the provider's address;
+ * the browser returns to the address a real sign-in uses (identity's own
+ * callback), where `setupCallback` takes it only when the Lax binding cookie
+ * `__Host-atlas_setup_probe` and the state match one pending, unexpired
+ * test (nonce and PKCE are checked by the code exchange); the test is
+ * spent on first use, and every other callback goes on to identity
+ * unchanged (lead decision 2026-11-30). `POST /api/setup/mail/test` sends
+ * one test email. `PUT /api/setup/sign-in` and `PUT /api/setup/mail` save
+ * the values only when they are exactly those of the last passed test (a
+ * digest match; lead decision 2026-11-30); the admission choices need no
+ * new test.
+ *
  * The setup routes act before any person exists, so they are excluded from
  * MCP by the owner (x-managed-mcp.exclusions, family `setup`) and their
  * actions are decided here, never by policy (outside `POLICY_ACTIONS`).
@@ -42,7 +67,16 @@ export const SETUP_ACTIONS = Object.freeze([
   "setup.token.exchange",
   "setup.state.read",
   "setup.organization.write",
+  "setup.sign-in.test",
+  "setup.sign-in.write",
+  "setup.mail.test",
+  "setup.mail.write",
 ]);
+/** The binding cookie of a pending test sign-in (Lax: it rides the return). */
+export const SETUP_PROBE_COOKIE = "__Host-atlas_setup_probe";
+export const SETUP_PROBE_SECONDS = 15 * 60;
+/** The seal binding of a pending test sign-in's held values. */
+const PROBE_SEAL_KEY = "setup.sign-in-probe";
 /** The longest organization short name (owner decision 2026-11-30). */
 export const SHORT_NAME_MAX = 24;
 export const NAME_MAX = 120;
@@ -50,7 +84,7 @@ export const NAME_MAX = 120;
 const TOKEN_PREFIX = "atlas-setup-";
 const TOKEN = /^atlas-setup-[A-Za-z0-9_-]{43}$/;
 const SESSION = /^[A-Za-z0-9_-]{43}$/;
-const MAX_BODY_BYTES = 4096;
+const MAX_BODY_BYTES = 16384;
 const CONTROL = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
 
 /** The stored keys of the organization settings. */
@@ -73,8 +107,9 @@ export class SetupValidationError extends Error {
 
 /**
  * `store` is the managed store; `setup` is `config.services.setup`
- * (`{ publicOrigin, environment }`); `keys` the parsed ATLAS_CURSOR_KEYS
- * keyring or null.
+ * (`{ publicOrigin, environment, secrets }`); `keys` the parsed
+ * ATLAS_CURSOR_KEYS keyring or null; `probes` the connection tests
+ * (setup-probes.mjs, a test seam).
  */
 export function createSetupService({
   store,
@@ -83,10 +118,15 @@ export function createSetupService({
   clock = () => new Date(),
   logger = () => {},
   random = randomBytes,
+  probes = createSetupProbes(),
 }) {
   const environment = setup?.environment ?? {};
+  const secrets = setup?.secrets ?? {};
   const publicOrigin = setup?.publicOrigin ?? null;
   const seal = keys ? createDeploymentSettingSeal(keys) : null;
+  // Tested values are recorded keyed, never as a plain hash of a secret.
+  const keyedTest = keys ? createSetupTestDigest(keys) : null;
+  const tested = (digest) => (keyedTest ? keyedTest(digest) : digest);
   const now = () => new Date(clock());
 
   /** One setting as the wizard sees it: the environment key wins. */
@@ -162,8 +202,31 @@ export function createSetupService({
     );
   };
 
+  /** What the connection settings read: environment, secrets, stored. */
+  const sourcesOf = async (tx) => ({
+    environment,
+    secrets,
+    stored: await storedValues(tx, CONNECTION_SETTING_KEYS),
+  });
+
+  /** The last test sign-in's result, or null. */
+  const signInTestOf = (row) => {
+    if (typeof row?.sign_in_result !== "string") return null;
+    try {
+      const { kind, message, providerCode } = JSON.parse(row.sign_in_result);
+      return {
+        kind,
+        message,
+        ...(providerCode !== undefined ? { providerCode } : {}),
+      };
+    } catch {
+      return null;
+    }
+  };
+
   const stateOf = async (tx) => {
     const organization = await storedOrganization(tx);
+    const row = await tx.setup.state();
     return {
       capabilities: {
         // DG-399 (Enterprise single sign-on) has not landed: hidden.
@@ -185,8 +248,28 @@ export function createSetupService({
           source: { kind: "environment", key: "ATLAS_PUBLIC_ORIGIN" },
         },
       },
+      ...connectionState(await sourcesOf(tx)),
+      signInTest: signInTestOf(row),
     };
   };
+
+  /** A ConnectionError as the 422 the wizard shows. */
+  const asValidation = (run) => {
+    try {
+      return run();
+    } catch (error) {
+      if (error instanceof ConnectionError)
+        throw new SetupValidationError(error.message);
+      throw error;
+    }
+  };
+
+  /** Records a test sign-in's result (and the digest it proved, if passed). */
+  const recordSignIn = (tx, result, digest) =>
+    tx.setup.recordSignInResult(
+      JSON.stringify(result),
+      result.kind === "success" ? digest : null,
+    );
 
   return Object.freeze({
     publicOrigin,
@@ -272,6 +355,196 @@ export function createSetupService({
         return true;
       });
     },
+    /**
+     * Starts a test sign-in with `draft`'s values; null without a live
+     * session. `{ authorizationUrl, binding }` (the binding secret goes in
+     * the probe cookie; only its hash and the state's are stored) or
+     * `{ result }`, a failure already recorded.
+     */
+    async beginSignInTest(secret, draft) {
+      const resolved = await store.read(async (tx) => {
+        if (!(await admitted(tx, secret))) return null;
+        const sources = await sourcesOf(tx);
+        return asValidation(() => signInFrom(draft, sources));
+      });
+      if (!resolved || !publicOrigin) return null;
+      // The held attempt carries the secret: sealed, as a stored secret.
+      if (!seal)
+        throw new SetupValidationError(
+          "Atlas cannot test sign-in yet: set ATLAS_CURSOR_KEYS, the key Atlas locks stored secrets with, and restart Atlas.",
+        );
+      const { connection, digest } = resolved;
+      const redirectUri = `${publicOrigin}${SIGN_IN_PROVIDERS[connection.provider].callbackPath}`;
+      const begun = await probes.beginSignIn(connection, redirectUri);
+      if (begun.result) {
+        const recorded = await store.transaction(async (tx) => {
+          if (!(await admitted(tx, secret))) return false;
+          await tx.setup.state({ lock: true });
+          await recordSignIn(tx, begun.result, null);
+          return true;
+        });
+        return recorded ? { result: begun.result } : null;
+      }
+      const { authorizationUrl, state, nonce, pkceVerifier } = begun.start;
+      const binding = random(32).toString("base64url");
+      const sealed = seal.seal({
+        key: PROBE_SEAL_KEY,
+        value: JSON.stringify({
+          connection,
+          redirectUri,
+          nonce,
+          pkceVerifier,
+          digest: digest.toString("base64url"),
+        }),
+      });
+      const held = await store.transaction(async (tx) => {
+        if (!(await admitted(tx, secret))) return false;
+        await tx.setup.state({ lock: true });
+        return tx.setup.holdProbe({
+          stateHash: sha256(state),
+          bindingHash: sha256(binding),
+          sealed,
+          expiresAt: new Date(now().getTime() + SETUP_PROBE_SECONDS * 1000),
+        });
+      });
+      return held ? { authorizationUrl, binding } : null;
+    },
+    /**
+     * Finishes the test sign-in a callback at `path` with query `search`
+     * returns, when `binding` (the probe cookie) and the callback's one
+     * state match the pending, unexpired test while setup is open: spends
+     * it (first use only), exchanges the code (nonce and PKCE checked) and
+     * records the result. `{ result }`, or null for any other callback,
+     * which then goes on to identity unchanged.
+     */
+    async completeSignInTest({ path, search, binding }) {
+      if (!seal || typeof binding !== "string" || !SESSION.test(binding))
+        return null;
+      if (typeof search !== "string" || search.length > 16384) return null;
+      const states = new URLSearchParams(search).getAll("state");
+      if (states.length !== 1 || !states[0] || states[0].length > 512)
+        return null;
+      const [state] = states;
+      const sealed = await store.transaction(async (tx) => {
+        if (!(await tx.setup.open())) return null;
+        return tx.setup.takeProbe({
+          stateHash: sha256(state),
+          bindingHash: sha256(binding),
+          at: now(),
+        });
+      });
+      if (!sealed) return null;
+      let attempt = null;
+      try {
+        attempt = JSON.parse(seal.open({ key: PROBE_SEAL_KEY, sealed }));
+      } catch {
+        attempt = null;
+      }
+      const valid =
+        attempt &&
+        SIGN_IN_PROVIDERS[attempt.connection?.provider] &&
+        new URL(attempt.redirectUri).pathname === path;
+      const result = valid
+        ? await probes.completeSignIn(
+            attempt,
+            `${attempt.redirectUri}${search}`,
+            state,
+          )
+        : Object.freeze({
+            kind: "failure",
+            message:
+              "The test sign-in could not be finished. Start the test again.",
+          });
+      await store.transaction(async (tx) => {
+        // Setup may have completed during the exchange: record nothing then.
+        if (!(await tx.setup.open())) return false;
+        await tx.setup.state({ lock: true });
+        await recordSignIn(
+          tx,
+          result,
+          valid ? tested(Buffer.from(attempt.digest, "base64url")) : null,
+        );
+      });
+      return { result };
+    },
+    /**
+     * Sends one test email with `input.draft`'s SMTP values to `input.to`
+     * and records whether they passed; null without a live session.
+     */
+    async testMail(secret, input) {
+      const resolved = await store.read(async (tx) => {
+        if (!(await admitted(tx, secret))) return null;
+        const sources = await sourcesOf(tx);
+        return asValidation(() => {
+          const mail = mailFrom(input.draft, sources);
+          if (!mail.smtp)
+            throw new ConnectionError(
+              "Only an SMTP server is tested; the other choices need no test.",
+            );
+          if (!validAddress(input.to))
+            throw new ConnectionError(
+              "Send the test email to one plain address such as you@example.org.",
+            );
+          return mail;
+        });
+      });
+      if (!resolved) return null;
+      // Its record would hash the password: only keyed, as a stored secret.
+      if (!keyedTest && resolved.smtp.password)
+        throw new SetupValidationError(
+          "Atlas cannot test a mail password yet: set ATLAS_CURSOR_KEYS, the key Atlas locks stored secrets with, and restart Atlas.",
+        );
+      const result = await probes.testMail(resolved.smtp, input.to);
+      const recorded = await store.transaction(async (tx) => {
+        if (!(await admitted(tx, secret))) return false;
+        await tx.setup.state({ lock: true });
+        await tx.setup.recordMailTested(
+          result.kind === "success" ? tested(resolved.digest) : null,
+        );
+        return true;
+      });
+      return recorded ? result : null;
+    },
+    /**
+     * Saves the sign-in settings; null without a live session. The
+     * connection values must be exactly those of the last passed test.
+     */
+    saveSignIn(secret, draft) {
+      return store.transaction(async (tx) => {
+        if (!(await admitted(tx, secret))) return null;
+        const row = await tx.setup.state({ lock: true });
+        const sources = await sourcesOf(tx);
+        const { digest, entries } = asValidation(() =>
+          signInFrom(draft, sources, { full: true }),
+        );
+        if (!sameDigest(row?.sign_in_tested, tested(digest)))
+          throw new SetupValidationError(
+            "Test sign-in with these settings before saving them.",
+          );
+        await writeSettings(tx, entries);
+        return stateOf(tx);
+      });
+    },
+    /**
+     * Saves the mail settings; null without a live session. SMTP values
+     * must be exactly those of the last passed test email.
+     */
+    saveMail(secret, draft) {
+      return store.transaction(async (tx) => {
+        if (!(await admitted(tx, secret))) return null;
+        const row = await tx.setup.state({ lock: true });
+        const sources = await sourcesOf(tx);
+        const { digest, entries } = asValidation(() =>
+          mailFrom(draft, sources),
+        );
+        if (digest && !sameDigest(row?.mail_tested, tested(digest)))
+          throw new SetupValidationError(
+            "Send a test email with these settings before saving them.",
+          );
+        await writeSettings(tx, entries);
+        return stateOf(tx);
+      });
+    },
     /** The stored organization override (server start reads it, slice C). */
     storedOrganization() {
       return store.read((tx) => storedOrganization(tx));
@@ -319,15 +592,15 @@ export function createSetupService({
   }
 }
 
-// One `__Host-atlas_setup` value; a repeated or malformed one is none.
-function sessionCookie(req) {
+// One `name` cookie value; a repeated or malformed one is none.
+function cookieValue(req, name) {
   const header = req.headersDistinct?.cookie ?? [];
   const values = [];
   for (const line of header)
     for (const part of line.split(";")) {
       const at = part.indexOf("=");
       if (at < 0) continue;
-      if (part.slice(0, at).replace(/^[ \t]+|[ \t]+$/g, "") === SETUP_COOKIE)
+      if (part.slice(0, at).replace(/^[ \t]+|[ \t]+$/g, "") === name)
         values.push(part.slice(at + 1).replace(/^[ \t]+|[ \t]+$/g, ""));
     }
   return values.length === 1 && SESSION.test(values[0]) ? values[0] : null;
@@ -347,12 +620,39 @@ function sameOrigin(req, origin) {
   );
 }
 
-/** The setup routes and their one method each (contract 1.40.0). */
+/** The setup routes and their one method each (contract 1.41.0). */
 export const SETUP_ROUTES = Object.freeze({
   "/api/setup/token": "POST",
   "/api/setup/state": "GET",
   "/api/setup/organization": "PUT",
+  "/api/setup/sign-in/test": "POST",
+  "/api/setup/sign-in": "PUT",
+  "/api/setup/mail/test": "POST",
+  "/api/setup/mail": "PUT",
 });
+
+/** Where a test sign-in returns: the addresses real sign-ins use. */
+export const SETUP_CALLBACK_PATHS = Object.freeze(
+  Object.values(SIGN_IN_PROVIDERS).map((provider) => provider.callbackPath),
+);
+
+// The request body's own fields: `draft` (an object) and, for the mail
+// test, `to`; anything else is a 422.
+function bodyOf(body, fields) {
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    throw new SetupValidationError("The request is not valid.");
+  const extra = Object.keys(body).find((field) => !fields.includes(field));
+  if (extra)
+    throw new SetupValidationError(
+      `The request has no field ${JSON.stringify(extra.slice(0, 32))}.`,
+    );
+  if (
+    body.draft !== undefined &&
+    (!body.draft || typeof body.draft !== "object" || Array.isArray(body.draft))
+  )
+    throw new SetupValidationError("The settings are not valid.");
+  return body;
+}
 
 /**
  * The setup routes under `/api/setup/`. `dependencies.setup` is the setup
@@ -399,14 +699,14 @@ export async function setupRoute({
       res.writeHead(204);
       return res.end();
     }
-    const secret = sessionCookie(req);
+    const secret = cookieValue(req, SETUP_COOKIE);
     if (!secret) return notFound();
     if (path === "/api/setup/state") {
       const state = await setup.state(secret);
       return state ? json(req, res, 200, state) : notFound();
     }
-    // PUT /api/setup/organization: the session is checked before the body
-    // is read, so a caller without one learns nothing from a 400 or 422.
+    // The writes and tests: the session is checked before the body is
+    // read, so a caller without one learns nothing from a 400 or 422.
     if (!(await setup.admits(secret))) return notFound();
     let body;
     try {
@@ -422,7 +722,33 @@ export async function setupRoute({
       );
     }
     try {
-      const state = await setup.saveOrganization(secret, body);
+      if (path === "/api/setup/organization") {
+        const state = await setup.saveOrganization(secret, body);
+        return state ? json(req, res, 200, state) : notFound();
+      }
+      if (path === "/api/setup/sign-in/test") {
+        const { draft } = bodyOf(body, ["draft"]);
+        const begun = await setup.beginSignInTest(secret, draft);
+        if (!begun) return notFound();
+        if (begun.result) return json(req, res, 200, { result: begun.result });
+        res.setHeader(
+          "Set-Cookie",
+          `${SETUP_PROBE_COOKIE}=${begun.binding}; Path=/; Max-Age=${SETUP_PROBE_SECONDS}; Secure; HttpOnly; SameSite=Lax`,
+        );
+        return json(req, res, 200, {
+          authorizationUrl: begun.authorizationUrl,
+        });
+      }
+      if (path === "/api/setup/mail/test") {
+        const input = bodyOf(body, ["draft", "to"]);
+        const result = await setup.testMail(secret, input);
+        return result ? json(req, res, 200, { result }) : notFound();
+      }
+      const { draft } = bodyOf(body, ["draft"]);
+      const state =
+        path === "/api/setup/sign-in"
+          ? await setup.saveSignIn(secret, draft)
+          : await setup.saveMail(secret, draft);
       return state ? json(req, res, 200, state) : notFound();
     } catch (error) {
       if (error instanceof SetupValidationError)
@@ -453,5 +779,73 @@ export async function setupRoute({
       "Service is unavailable.",
       requestId,
     );
+  }
+}
+
+/**
+ * A test sign-in's return, before identity sees the callback: true when it
+ * was the setup wizard's (answered here), false for every other request,
+ * which goes on to identity unchanged. It takes a GET to a sign-in callback
+ * address only with the `__Host-atlas_setup_probe` cookie, and only when
+ * that cookie and the callback's state match the one pending, unexpired
+ * test while setup is open (setup.completeSignInTest).
+ */
+export async function setupCallback({
+  req,
+  res,
+  path,
+  requestId,
+  dependencies,
+  logger,
+}) {
+  const setup = dependencies?.setup;
+  if (!setup || req.method !== "GET" || !SETUP_CALLBACK_PATHS.includes(path))
+    return false;
+  const binding = cookieValue(req, SETUP_PROBE_COOKIE);
+  if (!binding) return false;
+  try {
+    const query = req.url.indexOf("?");
+    const done = await setup.completeSignInTest({
+      path,
+      search: query < 0 ? "" : req.url.slice(query),
+      binding,
+    });
+    if (!done) return false;
+    logSafely(logger ?? (() => {}), {
+      event: "setup-sign-in-tested",
+      result: done.result.kind,
+      ...(done.result.providerCode
+        ? { providerCode: done.result.providerCode }
+        : {}),
+    });
+    res.setHeader(
+      "Set-Cookie",
+      `${SETUP_PROBE_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`,
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    // The wizard (slice C) reads the result from its state.
+    res.writeHead(303, { Location: "/" });
+    res.end();
+    return true;
+  } catch (error) {
+    logRequestFailed(logger ?? (() => {}), {
+      requestId,
+      route: "setup-callback",
+      status: 503,
+      code: "service-unavailable",
+      error,
+    });
+    if (res.headersSent) res.destroy();
+    else
+      failure(
+        req,
+        res,
+        503,
+        "service-unavailable",
+        "Service is unavailable.",
+        requestId,
+      );
+    return true;
   }
 }

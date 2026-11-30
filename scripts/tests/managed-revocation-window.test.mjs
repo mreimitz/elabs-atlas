@@ -1159,8 +1159,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "daily-jobs.mjs": 1,
     // DG-401: the setup token's issue and exchange, the organization step
     // and its settings write, each behind the open-setup check (reviewed
-    // exemption above).
-    "setup.mjs": 4,
+    // exemption above). Slice B added seven: the test sign-in's failure
+    // record, hold, spend and result record, the test email's record, and
+    // the sign-in and mail saves.
+    "setup.mjs": 11,
     // DG-308 user feedback: submit, resend and settings save (each gates
     // with c.authenticate(tx) first); the list read's status refresh and the
     // filing worker's claim, release, screenshot, issue-requested, issue and
@@ -1298,8 +1300,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // one: the email invitation admission (subjects.upsert). DG-401 added
   // four: the setup wizard's token issue and exchange, organization step and
   // settings write, before any person exists. DG-399 added one: the
-  // break-glass owner sign-in's audit record (subjects.upsert).
-  assert.equal(exempted.length, 43);
+  // break-glass owner sign-in's audit record (subjects.upsert). DG-401
+  // slice B seven more: the test sign-in's and test email's records and the
+  // two connection saves.
+  assert.equal(exempted.length, 50);
 });
 
 test("evidence time is taken before the first directory request", async () => {

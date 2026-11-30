@@ -215,6 +215,37 @@ export const ORGANIZATION_ENVIRONMENT = Object.freeze({
   name: "ATLAS_ORGANIZATION_NAME",
   shortName: "ATLAS_ORGANIZATION_SHORT_NAME",
 });
+/**
+ * DG-401: the environment keys the setup wizard shows as fixed. `plain`
+ * values reach the wizard's state; a `secret` one never does (the state says
+ * only that one is held), and the setup service reads it only to run a test
+ * sign-in or a test message with the values Atlas will use.
+ */
+export const SETUP_ENVIRONMENT = Object.freeze({
+  plain: Object.freeze([
+    ...Object.values(ORGANIZATION_ENVIRONMENT),
+    "ATLAS_IDENTITY_PROVIDER",
+    identityStrings.tenantId,
+    identityStrings.clientId,
+    identityStrings.membershipMode,
+    identityStrings.readinessObjectId,
+    identityStrings.directoryAccess,
+    groupVariable,
+    "ATLAS_ENTRA_PRINCIPAL_SEARCH",
+    BETTER_AUTH_GOOGLE_ENVIRONMENT.clientId,
+    MAIL_ENVIRONMENT.adapter,
+    MAIL_ENVIRONMENT.host,
+    MAIL_ENVIRONMENT.port,
+    MAIL_ENVIRONMENT.tls,
+    MAIL_ENVIRONMENT.user,
+    MAIL_ENVIRONMENT.from,
+  ]),
+  secret: Object.freeze([
+    identityStrings.clientSecret,
+    BETTER_AUTH_GOOGLE_ENVIRONMENT.clientSecret,
+    MAIL_ENVIRONMENT.password,
+  ]),
+});
 /** The mail adapters `ATLAS_MAIL` may name (mail.mjs re-exports this list). */
 export const MAIL_ADAPTERS = Object.freeze(["graph-delegated", "smtp", "none"]);
 export const STORAGE_ADAPTERS = Object.freeze(["database"]);
@@ -381,19 +412,28 @@ function servicesFrom(env) {
     ? mailSettingsFrom(env)
     : null;
   // DG-401: what the setup wizard shows as fixed by the environment. Raw
-  // values, not checked yet (slice C checks them where Atlas applies them);
-  // neither is a secret.
+  // values, not checked yet (slice C checks them where Atlas applies them).
+  // The secret ones are non-enumerable, as `services`, so they never reach a
+  // log or a serialized configuration.
+  const setupSecrets = {};
+  for (const name of SETUP_ENVIRONMENT.secret)
+    if (present(env[name]))
+      Object.defineProperty(setupSecrets, name, {
+        value: env[name],
+        enumerable: false,
+      });
   const setup = Object.freeze({
     publicOrigin: present(env.ATLAS_PUBLIC_ORIGIN)
       ? env.ATLAS_PUBLIC_ORIGIN
       : null,
     environment: Object.freeze(
       Object.fromEntries(
-        Object.values(ORGANIZATION_ENVIRONMENT)
+        SETUP_ENVIRONMENT.plain
           .filter((name) => present(env[name]))
           .map((name) => [name, env[name]]),
       ),
     ),
+    secrets: Object.freeze(setupSecrets),
   });
   return Object.freeze({
     ...(scheduler ? { scheduler } : {}),

@@ -538,9 +538,15 @@ GRANT UPDATE (last_day) ON public.scheduled_job_days TO atlas_runtime;
 -- DELETE). A stored setting is upserted: SELECT, INSERT and UPDATE of its
 -- value, sealed mark and time, never its key. No DELETE or TRUNCATE; the
 -- backup role has no access to either (a token hash, a session hash and the
--- sealed secrets are credentials).
-GRANT SELECT, INSERT ON public.setup_state TO atlas_runtime;
-GRANT UPDATE (token_hash, token_issued_at, token_used_at, session_hash, session_expires_at) ON public.setup_state TO atlas_runtime;
+-- sealed secrets are credentials). The first insert names only the
+-- singleton and the token columns (column INSERT grant), so no row starts
+-- with a session, a test or a completion. Schema 115 (slice B) adds the
+-- pending test sign-in (state and binding hashes, sealed attempt, expiry),
+-- its last result and the digests of the values that last passed a test:
+-- UPDATE of those columns.
+GRANT SELECT ON public.setup_state TO atlas_runtime;
+GRANT INSERT (singleton, token_hash, token_issued_at) ON public.setup_state TO atlas_runtime;
+GRANT UPDATE (token_hash, token_issued_at, token_used_at, session_hash, session_expires_at, probe_state_hash, probe_binding_hash, probe_draft, probe_expires_at, sign_in_result, sign_in_tested, mail_tested) ON public.setup_state TO atlas_runtime;
 GRANT SELECT, INSERT ON public.deployment_settings TO atlas_runtime;
 GRANT UPDATE (value, sealed, updated_at) ON public.deployment_settings TO atlas_runtime;
 

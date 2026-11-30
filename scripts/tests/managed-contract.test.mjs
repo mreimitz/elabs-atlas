@@ -61,6 +61,8 @@ import {
   SETUP_ACTIONS,
   SETUP_COOKIE,
   SETUP_PATH_PREFIX,
+  SETUP_PROBE_COOKIE,
+  SETUP_PROBE_SECONDS,
   SETUP_ROUTES,
   SETUP_SESSION_SECONDS,
   SHORT_NAME_MAX,
@@ -267,7 +269,8 @@ const SCHEDULER_TRIGGER_OPERATIONS = Object.freeze(["runDueJobs"]);
 /**
  * DG-401 (contract 1.40.0, owner 2026-11-30): the setup wizard before any
  * person exists. The token exchange is public (its one-time token is the
- * credential); the other two need the setup session (setupSession). Writes
+ * credential); the others need the setup session (setupSession); slice B
+ * (contract 1.41.0) added the sign-in and mail tests and saves. Writes
  * are same-origin (Origin) without a CSRF token: the setup cookie is
  * SameSite=Strict and no person's session is read. Every refusal is 404.
  */
@@ -275,6 +278,10 @@ const SETUP_TOKEN_OPERATIONS = Object.freeze(["exchangeSetupToken"]);
 const SETUP_SESSION_OPERATIONS = Object.freeze([
   "getSetupState",
   "putSetupOrganization",
+  "startSetupSignInTest",
+  "putSetupSignIn",
+  "testSetupMail",
+  "putSetupMail",
 ]);
 const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   "betterAuthSignInEmail",
@@ -3312,7 +3319,7 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-403 (contract 1.32.0): the external scheduler's trigger is for the
       // platform's timer, never an assistant (owner decision 2026-11-30).
       "scheduler-trigger": "2026-11-30",
-      // DG-401 (contract 1.40.0): the setup wizard runs before any person or
+      // DG-401 (contracts 1.40.0, 1.41.0): the setup wizard runs before any person or
       // API key exists (owner decision 2026-11-30).
       setup: "2026-11-30",
     },
@@ -5217,7 +5224,8 @@ test("DG-382 render features: the contract says a deployment without a render se
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
-// The exact version is asserted by the DG-401 test below since 1.40.0.
+// The exact version is asserted by the DG-401 test below since 1.40.0
+// (slice B: 1.41.0).
 test("DG-403 run-due trigger: one POST outside /api, job token only, the answer the route sends, excluded from MCP", () => {
   const op = contract.paths["/internal/jobs/run-due"].post;
   assert.deepEqual(Object.keys(contract.paths["/internal/jobs/run-due"]), [
@@ -5273,9 +5281,10 @@ test("DG-403 run-due trigger: one POST outside /api, job token only, the answer 
   assert.match(excluded.decision, /^Owner decision 2026-11-30 \(DG-403\)/);
 });
 
-// DG-401 slice A (contract 1.40.0, owner decisions 2026-11-30).
-test("DG-401 setup routes: exactly the mounted three, one uniform 404, the setup cookie, excluded from MCP", () => {
-  assert.equal(contract.info.version, "1.40.0");
+// DG-401 slice A (contract 1.40.0) and slice B (1.41.0), owner decisions
+// 2026-11-30.
+test("DG-401 setup routes: exactly the mounted seven, one uniform 404, the setup cookie, excluded from MCP", () => {
+  assert.equal(contract.info.version, "1.41.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5330,6 +5339,9 @@ test("DG-401 setup routes: exactly the mounted three, one uniform 404, the setup
     value: "Env Org",
     source: { kind: "environment", key: "ATLAS_ORGANIZATION_NAME" },
   };
+  const stored = (value = "") => ({ value, source: { kind: "stored" } });
+  const group = (names) =>
+    Object.fromEntries(names.map((name) => [name, stored()]));
   const state = {
     capabilities: {
       identity: { entra: true, "better-auth": true, "enterprise-sso": false },
@@ -5338,14 +5350,56 @@ test("DG-401 setup routes: exactly the mounted three, one uniform 404, the setup
     },
     organization: {
       name: fixed,
-      shortName: { value: "", source: { kind: "stored" } },
+      shortName: stored(),
       publicOrigin: {
         value: "https://atlas.example.test",
         source: { kind: "environment", key: "ATLAS_PUBLIC_ORIGIN" },
       },
     },
+    signIn: {
+      provider: stored("entra"),
+      admission: stored("invitation"),
+      domains: stored(),
+      entra: {
+        ...group([
+          "tenantId",
+          "clientId",
+          "eligibilityGroupIds",
+          "directoryAccess",
+          "peopleSearch",
+          "readinessObjectId",
+        ]),
+        clientSecret: { ...stored(), secret: true, secretSet: false },
+        nestedGroups: stored(false),
+      },
+      personal: {
+        ...group(["googleClientId", "googleClientSecret"]),
+        emailPassword: stored(false),
+        requireVerifiedEmail: stored(true),
+      },
+    },
+    mail: {
+      adapter: stored("graph-delegated"),
+      smtp: group([
+        "host",
+        "port",
+        "security",
+        "username",
+        "password",
+        "sender",
+      ]),
+    },
+    signInTest: null,
   };
   validateManagedModel("SetupState", state);
+  validateManagedModel("SetupState", {
+    ...state,
+    signInTest: { kind: "failure", message: "x", providerCode: "AADSTS50011" },
+  });
+  // Slice A's state without the slice B groups no longer validates.
+  assert.throws(() =>
+    validateManagedModel("SetupState", { ...state, mail: undefined }),
+  );
   validateManagedModel("SetupSetting", {
     value: "",
     source: { kind: "stored" },
@@ -5382,6 +5436,50 @@ test("DG-401 setup routes: exactly the mounted three, one uniform 404, the setup
     setupOperations.map((op) => op.operationId).sort(),
   );
   assert.match(excluded.decision, /^Owner decision 2026-11-30 \(DG-401\)/);
+
+  // Slice B: the test sign-in's binding cookie, its lifetime and SameSite=Lax
+  // (the provider's redirect back is a cross-site top-level GET).
+  assert.equal(contract["x-managed-cookies"].setupProbe, SETUP_PROBE_COOKIE);
+  const start = contract.paths["/api/setup/sign-in/test"].post;
+  assert.ok(start.responses[200].headers["Set-Cookie"]);
+  assert.match(
+    start.description,
+    new RegExp(
+      `${SETUP_PROBE_COOKIE}=<43 base64url characters>; Path=/; Max-Age=${SETUP_PROBE_SECONDS}; Secure; HttpOnly; SameSite=Lax`,
+    ),
+  );
+  for (const op of setupOperations.filter((o) => o.method !== "get"))
+    assert.match(op.description, /16 KiB/, op.operationId);
+  validateManagedModel("SetupSignInTestStart", {
+    authorizationUrl:
+      "https://login.microsoftonline.com/x/oauth2/v2.0/authorize",
+  });
+  validateManagedModel("SetupSignInTestStart", {
+    result: { kind: "failure", message: "Could not reach Microsoft Entra." },
+  });
+  assert.throws(() =>
+    validateManagedModel("SetupSignInTestStart", {
+      authorizationUrl: "http://login.microsoftonline.com/",
+    }),
+  );
+  validateManagedModel("SetupSignInSaveRequest", {
+    draft: {
+      provider: "entra",
+      admission: "domain",
+      domains: "example.org",
+      entra: { tenantId: "t", nestedGroups: true },
+    },
+  });
+  validateManagedModel("SetupMailTestRequest", {
+    draft: { adapter: "smtp", smtp: { host: "smtp.example.org" } },
+    to: "me@example.org",
+  });
+  for (const [name, bad] of [
+    ["SetupSignInSaveRequest", { draft: {}, extra: 1 }],
+    ["SetupMailSaveRequest", { draft: { adapter: "smtp", logo: "x" } }],
+    ["SetupMailTestRequest", { draft: {} }],
+  ])
+    assert.throws(() => validateManagedModel(name, bad), name);
 });
 
 // DG-399 deliverable A (contract 1.33.0, landed after 1.40.0; the exact version is asserted

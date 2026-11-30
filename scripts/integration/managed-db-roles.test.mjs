@@ -16,6 +16,7 @@ import {
   DB_TELEMETRY_KEYS,
   recordDatabaseTelemetry,
 } from "../../server/managed/db-telemetry.mjs";
+import { setupRepositories } from "../../server/managed/repositories/setup.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import {
   createManagedServer,
@@ -1302,6 +1303,126 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
       await appSu.query(
         "DELETE FROM public.deployment_settings WHERE key = 'organization.name'",
       );
+    },
+  );
+
+  // DG-401 slice B (schema 115): one pending test sign-in, held by hashes
+  // and a sealed attempt, is spent once by its matching state and binding
+  // before it expires, never once setup is complete; the result and the
+  // tested digests are recorded through the runtime's column grants.
+  await t.test(
+    "atlas_runtime holds and spends a test sign-in once, only while it matches, is unexpired and setup is open",
+    async () => {
+      const hash = (byte) => Buffer.alloc(32, byte);
+      const at = new Date();
+      const later = new Date(at.getTime() + 60_000);
+      const hold = (state, binding, expiresAt = later) =>
+        pgStore.transaction((tx) =>
+          tx.setup.holdProbe({
+            stateHash: hash(state),
+            bindingHash: hash(binding),
+            sealed: `sealed-${state}`,
+            expiresAt,
+          }),
+        );
+      const take = (state, binding, when = at) =>
+        pgStore.transaction((tx) =>
+          tx.setup.takeProbe({
+            stateHash: hash(state),
+            bindingHash: hash(binding),
+            at: when,
+          }),
+        );
+      // A fresh token without a session: nothing is held.
+      await pgStore.transaction((tx) => tx.setup.issueToken(hash(10), at));
+      assert.equal(await hold(11, 12), false);
+      assert.equal(
+        await pgStore.transaction((tx) =>
+          tx.setup.useToken(hash(13), later, at),
+        ),
+        true,
+      );
+      assert.equal(await hold(11, 12), true);
+      // A mismatched state or binding, or an expired probe, changes nothing.
+      assert.equal(await take(11, 99), null);
+      assert.equal(await take(99, 12), null);
+      assert.equal(await take(11, 12, later), null);
+      // The match is spent once.
+      assert.equal(await take(11, 12), "sealed-11");
+      assert.equal(await take(11, 12), null);
+      // A new hold replaces the old and clears the last result.
+      await pgStore.transaction((tx) =>
+        tx.setup.recordSignInResult('{"kind":"success"}', hash(14)),
+      );
+      await pgStore.transaction((tx) => tx.setup.recordMailTested(hash(15)));
+      let row = await pgStore.read((tx) => tx.setup.state());
+      assert.equal(row.sign_in_result, '{"kind":"success"}');
+      assert.deepEqual(row.sign_in_tested, hash(14));
+      assert.deepEqual(row.mail_tested, hash(15));
+      assert.equal(await hold(16, 17), true);
+      assert.equal(await hold(18, 19), true);
+      assert.equal(await take(16, 17), null);
+      row = await pgStore.read((tx) => tx.setup.state());
+      assert.equal(row.sign_in_result, null);
+      assert.deepEqual(row.sign_in_tested, hash(14));
+      // A new token ends the pending test; the tested digests stay.
+      await pgStore.transaction((tx) => tx.setup.issueToken(hash(20), at));
+      const { rows } = await appSu.query(
+        "SELECT probe_state_hash, probe_binding_hash, probe_draft, probe_expires_at, sign_in_tested, mail_tested FROM public.setup_state",
+      );
+      assert.deepEqual(
+        [
+          rows[0].probe_state_hash,
+          rows[0].probe_binding_hash,
+          rows[0].probe_draft,
+          rows[0].probe_expires_at,
+        ],
+        [null, null, null, null],
+      );
+      assert.deepEqual(rows[0].mail_tested, hash(15));
+      // Once setup is complete, a held probe is never spent.
+      await pgStore.transaction((tx) => tx.setup.useToken(hash(21), later, at));
+      assert.equal(await hold(22, 23), true);
+      await appSu.query("BEGIN");
+      try {
+        await appSu.query("UPDATE public.setup_state SET completed_at = now()");
+        const repository = setupRepositories({
+          query: (...args) => appSu.query(...args),
+          write() {},
+        }).setup;
+        assert.equal(
+          await repository.takeProbe({
+            stateHash: hash(22),
+            bindingHash: hash(23),
+            at,
+          }),
+          null,
+        );
+        assert.equal(
+          await repository.holdProbe({
+            stateHash: hash(24),
+            bindingHash: hash(25),
+            sealed: "sealed-24",
+            expiresAt: later,
+          }),
+          false,
+        );
+      } finally {
+        await appSu.query("ROLLBACK");
+      }
+      assert.equal(await take(22, 23), "sealed-22");
+      // The runtime writes the test columns, never the token or completion.
+      const rt = new pg.Client({ connectionString: runtimeUrl });
+      await rt.connect();
+      try {
+        for (const sql of [
+          "UPDATE public.setup_state SET completed_at = now()",
+          "INSERT INTO public.setup_state(singleton, completed_at) VALUES (true, now()) ON CONFLICT DO NOTHING",
+        ])
+          await assert.rejects(rt.query(sql), { code: "42501" }, sql);
+      } finally {
+        await rt.end();
+      }
     },
   );
 

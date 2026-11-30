@@ -209,7 +209,9 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // putSetupOrganization), mounted and excluded from MCP (owner 2026-11-30).
   // 1.34.0 (DG-487, landed after 1.40.0) listMyRecent, the person's recent work, and
   // its MCP verb activity recent.
-  assert.equal(contract.info.version, "1.40.0");
+  // 1.41.0 (DG-401 slice B) the setup wizard's sign-in and mail tests and saves
+  // (startSetupSignInTest, putSetupSignIn, testSetupMail, putSetupMail).
+  assert.equal(contract.info.version, "1.41.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

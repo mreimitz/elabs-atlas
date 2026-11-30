@@ -6,7 +6,7 @@ tags: ["roadmap", "DG-401"]
 timestamp: "2026-11-29T21:22:53Z"
 status: "active"
 depends_on: ["DG-397", "DG-403"]
-mcp: "excluded: the setup routes exchangeSetupToken, getSetupState and putSetupOrganization (API contract 1.40.0, family setup) run before any person or API key exists (owner 2026-11-30)"
+mcp: "excluded: the setup routes exchangeSetupToken, getSetupState and putSetupOrganization (API contract 1.40.0) and startSetupSignInTest, putSetupSignIn, testSetupMail and putSetupMail (1.41.0), family setup, run before any person or API key exists (owner 2026-11-30)"
 ---
 
 # Setup wizard on an empty database
@@ -46,6 +46,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 - Built in three slices. Slice A (server core): the one-time token, the setup session, the organization step and stored deployment settings, migration `112-setup.sql` (renumbered to main's next free number when it lands), contract 1.40.0. Slice B: the test sign-in and the SMTP test message. Slice C: completion, the first administrator, applying stored settings at start, the browser screens and the browser step on an empty database.
 - Every refusal of a setup route is one uniform 404, including a spent token; the screen says "This setup link is no longer valid; restart Atlas for a new one" (supervisor 2026-11-30).
 - Test sign-in drafts held on the setup state expire after 15 minutes and are cleared at completion; the test sign-in callback verifies state and nonce like a real sign-in (supervisor 2026-11-30, slice B).
+- Slice B (lead decisions 2026-11-30): the test sign-in returns to the production callback addresses and the setup wizard takes a callback only while setup is open and only when its Lax binding cookie, the one state, the nonce and PKCE match one pending, unexpired test, spent once; every other callback goes to identity unchanged. Sign-in and mail values are saved only when a test passed with exactly those values (digest match); admission and domain edits need no new test. Provider discovery and token calls reach only that provider's own hosts. Migration `115-setup-tests.sql` (renumbered by landing order) and contract 1.41.0. The runtime's first insert into `setup_state` now names only the singleton and token columns.
 - Criterion 4 runs as its own named step on an ephemeral empty database, which the gate can run and `docs/testing.md` documents (supervisor 2026-11-30, slice C).
 
 ## Owner decisions (2026-11-30)

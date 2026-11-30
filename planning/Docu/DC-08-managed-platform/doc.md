@@ -2231,7 +2231,7 @@ Completed 2026-11-30. Roadmap item: [DG-397](/Roadmap/completed/DG-397-personal-
 
 Completed 2026-11-30. Roadmap item: [DG-403](/Roadmap/completed/DG-403-mail-scheduler-and-storage/item.md).
 
-**Shipped:** Mail, scheduler and byte-store ports: mail through graph-delegated, smtp or none (email off answers with a link to copy, never a server error; an unknown ATLAS_MAIL stops the server); daily jobs in-process or triggered from outside through the token-protected POST /internal/jobs/run-due; image bytes through the database byte store; one conformance suite per port. Landed as deliverables A, B, B2 and C (C as e867745f); supervisor full proof green on 7a42cad7.
+**Shipped:** Mail, scheduler and byte-store ports: mail through graph-delegated, smtp or none (email off answers with a link to copy, never a server error; an unknown ATLAS_MAIL stops the server); daily jobs in-process or triggered from outside through the token-protected POST /internal/jobs/run-due; image bytes through the database byte store; one conformance suite per port. Landed as deliverables A, B, B2 and C (C as e867745f); supervisor full proof green on e867745f (landed as 7a42cad7, planning-only after it).
 
 **Planned vs delivered:** Storage ships the database adapter only: s3 and filesystem were declined for the first version (owner 2026-11-30), so contract E storage criterion 3 does not apply.; The run-due trigger is mounted and excluded from MCP (owner 2026-11-30, contract 1.32.0).
 

@@ -22,6 +22,7 @@ import { serveCatalogImage } from "./routes/catalog.mjs";
 import { mcpStatus, mcpTooLarge } from "./routes/mcp.mjs";
 import { publicError } from "./routes/transport.mjs";
 import { RUN_DUE_PATH, runDueRoute } from "./scheduler-trigger.mjs";
+import { SETUP_PATH_PREFIX, setupRoute } from "./setup.mjs";
 
 const lifecycle = new WeakMap();
 const maxBodyBytes = 65536;
@@ -142,6 +143,21 @@ export async function createManagedServer({
       if (path === RUN_DUE_PATH) {
         route = "run-due";
         return await runDueRoute({ req, res, requestId, dependencies, logger });
+      }
+      // DG-401: the setup wizard on an empty database. Every refusal is one
+      // uniform 404 (owner 2026-11-30); its own one-time token and setup
+      // session, never a person's session, a render grant or an API key.
+      // Excluded from MCP by the owner (x-managed-mcp.exclusions).
+      if (path.startsWith(SETUP_PATH_PREFIX)) {
+        route = "setup";
+        return await setupRoute({
+          req,
+          res,
+          path,
+          requestId,
+          dependencies,
+          logger,
+        });
       }
       // DG-226: a render grant request runs as its requester, scoped to the
       // grant's reads (render-grant.mjs), or is refused here.

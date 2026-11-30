@@ -44,6 +44,8 @@ export const FEEDBACK_TOKEN_SEAL_INFO = "atlas-feedback-github-token-v1";
 export const RENDER_GRANT_SEAL_INFO = "atlas-render-grant-v1";
 /** A story render image link's own HKDF info string (DG-227 story (verb render)). */
 export const STORY_RENDER_IMAGE_SEAL_INFO = "atlas-story-render-image-v1";
+/** A secret deployment setting's own HKDF info string (DG-401). */
+export const DEPLOYMENT_SETTING_SEAL_INFO = "atlas-deployment-setting-v1";
 /** Longest refresh token sealed, in UTF-8 bytes (directory.mjs MAX_TOKEN_LENGTH). */
 export const MAX_SEALED_TOKEN_BYTES = 16384;
 /** Longest sealed text; the table's CHECK constraint holds the same bound. */
@@ -275,6 +277,37 @@ export function createStoryRenderImageSeal(keys) {
     open({ tenantId, objectId, sealed }) {
       try {
         return sealer.open(storyRenderImageBinding(tenantId, objectId), sealed);
+      } catch {
+        return null;
+      }
+    },
+  });
+}
+
+const SETTING_KEY = /^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31}){1,3}$/;
+function deploymentSettingBinding(key) {
+  if (typeof key !== "string" || !SETTING_KEY.test(key))
+    throw new TypeError("Invalid deployment setting key.");
+  return Buffer.from(`deployment-setting/${key}`, "ascii");
+}
+
+/**
+ * `createDeploymentSettingSeal(keys)`: a secret deployment setting the setup
+ * wizard stores (DG-401, deployment_settings). Same keyring and format, its
+ * own info string and the AAD binding `deployment-setting/<key>`, so a sealed
+ * value copied to another setting, or any other kind of seal, never opens.
+ */
+export function createDeploymentSettingSeal(keys) {
+  const sealer = createSealer(keys, DEPLOYMENT_SETTING_SEAL_INFO);
+  return Object.freeze({
+    /** The sealed text of `value` for the setting `key`. */
+    seal({ key, value }) {
+      return sealer.seal(deploymentSettingBinding(key), value);
+    },
+    /** The value sealed for `key`, or null. Never throws. */
+    open({ key, sealed }) {
+      try {
+        return sealer.open(deploymentSettingBinding(key), sealed);
       } catch {
         return null;
       }

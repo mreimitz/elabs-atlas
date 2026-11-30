@@ -178,6 +178,16 @@ export const MAIL_ENVIRONMENT = Object.freeze({
   password: "ATLAS_MAIL_SMTP_PASSWORD",
   from: "ATLAS_MAIL_SMTP_FROM",
 });
+/**
+ * DG-401 (owner decision 2026-11-30): the organization's name and short name
+ * (at most 24 characters), which override the organization pack's. The setup
+ * wizard may store them; a key set here always wins and the wizard shows the
+ * field as fixed (contract D, D5).
+ */
+export const ORGANIZATION_ENVIRONMENT = Object.freeze({
+  name: "ATLAS_ORGANIZATION_NAME",
+  shortName: "ATLAS_ORGANIZATION_SHORT_NAME",
+});
 /** The mail adapters `ATLAS_MAIL` may name (mail.mjs re-exports this list). */
 export const MAIL_ADAPTERS = Object.freeze(["graph-delegated", "smtp", "none"]);
 export const STORAGE_ADAPTERS = Object.freeze(["database"]);
@@ -322,6 +332,21 @@ function servicesFrom(env) {
   )
     ? mailSettingsFrom(env)
     : null;
+  // DG-401: what the setup wizard shows as fixed by the environment. Raw
+  // values, not checked yet (slice C checks them where Atlas applies them);
+  // neither is a secret.
+  const setup = Object.freeze({
+    publicOrigin: present(env.ATLAS_PUBLIC_ORIGIN)
+      ? env.ATLAS_PUBLIC_ORIGIN
+      : null,
+    environment: Object.freeze(
+      Object.fromEntries(
+        Object.values(ORGANIZATION_ENVIRONMENT)
+          .filter((name) => present(env[name]))
+          .map((name) => [name, env[name]]),
+      ),
+    ),
+  });
   return Object.freeze({
     ...(scheduler ? { scheduler } : {}),
     ...(mail ? { mail } : {}),
@@ -335,6 +360,7 @@ function servicesFrom(env) {
     env.ATLAS_IDENTITY_PROVIDER.trim() !== ""
       ? { identityProvider: env.ATLAS_IDENTITY_PROVIDER }
       : {}),
+    setup,
     cursorKeys,
     apiKeyPepper,
     mcpEnabled,

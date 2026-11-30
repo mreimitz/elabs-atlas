@@ -529,6 +529,21 @@ GRANT UPDATE (state, lease_until, document_id, revision_id, result, error, finis
 GRANT SELECT, INSERT ON public.scheduled_job_days TO atlas_runtime;
 GRANT UPDATE (last_day) ON public.scheduled_job_days TO atlas_runtime;
 
+-- Setup state and deployment settings (DG-401, schema 112): the setup
+-- wizard on an empty database (server/managed/repositories/setup.mjs). The
+-- server issues the one-time token at start with one upsert of the singleton
+-- row and marks it used, holding the setup session's hash: SELECT, INSERT
+-- and UPDATE of the token and session columns, never completed_at here (the
+-- trigger guard_setup_state keeps a completed row unchanged and refuses
+-- DELETE). A stored setting is upserted: SELECT, INSERT and UPDATE of its
+-- value, sealed mark and time, never its key. No DELETE or TRUNCATE; the
+-- backup role has no access to either (a token hash, a session hash and the
+-- sealed secrets are credentials).
+GRANT SELECT, INSERT ON public.setup_state TO atlas_runtime;
+GRANT UPDATE (token_hash, token_issued_at, token_used_at, session_hash, session_expires_at) ON public.setup_state TO atlas_runtime;
+GRANT SELECT, INSERT ON public.deployment_settings TO atlas_runtime;
+GRANT UPDATE (value, sealed, updated_at) ON public.deployment_settings TO atlas_runtime;
+
 -- Invoker CHECK-constraint helpers of the catalog tables (schema 3); the
 -- server's bounded preflight also calls canonical_catalog_json.
 GRANT EXECUTE ON FUNCTION public.valid_catalog_descriptor(text, text) TO atlas_runtime;

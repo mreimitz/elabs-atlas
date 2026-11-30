@@ -475,7 +475,9 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // x-local-operation-inventory.
   // 1.32.0 (DG-403) the external scheduler trigger runDueJobs, mounted and
   // excluded from MCP (owner 2026-11-30).
-  assert.equal(contract.info.version, "1.32.0");
+  // 1.40.0 (DG-401) the setup wizard routes (exchangeSetupToken, getSetupState,
+  // putSetupOrganization), mounted and excluded from MCP (owner 2026-11-30).
+  assert.equal(contract.info.version, "1.40.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

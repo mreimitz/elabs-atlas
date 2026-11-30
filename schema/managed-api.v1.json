@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.32.0",
+    "version": "1.40.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -3169,6 +3169,228 @@
           },
           "503": {
             "description": "scheduler-unavailable: the external setting is not usable (no Retry-After), or the job ledger could not be read and nothing ran (Retry-After: 60).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/token": {
+      "post": {
+        "operationId": "exchangeSetupToken",
+        "summary": "Exchange the one-time setup token for a setup session",
+        "description": "DG-401 (setup wizard on an empty database, slice A). Before any person exists, every server start issues a one-time setup token (atlas-setup- and 43 base64url characters), prints it once in the log (event setup-token) and stores only its SHA-256; a restart replaces it and ends its session. Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. The token works once: a valid unused token is marked used and answers 204 with Set-Cookie __Host-atlas_setup=<43 base64url characters>; Path=/; Max-Age=28800; Secure; HttpOnly; SameSite=Strict, an eight-hour setup session whose SHA-256 only is stored. Same-origin only: exactly one Origin equal to ATLAS_PUBLIC_ORIGIN and, when sent, Sec-Fetch-Site same-origin. Every refusal is 404 not-found, including a malformed body (at most 4 KiB). Logged as setup-token-used, never the token. Excluded from MCP by the owner (x-managed-mcp.exclusions, family setup).",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "setup.token.exchange",
+        "x-work-item": "DG-401",
+        "x-auth-protocol-exception": "Setup before any person exists (DG-401): the one-time setup token printed at start is the only credential and opens only the setup session; grants no Atlas authority.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The token was valid and unused: the setup session cookie is set.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "__Host-atlas_setup, the setup session (x-managed-cookies.setup)."
+              }
+            }
+          },
+          "404": {
+            "description": "not-found: every refusal is this one answer (owner decision 2026-11-30): setup is closed (completed, or a person or an owner account exists), no setup service is composed, the token is missing, malformed, wrong or spent, the setup session is missing, repeated, wrong, replaced or expired, the Origin is missing or not the configured one, Sec-Fetch-Site is not same-origin, the content type is not JSON, or the method is another. It never says which state the server is in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service-unavailable: the store could not be read or written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/state": {
+      "get": {
+        "operationId": "getSetupState",
+        "summary": "Read the setup wizard's state",
+        "description": "DG-401 (setup wizard on an empty database, slice A). Before any person exists, every server start issues a one-time setup token (atlas-setup- and 43 base64url characters), prints it once in the log (event setup-token) and stores only its SHA-256; a restart replaces it and ends its session. Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session: the capabilities the wizard may offer (enterprise-sso false until DG-399; open admission built but hidden, owner decision 2026-11-30; the logo deferred) and the organization settings. Each setting names its source: an environment key always wins over a stored value and is shown as fixed with its key name; a secret setting answers an empty value and whether one is held, never the value. Every refusal is 404 not-found.",
+        "security": [
+          {
+            "setupSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "setup.state.read",
+        "x-work-item": "DG-401",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The wizard's state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not-found: every refusal is this one answer (owner decision 2026-11-30): setup is closed (completed, or a person or an owner account exists), no setup service is composed, the token is missing, malformed, wrong or spent, the setup session is missing, repeated, wrong, replaced or expired, the Origin is missing or not the configured one, Sec-Fetch-Site is not same-origin, the content type is not JSON, or the method is another. It never says which state the server is in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service-unavailable: the store could not be read or written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/organization": {
+      "put": {
+        "operationId": "putSetupOrganization",
+        "summary": "Store the organization's name and short name",
+        "description": "DG-401 (setup wizard on an empty database, slice A). Before any person exists, every server start issues a one-time setup token (atlas-setup- and 43 base64url characters), prints it once in the log (event setup-token) and stores only its SHA-256; a restart replaces it and ends its session. Not a person's route: no Atlas session, CSRF token, render grant or API key is read, and no action is decided by policy. With a live setup session, same-origin only (as exchangeSetupToken), the session is checked before the body (at most 4 KiB) is read. Stores the trimmed name (1 to 120 characters) and short name (1 to 24), which override the pack's names (owner decision 2026-11-30). A field an environment key fixes may be omitted or sent unchanged; another value for it is 422 validation-failed naming the key. Answers the new state. Applying a stored value at the next start (owner decision 2026-11-30: restart Atlas) is a later DG-401 slice; today only the setup state reads it.",
+        "security": [
+          {
+            "setupSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "setup.organization.write",
+        "x-work-item": "DG-401",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupOrganizationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored; the wizard's new state.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid-request: the body is not JSON (only with a live setup session).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not-found: every refusal is this one answer (owner decision 2026-11-30): setup is closed (completed, or a person or an owner account exists), no setup service is composed, the token is missing, malformed, wrong or spent, the setup session is missing, repeated, wrong, replaced or expired, the Origin is missing or not the configured one, Sec-Fetch-Site is not same-origin, the content type is not JSON, or the method is another. It never says which state the server is in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "payload-too-large: the body is larger than 4 KiB (only with a live setup session).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "validation-failed: a missing, too long or unprintable value, an unknown field, or another value for a field an environment key fixes; the message says which in plain words.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service-unavailable: the store could not be read or written.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22962,6 +23184,12 @@
         "type": "http",
         "scheme": "bearer",
         "description": "A personal Atlas API key (CreatedApiKey.secret) as 'Authorization: Bearer <secret>', for the hosted MCP endpoint (x-managed-mcp, DG-82) and, as its one exception among the /api routes, getStoryRenderImage (DG-227 story (verb render) picture links, owner decision 2026-11-07). The request acts as the key's person with that person's current permissions. Every other /api route requires managedSession and never accepts a key."
+      },
+      "setupSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-atlas_setup",
+        "description": "DG-401: the setup session from exchangeSetupToken (Secure, HttpOnly, SameSite=Strict, eight hours), for the setup routes only, while setup is open. It identifies no person, and no other route accepts it."
       }
     },
     "parameters": {
@@ -27440,6 +27668,150 @@
           }
         },
         "required": ["ran", "failed"],
+        "additionalProperties": false
+      },
+      "SetupTokenRequest": {
+        "type": "object",
+        "description": "DG-401: the one-time setup token printed at start.",
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^atlas-setup-[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": ["token"],
+        "additionalProperties": false
+      },
+      "SetupSettingSource": {
+        "description": "DG-401: where a setting's value comes from. An environment key always wins and the wizard shows the field as fixed.",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "stored"
+              }
+            },
+            "required": ["kind"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "environment"
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^ATLAS_[A-Z0-9_]{1,60}$"
+              }
+            },
+            "required": ["kind", "key"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SetupSetting": {
+        "type": "object",
+        "description": "DG-401: one setting as the wizard sees it. A secret answers an empty value and whether one is held.",
+        "properties": {
+          "value": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "source": {
+            "$ref": "#/components/schemas/SetupSettingSource"
+          },
+          "secret": {
+            "const": true
+          },
+          "secretSet": {
+            "type": "boolean"
+          }
+        },
+        "required": ["value", "source"],
+        "dependentRequired": {
+          "secret": ["secretSet"],
+          "secretSet": ["secret"]
+        },
+        "additionalProperties": false
+      },
+      "SetupState": {
+        "type": "object",
+        "description": "DG-401: what the setup wizard may offer and the settings it shows.",
+        "properties": {
+          "capabilities": {
+            "type": "object",
+            "properties": {
+              "identity": {
+                "type": "object",
+                "properties": {
+                  "entra": {
+                    "type": "boolean"
+                  },
+                  "better-auth": {
+                    "type": "boolean"
+                  },
+                  "enterprise-sso": {
+                    "type": "boolean",
+                    "description": "False until DG-399 (Enterprise single sign-on) lands."
+                  }
+                },
+                "required": ["entra", "better-auth", "enterprise-sso"],
+                "additionalProperties": false
+              },
+              "admission": {
+                "type": "object",
+                "properties": {
+                  "open": {
+                    "type": "boolean",
+                    "description": "Open admission: built but hidden (owner decision 2026-11-30)."
+                  }
+                },
+                "required": ["open"],
+                "additionalProperties": false
+              },
+              "logo": {
+                "type": "boolean",
+                "description": "The logo upload: deferred (owner decision 2026-11-30)."
+              }
+            },
+            "required": ["identity", "admission", "logo"],
+            "additionalProperties": false
+          },
+          "organization": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/components/schemas/SetupSetting"
+              },
+              "shortName": {
+                "$ref": "#/components/schemas/SetupSetting"
+              },
+              "publicOrigin": {
+                "$ref": "#/components/schemas/SetupSetting"
+              }
+            },
+            "required": ["name", "shortName", "publicOrigin"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["capabilities", "organization"],
+        "additionalProperties": false
+      },
+      "SetupOrganizationRequest": {
+        "type": "object",
+        "description": "DG-401: the organization's names. A field an environment key fixes may be omitted.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "shortName": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
         "additionalProperties": false
       },
       "Live": {
@@ -45192,6 +45564,21 @@
       "roles": [],
       "condition": "No person: the external scheduler's job token (ATLAS_SCHEDULER_TOKEN) is the only credential, decided by the trigger route, never by policy; a session cookie is refused. Grants no content access.",
       "workItem": "DG-403"
+    },
+    "setup.token.exchange": {
+      "roles": [],
+      "condition": "No person: the setup wizard before any person exists (DG-401); decided by the setup route, never by policy. Grants no content access. The one-time setup token is the only credential.",
+      "workItem": "DG-401"
+    },
+    "setup.state.read": {
+      "roles": [],
+      "condition": "No person: the setup wizard before any person exists (DG-401); decided by the setup route, never by policy. Grants no content access. A live setup session is the only credential.",
+      "workItem": "DG-401"
+    },
+    "setup.organization.write": {
+      "roles": [],
+      "condition": "No person: the setup wizard before any person exists (DG-401); decided by the setup route, never by policy. Grants no content access. A live setup session and the configured Origin.",
+      "workItem": "DG-401"
     }
   },
   "x-operation-inventory": [
@@ -45837,7 +46224,8 @@
   "x-managed-cookies": {
     "session": "__Host-atlas_session",
     "csrf": "__Host-atlas_csrf",
-    "login": "__Host-atlas_login"
+    "login": "__Host-atlas_login",
+    "setup": "__Host-atlas_setup"
   },
   "x-projection-contract": {
     "closure": "complete-exact-pins-only",
@@ -47479,6 +47867,17 @@
           "decided": "2026-11-30",
           "decision": "Owner decision 2026-11-30 (DG-403): keep the assistant away from the run-due trigger",
           "operations": ["runDueJobs"]
+        },
+        {
+          "family": "setup",
+          "reason": "The setup wizard runs before any person or API key exists, with a one-time token printed in the server log; there is no person for an assistant to act as.",
+          "decided": "2026-11-30",
+          "decision": "Owner decision 2026-11-30 (DG-401): the setup wizard stays a browser-only step before the first administrator",
+          "operations": [
+            "exchangeSetupToken",
+            "getSetupState",
+            "putSetupOrganization"
+          ]
         }
       ],
       "planned": [

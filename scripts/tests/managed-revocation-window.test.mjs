@@ -953,6 +953,25 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("daily job ledger day record");
         continue;
       }
+      // DG-401: the setup wizard before any person exists. No person,
+      // session or identity exists yet, so there is nothing for the gate to
+      // authenticate or revoke: every write first checks, in the same
+      // transaction, that setup is open (never completed, no subject, no
+      // owner account; tx.setup.open(), directly or through admitted(), which
+      // also requires the live setup session). The token issue and exchange
+      // write only setup_state; the organization step writes only
+      // deployment_settings. It reads no content and grants no access; once
+      // a person exists every one of these writes is refused. Matched by its
+      // exact opening.
+      if (
+        file === "setup.mjs" &&
+        /^\s*async\s*\(tx\)\s*=>\s*\{\s*(?:\/\/[^\n]*\n\s*)*if \(!\(await (?:tx\.setup\.open\(\)|admitted\(tx, secret\))\)\) return (?:false|null);/.test(
+          args,
+        )
+      ) {
+        exempted.push("setup wizard before any person exists");
+        continue;
+      }
       // DG-210: the notifier's delivery. It runs after the comment, lock or
       // review command that caused it committed (that command gated itself),
       // as no person, and writes only inbox rows (notification_entries); each
@@ -1135,6 +1154,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "release-announcement.mjs": 1,
     // DG-403: the database job ledger's day record (reviewed exemption above).
     "daily-jobs.mjs": 1,
+    // DG-401: the setup token's issue and exchange, the organization step
+    // and its settings write, each behind the open-setup check (reviewed
+    // exemption above).
+    "setup.mjs": 4,
     // DG-308 user feedback: submit, resend and settings save (each gates
     // with c.authenticate(tx) first); the list read's status refresh and the
     // filing worker's claim, release, screenshot, issue-requested, issue and
@@ -1269,8 +1292,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // two: the access mark pruning and the release announcement. DG-403 added
   // one: the daily job ledger's day record. DG-397 added two: the Better
   // Auth adapter's sign-in attempt start and consumption. DG-397 B3 added
-  // one: the email invitation admission (subjects.upsert).
-  assert.equal(exempted.length, 38);
+  // one: the email invitation admission (subjects.upsert). DG-401 added
+  // four: the setup wizard's token issue and exchange, organization step and
+  // settings write, before any person exists.
+  assert.equal(exempted.length, 42);
 });
 
 test("evidence time is taken before the first directory request", async () => {

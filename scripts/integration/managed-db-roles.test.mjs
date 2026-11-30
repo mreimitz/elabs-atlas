@@ -11,6 +11,7 @@ import pg from "pg";
 import * as oidc from "openid-client";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { createDatabaseJobLedger } from "../../server/managed/daily-jobs.mjs";
+import { createSetupService } from "../../server/managed/setup.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import {
   createManagedServer,
@@ -1157,6 +1158,100 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
       }
       await appSu.query(
         "DELETE FROM public.scheduled_job_days WHERE job = 'db-roles-check'",
+      );
+    },
+  );
+
+  // DG-401 (schema 112): the setup token, its session and the stored
+  // settings, with the runtime's grants; setup is closed once a person exists.
+  await t.test(
+    "atlas_runtime issues and spends a setup token once and upserts a setting, never deletes either",
+    async () => {
+      const logs = [];
+      const service = createSetupService({
+        store: pgStore,
+        setup: { publicOrigin: "https://atlas.test", environment: {} },
+        logger: (entry) => logs.push(entry),
+      });
+      // People exist here: setup is closed and no token is issued.
+      assert.deepEqual(await service.issueToken(), { issued: false });
+      assert.deepEqual(logs, []);
+      const hash = (byte) => Buffer.alloc(32, byte);
+      const at = new Date();
+      const later = new Date(at.getTime() + 60_000);
+      await pgStore.transaction(async (tx) => {
+        await tx.setup.state({ lock: true });
+        await tx.setup.issueToken(hash(1), at);
+      });
+      assert.equal(
+        await pgStore.transaction((tx) =>
+          tx.setup.useToken(hash(2), later, at),
+        ),
+        true,
+      );
+      // Spent: a second use changes nothing.
+      assert.equal(
+        await pgStore.transaction((tx) =>
+          tx.setup.useToken(hash(3), later, at),
+        ),
+        false,
+      );
+      const row = await pgStore.read((tx) => tx.setup.state());
+      assert.deepEqual(row.session_hash, hash(2));
+      assert.ok(row.token_used_at instanceof Date);
+      // A new start replaces the token and ends the use and the session.
+      await pgStore.transaction((tx) => tx.setup.issueToken(hash(4), later));
+      const reissued = await pgStore.read((tx) => tx.setup.state());
+      assert.deepEqual(reissued.token_hash, hash(4));
+      assert.equal(reissued.token_used_at, null);
+      assert.equal(reissued.session_hash, null);
+      for (const value of ["One", "Two"])
+        await pgStore.transaction((tx) =>
+          tx.setup.putSetting("organization.name", value, false, new Date()),
+        );
+      assert.deepEqual(
+        [
+          ...(await pgStore.read((tx) =>
+            tx.setup.settings(["organization.name", "organization.short-name"]),
+          )),
+        ],
+        [["organization.name", { value: "Two", sealed: false }]],
+      );
+      const rt = new pg.Client({ connectionString: runtimeUrl });
+      await rt.connect();
+      try {
+        for (const sql of [
+          "DELETE FROM public.setup_state",
+          "UPDATE public.setup_state SET completed_at = now()",
+          "DELETE FROM public.deployment_settings",
+          "UPDATE public.deployment_settings SET key = 'organization.renamed'",
+          "TRUNCATE public.deployment_settings",
+        ])
+          await assert.rejects(rt.query(sql), { code: "42501" }, sql);
+      } finally {
+        await rt.end();
+      }
+      // The guard: a completed row never changes again and is never deleted.
+      await appSu.query("BEGIN");
+      try {
+        await appSu.query("UPDATE public.setup_state SET completed_at = now()");
+        await assert.rejects(
+          appSu.query("UPDATE public.setup_state SET token_used_at = NULL"),
+          { code: "23514" },
+        );
+      } finally {
+        await appSu.query("ROLLBACK");
+      }
+      await appSu.query("BEGIN");
+      try {
+        await assert.rejects(appSu.query("DELETE FROM public.setup_state"), {
+          code: "23514",
+        });
+      } finally {
+        await appSu.query("ROLLBACK");
+      }
+      await appSu.query(
+        "DELETE FROM public.deployment_settings WHERE key = 'organization.name'",
       );
     },
   );

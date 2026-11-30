@@ -30,6 +30,7 @@ import { themeArtworkRepositories } from "./theme-artwork.mjs";
 import { importSourceRepositories } from "./import-sources.mjs";
 import { fileImportJobRepositories } from "./file-import-jobs.mjs";
 import { scheduledJobRepositories } from "./scheduled-jobs.mjs";
+import { setupRepositories } from "./setup.mjs";
 export function attachRepositories(tx) {
   Object.assign(
     tx,
@@ -65,6 +66,7 @@ export function attachRepositories(tx) {
     importSourceRepositories(tx),
     fileImportJobRepositories(tx),
     scheduledJobRepositories(tx),
+    setupRepositories(tx),
   );
   return tx;
 }

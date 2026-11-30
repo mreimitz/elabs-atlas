@@ -49,6 +49,15 @@ import {
 } from "../../server/managed/policy.mjs";
 import { SCHEDULER_ACTIONS } from "../../server/managed/scheduler-trigger.mjs";
 import {
+  NAME_MAX,
+  SETUP_ACTIONS,
+  SETUP_COOKIE,
+  SETUP_PATH_PREFIX,
+  SETUP_ROUTES,
+  SETUP_SESSION_SECONDS,
+  SHORT_NAME_MAX,
+} from "../../server/managed/setup.mjs";
+import {
   LEGACY_PROTOCOL_VERSIONS,
   MODERN_PROTOCOL_VERSIONS,
   SERVER_INFO,
@@ -247,6 +256,18 @@ const IDENTITY_ADAPTER_PREFIX = "/api/identity/";
  * CSRF token or Origin, and refuses any Cookie header. Exactly this one.
  */
 const SCHEDULER_TRIGGER_OPERATIONS = Object.freeze(["runDueJobs"]);
+/**
+ * DG-401 (contract 1.40.0, owner 2026-11-30): the setup wizard before any
+ * person exists. The token exchange is public (its one-time token is the
+ * credential); the other two need the setup session (setupSession). Writes
+ * are same-origin (Origin) without a CSRF token: the setup cookie is
+ * SameSite=Strict and no person's session is read. Every refusal is 404.
+ */
+const SETUP_TOKEN_OPERATIONS = Object.freeze(["exchangeSetupToken"]);
+const SETUP_SESSION_OPERATIONS = Object.freeze([
+  "getSetupState",
+  "putSetupOrganization",
+]);
 const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   "betterAuthSignInEmail",
   "betterAuthSignOut",
@@ -282,6 +303,24 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
       assert.ok(SCHEDULER_ACTIONS.includes(op["x-authorization-action"]));
       for (const code of [400, 401, 403, 404, 405, 503])
         assert.ok(op.responses[code], `${op.operationId}: ${code}`);
+    } else if (op.path.startsWith(SETUP_PATH_PREFIX)) {
+      assert.deepEqual(
+        op.security,
+        SETUP_TOKEN_OPERATIONS.includes(op.operationId)
+          ? []
+          : [{ setupSession: [] }],
+        op.operationId,
+      );
+      assert.ok(SETUP_ACTIONS.includes(op["x-authorization-action"]));
+      // One uniform refusal: never 401 or 403, which would tell state apart.
+      for (const code of [404, 503])
+        assert.ok(op.responses[code], `${op.operationId}: ${code}`);
+      for (const code of [401, 403])
+        assert.equal(
+          op.responses[code],
+          undefined,
+          `${op.operationId}: ${code}`,
+        );
     } else {
       assert.deepEqual(
         op.security,
@@ -307,6 +346,14 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
         IDENTITY_SESSION_OPERATIONS.includes(op.operationId)
           ? ["X-CSRF-Token", "Origin"]
           : ["Origin"],
+        op.operationId,
+      );
+    } else if (op.path.startsWith(SETUP_PATH_PREFIX)) {
+      // Same-origin by Origin only; no person's session, so no CSRF token.
+      const names = op.parameters.map(resolve).map((item) => item.name);
+      assert.deepEqual(
+        names,
+        op.method === "get" ? [] : ["Origin"],
         op.operationId,
       );
     } else if (SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId)) {
@@ -436,6 +483,14 @@ test("x-status implemented is exactly the set of routes the managed server mount
   const adapterOperations = [];
   for (const op of operations) {
     if (!op.path.startsWith("/api/") || op.path === "/api/version") continue;
+    // DG-401: the setup routes are their own mount (setup.mjs), before any
+    // person's route, never managedRoute's.
+    if (op.path.startsWith(SETUP_PATH_PREFIX)) {
+      assert.equal(op["x-status"], "implemented", op.operationId);
+      assert.equal(managedRoute(op.path, op.method.toUpperCase()), undefined);
+      assert.equal(SETUP_ROUTES[op.path], op.method.toUpperCase());
+      continue;
+    }
     // The identity adapter's routes are its own mount, never managedRoute's.
     if (op.path.startsWith(IDENTITY_ADAPTER_PREFIX)) {
       assert.equal(op["x-status"], "implemented", op.operationId);
@@ -3245,6 +3300,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-403 (contract 1.32.0): the external scheduler's trigger is for the
       // platform's timer, never an assistant (owner decision 2026-11-30).
       "scheduler-trigger": "2026-11-30",
+      // DG-401 (contract 1.40.0): the setup wizard runs before any person or
+      // API key exists (owner decision 2026-11-30).
+      setup: "2026-11-30",
     },
   );
 
@@ -4449,6 +4507,7 @@ test("the administration contract is exactly what the server mounts and validate
       ...ADMINISTRATION_ACTIONS,
       ...API_KEY_ACTIONS,
       ...SCHEDULER_ACTIONS,
+      ...SETUP_ACTIONS,
     ].sort(),
   );
   for (const action of ADMINISTRATION_ACTIONS) {
@@ -5128,8 +5187,8 @@ test("DG-382 render features: the contract says a deployment without a render se
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
+// The exact version is asserted by the DG-401 test below since 1.40.0.
 test("DG-403 run-due trigger: one POST outside /api, job token only, the answer the route sends, excluded from MCP", () => {
-  assert.equal(contract.info.version, "1.32.0");
   const op = contract.paths["/internal/jobs/run-due"].post;
   assert.deepEqual(Object.keys(contract.paths["/internal/jobs/run-due"]), [
     "post",
@@ -5182,4 +5241,115 @@ test("DG-403 run-due trigger: one POST outside /api, job token only, the answer 
   assert.deepEqual(excluded.operations, ["runDueJobs"]);
   assert.equal(excluded.decided, "2026-11-30");
   assert.match(excluded.decision, /^Owner decision 2026-11-30 \(DG-403\)/);
+});
+
+// DG-401 slice A (contract 1.40.0, owner decisions 2026-11-30).
+test("DG-401 setup routes: exactly the mounted three, one uniform 404, the setup cookie, excluded from MCP", () => {
+  assert.equal(contract.info.version, "1.40.0");
+  const setupOperations = operations.filter((op) =>
+    op.path.startsWith(SETUP_PATH_PREFIX),
+  );
+  assert.deepEqual(
+    Object.fromEntries(
+      setupOperations.map((op) => [op.path, op.method.toUpperCase()]),
+    ),
+    { ...SETUP_ROUTES },
+  );
+  assert.deepEqual(
+    setupOperations.map((op) => op.operationId).sort(),
+    [...SETUP_TOKEN_OPERATIONS, ...SETUP_SESSION_OPERATIONS].sort(),
+  );
+  assert.deepEqual(
+    setupOperations.map((op) => op["x-authorization-action"]).sort(),
+    [...SETUP_ACTIONS].sort(),
+  );
+  for (const op of setupOperations) {
+    assert.equal(op["x-work-item"], "DG-401");
+    assert.match(op.responses[404].description, /never says which state/);
+  }
+  for (const action of SETUP_ACTIONS) {
+    assert.deepEqual(actions[action].roles, []);
+    assert.ok(!POLICY_ACTIONS.includes(action), action);
+    assert.ok(!Object.hasOwn(schemas.Capabilities.properties, action), action);
+  }
+  // The setup session cookie: its own scheme and cookie name, no other route.
+  assert.equal(contract["x-managed-cookies"].setup, SETUP_COOKIE);
+  assert.deepEqual(contract.components.securitySchemes.setupSession, {
+    type: "apiKey",
+    in: "cookie",
+    name: SETUP_COOKIE,
+    description: contract.components.securitySchemes.setupSession.description,
+  });
+  assert.deepEqual(
+    operations
+      .filter((o) => JSON.stringify(o.security).includes("setupSession"))
+      .map((o) => o.operationId)
+      .sort(),
+    [...SETUP_SESSION_OPERATIONS].sort(),
+  );
+  const exchange = contract.paths["/api/setup/token"].post;
+  assert.match(
+    exchange.description,
+    new RegExp(
+      `Max-Age=${SETUP_SESSION_SECONDS}; Secure; HttpOnly; SameSite=Strict`,
+    ),
+  );
+  assert.ok(exchange["x-auth-protocol-exception"]);
+  // The models the route answers and reads.
+  const fixed = {
+    value: "Env Org",
+    source: { kind: "environment", key: "ATLAS_ORGANIZATION_NAME" },
+  };
+  const state = {
+    capabilities: {
+      identity: { entra: true, "better-auth": true, "enterprise-sso": false },
+      admission: { open: false },
+      logo: false,
+    },
+    organization: {
+      name: fixed,
+      shortName: { value: "", source: { kind: "stored" } },
+      publicOrigin: {
+        value: "https://atlas.example.test",
+        source: { kind: "environment", key: "ATLAS_PUBLIC_ORIGIN" },
+      },
+    },
+  };
+  validateManagedModel("SetupState", state);
+  validateManagedModel("SetupSetting", {
+    value: "",
+    source: { kind: "stored" },
+    secret: true,
+    secretSet: true,
+  });
+  for (const bad of [
+    { ...fixed, secret: true },
+    { value: "x", source: { kind: "environment" } },
+    { value: "x", source: { kind: "stored" }, extra: 1 },
+  ])
+    assert.throws(() => validateManagedModel("SetupSetting", bad));
+  validateManagedModel("SetupTokenRequest", {
+    token: `atlas-setup-${"a".repeat(43)}`,
+  });
+  assert.throws(() =>
+    validateManagedModel("SetupTokenRequest", { token: "atlas-setup-short" }),
+  );
+  validateManagedModel("SetupOrganizationRequest", { shortName: "Acme" });
+  assert.throws(() =>
+    validateManagedModel("SetupOrganizationRequest", { logo: "x" }),
+  );
+  const put = contract.paths["/api/setup/organization"].put;
+  assert.match(put.description, new RegExp(`1 to ${NAME_MAX} characters`));
+  assert.match(
+    put.description,
+    new RegExp(`short name \\(1 to ${SHORT_NAME_MAX}\\)`),
+  );
+  const excluded = contract["x-managed-mcp"].exclusions.excluded.find(
+    (entry) => entry.family === "setup",
+  );
+  assert.deepEqual(
+    [...excluded.operations].sort(),
+    setupOperations.map((op) => op.operationId).sort(),
+  );
+  assert.match(excluded.decision, /^Owner decision 2026-11-30 \(DG-401\)/);
 });

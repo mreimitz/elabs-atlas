@@ -142,7 +142,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // Schema 103 first, then 104, from a directory holding only the prefix.
   const at104 = MIGRATION_FILES.slice(0, 104);
   assert.equal(at104.at(-1), "104-subject-key-guards.sql");
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 111);
+  assert.ok(SUPPORTED_SCHEMA_VERSION >= 111);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -206,11 +206,14 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   const before = await publicTables();
   // Public tables that migrations after 107 add on purpose (the subtests
   // below apply every migration): 110 (DG-397 B3) adds email_invitations;
-  // 111 (DG-479) adds document_search_parts and search_lexicon.
+  // 111 (DG-479) adds document_search_parts and search_lexicon; the DG-401
+  // setup migration adds setup_state and deployment_settings.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
     "search_lexicon",
+    "setup_state",
+    "deployment_settings",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

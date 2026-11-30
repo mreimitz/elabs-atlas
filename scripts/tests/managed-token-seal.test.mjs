@@ -4,7 +4,9 @@ import { createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import {
+  createDeploymentSettingSeal,
   createTokenSeal,
+  DEPLOYMENT_SETTING_SEAL_INFO,
   MAX_SEALED_LENGTH,
   MAX_SEALED_TOKEN_BYTES,
   TOKEN_SEAL_INFO,
@@ -185,4 +187,40 @@ test("its HKDF info is its own, so no seal shares a subkey with a public cursor"
   };
   assert.equal(open(TOKEN_SEAL_INFO), token);
   assert.throws(() => open(cursorInfo));
+});
+
+// DG-401: a secret deployment setting is sealed under the same keyring with
+// its own info string, bound to its setting key.
+test("a sealed deployment setting opens only for its own key and its own seal", () => {
+  const keys = ring(["k1", key()]);
+  const settings = createDeploymentSettingSeal(keys);
+  const value = "smtp-password-for-the-seal-test";
+  const sealed = settings.seal({ key: "mail.smtp.password", value });
+  assert.ok(!sealed.includes(value));
+  assert.ok(
+    !Buffer.from(sealed, "base64url").toString("latin1").includes(value),
+  );
+  assert.equal(settings.open({ key: "mail.smtp.password", sealed }), value);
+  // Copied to another setting, opened by another key, or as another seal.
+  assert.equal(settings.open({ key: "mail.smtp.username", sealed }), null);
+  assert.equal(
+    createDeploymentSettingSeal(ring(["k1", key()])).open({
+      key: "mail.smtp.password",
+      sealed,
+    }),
+    null,
+  );
+  assert.equal(
+    createTokenSeal(keys).open({ tenantId, objectId, sealed }),
+    null,
+  );
+  const held = createTokenSeal(keys).seal({ tenantId, objectId, token });
+  assert.equal(
+    settings.open({ key: "mail.smtp.password", sealed: held }),
+    null,
+  );
+  assert.equal(settings.open({ key: "Not A Key", sealed }), null);
+  assert.throws(() => settings.seal({ key: "Not A Key", value }), TypeError);
+  assert.equal(DEPLOYMENT_SETTING_SEAL_INFO, "atlas-deployment-setting-v1");
+  assert.notEqual(DEPLOYMENT_SETTING_SEAL_INFO, TOKEN_SEAL_INFO);
 });

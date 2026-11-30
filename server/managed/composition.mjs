@@ -159,6 +159,7 @@ import { createStoryRenderImages } from "./story-render-images.mjs";
 import { renderSetupError } from "./render-jobs.mjs";
 import { createRenderStatus } from "./render-status.mjs";
 import { createSkillService } from "./mcp/skill-service.mjs";
+import { createSetupService } from "./setup.mjs";
 
 /**
  * The G-RESTRICTED-ADMIN company administrator group seam (owner decisions
@@ -987,6 +988,17 @@ function composeWith({
       probeOptions,
       Boolean(cursors.pagination),
     );
+    // DG-401: the setup wizard's server side on an empty database. Its
+    // routes answer 404 unless setup is open and the caller holds the
+    // one-time token's session (setup.mjs); secrets are sealed under the
+    // cursor keyring, refused without it.
+    dependencies.setup = createSetupService({
+      store,
+      setup: services?.setup,
+      keys: cursors.keys ?? null,
+      clock,
+      logger: (event) => logSafely(logger ?? (() => {}), event),
+    });
   }
   // DG-388: the convert service's settings, read once; its status is reported below.
   const convertConfig = convertServiceConfigFrom(services?.convertService);
@@ -2199,6 +2211,9 @@ function composeWith({
     // Composition-internal (never in `dependencies`): see composeManagedServices.
     credentialRevocations,
     seedCatalog: () => seedCatalog(),
+    /** DG-401: at start, a one-time setup token while setup is open. */
+    issueSetupToken: () =>
+      dependencies.setup?.issueToken() ?? Promise.resolve({ issued: false }),
     indexSearchText,
     convertCatalog,
     announceFeedbackFixes,

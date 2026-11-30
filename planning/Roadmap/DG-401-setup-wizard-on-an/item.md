@@ -6,7 +6,7 @@ tags: ["roadmap", "DG-401"]
 timestamp: "2026-11-29T21:22:53Z"
 status: "active"
 depends_on: ["DG-397", "DG-403"]
-mcp: "n/a: runs before any person or API key exists; no capability for a signed-in person"
+mcp: "excluded: the setup routes exchangeSetupToken, getSetupState and putSetupOrganization (API contract 1.40.0, family setup) run before any person or API key exists (owner 2026-11-30)"
 ---
 
 # Setup wizard on an empty database
@@ -40,6 +40,21 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 
 - DG-397
 - DG-403
+
+## Notes
+
+- Built in three slices. Slice A (server core): the one-time token, the setup session, the organization step and stored deployment settings, migration `112-setup.sql` (renumbered to main's next free number when it lands), contract 1.40.0. Slice B: the test sign-in and the SMTP test message. Slice C: completion, the first administrator, applying stored settings at start, the browser screens and the browser step on an empty database.
+- Every refusal of a setup route is one uniform 404, including a spent token; the screen says "This setup link is no longer valid; restart Atlas for a new one" (supervisor 2026-11-30).
+- Test sign-in drafts held on the setup state expire after 15 minutes and are cleared at completion; the test sign-in callback verifies state and nonce like a real sign-in (supervisor 2026-11-30, slice B).
+- Criterion 4 runs as its own named step on an ephemeral empty database, which the gate can run and `docs/testing.md` documents (supervisor 2026-11-30, slice C).
+
+## Owner decisions (2026-11-30)
+
+- Completion writes to the database; the done screen says "restart Atlas", and the next start composes from the database. There is no hot recompose.
+- A stored secret is sealed under the existing `ATLAS_CURSOR_KEYS` keyring (as feedback settings are). While the keyring is missing the wizard refuses to store a secret and says why in plain words.
+- Organization step: the name and the short name are stored and override the pack's name; the logo is deferred and its field stays hidden. The stored name is read in one function, so dropping it is a small change.
+- MCP: the setup routes stay off MCP (an exclusion in the contract, family `setup`): setup runs before any person or API key exists.
+- Open sign-up stays hidden: its form is built behind `capabilities.admission.open = false`, so turning it on is a one-line change.
 
 ## Test / gate
 

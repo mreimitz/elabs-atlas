@@ -236,6 +236,9 @@ const LOCK_SITES = {
   // DG-397 B3: an open email invitation, locked by the sign-in that
   // consumes it (UPDATE granted, schema 110).
   "repositories/administration.mjs": ["subjects", "email_invitations"],
+  // DG-401: the setup state's singleton row, before a token is issued or
+  // exchanged (UPDATE of its token and session columns, schema 112).
+  "repositories/setup.mjs": ["setup_state"],
   // DG-203: a thread before its resolve, reopen or re-attach; an entry
   // before its edit or deletion.
   "repositories/comments.mjs": ["comment_threads", "comment_entries"],
@@ -734,6 +737,9 @@ test("every statement of the backup modules is covered by 30-backup-role.sql, co
     "subject_invitations",
     "email_invitations",
     "policy_state",
+    // DG-401: token and session hashes, sealed secrets.
+    "setup_state",
+    "deployment_settings",
   ])
     assert.ok(
       !backupGrants.tables[table] &&
@@ -938,6 +944,16 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "file_import_jobs.state": "UPDATE",
     // DG-403: a daily job's last day moves forward in its upsert only.
     "scheduled_job_days.last_day": "UPDATE",
+    // DG-401: the setup token and session change in place; never completed_at.
+    "setup_state.session_expires_at": "UPDATE",
+    "setup_state.session_hash": "UPDATE",
+    "setup_state.token_hash": "UPDATE",
+    "setup_state.token_issued_at": "UPDATE",
+    "setup_state.token_used_at": "UPDATE",
+    // DG-401: a stored setting's value is replaced in its upsert; never its key.
+    "deployment_settings.sealed": "UPDATE",
+    "deployment_settings.updated_at": "UPDATE",
+    "deployment_settings.value": "UPDATE",
     "folder_grants.role": "UPDATE",
     "folder_publications.batch_count": "UPDATE",
     "folder_publications.decision_actor_id": "UPDATE",

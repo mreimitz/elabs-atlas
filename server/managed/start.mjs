@@ -59,6 +59,10 @@ export async function composeFromConfig(config, logger, compose) {
     // DG-108: an empty tenant catalog is filled from the release once; a failure only logs a code.
     if (typeof composed?.seedCatalog === "function")
       await composed.seedCatalog().catch(() => {});
+    // DG-401: while setup is open (empty database), a new one-time setup
+    // token is issued and logged once; it never throws.
+    if (typeof composed?.issueSetupToken === "function")
+      await composed.issueSetupToken().catch(() => {});
     // DG-245: search index rows for older documents, in the background
     // (saves keep the index current meanwhile); it never throws.
     if (typeof composed?.indexSearchText === "function")

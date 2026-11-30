@@ -154,7 +154,9 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // x-local-operation-inventory.
   // 1.32.0 (DG-403) the external scheduler trigger runDueJobs, mounted and
   // excluded from MCP (owner 2026-11-30).
-  assert.equal(managedContract.info.version, "1.32.0");
+  // 1.40.0 (DG-401) the setup wizard routes (exchangeSetupToken, getSetupState,
+  // putSetupOrganization), mounted and excluded from MCP (owner 2026-11-30).
+  assert.equal(managedContract.info.version, "1.40.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

@@ -9,7 +9,7 @@
  */
 import type { CSSProperties } from "react";
 import { BRAND_PROFILE, brandScreenTokens } from "../authoring/profiles-v1.mjs";
-import { SIDE_CSS } from "../kit/file-palette.mjs";
+import { SIDE_CSS, THEMES } from "../kit/file-palette.mjs";
 import { LINE_PROFILE, LINE_TONES } from "../kit/tokens.mjs";
 import {
   drawingLinePalette,
@@ -97,8 +97,12 @@ export function resolvePrintTokens(
     : merged;
 }
 
-/** The plain print paper, and the contrast a line figure's hero line needs on it (DG-471). */
-const PLAIN_PRINT_PAPER = "#FFFFFF";
+/**
+ * The plain print paper, and the contrast a line figure's hero line needs on it (DG-471). Print
+ * shares the light file palette, whose paper is white; read from there, so no colour literal
+ * lives in the inline code (DG-324).
+ */
+const PLAIN_PRINT_PAPER: string = THEMES.light.paper;
 const LINE_ACCENT_MIN_CONTRAST = 4.5;
 const HEX_COLOUR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 

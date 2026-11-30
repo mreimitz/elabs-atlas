@@ -187,7 +187,7 @@ const PASSKEY_DISABLED_PATHS = Object.freeze([
 ]);
 // The engine's limiter for the passkey sign-in, as strict as its own rule
 // for `/sign-in/*` (3 in 10 seconds per client address).
-const PASSKEY_RATE_LIMIT = Object.freeze({ window: 10, max: 3 });
+export const PASSKEY_RATE_LIMIT = Object.freeze({ window: 10, max: 3 });
 // The registration context (`passkeyContexts`) lives as long as the
 // plugin's challenge (five minutes).
 const PASSKEY_CONTEXT_TTL_MS = 300000;

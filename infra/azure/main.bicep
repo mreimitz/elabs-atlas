@@ -291,6 +291,10 @@ param alertServerErrorThreshold int = 5
 param alertLoginRefusedThreshold int = 20
 
 @minValue(1)
+@description('Session directory checks with no usable directory answer within 15 minutes that raise the directory alert.')
+param alertDirectoryUnavailableThreshold int = 5
+
+@minValue(1)
 @maxValue(99)
 @description('Database storage percentage that raises the storage alert.')
 param alertPostgresStoragePercent int = 80
@@ -807,6 +811,7 @@ module monitoring 'modules/monitoring.bicep' = if (!empty(alertEmails)) {
     appName: appName
     serverErrorThreshold: alertServerErrorThreshold
     loginRefusedThreshold: alertLoginRefusedThreshold
+    directoryUnavailableThreshold: alertDirectoryUnavailableThreshold
     postgresStoragePercent: alertPostgresStoragePercent
     budgetAmount: budgetAmount
     budgetStartDate: budgetStartDate

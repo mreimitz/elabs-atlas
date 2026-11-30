@@ -1248,7 +1248,7 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
   const queries = [...monitoring.matchAll(/^ {4}query: '(.+)'$/gm)].map(
     (m) => m[1],
   );
-  assert.equal(queries.length, 5);
+  assert.equal(queries.length, 6);
   for (const query of queries)
     assert.match(
       query,
@@ -1261,6 +1261,7 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
     "scripts/db-roles-managed.mjs",
     "server/managed/http.mjs",
     "server/managed/routes/auth.mjs",
+    "server/managed/identity.mjs",
   ].map(read);
   const lines = [...monitoring.matchAll(/"(\w+)":"([a-z-]+)"/g)].map((m) => [
     m[1],
@@ -1271,15 +1272,33 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
     "backup:pushed",
     "backup:unchanged",
     "dbRoles:failed",
+    "event:directory-check",
     "event:login-refused",
     "event:request-failed",
     "migration:failed",
+    "outcome:unavailable",
   ]);
+  // DG-81: the session directory check logs its outcome as an argument of
+  // logCheck (identity.mjs), not as a `key: "value"` literal.
+  const identity = read("server/managed/identity.mjs");
   for (const [key, value] of lines)
     assert.ok(
-      sources.some((text) => text.includes(`${key}: "${value}"`)),
+      sources.some((text) => text.includes(`${key}: "${value}"`)) ||
+        (key === "outcome" &&
+          identity.includes(`logCheck("blocking", "${value}"`) &&
+          identity.includes(`logCheck("background", "${value}"`)),
       `${key}: "${value}" is no longer written`,
     );
+  // The directory alert counts only checks without an answer, never a
+  // revocation (`lost`).
+  const directoryQuery = queries.find((q) => q.includes("directory-check"));
+  assert.match(directoryQuery, /"outcome":"unavailable"/);
+  assert.doesNotMatch(directoryQuery, /lost/);
+  assert.match(main, /param alertDirectoryUnavailableThreshold int = 5\n/);
+  assert.match(
+    main,
+    /directoryUnavailableThreshold: alertDirectoryUnavailableThreshold\n/,
+  );
   // The contract documents the switch.
   assert.match(contract, /alertEmails/);
 });

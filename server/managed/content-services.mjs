@@ -200,7 +200,7 @@ function refusedInSent(error, insertions) {
 /** DG-212: the kinds a trusted server caller may ask for. */
 const CALLER_KINDS = new Set(["edit", "autosave", "import", "mcp"]);
 /** DG-275: prepare-and-commit attempts while a catalog conversion changes the namespace. */
-const NAMESPACE_ATTEMPTS = 3;
+export const NAMESPACE_ATTEMPTS = 3;
 function callerKind(kind) {
   if (kind === undefined) return undefined;
   if (!CALLER_KINDS.has(kind)) throw new StoreError("invalid-input");

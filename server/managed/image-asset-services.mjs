@@ -109,6 +109,8 @@ export const SERVER_IMAGE_OPERATION = "image.server-bytes";
 export const ADD_OPERATION = "image.add";
 /** DG-313: the longest recorded source address, as link-info's. */
 export const IMAGE_SOURCE_URL_MAX = MAX_LINK_URL_LENGTH;
+/** Reads of a source whose head moves during the check; the last race is 409 `conflict`. */
+export const IMAGE_SOURCE_READS = 2;
 
 const HASH = /^sha256:[a-f0-9]{64}$/;
 const FINGERPRINT = /^sha256:[a-f0-9]{64}$/;
@@ -297,7 +299,7 @@ export function createImageAssetServices(config = {}) {
         });
       } catch (error) {
         if (raced(error)) {
-          if (attempt === 0) continue;
+          if (attempt + 1 < IMAGE_SOURCE_READS) continue;
           throw new StoreError("conflict", { cause: error });
         }
         // DG-204: another person's live draft lock refuses the dry run as it

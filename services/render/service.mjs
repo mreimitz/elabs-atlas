@@ -19,8 +19,10 @@ import { createServer } from "node:http";
  * same-origin requests other than GET/HEAD aborted (a render only reads). The context is closed
  * in `finally`, also on deadline, client disconnect and failure.
  *
- * The service never logs the grant, the page URL or page content; it logs jobId, kind, status
- * and milliseconds. It imports nothing from the Atlas server: it is its own deployable.
+ * The service never logs the grant, the page URL or page content; it logs jobId, kind, status,
+ * milliseconds and the caller's `X-Request-Id` when that matches `REQUEST_ID_PATTERN` (DG-81; an
+ * ID that does not match is dropped, never logged). It imports nothing from the Atlas server:
+ * it is its own deployable.
  *
  * Errors answer `{ error: message, code, retryable }`:
  *
@@ -49,6 +51,10 @@ export const DEFAULT_DEADLINE_MS = 60_000;
 export const MIN_DEADLINE_MS = 1_000;
 export const MAX_DEADLINE_MS = 120_000;
 export const KEEP_ALIVE_MS = 65_000;
+/** Pauses before each relaunch of a crashed browser; the last one repeats until it is up. */
+export const RELAUNCH_DELAYS_MS = Object.freeze([
+  500, 1_000, 2_000, 5_000, 10_000, 30_000,
+]);
 /**
  * Upper bound of `[data-render-page]` elements one PNG job draws: the job contract's
  * `MAX_RENDER_PAGES` (server/managed/render-jobs.mjs), copied because the service imports
@@ -73,6 +79,19 @@ export const CHROMIUM_ARGS = Object.freeze([
   "--disable-dev-shm-usage",
 ]);
 export const GRANT_HEADER = "x-atlas-render-grant";
+/**
+ * The request ID the Atlas web server forwards as `X-Request-Id` (DG-81): its
+ * `REQUEST_ID_PATTERN` (server/managed/request-id.mjs), copied because the service imports
+ * nothing from the Atlas server; a test pins the two equal.
+ */
+export const REQUEST_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+/** The forwarded request ID when it matches the pattern, otherwise null (dropped). */
+export function forwardedRequestId(value) {
+  return typeof value === "string" && REQUEST_ID_PATTERN.test(value)
+    ? value
+    : null;
+}
 const MAX_GRANT_LENGTH = 8 * 1024;
 const MAX_PAGE_URL_LENGTH = 2048;
 const MAX_PAGE_ERROR_LENGTH = 200;
@@ -309,7 +328,7 @@ export function createRenderService({
   launch,
   concurrency = DEFAULT_CONCURRENCY,
   logger = defaultLogger,
-  relaunchDelaysMs = [500, 1_000, 2_000, 5_000, 10_000, 30_000],
+  relaunchDelaysMs = RELAUNCH_DELAYS_MS,
   maxAnswerBytes = MAX_ANSWER_BYTES,
 } = {}) {
   if (typeof token !== "string" || !SERVICE_TOKEN.test(token))
@@ -687,6 +706,7 @@ export function createRenderService({
 
   async function handleJob(req, res) {
     const startedAt = performance.now();
+    const requestId = forwardedRequestId(req.headers["x-request-id"]);
     let jobId = null;
     let kind = null;
     let status = 500;
@@ -743,6 +763,7 @@ export function createRenderService({
         kind,
         status,
         ...(code ? { code } : {}),
+        ...(requestId ? { requestId } : {}),
         ms: Math.round(performance.now() - startedAt),
       });
     }

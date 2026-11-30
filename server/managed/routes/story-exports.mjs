@@ -69,7 +69,7 @@ import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
  * never cures it; web readiness never waits for it. A retryable render
  * failure (a busy, unreachable or slow service) carries `Retry-After`.
  */
-const RETRY_AFTER_SECONDS = 5;
+export const RETRY_AFTER_SECONDS = 5;
 const MAX_BODY_BYTES = 1024;
 const SCENE_KEY = /^[a-z][a-z0-9-]{0,63}(?:\/[a-z][a-z0-9-]{0,63}){0,8}$/;
 /** The createStoryPdf body's keys; `acknowledgeUngoverned` is required. */

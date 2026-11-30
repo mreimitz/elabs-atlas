@@ -1,5 +1,9 @@
 # DG-81 log
 
+## 2026-12-01
+
+* **Slice 3 built (supervisor go on 8b1d9805)**: the render and convert services log the forwarded `X-Request-Id` (same pattern, an invalid one dropped); retry and rate-limit bounds documented and pinned by a test (new exported constants `APPROVE_ATTEMPTS`, `NAMESPACE_ATTEMPTS`, `IMAGE_SOURCE_READS`, `REFRESH_RETRY_MS`, `PHOTO_RETRY_MS`, `PASSKEY_RATE_LIMIT`, `RELAUNCH_DELAYS_MS`; values unchanged); `directory-unavailable` alert, off by default like slice 1. The recovery-test alert is deferred: no production signal exists until a scheduled restore drill logs one (DG-80). Dashboards were out of scope. Nothing deployed.
+
 ## 2026-11-30
 
 * **Slice 2 built (supervisor decisions Q1 to Q5)**: daily `db-telemetry` line on the existing scheduler, sizes and counts only; NOLOGIN `atlas_audit_reader` with `SELECT` on `audit` only, created and verified by the grants phase (no migration, no secret); `\copy` recipe in the runbooks; follow-up DG-499 for an audit export route (mcp in-item); `current-release.sh` names the serving and rollback revisions with versions and commits, no new store; audit backlog and outbox lag documented as not applicable, stream-delay metric named as a DG-339 follow-up. Granting the reader to a person is an owner step in DG-456.

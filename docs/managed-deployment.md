@@ -454,21 +454,22 @@ The app needs one Entra application (single tenant) with these settings ([manage
 
 ## Monitoring and alerts
 
-DG-81 slice 1. `infra/azure/modules/monitoring.bicep`, deployed by `main.bicep` only when `alertEmails` is not empty. With the defaults nothing is created and nothing is billed: `alertEmails` is `[]` and `budgetAmount` is `0`.
+DG-81 slices 1 and 3. `infra/azure/modules/monitoring.bicep`, deployed by `main.bicep` only when `alertEmails` is not empty. With the defaults nothing is created and nothing is billed: `alertEmails` is `[]` and `budgetAmount` is `0`.
 
-| Parameter                     | Default | Effect                                                                                                                                           |
-| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `alertEmails`                 | `[]`    | Recipients of every alert and of the budget notices. Empty: the module is not deployed (output `monitoringDeployed` is `false`).                 |
-| `alertServerErrorThreshold`   | `5`     | `request-failed` lines (5xx answers) within 15 minutes that raise `server-errors`.                                                               |
-| `alertLoginRefusedThreshold`  | `20`    | `login-refused` lines within 15 minutes that raise `login-refused`.                                                                              |
-| `alertPostgresStoragePercent` | `80`    | Database storage percentage that raises `postgres-storage`.                                                                                      |
-| `budgetAmount`                | `0`     | Monthly budget of the resource group in its billing currency. The budget is deployed only when this is above 0 **and** `budgetStartDate` is set. |
-| `budgetStartDate`             | `''`    | First day of the budget's first month (`yyyy-MM-01`). Keep it unchanged on later deployments.                                                    |
+| Parameter                            | Default | Effect                                                                                                                                           |
+| ------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `alertEmails`                        | `[]`    | Recipients of every alert and of the budget notices. Empty: the module is not deployed (output `monitoringDeployed` is `false`).                 |
+| `alertServerErrorThreshold`          | `5`     | `request-failed` lines (5xx answers) within 15 minutes that raise `server-errors`.                                                               |
+| `alertLoginRefusedThreshold`         | `20`    | `login-refused` lines within 15 minutes that raise `login-refused`.                                                                              |
+| `alertDirectoryUnavailableThreshold` | `5`     | `directory-check` lines with `outcome` `unavailable` within 15 minutes that raise `directory-unavailable`.                                       |
+| `alertPostgresStoragePercent`        | `80`    | Database storage percentage that raises `postgres-storage`.                                                                                      |
+| `budgetAmount`                       | `0`     | Monthly budget of the resource group in its billing currency. The budget is deployed only when this is above 0 **and** `budgetStartDate` is set. |
+| `budgetStartDate`                    | `''`    | First day of the budget's first month (`yyyy-MM-01`). Keep it unchanged on later deployments.                                                    |
 
 What the module creates (with recipients set):
 
 - **Action group** `ag-<p>-alerts`: email receivers only, common alert schema. No webhook, SMS, voice, Logic App, function or runbook receiver, and no secret; `scripts/tests/deploy-infra.test.mjs` checks it.
-- **Five log alerts** (`alert-<p>-<key>`) on the Log Analytics workspace. The environment writes with the destination `log-analytics` (`environment.bicep`), so the tables are `ContainerAppConsoleLogs_CL` (what the app and the jobs print) and `ContainerAppSystemLogs_CL` (what the platform reports), message column `Log_s`. Each rule matches a JSON fragment the code writes; the test checks that every fragment is still written by the file it names.
+- **Six log alerts** (`alert-<p>-<key>`) on the Log Analytics workspace. The environment writes with the destination `log-analytics` (`environment.bicep`), so the tables are `ContainerAppConsoleLogs_CL` (what the app and the jobs print) and `ContainerAppSystemLogs_CL` (what the platform reports), message column `Log_s`. Each rule matches a JSON fragment the code writes; the test checks that every fragment is still written by the file it names.
 - **PostgreSQL diagnostic settings** `diag-<p>-postgres`: the server's `PostgreSQLLogs` and all metrics into the same workspace.
 - **Metric alert** `alert-<p>-postgres-storage` on `storage_percent`.
 - **Budget** `budget-<p>` (only with an amount and a start): notices at 80 % actual and 100 % forecast spend.
@@ -477,14 +478,15 @@ API versions: action group `2023-01-01`, scheduled query rules `2026-03-01`, met
 
 ### The alerts
 
-| Alert              | Severity | Reads                                                                                                                                                                           | Fires when                                            | What to do                                            |
-| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------- |
-| `job-failed`       | 1        | Console lines `"backup":"failed"` (`scripts/backup-nightly.mjs`), `"migration":"failed"` (`scripts/migrate-managed.mjs`), `"dbRoles":"failed"` (`scripts/db-roles-managed.mjs`) | any such line in 15 minutes, checked every 15 minutes | [Runbook 9a](managed-runbooks.md#9a-job-failed)       |
-| `backup-stale`     | 1        | Console lines `"backup":"pushed"` or `"backup":"unchanged"` in the last 26 hours                                                                                                | none, checked hourly                                  | [Runbook 9b](managed-runbooks.md#9b-backup-stale)     |
-| `server-errors`    | 2        | Console lines `"event":"request-failed"` of the app (`server/managed/http.mjs`)                                                                                                 | `alertServerErrorThreshold` or more in 15 minutes     | [Runbook 9c](managed-runbooks.md#9c-server-errors)    |
-| `login-refused`    | 2        | Console lines `"event":"login-refused"` of the app (`server/managed/routes/auth.mjs`)                                                                                           | `alertLoginRefusedThreshold` or more in 15 minutes    | [Runbook 9d](managed-runbooks.md#9d-login-refused)    |
-| `probe-failed`     | 2        | System lines of the app containing `probe` and `failed` or `unhealthy`                                                                                                          | any in 15 minutes                                     | [Runbook 9e](managed-runbooks.md#9e-probe-failed)     |
-| `postgres-storage` | 2        | Metric `storage_percent` of the PostgreSQL server, hourly average                                                                                                               | above `alertPostgresStoragePercent`                   | [Runbook 9f](managed-runbooks.md#9f-postgres-storage) |
+| Alert                   | Severity | Reads                                                                                                                                                                                                                    | Fires when                                                 | What to do                                                 |
+| ----------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------------- |
+| `job-failed`            | 1        | Console lines `"backup":"failed"` (`scripts/backup-nightly.mjs`), `"migration":"failed"` (`scripts/migrate-managed.mjs`), `"dbRoles":"failed"` (`scripts/db-roles-managed.mjs`)                                          | any such line in 15 minutes, checked every 15 minutes      | [Runbook 9a](managed-runbooks.md#9a-job-failed)            |
+| `backup-stale`          | 1        | Console lines `"backup":"pushed"` or `"backup":"unchanged"` in the last 26 hours                                                                                                                                         | none, checked hourly                                       | [Runbook 9b](managed-runbooks.md#9b-backup-stale)          |
+| `server-errors`         | 2        | Console lines `"event":"request-failed"` of the app (`server/managed/http.mjs`)                                                                                                                                          | `alertServerErrorThreshold` or more in 15 minutes          | [Runbook 9c](managed-runbooks.md#9c-server-errors)         |
+| `login-refused`         | 2        | Console lines `"event":"login-refused"` of the app (`server/managed/routes/auth.mjs`)                                                                                                                                    | `alertLoginRefusedThreshold` or more in 15 minutes         | [Runbook 9d](managed-runbooks.md#9d-login-refused)         |
+| `directory-unavailable` | 2        | Console lines `"event":"directory-check"` with `"outcome":"unavailable"` of the app (`server/managed/identity.mjs`): a session eligibility check without a usable directory answer; `lost` (a revocation) is not counted | `alertDirectoryUnavailableThreshold` or more in 15 minutes | [Runbook 9g](managed-runbooks.md#9g-directory-unavailable) |
+| `probe-failed`          | 2        | System lines of the app containing `probe` and `failed` or `unhealthy`                                                                                                                                                   | any in 15 minutes                                          | [Runbook 9e](managed-runbooks.md#9e-probe-failed)          |
+| `postgres-storage`      | 2        | Metric `storage_percent` of the PostgreSQL server, hourly average                                                                                                                                                        | above `alertPostgresStoragePercent`                        | [Runbook 9f](managed-runbooks.md#9f-postgres-storage)      |
 
 Every alert resolves itself when its condition clears.
 
@@ -553,7 +555,7 @@ ContainerAppConsoleLogs_CL
 | order by TimeGenerated desc
 ```
 
-One request across the services: the app forwards the request's ID as `X-Request-Id` to the render and convert services (`server/managed/request-id.mjs`). It is the inbound `X-Request-Id` only when that matches `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`, otherwise one the app generated; outside a request nothing is forwarded. The services accept the header but do not log it yet.
+One request across the services: the app forwards the request's ID as `X-Request-Id` to the render and convert services (`server/managed/request-id.mjs`). It is the inbound `X-Request-Id` only when that matches `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`, otherwise one the app generated; outside a request nothing is forwarded. Each service logs a forwarded ID that matches the same pattern as `requestId` on its job line (the render service's `event: "render-job"`, the convert service's `event: "conversion"`) and drops any other value unlogged; each keeps its own copy of the pattern, and a test pins it to the app's (`scripts/tests/render-service.test.mjs`, `scripts/tests/convert-service-image.test.mjs`). To follow one request, search all three containers' logs for its ID.
 
 ### Database size telemetry (DG-81, supervisor decision 2026-11-30)
 
@@ -607,6 +609,44 @@ Only behaviour with a citation in code or a test is stated here.
 - A command whose audit row cannot be stored changes nothing (`scripts/integration/managed-audit-rollback.test.mjs:56`).
 
 This list covers the places named; it is not an audit of every service.
+
+### Retry and rate-limit bounds (DG-81)
+
+Every automatic retry in the app has a fixed bound, and every limit below is a constant in code. `scripts/tests/managed-retry-bounds.test.mjs` checks each value in these two tables against the constant it names, so a change to one without the other fails. The limiters are in memory, per process: with more than one replica each replica keeps its own buckets.
+
+The app never retries a call to the render or convert service. A busy or unreachable service is reported to the caller as retryable, with `Retry-After` on the HTTP routes.
+
+| Retry                                                                       | Bound                                                            | Constant                                                                 |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A transaction waiting for the policy row lock                               | 3 attempts, a random pause of up to 50 ms × attempt between them | `POLICY_LOCK_ATTEMPTS` (`server/managed/postgres.mjs`)                   |
+| An approval whose flow changed under it (`precondition-failed`, `conflict`) | 3 attempts                                                       | `APPROVE_ATTEMPTS` (`server/managed/project-services.mjs`)               |
+| A save whose catalog namespace changed between capture and commit           | 3 attempts                                                       | `NAMESPACE_ATTEMPTS` (`server/managed/content-services.mjs`)             |
+| An image check whose source was saved during the check                      | 2 reads, then 409 `conflict`                                     | `IMAGE_SOURCE_READS` (`server/managed/image-asset-services.mjs`)         |
+| Filing a feedback item on GitHub                                            | 12 attempts, 1 minute doubling to at most 6 hours apart          | `FEEDBACK_RETRY` (`server/managed/feedback-services.mjs`)                |
+| Refreshing a person's Graph token after a failure Entra did not refuse      | one attempt per 30 s                                             | `REFRESH_RETRY_MS` (`server/managed/directory.mjs`)                      |
+| Fetching a profile photo after a failure                                    | one attempt per 5 minutes                                        | `PHOTO_RETRY_MS` (`server/managed/profile-services.mjs`)                 |
+| Relaunching the render service's crashed browser                            | pauses of 0.5, 1, 2, 5, 10 and 30 s, then every 30 s             | `RELAUNCH_DELAYS_MS` (`services/render/service.mjs`)                     |
+| `Retry-After` of a retryable convert failure (file import)                  | 30 s                                                             | `CONVERT_RETRY_AFTER_SECONDS` (`server/managed/routes/file-imports.mjs`) |
+| `Retry-After` of a retryable render failure (story export)                  | 5 s                                                              | `RETRY_AFTER_SECONDS` (`server/managed/routes/story-exports.mjs`)        |
+| `Retry-After` of an MCP call that waits for a slot                          | 1 s                                                              | `SLOT_RETRY_SECONDS` (`server/managed/mcp/rate-limit.mjs`)               |
+| Reconnect delay the event stream tells the browser                          | 3 s                                                              | `EVENT_STREAM_LIMITS.retryMs` (`server/managed/event-stream.mjs`)        |
+
+| Rate limit                                | Bound                                                                       | Constant                                                              |
+| ----------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| MCP, per API key                          | burst 60, refilled at 120 a minute; 4 calls in flight                       | `DEFAULT_RATE_LIMIT` (`server/managed/mcp/rate-limit.mjs`)            |
+| MCP, per person                           | burst 120, refilled at 240 a minute; 4 calls in flight                      | `DEFAULT_RATE_LIMIT`                                                  |
+| MCP, per process                          | 32 calls in flight, 4 key checks at a time, 10000 keys tracked              | `DEFAULT_RATE_LIMIT`                                                  |
+| Passkey sign-in, per client address       | 3 in 10 s                                                                   | `PASSKEY_RATE_LIMIT` (`server/managed/identity-port/better-auth.mjs`) |
+| Link previews, per person                 | burst 30, refilled at 30 a minute                                           | `LINK_INFO_LIMITS` (`server/managed/link-info.mjs`)                   |
+| Image downloads by URL, per person        | burst 10, refilled at 10 a minute                                           | `IMAGE_FETCH_LIMITS` (`server/managed/image-fetch.mjs`)               |
+| File downloads for an import, per person  | burst 5, refilled at 5 a minute; 2 downloads in flight                      | `FILE_FETCH_LIMITS` (`server/managed/file-import-jobs.mjs`)           |
+| File imports running, per person          | 3                                                                           | `FILE_IMPORT_JOB_LIMITS` (`server/managed/file-import-jobs.mjs`)      |
+| Event streams                             | 8 per person, 500 per process                                               | `EVENT_STREAM_LIMITS` (`server/managed/event-stream.mjs`)             |
+| Invitation emails                         | one per invited person per 10 minutes                                       | `INVITEE_EMAIL_WINDOW_MS` (`server/managed/invitation-email.mjs`)     |
+| Render jobs, per render service instance  | 2 at a time, then 429 `busy`                                                | `DEFAULT_CONCURRENCY` (`services/render/service.mjs`)                 |
+| Conversions, per convert service instance | 2 at a time by default (`ATLAS_CONVERT_MAX_JOBS`, 1 to 16), then 429 `busy` | `services/convert/service.py`                                         |
+
+The engine's own limiter also covers its sign-in paths, per client address. The address is the TCP peer, so behind the Azure ingress every client shares the ingress's one bucket (stated in `server/managed/identity-port/better-auth.mjs` where the limiter is configured; not measured on Azure).
 
 ### Not verified
 

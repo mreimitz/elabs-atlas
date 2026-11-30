@@ -7,12 +7,15 @@ import { chromium } from "@playwright/test";
 import {
   CHROMIUM_ARGS,
   createRenderService,
+  forwardedRequestId,
   GRANT_HEADER,
   MAX_PNG_PAGES,
   parseJob,
   pdfPageCount,
+  REQUEST_ID_PATTERN,
   startRenderServer,
 } from "../../services/render/service.mjs";
+import { REQUEST_ID_PATTERN as SERVER_REQUEST_ID_PATTERN } from "../../server/managed/request-id.mjs";
 
 /**
  * DG-226 render service (protocol v1) against two local fixture servers on 127.0.0.1: the job
@@ -224,11 +227,12 @@ function job(overrides = {}) {
 
 async function post(
   body,
-  { token = TOKEN, raw = null, type, server = running } = {},
+  { token = TOKEN, raw = null, type, server = running, requestId } = {},
 ) {
   const headers = {
     "content-type": type ?? "application/json",
   };
+  if (requestId !== undefined) headers["x-request-id"] = requestId;
   if (token !== null) headers.authorization = `Bearer ${token}`;
   const response = await fetch(`${server.url}/v1/jobs`, {
     method: "POST",
@@ -589,7 +593,15 @@ test("logs carry jobId, kind, status and ms, never the grant, page URL or conten
   for (const entry of jobs)
     for (const key of Object.keys(entry))
       assert.ok(
-        ["event", "jobId", "kind", "status", "code", "ms"].includes(key),
+        [
+          "event",
+          "jobId",
+          "kind",
+          "status",
+          "code",
+          "requestId",
+          "ms",
+        ].includes(key),
         key,
       );
   const text = JSON.stringify(logs);
@@ -597,6 +609,35 @@ test("logs carry jobId, kind, status and ms, never the grant, page URL or conten
   assert.ok(!text.includes("/page"));
   assert.ok(!text.includes(TOKEN));
   assert.ok(!text.includes("scene-load-failed"));
+});
+
+test("the job line logs a forwarded X-Request-Id that matches the pattern and drops any other", async () => {
+  // DG-81 step 1: one request is followed from the app into the render service by its ID.
+  const valid = `req-${randomUUID()}`;
+  const validJob = job();
+  assert.equal(
+    (await post(validJob, { token: "wrong", requestId: valid })).status,
+    401,
+  );
+  const logged = logs.find(
+    (e) => e.event === "render-job" && e.requestId === valid,
+  );
+  assert.equal(logged?.status, 401);
+  for (const bad of ["-starts-with-dash", "x".repeat(65), "has space", "a/b"]) {
+    const before = logs.length;
+    assert.equal(
+      (await post(job(), { token: "wrong", requestId: bad })).status,
+      401,
+    );
+    const entry = logs.slice(before).find((e) => e.event === "render-job");
+    assert.ok(entry, bad);
+    assert.ok(!("requestId" in entry), bad);
+    assert.ok(!JSON.stringify(logs).includes(bad), bad);
+  }
+  const before = logs.length;
+  await post(job(), { token: "wrong" });
+  const without = logs.slice(before).find((e) => e.event === "render-job");
+  assert.ok(without && !("requestId" in without));
 });
 
 test("a crashed browser makes healthz 503 and jobs 503 until it is relaunched", async () => {
@@ -646,6 +687,16 @@ test("parseJob keeps only origin + pageUrl as the target", () => {
   const withDefaults = parseJob(defaults, origins);
   assert.equal(withDefaults.width, 960);
   assert.equal(withDefaults.deadlineMs, 60_000);
+});
+
+test("the request ID pattern is the web server's, copied", () => {
+  // The service imports nothing from the Atlas server, so the pattern is a copy: keep it equal.
+  assert.equal(REQUEST_ID_PATTERN.source, SERVER_REQUEST_ID_PATTERN.source);
+  assert.equal(REQUEST_ID_PATTERN.flags, SERVER_REQUEST_ID_PATTERN.flags);
+  assert.equal(forwardedRequestId("abc-1.2_3"), "abc-1.2_3");
+  assert.equal(forwardedRequestId("a".repeat(64)), "a".repeat(64));
+  for (const bad of [undefined, "", "a".repeat(65), ".x", "a b", ["a"], "ä"])
+    assert.equal(forwardedRequestId(bad), null, String(bad));
 });
 
 test("the service takes the web server's token rule: 32 to 512 visible ASCII characters", () => {

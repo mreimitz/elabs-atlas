@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { REQUEST_ID_PATTERN } from "../../server/managed/request-id.mjs";
 import { imageBuildArgs } from "../local-image.mjs";
 
 /**
@@ -128,6 +129,16 @@ test("the lock pins every package with hashes, CPU-only torch and no CUDA", asyn
     await text("services/convert/requirements.in"),
     /^docling==2\.152\.0$/m,
   );
+});
+
+test("the service's request ID pattern is the web server's, copied", async () => {
+  // DG-81: the service logs a forwarded X-Request-Id only when it matches the app's pattern.
+  const source = await text("services/convert/service.py");
+  const copied = source.match(
+    /^REQUEST_ID_PATTERN = re\.compile\(r"(.+)"\)$/m,
+  )?.[1];
+  assert.equal(copied, REQUEST_ID_PATTERN.source);
+  assert.equal(REQUEST_ID_PATTERN.flags, "");
 });
 
 test("the service reads its token from the environment, compares it in constant time and serves HTTP from the standard library", async () => {

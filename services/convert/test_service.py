@@ -227,6 +227,26 @@ class HttpTest(unittest.TestCase):
         self.assertNotIn(TOKEN, logged)
         self.assertNotIn(request_body()["contentBase64"], logged)
 
+    def test_a_forwarded_request_id_is_logged_only_when_it_matches(self):
+        # DG-81 step 1: one request is followed from the app into the convert service by its ID.
+        self.start([FakeEngine()])
+        status, _ = self.call("POST", "/v1/conversions", request_body(), headers={"X-Request-Id": "req-7.a_b"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.log[-1]["requestId"], "req-7.a_b")
+        for bad in ["-dash-first", "x" * 65, "a b", "a/b", "ok\n"]:
+            if "\n" in bad:
+                # http.client refuses a header with a newline; the rule itself is checked directly.
+                self.assertIsNone(service.forwarded_request_id(bad))
+                continue
+            self.call("POST", "/v1/conversions", request_body(), token="wrong", headers={"X-Request-Id": bad})
+            self.assertEqual(self.log[-1]["status"], 401)
+            self.assertNotIn("requestId", self.log[-1], bad)
+            self.assertNotIn(bad, json.dumps(self.log))
+        self.call("POST", "/v1/conversions", request_body(), token="wrong")
+        self.assertNotIn("requestId", self.log[-1])
+        self.assertEqual(service.forwarded_request_id("a" * 64), "a" * 64)
+        self.assertIsNone(service.forwarded_request_id(None))
+
     def test_the_bearer_token_is_required(self):
         engine = FakeEngine()
         self.start([engine])

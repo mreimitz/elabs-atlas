@@ -280,6 +280,10 @@ The platform reported a failed health probe. A probe fails while a replica start
 
 Database storage is above the threshold. Grow the server's storage (it cannot shrink again) or find what grew with the server's own metrics, now in the workspace through its diagnostic settings.
 
+### 9g. Directory unavailable
+
+Session eligibility checks got no usable answer from the directory (`directory-check` lines with `outcome` `unavailable`; `mode` says whether a request waited for the check or it ran in the background). Sessions keep working on their last good check, then turn read-only, then end ([managed-identity.md](managed-identity.md#eligibility-re-check-window-and-directory-outage-g-revocation)). Check Entra and Microsoft Graph service health and the app registration's secret or certificate first; under delegated access, a basic profile instead of a full one also counts as unavailable. `lost` outcomes are revocations and never raise this alert.
+
 ## Read the audit record
 
 `atlas_audit_reader` (DG-81, [managed-deployment.md](managed-deployment.md#database-roles-and-grants)) has no login and no password. It can read the `audit` table and nothing else: not `subjects`, so a row names its actor by ID only, and no document, session, key or grant. It can write nothing. The grants phase of every release creates it and resets it to exactly that.

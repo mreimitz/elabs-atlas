@@ -189,7 +189,7 @@ const DECIDED = Object.freeze({
   withdraw: "withdrawn",
 });
 /** How often an approval re-reads the project after a concurrent save. */
-const APPROVE_ATTEMPTS = 3;
+export const APPROVE_ATTEMPTS = 3;
 const ids = (list) =>
   Array.isArray(list) ? list.map(wsDocumentId).filter(Boolean) : [];
 /**

@@ -256,7 +256,7 @@ const grantsScope = (reported, scope) =>
 /** Most people whose Graph tokens one process holds (delegated access). */
 export const MAX_HELD_TOKENS = 10000;
 // Pause after a failed refresh that Entra did not refuse (network, timeout).
-const REFRESH_RETRY_MS = 30000;
+export const REFRESH_RETRY_MS = 30000;
 const MAX_TOKEN_LENGTH = 16384;
 // A guest's user principal name carries `#EXT#`; a basic profile (User.ReadBasic.All)
 // has no userType, so delegated access recognizes guests by name.

@@ -38,6 +38,10 @@ param serverErrorThreshold int
 param loginRefusedThreshold int
 
 @minValue(1)
+@description('Session directory checks with no usable directory answer (directory-check lines with outcome unavailable) within 15 minutes that raise the directory alert.')
+param directoryUnavailableThreshold int
+
+@minValue(1)
 @maxValue(99)
 @description('Database storage percentage that raises the storage alert.')
 param postgresStoragePercent int
@@ -121,6 +125,19 @@ var logAlerts = [
     window: 'PT15M'
     operator: 'GreaterThanOrEqual'
     threshold: loginRefusedThreshold
+  }
+  {
+    // server/managed/identity.mjs (logCheck): a session's eligibility check got
+    // no usable answer (Entra or Graph failed, or gave only a basic profile).
+    // 'lost' outcomes are revocations, not faults.
+    key: 'directory-unavailable'
+    severity: 2
+    description: '${directoryUnavailableThreshold} or more session directory checks got no usable answer from the directory (directory-check, outcome unavailable) within 15 minutes.'
+    query: 'ContainerAppConsoleLogs_CL | where ContainerAppName_s == \'${appName}\' | where Log_s contains \'"event":"directory-check"\' and Log_s contains \'"outcome":"unavailable"\''
+    frequency: 'PT5M'
+    window: 'PT15M'
+    operator: 'GreaterThanOrEqual'
+    threshold: directoryUnavailableThreshold
   }
   {
     key: 'probe-failed'

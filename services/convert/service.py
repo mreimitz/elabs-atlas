@@ -9,7 +9,8 @@ token. It turns one PDF or Office file into Markdown, pictures and an import rep
   the answer of the protocol, or ``{ error, code, retryable }``.
 
 Each slot is its own Docling converter, used by one request at a time; a request that finds
-no free slot is 429 at once (the web server retries). A conversion that runs past its
+no free slot is 429 at once (the web server does not retry: it reports the
+failure to its caller as retryable). A conversion that runs past its
 ``deadlineMs`` is answered 504, and its slot stays taken until the engine stops (Docling's
 own document timeout ends a PDF at the same deadline).
 
@@ -24,7 +25,9 @@ Environment:
   the image is built; the service never downloads.
 - ``ATLAS_HOST`` (default 127.0.0.1; the image sets 0.0.0.0) and ``PORT`` (default 8091).
 
-The log is JSON lines; it never contains the token, a file name or a file's content.
+The log is JSON lines; it never contains the token, a file name or a file's content. A conversion's
+line carries the caller's ``X-Request-Id`` as ``requestId`` when it matches ``REQUEST_ID_PATTERN``
+(DG-81); an ID that does not match is dropped, never logged.
 """
 
 from __future__ import annotations
@@ -69,6 +72,10 @@ REQUEST_FIELDS = {
     "deadlineMs",
 }
 TOKEN_RULE = re.compile(r"^[\x21-\x7e]{32,512}$")
+# The request ID the Atlas web server forwards as X-Request-Id (DG-81): its REQUEST_ID_PATTERN
+# (server/managed/request-id.mjs), copied; scripts/tests/convert-service-image.test.mjs pins the
+# two equal.
+REQUEST_ID_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 UUID_RULE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
 )
@@ -414,6 +421,13 @@ class ConvertService:
         }
 
 
+def forwarded_request_id(value) -> str | None:
+    """The forwarded request ID when the whole value matches the pattern, otherwise None."""
+    if isinstance(value, str) and REQUEST_ID_PATTERN.fullmatch(value):
+        return value
+    return None
+
+
 def make_handler(service: ConvertService, log):
     class Handler(BaseHTTPRequestHandler):
         server_version = "atlas-convert"
@@ -451,6 +465,9 @@ def make_handler(service: ConvertService, log):
             # Nothing of a refused request's body is read: the connection closes instead.
             self.close_connection = True
             entry = {"event": "conversion"}
+            request_id = forwarded_request_id(self.headers.get("X-Request-Id"))
+            if request_id:
+                entry["requestId"] = request_id
             status = 500
             try:
                 if self.path != "/v1/conversions":

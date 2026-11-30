@@ -57,7 +57,7 @@ export const avatarUrl = (subjectId, revision) =>
   `/api/avatars/${subjectId}?v=${revision}`;
 
 const PHOTO_RECHECK_MS = 12 * 60 * 60 * 1000;
-const PHOTO_RETRY_MS = 5 * 60 * 1000;
+export const PHOTO_RETRY_MS = 5 * 60 * 1000;
 const MAX_PHOTO_CHECKS = 10000;
 
 /** `createProfileServices({ store, tenantId, clock?, nameEditable, directoryPhoto? })`. */

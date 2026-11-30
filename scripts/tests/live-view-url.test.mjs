@@ -1,25 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { refuseNonLocal } from "../../server/local-guard.mjs";
-
-test("only local, same-origin requests can receive a view URL", () => {
-  assert.equal(
-    refuseNonLocal({
-      headers: { host: "localhost:5425", origin: "http://localhost:5425" },
-    }),
-    null,
-  );
-  assert.notEqual(
-    refuseNonLocal({ headers: { host: "remote.example:5425" } }),
-    null,
-  );
-  assert.notEqual(
-    refuseNonLocal({
-      headers: { host: "localhost:5425", origin: "http://remote.example" },
-    }),
-    null,
-  );
-});
 
 test("compose appends to empty block-owned sequences without changing comments or siblings", async () => {
   const { runnerImport } = await import("vite");

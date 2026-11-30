@@ -1,5 +1,5 @@
 /**
- * DG-21 — the typed client for the workspace service (`server/workspace-plugin.mjs`). One
+ * DG-21 — the typed client for the workspace service (local mode's, removed by DG-113). One
  * function per route; every failure is a `WorkspaceApiError` carrying the HTTP status and the
  * server's `{ error, code }`. React-free.
  */

@@ -1431,9 +1431,10 @@ test("package scripts and gitignore wire the harness; pnpm dev is the hosted har
   // serves to anyone who reaches its port.
   assert.equal(DEV_DEFAULTS.stateDir, join(homedir(), LOCAL.devStateDir));
   assert.ok(!`${DEV_DEFAULTS.stateDir}/`.startsWith(fileURLToPath(root)));
-  // The local Vite config is not the harness's: it keeps the local plugins.
+  // The Vite config is not the harness's, and DG-113 removed local mode's workspace middleware
+  // (`/api/workspace/*`) from it.
   const viteConfig = readFileSync(new URL("vite.config.ts", root), "utf8");
-  assert.match(viteConfig, /atlasWorkspace\(\)/);
+  assert.doesNotMatch(viteConfig, /atlasWorkspace|workspace-plugin/);
   assert.doesNotMatch(viteConfig, /proxy|dev-managed|ATLAS_DEV/);
 });
 

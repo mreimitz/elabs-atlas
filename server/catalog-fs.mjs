@@ -90,7 +90,7 @@ export const PARTS_ROOT = path.join(CATALOG_ROOT, "parts");
 const INDEX_FILE = path.join(APP, "public", "icons", "index.json");
 /**
  * DG-97: uploaded images, user data next to the catalog files. Each `<slug>.svg` or `<slug>.png`
- * is the icon `custom/<slug>`, served at `/icons/custom/<file>` (`workspace-plugin.mjs`).
+ * is the icon `custom/<slug>`, served at `/icons/custom/<file>` (hosted: `server/managed/app.mjs`).
  */
 export const IMAGES_ROOT = path.join(CATALOG_ROOT, "images");
 const IMAGE_FILE = /^([a-z0-9][a-z0-9-]*)\.(svg|png)$/;

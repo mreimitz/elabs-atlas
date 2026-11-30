@@ -1,9 +1,9 @@
 # Atlas workspace
 
-This folder is Atlas's document store (plan `planning/Roadmap/plans/2026-09-27-atlas-v2-plan.md`, V5/V6). The
-app reads and writes it through the dev server's `/api/workspace/*` middleware
-(`server/workspace-plugin.mjs`, built on `server/workspace-fs.mjs`); there is no other
-backend. Everything here is plain YAML, versioned by Git like the rest of the repo.
+This folder was the document store of Atlas's file-based local mode (plan
+`planning/Roadmap/plans/2026-09-27-atlas-v2-plan.md`, V5/V6). DG-113 removed that mode and its
+`/api/workspace/*` middleware; hosted Atlas keeps documents in its database and seeds the
+starter content from here. Everything here is plain YAML, versioned by Git like the rest of the repo.
 
 ## What lives here
 

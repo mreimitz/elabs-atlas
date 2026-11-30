@@ -1,7 +1,7 @@
 /**
  * The hosted catalog's services (DG-108): the same reads and edits as local mode's catalog
- * routes (`server/workspace-plugin.mjs`, `server/catalog-fs.mjs`), over the tenant's catalog in
- * the database (migration 012) instead of `catalog/*.yaml` files. The merge, validators and
+ * routes (its `server/workspace-plugin.mjs`, removed by DG-113, over `server/catalog-fs.mjs`),
+ * over the tenant's catalog in the database (migration 012) instead of `catalog/*.yaml` files. The merge, validators and
  * editors are the pure core (`server/catalog-core.mjs`) the local file layer uses too, so both
  * modes accept and refuse exactly the same input.
  *

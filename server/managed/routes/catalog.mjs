@@ -19,8 +19,8 @@ import { readJsonBody, requireJsonContentType } from "./body.mjs";
 
 /**
  * The hosted catalog over HTTP (DG-108): local mode's `/api/catalog/*` paths, request bodies and
- * response shapes (`server/workspace-plugin.mjs` `catalogRoute`), served from the tenant's
- * catalog in the database (`catalog-services.mjs`). These are NOT `/api/v1` contract routes:
+ * response shapes (`catalogRoute` in local mode's `server/workspace-plugin.mjs`, removed by
+ * DG-113), served from the tenant's catalog in the database (`catalog-services.mjs`). These are NOT `/api/v1` contract routes:
  * they are the explicit, tested exception to "mounted routes equal the contract" (the
  * enumerated family test in scripts/tests/managed-contract.test.mjs), because the
  * browser app already speaks this local API.

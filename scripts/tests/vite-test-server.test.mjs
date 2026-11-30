@@ -107,7 +107,7 @@ test("each test server has its own dependency cache, removed when it closes", as
 });
 
 test("a caller that leaves configFile out still gets the app's Vite config", async () => {
-  // session-contract.test.mjs serves /api/session from the plugins in vite.config.ts.
+  // session-contract.test.mjs checks what the app's own vite.config.ts serves at /api/session.
   const server = await testViteServer({
     root,
     logLevel: "silent",

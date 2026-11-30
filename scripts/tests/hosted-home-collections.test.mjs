@@ -10,6 +10,7 @@
  * nothing is fetched and covers show their loading state.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
@@ -44,7 +45,7 @@ globalThis.window = {
 
 // The app's stores call `useSyncExternalStore` without a server snapshot (they render in a
 // browser only); for static rendering the app's modules read the client snapshot, as a first
-// client render does (the same shim as `home-landing-markup.test.mjs`).
+// client render does.
 const SHIM = "/@hosted-home-react-shim";
 const plugins = [
   {
@@ -349,21 +350,28 @@ test("hosted Home shows Products beside the collections once Public › Products
   assert.match(links[four + 1], /^Personal /);
 });
 
-test("local Home links the same four collections with the same words", () => {
-  prepareLocal();
-  const html = render(
-    h(ui.HomeLanding, {
-      items: [],
-      recent: [],
-      onOpen() {},
-      onBrowse() {},
-    }),
-    localSession,
+test("Home, Settings and a managed address show the hosted Home for any session (source-level)", () => {
+  // DG-113 slice 6: local mode's landing is gone. A gate that could not read the session (503,
+  // network) opens the app without one; Home must still be the hosted Home, never a branch on
+  // the session version that falls back to local mode's page.
+  const app = readFileSync(`${root}src/app.tsx`, "utf8");
+  const routeView = app.slice(
+    app.indexOf("function RouteView("),
+    app.indexOf("export function App("),
   );
-  for (const link of ui.COLLECTION_LINKS) {
-    assert.match(html, new RegExp(`>${link.label}<`));
-    assert.match(html, new RegExp(`>${link.hint}<`));
-  }
+  assert.ok(routeView.length > 0);
+  assert.doesNotMatch(routeView, /version === 2|useGateSession/);
+  const settings = routeView.slice(
+    routeView.indexOf('case "settings":'),
+    routeView.indexOf('case "home":'),
+  );
+  assert.match(settings, /<ManagedHome \/>/);
+  assert.doesNotMatch(settings, /HomeView/);
+  assert.match(routeView, /fallback=\{<ManagedHome \/>\}/);
+  assert.doesNotMatch(
+    readFileSync(`${root}src/home/home-view.tsx`, "utf8"),
+    /HomeLanding|home-landing/,
+  );
 });
 
 // ── Each collection page: local mode's page over hosted data ──────────────────────────────

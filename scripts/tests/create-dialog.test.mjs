@@ -28,7 +28,6 @@ const {
   folderTree,
   groupStarter,
   initialForBrowse,
-  initialForFolder,
   listStarters,
   roleDirectory,
   roleOfFolder,
@@ -713,26 +712,6 @@ test("a group with nothing readable starts from Blank", () => {
   // No examples at all (hosted mode's templates are documents, not starters): Blank.
   assert.equal(groupStarter(entries, "example"), "blank");
   assert.equal(groupStarter([], "template"), "blank");
-});
-
-test("an entry point's folder preselects the role", () => {
-  assert.deepEqual(initialForFolder("customers/acme"), {
-    role: "diagram",
-    folder: "customers/acme",
-  });
-  assert.deepEqual(initialForFolder(""), { role: "diagram", folder: "" });
-  assert.deepEqual(initialForFolder("components"), {
-    role: "component",
-    folder: "components",
-  });
-  assert.deepEqual(initialForFolder("components/Orbit/SaaS"), {
-    role: "component",
-    folder: "components/Orbit/SaaS",
-  });
-  assert.deepEqual(initialForFolder("templates/Demo"), {
-    role: "template",
-    folder: "templates/Demo",
-  });
 });
 
 // ── One starter, one result (shared with MCP diagram_create) ─────────────────────────────

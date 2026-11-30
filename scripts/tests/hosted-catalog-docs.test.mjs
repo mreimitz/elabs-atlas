@@ -7,7 +7,7 @@ import { runnerImport } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 const root = fileURLToPath(new URL("../../", import.meta.url));
-// The app's stores pass no server snapshot (browser only); as in home-landing-markup.test.mjs,
+// The app's stores pass no server snapshot (browser only); as in hosted-home-collections.test.mjs,
 // a shim lets the app's own modules read the client snapshot during static rendering.
 globalThis.window = {
   location: { hash: "", pathname: "/", search: "", origin: "http://x" },

@@ -2649,35 +2649,16 @@ test("DG-58: a diagram download record takes its format and source, and nothing 
     );
 });
 
-test("local REST routes have managed action mappings", async () => {
-  const plugin = await readFile(
-    new URL("../../server/workspace-plugin.mjs", import.meta.url),
-    "utf8",
-  );
-  const workspace = plugin.slice(
-    plugin.indexOf("async function route("),
-    plugin.indexOf("async function catalogRoute("),
-  );
-  const catalog = plugin.slice(
-    plugin.indexOf("async function catalogRoute("),
-    plugin.indexOf("function watchCatalog("),
-  );
-  const routes = ["GET /api/session", "GET /viewer.template.json"];
-  for (const [source, prefix] of [
-    [workspace, "/api/workspace"],
-    [catalog, "/api/catalog"],
-  ]) {
-    for (const [, method, suffix] of source.matchAll(
-      /case "(GET|POST|PUT|DELETE|PATCH) ([^"]+)":/g,
-    ))
-      routes.push(`${method} ${prefix}${suffix}`);
-  }
+test("local REST routes have managed action mappings", () => {
+  // DG-113 removed local mode's middleware and its file routes (`/api/workspace/tree`, `file`,
+  // `events` and the rest) with it. What the inventory keeps is what still answers under the old
+  // paths: the hosted server (the session, the catalog family, the component routes) and the
+  // viewer template the dev server builds.
   assert.deepEqual(
     inventory
-      .filter((entry) => entry.transport === "rest")
-      .map((entry) => entry.operation)
-      .sort(),
-    routes.sort(),
+      .filter((entry) => entry.status !== "implemented")
+      .map((entry) => entry.operation),
+    ["GET /viewer.template.json"],
   );
   // DG-113 removed the local MCP endpoint and its tools; the inventory keeps only REST routes.
   assert.deepEqual(

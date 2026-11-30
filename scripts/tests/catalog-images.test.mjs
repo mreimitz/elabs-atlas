@@ -2,12 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { promises as fs } from "node:fs";
-import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runnerImport } from "vite";
-import { testViteServer } from "./helpers/vite-server.mjs";
 import { parse } from "yaml";
 
 const app = fileURLToPath(new URL("../../", import.meta.url));
@@ -402,86 +400,4 @@ test("the MCP fill keeps a replacement and drops a leftover generic glyph", () =
     assert.equal(file.lambda.icon, "custom/brand");
     assert.equal(file.s3.icon, undefined);
     assert.equal(file.s3.generic, undefined);
-  }));
-
-test("upload and image routes sit behind the local guard; edits know uploaded names", () =>
-  sandbox(async ({ dir, put, text }) => {
-    await put("aws.yaml", "lambda: {name: Lambda}\n");
-    const { atlasWorkspace } = await import(
-      pathToFileURL(join(dir, "server/workspace-plugin.mjs")).href
-    );
-    const vite = await testViteServer({
-      root: dir,
-      configFile: false,
-      plugins: [atlasWorkspace()],
-      server: { host: "127.0.0.1", port: 0, strictPort: false },
-      logLevel: "silent",
-    });
-    try {
-      await vite.listen();
-      const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
-      const post = (body, headers = {}) =>
-        fetch(`${origin}/api/catalog/image`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify(body),
-        });
-      const upload = { name: "brand", data: dataUrl("image/svg+xml", SVG) };
-      assert.equal(
-        (await post(upload, { Origin: "https://foreign.example" })).status,
-        403,
-      );
-      const created = await post(upload);
-      assert.equal(created.status, 201);
-      assert.equal((await created.json()).name, "custom/brand");
-      assert.equal((await post(upload)).status, 409);
-
-      const image = await fetch(`${origin}/icons/custom/brand.svg`);
-      assert.equal(image.status, 200);
-      assert.equal(image.headers.get("content-type"), "image/svg+xml");
-      assert.equal(await image.text(), SVG);
-      assert.equal(
-        (await fetch(`${origin}/icons/custom/%E0%A4%A.png`)).status,
-        404,
-      );
-      assert.equal(
-        (await fetch(`${origin}/icons/custom/..%2Faws.yaml`)).status,
-        404,
-      );
-      // DNS rebinding: a page whose name resolves here still sends its own Host.
-      const rebound = await new Promise((resolve, reject) =>
-        get(
-          `${origin}/icons/custom/brand.svg`,
-          { headers: { Host: "evil.example" } },
-          (res) => {
-            res.resume();
-            resolve(res.statusCode);
-          },
-        ).on("error", reject),
-      );
-      assert.equal(rebound, 403);
-
-      const edited = await fetch(`${origin}/api/catalog/entry`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          vendor: "aws",
-          slug: "lambda",
-          part: false,
-          fields: { icon: "custom/brand" },
-        }),
-      });
-      assert.equal(edited.status, 200, await edited.clone().text());
-      assert.equal(parse(await text("aws.yaml")).lambda.icon, "custom/brand");
-      const listed = await fetch(`${origin}/api/catalog/all`);
-      assert.equal(listed.status, 200, await listed.clone().text());
-      const all = await listed.json();
-      assert.equal(
-        all.entries.find((e) => e.name === "aws/lambda").icon,
-        "custom/brand",
-      );
-      assert.deepEqual(Object.keys(all.images), ["custom/brand"]);
-    } finally {
-      await vite.close();
-    }
   }));

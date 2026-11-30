@@ -10,8 +10,8 @@
  * zones/nodes shape, or a v1 file with `ref:`/`component:`) — a box is anything, anywhere in
  * the document, carrying an `id`, `title`, `subtitle`, `description`, `icon`, `ref` or
  * `component` string, found by walking every object generically rather than assuming a
- * particular schema. React-free: `workspace-tree.tsx` reads `indexStore` with
- * `useSyncExternalStore` and starts it with `activateSearchIndex` (`search-store.ts`).
+ * particular schema. React-free: Home's browser (`browser-model.ts`, `browser-preview.tsx`)
+ * reads `indexStore` with `useSyncExternalStore` and starts it with `activateSearchIndex`.
  */
 import { parseDocument } from "yaml";
 import { asString, searchFieldsOfRoot, type IndexedBox } from "../spec/search-fields";
@@ -217,8 +217,8 @@ workspaceStore.subscribe(refreshIfNeeded);
 /**
  * Start indexing (idempotent, one-shot): `search-store.ts` calls this the moment a query first
  * becomes non-empty or the "/" shortcut fires, so a session that never searches never reads a
- * single workspace file. `indexStore` is a plain vanilla store; the shell reads it with
- * `useSyncExternalStore` (`workspace-tree.tsx`) — this module stays React-free.
+ * single workspace file. `indexStore` is a plain vanilla store; Home's browser reads it with
+ * `useSyncExternalStore` — this module stays React-free.
  */
 export function activateSearchIndex(): void {
   if (active) return;

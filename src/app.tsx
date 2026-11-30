@@ -534,9 +534,8 @@ function DevRoute({ name }: { name: string }) {
 }
 
 function RouteView({ route }: { route: Route }) {
-  // DG-56: a managed (version 2) session's Home reads the managed API only, never the local
-  // workspace services; local mode keeps its Home unchanged.
-  const managed = useGateSession()?.version === 2;
+  // DG-113: Home is the hosted Home for everyone. Local mode's landing is gone; a gate that
+  // could not read the session (503, network) shows the hosted Home with its own error states.
   switch (route.kind) {
     case "empty":
       return (
@@ -635,7 +634,7 @@ function RouteView({ route }: { route: Route }) {
     case "settings":
       return (
         <DiagramShell>
-          {managed ? <ManagedHome /> : <HomeView route={{ kind: "home" }} />}
+          <ManagedHome />
         </DiagramShell>
       );
     case "home":
@@ -643,7 +642,7 @@ function RouteView({ route }: { route: Route }) {
       // Catalog) is local mode's over hosted data (DG-111 step 2, owner rule "One UI").
       return (
         <DiagramShell>
-          {managed && (route.browser?.collection ?? "recent") === "recent" ? (
+          {(route.browser?.collection ?? "recent") === "recent" ? (
             <ManagedHome />
           ) : (
             <HomeView route={route} />
@@ -658,13 +657,10 @@ function RouteView({ route }: { route: Route }) {
             <ManagedDocumentPage key={route.id} id={route.id} />
           </DiagramShell>
         );
-      // DG-56: managed pages; in local mode the hash shows Home, as it did before.
+      // DG-56: managed pages; without a managed session the hash shows Home.
       return (
         <DiagramShell>
-          <ManagedRoute
-            route={route}
-            fallback={<HomeView route={{ kind: "home" }} />}
-          />
+          <ManagedRoute route={route} fallback={<ManagedHome />} />
         </DiagramShell>
       );
   }

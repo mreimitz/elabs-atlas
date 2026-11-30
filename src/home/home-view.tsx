@@ -44,12 +44,10 @@ import {
   type BrowserState,
 } from "./browser-state";
 import { useBrowserHistory } from "./browser-history";
-import { recentBrowseItems } from "./browser-history";
 import { BrowserResultsView, kindLabel } from "./browser-results";
 import { BrowserPreview } from "./browser-preview";
 import { CatalogShelves } from "./catalog-shelves";
 import { DESIGN_VENDOR } from "../catalog/design-catalog";
-import { HomeLanding } from "./home-landing";
 
 /** The preview and Catalog entry sheet. */
 const PREVIEW_DRAWER_SURFACE = "preview-drawer";
@@ -258,11 +256,6 @@ export function HomeView({ route }: { route?: Route }) {
     (result) => result.item.source === "catalog",
   );
   const showGroups = searching && state.collection === "recent";
-  const landing =
-    !searching &&
-    state.collection === "recent" &&
-    !state.folder &&
-    !state.vendor;
   // DG-84: the catalog root is shelves; any scope, facet, filter or search is the grid.
   const shelves =
     !searching &&
@@ -283,11 +276,6 @@ export function HomeView({ route }: { route?: Route }) {
         { replace: true },
       );
   }, [designFolder]);
-  const landingRecent = useMemo(
-    () =>
-      recentBrowseItems(items, history).map((hit) => ({ ...hit, match: null })),
-    [items, history],
-  );
 
   return (
     <div
@@ -414,14 +402,7 @@ export function HomeView({ route }: { route?: Route }) {
             aria-live="polite"
             aria-busy={loading}
           >
-            {designFolder ? null : landing && !loading ? (
-              <HomeLanding
-                items={items}
-                recent={landingRecent}
-                onOpen={openItem}
-                onBrowse={changeCollection}
-              />
-            ) : shelves && !loading && results.total > 0 ? (
+            {designFolder ? null : shelves && !loading && results.total > 0 ? (
               <CatalogShelves items={items} state={state} onOpen={openItem} />
             ) : results.total === 0 ? (
               loading || (searching && !indexReady) ? (
@@ -551,7 +532,7 @@ export function HomeView({ route }: { route?: Route }) {
           </div>
           {/* Owner rule (2026-10-05): no footer bar under Home and Catalog. A list longer than
               one page ends with its page controls instead, scrolling with the results. */}
-          {!landing && !shelves && results.pageCount > 1 ? (
+          {!shelves && results.pageCount > 1 ? (
             <nav
               aria-label={LABELS.pages}
               data-slot="browser-pagination"

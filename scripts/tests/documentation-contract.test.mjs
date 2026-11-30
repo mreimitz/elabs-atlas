@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runnerImport } from "vite";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
-import { testViteServer } from "./helpers/vite-server.mjs";
 import { parse, stringify } from "yaml";
 const app = fileURLToPath(new URL("../../", import.meta.url));
 const load = async (name) =>
@@ -332,63 +331,4 @@ test("anchored entry/documentation and symlink targets are refused without modif
       await fs.readFile(outside, "utf8"),
       "lambda: {documentation: External}\n",
     );
-  }));
-
-test("isolated HTTP route reads and saves, enforces revision conflicts and rejects foreign origins", () =>
-  sandbox(async ({ dir }) => {
-    const { atlasWorkspace } = await import(
-      pathToFileURL(join(dir, "server/workspace-plugin.mjs")).href
-    );
-    const vite = await testViteServer({
-      root: dir,
-      configFile: false,
-      plugins: [atlasWorkspace()],
-      server: { host: "127.0.0.1", port: 0, strictPort: false },
-      logLevel: "silent",
-    });
-    try {
-      await vite.listen();
-      const origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
-      const endpoint = `${origin}/api/catalog/documentation`;
-      const response = await fetch(
-        `${endpoint}?ref=${encodeURIComponent(ref)}`,
-      );
-      assert.equal(response.status, 200);
-      assert.equal(response.headers.get("cache-control"), "no-store");
-      const state = await response.json();
-      const put = (body, headers = {}) =>
-        fetch(endpoint, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify(body),
-        });
-      assert.equal(
-        (
-          await put(
-            { ...state, documentation: markdown },
-            { Origin: "https://foreign.example" },
-          )
-        ).status,
-        403,
-      );
-      const saved = await put({ ...state, documentation: markdown });
-      assert.equal(saved.status, 200);
-      assert.equal((await saved.json()).documentation, markdown);
-      assert.equal(
-        (await put({ ...state, documentation: "stale" })).status,
-        409,
-      );
-      assert.equal((await put({ ...state, documentation: 12 })).status, 400);
-      assert.equal(
-        (await fetch(`${endpoint}?ref=catalog/aws/../bad`)).status,
-        400,
-      );
-      const session = await (await fetch(`${origin}/api/session`)).json();
-      assert.equal(
-        session.capabilities["catalog.documentation.write"].allowed,
-        true,
-      );
-    } finally {
-      await vite.close();
-    }
   }));

@@ -1,6 +1,7 @@
 /**
- * DG-21 — the Atlas workspace on disk (plan V5, V6, §3, §9.1–9.2). Node ESM, no HTTP: the Vite dev middleware (`workspace-plugin.mjs`) and, later, the MCP
- * server (DG-35, plan §11) call the same functions, so both get the same safety.
+ * DG-21 — the Atlas workspace on disk (plan V5, V6, §3, §9.1–9.2). Node ESM, no HTTP. Local
+ * mode's Vite middleware and MCP server called it until DG-113 removed them; the catalog and
+ * component file layers, repository scripts and tests call it now, with the same safety.
  *
  * Safety rules, enforced here and nowhere else:
  * - every path is relative to `ROOT`; `..`, absolute paths and symlinks that resolve outside

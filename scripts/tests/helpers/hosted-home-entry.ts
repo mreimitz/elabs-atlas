@@ -1,7 +1,6 @@
 // One module graph for the hosted Home collection render tests (DG-111 step 2): the stores the
 // pages read are the ones the tests prepare.
 export { HomeView } from "../../../src/home/home-view";
-export { HomeLanding } from "../../../src/home/home-landing";
 export { ManagedHome } from "../../../src/managed/managed-home";
 export { BrowserBreadcrumb } from "../../../src/home/browser-navigation";
 export { BrowserPreview } from "../../../src/home/browser-preview";

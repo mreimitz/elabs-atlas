@@ -22,12 +22,7 @@ import {
   cn,
   useSidebar,
 } from "@elabs-ai/components-ui";
-import {
-  firstResultElement,
-  focusSoon,
-  treeRowElement,
-  workspaceElement,
-} from "./focus";
+import { firstResultElement, focusSoon, workspaceElement } from "./focus";
 import {
   consumePendingFocus,
   isFiltering,
@@ -234,7 +229,7 @@ function FilterSearchField() {
       if (isMobile) return;
       event.preventDefault();
       inputRef.current?.blur();
-      focusSoon(() => treeRowElement(""), workspaceElement);
+      focusSoon(workspaceElement);
     };
     window.addEventListener("keydown", onWindowKeyDown, true);
     return () => window.removeEventListener("keydown", onWindowKeyDown, true);

@@ -689,14 +689,6 @@ export function folderAncestors(path: string): string[] {
   return roleOfFolder(path) === "diagram" ? ["", ...above] : above;
 }
 
-/** The role and folder an entry point preselects for a folder it was opened on. */
-export function initialForFolder(folder: string): {
-  role: CreateRole;
-  folder: string;
-} {
-  return { role: roleOfFolder(folder), folder };
-}
-
 // ── Writing ─────────────────────────────────────────────────────────────────────────────
 
 /** The one filesystem call a create needs; the app passes `createUniqueFile`. */

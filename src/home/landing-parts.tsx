@@ -1,10 +1,9 @@
 /**
  * Home's landing, as parts: the hero drawing sheet (DG-85, owner rounds 3-5), the cover card,
  * the "Recently opened" band and the library links. Presentational only: each part takes its
- * text, links and drawing as slots and reads no store, so local Home (`home-landing.tsx`,
- * `home-hero.tsx`, `browser-results.tsx`) and the managed Home (`managed/managed-home.tsx`,
- * which reads only the managed API) draw the same design from different data.
- * `scripts/tests/home-landing-markup.test.mjs` pins local Home's markup byte for byte.
+ * text, links and drawing as slots and reads no store. The hosted Home
+ * (`managed/managed-home.tsx`, which reads only the managed API) draws them; local mode's
+ * landing, which shared them, was removed by DG-113.
  */
 import {
   useEffect,

@@ -110,13 +110,6 @@ export function docTabElement(path: string): HTMLElement | null {
   return document.getElementById(docTabId(path));
 }
 
-/** A row of the workspace tree (`""`: the Diagrams collection root). */
-export function treeRowElement(path: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(
-    `[${TREE_PATH_ATTR}="${CSS.escape(path)}"]`,
-  );
-}
-
 /**
  * The first file row on screen. Folder links browse Home, so search must explicitly choose
  * a file when Enter opens the first matching document.

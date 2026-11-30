@@ -42,7 +42,7 @@ export type { CatalogEntry, CatalogPart } from "./catalog-entry"; // DG-26
 export type { CatalogFile, CatalogScope } from "./catalog-access"; // DG-129
 
 export const CATALOG_URL = "/api/catalog";
-/** The named server event (`server/workspace-plugin.mjs` `watchCatalog`). */
+/** The named server event (local mode's `watchCatalog`, removed by DG-113). */
 export const CATALOG_EVENT = "catalog";
 /** Generic glyphs: in the catalog as icons, never filled or edited. */
 export const LUCIDE_VENDOR = "lucide";

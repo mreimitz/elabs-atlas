@@ -54,7 +54,7 @@ function attach(source: EventSource, type: string) {
 
 /**
  * DG-24: listen to one named event on the workspace stream (`catalog`: a catalog file changed;
- * the server's `send(type, data)` in `workspace-plugin.mjs`). Works whenever the stream opens
+ * local mode's `send(type, data)`, removed by DG-113). Works whenever the stream opens
  * or reopens.
  */
 export function onServerEvent(

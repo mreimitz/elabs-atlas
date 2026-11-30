@@ -498,7 +498,7 @@ function inCollection(
   collection: BrowserState["collection"],
 ): boolean {
   // Owner round 4: Recent is the documents a person worked in, never a catalog entry or a
-  // template (the landing applies the same rule through `landing-recents.ts`).
+  // template.
   if (collection === "recent")
     return item.source === "workspace" && item.kind !== "template";
   return collection === "catalog"

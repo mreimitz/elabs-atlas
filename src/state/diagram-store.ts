@@ -8,7 +8,7 @@ import { parseRoute } from "../routes/use-hash";
 import { lensStore } from "../shell/lens-store";
 import { useSyncExternalStore } from "react";
 // DG-21: the seed is a workspace document (its `?raw` import does not hot-reload the page:
-// server/workspace-plugin.mjs `hotUpdate`).
+// local mode's `hotUpdate`, removed by DG-113).
 import lakehouseYaml from "../../workspace/examples/lakehouse-aws.yaml?raw";
 import { SEED_EXAMPLE_PATH } from "../examples";
 import { compileText, type CompiledDiagram } from "./compile-text";

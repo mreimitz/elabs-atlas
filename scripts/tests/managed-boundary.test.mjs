@@ -12,10 +12,7 @@ const root = normalize(join(dirname(fileURLToPath(import.meta.url)), "../.."));
 const managedRoot = join(root, "server/managed");
 
 const LOCAL_ONLY = [
-  "server/local-guard.mjs",
-  "server/session.mjs",
   "server/workspace-fs.mjs",
-  "server/workspace-plugin.mjs",
   "server/viewer-plugin.mjs",
   "server/catalog-fs.mjs",
   "server/components-fs.mjs",

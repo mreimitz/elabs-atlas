@@ -1937,6 +1937,28 @@ async function restoreTheme(page, kept) {
   );
 }
 
+/** The page's stored document preview choices (Web or Pages, one key per account), to put back with `restorePreviewViews`. */
+async function keepPreviewViews(page) {
+  return page.evaluate(() =>
+    Object.fromEntries(
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("atlas.managed.document-preview."))
+        .map((key) => [key, localStorage.getItem(key)]),
+    ),
+  );
+}
+
+/** Puts back the preview choices as `keepPreviewViews` read them; one made since is removed. */
+async function restorePreviewViews(page, kept) {
+  await page.evaluate((views) => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith("atlas.managed.document-preview."))
+        localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(views))
+      localStorage.setItem(key, value);
+  }, kept);
+}
+
 /** The theme the page has applied. */
 const appliedTheme = (page) =>
   page.evaluate(() => document.documentElement.getAttribute("data-theme"));
@@ -4698,6 +4720,29 @@ async function personalRootId(page) {
   return (await apiRaw(page, "GET", "/api/v1/personal")).body?.root?.id ?? null;
 }
 
+/**
+ * The user named exactly `displayName`, as a grant principal, from `page`'s person's search on
+ * folder `folderId`; undefined when the search does not find them. The search answers 409 when a
+ * sharing policy changes during its first page, and the route says to ask again: other walks
+ * change policies while one sets up. It is asked up to three times on a 409 only, each retry
+ * printed; any other answer stands.
+ */
+async function folderPrincipal(page, folderId, displayName) {
+  const path = `/api/v1/folders/${folderId}/principals?query=${encodeURIComponent(displayName)}&type=user`;
+  let found = await api(page, "GET", path);
+  for (let attempt = 2; found.status === 409 && attempt <= 3; attempt++) {
+    console.log(
+      `NOTE GET ${path} answered 409 ${found.body?.code}; attempt ${attempt} of 3`,
+    );
+    await page.waitForTimeout(500 * attempt);
+    found = await api(page, "GET", path);
+  }
+  const hit = found.body?.items?.find((p) => p.displayName === displayName);
+  return (
+    hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
+  );
+}
+
 /** Back on Home, freshly loaded (new folders and catalog changes are read again). */
 async function freshHome(page, origin, name) {
   await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
@@ -6089,17 +6134,8 @@ async function singleAssetShareWalk(
   const partTitle = `DG-301 part ${suffix}`;
   const session = (await sessionStatus(owner)).body;
   const rootId = await personalRootId(owner);
-  const principal = async (displayName) => {
-    const found = await api(
-      owner,
-      "GET",
-      `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
-    const hit = found.body?.items?.find((p) => p.displayName === displayName);
-    return (
-      hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
-    );
-  };
+  const principal = (displayName) =>
+    folderPrincipal(owner, rootId, displayName);
   const self = await principal(session?.subject?.displayName ?? ownerName);
   const second = await principal(readerName);
   const partsFolder = await api(owner, "POST", "/api/v1/folders", {
@@ -6418,24 +6454,8 @@ async function sharedWithMeTreeWalk(
   const mineName = `DG-300 sorted ${suffix}`;
   const session = (await sessionStatus(owner)).body;
   const rootId = await personalRootId(owner);
-  // The search answers 409 when a sharing policy changes during its first page, and the route
-  // says to ask again: other walks change policies while this one sets up. It is asked up to
-  // three times on a 409 only, each retry printed; any other answer stands.
-  const principal = async (displayName) => {
-    const path = `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(displayName)}&type=user`;
-    let found = await api(owner, "GET", path);
-    for (let attempt = 2; found.status === 409 && attempt <= 3; attempt++) {
-      console.log(
-        `NOTE GET ${path} answered 409 ${found.body?.code}; attempt ${attempt} of 3`,
-      );
-      await owner.waitForTimeout(500 * attempt);
-      found = await api(owner, "GET", path);
-    }
-    const hit = found.body?.items?.find((p) => p.displayName === displayName);
-    return (
-      hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
-    );
-  };
+  const principal = (displayName) =>
+    folderPrincipal(owner, rootId, displayName);
   const self = await principal(session?.subject?.displayName ?? ownerName);
   const second = await principal(readerName);
   check(
@@ -7544,17 +7564,8 @@ async function fullTextSearchWalk(
   const who = readerName.split(" ")[0];
   const session = (await sessionStatus(owner)).body;
   const rootId = await personalRootId(owner);
-  const principal = async (displayName) => {
-    const found = await api(
-      owner,
-      "GET",
-      `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
-    const hit = found.body?.items?.find((p) => p.displayName === displayName);
-    return (
-      hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
-    );
-  };
+  const principal = (displayName) =>
+    folderPrincipal(owner, rootId, displayName);
   const self = await principal(session?.subject?.displayName ?? ownerName);
   const second = await principal(readerName);
   const folder = await api(owner, "POST", "/api/v1/folders", {
@@ -7718,17 +7729,8 @@ async function componentPublishWalk(
   const who = ownerName.split(" ")[0];
   const session = (await sessionStatus(owner)).body;
   const rootId = await personalRootId(owner);
-  const principal = async (displayName) => {
-    const found = await api(
-      owner,
-      "GET",
-      `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-    );
-    const hit = found.body?.items?.find((p) => p.displayName === displayName);
-    return (
-      hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
-    );
-  };
+  const principal = (displayName) =>
+    folderPrincipal(owner, rootId, displayName);
   const self = await principal(session?.subject?.displayName ?? ownerName);
   const reader = await principal(secondName);
   const folder = await api(owner, "POST", "/api/v1/folders", {
@@ -95797,6 +95799,8 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
   const publishedDrafts = new Set();
   const viewportBefore = admin.viewportSize() ?? VIEWPORT;
   const themeBefore = await keepTheme(admin);
+  // The cover check switches the preview to Pages; later steps open documents in what was chosen.
+  const previewViewsBefore = await keepPreviewViews(admin);
   const openDraft = async (id) => {
     await admin.goto(`${origin}/#m/doc/${id}`, {
       waitUntil: "domcontentloaded",
@@ -96422,6 +96426,7 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
     }
     await admin.setViewportSize(viewportBefore);
     await restoreTheme(admin, themeBefore);
+    await restorePreviewViews(admin, previewViewsBefore);
     // A published version keeps the draft it came from (the retained-publication rule,
     // docs/managed-storage.md): its delete is refused in its own words and its owner still
     // reads it. The DG-326 walk's cleanup does the same.

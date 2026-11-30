@@ -68,7 +68,6 @@ import {
   recovery,
   shapeValidator,
 } from "./helpers/settings-ui-shapes.mjs";
-import { localSettings } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
@@ -88,8 +87,13 @@ const ACCOUNT_ROW = new RegExp(
   `Dana Example ${escapeRegExp(ORGANIZATION_PACK.manifest.organization.name)} workspace`,
 );
 
-const base =
-  process.env.ATLAS_URL ?? `http://localhost:${localSettings().localModePort}`;
+// The dev server to read (the header's `pnpm exec vite --port`); DG-113 removed the local mode's
+// port this defaulted to, so there is no default to guess.
+const base = process.env.ATLAS_URL;
+if (!base)
+  throw new Error(
+    "Set ATLAS_URL to a running dev server, e.g. ATLAS_URL=http://localhost:5261.",
+  );
 const out = process.env.ATLAS_EVIDENCE ?? ".local/evidence/settings";
 mkdirSync(out, { recursive: true });
 const report = { measurements: [], checks: [], screenshots: [], requests: {} };

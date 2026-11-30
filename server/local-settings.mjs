@@ -1,6 +1,6 @@
 /**
  * The local ports and Docker names of this checkout: the development server and its database,
- * a plain Vite dev server, `vite preview`, a local `start:managed`, the two local Docker
+ * `vite preview`, a local `start:managed`, the two local Docker
  * stacks, the test image tags and the throwaway browser-test servers. One setting, the active
  * organization pack's optional `local` section (docs/organization-pack.md, "Local ports and
  * Docker names"), over these defaults; a fork sets its own values there and edits nothing else.
@@ -22,8 +22,7 @@ export const LOCAL_DEFAULTS = Object.freeze({
   devContainer: "elabs-dev-postgres",
   devVolume: "elabs-dev-pgdata",
   devStateDir: ".elabs-dev",
-  /** A plain Vite dev server (no session; the removed local mode's port), `pnpm preview`, and `pnpm start:managed` without PORT. */
-  localModePort: 6180,
+  /** `pnpm preview`, and `pnpm start:managed` without PORT. */
   previewPort: 6181,
   serverPort: 6181,
   /** The local Docker stack (compose.yaml) and the one with Entra sign-in (compose.entra.yaml). */
@@ -37,9 +36,17 @@ export const LOCAL_DEFAULTS = Object.freeze({
   testPortOffset: 1000,
 });
 
+/**
+ * Keys a pack may still set but nothing reads (docs/organization-pack.md): `localModePort`, the
+ * removed local mode's port (DG-113), stays valid so an older fork's pack passes the contract.
+ */
+const IGNORED_KEYS = Object.freeze(["localModePort"]);
+
 /** The settings of `manifest` (a pack.json), its `local` values over the defaults. */
 export function localSettingsOf(manifest) {
-  return Object.freeze({ ...LOCAL_DEFAULTS, ...(manifest?.local ?? {}) });
+  const local = { ...(manifest?.local ?? {}) };
+  for (const key of IGNORED_KEYS) delete local[key];
+  return Object.freeze({ ...LOCAL_DEFAULTS, ...local });
 }
 
 let cached = null;

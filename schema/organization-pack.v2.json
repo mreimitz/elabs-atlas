@@ -452,7 +452,7 @@
           "type": "integer",
           "minimum": 1024,
           "maximum": 65535,
-          "description": "A plain Vite dev server of the retiring file-based local mode; no script starts it since DG-113."
+          "description": "Ignored: the removed local mode's port (DG-113). Accepted so an older pack still validates; nothing reads it."
         },
         "previewPort": {
           "type": "integer",

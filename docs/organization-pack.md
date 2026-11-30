@@ -165,7 +165,7 @@ Source forks only: `atlas build` ignores this section, and `atlas pack check` re
 | `devDatabasePort`             | 55329                                    | `pnpm dev`: the development PostgreSQL on 127.0.0.1                                                                     |
 | `devContainer`, `devVolume`   | `elabs-dev-postgres`, `elabs-dev-pgdata` | `pnpm dev`: its Docker container and volume                                                                             |
 | `devStateDir`                 | `.elabs-dev`                             | `pnpm dev`: its secrets folder under the home folder                                                                    |
-| `localModePort`               | 6180                                     | a plain Vite dev server, without a session (the removed local mode's port; DG-113)                                      |
+| `localModePort`               | none                                     | ignored: the removed local mode's port (DG-113); a pack that still sets it stays valid                                  |
 | `previewPort`                 | 6181                                     | `pnpm preview`                                                                                                          |
 | `serverPort`                  | 6181                                     | `pnpm start:managed` when `PORT` is unset                                                                               |
 | `dockerProject`, `dockerPort` | `elabs-local`, 9080                      | the local Docker stack (`pnpm local`): Compose project, image name prefix, app port                                     |
@@ -180,7 +180,7 @@ A fork that keeps the ports and names Atlas used before 2026-11-15 writes:
 ```json
 "local": {
   "devPort": 5181, "devDatabasePort": 54329, "devContainer": "atlas-dev-postgres",
-  "devVolume": "atlas-dev-pgdata", "devStateDir": ".atlas-dev", "localModePort": 5180,
+  "devVolume": "atlas-dev-pgdata", "devStateDir": ".atlas-dev",
   "previewPort": 5181, "serverPort": 5181, "dockerProject": "atlas-local", "dockerPort": 8080,
   "entraProject": "atlas-local-entra", "entraPort": 8443, "imagePrefix": "atlas", "testPortOffset": 0
 }

@@ -71,12 +71,11 @@ import {
 } from "../../server/managed/story-look.mjs";
 import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
 import { testPort, localSettings } from "../../server/local-settings.mjs";
-const DEV_SERVER_PORTS = (({
+const DEV_SERVER_PORTS = (({ devPort, previewPort, serverPort }) => [
   devPort,
-  localModePort,
   previewPort,
   serverPort,
-}) => [devPort, localModePort, previewPort, serverPort])(localSettings());
+])(localSettings());
 // The frozen 1.1.2 text is the organization's own design: the active pack's checks hold it.
 const { CORPORATE_1_1_2 } = await import(
   pathToFileURL(

@@ -31,12 +31,11 @@ import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { chromium } from "@playwright/test";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { testPort, localSettings } from "../../server/local-settings.mjs";
-const DEV_SERVER_PORTS = (({
+const DEV_SERVER_PORTS = (({ devPort, previewPort, serverPort }) => [
   devPort,
-  localModePort,
   previewPort,
   serverPort,
-}) => [devPort, localModePort, previewPort, serverPort])(localSettings());
+])(localSettings());
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_DESIGN_PICKER_PORT ?? testPort(5431));

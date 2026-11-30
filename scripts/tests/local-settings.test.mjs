@@ -49,7 +49,6 @@ test("a pack without a local section gets Atlas's defaults", () => {
       devContainer: "elabs-dev-postgres",
       devVolume: "elabs-dev-pgdata",
       devStateDir: ".elabs-dev",
-      localModePort: 6180,
       previewPort: 6181,
       serverPort: 6181,
       dockerProject: "elabs-local",
@@ -66,7 +65,9 @@ test("a fork's local section sets every value, the source repository's included"
   const manifest = { ...neutral, local: SOURCE };
   validatePackManifest(manifest, { id: "neutral" });
   const settings = localSettingsOf(manifest);
-  assert.deepEqual({ ...settings }, { ...SOURCE });
+  // DG-113: localModePort is accepted and ignored.
+  const { localModePort: _ignored, ...used } = SOURCE;
+  assert.deepEqual({ ...settings }, used);
   assert.deepEqual(testImageTags(settings), {
     managed: "atlas-internal-v1-test",
     ops: "atlas-ops-test",
@@ -87,6 +88,20 @@ test("a fork's local section sets every value, the source repository's included"
     { ...localSettingsOf({ local: { devPort: 7000 } }) },
     { ...LOCAL_DEFAULTS, devPort: 7000 },
   );
+});
+
+test("DG-113: an older pack's localModePort still validates and is ignored", () => {
+  // The removed local mode's port: nothing reads it any more, and a fork's pack that still sets
+  // it keeps passing the contract rather than failing on a key it cannot act on.
+  const manifest = {
+    ...neutral,
+    local: { localModePort: 5180, devPort: 7000 },
+  };
+  validatePackManifest(manifest, { id: "neutral" });
+  const settings = localSettingsOf(manifest);
+  assert.equal(Object.hasOwn(settings, "localModePort"), false);
+  assert.equal(Object.hasOwn(LOCAL_DEFAULTS, "localModePort"), false);
+  assert.deepEqual({ ...settings }, { ...LOCAL_DEFAULTS, devPort: 7000 });
 });
 
 test("the pack contract refuses an unknown key, a privileged port and a path as a folder name", () => {

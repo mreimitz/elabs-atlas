@@ -41,10 +41,11 @@ const interpolated = [
   ...text("compose.yaml").matchAll(/\$\{([A-Z_][A-Z0-9_]*)(:?[-?][^}]*)?\}/g),
 ].map((m) => ({ key: m[1], rule: m[2] ?? "" }));
 
-test("deploy/compose holds the C4 files and nothing of the fixture remains", () => {
+test("deploy/compose holds the C4 files, its deploy kit, and nothing of the fixture remains", () => {
   assert.deepEqual(readdirSync(folder).sort(), [
     ".gitignore",
     "compose.yaml",
+    "deploy.sh",
     "env.example",
     "init-tls.sh",
     "settings.json",

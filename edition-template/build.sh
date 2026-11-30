@@ -6,14 +6,18 @@
 #
 #   ./build.sh [docker build options]      for example: ./build.sh --no-cache
 #
-# The last line printed is the tag. Exit 0 built; 1 a failed step (the check, the tag, the
-# arguments or docker build, whatever status Docker or the builder gave) or an atlas.builder
-# line that differs from the declaration the builder read; 2 no single atlas.builder line.
+# The last line printed is the tag, which is also written to .atlas-release/tag for step 3
+# (smoke.sh); a run first removes what an earlier run left there. Exit 0 built; 1 a failed
+# step (the check, the tag, the arguments or docker build, whatever status Docker or the
+# builder gave) or an atlas.builder line that differs from the declaration the builder read;
+# 2 no single atlas.builder line.
 # ATLAS_BUILDER_LOCAL=<image> uses that local image in place of atlas.builder (a builder that
 # was never pushed, for testing); the build then does not use the declared digest. Only then
 # does an edge builder (0.0.0-edge.<commit>) build at all.
 set -eu
 cd "$(dirname "$0")"
+# A new build voids the tag, the readiness and the digest an earlier run recorded.
+rm -f .atlas-release/tag .atlas-release/ready .atlas-release/digest
 
 builder=$(sed -n 's/^[[:space:]]*"builder":[[:space:]]*"\([^"]*\)".*$/\1/p' atlas.edition.json)
 if [ -z "$builder" ]; then
@@ -67,4 +71,6 @@ fi
 
 # Step 2: the edition image.
 docker build --network none "$@" --tag "$tag" . || fail "step 2, docker build" "$?"
+mkdir -p .atlas-release
+printf '%s\n' "$tag" >.atlas-release/tag
 echo "$tag"

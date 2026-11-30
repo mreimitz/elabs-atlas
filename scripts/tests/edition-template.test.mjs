@@ -519,7 +519,7 @@ ${fail ? `case "$*" in ${fail[0]}) exit ${fail[1]} ;; esac\n` : ""}`,
   return { bin, log };
 }
 
-function runBuildScript(env = {}, { docker = {}, edition } = {}) {
+function runBuildScript(env = {}, { docker = {}, edition, files = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "atlas-edition-build-"));
   made.push(dir);
   const repo = join(dir, "edition");
@@ -533,6 +533,10 @@ function runBuildScript(env = {}, { docker = {}, edition } = {}) {
     cpSync(join(template, file), join(repo, file));
   if (edition !== undefined)
     writeFileSync(join(repo, "atlas.edition.json"), edition);
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(join(repo, file, ".."), { recursive: true });
+    writeFileSync(join(repo, file), content);
+  }
   const { bin, log } = fakeDocker(dir, docker);
   const result = spawnSync("sh", [join(repo, "build.sh"), "--no-cache"], {
     encoding: "utf8",
@@ -584,6 +588,35 @@ test("build.sh: step 1 and the arguments in the declared builder without a netwo
     stdout.trim().split("\n").at(-1),
     "registry.example/acme/acme-atlas:2.3.0-atlas1.4.2",
   );
+});
+
+test("build.sh records the tag for step 3 and voids what an earlier run recorded (DG-393 milestone 4)", () => {
+  const earlier = {
+    ".atlas-release/tag": "registry.example/acme/acme-atlas:0.0.1-atlas0.0.1\n",
+    ".atlas-release/ready":
+      "registry.example/acme/acme-atlas:0.0.1-atlas0.0.1\n",
+    ".atlas-release/digest": `registry.example/acme/acme-atlas@sha256:${"b".repeat(64)}\n`,
+  };
+  const built = runBuildScript({}, { files: earlier });
+  assert.equal(built.status, 0, built.stderr);
+  const recorded = (repo, name) => {
+    const file = join(repo, ".atlas-release", name);
+    return existsSync(file) ? readFileSync(file, "utf8") : null;
+  };
+  assert.equal(
+    recorded(built.repo, "tag"),
+    "registry.example/acme/acme-atlas:2.3.0-atlas1.4.2\n",
+  );
+  assert.equal(recorded(built.repo, "ready"), null);
+  assert.equal(recorded(built.repo, "digest"), null);
+  // A failed build records no tag, and leaves none of the earlier run's.
+  const failed = runBuildScript(
+    {},
+    { files: earlier, docker: { fail: ['"build --network"*', 1] } },
+  );
+  assert.equal(failed.status, 1);
+  for (const name of ["tag", "ready", "digest"])
+    assert.equal(recorded(failed.repo, name), null, name);
 });
 
 test("build.sh with ATLAS_BUILDER_LOCAL: the local builder stands in for the declared one, and says so", () => {

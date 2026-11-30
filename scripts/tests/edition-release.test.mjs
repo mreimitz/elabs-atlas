@@ -1,0 +1,675 @@
+// Steps 3 to 5 of contract C5 in the edition template (DG-393 milestone 4): smoke.sh (the
+// stack answers ready), push.sh (the C6 tag pushed, its digest printed), deploy/compose/deploy.sh
+// (rolled out by digest), and the disabled workflow that runs the same plain commands
+// (Contract C, criterion 6). Docker and curl are stubs on PATH: no container, no registry.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test, { after } from "node:test";
+import { parse } from "yaml";
+
+const root = new URL("../../", import.meta.url).pathname;
+const template = join(root, "edition-template");
+const workflowPath = join(template, ".github/workflows/release.yml");
+/** The workflow, read inside each test, so a tree without it fails those tests only. */
+function loadWorkflow() {
+  const text = readFileSync(workflowPath, "utf8");
+  const workflow = parse(text);
+  return { text, workflow, job: workflow.jobs.release };
+}
+const made = [];
+after(() =>
+  made.forEach((dir) => rmSync(dir, { recursive: true, force: true })),
+);
+
+/** The plain commands of contract C5, in its order (steps 1 and 2 are one script). */
+const PLAIN = [
+  "./build.sh",
+  "./smoke.sh",
+  "./push.sh",
+  "./deploy/compose/deploy.sh",
+];
+const TAG = "registry.example/acme/acme-atlas:2.3.0-atlas1.4.2";
+const SHA = `sha256:${"a".repeat(64)}`;
+const DIGEST = `registry.example/acme/acme-atlas@${SHA}`;
+const OLD = `registry.example/acme/acme-atlas@sha256:${"b".repeat(64)}`;
+const ENV = `# a filled-in env file
+EDITION_IMAGE=${OLD}
+ATLAS_OPS_IMAGE=registry.example/atlas/atlas-ops@sha256:${"c".repeat(64)}
+EDITION_PORT=8080
+COMPOSE_PROJECT_NAME=acme-atlas
+ATLAS_AUTH_SECRET=keep-this-line
+`;
+
+// ---------------------------------------------------------------------------------------------
+// The workflow (criterion 6)
+
+test("the workflow runs the plain commands of C5, each once, in order, and no other command", () => {
+  const { workflow, job } = loadWorkflow();
+  assert.deepEqual(Object.keys(workflow.jobs), ["release"]);
+  const runs = job.steps.filter((step) => "run" in step);
+  assert.deepEqual(
+    runs.map((step) => step.run.trim()),
+    PLAIN,
+  );
+  // The other steps only provide a checkout and a registry sign-in, each pinned by commit.
+  const others = job.steps.filter((step) => !("run" in step));
+  assert.deepEqual(
+    others.map((step) => step.uses.replace(/@[0-9a-f]{40}$/, "@<sha>")),
+    ["actions/checkout@<sha>", "docker/login-action@<sha>"],
+  );
+  // Each plain command is a script of the template that runs as it stands.
+  for (const command of PLAIN) {
+    const file = join(template, command);
+    assert.ok(existsSync(file), `${command} exists`);
+    assert.ok(statSync(file).mode & 0o100, `${command} is executable`);
+  }
+  // The docs give the same commands, in the same order, for a machine without Actions.
+  const docs = readFileSync(join(root, "docs/edition-repository.md"), "utf8");
+  const at = PLAIN.map((command) => docs.indexOf("`" + command));
+  assert.ok(
+    at.every((i) => i >= 0),
+    `docs name ${PLAIN.join(", ")}`,
+  );
+  assert.deepEqual(
+    [...at].sort((a, b) => a - b),
+    at,
+  );
+});
+
+test("the workflow is disabled: the job is if: false, a manual dispatch is the only trigger", () => {
+  const { text: workflowText, workflow, job } = loadWorkflow();
+  assert.equal(job.if, false);
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.match(workflowText, /^# .*DISABLED: the job is\s*$/m);
+  assert.match(workflowText, /owner decision 2026-11-06/);
+});
+
+test("the workflow holds no secret value and interpolates nothing into a command", () => {
+  const { workflow, job } = loadWorkflow();
+  const values = [];
+  const walk = (node, key) => {
+    if (Array.isArray(node)) node.forEach((item) => walk(item, key));
+    else if (node && typeof node === "object")
+      Object.entries(node).forEach(([k, v]) => walk(v, k));
+    else if (typeof node === "string") values.push([key, node]);
+  };
+  walk(workflow, "");
+  for (const [key, value] of values) {
+    if (/secrets\./.test(value))
+      assert.match(value, /^\$\{\{ secrets\.[A-Z_]+ \}\}$/, key);
+    if (/password|token|secret/i.test(key))
+      assert.match(value, /^\$\{\{ secrets\.[A-Z_]+ \}\}$/, key);
+  }
+  assert.equal(
+    job.steps[1].with.password,
+    "${{ secrets.EDITION_REGISTRY_TOKEN }}",
+  );
+  for (const value of Object.values(job.env))
+    assert.match(value, /^\$\{\{ vars\.[A-Z_]+ \}\}$/);
+  for (const step of job.steps.filter((s) => "run" in s)) {
+    assert.doesNotMatch(step.run, /\$\{\{/);
+    assert.equal(step.env, undefined);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// The scripts, against stubs
+
+/** A copy of the template's step 3 to 5 files, with `.env` and any extra files. */
+function edition({ env = ENV, files = {} } = {}) {
+  // The real path: the scripts see /private/var where tmpdir() says /var (macOS).
+  const dir = realpathSync(
+    mkdtempSync(join(tmpdir(), "atlas-edition-release-")),
+  );
+  made.push(dir);
+  const repo = join(dir, "edition");
+  for (const file of [
+    "smoke.sh",
+    "push.sh",
+    "deploy/compose/deploy.sh",
+    "deploy/compose/compose.yaml",
+  ]) {
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    cpSync(join(template, file), join(repo, file));
+  }
+  if (env !== null) writeFileSync(join(repo, "deploy/compose/.env"), env);
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    writeFileSync(join(repo, file), content);
+  }
+  return { dir, repo };
+}
+
+/**
+ * Fake docker and curl in `dir/bin`. Each call is logged with the EDITION_IMAGE,
+ * EDITION_PORT and COMPOSE_PROJECT_NAME it saw. `fail` is a list of `[shell pattern, status]`; `curlFail` a pattern.
+ */
+function stubs(
+  dir,
+  {
+    fail = [],
+    curlFail,
+    pushOut = `2.3.0-atlas1.4.2: digest: ${SHA} size: 1234\n`,
+    repoDigests = "",
+    running = DIGEST,
+    curl = true,
+  } = {},
+) {
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const log = join(dir, "docker.log");
+  const curlLog = join(dir, "curl.log");
+  writeFileSync(join(dir, "push.out"), pushOut);
+  writeFileSync(join(dir, "repo-digests.out"), repoDigests);
+  writeFileSync(join(dir, "running.out"), `${running}\n`);
+  writeFileSync(
+    join(bin, "docker"),
+    `#!/bin/sh
+printf '%s\\0' "EDITION_IMAGE=\${EDITION_IMAGE-<unset>}" "EDITION_PORT=\${EDITION_PORT-<unset>}" "COMPOSE_PROJECT_NAME=\${COMPOSE_PROJECT_NAME-<unset>}" "$@" >> "${log}"
+printf '\\n' >> "${log}"
+${fail.map(([pattern, status]) => `case "$*" in ${pattern}) exit ${status} ;; esac`).join("\n")}
+case "$*" in
+  *" port atlas 8080") echo 127.0.0.1:6391 ;;
+  *" ps -q atlas") echo cid1 ;;
+  "inspect --format {{.Config.Image}} cid1") cat "${dir}/running.out" ;;
+  "push "*) cat "${dir}/push.out" ;;
+  "image inspect "*) cat "${dir}/repo-digests.out" ;;
+esac
+`,
+  );
+  chmodSync(join(bin, "docker"), 0o755);
+  if (curl) {
+    writeFileSync(
+      join(bin, "curl"),
+      `#!/bin/sh
+echo "$*" >> "${curlLog}"
+${curlFail ? `case "$*" in ${curlFail}) exit 22 ;; esac` : ""}
+printf '{"status":"ready"}'
+`,
+    );
+    chmodSync(join(bin, "curl"), 0o755);
+  }
+  return { bin, log, curlLog };
+}
+
+/** Only the tools the scripts use, without curl. */
+function toolsWithoutCurl(dir) {
+  const tools = join(dir, "tools");
+  mkdirSync(tools);
+  for (const tool of [
+    "cat",
+    "dirname",
+    "grep",
+    "mkdir",
+    "mktemp",
+    "mv",
+    "rm",
+    "sed",
+    "sort",
+    "tail",
+  ]) {
+    const found = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], {
+      encoding: "utf8",
+    }).stdout.trim();
+    symlinkSync(found, join(tools, tool));
+  }
+  return tools;
+}
+
+function run(repo, script, args, { bin, env = {}, path } = {}) {
+  const result = spawnSync("/bin/sh", [join(repo, script), ...args], {
+    encoding: "utf8",
+    cwd: dirname(repo),
+    env: { PATH: path ?? `${bin}:/usr/bin:/bin`, ...env },
+  });
+  return result;
+}
+
+const calls = (log) =>
+  (existsSync(log) ? readFileSync(log, "utf8") : "")
+    .split("\0\n")
+    .filter(Boolean)
+    .map((call) => call.split("\0"));
+const curls = (log) =>
+  existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+const lastLine = (stdout) => stdout.trim().split("\n").at(-1);
+const read = (repo, file) =>
+  existsSync(join(repo, file)) ? readFileSync(join(repo, file), "utf8") : null;
+
+// smoke.sh -------------------------------------------------------------------------------------
+
+test("smoke.sh: the built tag in its own compose project, up --wait, then /health/ready on the published port", () => {
+  const { dir, repo } = edition({
+    files: { ".atlas-release/tag": `${TAG}\n` },
+  });
+  const { bin, log, curlLog } = stubs(dir);
+  const result = run(repo, "smoke.sh", ["--pull", "never"], {
+    bin,
+    env: { ATLAS_SMOKE_PORT: "6391", EDITION_IMAGE: "from-the-shell" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  // The default env file, named from the template folder the script runs in.
+  const env = "deploy/compose/.env";
+  const stack = [
+    "compose",
+    "-p",
+    "acme-atlas-smoke",
+    "--env-file",
+    env,
+    "-f",
+    "deploy/compose/compose.yaml",
+  ];
+  const seen = [
+    `EDITION_IMAGE=${TAG}`,
+    "EDITION_PORT=6391",
+    "COMPOSE_PROJECT_NAME=<unset>",
+  ];
+  assert.deepEqual(calls(log), [
+    [...seen, ...stack, "up", "--wait", "--pull", "never"],
+    [...seen, ...stack, "port", "atlas", "8080"],
+    [...seen, ...stack, "down", "-v", "--remove-orphans"],
+  ]);
+  assert.deepEqual(curls(curlLog), [
+    "-fsS --max-time 10 http://127.0.0.1:6391/health/ready",
+  ]);
+  assert.equal(read(repo, ".atlas-release/ready"), `${TAG}\n`);
+  assert.equal(lastLine(result.stdout), TAG);
+});
+
+test("smoke.sh refuses without a C6 tag, an env file, curl or a project of its own, and starts nothing", () => {
+  const cases = [
+    [{}, [], {}, /no tag: pass <image>:<tag>, or run \.\/build\.sh first/],
+    [
+      {},
+      ["registry.example/acme/acme-atlas:latest"],
+      {},
+      /not a tag of contract C6/,
+    ],
+    [
+      {},
+      ["registry.example/acme/acme-atlas:latest-atlas"],
+      {},
+      /not a tag of contract C6/,
+    ],
+    [{}, ["acme:2.3.0-atlas"], {}, /not a tag of contract C6/],
+    [{}, [DIGEST], {}, /not an image tag/],
+    [{ env: null }, [TAG], {}, /no env file at .*deploy\/compose\/\.env/],
+    [
+      {},
+      [TAG],
+      { ATLAS_SMOKE_PROJECT: "acme-atlas" },
+      /the smoke project acme-atlas is the deployment's own project/,
+    ],
+    // The env file's name as Docker Compose reads it: any case, blanks, a comment, export,
+    // a colon, a quoted value followed by a comment.
+    ...[
+      "COMPOSE_PROJECT_NAME=Acme-Atlas",
+      "COMPOSE_PROJECT_NAME=acme-atlas # prod",
+      "  COMPOSE_PROJECT_NAME =  acme-atlas  ",
+      "export COMPOSE_PROJECT_NAME=acme-atlas",
+      "COMPOSE_PROJECT_NAME: acme-atlas",
+      'COMPOSE_PROJECT_NAME="acme-atlas" # prod',
+      "COMPOSE_PROJECT_NAME='acme-atlas' # prod",
+    ].map((line) => [
+      { env: ENV.replace("COMPOSE_PROJECT_NAME=acme-atlas", line) },
+      [TAG],
+      { ATLAS_SMOKE_PROJECT: "acme-atlas" },
+      /the smoke project acme-atlas is the deployment's own project/,
+    ]),
+    // Any other name must end in -smoke: the stack it names is removed with its volumes.
+    [
+      {},
+      [TAG],
+      { ATLAS_SMOKE_PROJECT: "acme-staging" },
+      /the smoke project acme-staging does not end in -smoke/,
+    ],
+    // The project is not a docker compose option of the smoke run.
+    ...[
+      ["-p", "acme-atlas"],
+      ["-pacme-atlas"],
+      ["--project-name", "acme-atlas"],
+      ["--project-name=acme-atlas"],
+    ].map((options) => [
+      {},
+      [TAG, "--pull", "never", ...options],
+      {},
+      /the smoke project is set by ATLAS_SMOKE_PROJECT, not by a docker compose option/,
+    ]),
+    // No COMPOSE_PROJECT_NAME in the env file: compose.yaml's default, atlas-edition.
+    [
+      { env: ENV.replace("COMPOSE_PROJECT_NAME=acme-atlas\n", "") },
+      [TAG],
+      { ATLAS_SMOKE_PROJECT: "atlas-edition" },
+      /the smoke project atlas-edition is the deployment's own project/,
+    ],
+    // A quoted value names the project without its quotes.
+    [
+      {
+        env: ENV.replace(
+          "COMPOSE_PROJECT_NAME=acme-atlas",
+          'COMPOSE_PROJECT_NAME="acme-atlas"',
+        ),
+      },
+      [TAG],
+      { ATLAS_SMOKE_PROJECT: "acme-atlas" },
+      /the smoke project acme-atlas is the deployment's own project/,
+    ],
+    // A COMPOSE_PROJECT_NAME exported in the shell wins over the env file's.
+    [
+      {},
+      [TAG],
+      { COMPOSE_PROJECT_NAME: "prod", ATLAS_SMOKE_PROJECT: "prod" },
+      /the smoke project prod is the deployment's own project/,
+    ],
+    [{}, [TAG], { curl: false }, /curl not found/],
+  ];
+  for (const [setup, args, options, message] of cases) {
+    const { dir, repo } = edition(setup);
+    const { curl = true, ...env } = options;
+    const { bin, log } = stubs(dir, { curl });
+    const path = curl ? undefined : `${bin}:${toolsWithoutCurl(dir)}`;
+    const result = run(repo, "smoke.sh", args, { bin, env, path });
+    assert.equal(result.status, 2, `${args} ${result.stderr}`);
+    assert.match(result.stderr, message);
+    assert.deepEqual(calls(log), [], "docker was not called");
+    assert.equal(read(repo, ".atlas-release/ready"), null);
+  }
+});
+
+test("smoke.sh: a failed start or smoke request exits 1, removes the stack and records nothing", () => {
+  for (const stub of [
+    { fail: [['*" up --wait"*', 1]] },
+    { curlFail: "*/health/ready" },
+  ]) {
+    const { dir, repo } = edition({
+      files: { ".atlas-release/ready": `${TAG}\n` },
+    });
+    const { bin, log } = stubs(dir, stub);
+    const result = run(repo, "smoke.sh", [TAG], { bin });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(
+      result.stderr,
+      /smoke\.sh: .* failed \(status \d+\); .* is not shown ready/,
+    );
+    const last = calls(log).at(-1);
+    assert.deepEqual(last.slice(-3), ["down", "-v", "--remove-orphans"]);
+    assert.equal(
+      read(repo, ".atlas-release/ready"),
+      null,
+      "the stale ready file is gone",
+    );
+  }
+});
+
+// push.sh --------------------------------------------------------------------------------------
+
+test("push.sh: pushes the tag step 3 showed ready and prints and records its digest", () => {
+  const { dir, repo } = edition({
+    files: {
+      ".atlas-release/tag":
+        "registry.example/acme/acme-atlas:9.9.9-atlas9.9.9\n",
+      ".atlas-release/ready": `${TAG}\n`,
+    },
+  });
+  const { bin, log } = stubs(dir);
+  const result = run(repo, "push.sh", [], { bin });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    calls(log).map((call) => call.slice(3)),
+    [["push", TAG]],
+  );
+  assert.equal(lastLine(result.stdout), DIGEST);
+  assert.equal(read(repo, ".atlas-release/digest"), `${DIGEST}\n`);
+});
+
+test("push.sh: without a digest in docker push's answer, the one digest Docker recorded for the image", () => {
+  const { dir, repo } = edition();
+  const { bin, log } = stubs(dir, {
+    pushOut: "pushed\n",
+    repoDigests: `registry.example/other/acme-atlas@sha256:${"d".repeat(64)}\n${DIGEST}\n`,
+  });
+  const result = run(repo, "push.sh", [TAG], { bin });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(calls(log)[1][3], "image");
+  assert.equal(lastLine(result.stdout), DIGEST);
+  // Two digests for the image: none is chosen.
+  const two = edition();
+  const twoStubs = stubs(two.dir, {
+    pushOut: "pushed\n",
+    repoDigests: `${DIGEST}\n${OLD}\n`,
+  });
+  const refused = run(two.repo, "push.sh", [TAG], { bin: twoStubs.bin });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /was pushed, but Docker names no single digest/);
+  assert.equal(read(two.repo, ".atlas-release/digest"), null);
+});
+
+test("push.sh refuses without a tag that passed step 3, or with a tag not of C6, and pushes nothing", () => {
+  const cases = [
+    [
+      { ".atlas-release/tag": `${TAG}\n` },
+      [],
+      /no tag: pass <image>:<tag>, or run \.\/smoke\.sh first/,
+    ],
+    [
+      {},
+      ["registry.example/acme/acme-atlas:stable"],
+      /not a tag of contract C6/,
+    ],
+    [{}, ["registry.example:5000/acme-atlas"], /not a tag of contract C6/],
+    [
+      {},
+      ["registry.example/acme/acme-atlas:latest-atlas"],
+      /not a tag of contract C6/,
+    ],
+    [{}, [TAG, TAG], /one argument at most/],
+  ];
+  for (const [files, args, message] of cases) {
+    const { dir, repo } = edition({ files });
+    const { bin, log } = stubs(dir);
+    const result = run(repo, "push.sh", args, { bin });
+    assert.equal(result.status, 2, `${args} ${result.stderr}`);
+    assert.match(result.stderr, message);
+    assert.deepEqual(calls(log), []);
+  }
+});
+
+test("push.sh: a failed push exits 1 and leaves no digest, not even an earlier one", () => {
+  const { dir, repo } = edition({
+    files: { ".atlas-release/digest": `${OLD}\n` },
+  });
+  const { bin } = stubs(dir, { fail: [['"push "*', 1]] });
+  const result = run(repo, "push.sh", [TAG], { bin });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /step 4, docker push .* failed \(status 1\)/);
+  assert.equal(read(repo, ".atlas-release/digest"), null);
+});
+
+// deploy/compose/deploy.sh ---------------------------------------------------------------------
+
+test("deploy.sh: EDITION_IMAGE in the env file becomes the digest, the stack comes up, the app runs it and answers", () => {
+  const { dir, repo } = edition({
+    files: { ".atlas-release/digest": `${DIGEST}\n` },
+  });
+  const { bin, log, curlLog } = stubs(dir);
+  const result = run(repo, "deploy/compose/deploy.sh", [], {
+    bin,
+    env: {
+      EDITION_IMAGE: "from-the-shell",
+      EDITION_PORT: "9999",
+      COMPOSE_PROJECT_NAME: "from-the-shell",
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const env = join(repo, "deploy/compose/.env");
+  // Only the EDITION_IMAGE line changed.
+  assert.equal(
+    readFileSync(env, "utf8"),
+    ENV.replace(`EDITION_IMAGE=${OLD}`, `EDITION_IMAGE=${DIGEST}`),
+  );
+  assert.equal(statSync(env).mode & 0o777, 0o600);
+  // The default env file, named from deploy/compose, where the script runs.
+  const stack = ["compose", "--env-file", ".env", "-f", "compose.yaml"];
+  const seen = [
+    "EDITION_IMAGE=<unset>",
+    "EDITION_PORT=<unset>",
+    "COMPOSE_PROJECT_NAME=<unset>",
+  ];
+  assert.deepEqual(calls(log), [
+    [...seen, ...stack, "up", "--wait"],
+    [...seen, ...stack, "ps", "-q", "atlas"],
+    [...seen, "inspect", "--format", "{{.Config.Image}}", "cid1"],
+    [...seen, ...stack, "port", "atlas", "8080"],
+  ]);
+  assert.deepEqual(curls(curlLog), [
+    "-fsS --max-time 10 http://127.0.0.1:6391/api/version",
+    "-fsS --max-time 10 http://127.0.0.1:6391/health/ready",
+  ]);
+  assert.match(result.stderr, new RegExp(`EDITION_IMAGE was ${OLD}`));
+  assert.equal(lastLine(result.stdout), DIGEST);
+});
+
+test("deploy.sh refuses without a digest, with a tag, or without an env file with one EDITION_IMAGE, and changes nothing", () => {
+  const twice = `${ENV}EDITION_IMAGE=${OLD}\n`;
+  const cases = [
+    [
+      {},
+      [],
+      /no digest: pass <image>@sha256:<digest>, or run \.\/push\.sh first/,
+    ],
+    [
+      {},
+      [TAG],
+      /is not a digest: deployments pin <image>@sha256:<64 hex>, never a tag/,
+    ],
+    [
+      {},
+      [`registry.example/acme/acme-atlas@sha256:${"a".repeat(63)}`],
+      /is not <image>@sha256:<64 hex>/,
+    ],
+    [
+      {},
+      [`registry.example/acme/acme-atlas@sha256:${"A".repeat(64)}`],
+      /is not <image>@sha256:<64 hex>/,
+    ],
+    [{}, [`@${SHA}`], /is not <image>@sha256:<64 hex>/],
+    [{ env: null }, [DIGEST], /no env file at .*\.env/],
+    [{ env: twice }, [DIGEST], /has 2 EDITION_IMAGE lines; keep exactly one/],
+    [
+      { env: "EDITION_PORT=8080\n" },
+      [DIGEST],
+      /has 0 EDITION_IMAGE lines; keep exactly one/,
+    ],
+  ];
+  for (const [setup, args, message] of cases) {
+    const { dir, repo } = edition(setup);
+    const before = read(repo, "deploy/compose/.env");
+    const { bin, log } = stubs(dir);
+    const result = run(repo, "deploy/compose/deploy.sh", args, { bin });
+    assert.equal(result.status, 2, `${args} ${result.stderr}`);
+    assert.match(result.stderr, message);
+    assert.deepEqual(calls(log), []);
+    assert.equal(read(repo, "deploy/compose/.env"), before);
+  }
+});
+
+test("deploy.sh: a failed rollout exits 1 and names the command that rolls back", () => {
+  for (const stub of [
+    { fail: [['*" up --wait"*', 1]] },
+    { running: OLD },
+    { curlFail: "*/health/ready" },
+  ]) {
+    const { dir, repo } = edition();
+    const { bin } = stubs(dir, stub);
+    const script = join(repo, "deploy/compose/deploy.sh");
+    const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
+    assert.equal(result.status, 1, result.stderr);
+    assert.ok(
+      result.stderr.includes(`To roll back: ${script} ${OLD}`),
+      result.stderr,
+    );
+  }
+});
+
+test("deploy.sh: a previous EDITION_IMAGE that is no digest is rolled back by hand, not by deploy.sh", () => {
+  for (const previous of ["", TAG]) {
+    const { dir, repo } = edition({
+      env: ENV.replace(`EDITION_IMAGE=${OLD}`, `EDITION_IMAGE=${previous}`),
+    });
+    const { bin } = stubs(dir, { fail: [['*" up --wait"*', 1]] });
+    const script = join(repo, "deploy/compose/deploy.sh");
+    const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
+    assert.equal(result.status, 1, result.stderr);
+    assert.ok(
+      result.stderr.includes(
+        `To roll back: set EDITION_IMAGE=${previous} in ${join(repo, "deploy/compose/.env")} and run docker compose up --wait`,
+      ),
+      result.stderr,
+    );
+    assert.ok(!result.stderr.includes(`${script} `), result.stderr);
+  }
+});
+
+test("deploy.sh refuses an env file that is a symbolic link, and changes neither it nor its target", () => {
+  const { dir, repo } = edition({ env: null, files: { "../real.env": ENV } });
+  symlinkSync(join(dir, "real.env"), join(repo, "deploy/compose/.env"));
+  const { bin, log } = stubs(dir);
+  const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /\.env is a symbolic link/);
+  assert.deepEqual(calls(log), []);
+  assert.ok(lstatSync(join(repo, "deploy/compose/.env")).isSymbolicLink());
+  assert.equal(readFileSync(join(dir, "real.env"), "utf8"), ENV);
+});
+
+test("deploy.sh: an env file with CRLF lines keeps them, and the rollback names the previous digest", () => {
+  const crlf = ENV.replace(/\n/g, "\r\n");
+  const { dir, repo } = edition({ env: crlf });
+  const { bin } = stubs(dir, { fail: [['*" up --wait"*', 1]] });
+  const script = join(repo, "deploy/compose/deploy.sh");
+  const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], { bin });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(
+    readFileSync(join(repo, "deploy/compose/.env"), "utf8"),
+    crlf.replace(`EDITION_IMAGE=${OLD}`, `EDITION_IMAGE=${DIGEST}`),
+  );
+  assert.ok(
+    result.stderr.includes(`To roll back: ${script} ${OLD}\n`),
+    result.stderr,
+  );
+});
+
+test("deploy.sh: ATLAS_ENV_FILE is read from where the command was started", () => {
+  const { dir, repo } = edition({
+    env: null,
+    files: { "../edition.env": ENV },
+  });
+  const { bin, log } = stubs(dir);
+  const result = run(repo, "deploy/compose/deploy.sh", [DIGEST], {
+    bin,
+    env: { ATLAS_ENV_FILE: "edition.env" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(calls(log)[0][5], join(dir, "edition.env"));
+  assert.match(
+    readFileSync(join(dir, "edition.env"), "utf8"),
+    new RegExp(`^EDITION_IMAGE=${DIGEST.replace(/[.]/g, "\\.")}$`, "m"),
+  );
+});

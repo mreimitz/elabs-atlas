@@ -241,43 +241,47 @@ function fakeHosted(f, { missing = new Set() } = {}) {
   return { client, source, calls };
 }
 
+/** One row of the recent store, as the server's recent read gives it. */
+function recentItem({ id, title }) {
+  return {
+    id,
+    kind: "diagram",
+    title,
+    folderId: uuid(),
+    place: "Personal",
+    lastAction: "opened",
+    openedAt: 1,
+    unseen: false,
+    unpublishedChanges: false,
+    changedSinceVisit: false,
+  };
+}
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test("priming loads what is missing, asks each untitled recent once, and lists folders only for a query", async () => {
+test("priming loads what is missing, reads no document for a recent (the server's read names it), and lists folders only for a query", async () => {
   const f = fixture();
-  const gone = uuid();
-  const fake = fakeHosted(f, { missing: new Set([gone]) });
+  const fake = fakeHosted(f);
   ui.configureManaged({ client: fake.client, source: fake.source });
-  ui.resetPaletteTitleRequests();
-  ui.recentManagedStore.set({
+  ui.resetRecent();
+  // A recent no loaded folder lists: its title comes with the server's recent read.
+  ui.recentStore.set({
+    status: "ready",
+    stale: false,
     items: [
-      { id: f.untitled.id, kind: "diagram", openedAt: 3 },
-      { id: gone, kind: "diagram", openedAt: 2 },
-      { id: f.remembered.id, kind: "diagram", openedAt: 1, title: "Old" },
+      recentItem({ id: f.untitled.id, title: "From the recent read" }),
+      recentItem({ id: f.remembered.id, title: "Old" }),
     ],
   });
 
   ui.primeHostedPalette("");
   await settle();
-  assert.deepEqual(fake.calls.sort(), [
-    `get ${f.untitled.id}`,
-    `get ${gone}`,
-    "personal",
-    `published ${gone}`,
-    "shared",
-  ]);
-  // The server's title reaches the recent store; a missing document leaves Recent.
-  const items = ui.recentManagedStore.get().items;
-  assert.equal(
-    items.find((item) => item.id === f.untitled.id)?.title,
-    "Fetched title",
-  );
-  assert.ok(!items.some((item) => item.id === gone));
+  assert.deepEqual(fake.calls.sort(), ["personal", "shared"]);
 
   fake.calls.length = 0;
   ui.primeHostedPalette("");
   await settle();
-  // Now the Personal root's documents (what the hosted Home loads), and no second title read.
+  // Now the Personal root's documents (what the hosted Home loads).
   assert.deepEqual(fake.calls.sort(), [
     `library ${f.personalRoot.id} first`,
     `list mine ${f.personalRoot.id}`,

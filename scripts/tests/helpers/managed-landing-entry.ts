@@ -1,7 +1,7 @@
 // One module graph for the managed Home's landing tests: the recent store, the account
 // storage and the managed client seam the loaders read are the ones the tests prepare.
 export * as landing from "../../../src/managed/managed-landing";
-export * as recent from "../../../src/managed/recent";
+export * as recent from "../../../src/managed/recent-store";
 export * as accountStorage from "../../../src/managed/account-storage";
 export * as pictures from "../../../src/managed/use-managed-compiled";
 export { configureManaged } from "../../../src/managed/store";

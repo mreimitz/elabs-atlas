@@ -48,6 +48,14 @@ import {
   POLICY_ACTIONS,
 } from "../../server/managed/policy.mjs";
 import { SCHEDULER_ACTIONS } from "../../server/managed/scheduler-trigger.mjs";
+import { ASSET_KIND_IDS } from "../../server/managed/asset-kinds.mjs";
+import {
+  RECENT_ACTIONS,
+  RECENT_DEFAULT_LIMIT,
+  RECENT_EXCLUDED_KINDS,
+  RECENT_MAX_LIMIT,
+  requireRecentItem,
+} from "../../server/managed/view-services.mjs";
 import {
   NAME_MAX,
   SETUP_ACTIONS,
@@ -591,6 +599,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/me/inbox",
     "GET /api/v1/me/inbox/unread",
     "GET /api/v1/me/notification-settings",
+    "GET /api/v1/me/recent",
     "GET /api/v1/personal",
     "GET /api/v1/proposals",
     "GET /api/v1/proposals/{proposalId}",
@@ -3492,6 +3501,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "getViewStats",
         "getDocumentUsedIn",
         "visitDocument",
+        // DG-487 (API 1.34.0): verb recent.
+        "listMyRecent",
       ],
     ],
     [
@@ -3503,6 +3514,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "getViewStats",
         "getDocumentUsedIn",
         "visitDocument",
+        // DG-487 (API 1.34.0): verb recent.
+        "listMyRecent",
       ],
     ],
     [
@@ -4113,11 +4126,25 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
   // +1: DG-216 CommentSearchHit.documentKind (the commented document's kind).
   // +2: DG-260 ProductAsset.kind and ProductPicture.kind (a referenced document's kind).
   // +1: DG-301 UnreadableParts.parts[].kind (a part's stored kind).
-  assert.equal(stored.length, 21);
+  // +2: DG-487 RecentItem.kind and listMyRecent's kind query (a recent document's kind:
+  // every stored kind but RECENT_EXCLUDED_KINDS, images and brand templates, owner decision
+  // 2026-11-30).
+  assert.equal(stored.length, 23);
   assert.ok(schemas.ReviewProposal.required.includes("kind"));
   for (const branch of schemas.ReviewProposal.oneOf)
     assert.ok(branch.required.includes("kind"));
-  for (const kinds of stored) assert.deepEqual(kinds, STORED);
+  const recentEnums = new Set([
+    schemas.RecentItem.properties.kind.enum,
+    contract.paths["/api/v1/me/recent"].get.parameters.find(
+      (parameter) => parameter.name === "kind",
+    ).schema.enum,
+  ]);
+  assert.equal(stored.filter((kinds) => recentEnums.has(kinds)).length, 2);
+  const RECENT_KINDS = STORED.filter(
+    (kind) => !RECENT_EXCLUDED_KINDS.includes(kind),
+  );
+  for (const kinds of stored)
+    assert.deepEqual(kinds, recentEnums.has(kinds) ? RECENT_KINDS : STORED);
   // +1: DG-143 UsedInEntry.kind (diagram, component or doc and, DG-256, a
   // product that pins the document; never a catalog entry).
   // +1: DG-143 InboxEntry.part.kind (the part's kind: diagram, component or
@@ -5186,7 +5213,7 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.17.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.18.0");
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5374,4 +5401,112 @@ test("DG-399 A single sign-on routes: the start and the OIDC callback under the 
     assert.equal(operation.operationId, operationId);
     assert.equal(operation["x-work-item"], "DG-399");
   }
+});
+
+// DG-487 (contract 1.34.0, landed after 1.40.0; the DG-401 test pins the version):
+// GET /api/v1/me/recent, the person's recent work, mounted, session only, the closed models
+// the service answers, and the activity facade's verb recent.
+test("DG-487 recent work: listMyRecent mounted, its query, the closed RecentWork model, and MCP activity recent", () => {
+  const op = contract.paths["/api/v1/me/recent"].get;
+  assert.deepEqual(Object.keys(contract.paths["/api/v1/me/recent"]), ["get"]);
+  assert.equal(op.operationId, "listMyRecent");
+  assert.equal(op["x-status"], "implemented");
+  assert.equal(op["x-work-item"], "DG-487");
+  assert.equal(op["x-authorization-action"], "session.read");
+  assert.deepEqual(op.security, [{ managedSession: [] }]);
+  assert.equal(managedRoute("/api/v1/me/recent", "GET")?.name, "me-recent");
+  const parameters = Object.fromEntries(
+    op.parameters.map(resolve).map((p) => [p.name, p]),
+  );
+  assert.deepEqual(Object.keys(parameters).sort(), [
+    "by",
+    "cursor",
+    "kind",
+    "limit",
+  ]);
+  for (const parameter of Object.values(parameters)) {
+    assert.equal(parameter.in, "query");
+    assert.notEqual(parameter.required, true, parameter.name);
+  }
+  assert.deepEqual(
+    [
+      parameters.limit.schema.minimum,
+      parameters.limit.schema.maximum,
+      parameters.limit.schema.default,
+    ],
+    [1, RECENT_MAX_LIMIT, RECENT_DEFAULT_LIMIT],
+  );
+  // Owner decision 2026-11-30: images and brand templates are never recent.
+  assert.deepEqual(RECENT_EXCLUDED_KINDS, ["image", "story-template"]);
+  const recentKinds = ASSET_KIND_IDS.filter(
+    (kind) => !RECENT_EXCLUDED_KINDS.includes(kind),
+  ).sort();
+  assert.deepEqual([...parameters.kind.schema.enum].sort(), recentKinds);
+  assert.deepEqual(
+    [...schemas.RecentItem.properties.kind.enum].sort(),
+    recentKinds,
+  );
+  assert.match(op.description, /owner decision 2026-11-30/);
+  assert.deepEqual(parameters.by.schema.enum, ["assistant"]);
+  const ok = op.responses["200"];
+  assert.equal(ok.headers["Cache-Control"].schema.const, "no-store");
+  assert.equal(resultSchema("listMyRecent"), "#/components/schemas/RecentWork");
+  for (const code of [400, 401, 403, 404, 429, 500, 503])
+    assert.ok(op.responses[code], String(code));
+  for (const code of [
+    "invalid-request",
+    "invalid-cursor",
+    "no view is recorded",
+  ])
+    assert.match(op.description, new RegExp(code));
+  // The model is the service's own answer (view-services.mjs requireRecentItem).
+  assert.equal(schemas.RecentItem.additionalProperties, false);
+  assert.equal(schemas.RecentWork.additionalProperties, false);
+  assert.deepEqual(
+    [...schemas.RecentItem.properties.lastAction.enum],
+    [...RECENT_ACTIONS],
+  );
+  assert.equal(schemas.RecentWork.properties.items.maxItems, RECENT_MAX_LIMIT);
+  const item = {
+    documentId: "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30",
+    kind: "diagram",
+    title: "Payments",
+    folderId: null,
+    place: "",
+    lastAction: "assistant-edited",
+    at: "2026-11-30T12:00:00.000Z",
+    unseen: true,
+    unpublishedChanges: false,
+    changedSinceVisit: false,
+  };
+  requireRecentItem(structuredClone(item));
+  validateManagedModel("RecentWork", { items: [item], nextCursor: null });
+  validateManagedModel("RecentWork", { items: [], nextCursor: "c1" });
+  validateManagedModel("RecentItem", {
+    ...item,
+    folderId: "5a9c2e7b-3d1f-4b6a-8e0c-7f2d4b6a8c31",
+    place: "Personal/Plans",
+    owner: { id: "2b7e4c91-d3a5-4f60-8e1b-7c9a2d5f3e14", displayName: "Eve" },
+  });
+  for (const bad of [
+    { ...item, extra: 1 },
+    { ...item, lastAction: "viewed" },
+    { ...item, kind: "folder" },
+    { ...item, kind: "image" },
+    { ...item, kind: "story-template" },
+    { ...item, title: "" },
+    { ...item, unseen: undefined },
+    { ...item, folderId: "not-a-uuid" },
+  ])
+    assert.throws(() => validateManagedModel("RecentItem", bad));
+  assert.throws(() => validateManagedModel("RecentWork", { items: [] }));
+  // MCP: the activity facade's verb recent reaches the same operation.
+  const tool = contract["x-managed-mcp"].tools.find(
+    (entry) => entry.name === "activity",
+  );
+  assert.ok(tool.operations.includes("listMyRecent"));
+  assert.ok(tool.actions.includes(op["x-authorization-action"]));
+  assert.match(tool.authorization, /recent \(listMyRecent/);
+  assert.match(tool.authorization, /purpose me\.recent/);
+  assert.match(tool.authorization, /records no view/);
 });

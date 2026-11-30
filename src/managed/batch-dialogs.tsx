@@ -38,7 +38,7 @@ import {
 } from "./batch-actions";
 import type { MoveTarget } from "./move-destinations";
 import { DestinationList, MOVE_LABELS, moveErrorMessage } from "./move-dialog";
-import { forgetManagedOpen } from "./recent";
+import { forgetRecent } from "./recent-store";
 import { formatWhen, managesFolder, useManagedSession } from "./session";
 import {
   managedClient,
@@ -323,8 +323,8 @@ export function BatchTrashDialog({
     );
     for (const documentId of result.trashedIds) {
       managedNavActions.forgetDocument(documentId);
-      forgetManagedOpen(documentId);
     }
+    forgetRecent(...result.trashedIds);
     for (const folderId of new Set(targets.map((target) => target.folderId)))
       managedNavActions.refreshFolder(folderId);
     reportBatch(

@@ -7439,7 +7439,7 @@ async function sharedOwnerRowCheck(reader, readerName) {
 }
 
 /**
- * Step 12 (reader open): with nothing opened yet, Dana's Home lists the diagrams published in
+ * Step 12 (reader open): with nothing opened (an empty recent answer), Dana's Home lists the diagrams published in
  * Public most recently (step 10's starters) in place of "Recently opened" (owner request
  * 2026-10-12), and its hero shows the sign-in blueprint drawn on the sheet, as for everyone
  * (owner request 2026-10-17). Then Dana, a named reader of Bea's
@@ -7455,11 +7455,17 @@ async function readerOpenWalk(origin, reader, readerName) {
   if ((await sessionStatus(reader)).status !== 200)
     await signIn(reader, origin, readerName);
   await reader.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
-  // A person who opened nothing: no recent list in this browser (it is per account, in storage).
-  await reader.evaluate(() => {
-    for (const key of Object.keys(localStorage))
-      if (key.startsWith("atlas.managed.recent.")) localStorage.removeItem(key);
-  });
+  // A person who opened nothing. The recent list is the server's (GET /api/v1/me/recent), and
+  // each of the four test people has opened a document by now (Dana's own opening is in
+  // starterWalk), so this page is answered with the empty list a person without views gets;
+  // the real read is checked in the recent-work steps. The route is removed again below.
+  const emptyRecent = (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items: [], nextCursor: null }),
+    });
+  await reader.route("**/api/v1/me/recent**", emptyRecent);
   await reader.reload({ waitUntil: "domcontentloaded" });
   const band = reader.getByRole("region", {
     name: "Recently changed in Public",
@@ -7501,6 +7507,7 @@ async function readerOpenWalk(origin, reader, readerName) {
     reader,
     `${readerName.split(" ")[0].toLowerCase()}-home-public-changes`,
   );
+  await reader.unroute("**/api/v1/me/recent**", emptyRecent);
   await openSidebar(reader);
   await sharedOwnerRowCheck(reader, readerName);
   const id = await openPublished(reader);
@@ -52558,17 +52565,17 @@ async function referencePickerLoadingWalk(origin, { admin, adminName }) {
       host.status === 201,
     `${folder.status} ${folder.body?.code ?? ""} ${diagram.status} ${diagram.body?.code ?? ""} ${host.status} ${host.body?.code ?? ""}`,
   );
-  // Opening the diagram puts it on the recent list.
   await admin.goto(`${origin}/#m/doc/${diagram.body?.id}`, {
     waitUntil: "domcontentloaded",
   });
+  // Opening the diagram puts it on the recent list (DG-487: the server's, from the visit it records).
   await admin.waitForFunction(
-    (id) =>
-      Object.keys(localStorage).some(
-        (key) =>
-          key.startsWith("atlas.managed.recent.") &&
-          (localStorage.getItem(key) ?? "").includes(id),
-      ),
+    async (id) => {
+      const answer = await fetch("/api/v1/me/recent?limit=50");
+      if (!answer.ok) return false;
+      const { items } = await answer.json();
+      return items.some((item) => item.documentId === id);
+    },
     diagram.body?.id,
     { timeout: 60000 },
   );
@@ -54728,15 +54735,15 @@ async function detailsPanelHomeWalk(origin, { admin, adminName }) {
     `${created.status} ${created.body?.code ?? ""}`,
   );
   const id = created.body?.id;
-  // A Home card is a recently opened document: open it once so the per-browser recent list holds it.
+  // A Home card is a recently opened document: open it once so the server's recent list holds it.
   await admin.goto(`${origin}/#m/doc/${id}`, { waitUntil: "domcontentloaded" });
   await admin.waitForFunction(
-    (documentId) =>
-      Object.keys(localStorage).some(
-        (key) =>
-          key.startsWith("atlas.managed.recent.") &&
-          (localStorage.getItem(key) ?? "").includes(documentId),
-      ),
+    async (documentId) => {
+      const answer = await fetch("/api/v1/me/recent?limit=50");
+      if (!answer.ok) return false;
+      const { items } = await answer.json();
+      return items.some((item) => item.documentId === documentId);
+    },
     id,
     { timeout: 60000 },
   );
@@ -54858,18 +54865,19 @@ async function assetCoverWalk(origin, { admin, adminName }) {
       "",
     ].join("\n"),
   );
-  // A Home card is a recently opened document: open each once so the recent list holds it.
+  // A Home card is a recently opened document: open each once so the recent list holds it
+  // (DG-487: the server's list, from the visit it records).
   for (const id of [docId, storyId]) {
     await admin.goto(`${origin}/#m/doc/${id}`, {
       waitUntil: "domcontentloaded",
     });
     await admin.waitForFunction(
-      (documentId) =>
-        Object.keys(localStorage).some(
-          (key) =>
-            key.startsWith("atlas.managed.recent.") &&
-            (localStorage.getItem(key) ?? "").includes(documentId),
-        ),
+      async (documentId) => {
+        const answer = await fetch("/api/v1/me/recent?limit=50");
+        if (!answer.ok) return false;
+        const { items } = await answer.json();
+        return items.some((item) => item.documentId === documentId);
+      },
       id,
       { timeout: 60000 },
     );

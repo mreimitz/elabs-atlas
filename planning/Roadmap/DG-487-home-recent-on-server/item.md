@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Home reads: recent work kept on the server"
 description: "One read returns what a person or their assistant worked on and opened last, from the views and revisions the server already records, on any device, with an MCP tool for the same answer; the browser-only recent list is retired."
 tags: ["roadmap", "DG-487"]
-timestamp: "2026-11-30T18:50:00Z"
-status: "planned"
+timestamp: "2026-11-30T19:20:00Z"
+status: "active"
 release: "unscheduled"
 mcp: "in-item"
 ---

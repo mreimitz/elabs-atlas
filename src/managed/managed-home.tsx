@@ -5,7 +5,7 @@
  * request 2026-10-17), 02 "Recently opened" cover cards (before anything was opened, the newest Public
  * diagrams), 03 the places to go next, and 04 the Personal and "Shared with me" folders.
  * It reads only the managed API: documents, texts and covers come from
- * `use-managed-compiled.ts`, the recent list from `recent.ts` (per signed-in account). A folder
+ * `use-managed-compiled.ts`, the recent list from `recent-store.ts` (the server read of the signed-in person). A folder
  * tile opens the folder in the explorer (DG-153); the Personal and Shared entries of the
  * library band show their area in the sidebar. The library band also
  * links Home's collection pages (Diagrams, Components, Templates, Catalog), the shared browser
@@ -92,7 +92,7 @@ import {
 } from "./managed-landing";
 import { inOpenAreaTree, type FolderListing } from "./library-collections";
 import { NAV_LABELS } from "./navigation";
-import { useRecentManaged, type RecentManaged } from "./recent";
+import { useRecentState, type RecentItem } from "./recent-store";
 import { FolderTileMenu } from "./folder-tile-menu";
 import { offered, useManagedSession } from "./session";
 import { AddStarterContent } from "./starter-content";
@@ -263,7 +263,9 @@ function ManagedHomeScreen() {
   const personal = useManagedNav((s) => s.personal);
   const shared = useManagedNav((s) => s.shared);
   const known = useKnownFolders();
-  const recent = useRecentManaged();
+  const { items: recent, status: recentStatus } = useRecentState();
+  // The server answered (or refused): before that the band shows neither "nothing yet" nor Public.
+  const recentRead = recentStatus === "ready" || recentStatus === "error";
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState<ManagedRecentFilter>("all");
   const [visible, setVisible] = useState(PAGE);
@@ -305,7 +307,9 @@ function ManagedHomeScreen() {
   const name = profile?.displayName ?? session?.subject.displayName;
   // Nothing opened yet: the newest Public diagrams fill the band (owner request 2026-10-12).
   const published = usePublished(
-    managedRecents(recent).length === 0 && offered(session, "publication.read"),
+    recentRead &&
+      managedRecents(recent).length === 0 &&
+      offered(session, "publication.read"),
   );
   const { opened, matching, shown, changes } = managedLanding(
     recent,
@@ -463,7 +467,7 @@ function ManagedHomeScreen() {
                   id={item.id}
                   kind={item.kind}
                   title={item.title}
-                  folderId={item.folderId}
+                  folderId={item.folderId ?? undefined}
                   when={MANAGED_HOME_LABELS.published(
                     dateLabel(Date.parse(item.publishedAt)),
                   )}
@@ -483,14 +487,14 @@ function ManagedHomeScreen() {
                   id={item.id}
                   kind={item.kind}
                   title={item.title}
-                  visibility={item.visibility}
+                  folderId={item.folderId ?? undefined}
                   when={MANAGED_HOME_LABELS.opened(dateLabel(item.openedAt))}
                   whereIs={whereIs}
                 />
               </li>
             ))}
           </ul>
-        ) : (
+        ) : recentRead ? (
           <RecentEmpty
             message={
               opened.length
@@ -498,7 +502,7 @@ function ManagedHomeScreen() {
                 : MANAGED_HOME_LABELS.recentEmpty
             }
           />
-        )}
+        ) : null}
       </RecentBand>
       <LibraryLinks
         eyebrow={MANAGED_HOME_LABELS.libraryEyebrow}
@@ -678,7 +682,7 @@ function RecentCard({
   whereIs,
 }: {
   id: string;
-  kind: RecentManaged["kind"];
+  kind: RecentItem["kind"];
   title?: string;
   visibility?: ManagedDocument["visibility"];
   folderId?: string;

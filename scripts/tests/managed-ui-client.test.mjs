@@ -259,8 +259,27 @@ test("guard enums match the contract", () => {
   };
   visit(contract);
   assert.ok(storedKindEnums.length > 1);
+  // DG-487: recent work's two kind lists (RecentItem.kind and listMyRecent's kind query)
+  // are every stored kind but images and brand templates (owner decision 2026-11-30).
+  const recentKindEnums = new Set([
+    props("RecentItem").kind.enum,
+    contract.paths["/api/v1/me/recent"].get.parameters.find(
+      (parameter) => parameter.name === "kind",
+    ).schema.enum,
+  ]);
+  assert.equal(
+    storedKindEnums.filter((kinds) => recentKindEnums.has(kinds)).length,
+    2,
+  );
   for (const kinds of storedKindEnums)
-    assert.deepEqual([...guards.DOCUMENT_KINDS], kinds);
+    assert.deepEqual(
+      recentKindEnums.has(kinds)
+        ? guards.DOCUMENT_KINDS.filter(
+            (kind) => kind !== "image" && kind !== "story-template",
+          )
+        : [...guards.DOCUMENT_KINDS],
+      kinds,
+    );
   assert.ok(guards.DOCUMENT_KINDS.includes("doc"));
   assert.deepEqual([...guards.VISIBILITIES], props("Document").visibility.enum);
   assert.deepEqual([...guards.ACCESS_MODES], props("Folder").accessMode.enum);

@@ -43,6 +43,9 @@ import {
   parseRenderSnapshot,
   parseRevision,
   parseRevisionPage,
+  parseRecentWork,
+  type RecentWorkItem,
+  type DocumentKind,
   parseGrantPage,
   parseShareEmailResult,
   parseMovePreview,
@@ -805,6 +808,16 @@ export interface ManagedClient {
     documentId: string,
     options?: ListOptions,
   ): Promise<Page<ManagedRevision>>;
+  /**
+   * `GET /me/recent` (DG-487): what the signed-in person, or an assistant acting as them, worked
+   * on and opened last, newest first, one row per document. `by: "assistant"` keeps assistant edits.
+   */
+  listRecent(
+    query?: {
+      kind?: DocumentKind;
+      by?: "assistant";
+    } & ListOptions,
+  ): Promise<Page<RecentWorkItem>>;
   getRevision(
     documentId: string,
     revisionId: string,
@@ -2230,6 +2243,12 @@ export function createManagedClient(
           ...(lastEventId ? { "Last-Event-ID": lastEventId } : {}),
         },
       }),
+    listRecent: async ({ kind, by, cursor, limit, signal } = {}) =>
+      get(
+        `${V1}/me/recent${query({ kind, by, cursor, limit })}`,
+        parseRecentWork,
+        signal,
+      ),
     listRevisions: async (documentId, { cursor, limit, signal } = {}) =>
       get(
         `${V1}/documents/${id(documentId)}/revisions${query({ cursor, limit })}`,

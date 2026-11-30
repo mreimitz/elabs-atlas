@@ -245,7 +245,7 @@ export const publishedItem = (p, facts) => {
     displayMetadata: { ...p.displayMetadata },
   };
 };
-function visibleFolderId(facts, actor, now, id) {
+export function visibleFolderId(facts, actor, now, id) {
   return id !== null &&
     policyDecision(facts, actor, now, "folder.read", {
       kind: "folder",
@@ -260,7 +260,7 @@ function visibleFolderId(facts, actor, now, id) {
  * first ancestor they may not read or the facts do not hold. Their own
  * Personal root reads "Personal", as workspace_tree names it.
  */
-function visibleFolderPath(facts, actor, now, id) {
+export function visibleFolderPath(facts, actor, now, id) {
   const names = [];
   const seen = new Set();
   for (let at = id; at !== null && names.length < 64 && !seen.has(at);) {

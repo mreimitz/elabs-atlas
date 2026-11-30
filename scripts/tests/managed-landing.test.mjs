@@ -1,7 +1,7 @@
 /**
  * The managed Home in the landing parts' design (owner decision of 2026-10-06): what it lists
- * (`managed-landing.ts`), the cover shape of any YAML (`diagram-shape.ts`), the recent list kept
- * per signed-in account (`recent.ts` over `account-storage.ts`) and the card
+ * (`managed-landing.ts`), the cover shape of any YAML (`diagram-shape.ts`), the browser's retired
+ * recent value (`account-storage.ts`) and the card
  * loaders (`use-managed-compiled.ts`) against a fake managed client: snapshot first, revision
  * fallback, cached by revision, never the editor's component files, at most two card loads at
  * once, aborts ignored. No browser, no request.
@@ -26,8 +26,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const { theme } = loadOrganizationPack({ log: null }).manifest;
 const THEME_PREFERENCE = `${theme.storagePrefix}-theme-preference`;
 
-// A browser's localStorage (with `key`/`length`, which sign-out's cleanup walks) and the
-// `storage` event another tab of the same account sends.
+// A browser's localStorage (with `key`/`length`, which sign-out's cleanup walks).
 const storage = new Map();
 globalThis.localStorage = {
   getItem: (key) => (storage.has(key) ? storage.get(key) : null),
@@ -38,17 +37,12 @@ globalThis.localStorage = {
     return storage.size;
   },
 };
-const storageListeners = [];
 globalThis.window = {
   location: { hash: "#home", pathname: "/", search: "", origin: "http://x" },
-  addEventListener(type, listener) {
-    if (type === "storage") storageListeners.push(listener);
-  },
+  addEventListener() {},
   removeEventListener() {},
   localStorage: globalThis.localStorage,
 };
-const otherTabWrote = (key) =>
-  storageListeners.forEach((listener) => listener({ key }));
 
 const ui = (
   await runnerImport(`${root}/scripts/tests/helpers/managed-landing-entry.ts`, {
@@ -67,7 +61,7 @@ const keyOf = (account) =>
 function reset() {
   accountStorage.setStorageAccount(null);
   storage.clear();
-  recent.recentManagedStore.set({ items: [] });
+  recent.resetRecent();
   pictures.clearManagedCompiledCache();
 }
 
@@ -103,16 +97,7 @@ test("DG-256: the Products chip lists the opened product files only", () => {
 test("Recently opened: All, Diagrams, Components and (DG-256) Products; never a catalog entry, and the one opened last too", () => {
   assert.deepEqual(
     landing.MANAGED_RECENT_FILTERS.map(([value]) => value),
-    [
-      "all",
-      "diagram",
-      "component",
-      "doc",
-      "story",
-      "image",
-      "project",
-      "product",
-    ],
+    ["all", "diagram", "component", "doc", "story", "project", "product"],
   );
   const ids = Array.from({ length: 9 }, () => uuid());
   const recents = [
@@ -215,7 +200,7 @@ test("before anything was opened, the band lists the newest Public diagrams; nev
   );
   // Without the Public folders loaded, nothing proves a document is in Public.
   assert.deepEqual(landing.publicChanges(items, [shared]), []);
-  assert.equal(landing.PUBLIC_CHANGES_LIMIT, recent.RECENT_LIMIT);
+  assert.equal(landing.PUBLIC_CHANGES_LIMIT, 12);
 });
 
 test("with nothing opened, the band lists every newest Public diagram; once something was opened, none", () => {
@@ -353,165 +338,35 @@ test("shapeOfYaml reads v0 and v1 documents and never throws", () => {
   }
 });
 
-// ── Recent documents per signed-in account ──────────────────────────────────────────────
+// ── What the browser stored before the server kept the recent list (DG-487) ─────────────
 
-test("recents survive a reload per account, store only IDs, kinds and times, and leave at sign-out", () => {
+test("the next sign-in removes the retired recent value of every account; sign-out still clears the rest", () => {
   reset();
-  const [d1, d2, d3] = [uuid(), uuid(), uuid()];
-  // Before a managed session: memory only, nothing stored.
-  recent.recordManagedOpen(
-    { id: d1, title: "Before", visibility: "shared" },
-    1,
+  const [d1, d2] = [uuid(), uuid()];
+  storage.set(
+    keyOf(ACCOUNT_A),
+    JSON.stringify([{ id: d1, kind: "diagram", openedAt: 10 }]),
   );
-  assert.equal(storage.size, 0);
-
-  accountStorage.setStorageAccount(ACCOUNT_A);
-  assert.deepEqual(
-    recent.recentManagedStore.get().items,
-    [],
-    "account A has none yet",
+  storage.set(
+    keyOf(ACCOUNT_B),
+    JSON.stringify([{ id: d2, kind: "component", openedAt: 20 }]),
   );
-  recent.recordManagedOpen(
-    { id: d1, title: "Secret plan", visibility: "private", kind: "diagram" },
-    10,
-  );
-  recent.recordManagedOpen(
-    { id: d2, title: "Gateway", visibility: "shared", kind: "component" },
-    20,
-  );
-  assert.deepEqual(JSON.parse(storage.get(keyOf(ACCOUNT_A))), [
-    { id: d2, kind: "component", openedAt: 20 },
-    { id: d1, kind: "diagram", openedAt: 10 },
-  ]);
-  assert.doesNotMatch(
-    storage.get(keyOf(ACCOUNT_A)),
-    /Secret plan|Gateway|private|shared/,
-  );
-  // This tab still knows the titles.
-  assert.equal(recent.recentManagedStore.get().items[1].title, "Secret plan");
-
-  // Another account on this browser: its own (empty) list, never A's.
-  accountStorage.setStorageAccount(ACCOUNT_B);
-  assert.deepEqual(recent.recentManagedStore.get().items, []);
-  recent.recordManagedOpen({ id: d3, title: "B's", visibility: "shared" }, 30);
-  assert.deepEqual(JSON.parse(storage.get(keyOf(ACCOUNT_B))), [
-    { id: d3, kind: "diagram", openedAt: 30 },
-  ]);
-
-  // Back to A (a reload): IDs and times from storage, no title until the server answers.
-  accountStorage.setStorageAccount(ACCOUNT_A);
-  assert.deepEqual(recent.recentManagedStore.get().items, [
-    { id: d2, kind: "component", openedAt: 20 },
-    { id: d1, kind: "diagram", openedAt: 10 },
-  ]);
-  recent.noteManagedTitle({
-    id: d1,
-    title: "Secret plan",
-    visibility: "private",
-    kind: "diagram",
-  });
-  assert.equal(recent.recentManagedStore.get().items[1].title, "Secret plan");
-  assert.doesNotMatch(storage.get(keyOf(ACCOUNT_A)), /Secret plan/);
-
-  // Forgetting a document that is gone updates storage too.
-  recent.forgetManagedOpen(d2);
-  assert.deepEqual(JSON.parse(storage.get(keyOf(ACCOUNT_A))), [
-    { id: d1, kind: "diagram", openedAt: 10 },
-  ]);
-
-  // Sign-out: every managed account's list leaves this browser; other keys stay.
+  // Another stored value of the account stays: only the recent list was retired.
+  const tabs = `atlas.managed.tabs.v1:${TENANT}:${SUBJECT}`;
+  storage.set(tabs, "[]");
   storage.set(THEME_PREFERENCE, theme.schemes.dark);
+
+  accountStorage.setStorageAccount(ACCOUNT_A);
+  assert.equal(storage.has(keyOf(ACCOUNT_A)), false, "the account's own value");
+  assert.equal(storage.has(keyOf(ACCOUNT_B)), false, "another account's value");
+  assert.equal(storage.has(tabs), true);
+  assert.equal(storage.has(THEME_PREFERENCE), true);
+
+  // Sign-out: every managed account's stored state leaves this browser; other keys stay.
   // DG-261: the Projects board's filters leave at sign-out too.
   storage.set("atlas.projects.filters", '{"account":"a","filters":{}}');
   accountStorage.clearAccountStorage();
   assert.deepEqual([...storage.keys()], [THEME_PREFERENCE]);
-  accountStorage.setStorageAccount(null);
-  accountStorage.setStorageAccount(ACCOUNT_A);
-  assert.deepEqual(recent.recentManagedStore.get().items, []);
-  reset();
-});
-
-test("a stored list is read defensively: valid entries only, once each, newest first, at most 12", () => {
-  reset();
-  const ids = Array.from({ length: 15 }, () => uuid());
-  storage.set(
-    keyOf(ACCOUNT_A),
-    JSON.stringify([
-      { id: "not-a-uuid", kind: "diagram", openedAt: 99 },
-      { id: ids[0], kind: "spreadsheet", openedAt: 98 },
-      { id: ids[1], kind: "diagram", openedAt: "yesterday" },
-      { id: ids[2], kind: "diagram", openedAt: 5, title: "Smuggled" },
-      { id: ids[2], kind: "diagram", openedAt: 4 },
-      null,
-      "text",
-      ...ids
-        .slice(3)
-        .map((id, n) => ({ id, kind: "component", openedAt: 50 + n })),
-    ]),
-  );
-  accountStorage.setStorageAccount(ACCOUNT_A);
-  const items = recent.recentManagedStore.get().items;
-  assert.equal(items.length, 12);
-  assert.deepEqual(items[0], { id: ids[14], kind: "component", openedAt: 61 });
-  assert.equal(items.at(-1).id, ids[3], "the oldest kept entry");
-  assert.equal(
-    items.some((item) => item.id === ids[2]),
-    false,
-    "the 13th valid entry, the oldest, is dropped",
-  );
-  assert.equal(new Set(items.map((item) => item.id)).size, 12);
-
-  // Only the first copy of an ID counts, and a stored title is never read.
-  storage.set(
-    keyOf(ACCOUNT_A),
-    JSON.stringify([
-      { id: ids[2], kind: "diagram", openedAt: 5, title: "Smuggled" },
-      { id: ids[2], kind: "component", openedAt: 9 },
-    ]),
-  );
-  accountStorage.setStorageAccount(null);
-  accountStorage.setStorageAccount(ACCOUNT_A);
-  assert.deepEqual(recent.recentManagedStore.get().items, [
-    { id: ids[2], kind: "diagram", openedAt: 5 },
-  ]);
-
-  // Garbage, or no list at all: an empty list.
-  storage.set(keyOf(ACCOUNT_B), "{not json");
-  accountStorage.setStorageAccount(ACCOUNT_B);
-  assert.deepEqual(recent.recentManagedStore.get().items, []);
-  storage.set(keyOf(ACCOUNT_B), JSON.stringify({ items: [] }));
-  accountStorage.setStorageAccount(null);
-  accountStorage.setStorageAccount(ACCOUNT_B);
-  assert.deepEqual(recent.recentManagedStore.get().items, []);
-  reset();
-});
-
-test("another tab of the same account updates the list and keeps this tab's titles", () => {
-  reset();
-  const [d1, d2] = [uuid(), uuid()];
-  accountStorage.setStorageAccount(ACCOUNT_A);
-  recent.recordManagedOpen({ id: d1, title: "Mine", visibility: "shared" }, 10);
-  // The other tab opened d2 and wrote the account's list.
-  storage.set(
-    keyOf(ACCOUNT_A),
-    JSON.stringify([
-      { id: d2, kind: "diagram", openedAt: 20 },
-      { id: d1, kind: "diagram", openedAt: 10 },
-    ]),
-  );
-  otherTabWrote(keyOf(ACCOUNT_A));
-  const items = recent.recentManagedStore.get().items;
-  assert.deepEqual(
-    items.map((item) => [item.id, item.title]),
-    [
-      [d2, undefined],
-      [d1, "Mine"],
-    ],
-  );
-  // An unrelated key changes nothing.
-  storage.set(keyOf(ACCOUNT_A), "[]");
-  otherTabWrote(THEME_PREFERENCE);
-  assert.equal(recent.recentManagedStore.get().items.length, 2);
   reset();
 });
 
@@ -718,11 +573,25 @@ test("without a snapshot a cover falls back to the head revision, with no compon
   reset();
 });
 
-test("a document that is gone or refused leaves Recent; a passing outage does not", async () => {
+test("a document that is gone or refused leaves Recent and the list is read again; a passing outage does not", async () => {
   reset();
   const [gone, refused, busy] = [uuid(), uuid(), uuid()];
-  for (const [n, id] of [gone, refused, busy].entries())
-    recent.recordManagedOpen({ id, title: `T${n}`, visibility: "shared" }, n);
+  recent.recentStore.set({
+    status: "ready",
+    stale: false,
+    items: [gone, refused, busy].map((id, n) => ({
+      id,
+      kind: "diagram",
+      title: `T${n}`,
+      folderId: uuid(),
+      place: "Personal",
+      lastAction: "opened",
+      openedAt: n,
+      unseen: false,
+      unpublishedChanges: false,
+      changedSinceVisit: false,
+    })),
+  });
   const client = fakeClient({
     [refused]: new ui.ManagedApiError(403, "forbidden", "No."),
     [busy]: new ui.ManagedApiError(503, "service-unavailable", "Later."),
@@ -733,9 +602,10 @@ test("a document that is gone or refused leaves Recent; a passing outage does no
       pictures.loadManagedCover(id, new AbortController().signal),
     );
   assert.deepEqual(
-    recent.recentManagedStore.get().items.map((item) => item.id),
+    recent.recentStore.get().items.map((item) => item.id),
     [busy],
   );
+  assert.equal(recent.recentStore.get().stale, true, "the server read follows");
   reset();
 });
 
@@ -775,11 +645,10 @@ function publishedBody(title) {
   };
 }
 
-test("a reader's cover is the current publication: the author read is refused, the published read draws it and Recent keeps it", async () => {
+test("a reader's cover is the current publication: the author read is refused and the published read draws it", async () => {
   reset();
   const read = publishedBody("Bea's landscape");
   const { id } = read.document;
-  recent.recordManagedOpen({ id, title: "Old", visibility: "shared" }, 1);
   const client = fakeClient({}, { published: { [id]: read } });
   ui.configureManaged({ client });
   const picture = await pictures.loadManagedCover(
@@ -798,12 +667,6 @@ test("a reader's cover is the current publication: the author read is refused, t
     client.calls.map(([name]) => name),
     ["getDocument", "getPublishedDocument"],
   );
-  // The reader's title reaches Recent, which keeps the document.
-  assert.deepEqual(
-    recent.recentManagedStore.get().items.map((item) => [item.id, item.title]),
-    [[id, "Bea's landscape"]],
-  );
-
   // A library entry not read yet draws from its publication's pinned snapshot.
   const other = publishedBody("Library entry");
   const reader = fakeClient(
@@ -1008,8 +871,14 @@ test("card previews resolve pinned component metadata without reading or changin
   reset();
 });
 
-test("Recently opened: documents, stories, images and projects have discoverable kind filters", () => {
-  const kinds = ["doc", "story", "image", "project"];
+test("Recently opened: documents, stories and projects have discoverable kind filters; images and brand templates none (owner 2026-11-30)", () => {
+  assert.equal(
+    landing.MANAGED_RECENT_FILTERS.some(
+      ([id]) => id === "image" || id === "story-template",
+    ),
+    false,
+  );
+  const kinds = ["doc", "story", "project"];
   const recents = kinds.map((kind, index) => entry(uuid(), kind, 40 - index));
   for (const kind of kinds) {
     assert.ok(

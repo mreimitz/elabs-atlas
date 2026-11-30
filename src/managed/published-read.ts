@@ -16,7 +16,6 @@ import type {
   ManagedDocument,
   ManagedRevision,
   PublishedDocument,
-  PublishedDocumentItem,
 } from "./guards";
 
 export const PUBLISHED_READ_LABELS = {
@@ -102,17 +101,5 @@ export function publishedDocumentView(published: PublishedDocument): {
       reviewBasePublicationId: null,
       author: publication.author,
     },
-  };
-}
-
-/** A listing entry as the recent list records it (a published document is never private). */
-export function publishedRecent(
-  item: PublishedDocumentItem,
-): Pick<ManagedDocument, "id" | "title" | "visibility" | "kind"> {
-  return {
-    id: item.id,
-    title: item.title,
-    visibility: "shared",
-    kind: item.kind,
   };
 }

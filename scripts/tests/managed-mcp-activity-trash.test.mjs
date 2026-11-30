@@ -23,6 +23,7 @@ import { classifyMessage } from "../../server/managed/mcp/protocol.mjs";
 import { compileInput } from "../../server/managed/mcp/schemas.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { NOTIFICATION_EVENTS } from "../../server/managed/notification-services.mjs";
+import { viewedBy } from "../../server/managed/mcp/stats-tools.mjs";
 import { restoreDeletedFolderError } from "../../server/managed/routes/deleted.mjs";
 import {
   domainError,
@@ -83,7 +84,9 @@ function recorder({ fail = {} } = {}) {
       personalActivity: method("personalActivity", { days: [] }),
     },
     viewStats: {
+      ...paged,
       forDocuments: method("forDocuments", { window: "30d", items: [] }),
+      recent: method("recent", page([{ documentId: DOC }])),
     },
     usedIn: { ...paged, usedIn: method("usedIn", page([{ id: OTHER }])) },
     readerMarks: { visit: method("visit", { first: true, changes: [] }) },
@@ -146,7 +149,7 @@ const answer = (mapper, error) => {
 test("activity and trash follow the convention in group documents", () => {
   const all = tools(recorder());
   const expected = {
-    activity: ["document", "mine", "views", "used-in", "visit"],
+    activity: ["document", "mine", "views", "used-in", "visit", "recent"],
     trash: ["folders", "folder", "restore-folder"],
   };
   for (const [name, verbs] of Object.entries(expected)) {
@@ -162,7 +165,7 @@ test("activity and trash follow the convention in group documents", () => {
     assert.equal(tool.annotations.readOnlyHint, false, name);
   }
   // visit records a view and moves the person's marks: a write.
-  for (const verb of ["document", "mine", "views", "used-in"])
+  for (const verb of ["document", "mine", "views", "used-in", "recent"])
     assert.equal(all.activity.writeFor({ verb }), false, verb);
   assert.equal(all.activity.writeFor({ verb: "visit" }), true);
   assert.equal(all.trash.writeFor({ verb: "folders" }), false);
@@ -224,6 +227,7 @@ test("activity reads refuse as their routes: not-found, forbidden, unavailable",
     ["mine", "personalActivity", {}],
     ["views", "forDocuments", { documentIds: [DOC] }],
     ["used-in", "usedIn", { documentId: DOC }],
+    ["recent", "recent", {}],
   ])
     for (const code of ["not-found", "forbidden", "invalid-input"]) {
       const error = new StoreError(code);
@@ -280,6 +284,134 @@ test("activity arguments are bounded before any call", () => {
     false,
   );
   assert.equal(valid(activity, { verb: "nope" }), false);
+});
+
+// DG-487: recent is GET /api/v1/me/recent through the same view statistics adapter, paged with
+// the route's sealed cursor (purpose me.recent, bound to kind and by), and it records no view.
+test("recent calls the view statistics adapter's recent as GET /me/recent does and records no view", async () => {
+  const adapters = recorder();
+  const { activity } = tools(adapters);
+  assert.deepEqual(await run(activity, { verb: "recent" }), {
+    verb: "recent",
+    items: [{ documentId: DOC }],
+    nextCursor: null,
+  });
+  await run(activity, {
+    verb: "recent",
+    kind: "doc",
+    by: "assistant",
+    limit: 5,
+  });
+  // Only the adapter's recent: no visit, no view count, nothing else.
+  assert.deepEqual(adapters.calls, [
+    [
+      "recent",
+      { actor: ACTOR, kind: null, by: null, position: null, limit: 9 },
+    ],
+    [
+      "recent",
+      { actor: ACTOR, kind: "doc", by: "assistant", position: null, limit: 5 },
+    ],
+  ]);
+  assert.equal(activity.mapErrorFor({ verb: "recent" }), domainError);
+  // activity is not a read tool whose answer records an MCP view.
+  assert.equal(
+    viewedBy("activity", { verb: "recent" }, { items: [{ documentId: DOC }] }),
+    null,
+  );
+
+  // A continuation keeps the first page's limit and filters; another filter
+  // or limit with the same cursor is the route's invalid-cursor.
+  const calls = [];
+  const more = tools({
+    ...recorder(),
+    viewStats: {
+      ...paged,
+      recent: async (input) => {
+        calls.push(input);
+        return input.position === null
+          ? {
+              items: [{ documentId: DOC }],
+              nextPosition: { us: "1", id: DOC },
+              exhausted: false,
+              policyVersion: "1",
+            }
+          : page([{ documentId: OTHER }]);
+      },
+    },
+  }).activity;
+  const first = await run(more, { verb: "recent", kind: "doc", limit: 3 });
+  assert.equal(typeof first.nextCursor, "string");
+  assert.deepEqual(
+    await run(more, { verb: "recent", kind: "doc", cursor: first.nextCursor }),
+    { verb: "recent", items: [{ documentId: OTHER }], nextCursor: null },
+  );
+  assert.deepEqual(calls.at(-1), {
+    actor: ACTOR,
+    kind: "doc",
+    by: null,
+    position: { us: "1", id: DOC },
+    limit: 3,
+  });
+  for (const args of [
+    { kind: "diagram", cursor: first.nextCursor },
+    { kind: "doc", by: "assistant", cursor: first.nextCursor },
+    { kind: "doc", limit: 4, cursor: first.nextCursor },
+  ]) {
+    const error = await run(more, { verb: "recent", ...args }).catch(
+      (failure) => failure,
+    );
+    assert.equal(
+      answer(domainError, error).code,
+      "invalid-cursor",
+      JSON.stringify(args),
+    );
+  }
+
+  // A view statistics adapter without recent (no pagination composed): the route's 503.
+  const { activity: without } = tools({
+    ...recorder(),
+    viewStats: { forDocuments: async () => ({ window: "30d", items: [] }) },
+  });
+  const missing = await run(without, { verb: "recent" }).catch((e) => e);
+  assert.deepEqual(answer(domainError, missing), {
+    status: 503,
+    code: "service-unavailable",
+  });
+});
+
+test("recent arguments are bounded before any call", () => {
+  const { activity } = tools(recorder());
+  assert.equal(valid(activity, { verb: "recent" }), true);
+  // limit is the facade's shared paging argument (1 to 100); the service
+  // refuses 51 to 100 as invalid-request, as the route does (DB suite
+  // managed-recent-work).
+  assert.equal(
+    valid(activity, {
+      verb: "recent",
+      limit: 50,
+      kind: "doc",
+      by: "assistant",
+    }),
+    true,
+  );
+  for (const bad of [
+    { limit: 0 },
+    { limit: 101 },
+    { limit: "9" },
+    { kind: "folder" },
+    // Recent never lists images or brand templates (owner decision 2026-11-30).
+    { kind: "image" },
+    { kind: "story-template" },
+    { by: "me" },
+    { cursor: "" },
+    { documentId: DOC },
+  ])
+    assert.equal(
+      valid(activity, { verb: "recent", ...bad }),
+      false,
+      JSON.stringify(bad),
+    );
 });
 
 test("visit goes through the MCP reader mark adapter with the route's writeError", async () => {
@@ -550,6 +682,7 @@ test("composition offers activity and trash over its route adapters", async () =
     ["activity", { verb: "views", documentIds: [DOC] }],
     ["activity", { verb: "used-in", documentId: DOC }],
     ["activity", { verb: "visit", documentId: DOC, revisionId: REVISION }],
+    ["activity", { verb: "recent" }],
     ["trash", { verb: "folders" }],
     ["trash", { verb: "folder", folderId: FOLDER }],
     ["inbox", { verb: "watch", documentId: DOC }],
@@ -571,6 +704,7 @@ test("the contract lists activity, trash and the inbox choices with their operat
     "getViewStats",
     "getDocumentUsedIn",
     "visitDocument",
+    "listMyRecent",
   ]);
   assert.deepEqual(byName("trash").operations, [
     "listDeletedFolders",

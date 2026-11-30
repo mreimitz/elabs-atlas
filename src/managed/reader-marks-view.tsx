@@ -27,6 +27,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Info, X } from "lucide-react";
+import { invalidateRecent } from "./recent-store";
 import {
   Button,
   Dialog,
@@ -128,6 +129,8 @@ export function createReaderVisits(
         answers.set(key, answer);
       }
       void answer.then((shown) => {
+        // The server recorded the visit (what Home lists as recently opened): read that list again.
+        if (shown) invalidateRecent();
         // A late answer for a page no longer shown is kept, not shown.
         if (!shown || current !== key) return;
         store.set({

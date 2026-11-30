@@ -1,6 +1,6 @@
 /**
  * Per-account browser storage for the managed UI (owner decision of 2026-10-06): what one
- * signed-in person opened (recent diagrams, open tabs) survives a reload, keyed by tenant and
+ * signed-in person kept open (tabs, filters) survives a reload, keyed by tenant and
  * subject so another account on this browser never reads it, and is removed at sign-out. Only
  * document IDs and times are stored here, never titles or diagram text.
  */
@@ -18,7 +18,26 @@ export function setStorageAccount(
   const next = subject ? `${subject.tenantId}:${subject.id}` : null;
   if (next === account) return;
   account = next;
+  if (next) removeRetiredRecent();
   listeners.forEach((listener) => listener());
+}
+
+/**
+ * DG-487: the recent list lives on the server now. What older versions stored in this browser
+ * under the account storage name `recent` (`atlas.managed.recent.v1:<account>`) leaves at the
+ * next sign-in, for every account that stored it here.
+ */
+function removeRetiredRecent(): void {
+  try {
+    const retired: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const name = localStorage.key(index);
+      if (name?.startsWith(`${PREFIX}recent.v1:`)) retired.push(name);
+    }
+    retired.forEach((name) => localStorage.removeItem(name));
+  } catch {
+    // Storage blocked or absent: nothing was stored either.
+  }
 }
 
 /** The signed-in managed account as `tenantId:subjectId`, or null (DG-278 kept edits). */

@@ -22,11 +22,7 @@ import { managedPath } from "../state/managed-path";
 import type { EntryMatch } from "../spec/search-fields";
 import type { DocumentKind, ManagedFolder } from "./guards";
 import { allDocuments, hitMatch, searchWords } from "./library-collections";
-import {
-  recentManagedStore,
-  useRecentManaged,
-  type RecentManaged,
-} from "./recent";
+import { useRecent, type RecentItem } from "./recent-store";
 import {
   knownFolders,
   managedNavActions,
@@ -35,7 +31,6 @@ import {
   useKnownFolders,
   useManagedNav,
 } from "./store";
-import { readManagedDocument } from "./use-managed-compiled";
 import {
   answersQuery,
   mergeTitleHits,
@@ -72,8 +67,8 @@ export interface PaletteHit {
 }
 
 export interface PaletteDocumentsInput {
-  recent: readonly (Pick<RecentManaged, "id" | "title"> &
-    Partial<Pick<RecentManaged, "kind">>)[];
+  recent: readonly (Pick<RecentItem, "id" | "title"> &
+    Partial<Pick<RecentItem, "kind">>)[];
   documents: Readonly<
     Record<string, { items: readonly FolderListing[] } | undefined>
   >;
@@ -92,8 +87,7 @@ const byTitle = (a: PaletteHit, b: PaletteHit) =>
 
 /**
  * Recents first (their store order, newest first), then every other listed document by title;
- * once each, without the excluded paths. A recent whose title nobody has told this tab yet is
- * left out until the server supplies it (`primeHostedPalette`).
+ * once each, without the excluded paths.
  */
 export function paletteDocuments({
   recent,
@@ -142,14 +136,11 @@ export function paletteDocuments({
   return out;
 }
 
-/** Recents whose title this tab asked the server for already (once each per page load). */
-const titlesAsked = new Set<string>();
-
 /**
  * The bounded loads behind the list, each started only when missing: the Personal and Shared
- * areas and the Personal root's documents (what the hosted Home loads), the title of a recent
- * document after a reload (at most `RECENT_LIMIT` reads, once each), and — once a query is
- * typed — the first page of every known folder, as the sidebar search does.
+ * areas and the Personal root's documents (what the hosted Home loads), and — once a query is
+ * typed — the first page of every known folder, as the sidebar search does. A recent document
+ * needs no read of its own: the server's recent read carries its title.
  */
 export function primeHostedPalette(query: string): void {
   const state = managedNavStore.get();
@@ -159,26 +150,12 @@ export function primeHostedPalette(query: string): void {
     state.personal.area?.status === "ready" ? state.personal.area : null;
   if (area && !state.documents[area.root.id])
     void managedNavActions.loadDocuments(area.root.id);
-  const listed = new Set(allDocuments(state.documents).map((doc) => doc.id));
-  for (const item of recentManagedStore.get().items)
-    if (!item.title && !listed.has(item.id) && !titlesAsked.has(item.id)) {
-      titlesAsked.add(item.id);
-      // A refusal or a missing document leaves Recent (`readManagedDocument`).
-      void readManagedDocument(item.id, new AbortController().signal).catch(
-        () => {},
-      );
-    }
   if (searchWords(query).length === 0) return;
   for (const folder of knownFolders(state).slice(0, PALETTE_FOLDER_LIMIT))
     if (!state.documents[folder.id])
       void managedNavActions.loadDocuments(folder.id, false, {
         background: true,
       });
-}
-
-/** Test seam: forget which recent titles were asked for. */
-export function resetPaletteTitleRequests(): void {
-  titlesAsked.clear();
 }
 
 /** The palette's hosted documents; empty (and no request) unless `enabled` and `open`. */
@@ -193,7 +170,7 @@ export function useHostedPaletteDocuments({
   query: string;
   exclude: ReadonlySet<string>;
 }): PaletteDocument[] {
-  const recent = useRecentManaged();
+  const recent = useRecent();
   const documents = useManagedNav((state) => state.documents);
   const folders = useKnownFolders();
   const active = enabled && open;

@@ -1151,8 +1151,23 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     }
   })(contract);
   assert.ok(enums.length >= 10, `found ${enums.length} stored-kind enums`);
+  // DG-487: recent work's two kind lists (RecentItem.kind and listMyRecent's kind query)
+  // are every stored kind but images and brand templates (owner decision 2026-11-30).
+  const recent = new Set([
+    contract.components.schemas.RecentItem.properties.kind.enum,
+    contract.paths["/api/v1/me/recent"].get.parameters.find(
+      (parameter) => parameter.name === "kind",
+    ).schema.enum,
+  ]);
+  assert.equal(enums.filter((list) => recent.has(list)).length, 2);
+  const RECENT = KNOWN.filter(
+    (kind) => kind !== "image" && kind !== "story-template",
+  );
   for (const list of enums)
-    assert.deepEqual([...list].sort(), [...KNOWN].sort());
+    assert.deepEqual(
+      [...list].sort(),
+      [...(recent.has(list) ? RECENT : KNOWN)].sort(),
+    );
   const create = contract.components.schemas.CreateDocument.oneOf.flatMap(
     (branch) => branch.properties.kind.enum ?? [branch.properties.kind.const],
   );

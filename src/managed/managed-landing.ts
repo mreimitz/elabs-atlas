@@ -11,11 +11,12 @@ import {
   inPublicTree,
   type FolderListing,
 } from "./library-collections";
-import { RECENT_LIMIT, type RecentManaged } from "./recent";
+import type { RecentItem } from "./recent-store";
 
 /**
  * The chips of "Recently opened". Managed mode has no bundled examples. DG-256: a product file
- * (kind `product`) has its own chip.
+ * (kind `product`) has its own chip. Owner decision 2026-11-30: images and brand templates are never
+ * recorded as opened, so they have no chip.
  */
 export const MANAGED_RECENT_FILTERS = [
   ["all", "All"],
@@ -23,7 +24,6 @@ export const MANAGED_RECENT_FILTERS = [
   ["component", "Components"],
   ["doc", "Documents"],
   ["story", "Stories"],
-  ["image", "Images"],
   ["project", "Projects"],
   ["product", "Products"],
 ] as const;
@@ -31,7 +31,7 @@ export const MANAGED_RECENT_FILTERS = [
 export type ManagedRecentFilter = (typeof MANAGED_RECENT_FILTERS)[number][0];
 
 /** The recent documents Home lists: every opened kind but a catalog entry. */
-export function managedRecents<T extends Pick<RecentManaged, "kind">>(
+export function managedRecents<T extends Pick<RecentItem, "kind">>(
   items: readonly T[],
   filter: ManagedRecentFilter = "all",
 ): T[] {
@@ -47,15 +47,15 @@ export function managedRecents<T extends Pick<RecentManaged, "kind">>(
  * band lists instead (`publicDocs`, newest first); once something was opened, none.
  */
 export function managedLanding(
-  recent: readonly RecentManaged[],
+  recent: readonly RecentItem[],
   filter: ManagedRecentFilter,
   visible: number,
   publicDocs: readonly PublishedDocumentItem[] = [],
 ): {
   /** Every listed recent document. */
-  opened: RecentManaged[];
-  matching: RecentManaged[];
-  shown: RecentManaged[];
+  opened: RecentItem[];
+  matching: RecentItem[];
+  shown: RecentItem[];
   changes: PublishedDocumentItem[];
 } {
   const opened = managedRecents(recent);
@@ -69,7 +69,7 @@ export function managedLanding(
 }
 
 /** At most this many Public diagrams stand in for "Recently opened", as many as it holds. */
-export const PUBLIC_CHANGES_LIMIT = RECENT_LIMIT;
+export const PUBLIC_CHANGES_LIMIT = 12;
 
 /**
  * Owner request of 2026-10-12: before a person opened anything, the band lists the diagrams

@@ -4,7 +4,7 @@ import { DIALOG_SHELL_LABELS, DialogShell } from "../shell/dialog-shell";
 import { navigate } from "../routes/use-hash";
 import { explainedConflict, managedErrorMessage } from "./client";
 import { managedClient, managedNavActions } from "./store";
-import { forgetManagedOpen } from "./recent";
+import { forgetRecent } from "./recent-store";
 import { TRASH_COPY } from "../shell/copy";
 
 /** Move to Trash: restorable, so it never says Delete (copy table, DG-199). */
@@ -55,7 +55,7 @@ export async function deleteManagedDocument(
     return false;
   }
   managedNavActions.forgetDocument(target.id);
-  forgetManagedOpen(target.id);
+  forgetRecent(target.id);
   managedNavActions.refreshFolder(target.folderId);
   toast.success(LABELS.done(target.title), {
     action: {

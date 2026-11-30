@@ -32,8 +32,8 @@ import type {
   RenderSnapshot,
 } from "./guards";
 import type { FolderListing } from "./library-collections";
-import { publishedRecent, readDocumentOrPublished } from "./published-read";
-import { forgetManagedOpen, noteManagedTitle } from "./recent";
+import { readDocumentOrPublished } from "./published-read";
+import { forgetRecent } from "./recent-store";
 import { managedClient } from "./store";
 
 /** How many revision texts stay in memory (each with its pinned components). */
@@ -131,13 +131,11 @@ export async function readManagedDocument(
     const read = await readDocumentOrPublished(client, id, signal);
     if (read.source === "head") {
       documents.set(id, read.document);
-      noteManagedTitle(read.document);
       return read.document;
     }
     const { document, snapshot } = read.published;
     remember(sourceKey(document), sourceOf(snapshot));
     documents.set(id, document);
-    noteManagedTitle(publishedRecent(document));
     return document;
   } catch (error) {
     if (
@@ -146,7 +144,7 @@ export async function readManagedDocument(
       (error.status === 403 || error.status === 404)
     ) {
       documents.delete(id);
-      forgetManagedOpen(id);
+      forgetRecent(id);
     }
     throw error;
   }

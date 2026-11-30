@@ -75,17 +75,15 @@ import { NAV_LABELS } from "../nav-labels";
 import { NAV_AREA_ICONS, navFolderIcon } from "../nav-tree";
 import { PersonCardAvatar } from "../person-card";
 import { ProfileGlyph } from "../profile/profile-picture";
-import { useRecentManaged } from "../recent";
+import { useRecent } from "../recent-store";
 import {
   managedNavActions,
   managedNavStore,
   useKnownFolders,
   useManagedNav,
 } from "../store";
-import { readManagedDocument } from "../use-managed-compiled";
 import { ChoosePreview } from "./choose-preview";
 import {
-  askRecentTitles,
   boundProducts,
   catalogPick,
   chooseLists,
@@ -593,7 +591,7 @@ export function ReferencePickerPanel({
   // The icons this person inserted, read as the panel opens (DG-202).
   const [recentIconNames] = useState(recentIcons);
   const [lists, setLists] = useState<PickerLists>(() => pickerListsLoading());
-  const recent = useRecentManaged();
+  const recent = useRecent();
   const [ownExpanded, setOwnExpanded] = useState<string[]>(
     choose?.catalog ? CATALOG_OPEN_SECTIONS : PICKER_OPEN_SECTIONS,
   );
@@ -693,11 +691,9 @@ export function ReferencePickerPanel({
   // The full lists load in the background; the recent items show at once, and each list as soon
   // as it answers (production loading fault, UI/UX review 2026-10-24). Lists that have not
   // answered in time offer Retry, which asks again for those only.
-  const asked = useRef(new Set<string>());
   useEffect(() => {
     const controller = new AbortController();
     opening.current = controller;
-    asked.current = new Set();
     load(active);
     return () => {
       controller.abort();
@@ -706,21 +702,6 @@ export function ReferencePickerPanel({
       loading.current = null;
     };
   }, [load, active]);
-  // A recent document's title is known in this tab only; after a reload, ask for it, once per
-  // opening. One that is gone or refused leaves Recent (`readManagedDocument`).
-  useEffect(() => {
-    const signal = opening.current?.signal;
-    // A locked picker, one choosing an entry, or a choose-icon picker shows no Recent section:
-    // no titles to ask.
-    if (!signal || localSearch || iconsOnly || !workspace) return;
-    askRecentTitles(recent, {
-      selfId,
-      asked: asked.current,
-      signal,
-      read: (id, signal) => readManagedDocument(id, signal),
-      ...(listRule ? { kinds: listRule.kinds } : {}),
-    });
-  }, [recent, selfId, rule, listRule, localSearch, iconsOnly, workspace]);
   useEffect(() => {
     // A locked picker searches its own loaded tree (`scopedResults`).
     if (localSearch) return;

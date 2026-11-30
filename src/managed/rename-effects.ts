@@ -1,6 +1,6 @@
 /**
  * What a document rename changes on screen besides the sidebar row: the open tab's label, the
- * Home's recent list, the editor's own copy of the document (so its next save carries the new
+ * recent list (read again), the editor's own copy of the document (so its next save carries the new
  * ETag) and the document page that is showing it. The YAML title is never touched.
  */
 import { managedPath } from "../state/managed-path";
@@ -9,7 +9,7 @@ import {
   updateExternalDocument,
 } from "../state/external-documents";
 import type { ManagedDocument } from "./guards";
-import { noteManagedTitle } from "./recent";
+import { invalidateRecent } from "./recent-store";
 import { managedEditing } from "./editing/use-managed-editing";
 
 type RenameListener = (document: ManagedDocument, etag: string) => void;
@@ -25,7 +25,8 @@ export function applyManagedDocumentRename(
   document: ManagedDocument,
   etag: string,
 ): void {
-  noteManagedTitle(document);
+  // The server answers the recent list with the new title.
+  invalidateRecent();
   const path = managedPath(document.id);
   if (externalDocumentStore.get().documents[path])
     updateExternalDocument(path, { title: document.title });

@@ -697,43 +697,6 @@ export function recentSection(
   };
 }
 
-/**
- * Ask for the title of each recent part this tab does not know yet (after a reload): pickable
- * kinds only, never `selfId`, each at most once per opening (`asked`), so never more requests
- * than the recent list is long. `read` is `readManagedDocument`, which takes a reader's
- * publication too and forgets a document that is gone or refused, so it is not asked again.
- */
-export function askRecentTitles(
-  recent: readonly PickerRecent[],
-  {
-    selfId,
-    asked,
-    signal,
-    read,
-    kinds = PICKABLE,
-  }: {
-    selfId: string | null;
-    asked: Set<string>;
-    signal: AbortSignal;
-    read: (id: string, signal: AbortSignal) => Promise<unknown>;
-    /** The kinds the picker offers (a choose-only picker's own). */
-    kinds?: Kinds;
-  },
-): void {
-  for (const item of recent) {
-    if (signal.aborted) return;
-    if (
-      !kinds.includes(item.kind) ||
-      item.title ||
-      item.id === selfId ||
-      asked.has(item.id)
-    )
-      continue;
-    asked.add(item.id);
-    void read(item.id, signal).catch(() => {});
-  }
-}
-
 /** The sections the tree shows: Recent first (when it has any), then the lists that answered. */
 export function pickerSections(
   recent: TreeSection,

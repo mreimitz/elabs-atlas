@@ -1633,7 +1633,13 @@ function composeWith({
       const viewServices = (seams.createViewServices ?? createViewServices)(
         catalogConfig,
       );
-      dependencies.viewStats = viewsAdapter({ views: viewServices });
+      // DG-487: the same adapter serves GET /me/recent, paged with the read
+      // adapter's cursor pagination.
+      dependencies.viewStats = viewsAdapter({
+        views: viewServices,
+        pagination: cursors.pagination,
+        tenantId,
+      });
       // DG-217 collaboration statistics: daily rollups of views, comments
       // and revisions, authorized as the views; the daily job rolls up every
       // missing completed day (startDailyJobs).

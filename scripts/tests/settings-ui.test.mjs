@@ -1051,12 +1051,26 @@ test("the managed Home has the landing design: hero, Recently opened, library, t
       },
     },
   });
-  ui.recentManagedStore.set({ items: [] });
-  ui.recordManagedOpen(
-    { id: own.id, title: "Root sketch", visibility: "private" },
-    Date.UTC(2026, 9, 1),
-  );
-  ui.recordManagedOpen(teamDoc, Date.UTC(2026, 9, 2));
+  const recentRow = (document, openedAt) => ({
+    id: document.id,
+    kind: "diagram",
+    title: document.title,
+    folderId: document.folderId,
+    place: "Personal",
+    lastAction: "opened",
+    openedAt,
+    unseen: false,
+    unpublishedChanges: false,
+    changedSinceVisit: false,
+  });
+  ui.recentStore.set({
+    status: "ready",
+    stale: false,
+    items: [
+      recentRow(teamDoc, Date.UTC(2026, 9, 2)),
+      recentRow(own, Date.UTC(2026, 9, 1)),
+    ],
+  });
   const html = home();
   assert.match(html, /data-slot="managed-home"/);
   assert.equal(html.match(/Welcome, Dana Example/g).length, 1);
@@ -1153,7 +1167,7 @@ test("the managed Home says when there is nothing yet", () => {
     personal: { status: "ready", error: null, area: { status: "unavailable" } },
     shared: { status: "ready", error: null, folders: [], cursor: null },
   });
-  ui.recentManagedStore.set({ items: [] });
+  ui.recentStore.set({ status: "ready", stale: false, items: [] });
   const html = home();
   assert.match(html, /Your Personal area is not available on this server yet/);
   assert.match(html, /Nothing is shared with you yet/);
@@ -1171,7 +1185,7 @@ test("the managed Home leaves out Reviews and Trash when the session refuses the
     personal: { status: "ready", error: null, area: { status: "unavailable" } },
     shared: { status: "ready", error: null, folders: [], cursor: null },
   });
-  ui.recentManagedStore.set({ items: [] });
+  ui.recentStore.set({ status: "ready", stale: false, items: [] });
   const refused = { allowed: false, reason: "forbidden" };
   const html = home(
     managedSession({
@@ -1182,42 +1196,6 @@ test("the managed Home leaves out Reviews and Trash when the session refuses the
   assert.doesNotMatch(html, /href="#m\/reviews"/);
   assert.doesNotMatch(html, /href="#m\/trash"/);
   assert.match(html, />Shared with me</);
-});
-
-test("Recently opened keeps the newest first, once each, and stores only IDs, kinds and times per account", () => {
-  const before = storage.size;
-  ui.recentManagedStore.set({ items: [] });
-  const doc = (n) => ({ id: `id-${n}`, title: `T${n}`, visibility: "shared" });
-  ui.recordManagedOpen(doc(1), 1);
-  ui.recordManagedOpen(doc(2), 2);
-  ui.recordManagedOpen(doc(1), 3);
-  assert.deepEqual(
-    ui.recentManagedStore.get().items.map((item) => item.id),
-    ["id-1", "id-2"],
-  );
-  for (let n = 3; n < 20; n += 1) ui.recordManagedOpen(doc(n), n);
-  assert.equal(ui.recentManagedStore.get().items.length, 12);
-  ui.forgetManagedOpen("id-19");
-  assert.equal(ui.recentManagedStore.get().items[0].id, "id-18");
-  // No signed-in managed account: nothing is stored.
-  assert.equal(storage.size, before);
-
-  // A managed account: one key of its own, holding no title and no visibility.
-  ui.setStorageAccount({ tenantId: TENANT, id: SUBJECT });
-  const id = "00000000-0000-4000-8000-00000000abcd";
-  ui.recordManagedOpen(
-    { id, title: "Secret plan", visibility: "private", kind: "component" },
-    42,
-  );
-  const key = `atlas.managed.recent.v1:${TENANT}:${SUBJECT}`;
-  assert.equal(storage.size, before + 1);
-  assert.deepEqual(JSON.parse(storage.get(key)), [
-    { id, kind: "component", openedAt: 42 },
-  ]);
-  assert.doesNotMatch(storage.get(key), /Secret plan|private/);
-  ui.setStorageAccount(null);
-  storage.delete(key);
-  ui.recentManagedStore.set({ items: [] });
 });
 
 test("the top bar's local library controls stay out of a managed Home", () => {

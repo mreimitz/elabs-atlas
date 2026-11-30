@@ -961,6 +961,33 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
       data.folders = data.folders.filter((f) => f.id !== found.id);
       return route.fulfill({ status: 204, body: "" });
     }
+    // DG-487: the server keeps the recent list. A visit records the opening; the read answers
+    // newest first (`data.recent` holds ids, newest first, and a test may seed it).
+    if (
+      method === "POST" &&
+      (m = path.match(/^\/api\/v1\/documents\/([0-9a-f-]{36})\/visit$/))
+    ) {
+      data.recent = [m[1], ...(data.recent ?? []).filter((id) => id !== m[1])];
+      return route.fulfill(json(200, { first: false, changes: [] }));
+    }
+    if (method === "GET" && path === "/api/v1/me/recent") {
+      const items = (data.recent ?? [])
+        .map((id) => data.docs.find((d) => d.id === id))
+        .filter(Boolean)
+        .map((d, n) => ({
+          documentId: d.id,
+          kind: d.kind,
+          title: d.title,
+          folderId: d.folderId,
+          place: "Personal",
+          lastAction: "opened",
+          at: new Date(Date.UTC(2026, 9, 6, 9) - n * 3600000).toISOString(),
+          unseen: false,
+          unpublishedChanges: false,
+          changedSinceVisit: false,
+        }));
+      return route.fulfill(json(200, pageOf(items)));
+    }
     if (method === "GET" && path === "/api/v1/documents") {
       const folderId = url.searchParams.get("folderId");
       const view = url.searchParams.get("view");
@@ -1377,8 +1404,8 @@ async function managedEmployee(browser) {
         .count()) === 0,
   );
   await shot(page, `${label}-home-hero`);
-  // A reload keeps it for this account (owner decision of 2026-10-06): the title comes from
-  // the server again, and the browser stores only IDs, kinds and times under the account.
+  // A reload keeps it: the server keeps the list (DG-487), so the title comes from the server's
+  // recent read and the browser stores nothing of it.
   await page.reload();
   await expect(
     page
@@ -1386,26 +1413,15 @@ async function managedEmployee(browser) {
       .getByText("Payments landscape"),
   ).toBeVisible();
   const storedRecents = await page.evaluate(() =>
-    Object.fromEntries(
-      Object.keys(localStorage)
-        .filter((key) => key.startsWith("atlas.managed.recent."))
-        .map((key) => [key, localStorage.getItem(key)]),
+    Object.keys(localStorage).filter((key) =>
+      key.startsWith("atlas.managed.recent."),
     ),
   );
   check(
-    `${label}: recents are stored per account, without titles`,
-    isDeepStrictEqual(Object.keys(storedRecents), [
-      `atlas.managed.recent.v1:${TENANT}:${SUBJECT}`,
-    ]) &&
-      JSON.parse(Object.values(storedRecents)[0]).every(
-        (entry) =>
-          isDeepStrictEqual(Object.keys(entry).sort(), [
-            "id",
-            "kind",
-            "openedAt",
-          ]) && entry.id === data.docs[0].id,
-      ),
-    JSON.stringify(storedRecents),
+    `${label}: the browser stores no recent list; the server's read lists the diagram`,
+    storedRecents.length === 0 &&
+      log.v1.some((r) => r.includes("/api/v1/me/recent")),
+    JSON.stringify([storedRecents, log.v1.slice(-5)]),
   );
   check(
     `${label}: Home made no local-mode request after a diagram was opened`,
@@ -2240,25 +2256,8 @@ async function managedHomeLanding(browser) {
     const label = `managed-home-landing-${variantLabel(size, theme)}`;
     const page = await newPage(browser, size, theme);
     const data = fixtures();
-    await page.context().addInitScript(
-      ({ key, value }) => {
-        try {
-          if (!localStorage.getItem(key)) localStorage.setItem(key, value);
-        } catch {
-          /* storage unavailable */
-        }
-      },
-      {
-        key: `atlas.managed.recent.v1:${TENANT}:${SUBJECT}`,
-        value: JSON.stringify(
-          data.docs.map((doc, n) => ({
-            id: doc.id,
-            kind: "diagram",
-            openedAt: Date.UTC(2026, 9, 6 - n, 9),
-          })),
-        ),
-      },
-    );
+    // Every fixture document was opened before: the server's recent read lists them.
+    data.recent = data.docs.map((doc) => doc.id);
     const log = await mockManaged(page, data);
     await page.goto(`${base}/#home`);
     const hero = page.locator('[data-slot="home-hero"]');

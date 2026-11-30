@@ -1278,6 +1278,80 @@ function pageOf<T>(
 export const parseFolderPage = pageOf("FolderPage", parseFolder, 1000, 0);
 export const parseDocumentPage = pageOf("DocumentPage", parseDocument, 1000, 0);
 export const parseRevisionPage = pageOf("RevisionPage", parseRevision, 1000, 0);
+
+/** What a person last did to a document (DG-487, draft contract section 2). */
+export const RECENT_ACTIONS = ["edited", "assistant-edited", "opened"] as const;
+export type RecentAction = (typeof RECENT_ACTIONS)[number];
+
+/** One row of `GET /api/v1/me/recent`: a document the person or their assistant worked on last. */
+export interface RecentWorkItem {
+  documentId: string;
+  kind: DocumentKind;
+  title: string;
+  /** The document's folder when the person may read it, else `null`. */
+  folderId: string | null;
+  /** The folder path the person may read, root first, joined with `/`; empty when none. */
+  place: string;
+  lastAction: RecentAction;
+  /** ISO time of `lastAction`. */
+  at: string;
+  /** An assistant edit the person has not viewed in the web app since. */
+  unseen: boolean;
+  unpublishedChanges: boolean;
+  changedSinceVisit: boolean;
+  /** Left out when the person is the owner. */
+  owner?: SubjectDisplay;
+}
+
+export function parseRecentWorkItem(
+  value: unknown,
+  where = "RecentWorkItem",
+): RecentWorkItem {
+  const v = shape(
+    value,
+    where,
+    [
+      "documentId",
+      "kind",
+      "title",
+      "folderId",
+      "place",
+      "lastAction",
+      "at",
+      "unseen",
+      "unpublishedChanges",
+      "changedSinceVisit",
+    ],
+    ["owner"],
+  );
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`),
+    kind: oneOf(v.kind, `${where}.kind`, DOCUMENT_KINDS),
+    title: string(v.title, `${where}.title`, {
+      min: 1,
+      max: 512,
+      pattern: PLAIN_TEXT,
+    }),
+    folderId: nullable(v.folderId, `${where}.folderId`, uuid),
+    place: string(v.place, `${where}.place`, { max: 1024 }),
+    lastAction: oneOf(v.lastAction, `${where}.lastAction`, RECENT_ACTIONS),
+    at: dateTime(v.at, `${where}.at`, 64),
+    unseen: boolean(v.unseen, `${where}.unseen`),
+    unpublishedChanges: boolean(
+      v.unpublishedChanges,
+      `${where}.unpublishedChanges`,
+    ),
+    changedSinceVisit: boolean(
+      v.changedSinceVisit,
+      `${where}.changedSinceVisit`,
+    ),
+    ...("owner" in v
+      ? { owner: parseSubjectDisplay(v.owner, `${where}.owner`) }
+      : {}),
+  };
+}
+
+export const parseRecentWork = pageOf("RecentPage", parseRecentWorkItem, 50, 1);
 export const parseDeletedDocumentPage = pageOf(
   "DeletedDocumentPage",
   parseDeletedDocument,

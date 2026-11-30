@@ -21077,6 +21077,82 @@
         "description": "DG-217: what the signed-in person did per day: their views split by channel, the distinct assets they viewed, the comments they wrote, the threads they resolved and the revisions they saved. Needs only the session. window is Nd (1 to 365, default 30d): the N UTC days ending today, oldest first, every day present (zeros where nothing happened). Completed days come from the daily rollup (a day the rollup has not reached yet is rolled up before the answer); today is counted live. totals add the days, except the distinct counts, which are distinct over the whole window. The owner's own views of their draft are never counted. format=csv answers text/csv; charset=utf-8 with the same days: a header row (date, then the metrics in snake_case) and one row per day. Reads only: no CSRF, If-Match or audit."
       }
     },
+    "/api/v1/me/recent": {
+      "get": {
+        "operationId": "listMyRecent",
+        "summary": "listMyRecent",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-487",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 9
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "diagram",
+                "component",
+                "catalog-entry",
+                "doc",
+                "story",
+                "project",
+                "product",
+                "theme",
+                "document-design"
+              ],
+              "maxLength": 32
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["assistant"] }
+          },
+          { "$ref": "#/components/parameters/Cursor" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              },
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RecentWork" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "DG-487: what the signed-in person, or an assistant acting with one of their personal API keys, worked on and opened last, newest first, one item per document (the contract's Recent work). Each item is the later of the person's newest view (their own user-channel view whose source is not embed:, at its last_seen_at) and their newest revision (actor_id the person, any kind, at its created_at); lastAction is assistant-edited (a revision of kind mcp), edited (any other revision) or opened (a view), a revision winning a tie. Ordered by at, newest first, then documentId descending. Images and brand templates (kinds image and story-template) are never listed, with or without kind, and are never counted against limit (owner decision 2026-11-30); statistics still count them. limit is 1 to 50, default 9; kind keeps one asset kind of those listed; by=assistant keeps assistant-edited items. Each candidate is decided at read time with the listing's policy (the draft with the authoring rule, else the current publication); a trashed or unreadable document is left out silently and returns when access is given back, so a page may hold fewer than limit items, even none, while nextCursor is set. The cursor is sealed (purpose me.recent, bound to kind, by and the limit); a continuation may omit limit, a different one is 400 invalid-cursor. A limit outside 1 to 50, an unknown or excluded kind (image, story-template), a by other than assistant, a repeated or unknown query key is 400 invalid-request. Browser session only. Reads only: no CSRF, If-Match, ETag or audit, and no view is recorded."
+      }
+    },
     "/api/v1/me/inbox": {
       "get": {
         "operationId": "listInbox",
@@ -43410,6 +43486,83 @@
         "required": ["window", "days", "totals"],
         "additionalProperties": false
       },
+      "RecentWork": {
+        "type": "object",
+        "description": "DG-487: one page of the person's recent work (listMyRecent), newest first. A page may hold fewer than limit items, even none, while nextCursor is set; nextCursor is null on the last page.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/RecentItem" },
+            "minItems": 0,
+            "maxItems": 50
+          },
+          "nextCursor": {
+            "anyOf": [
+              { "type": "string", "minLength": 1, "maxLength": 4096 },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["items", "nextCursor"],
+        "additionalProperties": false
+      },
+      "RecentItem": {
+        "type": "object",
+        "description": "DG-487: one document of the person's recent work. title is the draft's title for a person who may read the draft, else the current publication's recorded display title (Published document when it is unavailable). folderId is null when the person may not read the folder; place is the folder path they may read, root first, joined with / (their own Personal root reads Personal), empty when they may read no folder of it. owner is left out when the person owns the document. unseen is true exactly for assistant-edited items. unpublishedChanges: the person may author the shared draft and it has no current publication or its head's content differs from the published revision's (false for a private draft and a reader). changedSinceVisit: a current publication the person may read was made after their newest view, neither asked for nor approved by them, and they had viewed the document before.",
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "diagram",
+              "component",
+              "catalog-entry",
+              "doc",
+              "story",
+              "project",
+              "product",
+              "theme",
+              "document-design"
+            ],
+            "maxLength": 32
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          },
+          "folderId": {
+            "anyOf": [
+              { "type": "string", "format": "uuid", "maxLength": 36 },
+              { "type": "null" }
+            ]
+          },
+          "place": { "type": "string", "maxLength": 4096 },
+          "lastAction": {
+            "type": "string",
+            "enum": ["opened", "edited", "assistant-edited"]
+          },
+          "at": { "type": "string", "format": "date-time", "maxLength": 40 },
+          "unseen": { "type": "boolean" },
+          "unpublishedChanges": { "type": "boolean" },
+          "changedSinceVisit": { "type": "boolean" },
+          "owner": { "$ref": "#/components/schemas/SubjectDisplay" }
+        },
+        "required": [
+          "documentId",
+          "kind",
+          "title",
+          "folderId",
+          "place",
+          "lastAction",
+          "at",
+          "unseen",
+          "unpublishedChanges",
+          "changedSinceVisit"
+        ],
+        "additionalProperties": false
+      },
       "PlatformStatistics": {
         "type": "object",
         "properties": {
@@ -46536,7 +46689,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.17.0"
+      "version": "4.18.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -47561,7 +47714,8 @@
           "getMyActivity",
           "getViewStats",
           "getDocumentUsedIn",
-          "visitDocument"
+          "visitDocument",
+          "listMyRecent"
         ],
         "actions": [
           "mcp.connect",
@@ -47569,7 +47723,7 @@
           "session.read",
           "history.read"
         ],
-        "authorization": "DG-335 facade (E2a) over document activity, use and change awareness: document (getDocumentActivity), mine (getMyActivity), views (getViewStats), used-in (getDocumentUsedIn), visit (visitDocument). Each verb calls the same adapter method as its route, as the key's person; the services decide on every call. document needs a document the person may read (not-found otherwise) and shows draft work and the readers list only as the route does; mine is only the person's own; views leaves out every document the person may not open, exactly like an unknown one; used-in needs a readable document and lists and counts only documents the person may read, paging with the route's sealed cursors (purpose documents.used-in, bound to the document and the key). These reads map failures through domainError. visit is the one write: through the MCP reader mark adapter, the only caller that admits a personal API key (the visit route stays browser-session only), it needs a publication the person may read or a revision whose history they may read (not-found otherwise), replaces only the person's own change marks exactly as the route does, and records the view on the mcp channel (key id, tool activity, no browser source) instead of the user channel, so browser view counts and document_changed_since_visit stay browser visits; a source argument is refused. visit maps failures through writeError, as its route does. Retry: no idempotencyKey (DG-343, 4.10.0): visit only records the visit again (one more view), so a repeat is harmless but not idempotent; a key is invalid-request."
+        "authorization": "DG-335 facade (E2a) over document activity, use and change awareness: document (getDocumentActivity), mine (getMyActivity), views (getViewStats), used-in (getDocumentUsedIn), visit (visitDocument), recent (listMyRecent, DG-487). Each verb calls the same adapter method as its route, as the key's person; the services decide on every call. document needs a document the person may read (not-found otherwise) and shows draft work and the readers list only as the route does; mine is only the person's own; views leaves out every document the person may not open, exactly like an unknown one; used-in needs a readable document and lists and counts only documents the person may read, paging with the route's sealed cursors (purpose documents.used-in, bound to the document and the key). recent is the person's own recent work, each document decided at read time with the listing's policy exactly as the route does, paging with the route's sealed cursors (purpose me.recent, bound to kind, by, the limit and the key); it records no view. These reads map failures through domainError. visit is the one write: through the MCP reader mark adapter, the only caller that admits a personal API key (the visit route stays browser-session only), it needs a publication the person may read or a revision whose history they may read (not-found otherwise), replaces only the person's own change marks exactly as the route does, and records the view on the mcp channel (key id, tool activity, no browser source) instead of the user channel, so browser view counts and document_changed_since_visit stay browser visits; a source argument is refused. visit maps failures through writeError, as its route does. Retry: no idempotencyKey (DG-343, 4.10.0): visit only records the visit again (one more view), so a repeat is harmless but not idempotent; a key is invalid-request."
       },
       {
         "name": "trash",

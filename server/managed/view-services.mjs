@@ -1,10 +1,17 @@
 import { StoreError } from "./store-errors.mjs";
 import { createServiceContext, requireDecision } from "./service-context.mjs";
-import { effectiveDocumentAccess, evaluatePolicy } from "./policy.mjs";
+import {
+  draftAccess,
+  effectiveDocumentAccess,
+  evaluatePolicy,
+} from "./policy.mjs";
 import { requireUuid } from "./facts.mjs";
-import { validateManagedModel } from "./projections.mjs";
+import { projectSubjectDisplay, validateManagedModel } from "./projections.mjs";
 import { DOCUMENT_BUDGETS } from "./document-references.mjs";
-import { assetKind } from "./asset-kinds.mjs";
+import { ASSET_KIND_IDS, assetKind } from "./asset-kinds.mjs";
+// DG-487: the folder id and display path a person may see, as a search hit
+// and MCP `find` give them.
+import { visibleFolderId, visibleFolderPath } from "./read-services.mjs";
 // DG-337: a batch reads the tenant's folder tree in one go up to the one
 // tree bound every tree read uses; a larger tenant reads each asset's
 // folders on its own, as before.
@@ -94,6 +101,184 @@ export const READ_TOOLS = Object.freeze([
 export const MCP_VISIT_TOOL = "activity";
 
 const invalid = () => new StoreError("invalid-input");
+/**
+ * DG-487 recent work (`recent`, GET /api/v1/me/recent; the contract's
+ * "Recent work (DG-487)"): one item per document, the later of the person's
+ * newest view (`user` channel, not an embed; `last_seen_at`) and newest
+ * revision (`actor_id`, any kind; `created_at`), newest first.
+ */
+export const RECENT_DEFAULT_LIMIT = 9;
+export const RECENT_MAX_LIMIT = 50;
+/** Distinct documents scanned per source (views, revisions), lowest id first. */
+export const RECENT_SCAN_CAP = 5000;
+/**
+ * Asset kinds recent work never lists, with or without `kind` (owner
+ * decision 2026-11-30, "Leave images out"): images and brand templates.
+ * The statement leaves them out before its LIMIT, so they never use up a
+ * page; statistics still count them.
+ */
+export const RECENT_EXCLUDED_KINDS = Object.freeze(["image", "story-template"]);
+export const RECENT_ACTIONS = Object.freeze([
+  "opened",
+  "edited",
+  "assistant-edited",
+]);
+const MICROS = /^(0|[1-9][0-9]{0,17})$/;
+
+/**
+ * The candidate statement. $1 person, $2 kind or null, $3 only
+ * assistant-edited, $4 and $5 the position (microsecond epoch text and
+ * document id, both null on the first page), $6 how many, $7 the scan cap,
+ * $8 the kinds never listed (RECENT_EXCLUDED_KINDS).
+ * Each source is a skip scan of the person's distinct documents (one index
+ * probe per document: `asset_views_dedup`, `revisions_actor_document`), then
+ * one probe per document for its newest row. The skip scan's order (document,
+ * then channel; document, then newest) is one only those two indexes give:
+ * ordered by document alone the planner walked `asset_views_document` and
+ * filtered out everyone else's rows (DB suite managed-recent-work).
+ */
+export const RECENT_CANDIDATES_SQL = `WITH RECURSIVE
+  vd(document_id, n) AS (
+    (SELECT a.document_id, 1 FROM public.asset_views a
+      WHERE a.viewer_id=$1 ORDER BY a.document_id, a.channel LIMIT 1)
+    UNION ALL
+    SELECT (SELECT a.document_id FROM public.asset_views a
+             WHERE a.viewer_id=$1 AND a.document_id>vd.document_id
+             ORDER BY a.document_id, a.channel LIMIT 1), vd.n+1
+      FROM vd WHERE vd.document_id IS NOT NULL AND vd.n<$7
+  ),
+  rd(document_id, n) AS (
+    (SELECT r.document_id, 1 FROM public.revisions r
+      WHERE r.actor_id=$1 ORDER BY r.document_id, r.created_at DESC LIMIT 1)
+    UNION ALL
+    SELECT (SELECT r.document_id FROM public.revisions r
+             WHERE r.actor_id=$1 AND r.document_id>rd.document_id
+             ORDER BY r.document_id, r.created_at DESC LIMIT 1), rd.n+1
+      FROM rd WHERE rd.document_id IS NOT NULL AND rd.n<$7
+  ),
+  seen AS (
+    SELECT vd.document_id, v.at FROM vd CROSS JOIN LATERAL (
+      SELECT a.last_seen_at AS at FROM public.asset_views a
+       WHERE a.viewer_id=$1 AND a.document_id=vd.document_id
+         AND a.channel='user' AND a.source NOT LIKE 'embed:%'
+       ORDER BY a.last_seen_at DESC LIMIT 1) v
+     WHERE vd.document_id IS NOT NULL
+  ),
+  saved AS (
+    SELECT rd.document_id, e.at, e.kind FROM rd CROSS JOIN LATERAL (
+      SELECT r.created_at AS at, r.revision_kind AS kind FROM public.revisions r
+       WHERE r.actor_id=$1 AND r.document_id=rd.document_id
+       ORDER BY r.created_at DESC LIMIT 1) e
+     WHERE rd.document_id IS NOT NULL
+  ),
+  merged AS (
+    SELECT coalesce(s.document_id, e.document_id) AS document_id,
+           greatest(s.at, e.at) AS at, s.at AS seen_at,
+           CASE WHEN e.at IS NOT NULL AND (s.at IS NULL OR e.at>=s.at)
+                THEN CASE WHEN e.kind='mcp' THEN 'assistant-edited' ELSE 'edited' END
+                ELSE 'opened' END AS action
+      FROM seen s FULL JOIN saved e ON e.document_id=s.document_id
+  ),
+  picked AS (
+    SELECT m.document_id, m.at, m.seen_at, m.action, d.kind, d.title,
+           d.owner_id, d.head_revision_id, d.publication_id
+      FROM merged m JOIN public.documents d ON d.id=m.document_id
+     WHERE d.deleted_at IS NULL
+       AND d.kind <> ALL($8::text[])
+       AND ($2::text IS NULL OR d.kind=$2::text)
+       AND (NOT $3::boolean OR m.action='assistant-edited')
+       AND ($4::bigint IS NULL
+         OR (floor(extract(epoch FROM m.at)*1000000)::bigint, m.document_id)
+            < ($4::bigint, $5::uuid))
+     ORDER BY m.at DESC, m.document_id DESC
+     LIMIT $6
+  )
+SELECT p.document_id, p.kind, p.title, p.owner_id, o.display_name AS owner_name,
+       p.action, floor(extract(epoch FROM p.at)*1000000)::bigint::text AS us,
+       p.seen_at, h.content_hash AS head_hash, p.publication_id,
+       pub.created_at AS published_at, pub.author_id AS published_by,
+       pub.approver_id AS approved_by, pr.content_hash AS published_hash,
+       md.status AS published_title_status, md.title AS published_title
+  FROM picked p
+  JOIN public.subjects o ON o.id=p.owner_id
+  JOIN public.revisions h ON h.id=p.head_revision_id
+  LEFT JOIN public.publications pub ON pub.id=p.publication_id
+  LEFT JOIN public.revisions pr ON pr.id=pub.revision_id
+  LEFT JOIN public.publication_display_metadata md ON md.publication_id=pub.id
+ ORDER BY p.at DESC, p.document_id DESC`;
+
+/** `limit` of a recent read: 1 to 50, default 9; anything else invalid-input. */
+export function recentLimit(value) {
+  if (value === undefined || value === null) return RECENT_DEFAULT_LIMIT;
+  const limit =
+    typeof value === "string" && /^[1-9][0-9]{0,2}$/.test(value)
+      ? Number(value)
+      : value;
+  if (!Number.isInteger(limit) || limit < 1 || limit > RECENT_MAX_LIMIT)
+    throw invalid();
+  return limit;
+}
+/**
+ * `kind` of a recent read: one asset kind recent lists, or absent; an
+ * excluded kind (RECENT_EXCLUDED_KINDS) is invalid-input.
+ */
+export function recentKind(value) {
+  if (value === undefined || value === null) return null;
+  if (!ASSET_KIND_IDS.includes(value) || RECENT_EXCLUDED_KINDS.includes(value))
+    throw invalid();
+  return value;
+}
+/** `by` of a recent read: `assistant` or absent. */
+export function recentBy(value) {
+  if (value === undefined || value === null) return null;
+  if (value !== "assistant") throw invalid();
+  return value;
+}
+const RECENT_ITEM_KEYS = Object.freeze([
+  "documentId",
+  "kind",
+  "title",
+  "folderId",
+  "place",
+  "lastAction",
+  "at",
+  "unseen",
+  "unpublishedChanges",
+  "changedSinceVisit",
+  "owner",
+]);
+const UUID_TEXT =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/**
+ * The shape of one `RecentItem` (the OpenAPI model follows in a later step
+ * of DG-487, so the service checks its own answer); a mismatch is a server
+ * defect, never a partial answer.
+ */
+export function requireRecentItem(item) {
+  const ok =
+    Object.keys(item).every((key) => RECENT_ITEM_KEYS.includes(key)) &&
+    UUID_TEXT.test(item.documentId) &&
+    ASSET_KIND_IDS.includes(item.kind) &&
+    !RECENT_EXCLUDED_KINDS.includes(item.kind) &&
+    typeof item.title === "string" &&
+    item.title.length > 0 &&
+    (item.folderId === null || UUID_TEXT.test(item.folderId)) &&
+    typeof item.place === "string" &&
+    RECENT_ACTIONS.includes(item.lastAction) &&
+    typeof item.at === "string" &&
+    !Number.isNaN(Date.parse(item.at)) &&
+    ["unseen", "unpublishedChanges", "changedSinceVisit"].every(
+      (key) => typeof item[key] === "boolean",
+    ) &&
+    (item.owner === undefined ||
+      (UUID_TEXT.test(item.owner.id) &&
+        typeof item.owner.displayName === "string"));
+  if (!ok) throw new TypeError("recent-item-invalid");
+  return item;
+}
+/** The ISO time (milliseconds, as every other time of the API) of a microsecond epoch. */
+const microsIso = (us) => new Date(Number(BigInt(us) / 1000n)).toISOString();
+
 const SKIPPED = Object.freeze([
   "forbidden",
   "not-found",
@@ -551,6 +736,91 @@ export function createViewServices(config) {
     return rows.length === 1 ? { revisionId, publication: false } : null;
   }
 
+  /**
+   * DG-487: a recent candidate as the listing's policy shows it to `actor`:
+   * the draft with the authoring rule (`draftAccess`: "author" or "reader",
+   * and `document.read` on the head), else the current publication
+   * (`publication.read`). `{ d, facts, view }` (`view` null for the
+   * publication), or null when the person may read neither.
+   */
+  async function listed(tx, actor, state, documentId) {
+    const head = { kind: "document", id: documentId },
+      facts = await factsOrNull(tx, actor, state, "document.read", head),
+      d = facts?.documents?.[documentId];
+    if (!d || d.deletedAt != null) return null;
+    const access = effectiveDocumentAccess({
+      facts,
+      actor,
+      now: state.now,
+      documentId,
+    });
+    const view = allows(access) ? draftAccess(access, d, actor.id) : null;
+    if (
+      view !== null &&
+      decide(facts, actor, state, "document.read", {
+        ...head,
+        revisionId: d.headRevisionId,
+      })
+    )
+      return { d, facts, view };
+    if (!d.publicationId) return null;
+    return (await publicationReadable(tx, actor, state, d))
+      ? { d, facts, view: null }
+      : null;
+  }
+  /** Whether `actor` may read `d`'s current publication. */
+  async function publicationReadable(tx, actor, state, d) {
+    const resource = { kind: "publication", id: d.publicationId },
+      pub = await factsOrNull(tx, actor, state, "publication.read", resource);
+    return Boolean(
+      pub &&
+      decide(pub, actor, state, "publication.read", resource) &&
+      pub.publications[d.publicationId]?.documentId === d.id,
+    );
+  }
+
+  /** One `RecentItem` from a candidate row and its listing decision. */
+  async function recentItem(tx, actor, state, row, { d, facts, view }) {
+    const published = row.publication_id !== null && row.published_at !== null;
+    const title =
+      view !== null
+        ? row.title
+        : row.published_title_status === "recorded" && row.published_title
+          ? row.published_title
+          : "Published document";
+    // The person's newest view ended before a current publication that
+    // someone else asked for and approved.
+    let changedSinceVisit =
+      published &&
+      row.seen_at !== null &&
+      new Date(row.seen_at).getTime() < new Date(row.published_at).getTime() &&
+      row.published_by !== actor.id &&
+      row.approved_by !== actor.id;
+    if (changedSinceVisit && view !== null)
+      changedSinceVisit = await publicationReadable(tx, actor, state, d);
+    const item = {
+      documentId: row.document_id,
+      kind: row.kind,
+      title,
+      folderId: visibleFolderId(facts, actor, state.now, d.folderId),
+      place: visibleFolderPath(facts, actor, state.now, d.folderId),
+      lastAction: row.action,
+      at: microsIso(row.us),
+      unseen: row.action === "assistant-edited",
+      unpublishedChanges:
+        view === "author" &&
+        d.visibility === "shared" &&
+        (!published || row.head_hash !== row.published_hash),
+      changedSinceVisit,
+    };
+    if (row.owner_id !== actor.id)
+      item.owner = projectSubjectDisplay({
+        id: row.owner_id,
+        displayName: row.owner_name,
+      });
+    return requireRecentItem(item);
+  }
+
   return Object.freeze({
     record,
     /** Whether `record` may be called for this reader (the same rule as reading). */
@@ -802,6 +1072,74 @@ export function createViewServices(config) {
             ...plain(counts.get(id)),
           })),
         });
+      });
+    },
+
+    /**
+     * DG-487: the person's recent work, one item per document, newest
+     * first (the contract's "Recent work (DG-487)"). Read-only; never
+     * another person's rows. `position` is `{us, id}` (the last item's time
+     * in epoch microseconds, as text, and its document id) or null. At most
+     * twice `limit` candidates are decided; a page may hold fewer than
+     * `limit` items while it is not exhausted. Returns the internal page
+     * `{items, nextPosition, exhausted, policyVersion}` for `paginate`.
+     */
+    async recent({ actor, kind, by, position = null, limit }) {
+      const size = recentLimit(limit),
+        kindFilter = recentKind(kind),
+        assistant = recentBy(by) === "assistant";
+      if (
+        position !== null &&
+        (typeof position !== "object" ||
+          typeof position.us !== "string" ||
+          !MICROS.test(position.us) ||
+          Object.keys(position).length !== 2)
+      )
+        throw invalid();
+      const after = position === null ? null : requireUuid(position.id);
+      const fetch = Math.min(size * 2, BATCH_LIMIT);
+      return c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const { rows } = await tx.query(RECENT_CANDIDATES_SQL, [
+          actor.id,
+          kindFilter,
+          assistant,
+          position?.us ?? null,
+          after,
+          fetch,
+          RECENT_SCAN_CAP,
+          RECENT_EXCLUDED_KINDS,
+        ]);
+        const policyVersion = String(tx.policyEpoch);
+        if (rows.length > 0) {
+          await prefetchTree(tx, state);
+          await prefetchRecords(
+            tx,
+            state,
+            rows.map((r) => r.document_id),
+          );
+        }
+        const items = [];
+        let last = null;
+        for (const row of rows) {
+          last = row;
+          const shown = await listed(tx, actor, state, row.document_id);
+          if (shown) items.push(await recentItem(tx, actor, state, row, shown));
+          if (items.length === size) break;
+        }
+        // Exhausted: the statement found fewer than it asked for and every
+        // one was decided. Otherwise the next page starts after the last
+        // candidate decided, shown or not.
+        const exhausted =
+          rows.length < fetch && (last === null || last === rows.at(-1));
+        return {
+          items,
+          nextPosition: exhausted
+            ? null
+            : { us: last.us, id: last.document_id },
+          exhausted,
+          policyVersion,
+        };
       });
     },
   });

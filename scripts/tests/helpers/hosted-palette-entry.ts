@@ -4,10 +4,9 @@ export {
   PALETTE_FOLDER_LIMIT,
   paletteDocuments,
   primeHostedPalette,
-  resetPaletteTitleRequests,
 } from "../../../src/managed/document-index";
 export { configureManaged, managedNavStore } from "../../../src/managed/store";
-export { recentManagedStore } from "../../../src/managed/recent";
+export { recentStore, resetRecent } from "../../../src/managed/recent-store";
 export { ManagedApiError } from "../../../src/managed/client";
 export { documentEntry, PaletteItem } from "../../../src/shell/command-palette";
 export {

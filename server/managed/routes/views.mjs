@@ -1,6 +1,13 @@
 import { defineRoutes } from "./table.mjs";
-import { invalid, protectedRead, queryValue } from "./domain.mjs";
-import { BATCH_LIMIT, parseWindow } from "../view-services.mjs";
+import { invalid, paginate, protectedRead, queryValue } from "./domain.mjs";
+import {
+  BATCH_LIMIT,
+  RECENT_DEFAULT_LIMIT,
+  parseWindow,
+  recentBy,
+  recentKind,
+  recentLimit,
+} from "../view-services.mjs";
 
 /**
  * DG-205 asset views (server/managed/view-services.mjs):
@@ -16,6 +23,11 @@ import { BATCH_LIMIT, parseWindow } from "../view-services.mjs";
  *   `DocumentChangedSinceVisit`: the caller's own previous view and the
  *   heading ids whose sections changed since (`changedSinceVisit`).
  *
+ * - DG-487: `GET /api/v1/me/recent?limit=&kind=&by=&cursor=` (listMyRecent)
+ *   → `RecentWork {items, nextCursor}`: the caller's recent work, one item
+ *   per document, newest first (`recent`; the contract's "Recent work
+ *   (DG-487)"). `limit` 1 to 50, default 9; sealed cursor `me.recent`.
+ *
  * Browser session reads, no CSRF. The owner's own draft views are never
  * counted. `window` is `Nd` (1 to 365), default `30d`.
  */
@@ -25,14 +37,34 @@ const ADAPTER_METHODS = Object.freeze([
   "changedSinceVisit",
 ]);
 
-/** - `views`: `createViewServices(config)`. */
-export function viewsAdapter({ views } = {}) {
+/**
+ * - `views`: `createViewServices(config)`.
+ * - `pagination`, `tenantId` (DG-487, optional together): the public cursor
+ *   pagination and the configured tenant. With both and the services'
+ *   `recent`, the adapter also serves GET /me/recent; without, that route
+ *   is 503 and the other view routes are unchanged.
+ */
+export function viewsAdapter({ views, pagination, tenantId } = {}) {
   if (ADAPTER_METHODS.some((name) => typeof views?.[name] !== "function"))
     throw new Error("View routes require the view services.");
+  const paged =
+    typeof views.recent === "function" &&
+    typeof pagination?.begin === "function" &&
+    typeof pagination?.page === "function" &&
+    typeof tenantId === "string" &&
+    tenantId.length > 0;
   return Object.freeze({
     forDocument: (input) => views.forDocument(input),
     forDocuments: (input) => views.forDocuments(input),
     changedSinceVisit: (input) => views.changedSinceVisit(input),
+    ...(paged
+      ? {
+          pagination,
+          tenantId,
+          recent: ({ actor, kind, by, position, limit }) =>
+            views.recent({ actor, kind, by, position, limit }),
+        }
+      : {}),
   });
 }
 
@@ -52,6 +84,32 @@ function withViews(handler) {
     });
   };
 }
+
+/** Presents `dependencies.viewStats` as the read service when it serves the recent read. */
+function withRecent(handler) {
+  return (context) => {
+    const views = context.dependencies?.viewStats;
+    // The adapter has `recent` only with its pagination and tenant
+    // (`viewsAdapter`); `paginate` refuses a missing pagination as 503.
+    const usable = typeof views?.recent === "function";
+    return handler({
+      ...context,
+      dependencies: {
+        ...context.dependencies,
+        reads: usable ? views : undefined,
+      },
+    });
+  };
+}
+
+/** A query value through a service parser; its refusal is 400 invalid-request. */
+const parsed = (parse) => (value) => {
+  try {
+    return parse(value);
+  } catch {
+    throw invalid();
+  }
+};
 
 const windowValue = (value) => {
   try {
@@ -113,7 +171,56 @@ const getDocumentChangedSinceVisit = withViews(
   ),
 );
 
+/**
+ * GET /api/v1/me/recent (listMyRecent): `RecentWork`. A first page without
+ * `limit` holds at most 9 items; a continuation without `limit` keeps the
+ * cursor's. `kind` and `by` are bound into the cursor.
+ */
+const listMyRecent = withRecent(
+  protectedRead(
+    {
+      query: {
+        cursor: queryValue.cursor,
+        limit: parsed(recentLimit),
+        kind: parsed(recentKind),
+        by: parsed(recentBy),
+      },
+    },
+    async ({ actor, query, reads }) => {
+      const filters = { kind: query.kind ?? null, by: query.by ?? null };
+      return {
+        body: await paginate({
+          actor,
+          reads,
+          purpose: "me.recent",
+          filters,
+          query: {
+            cursor: query.cursor,
+            limit:
+              query.limit ??
+              (query.cursor === undefined ? RECENT_DEFAULT_LIMIT : undefined),
+          },
+          list: ({ position, limit }) =>
+            reads.recent({
+              actor,
+              kind: filters.kind,
+              by: filters.by,
+              position,
+              limit,
+            }),
+        }),
+      };
+    },
+  ),
+);
+
 export const viewRoutes = defineRoutes([
+  {
+    name: "me-recent",
+    method: "GET",
+    path: "/api/v1/me/recent",
+    handler: listMyRecent,
+  },
   {
     name: "documents-views",
     method: "GET",

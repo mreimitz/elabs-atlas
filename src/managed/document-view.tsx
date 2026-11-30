@@ -165,7 +165,7 @@ import { provideSectionIds } from "../comments/section-ids";
 import { prepareMarkdownForSave } from "../../server/managed/document-heading-ids.mjs";
 import { flushAuthoring } from "../state/authoring-flush";
 import { detailsPanelActions } from "./details-store";
-import { forgetManagedOpen, recordManagedOpen } from "./recent";
+import { forgetRecent } from "./recent-store";
 import {
   OpenFailurePanel,
   openFailureOf,
@@ -662,12 +662,10 @@ export function ManagedDocumentPage({
         diagramActions.select(selected);
       setState({ kind: "ready", loaded });
       rememberedDocuments.remember(subjectId, loaded);
-      // The managed Home's "Recently opened".
-      recordManagedOpen(document);
     })().catch((error: unknown) => {
       if (controller.signal.aborted || isAbort(error)) return;
       if (isManagedApiError(error) && error.status === 404) {
-        forgetManagedOpen(id);
+        forgetRecent(id);
         rememberedDocuments.forget(id);
         forgetRememberedPages(id);
       }

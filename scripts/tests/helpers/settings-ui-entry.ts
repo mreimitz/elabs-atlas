@@ -82,11 +82,7 @@ export {
   MANAGED_HOME_LABELS,
   ManagedHome,
 } from "../../../src/managed/managed-home";
-export {
-  forgetManagedOpen,
-  recentManagedStore,
-  recordManagedOpen,
-} from "../../../src/managed/recent";
+export { recentStore } from "../../../src/managed/recent-store";
 export { setStorageAccount } from "../../../src/managed/account-storage";
 export {
   createManagedClient,

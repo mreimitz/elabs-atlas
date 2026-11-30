@@ -64,7 +64,7 @@ import {
 } from "../managed/library-collections";
 import { personalRootActions } from "../managed/menu-entries";
 import { PersonAvatar } from "../managed/person-avatar";
-import { useRecentManaged } from "../managed/recent";
+import { useRecent } from "../managed/recent-store";
 import { formatWhen } from "../managed/session";
 import { useKnownFolders, useManagedNav } from "../managed/store";
 import { navigate, toHash, type Route } from "../routes/use-hash";
@@ -796,7 +796,7 @@ function usePaletteItems({
   run: (action: () => void, focusAfter?: () => void) => void;
 }): PaletteRowEntry[] {
   const tabs = useOpenDocs();
-  const recent = useRecentManaged();
+  const recent = useRecent();
   const known = useKnownFolders();
   const catalog = useCatalog();
   const hostedDocs = useHostedPaletteDocuments({

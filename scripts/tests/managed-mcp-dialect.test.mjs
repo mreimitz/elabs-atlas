@@ -31,10 +31,7 @@ import {
   HOSTED_KINDS,
   KIND_GUIDES,
 } from "../../server/managed/mcp/kind-guide.mjs";
-import {
-  AUTHORING_RULES,
-  authoringRules,
-} from "../../server/authoring-guidance.mjs";
+import { AUTHORING_RULES } from "../../server/authoring-guidance.mjs";
 import { instructionsFor } from "../../server/managed/mcp/protocol.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { toolError } from "../../server/managed/mcp/errors.mjs";
@@ -83,13 +80,17 @@ test("MCP guidance exposes protocol identity, text fallback and immutable pin re
     DIALECT_TEXT,
     /omit dependencySelections to retain its immutable pins/,
   );
-  assert.match(AUTHORING_RULES, /never supply only new references/);
+  // The pin rule is the dialect rules' alone (DG-113 removed local mode's copy in the session
+  // rules).
+  assert.match(DIALECT_TEXT, /explicit selections replace all pins/);
+  assert.doesNotMatch(AUTHORING_RULES, /never supply only new references/);
   for (const kind of ["sequence", "marketecture", "process", "erd", "tree"])
     assert.ok(
       KIND_GUIDES[kind].rules.some((rule) => rule.includes("protocolRef")),
       kind,
     );
-  assert.match(AUTHORING_RULES, /usableIn limits node placement only/);
+  assert.match(DIALECT_TEXT, /usableIn restricts node placement only/);
+  assert.doesNotMatch(AUTHORING_RULES, /usableIn limits node placement only/);
 });
 
 test("the guide's enumerations are exactly dialect 1's", async () => {
@@ -352,20 +353,20 @@ test("all hosted kind examples validate and expose visual selection sketches", a
   assert.doesNotMatch(figure, /<svg/);
   // DG-333: the shared session rules are served by guide verb start.
   const start = await guideOf().run({ state: {}, args: { verb: "start" } });
-  assert.equal(start.sessionRules, authoringRules({ hosted: true }));
+  assert.equal(start.sessionRules, AUTHORING_RULES);
 });
 
-test("DG-333: one authoring text; the hosted variant swaps the local-only lines and states each rule once", async () => {
-  const hosted = authoringRules({ hosted: true });
-  assert.equal(authoringRules(), AUTHORING_RULES);
-  // The shared reuse order and reconciliation mode reach both runtimes.
+test("DG-333, DG-113: one authoring text, the hosted server's, stating each rule once", async () => {
   for (const shared of [/Mandatory reuse order/, /Reconciliation mode:/])
-    for (const text of [AUTHORING_RULES, hosted]) assert.match(text, shared);
-  // The local browser loop and preview flag give way to the hosted lines.
-  assert.match(AUTHORING_RULES, /Live browser is part of authoring/);
-  assert.doesNotMatch(hosted, /Live browser is part of authoring|&canvas=only/);
-  assert.match(hosted, /Live browser: diagram tools return canvasUrl/);
-  assert.doesNotMatch(AUTHORING_RULES, /canvasUrl|component_list/);
+    assert.match(AUTHORING_RULES, shared);
+  // The hosted browser and reuse lines; the removed local mode's browser loop and preview flag
+  // are gone.
+  assert.match(AUTHORING_RULES, /Live browser: diagram tools return canvasUrl/);
+  assert.match(AUTHORING_RULES, /component_list/);
+  assert.doesNotMatch(
+    AUTHORING_RULES,
+    /Live browser is part of authoring|&canvas=only|Local view URLs/,
+  );
   // guide verb write serves the dialect rules and the authoring rules
   // together; each protocol rule appears once.
   const write = await guideOf().run({ state: {}, args: { verb: "write" } });

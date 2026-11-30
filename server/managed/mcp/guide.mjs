@@ -1,4 +1,4 @@
-import { authoringRules } from "../../authoring-guidance.mjs";
+import { AUTHORING_RULES } from "../../authoring-guidance.mjs";
 import { facade, TOOL_ERROR_CODES } from "./facades.mjs";
 import { groupOf } from "./groups.mjs";
 import { ERROR_HINTS, ToolArgumentError } from "./errors.mjs";
@@ -463,11 +463,9 @@ const PUBLISH = {
   ],
 };
 
-const HOSTED_RULES = authoringRules({ hosted: true });
-
 const REFERENCES = {
   diagram: [
-    HOSTED_RULES.split("\n").find((rule) =>
+    AUTHORING_RULES.split("\n").find((rule) =>
       rule.startsWith("Exact reference pins"),
     ),
     "Reuse order before any custom element: components, then products (their bound catalog entry), then catalog entries; record a short reason for each custom element.",
@@ -789,7 +787,7 @@ export function guideTool({
       steps: START_STEPS,
       kinds: HOSTED_KINDS,
       otherKinds: otherKinds(),
-      sessionRules: HOSTED_RULES,
+      sessionRules: AUTHORING_RULES,
       groups: GROUPS,
       workedExample: workedExample(chosen, offered()),
     }),

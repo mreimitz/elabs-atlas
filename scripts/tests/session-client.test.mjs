@@ -29,8 +29,7 @@ const { AccessSection, AccessPanel, SessionAccount, accountUser } = await load(
   "src/shell/access-section.tsx",
 );
 
-// Version 1: the removed local dev server (schema/session.v1.schema.json); parseSession
-// refuses it (DG-113).
+// Version 1: the removed local dev server's session; parseSession refuses it (DG-113).
 const cap = (allowed) => ({ allowed, reason: "granted" });
 const capabilities = (allowed = true) => ({
   "workspace.read": cap(allowed),

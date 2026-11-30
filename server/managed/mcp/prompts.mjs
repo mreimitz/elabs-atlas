@@ -11,7 +11,8 @@ import { MODEL_IMPORT } from "../../tables-and-keys-erd.mjs";
  * offered hosted (the diagrams group, and core's diagram_create); the runtime image carries no `mcp/` directory, so they live here.
  *
  * `author-diagram` takes `folder` (a folder ID or display path) where local mode took a
- * workspace `path`. `{{authoring_rules}}` is the shared AUTHORING_RULES, as locally.
+ * workspace `path`. `{{authoring_rules}}` is AUTHORING_RULES, the session rules guide verb
+ * start serves (DG-113: no longer local mode's variant).
  * `prompts/get` answers one user message (MCP `PromptMessage`); an argument is plain text,
  * substituted once, never interpreted.
  */

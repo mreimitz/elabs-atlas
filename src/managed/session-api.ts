@@ -201,7 +201,7 @@ function parseManagedSession(value: Record<string, unknown>): ManagedSession {
 /**
  * Strictly validate a GET /api/session body: the managed server's version 2
  * (`components.schemas.Session` in schema/managed-api.v1.json). A version 1 body, the
- * removed local mode's (schema/session.v1.schema.json), throws `local-mode-removed`
+ * removed local mode's, throws `local-mode-removed`
  * (DG-113); any other deviation throws `session-invalid`, and callers must then show an
  * honest "could not be loaded" state, never a guessed or signed-in user.
  */

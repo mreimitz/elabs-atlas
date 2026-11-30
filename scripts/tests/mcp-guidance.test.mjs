@@ -79,6 +79,27 @@ test("the rendered author prompt delivers the shared session rules, and no argum
   assert.ok(!listed.arguments.some((a) => a.name === "authoring_rules"));
 });
 
+test("DG-113: the served prompts carry the hosted session rules, never the removed local mode's lines", () => {
+  for (const { name } of listPrompts()) {
+    const args = Object.fromEntries(
+      listPrompts()
+        .find((p) => p.name === name)
+        .arguments.filter((a) => a.required)
+        .map((a) => [a.name, "aws"]),
+    );
+    const text = getPrompt(name, args).messages[0].content.text;
+    if (!text.includes("Mandatory reuse order")) continue;
+    assert.match(text, /Live browser: diagram tools return canvasUrl/, name);
+    assert.doesNotMatch(
+      text,
+      /Live browser is part of authoring|Local view URLs|Diagram previews use &canvas=only/,
+      name,
+    );
+  }
+  const author = getPrompt("author-diagram", { description: "A queue" });
+  assert.match(author.messages[0].content.text, /Mandatory reuse order/);
+});
+
 test("the packaged skill provides a conversation sketch for every discoverable kind", () => {
   assert.ok(SKILL.includes("references/sketches.md"));
   const sections = SKETCHES.split(/^## /m).slice(1);

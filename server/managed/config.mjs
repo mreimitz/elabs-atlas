@@ -55,6 +55,33 @@ export const BETTER_AUTH_GOOGLE_ENVIRONMENT = Object.freeze({
   clientSecret: "ATLAS_AUTH_GOOGLE_CLIENT_SECRET",
 });
 /**
+ * The Better Auth kind's optional single sign-on provider (DG-399, OIDC):
+ * environment keys only until the stored settings of DG-401. The four
+ * required keys turn it on together; with none set the deployment has no
+ * single sign-on; any other combination stops the start naming the first
+ * missing required key (loadManagedConfig). Group lists are comma-separated.
+ * Read only with that kind; they never select identity.
+ */
+export const BETTER_AUTH_SSO_ENVIRONMENT = Object.freeze({
+  issuer: "ATLAS_AUTH_SSO_ISSUER",
+  clientId: "ATLAS_AUTH_SSO_CLIENT_ID",
+  clientSecret: "ATLAS_AUTH_SSO_CLIENT_SECRET",
+  admissionGroups: "ATLAS_AUTH_SSO_ADMISSION_GROUPS",
+  administratorGroups: "ATLAS_AUTH_SSO_ADMIN_GROUPS",
+  groupsClaim: "ATLAS_AUTH_SSO_GROUPS_CLAIM",
+});
+const SSO_REQUIRED = Object.freeze([
+  "issuer",
+  "clientId",
+  "clientSecret",
+  "admissionGroups",
+]);
+const ssoList = (value) =>
+  value
+    .split(",")
+    .map((group) => group.trim())
+    .filter(Boolean);
+/**
  * Principal (people) search for the sharing dialog (DG-74): exactly `true`
  * turns on Microsoft Graph name search over eligible employees; any other
  * value, or none, leaves it off and the search route answers 503. Read only
@@ -270,6 +297,27 @@ function servicesFrom(env) {
           clientId: env[BETTER_AUTH_GOOGLE_ENVIRONMENT.clientId],
           clientSecret: env[BETTER_AUTH_GOOGLE_ENVIRONMENT.clientSecret],
         };
+      // DG-399: single sign-on, when all four required keys are set (a
+      // partial set already stopped the start in loadManagedConfig).
+      if (
+        SSO_REQUIRED.every((key) =>
+          present(env[BETTER_AUTH_SSO_ENVIRONMENT[key]]),
+        )
+      ) {
+        const sso = BETTER_AUTH_SSO_ENVIRONMENT;
+        identity.sso = {
+          issuer: env[sso.issuer],
+          clientId: env[sso.clientId],
+          clientSecret: env[sso.clientSecret],
+          admissionGroups: ssoList(env[sso.admissionGroups]),
+          administratorGroups: present(env[sso.administratorGroups])
+            ? ssoList(env[sso.administratorGroups])
+            : [],
+          ...(present(env[sso.groupsClaim])
+            ? { groupsClaim: env[sso.groupsClaim] }
+            : {}),
+        };
+      }
       // Optional for this kind: absent means the adapter's default.
       if (!present(env[identityNumbers.networkTimeoutMs]))
         delete identity.networkTimeoutMs;
@@ -480,6 +528,19 @@ export function loadManagedConfig(env = process.env) {
         `${missing} is not set. Sign-in with Google needs both ATLAS_AUTH_GOOGLE_CLIENT_ID and ATLAS_AUTH_GOOGLE_CLIENT_SECRET; set ${missing}, or unset ${set[0]} for email and password only.`,
       );
     }
+    // DG-399: single sign-on needs its four required keys together; an
+    // optional key alone is a half-done setup too. Names the first missing
+    // required key, never a value.
+    const ssoSet = Object.values(BETTER_AUTH_SSO_ENVIRONMENT).filter((name) =>
+      present(env[name]),
+    );
+    const ssoMissing = SSO_REQUIRED.map(
+      (key) => BETTER_AUTH_SSO_ENVIRONMENT[key],
+    ).find((name) => !present(env[name]));
+    if (ssoSet.length && ssoMissing)
+      throw new Error(
+        `${ssoMissing} is not set. Single sign-on needs ATLAS_AUTH_SSO_ISSUER, ATLAS_AUTH_SSO_CLIENT_ID, ATLAS_AUTH_SSO_CLIENT_SECRET and ATLAS_AUTH_SSO_ADMISSION_GROUPS; set ${ssoMissing}, or unset every ATLAS_AUTH_SSO_ key for no single sign-on.`,
+      );
   }
   // Non-enumerable: service inputs carry secrets and must never be serialized,
   // spread into logs, or copied by accident.

@@ -241,6 +241,20 @@ export const BETTER_AUTH_ORGANIZATION_PLACEHOLDER =
  * (the adapter has neither groups nor search).
  */
 export const BETTER_AUTH_OWNER_GROUP = "a7a50000-0000-4000-8000-0000000000a0";
+/**
+ * DG-399: the eligibility "group" every person admitted through single
+ * sign-on holds (a mapped directory group admitted them at their last
+ * sign-in). Fixed for the same reason as the owner group: the shared layer
+ * verifies persisted evidence against the configured eligibility groups.
+ * Never offered to people search or grants.
+ */
+export const BETTER_AUTH_SSO_MEMBER_GROUP =
+  "a7a50000-0000-4000-8000-0000000000a1";
+// DG-399: an identity provider's group value (ATLAS_AUTH_SSO_*_GROUPS) and
+// its claim name: printable, no space or comma, bounded.
+const SSO_GROUP = /^[^\s,\p{Cc}]{1,256}$/u;
+const SSO_CLAIM = /^[A-Za-z0-9_.:/-]{1,128}$/;
+const SSO_MAX_GROUPS = 100;
 // ATLAS_AUTH_SECRET: the engine's secret and the bridge-code key.
 const AUTH_SECRET_MIN = 32;
 const AUTH_SECRET_MAX = 1024;
@@ -252,9 +266,13 @@ const AUTH_SECRET_MAX = 1024;
  * Graph setting, the organization is the placeholder, and `secret`
  * (ATLAS_AUTH_SECRET, 32 to 1024 characters) and `poolMax`
  * (ATLAS_IDENTITY_POOL_MAX, 1 to 10, absent 3) are its own, as is the
- * optional `google` client ({clientId, clientSecret}; null without). An Entra
- * setting given beside it (tenant, client, groups) is refused, so a mixed
- * configuration never starts.
+ * optional `google` client ({clientId, clientSecret}; null without) and,
+ * DG-399, the optional `sso` single sign-on provider over OIDC ({issuer,
+ * clientId, clientSecret, admissionGroups, administratorGroups, groupsClaim}
+ * from the ATLAS_AUTH_SSO_* keys; null without): an https issuer (loopback
+ * http only in development), at least one admission group, and the groups
+ * claim (default `groups`). An Entra setting given beside it (tenant, client,
+ * groups) is refused, so a mixed configuration never starts.
  */
 export function validateBetterAuthIdentityConfig(input) {
   return validateBetterAuth(input, false);
@@ -330,6 +348,7 @@ function validateBetterAuth(input, development) {
         throw 0;
       google = Object.freeze({ clientId, clientSecret });
     }
+    const sso = validateSso(input.sso, development);
     for (const [name, max] of Object.entries({
       absoluteSessionMs: 604800000,
       idleSessionMs: 604800000,
@@ -363,6 +382,7 @@ function validateBetterAuth(input, development) {
       secret: input.secret,
       poolMax,
       google,
+      sso,
       tenantId: BETTER_AUTH_ORGANIZATION_PLACEHOLDER,
       absoluteSessionMs: input.absoluteSessionMs,
       idleSessionMs: input.idleSessionMs,
@@ -373,7 +393,13 @@ function validateBetterAuth(input, development) {
       outageGraceMs,
       sessionEvidenceReuseMs,
       directoryAccess: "application",
-      eligibilityGroupIds: Object.freeze([BETTER_AUTH_OWNER_GROUP]),
+      // With single sign-on, the people its mapped groups admitted hold the
+      // second fixed group (DG-399).
+      eligibilityGroupIds: Object.freeze(
+        sso
+          ? [BETTER_AUTH_OWNER_GROUP, BETTER_AUTH_SSO_MEMBER_GROUP]
+          : [BETTER_AUTH_OWNER_GROUP],
+      ),
       // No people search: the engine has no directory to search.
       search: Object.freeze({
         enabled: false,
@@ -394,6 +420,74 @@ function validateBetterAuth(input, development) {
   } catch {
     throw new IdentityError("identity-unavailable");
   }
+}
+
+/**
+ * DG-399: the optional single sign-on provider of the Better Auth kind (OIDC,
+ * environment keys only until DG-401's stored settings): `issuer` (an https
+ * URL without query, fragment or credentials; the development harness also
+ * accepts a plain-http loopback issuer for its test provider), `clientId`,
+ * `clientSecret`, `admissionGroups` (at least one), `administratorGroups`
+ * (may be empty) and `groupsClaim` (the ID token claim that lists the
+ * person's groups, default `groups`). Null without.
+ */
+function validateSso(input, development) {
+  if (input === undefined || input === null) return null;
+  const {
+    issuer,
+    clientId,
+    clientSecret,
+    admissionGroups,
+    administratorGroups = [],
+    groupsClaim = "groups",
+    ...rest
+  } = input;
+  if (Object.keys(rest).length) throw 0;
+  const url = new URL(issuer);
+  const loopback =
+    development &&
+    url.protocol === "http:" &&
+    LOOPBACK_ORIGIN_HOSTS.includes(url.hostname);
+  if (
+    typeof issuer !== "string" ||
+    issuer.length > 1024 ||
+    (url.protocol !== "https:" && !loopback) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.href.replace(/\/$/, "") !== issuer.replace(/\/$/, "")
+  )
+    throw 0;
+  if (
+    ![clientId, clientSecret].every(
+      (value) =>
+        typeof value === "string" &&
+        value.length >= 1 &&
+        value.length <= 1024 &&
+        !/[\s\p{Cc}]/u.test(value),
+    )
+  )
+    throw 0;
+  const groups = (list, min) => {
+    if (
+      !Array.isArray(list) ||
+      list.length < min ||
+      list.length > SSO_MAX_GROUPS ||
+      !list.every((group) => typeof group === "string" && SSO_GROUP.test(group))
+    )
+      throw 0;
+    return Object.freeze([...new Set(list)]);
+  };
+  if (typeof groupsClaim !== "string" || !SSO_CLAIM.test(groupsClaim)) throw 0;
+  return Object.freeze({
+    issuer,
+    clientId,
+    clientSecret,
+    admissionGroups: groups(admissionGroups, 1),
+    administratorGroups: groups(administratorGroups, 0),
+    groupsClaim,
+  });
 }
 
 export function requireIdentityConfig(config) {

@@ -438,7 +438,11 @@ function developmentFixture() {
 // DG-397: the Better Auth adapter over an engine in memory (the real engine
 // runs in scripts/integration/managed-better-auth.test.mjs). The owner
 // account is the person; an invitee is an engine account without owner.
-function betterAuthFixture() {
+// `sso` (DG-399, contract D criterion 3 in OIDC mode): the same adapter with
+// single sign-on configured; the person is one a mapped group admitted, and
+// losing them is the engine's member row going (a refused later sign-in),
+// read by the real directory rather than the injected fault.
+function betterAuthFixture({ sso = false } = {}) {
   let now = Date.UTC(2026, 10, 2, 8, 0, 0);
   const clock = () => now;
   const flags = {};
@@ -447,7 +451,20 @@ function betterAuthFixture() {
     invitationStore(memoryStore(clock), "better-auth"),
     engine,
   );
-  const config = betterAuthIdentityAdapter.validateConfig(betterAuthInput());
+  const config = betterAuthIdentityAdapter.validateConfig(
+    betterAuthInput(
+      sso
+        ? {
+            sso: {
+              issuer: "https://idp.example.test",
+              clientId: "atlas",
+              clientSecret: "client-secret",
+              admissionGroups: ["atlas-users"],
+            },
+          }
+        : {},
+    ),
+  );
   const identity = assembleIdentity({
     kind: betterAuthIdentityAdapter.kind,
     config,
@@ -459,7 +476,12 @@ function betterAuthFixture() {
       return { ...parts, directory: faulty(parts.directory, flags) };
     },
   });
-  const owner = engine.addUser({ atlasOwner: true, name: "Olive Owner" });
+  const owner = sso
+    ? engine.addUser({
+        name: "Sam Single",
+        ssoMember: { administrator: false },
+      })
+    : engine.addUser({ atlasOwner: true, name: "Olive Owner" });
   async function begin(returnPath = "/", objectId = owner) {
     const login = await identity.beginLogin({ returnPath });
     const state = new URL(login.authorizationUrl).searchParams.get("state");
@@ -490,10 +512,12 @@ function betterAuthFixture() {
       flags.outage = on;
     },
     lose: () => {
-      flags.lost = true;
+      if (sso) engine.users.get(owner).ssoMember = null;
+      else flags.lost = true;
     },
     restore: () => {
-      flags.lost = false;
+      if (sso) engine.users.get(owner).ssoMember = { administrator: false };
+      else flags.lost = false;
     },
     // The engine proves only its own accounts: an engine session naming
     // anything else is refused at the bridge.
@@ -521,7 +545,8 @@ const fixtures = [
     { delegatedAccess: true },
   ],
   ["development", "development", developmentFixture],
-  ["better-auth", "better-auth", betterAuthFixture],
+  ["better-auth", "better-auth", () => betterAuthFixture()],
+  ["better-auth sso", "better-auth", () => betterAuthFixture({ sso: true })],
 ];
 
 test("every registered kind has a conformance fixture here", () => {

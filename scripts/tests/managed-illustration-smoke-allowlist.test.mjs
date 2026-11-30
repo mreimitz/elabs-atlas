@@ -166,6 +166,10 @@ test("image smoke embeds exact source check and retains other root exclusions", 
     "SMOKE_BACKUP_ONLY_MODULES",
     "SMOKE_STARTER_CONTENT",
     "SMOKE_RUNTIME_DEPENDENCIES",
+    // DG-399: the nested second versions the image may carry.
+    "SMOKE_RUNTIME_NESTED_PACKAGES",
+    // DG-397 B2: the browser-only packages the image never carries.
+    "SMOKE_RUNTIME_BROWSER_ONLY_PACKAGES",
     "SMOKE_SHARED_SPEC_FILES",
   ])
     assert.ok(source.includes(name));

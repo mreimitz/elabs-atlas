@@ -1143,8 +1143,11 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-397: the Better Auth adapter's sign-in start and attempt
     // consumption (reviewed identity exemptions above), and the DG-397 B3
     // email invitation admission (reviewed identity exemption:
-    // subjects.upsert).
-    "identity-port/better-auth.mjs": 3,
+    // subjects.upsert). DG-399: the break-glass owner sign-in under single
+    // sign-on records its audit entry with the owner's subject in one
+    // transaction (createBreakGlassAudit; reviewed identity exemption:
+    // subjects.upsert). It is the sign-in's own record, before any session.
+    "identity-port/better-auth.mjs": 4,
     // The document export record (DG-141) and the DG-226 story PDF record
     // (recordStoryPdf); each gates directly with c.authenticate(tx).
     "export-records.mjs": 2,
@@ -1294,8 +1297,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // Auth adapter's sign-in attempt start and consumption. DG-397 B3 added
   // one: the email invitation admission (subjects.upsert). DG-401 added
   // four: the setup wizard's token issue and exchange, organization step and
-  // settings write, before any person exists.
-  assert.equal(exempted.length, 42);
+  // settings write, before any person exists. DG-399 added one: the
+  // break-glass owner sign-in's audit record (subjects.upsert).
+  assert.equal(exempted.length, 43);
 });
 
 test("evidence time is taken before the first directory request", async () => {

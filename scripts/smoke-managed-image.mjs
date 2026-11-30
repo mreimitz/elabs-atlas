@@ -10,7 +10,9 @@ import {
   BACKUP_ONLY_MODULES,
   DEVELOPMENT_ONLY_MODULES,
   ILLUSTRATION_RUNTIME_ENTRIES,
+  RUNTIME_BROWSER_ONLY_PACKAGES,
   RUNTIME_DEPENDENCIES,
+  RUNTIME_NESTED_PACKAGES,
   runtimeImportGraph,
   runtimeServerModules,
   sharedSpecRuntimeFiles,
@@ -197,7 +199,8 @@ for (const file of fs.readdirSync('/app/server/managed', { recursive: true })) {
 for (const file of ['/app', '/app/server/managed/start.mjs', '/app/node_modules/pg/package.json', '/app/dist/index.html'])
   assert.equal(fs.statSync(file).uid, 0, file + ' must be root-owned');
 assert.throws(() => fs.accessSync('/app/server/managed/start.mjs', fs.constants.W_OK));
-// node_modules: flat, exactly the production closure of the declared runtime packages.
+// node_modules: flat (except the DG-399 nested pairs below), exactly the production closure of
+// the declared runtime packages.
 const top = [];
 for (const entry of fs.readdirSync('/app/node_modules')) {
   if (entry.startsWith('@')) for (const sub of fs.readdirSync('/app/node_modules/' + entry)) top.push(entry + '/' + sub);
@@ -206,6 +209,7 @@ for (const entry of fs.readdirSync('/app/node_modules')) {
 const manifest = (name) => JSON.parse(fs.readFileSync('/app/node_modules/' + name + '/package.json', 'utf8'));
 const reached = new Set();
 const pending = [...expectedDirect];
+const browserOnly = JSON.parse(process.env.SMOKE_RUNTIME_BROWSER_ONLY_PACKAGES);
 while (pending.length) {
   const name = pending.pop();
   if (reached.has(name)) continue;
@@ -213,13 +217,43 @@ while (pending.length) {
   const pkg = installed ? manifest(name) : null;
   if (!installed) { if (expectedDirect.includes(name)) assert.fail('missing runtime package ' + name); continue; }
   reached.add(name);
-  for (const dep of Object.keys(pkg.dependencies ?? {})) { assert.ok(top.includes(dep), name + ' needs ' + dep); pending.push(dep); }
+  for (const dep of Object.keys(pkg.dependencies ?? {})) {
+    // DG-397 B2: a browser-only package (RUNTIME_BROWSER_ONLY_PACKAGES) is never staged.
+    if (browserOnly.includes(dep)) continue;
+    assert.ok(top.includes(dep), name + ' needs ' + dep);
+    pending.push(dep);
+  }
   for (const dep of Object.keys({ ...pkg.optionalDependencies, ...pkg.peerDependencies })) pending.push(dep);
 }
+for (const name of browserOnly) assert.equal(top.includes(name), false, name + ' is browser-only and must not ship');
 assert.deepEqual(top.filter((n) => !reached.has(n)), [], 'unreachable packages');
 const devOnly = /^(?:vite|typescript|typescript-eslint|eslint|prettier|esbuild|rollup|tailwindcss|react|react-dom|monaco-editor|elkjs|lucide-react|@vitejs\\/.*|@tailwindcss\\/.*|@types\\/.*|@eslint\\/.*|@elabs-ai\\/.*|@xyflow\\/.*)$/;
 assert.deepEqual(top.filter((n) => devOnly.test(n)), [], 'dev/frontend packages present');
-for (const name of top) assert.equal(fs.existsSync('/app/node_modules/' + name + '/node_modules'), false, name);
+// DG-399: a nested install exists only for an exact RUNTIME_NESTED_PACKAGES pair (a second
+// version under its one consumer), holds exactly those packages at those versions, and nests
+// nothing further.
+const nestedPairs = JSON.parse(process.env.SMOKE_RUNTIME_NESTED_PACKAGES);
+const splitId = (id) => [id.slice(0, id.lastIndexOf('@')), id.slice(id.lastIndexOf('@') + 1)];
+const nestedUnder = new Map();
+for (const pair of nestedPairs) {
+  const [consumer, consumerVersion] = splitId(pair.consumer);
+  const [name, version] = splitId(pair.package);
+  assert.equal(manifest(consumer).version, consumerVersion, pair.consumer);
+  assert.equal(manifest(consumer + '/node_modules/' + name).version, version, pair.package + ' under ' + pair.consumer);
+  assert.notEqual(manifest(name).version, version, pair.package + ' needs no nesting');
+  nestedUnder.set(consumer, [...(nestedUnder.get(consumer) ?? []), name].sort());
+}
+for (const name of top) {
+  const nestedDir = '/app/node_modules/' + name + '/node_modules';
+  if (!nestedUnder.has(name)) { assert.equal(fs.existsSync(nestedDir), false, name); continue; }
+  const inner = [];
+  for (const entry of fs.readdirSync(nestedDir)) {
+    if (entry.startsWith('@')) for (const sub of fs.readdirSync(nestedDir + '/' + entry)) inner.push(entry + '/' + sub);
+    else inner.push(entry);
+  }
+  assert.deepEqual(inner.sort(), nestedUnder.get(name), name);
+  for (const entry of inner) assert.equal(fs.existsSync(nestedDir + '/' + entry + '/node_modules'), false, name + '/' + entry);
+}
 let files = 0;
 function scan(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -527,6 +561,10 @@ try {
   const allowlist = JSON.parse(
     await inContainer(name, allowlistScript, {
       SMOKE_RUNTIME_DEPENDENCIES: JSON.stringify(RUNTIME_DEPENDENCIES),
+      SMOKE_RUNTIME_NESTED_PACKAGES: JSON.stringify(RUNTIME_NESTED_PACKAGES),
+      SMOKE_RUNTIME_BROWSER_ONLY_PACKAGES: JSON.stringify(
+        RUNTIME_BROWSER_ONLY_PACKAGES,
+      ),
       SMOKE_ILLUSTRATION_FILES: JSON.stringify(
         (await runtimeImportGraph(repoRoot, [...ILLUSTRATION_RUNTIME_ENTRIES]))
           .files,

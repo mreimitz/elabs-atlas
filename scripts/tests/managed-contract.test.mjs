@@ -240,7 +240,7 @@ test("managed OpenAPI references, operation IDs and path identities are complete
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze(["getStoryRenderImage"]);
 
 /**
- * DG-397 (contract 1.25.0, Google sign-in 1.26.0, passkey 1.27.0, sign-in page 1.29.0): the identity adapter's own
+ * DG-397 (contract 1.25.0, Google sign-in 1.26.0, passkey 1.27.0, sign-in page 1.29.0; DG-399 single sign-on): the identity adapter's own
  * routes, mounted by the adapter (app.mjs, before managedRoute), never by the managed route table.
  * They come before any Atlas session, so they are public and their posts are
  * same-origin only (Origin) instead of the session CSRF token. The engine
@@ -273,6 +273,9 @@ const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   "betterAuthSignOut",
   "betterAuthSignInSocial",
   "betterAuthCallbackGoogle",
+  // DG-399: single sign-on over OIDC.
+  "betterAuthSignInSso",
+  "betterAuthCallbackSso",
   "betterAuthPasskeySignInOptions",
   "betterAuthPasskeySignIn",
 ]);
@@ -5352,4 +5355,23 @@ test("DG-401 setup routes: exactly the mounted three, one uniform 404, the setup
     setupOperations.map((op) => op.operationId).sort(),
   );
   assert.match(excluded.decision, /^Owner decision 2026-11-30 \(DG-401\)/);
+});
+
+// DG-399 deliverable A (contract 1.33.0, landed after 1.40.0; the exact version is asserted
+// by the DG-401 test above): the engine's single sign-on start and OIDC callback
+// routes, mounted by the identity adapter, public, and excluded from MCP with the auth family.
+test("DG-399 A single sign-on routes: the start and the OIDC callback under the identity prefix", () => {
+  const expected = {
+    betterAuthSignInSso: ["post", "/api/identity/better-auth/sign-in/sso"],
+    betterAuthCallbackSso: [
+      "get",
+      "/api/identity/better-auth/sso/callback/oidc",
+    ],
+  };
+  for (const [operationId, [method, path]] of Object.entries(expected)) {
+    const operation = contract.paths[path]?.[method];
+    assert.ok(operation, `${method.toUpperCase()} ${path}`);
+    assert.equal(operation.operationId, operationId);
+    assert.equal(operation["x-work-item"], "DG-399");
+  }
 });

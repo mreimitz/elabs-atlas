@@ -2142,6 +2142,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // x-local-operation-inventory.
   // 1.32.0 (DG-403) the external scheduler trigger runDueJobs, mounted and
   // excluded from MCP (owner 2026-11-30).
+  // 1.33.0 (DG-399, landed after 1.40.0) the single sign-on start and OIDC callback routes,
+  // inside the auth MCP exclusion.
   // 1.40.0 (DG-401) the setup wizard routes (exchangeSetupToken, getSetupState,
   // putSetupOrganization), mounted and excluded from MCP (owner 2026-11-30).
   assert.equal(contract.info.version, "1.40.0");

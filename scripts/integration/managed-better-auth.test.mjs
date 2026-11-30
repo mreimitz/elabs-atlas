@@ -142,7 +142,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // Schema 103 first, then 104, from a directory holding only the prefix.
   const at104 = MIGRATION_FILES.slice(0, 104);
   assert.equal(at104.at(-1), "104-subject-key-guards.sql");
-  assert.ok(SUPPORTED_SCHEMA_VERSION >= 111);
+  // DG-399: 113 adds auth."atlasSsoMember" (111 and 112 are other items').
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 113);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -336,6 +337,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       assert.deepEqual(await publicTablesBefore107(), before);
       assert.deepEqual(await authTables(), [
         "account",
+        // Migration 113 (DG-399), applied with every migration above.
+        "atlasSsoMember",
         "passkey",
         "session",
         "user",
@@ -370,6 +373,31 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   );
 
   await t.test(
+    "migration 113 adds auth.atlasSsoMember, one row per engine user, gone with the user; nothing in public",
+    async () => {
+      assert.equal(MIGRATION_FILES[112], "113-identity-engine-sso-member.sql");
+      assert.deepEqual(await publicTablesBefore107(), before);
+      const columns = (
+        await db.query(
+          "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'atlasSsoMember' ORDER BY ordinal_position",
+        )
+      ).rows.map((r) => [r.column_name, r.data_type, r.is_nullable]);
+      assert.deepEqual(columns, [
+        ["id", "uuid", "NO"],
+        ["userId", "uuid", "NO"],
+        ["administrator", "boolean", "NO"],
+        ["decidedAt", "timestamp with time zone", "NO"],
+      ]);
+      const constraints = (
+        await db.query(
+          "SELECT contype, confdeltype FROM pg_constraint WHERE conrelid = 'auth.\"atlasSsoMember\"'::regclass AND contype IN ('f', 'p', 'u') ORDER BY contype",
+        )
+      ).rows.map((r) => `${r.contype}${r.confdeltype.trim()}`);
+      assert.deepEqual(constraints, ["fc", "p", "u"]);
+    },
+  );
+
+  await t.test(
     "the engine's migration planner finds nothing to create or add",
     async () => {
       const { getMigrations } = await import("better-auth/db/migration");
@@ -389,6 +417,34 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
             add: planned.toBeAdded.map((x) => [x.table, Object.keys(x.fields)]),
           },
           { create: [], add: [] },
+        );
+        // DG-399: with single sign-on the plugin's own provider table is
+        // planned but never created: Atlas configures its one provider from
+        // the environment (defaultSSO), so the engine never reads that table;
+        // Atlas's member table (113) needs nothing more.
+        const { sso } = await import("@better-auth/sso");
+        const withSso = validateBetterAuthIdentityConfig(
+          betterAuthInput({
+            sso: {
+              issuer: "https://idp.example.test",
+              clientId: "atlas",
+              clientSecret: "client-secret",
+              admissionGroups: ["atlas-users"],
+            },
+          }),
+        );
+        const plannedSso = await getMigrations(
+          betterAuthOptions(withSso, pool, { passkey, sso }),
+        );
+        assert.deepEqual(
+          {
+            create: plannedSso.toBeCreated.map((x) => x.table),
+            add: plannedSso.toBeAdded.map((x) => [
+              x.table,
+              Object.keys(x.fields),
+            ]),
+          },
+          { create: ["ssoProvider"], add: [] },
         );
       } finally {
         await pool.end();
@@ -473,6 +529,21 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         );
         await assert.rejects(
           runtime.query('DELETE FROM "auth"."passkey"'),
+          permissionDenied,
+        );
+        // DG-399: the member decision: read, insert, delete, re-decide its
+        // two columns; never move it to another user.
+        await runtime.query(
+          'SELECT 1 FROM "auth"."atlasSsoMember" WHERE false',
+        );
+        await runtime.query('DELETE FROM "auth"."atlasSsoMember" WHERE false');
+        await runtime.query(
+          'UPDATE "auth"."atlasSsoMember" SET "administrator" = false, "decidedAt" = now() WHERE false',
+        );
+        await assert.rejects(
+          runtime.query(
+            'UPDATE "auth"."atlasSsoMember" SET "userId" = "userId"',
+          ),
           permissionDenied,
         );
         await assert.rejects(

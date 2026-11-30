@@ -16849,7 +16849,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine endpoint (contract D6); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
-        "description": "DG-397 (contract 1.25.0). Email and password sign-in to the Better Auth engine; until DG-397's sign-in page lands, the page that beginLogin sends a better-auth deployment to posts here. Public sign-up is off; the minimum password length is 12. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. Defence in depth: the engine's own form check compares a forwarded Origin only on a request that carries a cookie and lets an Origin-less POST through; Atlas also refuses that. The Better Auth engine (better-auth, pinned in package.json) owns this request and response body and its own error bodies (`{code, message}`); Atlas forwards the body (at most 16384 bytes, more is 413 request-too-large) and only the Cookie, Content-Type, Origin and User-Agent headers plus its own X-Atlas-Client-Address (the TCP peer address, for the engine's per-client rate limit; a client's own value is never forwarded), and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (the adapter's route mount, before every other /api route); with another provider the path is not an Atlas route."
+        "description": "DG-397 (contract 1.25.0). Email and password sign-in to the Better Auth engine; until DG-397's sign-in page lands, the page that beginLogin sends a better-auth deployment to posts here. Public sign-up is off; the minimum password length is 12. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. Defence in depth: the engine's own form check compares a forwarded Origin only on a request that carries a cookie and lets an Origin-less POST through; Atlas also refuses that. The Better Auth engine (better-auth, pinned in package.json) owns this request and response body and its own error bodies (`{code, message}`); Atlas forwards the body (at most 16384 bytes, more is 413 request-too-large) and only the Cookie, Content-Type, Origin and User-Agent headers plus its own X-Atlas-Client-Address (the TCP peer address, for the engine's per-client rate limit; a client's own value is never forwarded), and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (the adapter's route mount, before every other /api route); with another provider the path is not an Atlas route. Since contract 1.33.0 (DG-399), with single sign-on on (ATLAS_AUTH_SSO_*), only the owner account may sign in this way: the sign-in first writes the audit record auth.break-glass.sign-in and is refused if that write fails; anyone else gets the engine's 401."
       }
     },
     "/api/identity/better-auth/sign-out": {
@@ -17177,7 +17177,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine bridge (contract D6): turns the engine session and this browser's login binding cookie (__Host-atlas_login) into a one-time callback code; no domain authority.",
-        "description": "DG-397 (contract 1.25.0). Answered by the Better Auth adapter itself, not the engine. Needs the engine session cookie and the login binding cookie of the same browser; a missing or invalid one, an unknown state, or another query member is 401 authentication-required without a cookie change (a navigation: 303 to a sign-in notice, see 303), after the engine session the request carries is ended. A GET without a side effect on Atlas data; it ends the engine session it reads. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; any other path under /api/identity/better-auth/ than this one, GET error, GET methods and the engine endpoints (with Google configured also sign-in/social and callback/google) answers 404 (the engine's GET get-session among them: its answer carries the engine session token). A duplicated managed cookie (two __Host-atlas_login, for example) is ambiguous: 400 invalid-request for a fetch, 303 /#signin-refused for a navigation, and the engine session the request carries is still ended first (contract 1.30.0, DG-397 B3). Every refusal ends the engine session only when the engine can be asked: if reading or ending it fails, the answer is 503 service-unavailable (a navigation: /#signin-unavailable), no Atlas session is issued, and that engine session stays until its own expiry (at most the login attempt's lifetime, at least 60 seconds)."
+        "description": "DG-397 (contract 1.25.0). Answered by the Better Auth adapter itself, not the engine. Needs the engine session cookie and the login binding cookie of the same browser; a missing or invalid one, an unknown state, or another query member is 401 authentication-required without a cookie change (a navigation: 303 to a sign-in notice, see 303), after the engine session the request carries is ended. A GET without a side effect on Atlas data; it ends the engine session it reads. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; any other path under /api/identity/better-auth/ than this one, GET error, GET methods and the engine endpoints (with Google configured also sign-in/social and callback/google, with single sign-on configured also sign-in/sso and sso/callback/oidc, DG-399) answers 404 (the engine's GET get-session among them: its answer carries the engine session token). A duplicated managed cookie (two __Host-atlas_login, for example) is ambiguous: 400 invalid-request for a fetch, 303 /#signin-refused for a navigation, and the engine session the request carries is still ended first (contract 1.30.0, DG-397 B3). Every refusal ends the engine session only when the engine can be asked: if reading or ending it fails, the answer is 503 service-unavailable (a navigation: /#signin-unavailable), no Atlas session is issued, and that engine session stays until its own expiry (at most the login attempt's lifetime, at least 60 seconds)."
       }
     },
     "/api/identity/better-auth/callback/google": {
@@ -17274,6 +17274,255 @@
         },
         "x-auth-protocol-exception": "Identity engine endpoint (contract D6): the Google OAuth redirect URI (authorization code with PKCE, state in the engine's encrypted cookie); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
         "description": "DG-397 B1 (contract 1.26.0). The redirect URI of the Google OAuth client: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/callback/google` (GOOGLE_CALLBACK_PATH, docs/managed-identity.md \"Better Auth\"). Only when both Google keys are set; otherwise 404. The engine exchanges the code with Google, creates the engine user on a first Google sign-in (its UUID is the Atlas object ID; subject key better-auth) only when Google marks the email verified and it matches an open email invitation case-insensitively (inviteEmail, contract 1.30.0, DG-397 B3); otherwise no engine row is written and the browser goes to GET error, which answers 303 /#signin-refused and keeps no Google token. No account linking (owner decision 2026-11-21, one sign-in method per person): an email that already belongs to an engine user is refused, not linked. A top-level GET from Google, so no Origin rule; the engine's state cookie and PKCE bind it to the browser that started it. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+      }
+    },
+    "/api/identity/better-auth/sign-in/sso": {
+      "post": {
+        "operationId": "betterAuthSignInSso",
+        "summary": "betterAuthSignInSso",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-399",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Exactly these two members; Atlas writes the engine's body itself (these two plus its own errorCallbackURL), so no login hint, scope, extra authorization parameter, sign-up flag, email or domain lookup, or other provider reaches the engine.",
+                "required": ["providerId", "callbackURL"],
+                "additionalProperties": false,
+                "properties": {
+                  "providerId": {
+                    "type": "string",
+                    "const": "oidc",
+                    "description": "The deployment's one single sign-on provider (SSO_PROVIDER_ID)."
+                  },
+                  "callbackURL": {
+                    "type": "string",
+                    "pattern": "^/api/identity/better-auth/bridge\\?state=[A-Za-z0-9_-]{43}$",
+                    "description": "The bridge with the state of this browser's login attempt (GET /api/auth/login)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The engine's answer with the identity provider's authorization URL (`url`: the authorization code flow with PKCE, scopes openid, email and profile, redirect_uri the callback below); the page navigates there. Sets the engine's encrypted OAuth state cookie (Path=/api/identity/better-auth/, SameSite=Lax), as for Google.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The engine's encrypted OAuth state cookie (Secure, HttpOnly, SameSite=Lax, Path=/api/identity/better-auth/); never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The engine's own answer (`url`, `redirect`); Atlas does not shape it."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Atlas: invalid-request for any body other than exactly {providerId:\"oidc\", callbackURL:<bridge>?state=<state>}. The engine: a body it refuses. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The engine refused the request. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Atlas: csrf-invalid (the same-origin rule above). The engine: a refusal of its own. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "description": "request-too-large (DG-399, as for the Google sign-in): a body over 16384 bytes, declared in Content-Length or sent; the connection is closed. Before the engine sees the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The engine's own rate limit, per client address and path. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6): starts the single sign-on authorization code flow with the configured OIDC provider; proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-399 deliverable A. Starts single sign-on with the deployment's one OpenID Connect identity provider (@better-auth/sso, pinned exactly to the engine's version; provider ID oidc). Only when ATLAS_AUTH_SSO_ISSUER, ATLAS_AUTH_SSO_CLIENT_ID, ATLAS_AUTH_SSO_CLIENT_SECRET and ATLAS_AUTH_SSO_ADMISSION_GROUPS are all set; with none 404 not-found, and with a partial set the server does not start. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. A body over 16384 bytes is 413 request-too-large. Atlas validates the body and sends the engine its own JSON body; it forwards only the Cookie, Origin and User-Agent headers plus its own X-Atlas-Client-Address and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. The engine owns the response body and its own error bodies. The plugin's other routes (provider management, domain verification, the shared callback and every SAML route) are 404 before the engine. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (docs/managed-identity.md \"Single sign-on over OIDC\")."
+      }
+    },
+    "/api/identity/better-auth/sso/callback/oidc": {
+      "get": {
+        "operationId": "betterAuthCallbackSso",
+        "summary": "betterAuthCallbackSso",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-399",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "description": "The identity provider's authorization code.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "The engine's OAuth state; it must match the engine's state cookie.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "description": "The identity provider's error, when the person declined or the provider refused.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "The engine's redirect. Success: its session cookie is set and Location is the bridge (GET /api/identity/better-auth/bridge?state=…), which continues as for a password sign-in to the standard three Atlas cookies. Failure (a state mismatch, a refused code or ID token, a person in no admission or administrator group, an email that already belongs to another engine user, the provider's own error): Location is GET /api/identity/better-auth/error?error=<engine code>, no session cookie; error answers 303 /#signin-refused, or /#signin-method-taken for account_not_linked.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The engine's session cookie on success, and the cleared OAuth state cookie; never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "description": "The engine's own rate limit, per client address and path. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6): the OIDC redirect URI of the single sign-on provider (authorization code with PKCE, state in the engine's encrypted cookie, the signed ID token checked against the issuer's keys); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-399 deliverable A. The redirect URI of the single sign-on provider's client: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/sso/callback/oidc` (SSO_CALLBACK_PATH, docs/managed-identity.md \"Single sign-on over OIDC\"). Only when single sign-on is configured; otherwise 404. The engine exchanges the code, checks the ID token, and Atlas admits the person by the groups in the signed ID token's groups claim (ATLAS_AUTH_SSO_GROUPS_CLAIM, default groups): a member of an admission group is admitted, a member of an administrator group also gets the administrator group; anyone else is refused, and a refused new person leaves no engine user, account or Atlas row. A first admitted sign-in creates the engine user (its UUID is the Atlas object ID; subject key better-auth) and records the groups' decision in auth.\"atlasSsoMember\" (schema 113); a refused sign-in of a known person deletes it. No account linking (owner decision 2026-11-21, one sign-in method per person). Atlas trusts no email_verified claim and keeps no token. A top-level GET from the provider, so no Origin rule; the engine's state cookie and PKCE bind it to the browser that started it. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
       }
     },
     "/api/identity/better-auth/error": {
@@ -17586,7 +17835,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine endpoint (contract D6); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
-        "description": "DG-397 B1b (contract 1.27.0). Ends a passkey sign-in: the engine checks the WebAuthn answer against the challenge its cookie names and the stored passkey (user verification required) and creates its own short session, which the bridge (betterAuthBridge) ends as it hands the person to the standard three Atlas cookies. Same-origin only, as betterAuthSignInEmail. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+        "description": "DG-397 B1b (contract 1.27.0). Ends a passkey sign-in: the engine checks the WebAuthn answer against the challenge its cookie names and the stored passkey (user verification required) and creates its own short session, which the bridge (betterAuthBridge) ends as it hands the person to the standard three Atlas cookies. Same-origin only, as betterAuthSignInEmail. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth. Since contract 1.33.0 (DG-399), with single sign-on on (ATLAS_AUTH_SSO_*), only the owner account may sign in this way: the sign-in first writes the audit record auth.break-glass.sign-in and is refused if that write fails; anyone else gets the engine's 401."
       }
     },
     "/api/identity/better-auth/passkey/registration/options": {
@@ -47717,6 +47966,8 @@
             "betterAuthBridge",
             "betterAuthSignInSocial",
             "betterAuthCallbackGoogle",
+            "betterAuthSignInSso",
+            "betterAuthCallbackSso",
             "betterAuthError",
             "betterAuthSignInMethods",
             "betterAuthPasskeySignInOptions",

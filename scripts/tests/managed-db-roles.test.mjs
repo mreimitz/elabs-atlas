@@ -237,7 +237,7 @@ const LOCK_SITES = {
   // consumes it (UPDATE granted, schema 110).
   "repositories/administration.mjs": ["subjects", "email_invitations"],
   // DG-401: the setup state's singleton row, before a token is issued or
-  // exchanged (UPDATE of its token and session columns, schema 112).
+  // exchanged (UPDATE of its token and session columns, schema 113).
   "repositories/setup.mjs": ["setup_state"],
   // DG-203: a thread before its resolve, reopen or re-attach; an entry
   // before its edit or deletion.
@@ -312,6 +312,8 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
   ].sort();
   assert.deepEqual(engineTables, [
     "account",
+    // DG-399: Atlas's single sign-on member decision (migration 113).
+    "atlasSsoMember",
     "passkey",
     "session",
     "user",
@@ -340,6 +342,9 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
     ),
     {
       account: "INSERT,SELECT",
+      // DG-399: a single sign-on decides, re-decides and (refused) removes
+      // the member row; never truncates.
+      atlasSsoMember: "DELETE,INSERT,SELECT",
       passkey: "INSERT,SELECT",
       session: "DELETE,INSERT,SELECT",
       user: "INSERT,SELECT",
@@ -358,6 +363,9 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
       ]),
     ),
     {
+      // DG-399: a later single sign-on re-decides the administrator flag.
+      "atlasSsoMember.administrator": "UPDATE",
+      "atlasSsoMember.decidedAt": "UPDATE",
       "passkey.counter": "UPDATE",
       "user.emailVerified": "UPDATE",
       "user.updatedAt": "UPDATE",

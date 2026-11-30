@@ -529,7 +529,7 @@ GRANT UPDATE (state, lease_until, document_id, revision_id, result, error, finis
 GRANT SELECT, INSERT ON public.scheduled_job_days TO atlas_runtime;
 GRANT UPDATE (last_day) ON public.scheduled_job_days TO atlas_runtime;
 
--- Setup state and deployment settings (DG-401, schema 112): the setup
+-- Setup state and deployment settings (DG-401, schema 113): the setup
 -- wizard on an empty database (server/managed/repositories/setup.mjs). The
 -- server issues the one-time token at start with one upsert of the singleton
 -- row and marks it used, holding the setup session's hash: SELECT, INSERT
@@ -584,6 +584,11 @@ GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;
 -- deletes the expired rows (sweepChallenges). Nothing updates a
 -- verification row. The OAuth state stays an encrypted cookie and never
 -- reaches that table.
+-- Single sign-on (DG-399, schema 113): a person's sign-in inserts, reads or
+-- updates their auth."atlasSsoMember" row (the groups' decision: whether an
+-- administrator group was among them, and when), and a sign-in the mapped
+-- groups refuse deletes it. A new person's sign-in inserts the user and the
+-- account rows the grants above already allow.
 REVOKE ALL ON ALL TABLES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA auth FROM atlas_runtime;
@@ -596,3 +601,5 @@ GRANT SELECT, INSERT, DELETE ON auth.session TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON auth.verification TO atlas_runtime;
 GRANT SELECT, INSERT ON auth.passkey TO atlas_runtime;
 GRANT UPDATE ("counter") ON auth.passkey TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON auth."atlasSsoMember" TO atlas_runtime;
+GRANT UPDATE ("administrator", "decidedAt") ON auth."atlasSsoMember" TO atlas_runtime;

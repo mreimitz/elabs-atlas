@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Enterprise single sign-on over OIDC or SAML"
 description: "An organization signs in through its own identity provider over OIDC or SAML, with passwords switched off, a break-glass administrator, and groups or claims mapped to admission and roles."
 tags: ["roadmap", "DG-399"]
-timestamp: "2026-11-21T17:17:02Z"
-status: "planned"
+timestamp: "2026-11-30T21:00:00Z"
+status: "active"
 depends_on: ["DG-397"]
 mcp: "excluded: sign-in and administration are not offered over MCP (owner 2026-11-08)"
 ---
@@ -43,6 +43,11 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 ## Notes
 
 - The Entra adapter stays the supported path for Microsoft Entra; this item does not replace it.
+
+- Deliverable A (2026-11-30, branch wp/DG-399-a) builds OIDC single sign-on through the Better Auth adapter and the `@better-auth/sso` plugin (1.7.29), configured only by `ATLAS_AUTH_SSO_ISSUER`, `ATLAS_AUTH_SSO_CLIENT_ID`, `ATLAS_AUTH_SSO_CLIENT_SECRET`, `ATLAS_AUTH_SSO_ADMISSION_GROUPS` (comma list, required together; a partial set stops the start and names the missing key) and the optional `ATLAS_AUTH_SSO_ADMIN_GROUPS` and `ATLAS_AUTH_SSO_GROUPS_CLAIM` (default `groups`). The one provider comes from the environment (the plugin's `defaultSSO`), so no provider table and no provider form exist; stored settings and the form come with DG-401, and criterion 8 (an environment key overrides a stored setting) is not met by this deliverable.
+- Directory groups are read only from the signed ID token claim. A person in an admission or administrator group is admitted; an administrator group also gives Atlas's administrator group. A person outside every mapped group gets no engine user and no Atlas rows. Atlas records the decision in its own table `auth."atlasSsoMember"` (migration 113), because a generic OIDC provider cannot be asked again at the recheck: a person removed from the groups keeps the admission until their next sign-in, which the provider refuses and which deletes the row; the next recheck then ends their sessions and API keys. The forms `domain` and `open` are not built (owner 2026-11-21).
+- Break-glass (lead decision 2026-11-30): with single sign-on on, password sign-in is refused for everyone except the owner account created by the owner claim, and every owner password sign-in writes an audit record (`auth.break-glass.sign-in`); if that record cannot be written, the sign-in is refused. Passkey sign-in follows the same rule and is recorded the same way: only the owner can register a passkey, and it is a stronger factor than the password, so refusing it would push the break-glass account back onto the weaker one. Google sign-in, when configured, stays available.
+- Rollback of migration 113 (`113-identity-engine-sso-member.sql`, DG-399 A): add-only, no older code reads the table. Deploy the previous release and nothing else: it keeps serving schema 113, because every newer migration is add-only (DG-457), and the table stays in place unused. No database step and no restore.
 
 ## Owner decisions (2026-11-21, question round)
 

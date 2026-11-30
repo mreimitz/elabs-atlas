@@ -9,7 +9,9 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { createRequire } from "node:module";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -31,8 +33,9 @@ import {
   stageManagedOps,
   stageManagedRuntime,
 } from "../build-managed.mjs";
-// Read by namespace too, so a build without RUNTIME_BROWSER_ONLY_PACKAGES
-// still loads this file and the test below fails rather than the import.
+// Read by namespace too, so a build without RUNTIME_BROWSER_ONLY_PACKAGES (or,
+// DG-399, without RUNTIME_NESTED_PACKAGES and stageRuntimePackages) still
+// loads this file and the tests below fail rather than the import.
 import * as build from "../build-managed.mjs";
 import { loadAssets } from "../../server/managed/assets.mjs";
 import { imageBuildArgs } from "../local-image.mjs";
@@ -567,12 +570,15 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "node_modules/@better-auth/passkey/package.json": pkg(
         "@better-auth/passkey",
       ),
+      // DG-399: its single sign-on plugin.
+      "node_modules/@better-auth/sso/package.json": pkg("@better-auth/sso"),
     });
     const result = await stageManagedRuntime({ outDir: output, from: source });
     assert.deepEqual(
       [...result.packages].sort(),
       [
         "@better-auth/passkey@1.0.0",
+        "@better-auth/sso@1.0.0",
         "ajv-formats@1.0.0",
         "ajv@1.0.0",
         "better-auth@1.0.0",
@@ -590,6 +596,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "dist/icons/design/swoosh.svg",
       "dist/index.html",
       "node_modules/@better-auth/passkey/package.json",
+      "node_modules/@better-auth/sso/package.json",
       "node_modules/ajv-formats/package.json",
       "node_modules/ajv/package.json",
       "node_modules/better-auth/package.json",
@@ -826,6 +833,200 @@ test("runtime package lookup never leaves the source root", async () => {
   } finally {
     await rm(parent, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
+  }
+});
+
+// DG-399: @better-auth/sso's SAML stack resolves two versions of
+// @xmldom/xmldom and of xpath. Only the exact pairs of RUNTIME_NESTED_PACKAGES
+// are staged twice, nested under their consumer where Node finds them, and
+// each consumer loads from the image exactly what it loads from the install.
+const xmlStack = (extra = {}) => ({
+  "node_modules/samlify/package.json": pkg("samlify", {
+    version: "2.15.1",
+    dependencies: {
+      "@authenio/xml-encryption": "^6",
+      "@xmldom/xmldom": "^0.9",
+      "xml-crypto": "^6",
+      xpath: "^0.0.35",
+    },
+  }),
+  "node_modules/@xmldom/xmldom/package.json": pkg("@xmldom/xmldom", {
+    version: "0.9.12",
+  }),
+  "node_modules/@xmldom/xmldom/index.js": 'module.exports = "0.9.12";\n',
+  "node_modules/xpath/package.json": pkg("xpath", { version: "0.0.35" }),
+  "node_modules/xpath/index.js": 'module.exports = "0.0.35";\n',
+  "node_modules/xml-crypto/package.json": pkg("xml-crypto", {
+    version: "6.4.0",
+    dependencies: { "@xmldom/xmldom": "^0.8", xpath: "^0.0.33" },
+  }),
+  "node_modules/xml-crypto/node_modules/@xmldom/xmldom/package.json": pkg(
+    "@xmldom/xmldom",
+    { version: "0.8.15" },
+  ),
+  "node_modules/xml-crypto/node_modules/@xmldom/xmldom/index.js":
+    'module.exports = "0.8.15";\n',
+  "node_modules/xml-crypto/node_modules/xpath/package.json": pkg("xpath", {
+    version: "0.0.33",
+  }),
+  "node_modules/xml-crypto/node_modules/xpath/index.js":
+    'module.exports = "0.0.33";\n',
+  "node_modules/@authenio/xml-encryption/package.json": pkg(
+    "@authenio/xml-encryption",
+    { version: "6.0.2", dependencies: { "@xmldom/xmldom": "^0.8" } },
+  ),
+  "node_modules/@authenio/xml-encryption/node_modules/@xmldom/xmldom/package.json":
+    pkg("@xmldom/xmldom", { version: "0.8.15" }),
+  "node_modules/@authenio/xml-encryption/node_modules/@xmldom/xmldom/index.js":
+    'module.exports = "0.8.15";\n',
+  ...extra,
+});
+
+test("runtime package closure stages an allowed second version nested under its consumer", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-runtime-nested-"));
+  const output = await mkdtemp(join(tmpdir(), "atlas-runtime-nested-out-"));
+  try {
+    await writeTree(base, xmlStack());
+    const closure = await runtimePackageClosure(["samlify"], { from: base });
+    assert.deepEqual(
+      closure.map(({ name, version, path }) => [name, version, path]),
+      [
+        [
+          "@authenio/xml-encryption",
+          "6.0.2",
+          "node_modules/@authenio/xml-encryption",
+        ],
+        [
+          "@xmldom/xmldom",
+          "0.8.15",
+          "node_modules/@authenio/xml-encryption/node_modules/@xmldom/xmldom",
+        ],
+        ["@xmldom/xmldom", "0.9.12", "node_modules/@xmldom/xmldom"],
+        [
+          "@xmldom/xmldom",
+          "0.8.15",
+          "node_modules/xml-crypto/node_modules/@xmldom/xmldom",
+        ],
+        ["samlify", "2.15.1", "node_modules/samlify"],
+        ["xml-crypto", "6.4.0", "node_modules/xml-crypto"],
+        ["xpath", "0.0.33", "node_modules/xml-crypto/node_modules/xpath"],
+        ["xpath", "0.0.35", "node_modules/xpath"],
+      ],
+    );
+    await build.stageRuntimePackages(closure, output);
+    const from = (consumer) =>
+      createRequire(join(output, "node_modules", consumer, "package.json"));
+    assert.equal(from("samlify")("@xmldom/xmldom"), "0.9.12");
+    assert.equal(from("samlify")("xpath"), "0.0.35");
+    assert.equal(from("xml-crypto")("@xmldom/xmldom"), "0.8.15");
+    assert.equal(from("xml-crypto")("xpath"), "0.0.33");
+    assert.equal(from("@authenio/xml-encryption")("@xmldom/xmldom"), "0.8.15");
+  } finally {
+    await rm(base, { recursive: true, force: true });
+    await rm(output, { recursive: true, force: true });
+  }
+});
+
+test("runtime package closure still refuses a duplicate version the allow-list does not name", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-runtime-duplicate-"));
+  try {
+    // Any other package with two versions fails the build.
+    await writeTree(base, {
+      "node_modules/a/package.json": pkg("a", { dependencies: { c: "1" } }),
+      "node_modules/b/package.json": pkg("b", { dependencies: { c: "2" } }),
+      "node_modules/c/package.json": pkg("c"),
+      "node_modules/b/node_modules/c/package.json": pkg("c", {
+        version: "2.0.0",
+      }),
+    });
+    await assert.rejects(
+      runtimePackageClosure(["a", "b"], { from: base }),
+      /conflicting versions of c: 1\.0\.0 and 2\.0\.0/,
+    );
+    // A listed pair at another version, or under another consumer version, fails too.
+    await rm(join(base, "node_modules"), { recursive: true });
+    await writeTree(
+      base,
+      xmlStack({
+        "node_modules/xml-crypto/node_modules/@xmldom/xmldom/package.json": pkg(
+          "@xmldom/xmldom",
+          { version: "0.8.14" },
+        ),
+      }),
+    );
+    await assert.rejects(
+      runtimePackageClosure(["samlify"], { from: base }),
+      /conflicting versions of @xmldom\/xmldom: 0\.9\.12 and 0\.8\.14/,
+    );
+    await rm(join(base, "node_modules"), { recursive: true });
+    await writeTree(
+      base,
+      xmlStack({
+        "node_modules/xml-crypto/package.json": pkg("xml-crypto", {
+          version: "6.4.1",
+          dependencies: { "@xmldom/xmldom": "^0.8", xpath: "^0.0.33" },
+        }),
+      }),
+    );
+    await assert.rejects(
+      runtimePackageClosure(["samlify"], { from: base }),
+      /conflicting versions of @xmldom\/xmldom: 0\.9\.12 and 0\.8\.15/,
+    );
+    // An allowed pair is only allowed under its consumer, never at the top.
+    await rm(join(base, "node_modules"), { recursive: true });
+    await writeTree(base, xmlStack());
+    await assert.rejects(
+      runtimePackageClosure(["samlify"], { from: base, nested: [] }),
+      /conflicting versions of @xmldom\/xmldom/,
+    );
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("runtime package closure refuses a nested layout in which a package would load another version", async () => {
+  const base = await mkdtemp(join(tmpdir(), "atlas-runtime-shadow-"));
+  try {
+    // pnpm layout: xml-crypto's helper lives in its own store directory and
+    // resolves xpath 0.0.35 there. Staged nested under xml-crypto, Node would
+    // find xml-crypto's nested xpath 0.0.33 first, so the image would differ.
+    await writeTree(
+      base,
+      xmlStack({
+        "node_modules/xml-crypto/package.json": pkg("xml-crypto", {
+          version: "6.4.0",
+          dependencies: {
+            "@xmldom/xmldom": "^0.8",
+            xpath: "^0.0.33",
+            helper: "2",
+          },
+        }),
+        "store/helper/node_modules/helper/package.json": pkg("helper", {
+          version: "2.0.0",
+          dependencies: { xpath: "^0.0.35" },
+        }),
+      }),
+    );
+    await symlink(
+      join(base, "store/helper/node_modules/helper"),
+      join(base, "node_modules/xml-crypto/node_modules/helper"),
+      "dir",
+    );
+    await symlink(
+      join(base, "node_modules/xpath"),
+      join(base, "store/helper/node_modules/xpath"),
+      "dir",
+    );
+    const nested = [
+      ...build.RUNTIME_NESTED_PACKAGES,
+      { consumer: "xml-crypto@6.4.0", package: "helper@2.0.0" },
+    ];
+    await assert.rejects(
+      runtimePackageClosure(["samlify"], { from: base, nested }),
+      /would load another version of xpath for helper@2\.0\.0/,
+    );
+  } finally {
+    await rm(base, { recursive: true, force: true });
   }
 });
 
@@ -1223,12 +1424,17 @@ test("staged ops tree holds only the CLIs, their imports, the data files and the
 // passkey plugin adds 23 (@simplewebauthn/server and its ASN.1 and X.509
 // stack); a pnpm override gives tsyringe the one tslib 2 the stack shares.
 // DG-397 B2: @simplewebauthn/browser, which only the plugin's browser entry
-// loads, is not in the image (RUNTIME_BROWSER_ONLY_PACKAGES).
+// loads, is not in the image (RUNTIME_BROWSER_ONLY_PACKAGES). DG-399: the
+// single sign-on plugin adds 20 packages (itself, samlify's SAML and XML
+// stack, fast-xml-parser, tldts) and 3 nested copies: @xmldom/xmldom appears
+// three times and xpath twice, the second versions nested under their
+// consumers (RUNTIME_NESTED_PACKAGES, pinned in the test below).
 test("the runtime package closure is exactly the pinned list, without optional peers", async () => {
   const closure = await runtimePackageClosure(RUNTIME_DEPENDENCIES);
   assert.deepEqual(
     closure.map((entry) => entry.name),
     [
+      "@authenio/xml-encryption",
       "@better-auth/core",
       "@better-auth/drizzle-adapter",
       "@better-auth/kysely-adapter",
@@ -1236,6 +1442,7 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "@better-auth/mongo-adapter",
       "@better-auth/passkey",
       "@better-auth/prisma-adapter",
+      "@better-auth/sso",
       "@better-auth/telemetry",
       "@better-auth/utils",
       "@better-fetch/fetch",
@@ -1243,6 +1450,7 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "@levischuck/tiny-cbor",
       "@noble/ciphers",
       "@noble/hashes",
+      "@nodable/entities",
       "@peculiar/asn1-android",
       "@peculiar/asn1-cms",
       "@peculiar/asn1-csr",
@@ -1258,14 +1466,23 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "@peculiar/x509",
       "@simplewebauthn/server",
       "@standard-schema/spec",
+      "@xmldom/is-dom-node",
+      "@xmldom/xmldom",
+      "@xmldom/xmldom",
+      "@xmldom/xmldom",
       "ajv",
       "ajv-formats",
+      "anynum",
       "asn1js",
       "better-auth",
       "better-call",
       "defu",
+      "escape-html",
       "fast-deep-equal",
       "fast-uri",
+      "fast-xml-builder",
+      "fast-xml-parser",
+      "is-unsafe",
       "jose",
       "json-schema-traverse",
       "kysely",
@@ -1273,6 +1490,7 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "nodemailer",
       "oauth4webapi",
       "openid-client",
+      "path-expression-matcher",
       "pg",
       "pg-cloudflare",
       "pg-connection-string",
@@ -1290,15 +1508,93 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "reflect-metadata",
       "require-from-string",
       "rou3",
+      "samlify",
       "set-cookie-parser",
       "split2",
+      "strnum",
+      "tldts",
+      "tldts-core",
       "tslib",
       "tsyringe",
+      "xml",
+      "xml-crypto",
+      "xml-escape",
+      "xml-naming",
+      "xpath",
+      "xpath",
       "xtend",
       "yaml",
       "zod",
     ],
   );
+});
+
+// DG-399: the real install. @better-auth/sso and samlify load @xmldom/xmldom
+// 0.9.12 and xpath 0.0.35 from the top level; xml-crypto 6.4.0 and
+// @authenio/xml-encryption 6.0.2 each get their own nested @xmldom/xmldom
+// 0.8.15, and xml-crypto its xpath 0.0.33, exactly the installed versions.
+test("the single sign-on plugin's closure stages both @xmldom/xmldom and xpath versions where their consumers resolve them", async () => {
+  assert.deepEqual(build.RUNTIME_NESTED_PACKAGES, [
+    {
+      consumer: "@authenio/xml-encryption@6.0.2",
+      package: "@xmldom/xmldom@0.8.15",
+    },
+    { consumer: "xml-crypto@6.4.0", package: "@xmldom/xmldom@0.8.15" },
+    { consumer: "xml-crypto@6.4.0", package: "xpath@0.0.33" },
+  ]);
+  const closure = await runtimePackageClosure(["@better-auth/sso"]);
+  const placed = closure
+    .filter((entry) => ["@xmldom/xmldom", "xpath"].includes(entry.name))
+    .map(({ name, version, path }) => [name, version, path]);
+  assert.deepEqual(placed, [
+    [
+      "@xmldom/xmldom",
+      "0.8.15",
+      "node_modules/@authenio/xml-encryption/node_modules/@xmldom/xmldom",
+    ],
+    ["@xmldom/xmldom", "0.9.12", "node_modules/@xmldom/xmldom"],
+    [
+      "@xmldom/xmldom",
+      "0.8.15",
+      "node_modules/xml-crypto/node_modules/@xmldom/xmldom",
+    ],
+    ["xpath", "0.0.33", "node_modules/xml-crypto/node_modules/xpath"],
+    ["xpath", "0.0.35", "node_modules/xpath"],
+  ]);
+  // Each staged copy is the installed package its consumer resolves.
+  const consumer = (name) => closure.find((entry) => entry.name === name);
+  const resolves = (name, dependency) =>
+    realpathSync(
+      dirname(
+        createRequire(join(consumer(name).directory, "package.json")).resolve(
+          `${dependency}/package.json`,
+        ),
+      ),
+    );
+  const at = (path) => closure.find((entry) => entry.path === path).directory;
+  assert.equal(
+    resolves("@better-auth/sso", "@xmldom/xmldom"),
+    at("node_modules/@xmldom/xmldom"),
+  );
+  assert.equal(
+    resolves("samlify", "@xmldom/xmldom"),
+    at("node_modules/@xmldom/xmldom"),
+  );
+  assert.equal(resolves("samlify", "xpath"), at("node_modules/xpath"));
+  assert.equal(
+    resolves("xml-crypto", "@xmldom/xmldom"),
+    at("node_modules/xml-crypto/node_modules/@xmldom/xmldom"),
+  );
+  assert.equal(
+    resolves("xml-crypto", "xpath"),
+    at("node_modules/xml-crypto/node_modules/xpath"),
+  );
+  assert.equal(
+    resolves("@authenio/xml-encryption", "@xmldom/xmldom"),
+    at("node_modules/@authenio/xml-encryption/node_modules/@xmldom/xmldom"),
+  );
+  // The operations image never carries the identity engine or its plugins.
+  assert.ok(!OPS_DEPENDENCIES.includes("@better-auth/sso"));
 });
 
 // DG-397 B2: the passkey plugin declares @simplewebauthn/browser as a

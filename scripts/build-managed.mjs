@@ -194,6 +194,11 @@ export const RUNTIME_DEPENDENCIES = Object.freeze([
   // registration in identity-port/better-auth.mjs), MIT, pinned exactly to the
   // engine's version.
   "@better-auth/passkey",
+  // DG-399: the Better Auth single sign-on plugin (OIDC, identity-port/
+  // better-auth.mjs), MIT, pinned exactly to the engine's version. Its SAML
+  // stack brings two versions of @xmldom/xmldom and xpath, staged nested
+  // (RUNTIME_NESTED_PACKAGES).
+  "@better-auth/sso",
   "ajv",
   "ajv-formats",
   // DG-397: the Better Auth identity adapter (identity-port/better-auth.mjs),
@@ -802,6 +807,44 @@ async function packageDirectory(name, fromDirectory, boundary) {
 }
 
 /**
+ * The only package versions the runtime may carry twice (DG-399). Each entry
+ * names one exact `package` (name@version) that one exact `consumer`
+ * (name@version, itself staged at the top level) resolves in the installed
+ * tree, while the rest of the closure resolves another version of the same
+ * name. The closure stages that copy nested under the consumer, at
+ * `node_modules/<consumer>/node_modules/<package name>`, which is where Node
+ * resolves it from the consumer and from nowhere else. @better-auth/sso and
+ * samlify 2.15.1 use @xmldom/xmldom 0.9.12 and xpath 0.0.35; samlify's
+ * signature checker xml-crypto 6.4.0 and its decrypter
+ * @authenio/xml-encryption 6.0.2 declare @xmldom/xmldom ^0.8 and xpath
+ * ^0.0.33. Every other duplicate still fails the build: a new pair is a
+ * reviewed change to this list, never an override of what a package loads.
+ */
+export const RUNTIME_NESTED_PACKAGES = Object.freeze([
+  Object.freeze({
+    consumer: "@authenio/xml-encryption@6.0.2",
+    package: "@xmldom/xmldom@0.8.15",
+  }),
+  Object.freeze({
+    consumer: "xml-crypto@6.4.0",
+    package: "@xmldom/xmldom@0.8.15",
+  }),
+  Object.freeze({ consumer: "xml-crypto@6.4.0", package: "xpath@0.0.33" }),
+]);
+
+/** Staged directories a package at `path` searches for `name`, in Node's order. */
+function stagedLookup(path, name) {
+  const candidates = [];
+  for (let dir = path; dir;) {
+    candidates.push(`${dir}/node_modules/${name}`);
+    const at = dir.lastIndexOf("/node_modules/");
+    dir = at === -1 ? "" : dir.slice(0, at);
+  }
+  candidates.push(`node_modules/${name}`);
+  return candidates;
+}
+
+/**
  * Production closure of `names` resolved with Node's lookup rules from the
  * installed tree (pnpm's isolated layout included). Optional dependencies and
  * required peers are included only when installed. A peer its package marks
@@ -810,20 +853,36 @@ async function packageDirectory(name, fromDirectory, boundary) {
  * better-auth's optional peers react, vue, next, svelte, drizzle and the
  * rest are client or framework integrations the server never loads; pg, the
  * one it does load, is a runtime dependency of its own). A browser-only
- * package (RUNTIME_BROWSER_ONLY_PACKAGES) is never followed either. Two
- * versions of one package name cannot be flattened safely, so they fail the
- * build.
+ * package (RUNTIME_BROWSER_ONLY_PACKAGES) is never followed either.
+ *
+ * Each entry carries `path`, its staged location relative to the runtime
+ * root: `node_modules/<name>` for the flat layout. Two versions of one
+ * package name cannot be flattened safely, so they fail the build, except a
+ * pair listed in `nested` (RUNTIME_NESTED_PACKAGES): that version is staged
+ * at `<consumer path>/node_modules/<name>` (DG-399). The closure records, for
+ * every staged package, the directory each of its dependencies resolves to in
+ * the installed tree, and fails unless Node's lookup in the staged layout
+ * reaches exactly that directory, so no package loads a different version
+ * from the image than from the install.
  */
-export async function runtimePackageClosure(names, { from = root } = {}) {
+export async function runtimePackageClosure(
+  names,
+  { from = root, nested = RUNTIME_NESTED_PACKAGES } = {},
+) {
   const boundary = await realpath(resolve(from));
+  const allowed = new Set(
+    nested.map((pair) => `${pair.consumer}>${pair.package}`),
+  );
   const closure = new Map();
+  const edges = [];
   const pending = names.map((name) => ({
     name,
     from: boundary,
     required: true,
+    consumer: null,
   }));
   while (pending.length) {
-    const { name, from: origin, required } = pending.shift();
+    const { name, from: origin, required, consumer } = pending.shift();
     if (RUNTIME_BROWSER_ONLY_PACKAGES.includes(name)) continue;
     const directory = await packageDirectory(name, origin, boundary);
     if (!directory) {
@@ -831,10 +890,23 @@ export async function runtimePackageClosure(names, { from = root } = {}) {
         throw new Error(`Managed runtime dependency is not installed: ${name}`);
       continue;
     }
+    if (consumer) edges.push({ consumer, name, directory });
     const manifest = JSON.parse(
       await readFile(join(directory, "package.json"), "utf8"),
     );
-    const known = closure.get(name);
+    const isNested =
+      consumer !== null &&
+      allowed.has(
+        `${consumer.name}@${consumer.version}>${name}@${manifest.version}`,
+      );
+    if (isNested && consumer.path !== `node_modules/${consumer.name}`)
+      throw new Error(
+        `Managed runtime cannot nest ${name}@${manifest.version} under the nested package ${consumer.name}@${consumer.version}`,
+      );
+    const path = isNested
+      ? `${consumer.path}/node_modules/${name}`
+      : `node_modules/${name}`;
+    const known = closure.get(path);
     if (known) {
       if (known.directory !== directory)
         throw new Error(
@@ -842,9 +914,15 @@ export async function runtimePackageClosure(names, { from = root } = {}) {
         );
       continue;
     }
-    closure.set(name, { name, version: manifest.version, directory });
+    const entry = { name, version: manifest.version, directory, path };
+    closure.set(path, entry);
     for (const dependency of Object.keys(manifest.dependencies ?? {}))
-      pending.push({ name: dependency, from: directory, required: true });
+      pending.push({
+        name: dependency,
+        from: directory,
+        required: true,
+        consumer: entry,
+      });
     for (const dependency of Object.keys({
       ...manifest.optionalDependencies,
       ...manifest.peerDependencies,
@@ -853,9 +931,40 @@ export async function runtimePackageClosure(names, { from = root } = {}) {
         manifest.optionalDependencies?.[dependency] !== undefined ||
         manifest.peerDependenciesMeta?.[dependency]?.optional !== true
       )
-        pending.push({ name: dependency, from: directory, required: false });
+        pending.push({
+          name: dependency,
+          from: directory,
+          required: false,
+          consumer: entry,
+        });
   }
-  return [...closure.values()].sort((a, b) => a.name.localeCompare(b.name));
+  // Node's lookup in the staged layout must reach what the install resolves.
+  for (const { consumer, name, directory } of edges) {
+    const staged = stagedLookup(consumer.path, name)
+      .map((path) => closure.get(path))
+      .find(Boolean);
+    if (staged?.directory !== directory)
+      throw new Error(
+        `Managed runtime would load another version of ${name} for ${consumer.name}@${consumer.version}`,
+      );
+  }
+  return [...closure.values()].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path),
+  );
+}
+
+/**
+ * Copy a runtime package closure into `output` at each entry's `path`. A
+ * package copy never carries its own nested installs (runtimePackageFile);
+ * the nested versions the closure allows are separate entries, copied here.
+ */
+export async function stageRuntimePackages(packages, output) {
+  for (const { directory, path } of packages)
+    await cp(directory, join(output, ...path.split("/")), {
+      recursive: true,
+      dereference: true,
+      filter: (file) => runtimePackageFile(relativePath(directory, file)),
+    });
 }
 
 /**
@@ -1232,12 +1341,7 @@ export async function stageManagedRuntime({ outDir, from = root } = {}) {
   const packages = await runtimePackageClosure(RUNTIME_DEPENDENCIES, {
     from: source,
   });
-  for (const { name, directory } of packages)
-    await cp(directory, join(output, "node_modules", name), {
-      recursive: true,
-      dereference: true,
-      filter: (path) => runtimePackageFile(relativePath(directory, path)),
-    });
+  await stageRuntimePackages(packages, output);
   await normalizeRuntimeModes(output);
   return {
     files: graph.files,
@@ -1283,6 +1387,8 @@ export const OPS_DATA_FILES = Object.freeze([
 const IDENTITY_ENGINE_PACKAGES = Object.freeze([
   "better-auth",
   "@better-auth/passkey",
+  // DG-399: the single sign-on plugin.
+  "@better-auth/sso",
 ]);
 export const OPS_DEPENDENCIES = Object.freeze(
   RUNTIME_DEPENDENCIES.filter(
@@ -1398,12 +1504,7 @@ export async function stageManagedOps({ outDir, from = root } = {}) {
   const packages = await runtimePackageClosure(OPS_DEPENDENCIES, {
     from: source,
   });
-  for (const { name, directory } of packages)
-    await cp(directory, join(output, "node_modules", name), {
-      recursive: true,
-      dereference: true,
-      filter: (path) => runtimePackageFile(relativePath(directory, path)),
-    });
+  await stageRuntimePackages(packages, output);
   return {
     files: graph.files,
     data: data.sort(),

@@ -10,6 +10,7 @@ import { IdentityError } from "../identity-errors.mjs";
 import { assembleIdentity } from "../identity.mjs";
 import {
   BETTER_AUTH_OWNER_GROUP,
+  BETTER_AUTH_SSO_MEMBER_GROUP,
   objectIdPattern,
   validateBetterAuthIdentityConfig,
 } from "../identity-config.mjs";
@@ -175,6 +176,51 @@ const GOOGLE_ENDPOINTS = Object.freeze([
   "GET /callback/google",
 ]);
 /**
+ * DG-399: the one single sign-on provider of a deployment (OIDC, from the
+ * ATLAS_AUTH_SSO_* keys) has this fixed engine provider ID. Its redirect URI
+ * is `${ATLAS_PUBLIC_ORIGIN}${SSO_CALLBACK_PATH}`, the URI to register with
+ * the identity provider's client (docs/managed-identity.md).
+ */
+export const SSO_PROVIDER_ID = "oidc";
+export const SSO_CALLBACK_PATH = `${PREFIX}sso/callback/${SSO_PROVIDER_ID}`;
+// Only with single sign-on configured (config `sso`); otherwise 404. The
+// plugin's provider management, domain verification, shared callback and
+// SAML routes are never reachable (and the management ones are also the
+// engine's `disabledPaths`).
+const SSO_ENDPOINTS = Object.freeze([
+  "POST /sign-in/sso",
+  `GET /sso/callback/${SSO_PROVIDER_ID}`,
+]);
+const SSO_DISABLED_PATHS = Object.freeze([
+  "/sso/providers",
+  "/sso/get-provider",
+  "/sso/update-provider",
+  "/sso/delete-provider",
+  "/sso/register",
+  "/sso/request-domain-verification",
+  "/sso/verify-domain",
+  "/sso/callback",
+]);
+/**
+ * DG-399: Atlas's own engine table (schema 113, `auth."atlasSsoMember"`):
+ * one row per person a mapped group admitted at their last single sign-on,
+ * with whether an administrator group was among their groups. The directory
+ * reads it on every recheck; a refused sign-in deletes it.
+ */
+const SSO_MEMBER_MODEL = "atlasSsoMember";
+/**
+ * DG-399: the audit action of a break-glass sign-in, the owner's password or
+ * passkey sign-in while single sign-on is on. Actor and resource are the
+ * owner's subject; details name the method, never a credential.
+ */
+export const BREAK_GLASS_AUDIT_ACTION = "auth.break-glass.sign-in";
+// The engine sign-ins single sign-on switches off for everyone but the
+// owner (engine route path: method).
+const LOCAL_SIGN_IN_METHODS = Object.freeze({
+  "/sign-in/email": "password",
+  "/passkey/verify-authentication": "passkey",
+});
+/**
  * The header that carries the client address to the engine's rate limiter
  * (`advanced.ipAddress.ipAddressHeaders`). Atlas sets it from the TCP peer
  * address of the request and never forwards a client's own value, so a
@@ -318,13 +364,32 @@ export function createBetterAuthDirectory({ config, engine, clock }) {
     // No engine account (deleted, or never there): a definitive loss.
     if (!user || user.id?.toLowerCase() !== objectId.toLowerCase())
       throw authenticationRequired();
-    const basis = user.atlasOwner === true ? "owner" : "invitation";
+    // DG-399: a person a mapped group admitted at their last single sign-on
+    // (only while single sign-on is configured) holds the member group, and
+    // an administrator group's member also the administrator group.
+    const basis =
+      user.atlasOwner === true
+        ? "owner"
+        : config.sso && user.ssoMember
+          ? "sso"
+          : "invitation";
     if (basis === "invitation" && invited !== true)
       throw authenticationRequired();
     const verifiedAt = clock();
-    // The owner holds the deployment's one eligibility group, so the shared
-    // layer can verify persisted owner evidence during an outage.
-    const groupIds = basis === "owner" ? [BETTER_AUTH_OWNER_GROUP] : [];
+    // The owner holds the deployment's administrator group (its one group
+    // without single sign-on), so the shared layer can verify persisted
+    // owner evidence during an outage.
+    const groupIds =
+      basis === "owner"
+        ? [BETTER_AUTH_OWNER_GROUP]
+        : basis === "sso"
+          ? [
+              BETTER_AUTH_SSO_MEMBER_GROUP,
+              ...(user.ssoMember.administrator === true
+                ? [BETTER_AUTH_OWNER_GROUP]
+                : []),
+            ]
+          : [];
     return {
       tenantId: config.tenantId,
       objectId: objectId.toLowerCase(),
@@ -336,7 +401,7 @@ export function createBetterAuthDirectory({ config, engine, clock }) {
         config,
         objectId.toLowerCase(),
         groupIds,
-        basis === "owner" ? "group" : "invitation",
+        basis === "invitation" ? "invitation" : "group",
       ),
       ...(basis === "invitation" ? { eligibilityBasis: "invitation" } : {}),
       verifiedAt,
@@ -578,7 +643,12 @@ export function createBetterAuthIdentityParts({
       },
     },
     extras: {
-      betterAuth: Object.freeze({ bridge, engine, google: !!config.google }),
+      betterAuth: Object.freeze({
+        bridge,
+        engine,
+        google: !!config.google,
+        sso: !!config.sso,
+      }),
       // Owner decision 2026-11-21: the first account (the owner) is the
       // administrator. Composition makes this the administrator group seam
       // (administratorEvidenceFrom), the same seam the company group uses.
@@ -631,6 +701,38 @@ function socialBody(raw) {
   return Buffer.from(
     JSON.stringify({
       provider: "google",
+      callbackURL: input.callbackURL,
+      errorCallbackURL: ERROR_PATH,
+    }),
+  );
+}
+
+/**
+ * DG-399: the engine body of a single sign-on, written by Atlas: the page
+ * sends exactly `{providerId:"oidc", callbackURL:"<bridge path>?state=<state>"}`
+ * and the engine gets that plus Atlas's error page, nothing else (no login
+ * hint, no scopes, no sign-up request, no other provider or domain lookup).
+ */
+function ssoBody(raw) {
+  let input;
+  try {
+    input = JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new IdentityError("invalid-request");
+  }
+  if (
+    !input ||
+    typeof input !== "object" ||
+    Array.isArray(input) ||
+    Object.keys(input).sort().join(",") !== "callbackURL,providerId" ||
+    input.providerId !== SSO_PROVIDER_ID ||
+    typeof input.callbackURL !== "string" ||
+    !SOCIAL_CALLBACK.test(input.callbackURL)
+  )
+    throw new IdentityError("invalid-request");
+  return Buffer.from(
+    JSON.stringify({
+      providerId: SSO_PROVIDER_ID,
       callbackURL: input.callbackURL,
       errorCallbackURL: ERROR_PATH,
     }),
@@ -827,8 +929,8 @@ const jsonAnswer = (res, status, code, message, requestId) => {
 export const betterAuthRoutes = Object.freeze({
   prefix: PREFIX,
   endpoints: Object.freeze([
-    ...[...ENGINE_ENDPOINTS, ...GOOGLE_ENDPOINTS].map((endpoint) =>
-      endpoint.replace(" /", ` ${PREFIX}`),
+    ...[...ENGINE_ENDPOINTS, ...GOOGLE_ENDPOINTS, ...SSO_ENDPOINTS].map(
+      (endpoint) => endpoint.replace(" /", ` ${PREFIX}`),
     ),
     `GET ${BRIDGE_PATH}`,
     `GET ${ERROR_PATH}`,
@@ -941,7 +1043,8 @@ export const betterAuthRoutes = Object.freeze({
       const endpoint = `${req.method} ${url.pathname.slice(BETTER_AUTH_BASE_PATH.length)}`;
       if (
         !ENGINE_ENDPOINTS.includes(endpoint) &&
-        !(extras.google === true && GOOGLE_ENDPOINTS.includes(endpoint))
+        !(extras.google === true && GOOGLE_ENDPOINTS.includes(endpoint)) &&
+        !(extras.sso === true && SSO_ENDPOINTS.includes(endpoint))
       ) {
         jsonAnswer(res, 404, "not-found", "Resource was not found.", requestId);
         return true;
@@ -960,9 +1063,13 @@ export const betterAuthRoutes = Object.freeze({
       let body =
         req.method === "POST" ? await readBody(req, MAX_BODY_BYTES) : undefined;
       if (endpoint === "POST /sign-in/social") body = socialBody(body);
+      if (endpoint === "POST /sign-in/sso") body = ssoBody(body);
       // The canonical configured origin, never the Host header.
       const forwarded = headersOf(req, { clientAddress: true });
-      if (endpoint === "POST /sign-in/social")
+      if (
+        endpoint === "POST /sign-in/social" ||
+        endpoint === "POST /sign-in/sso"
+      )
         forwarded.set("content-type", "application/json");
       const answer = await extras.engine.handle(
         new Request(new URL(url.pathname + url.search, origin), {
@@ -1123,6 +1230,7 @@ export function createBetterAuthEngine({
   database,
   load,
   admission,
+  breakGlass,
 } = {}) {
   // At composition, before the server listens: a refused variable stops
   // the start, not the first sign-in.
@@ -1152,6 +1260,10 @@ export function createBetterAuthEngine({
       const { passkey } = await (
         load?.passkey ?? (() => import("@better-auth/passkey"))
       )();
+      // DG-399: the single sign-on plugin only when it is configured.
+      const { sso } = config.sso
+        ? await (load?.sso ?? (() => import("@better-auth/sso")))()
+        : {};
       // `load.adapter` (tests only): a Better Auth database adapter in place
       // of the pool, so the real engine runs without PostgreSQL.
       let pool = null,
@@ -1174,13 +1286,30 @@ export function createBetterAuthEngine({
       // Before the engine starts: it reads these when it starts.
       withoutEngineTelemetry();
       const auth = betterAuth(
-        betterAuthOptions(config, store, { passkey, admission }),
+        betterAuthOptions(config, store, {
+          passkey,
+          sso,
+          admission,
+          breakGlass,
+        }),
       );
       return { auth, pool, context: await auth.$context };
     })());
   return Object.freeze({
     async handle(request) {
-      return (await engine()).auth.handler(request);
+      const { auth, context } = await engine();
+      // DG-399: a single sign-on the mapped groups refused for a person
+      // Atlas admitted before ends that admission once the engine's
+      // transaction (which the refusal rolls back) is over: the next
+      // recheck finds no member row and ends the person's sessions and keys.
+      const outcome = {};
+      const answer = await ssoOutcome.run(outcome, () => auth.handler(request));
+      if (outcome.refusedUserId)
+        await context.adapter.deleteMany({
+          model: SSO_MEMBER_MODEL,
+          where: [{ field: "userId", value: outcome.refusedUserId }],
+        });
+      return answer;
     },
     async currentSession(headers) {
       const { auth } = await engine();
@@ -1196,17 +1325,25 @@ export function createBetterAuthEngine({
       await (await engine()).context.internalAdapter.deleteSession(token);
     },
     async user(id) {
-      const user = await (
-        await engine()
-      ).context.internalAdapter.findUserById(id);
-      return user
-        ? {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            atlasOwner: user.atlasOwner === true,
-          }
+      const { context } = await engine();
+      const user = await context.internalAdapter.findUserById(id);
+      if (!user) return null;
+      // DG-399: the single sign-on admission, read only while configured.
+      const member = config.sso
+        ? await context.adapter.findOne({
+            model: SSO_MEMBER_MODEL,
+            where: [{ field: "userId", value: user.id }],
+          })
         : null;
+      return {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        atlasOwner: user.atlasOwner === true,
+        ssoMember: member
+          ? { administrator: member.administrator === true }
+          : null,
+      };
     },
     /**
      * The plugin's registration options for an engine user an Atlas owner
@@ -1360,6 +1497,223 @@ function passkeyPlugin(config, passkey) {
 // Set only while `createOwnerAccount` creates the owner (setup, DG-401;
 // tests until then): the owner claim of the user hook.
 const ownerClaim = new AsyncLocalStorage();
+// DG-399: one engine request's single sign-on outcome (`refusedUserId`, an
+// admitted person the mapped groups now refuse), read after the engine's
+// transaction ends (createBetterAuthEngine `handle`).
+const ssoOutcome = new AsyncLocalStorage();
+
+/**
+ * DG-399: the single sign-on plugin's `resolveUser`, called with the
+ * verified ID token's claims inside the engine's sign-in transaction before
+ * the engine writes anything. Groups come only from the signed ID token's
+ * `groupsClaim` (an array of strings; anything else is no groups).
+ *
+ * - In no admission or administrator group: refused (`access_denied`,
+ *   Atlas's refused notice). A person admitted before loses the admission
+ *   after the transaction (ssoOutcome). A new person leaves no engine row.
+ * - A known single sign-on account: its member row records the groups'
+ *   decision (administrator or not); the engine signs the person in.
+ * - A new person whose address an engine user already has (the owner, an
+ *   invited Google person): refused as `account_not_linked`, one person one
+ *   sign-in method (owner decision 2026-11-21).
+ * - A new admitted person: Atlas creates the engine user and its member row
+ *   here (the user hook refuses every other creation) and the engine links
+ *   the provider account to that user.
+ */
+export function resolveSsoUser(config, clock = Date.now) {
+  const refuse = (code) => ({ action: "reject", code });
+  return async (input, { database }) => {
+    const sso = config.sso;
+    const claim = input?.verifiedIdTokenClaims?.[sso.groupsClaim];
+    const groups = Array.isArray(claim)
+      ? claim.filter((group) => typeof group === "string")
+      : [];
+    const administrator = groups.some((group) =>
+      sso.administratorGroups.includes(group),
+    );
+    const admitted =
+      administrator ||
+      groups.some((group) => sso.admissionGroups.includes(group));
+    const accountId = input?.accountKey?.accountId;
+    if (typeof accountId !== "string" || !accountId)
+      return refuse("access_denied");
+    const account = await database.findOne({
+      model: "account",
+      where: [
+        { field: "providerId", value: SSO_PROVIDER_ID },
+        { field: "accountId", value: accountId },
+      ],
+    });
+    if (!admitted) {
+      const outcome = ssoOutcome.getStore();
+      if (account && outcome) outcome.refusedUserId = account.userId;
+      return refuse("access_denied");
+    }
+    const decidedAt = new Date(clock());
+    if (account) {
+      const member = await database.findOne({
+        model: SSO_MEMBER_MODEL,
+        where: [{ field: "userId", value: account.userId }],
+      });
+      if (!member)
+        await database.create({
+          model: SSO_MEMBER_MODEL,
+          data: { userId: account.userId, administrator, decidedAt },
+        });
+      else if (member.administrator !== administrator)
+        await database.update({
+          model: SSO_MEMBER_MODEL,
+          where: [{ field: "id", value: member.id }],
+          update: { administrator, decidedAt },
+        });
+      return { action: "continue" };
+    }
+    const email =
+      typeof input?.providerUser?.email === "string"
+        ? input.providerUser.email.trim().toLowerCase()
+        : "";
+    if (!email) return refuse("access_denied");
+    const taken = await database.findOne({
+      model: "user",
+      where: [{ field: "email", value: email }],
+    });
+    if (taken) return refuse("account_not_linked");
+    const name =
+      typeof input.providerUser.name === "string" &&
+      input.providerUser.name.trim()
+        ? input.providerUser.name.trim()
+        : email;
+    const user = await database.create({
+      model: "user",
+      data: {
+        name,
+        email,
+        emailVerified: false,
+        atlasOwner: false,
+        createdAt: decidedAt,
+        updatedAt: decidedAt,
+      },
+    });
+    await database.create({
+      model: SSO_MEMBER_MODEL,
+      data: { userId: user.id, administrator, decidedAt },
+    });
+    return { action: "link", userId: user.id, profile: "preserve" };
+  };
+}
+
+/**
+ * DG-399: the engine's session hook for the local sign-ins. With single
+ * sign-on on, a password or passkey sign-in starts an engine session only
+ * for the owner account (the break-glass administrator), and only after
+ * `breakGlass.record` wrote its audit record; an audit failure refuses the
+ * sign-in. Without single sign-on it changes nothing.
+ */
+export function localSignInGate(config, breakGlass) {
+  return async (session, context) => {
+    if (!config.sso) return;
+    const method = LOCAL_SIGN_IN_METHODS[context?.path];
+    if (!method) return;
+    const user = await context.context.internalAdapter.findUserById(
+      session?.userId,
+    );
+    if (user?.atlasOwner !== true) return false;
+    if (typeof breakGlass?.record !== "function") return false;
+    try {
+      await breakGlass.record({
+        id: user.id,
+        name: displayNameOf(user),
+        method,
+      });
+    } catch {
+      return false;
+    }
+  };
+}
+
+/**
+ * DG-399: the break-glass audit. In one Atlas store transaction it records
+ * the owner as a subject (as the first sign-in would) and appends
+ * BREAK_GLASS_AUDIT_ACTION with the sign-in method.
+ */
+export function createBreakGlassAudit({ store, tenantId }) {
+  return Object.freeze({
+    async record({ id, name, method }) {
+      if (!objectIdPattern.test(id)) throw unavailable();
+      await store.transaction(
+        async (tx) => {
+          const subject = await tx.subjects.upsert({
+            tenantId,
+            objectId: id.toLowerCase(),
+            displayName: name,
+            identityProvider: "better-auth",
+          });
+          await tx.audit.append({
+            actorId: subject.id,
+            action: BREAK_GLASS_AUDIT_ACTION,
+            requestId: randomUUID(),
+            resourceId: subject.id,
+            details: { method },
+          });
+        },
+        { policyMutation: true },
+      );
+    },
+  });
+}
+
+/**
+ * DG-399: Atlas's own engine table (SSO_MEMBER_MODEL) as an engine plugin's
+ * schema, so every engine adapter knows it. Migration 113 creates it.
+ */
+function ssoMemberPlugin() {
+  return {
+    id: "atlas-sso-member",
+    schema: {
+      [SSO_MEMBER_MODEL]: {
+        fields: {
+          userId: {
+            type: "string",
+            required: true,
+            unique: true,
+            references: { model: "user", field: "id", onDelete: "cascade" },
+          },
+          administrator: { type: "boolean", required: true },
+          decidedAt: { type: "date", required: true },
+        },
+      },
+    },
+  };
+}
+
+/**
+ * DG-399: the single sign-on plugin's options. One provider from the
+ * environment (`defaultSSO`, never the plugin's provider table), discovered
+ * from `<issuer>/.well-known/openid-configuration`, with PKCE, the
+ * authorization code flow and only the openid, email and profile scopes.
+ * Atlas trusts no `email_verified` claim and keeps no token.
+ */
+function ssoPlugin(config, sso, clock) {
+  const issuer = config.sso.issuer.replace(/\/$/, "");
+  return sso({
+    defaultSSO: [
+      {
+        providerId: SSO_PROVIDER_ID,
+        domain: new URL(issuer).hostname,
+        oidcConfig: {
+          issuer: config.sso.issuer,
+          clientId: config.sso.clientId,
+          clientSecret: config.sso.clientSecret,
+          discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+          pkce: true,
+          scopes: ["openid", "email", "profile"],
+        },
+      },
+    ],
+    trustEmailVerified: false,
+    resolveUser: resolveSsoUser(config, clock),
+  });
+}
 // The engine's OAuth callback route as its endpoint context names it
 // (`path`, with the provider in `params.id`), relative to the base path.
 const ENGINE_CALLBACK_ROUTE = "/callback/:id";
@@ -1485,10 +1839,12 @@ export function createEmailInvitationAdmission({ store, tenantId }) {
 export function betterAuthOptions(
   config,
   database,
-  { passkey, admission } = {},
+  { passkey, sso, admission, breakGlass, clock = Date.now } = {},
 ) {
   if (typeof passkey !== "function")
     throw new TypeError("betterAuthOptions needs the passkey plugin.");
+  if (config.sso && typeof sso !== "function")
+    throw new TypeError("betterAuthOptions needs the single sign-on plugin.");
   return {
     appName: "Atlas",
     baseURL: config.origin,
@@ -1517,7 +1873,13 @@ export function betterAuthOptions(
       expiresIn: Math.max(60, Math.floor(config.attemptTtlMs / 1000)),
       disableSessionRefresh: true,
     },
-    trustedOrigins: [config.origin],
+    // DG-399: the identity provider's origin, so the plugin may fetch its
+    // discovery document, token, keys and user info (loopback and private
+    // hosts need it). Atlas's own checks (same-origin posts, the redirect
+    // allowlist) never read this list.
+    trustedOrigins: config.sso
+      ? [config.origin, new URL(config.sso.issuer).origin]
+      : [config.origin],
     telemetry: { enabled: false },
     // One person, one sign-in method (owner decision 2026-11-21): a Google
     // sign-in never joins an existing engine user; it is refused instead.
@@ -1547,11 +1909,13 @@ export function betterAuthOptions(
       : {}),
     databaseHooks: {
       user: { create: { before: engineUserCreation(config, admission) } },
-      ...(config.google
+      session: { create: { before: localSignInGate(config, breakGlass) } },
+      ...(config.google || config.sso
         ? {
             account: {
               create: {
-                // Atlas calls no Google API: the tokens are never stored.
+                // Atlas calls no Google or identity provider API: the
+                // tokens are never stored.
                 before: async (account) => ({
                   data: {
                     ...account,
@@ -1583,8 +1947,14 @@ export function betterAuthOptions(
         "/passkey/verify-authentication": PASSKEY_RATE_LIMIT,
       },
     },
-    plugins: [passkeyPlugin(config, passkey)],
-    disabledPaths: [...PASSKEY_DISABLED_PATHS],
+    plugins: [
+      passkeyPlugin(config, passkey),
+      ...(config.sso ? [ssoPlugin(config, sso, clock), ssoMemberPlugin()] : []),
+    ],
+    disabledPaths: [
+      ...PASSKEY_DISABLED_PATHS,
+      ...(config.sso ? SSO_DISABLED_PATHS : []),
+    ],
     advanced: {
       ipAddress: { ipAddressHeaders: [ENGINE_CLIENT_ADDRESS_HEADER] },
       database: { generateId: "uuid" },
@@ -1622,6 +1992,7 @@ export function createBetterAuthIdentity({
         store,
         tenantId: config.tenantId,
       }),
+      breakGlass: createBreakGlassAudit({ store, tenantId: config.tenantId }),
     });
   const identity = assembleIdentity({
     kind: "better-auth",

@@ -63,6 +63,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The real administrator group is confirmed in the live directory (from DG-80)
 - [ ] The security sign-off for the hosted MCP endpoint (G-HOSTED-MCP) is recorded (from DG-82)
 - [ ] Google sign-in on a personal sign-in deployment works in a browser with a real Google OAuth client: an invited address gets an account and an Atlas session, an uninvited one is refused and leaves no account (from DG-397; the browser proof covers password, passkey, sign-out, invitations and account deletion, but no Google client exists for tests)
+- [ ] Before SAML single sign-on is turned on: negative SAML tests against a test SAML provider show that an unsigned assertion, a response signed by another key, a tampered assertion and a replayed assertion are each refused and leave no account (from DG-399; deliverable A ships the SAML plugin code with every SAML route answering 404)
 
 ### G-AZURE and G-DEPLOYMENT (live server, ingress, deployed checks, releases)
 

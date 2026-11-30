@@ -16,13 +16,21 @@ export function fakeBetterAuthEngine() {
     users,
     sessions,
     flags,
-    addUser({ atlasOwner = false, name = "Person", email } = {}) {
+    // `ssoMember` (DG-399): `{administrator}` for a person a mapped group
+    // admitted at the last single sign-on, as the engine's member row.
+    addUser({
+      atlasOwner = false,
+      name = "Person",
+      email,
+      ssoMember = null,
+    } = {}) {
       const id = randomUUID();
       users.set(id, {
         id,
         name,
         email: email ?? `${id.slice(0, 8)}@example.test`,
         atlasOwner,
+        ssoMember,
       });
       return id;
     },

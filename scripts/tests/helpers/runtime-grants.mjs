@@ -58,7 +58,7 @@ export function parseRuntimeGrants(text) {
       engine.schemaUsage = true;
     else if (
       (match = statement.match(
-        /^GRANT UPDATE \(((?:"[A-Za-z]+", )*"[A-Za-z]+")\) ON auth\.(?:"([a-z]+)"|([a-z_]+)) TO atlas_runtime$/,
+        /^GRANT UPDATE \(((?:"[A-Za-z]+", )*"[A-Za-z]+")\) ON auth\.(?:"([A-Za-z]+)"|([a-z_]+)) TO atlas_runtime$/,
       ))
     ) {
       const table = match[2] ?? match[3];
@@ -68,7 +68,7 @@ export function parseRuntimeGrants(text) {
         (engine.columns[`${table}.${column}`] ??= new Set()).add("UPDATE");
     } else if (
       (match = statement.match(
-        /^GRANT ([A-Z, ]+) ON auth\.(?:"([a-z]+)"|([a-z_]+)) TO atlas_runtime$/,
+        /^GRANT ([A-Z, ]+) ON auth\.(?:"([A-Za-z]+)"|([a-z_]+)) TO atlas_runtime$/,
       ))
     ) {
       const table = match[2] ?? match[3];

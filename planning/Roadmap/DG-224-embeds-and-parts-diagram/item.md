@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Embeds and parts: diagram modes, document parts, presentation parts"
 description: "All embed modes screenshot-tested; the reference wizard records in the browser; the fixtures' seeded assets replaced by real ones in an integration test."
 tags: ["roadmap", "DG-224"]
-timestamp: "2026-11-24T13:41:54Z"
+timestamp: "2026-11-30T21:37:36Z"
 status: "active"
 depends_on: ["DG-223", "DG-139", "DG-160"]
 effort: "M (3 days)"
@@ -88,6 +88,6 @@ Proposed by the storytelling delivery plan ([delivery plan](/Research/RS-18-pres
 3. A `part-republished` notification for a story part names kind `story` (database test on the notification suite).
 4. The stepping mode and the DG-290 diagram adapter agree on the step count for the fixture diagram (unit test comparing both against `resolve-story` output).
 
-**Verification additions.** The fixture runner cases join the existing PR-7 byte-exact fixtures; the notification case joins the managed DB suite that covers `part-republished`. The walk step for in-slide embeds stays inside `webStoryWalk`; the full-stage cases are DG-290's `storyScenesWalk`.
+**Verification additions.** The fixture runner cases join the existing PR-7 byte-exact fixtures; the notification case joins the managed DB suite that covers `part-republished`. The walk step for in-slide embeds is `storyPartEmbedWalk` (a hosted slide's `::scene` and `::slide` of another story draw that story's scene tile); the full-stage cases are DG-290's `storyScenesWalk`.
 
 **Status.** Amendment approved by the owner on 2026-10-31 (S23 in the RS-18 decision register); the brief of 2026-10-24 stays binding as amended here. The item stays planned until it is briefed.

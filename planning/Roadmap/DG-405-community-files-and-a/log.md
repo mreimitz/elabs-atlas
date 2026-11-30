@@ -1,5 +1,9 @@
 # Community files and a public-ready repository tree Update Log
 
+## 2026-11-30
+
+* **Landed on main**: the 2026-11-29 build above landed as `278a9ec3` (`feat(DG-405)`), so the "not merged" note in that entry is out of date. The six community files it put at the repository root were moved under `.github/` by the root tidy `f34815a8` (2026-11-30); the check `scripts/check-public-tree.mjs`, its test, `.github/CODEOWNERS`, the issue forms and the pull request template are on main as built. Milestones and status are left for `/complete-roadmap`.
+
 ## 2026-11-29
 
 * **Built on `wp/DG-405` (base `80732aef`; not published, not merged, status and milestones untouched)**. Community files at the repository root: `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1), `SECURITY.md`, `GOVERNANCE.md`, `MAINTAINERS.md`, `SUPPORT.md`; `.github/CODEOWNERS`, three issue forms (`bug_report.yml`, `feature_request.yml`, `config.yml`) and `.github/pull_request_template.md`. Contacts follow the owner's answers of 2026-11-29: lead maintainer is the GitHub account `mreimitz`; private security and conduct reports go through GitHub private vulnerability reporting; no email address is written anywhere; one maintainer today, and the files say how a second security responder is added. No licensing, trademark or contribution-terms text (owner's).

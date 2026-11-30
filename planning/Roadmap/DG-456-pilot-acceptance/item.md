@@ -106,6 +106,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The edition deploy kit's compose rollout on a real Docker engine: a candidate that fails a check is refused and the app keeps its image and the env file; a good candidate is then switched and the app answers ready and its release (from DG-402)
 - [ ] The deploy kit's Azure target rolls the neutral edition out to a test environment with the owner's go-ahead, with the same result as today's rollout script (from DG-402)
 - [ ] A run of an edition's registry task (`deploy/azure/release-task.yaml`), checking that the task runs the copied release scripts (`deploy/azure/release.sh` and the others, byte-identical to Atlas's `scripts/deploy/`); watch the first live `/release` after DG-402 run Atlas's `scripts/deploy/azure-release.sh` the same way (from DG-402)
+- [ ] The edition template's smoke step (`edition-template/smoke.sh`) on a working Docker engine: the built tag's throwaway `deploy/compose` stack answers `/health/ready` and is torn down (DG-393 acceptance 5; the local run stopped at a hung certificate container) (from DG-393)
+- [ ] The edition template's push and deploy steps live: `push.sh` pushes a C6 tag to a registry and prints its digest, and `deploy/compose/deploy.sh` deploys by that digest; the app container's image reference equals the `<image>@sha256:` reference the script compares, so far seen only with a stubbed docker (from DG-393)
 
 ### G-OPS (logs, alerts, backups, restore timings)
 
@@ -131,6 +133,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 
 ### Other
 
+- [ ] A live figure's frame time measured on a named real phone (canvas and published page, one and six figures), recorded with the phone's name; this machine's headless readings are in DG-474's log (from DG-474)
+- [ ] The project's MCP client config (`.mcp.json`) and the diagram-authoring skill (`.claude/skills/atlas-diagram`) point at the hosted endpoint with a personal API key, and the skill's flow is checked against the hosted server (DG-113 step 4, moved there from DG-112 step 4) (from DG-113)
 - [ ] The owner confirms outbound fetching from production is allowed, if IT approval is needed (from DG-283, check)
 - [ ] The page-error note: a design that always fails keeps the starter check retrying on every administrator Public visit, to watch in the pilot (from DG-328, check)
 - [ ] The S1 comparison across machines: `pnpm builder:parity` run on a second machine for the same pack and commit reports an identical runtime file tree, so builder output is reproducible beyond one machine's Docker cache (from DG-390)

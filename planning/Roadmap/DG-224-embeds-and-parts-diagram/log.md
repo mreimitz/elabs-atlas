@@ -1,5 +1,9 @@
 # Embeds and parts: diagram modes, document parts, presentation parts Update Log
 
+## 2026-11-30
+
+* **Walk step named**: the verification note named `webStoryWalk`, which is not a walk step; it now names `storyPartEmbedWalk`, this item's own step in the hosted walk (registered in `walkSteps`), which tonight's whole walk runs.
+
 ## 2026-11-24
 
 - **Milestone 3 ticked: a story's `::slide` and `::scene` of another story draw on a hosted slide (supervisor decision 2026-11-24: both halves in this item)**.

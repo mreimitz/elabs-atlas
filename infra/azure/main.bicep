@@ -277,6 +277,32 @@ param principalSearchEnabled bool = true
 param mcpEnabled bool = true
 
 // ---------------------------------------------------------------------------
+// Monitoring and alerts (DG-81; modules/monitoring.bicep)
+
+@description('Email addresses that receive the alerts. Empty (the default): no action group, alert, diagnostic setting or budget is deployed, so nothing is billed for monitoring.')
+param alertEmails string[] = []
+
+@minValue(1)
+@description('5xx answers within 15 minutes that raise the server-error alert.')
+param alertServerErrorThreshold int = 5
+
+@minValue(1)
+@description('Refused sign-ins within 15 minutes that raise the sign-in alert.')
+param alertLoginRefusedThreshold int = 20
+
+@minValue(1)
+@maxValue(99)
+@description('Database storage percentage that raises the storage alert.')
+param alertPostgresStoragePercent int = 80
+
+@minValue(0)
+@description('Monthly budget of the resource group in its billing currency. 0 (the default): no budget. A budget also needs alertEmails and budgetStartDate.')
+param budgetAmount int = 0
+
+@description('First day of the budget\'s first month (yyyy-MM-01). Set it once and keep it on later deployments. Empty: no budget.')
+param budgetStartDate string = ''
+
+// ---------------------------------------------------------------------------
 // Key Vault secrets the template references (create them before
 // deployWorkloads = true; values in docs/managed-deployment.md).
 
@@ -768,6 +794,25 @@ module jobs 'modules/jobs.bicep' = if (deployWorkloads) {
   }
 }
 
+// Alerts only with recipients (DG-81): until then nothing of it exists.
+module monitoring 'modules/monitoring.bicep' = if (!empty(alertEmails)) {
+  name: 'atlas-monitoring'
+  params: {
+    location: location
+    namePrefix: namePrefix
+    tags: tags
+    alertEmails: alertEmails
+    logAnalyticsWorkspaceId: environment.outputs.logAnalyticsWorkspaceId
+    postgresServerName: postgres.outputs.name
+    appName: appName
+    serverErrorThreshold: alertServerErrorThreshold
+    loginRefusedThreshold: alertLoginRefusedThreshold
+    postgresStoragePercent: alertPostgresStoragePercent
+    budgetAmount: budgetAmount
+    budgetStartDate: budgetStartDate
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Outputs (no secrets)
 
@@ -790,3 +835,4 @@ output renderServiceUrl string = deployWorkloads && renderService ? 'https://${r
 output convertServiceUrl string = deployWorkloads && convertService ? 'https://${convert!.outputs.fqdn}' : ''
 output jobNames object = jobNames
 output keyVaultSecretNames object = secretNames
+output monitoringDeployed bool = !empty(alertEmails)

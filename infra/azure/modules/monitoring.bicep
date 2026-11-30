@@ -1,0 +1,276 @@
+// DG-81 alerts: one email-only action group, log alerts on the lines the app
+// and the jobs already write, PostgreSQL diagnostics and a storage alert, and,
+// only with an amount, a resource-group budget. main.bicep deploys this module
+// only when alert recipients are set, so nothing is created or billed before.
+// Every log alert reads the Log Analytics tables the environment writes with
+// the destination 'log-analytics' (environment.bicep): ContainerAppConsoleLogs_CL
+// and ContainerAppSystemLogs_CL, message column Log_s. Contract and runbooks:
+// docs/managed-deployment.md, "Monitoring and alerts".
+
+@description('Azure region of the log alerts.')
+param location string
+
+@description('Resource name prefix.')
+param namePrefix string
+
+@description('Tags for every resource.')
+param tags object
+
+@minLength(1)
+@description('Email addresses that receive every alert (and the budget notices).')
+param alertEmails string[]
+
+@description('Resource ID of the Log Analytics workspace the environment writes to.')
+param logAnalyticsWorkspaceId string
+
+@description('Name of the PostgreSQL flexible server.')
+param postgresServerName string
+
+@description('Name of the Container App that serves Atlas.')
+param appName string
+
+@minValue(1)
+@description('5xx answers (request-failed lines) within 15 minutes that raise the server-error alert.')
+param serverErrorThreshold int
+
+@minValue(1)
+@description('Refused sign-ins (login-refused lines) within 15 minutes that raise the sign-in alert.')
+param loginRefusedThreshold int
+
+@minValue(1)
+@maxValue(99)
+@description('Database storage percentage that raises the storage alert.')
+param postgresStoragePercent int
+
+@minValue(0)
+@description('Monthly budget of the resource group in its billing currency; 0 deploys no budget.')
+param budgetAmount int
+
+@description('First day of the budget\'s first month (yyyy-MM-01). Keep it unchanged on later deployments.')
+param budgetStartDate string
+
+// The JSON lines the code writes (scripts/tests/deploy-infra.test.mjs checks
+// that each one is still written).
+var jobFailedLines = [
+  '"backup":"failed"' // scripts/backup-nightly.mjs
+  '"migration":"failed"' // scripts/migrate-managed.mjs
+  '"dbRoles":"failed"' // scripts/db-roles-managed.mjs
+]
+var backupDoneLines = [
+  '"backup":"pushed"'
+  '"backup":"unchanged"'
+]
+func kqlAny(lines string[]) string => join(map(lines, line => 'Log_s contains \'${line}\''), ' or ')
+
+resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
+  name: 'ag-${namePrefix}-alerts'
+  location: 'global'
+  tags: tags
+  properties: {
+    groupShortName: take('${namePrefix}alerts', 12)
+    enabled: true
+    // Email receivers only (scripts/tests/deploy-infra.test.mjs checks it).
+    emailReceivers: [
+      for (email, i) in alertEmails: {
+        name: 'email-${i}'
+        emailAddress: email
+        useCommonAlertSchema: true
+      }
+    ]
+  }
+}
+
+// One log alert per row: what it reads, how often, and when it fires.
+var logAlerts = [
+  {
+    key: 'job-failed'
+    severity: 1
+    description: 'A backup, migration or database-role job wrote its failure line. Runbook: docs/managed-runbooks.md.'
+    query: 'ContainerAppConsoleLogs_CL | where ${kqlAny(jobFailedLines)} | project TimeGenerated, ContainerJobName_s, Log_s'
+    frequency: 'PT15M'
+    window: 'PT15M'
+    operator: 'GreaterThan'
+    threshold: 0
+  }
+  {
+    key: 'backup-stale'
+    severity: 1
+    description: 'No nightly git backup wrote pushed or unchanged in the last 26 hours. Runbook: docs/managed-runbooks.md.'
+    query: 'ContainerAppConsoleLogs_CL | where TimeGenerated > ago(26h) | where ${kqlAny(backupDoneLines)}'
+    frequency: 'PT1H'
+    window: 'P2D'
+    operator: 'LessThan'
+    threshold: 1
+  }
+  {
+    key: 'server-errors'
+    severity: 2
+    description: 'The app answered ${serverErrorThreshold} or more requests with 5xx (request-failed) within 15 minutes.'
+    query: 'ContainerAppConsoleLogs_CL | where ContainerAppName_s == \'${appName}\' | where Log_s contains \'"event":"request-failed"\''
+    frequency: 'PT5M'
+    window: 'PT15M'
+    operator: 'GreaterThanOrEqual'
+    threshold: serverErrorThreshold
+  }
+  {
+    key: 'login-refused'
+    severity: 2
+    description: '${loginRefusedThreshold} or more sign-ins were refused (login-refused) within 15 minutes.'
+    query: 'ContainerAppConsoleLogs_CL | where ContainerAppName_s == \'${appName}\' | where Log_s contains \'"event":"login-refused"\''
+    frequency: 'PT5M'
+    window: 'PT15M'
+    operator: 'GreaterThanOrEqual'
+    threshold: loginRefusedThreshold
+  }
+  {
+    key: 'probe-failed'
+    severity: 2
+    description: 'The platform reported a failed health probe of the app (system log).'
+    query: 'ContainerAppSystemLogs_CL | where ContainerAppName_s == \'${appName}\' | where Log_s contains \'probe\' and (Log_s contains \'failed\' or Log_s contains \'unhealthy\')'
+    frequency: 'PT5M'
+    window: 'PT15M'
+    operator: 'GreaterThan'
+    threshold: 0
+  }
+]
+
+resource logAlertRules 'Microsoft.Insights/scheduledQueryRules@2026-03-01' = [
+  for alert in logAlerts: {
+    name: 'alert-${namePrefix}-${alert.key}'
+    location: location
+    tags: tags
+    kind: 'LogAlert'
+    properties: {
+      displayName: 'Atlas: ${alert.key}'
+      description: alert.description
+      severity: alert.severity
+      enabled: true
+      scopes: [
+        logAnalyticsWorkspaceId
+      ]
+      evaluationFrequency: alert.frequency
+      windowSize: alert.window
+      // The custom tables appear with the first line written, so a new
+      // workspace may not have them yet when the rules are created.
+      skipQueryValidation: true
+      criteria: {
+        allOf: [
+          {
+            query: alert.query
+            timeAggregation: 'Count'
+            operator: alert.operator
+            threshold: alert.threshold
+            failingPeriods: {
+              numberOfEvaluationPeriods: 1
+              minFailingPeriodsToAlert: 1
+            }
+          }
+        ]
+      }
+      autoMitigate: true
+      actions: {
+        actionGroups: [
+          actionGroup.id
+        ]
+      }
+    }
+  }
+]
+
+resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2025-08-01' existing = {
+  name: postgresServerName
+}
+
+// The server's own logs and metrics in the same workspace, for diagnosis.
+// The linter's only accepted version (2016-09-01) is the tenant-level
+// setting, not a resource's; 2021-05-01-preview is the current resource one.
+#disable-next-line use-recent-api-versions
+resource postgresDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: 'diag-${namePrefix}-postgres'
+  scope: postgres
+  properties: {
+    workspaceId: logAnalyticsWorkspaceId
+    logs: [
+      {
+        category: 'PostgreSQLLogs'
+        enabled: true
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
+      }
+    ]
+  }
+}
+
+resource postgresStorageAlert 'Microsoft.Insights/metricAlerts@2026-01-01' = {
+  name: 'alert-${namePrefix}-postgres-storage'
+  location: 'global'
+  tags: tags
+  properties: {
+    description: 'Database storage is above ${postgresStoragePercent} percent. Runbook: docs/managed-runbooks.md.'
+    severity: 2
+    enabled: true
+    scopes: [
+      postgres.id
+    ]
+    evaluationFrequency: 'PT15M'
+    windowSize: 'PT1H'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [
+        {
+          criterionType: 'StaticThresholdCriterion'
+          name: 'storage-percent'
+          metricNamespace: 'Microsoft.DBforPostgreSQL/flexibleServers'
+          metricName: 'storage_percent'
+          operator: 'GreaterThan'
+          threshold: postgresStoragePercent
+          timeAggregation: 'Average'
+        }
+      ]
+    }
+    autoMitigate: true
+    actions: [
+      {
+        actionGroupId: actionGroup.id
+      }
+    ]
+  }
+}
+
+// A monthly budget of this resource group: notices at 80 % actual and 100 %
+// forecast spend, to the same recipients. Only with an amount and a start.
+resource budget 'Microsoft.Consumption/budgets@2026-06-01' = if (budgetAmount > 0 && !empty(budgetStartDate)) {
+  name: 'budget-${namePrefix}'
+  properties: {
+    category: 'Cost'
+    amount: budgetAmount
+    timeGrain: 'Monthly'
+    timePeriod: {
+      startDate: budgetStartDate
+    }
+    notifications: {
+      actual80: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 80
+        thresholdType: 'Actual'
+        contactEmails: alertEmails
+      }
+      forecast100: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 100
+        thresholdType: 'Forecasted'
+        contactEmails: alertEmails
+      }
+    }
+  }
+}
+
+output actionGroupId string = actionGroup.id
+output logAlertNames string[] = [for (alert, i) in logAlerts: logAlertRules[i].name]
+output budgetDeployed bool = budgetAmount > 0 && !empty(budgetStartDate)

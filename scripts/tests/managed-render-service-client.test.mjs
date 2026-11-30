@@ -16,6 +16,10 @@ import {
   createRenderServiceClient,
   renderServiceConfigFrom,
 } from "../../server/managed/render-service-client.mjs";
+import {
+  setRequestId,
+  withRequestIdScope,
+} from "../../server/managed/request-id.mjs";
 
 // DG-226 render service client, protocol v1, against a stub HTTP service.
 
@@ -220,6 +224,39 @@ test("a pdf job posts protocol v1 with the bearer token and returns checked byte
   assert.equal(logs[0].outcome, "ok");
   const logged = JSON.stringify(logs);
   assert.ok(!logged.includes(TOKEN) && !logged.includes(GRANT.slice(0, 40)));
+});
+
+test("DG-81: a job carries the current request's validated ID as X-Request-Id, never another value", async (t) => {
+  const service = await stub(t, (req, res, body) =>
+    send(
+      res,
+      200,
+      success(JSON.parse(body), {
+        pdfBase64: PDF.toString("base64"),
+        pageCount: 1,
+      }),
+    ),
+  );
+  const { client: render } = client(service.url);
+  await withRequestIdScope(async () => {
+    setRequestId("req-81.render_1");
+    await render.run(job("pdf"));
+  });
+  // A value outside the request-ID pattern never becomes the scope's ID.
+  await withRequestIdScope(async () => {
+    setRequestId("bad id\r\nInjected: yes");
+    await render.run(job("pdf"));
+  });
+  // Outside a request (no scope) nothing is sent.
+  await render.run(job("pdf"));
+  assert.deepEqual(
+    service.seen.map((call) => call.headers["x-request-id"]),
+    ["req-81.render_1", undefined, undefined],
+  );
+  assert.equal(
+    service.seen.some((call) => "injected" in call.headers),
+    false,
+  );
 });
 
 test("png and measure answers are checked page by page", async (t) => {

@@ -248,9 +248,42 @@ What each path brings back. "As of `T`" means the state at the restore point, in
 
 **Not verified live.** The whole inventory is read from the code and templates of this repository, not from a restored deployment.
 
+## 9. An alert fires
+
+The alerts, their queries and their thresholds are in [managed-deployment.md](managed-deployment.md#monitoring-and-alerts) (DG-81). Each alert email names the rule (`alert-<prefix>-<key>`). Read the matching lines with the queries there before acting. Nothing here has run against a deployed alert yet (DG-456).
+
+### 9a. Job failed
+
+A backup, migration or database-role job printed its failure line. The line carries the job's error code and a message. Find the execution in the job's history (`atlas-backup`, `atlas-migrate`, `atlas-db-roles`) and read its console lines.
+
+- **Backup:** the next nightly run tries again. If it fails again, check the deploy key and the backup repository, then [runbook 8a](#8a-documents-from-the-nightly-git-backup) for what the backup holds.
+- **Migration:** the release stops before traffic moves ([Release workflow](managed-deployment.md#release-workflow)). Fix the cause and release again; never restore the database to undo a migration.
+- **Database roles:** rerun the job after fixing the cause; both phases are safe to repeat ([Database roles and grants](managed-deployment.md#database-roles-and-grants)).
+
+### 9b. Backup stale
+
+No nightly backup printed `pushed` or `unchanged` in 26 hours: the job did not run, or it failed (then 9a fired too). Check the job's schedule and its last executions, then start it once by hand and watch for its result line.
+
+### 9c. Server errors
+
+The app answered many requests with 5xx. Run the `request-failed` query: each line names the route, the status and the code. `policy-unavailable` and `store-unavailable` point at the database (its connections, the policy lock, storage); `render-unavailable` at the render service. Readiness keeps a replica without a working store and policy out of traffic, so a lasting burst on all replicas usually means the database.
+
+### 9d. Login refused
+
+Many sign-ins were refused. Read the `login-refused` lines for their reason. A configuration change (redirect URI, Entra application, group) refuses everyone; a burst from one place is a guessing attempt, which the G-AZURE edge controls would limit (not built).
+
+### 9e. Probe failed
+
+The platform reported a failed health probe. A probe fails while a replica starts and while its dependencies are down: compare with `/health/ready` and with 9c. A revision whose replicas never become ready gets no traffic in a release; an existing one that stays unready needs the database checked first.
+
+### 9f. PostgreSQL storage
+
+Database storage is above the threshold. Grow the server's storage (it cannot shrink again) or find what grew with the server's own metrics, now in the workspace through its diagnostic settings.
+
 ## What these runbooks do not cover
 
 - Fleet-wide session revocation, a group-level "revoke" route, reading audit rows through Atlas, and break-glass access to content: not implemented.
 - A maintenance mode, an Azure job for the restore tool, and rebuilding an empty server from the git backup: not implemented (runbook 8).
+- A rehearsed alert: no alert has fired on a deployment yet, and no owner or escalation path is named (DG-456).
 - Measured restore times, and a restore run by an operator other than the runbook's author: DG-456 (pilot acceptance).
 - The agreed revocation window, deleted-document retention and the real administrator group: owner decisions and live Entra checks in DG-456 (pilot acceptance) and G-IDENTITY.

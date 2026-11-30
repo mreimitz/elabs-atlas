@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T22:07:29Z"
+timestamp: "2026-11-30T22:18:50Z"
 status: "active"
 ---
 
@@ -133,7 +133,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-64-security-hardening](DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `active`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `active`
 * [DG-80-backup-restore](DG-80-backup-restore/item.md) — Protected backups and verified one-hour/four-hour recovery · `active`
-* [DG-81-managed-observability](DG-81-managed-observability/item.md) — Operational telemetry, audit, alerting, and service ownership · `planned`
+* [DG-81-managed-observability](DG-81-managed-observability/item.md) — Operational telemetry, audit, alerting, and service ownership · `active`
 * [DG-87-ui-present-mode-cinema](DG-87-ui-present-mode-cinema/item.md) — Present mode as cinema · `archived`
 
 ## Completed Roadmap Items

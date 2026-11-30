@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Operational telemetry, audit, alerting, and service ownership"
 description: "Operational telemetry, audit, alerting, and service ownership"
 tags: ["roadmap","DG-81","internal-v1","azure-internal","M4","P0"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+timestamp: "2026-11-30T23:30:00Z"
+status: "active"
 priority: "P0"
 release: "internal-v1"
 milestone: "M4"
@@ -33,6 +33,15 @@ Low traffic does not remove the need to detect broken saves, failed deployments,
 3. Add dashboards/alerts for failed login/directory resolution, unhealthy production, migration/deployment failures, backup freshness/recovery tests, and budget/storage growth.
 4. Bound retries/rate limits, protect idempotent mutations, prevent duplicate scheduled jobs across slots, and document fail-closed behavior for unavailable policy state.
 5. Name service/incident/backup owners, escalation destinations, maintenance responsibility, secret rotation, and patch cadence. Integrate DG-79/DG-80 outcomes as they land.
+
+## Progress
+
+Slice 1 (2026-11-30) is built; the item stays active. Contract and runbooks: `docs/managed-deployment.md` ("Monitoring and alerts") and `docs/managed-runbooks.md` (section 9).
+
+- Step 1, in part: the app forwards the request's validated or generated ID as `X-Request-Id` to the render and convert services; the `server-started` line carries the release version and commit; workspace queries for request, write, conflict and error rates, latency, the last backup and the running version. Not yet: the services logging the ID, revision and asset growth.
+- Step 3, in part: `infra/azure/modules/monitoring.bicep` with an email-only action group, log alerts for failed jobs, a stale backup, 5xx bursts, refused sign-ins and failed probes, PostgreSQL diagnostics, a storage alert and an optional budget. Off until recipients are set; not deployed. Not yet: dashboards, directory-resolution alerts, a recovery-test alert.
+- Step 4, in part: duplicate daily jobs across replicas are a lead decision (2026-11-30: per-day ledger plus the rollup's advisory lock, no lease), for the owner to confirm in DG-456; the fail-closed behaviour of unavailable policy state is documented with code and test citations. Not yet: retry and rate-limit bounds.
+- Step 2 and step 5: not started. The owner steps (recipients, delivery exercise, owners and escalation) are in DG-456 G-OPS.
 
 ## Acceptance
 

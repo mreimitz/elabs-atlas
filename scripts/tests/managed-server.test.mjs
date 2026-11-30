@@ -23,6 +23,7 @@ import { loadManagedConfig } from "../../server/managed/config.mjs";
 // A namespace import, so this file still loads where DG-389's export is missing.
 import * as managedConfig from "../../server/managed/config.mjs";
 import { MCP_BODY_BYTES } from "../../server/managed/routes/mcp.mjs";
+import { currentRequestId } from "../../server/managed/request-id.mjs";
 import {
   waitForExit,
   waitForServerStarted,
@@ -340,6 +341,37 @@ test("readiness probes all real dependency interfaces and cannot grant API acces
   assertError(await call(port, "/health/ready"), 503, "service-unavailable");
   delete dependencies.policy;
   assertError(await call(port, "/health/ready"), 503, "service-unavailable");
+});
+
+test("DG-81: work inside a request sees the validated or generated request ID, never the raw header", async (t) => {
+  const seen = [];
+  const dependencies = Object.fromEntries(
+    ["identity", "policy", "store"].map((name) => [
+      name,
+      {
+        health: async () => {
+          if (name === "store") seen.push(currentRequestId());
+          return true;
+        },
+      },
+    ]),
+  );
+  const { port } = await running(t, { dependencies });
+  const kept = await call(port, "/health/ready", {
+    headers: { "X-Request-Id": "edge-81.valid_id" },
+  });
+  assert.equal(kept.headers["x-request-id"], "edge-81.valid_id");
+  const raw = "-leading-dash-is-refused";
+  const replaced = await call(port, "/health/ready", {
+    headers: { "X-Request-Id": raw },
+  });
+  assert.notEqual(replaced.headers["x-request-id"], raw);
+  assert.deepEqual(seen, [
+    "edge-81.valid_id",
+    replaced.headers["x-request-id"],
+  ]);
+  // Outside a request there is no ID.
+  assert.equal(currentRequestId(), null);
 });
 
 test("hung health probes expire and receive cancellation while liveness remains independent", async (t) => {
@@ -1040,4 +1072,18 @@ test("executable starts without Vite or adapters, reports sanitized release info
   assert.deepEqual(await exited, [0, null]);
   assert.equal(logs.includes("secret-unverified"), false);
   assert.equal(logs.includes("server-stopping"), true);
+  // DG-81: the start line names the running release, so the logs show which
+  // version answered.
+  const started = logs
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .find((entry) => entry.event === "server-started");
+  assert.equal(started.releaseVersion, "1.2.3");
+  assert.equal(started.releaseCommit, "abc123");
+  assert.deepEqual(started.release, {
+    version: "0.1.0",
+    build: "1.2.3",
+    commit: "abc123",
+  });
 });

@@ -3,6 +3,9 @@
 ## 2026-11-30
 
 * **Added from DG-399 (single sign-on, deliverable A)**: the negative SAML signature tests (unsigned, foreign key, tampered, replayed), in the G-IDENTITY section; SAML stays off, every SAML route answering 404, until they pass.
+
+* **Added from DG-81 (monitoring, slice 1)**: the alert recipients and budget, an alert delivery exercise on Azure, the live checks of the log tables and queries, named owners and escalation, and the owner's answer to the lead decision on daily jobs across replicas (G-OPS section).
+
 * **Added from DG-64 (moved from DG-78)**: a full `/release` under the narrower deployer role (G-AZURE and G-DEPLOYMENT section). DG-78's other live steps (private endpoints, live what-if, monthly cost) were already here.
 
 * **Added from DG-474, DG-113 and DG-393 (prepared before their retirement)**: a live figure's frame time on a named real phone (Other); DG-113 step 4, the MCP client config and the diagram skill on the hosted endpoint with a personal API key (Other); the edition template's smoke step on a working Docker engine, and its push and deploy-by-digest steps after a registry push (G-AZURE and G-DEPLOYMENT).

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { errorChain } from "./error-chain.mjs";
+import { REQUEST_ID_PATTERN } from "./request-id.mjs";
 
 // Monaco uses same-origin workers and dynamic styles. No external scripts/connections.
 // DG-283: outside link pictures and embedded outside pages load directly in the
@@ -23,8 +24,7 @@ const headers = {
 export function initializeResponse(req, res) {
   const candidate = req.headers["x-request-id"];
   const requestId =
-    typeof candidate === "string" &&
-    /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(candidate)
+    typeof candidate === "string" && REQUEST_ID_PATTERN.test(candidate)
       ? candidate
       : randomUUID();
   for (const [name, value] of Object.entries(headers))

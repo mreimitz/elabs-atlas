@@ -74,6 +74,9 @@
     "graphMaxResults": { "value": 1000 },
     "graphMaxResponseBytes": { "value": 1048576 },
     "principalSearchEnabled": { "value": true },
-    "mcpEnabled": { "value": true }
+    "mcpEnabled": { "value": true },
+    "alertEmails": { "value": [] },
+    "budgetAmount": { "value": 0 },
+    "budgetStartDate": { "value": "" }
   }
 }

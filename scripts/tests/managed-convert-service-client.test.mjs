@@ -19,6 +19,10 @@ import {
   createConvertServiceClient,
 } from "../../server/managed/convert-service-client.mjs";
 import { configInput, memoryStore } from "./helpers/identity-harness.mjs";
+import {
+  setRequestId,
+  withRequestIdScope,
+} from "../../server/managed/request-id.mjs";
 
 // DG-388 convert service client, protocol v1 (docs/convert-protocol.md), against a stub HTTP
 // service replaying the shared fixtures in fixtures/convert-protocol-v1/.
@@ -200,6 +204,24 @@ test("the request fixture: one file posted as protocol v1 with the bearer token"
   const logged = JSON.stringify(logs);
   for (const secret of [TOKEN, REQUEST.fileName, REQUEST.contentBase64])
     assert.ok(!logged.includes(secret));
+});
+
+test("DG-81: a conversion carries the current request's validated ID as X-Request-Id, never another value", async (t) => {
+  const service = await stub(t, (req, res) => send(res, 200, ANSWER));
+  const { client: convert } = client(service.url);
+  await withRequestIdScope(async () => {
+    setRequestId("req-81.convert_1");
+    await convert.convert(sampleFile());
+  });
+  await withRequestIdScope(async () => {
+    setRequestId("bad id\r\nInjected: yes");
+    await convert.convert(sampleFile());
+  });
+  await convert.convert(sampleFile());
+  assert.deepEqual(
+    service.seen.map((call) => call.headers["x-request-id"]),
+    ["req-81.convert_1", undefined, undefined],
+  );
 });
 
 test("every refused-answer fixture is a defect: convert-failed 500, not retryable", async (t) => {

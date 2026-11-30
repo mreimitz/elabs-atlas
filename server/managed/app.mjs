@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { performance } from "node:perf_hooks";
 import { withActingScope } from "./acting-person.mjs";
+import { setRequestId, withRequestIdScope } from "./request-id.mjs";
 import { requestCostReader, withRequestCost } from "./request-cost.mjs";
 import { loadManagedConfig } from "./config.mjs";
 import { loadAssets, serveAsset, isPrivatePath } from "./assets.mjs";
@@ -63,10 +64,15 @@ export async function createManagedServer({
   // Each request runs in its own acting-person scope (acting-person.mjs) and
   // its own database cost scope (request-cost.mjs).
   const server = createServer({ maxHeaderSize: 16384 }, (req, res) =>
-    withActingScope(() => withRequestCost(() => handleRequest(req, res))),
+    withActingScope(() =>
+      withRequestIdScope(() => withRequestCost(() => handleRequest(req, res))),
+    ),
   );
   async function handleRequest(req, res) {
     const requestId = initializeResponse(req, res);
+    // DG-81: the validated or generated ID, never the raw header, goes on to
+    // the render and convert services.
+    setRequestId(requestId);
     const start = performance.now();
     const readCost = requestCostReader();
     let route = "invalid";

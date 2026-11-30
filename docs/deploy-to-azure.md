@@ -661,7 +661,7 @@ These are known and not yet built or not yet verified:
 
 - A production deployment runs on Azure and is updated by the registry release task (`/release`), but this guide has not been followed end to end on a new resource group since; commands marked _(unverified)_ are still unverified. Expect to adjust details during a new setup. The GitHub workflows have never run: CI and Release are disabled (owner decision 2026-11-06).
 - No restore job for bulk re-import from the backup repository.
-- No alerts or budget yet: set an Azure budget alert and a failure alert for the `atlas-backup` and `atlas-migrate` jobs in the portal.
+- Alerts and a budget are in the template but off by default: set `alertEmails` (and `budgetAmount` with `budgetStartDate` for the budget) and deploy again ([Monitoring and alerts](managed-deployment.md#monitoring-and-alerts)). They have not yet been deployed or seen to deliver an email.
 - The health endpoints, sign-in and the AI assistant endpoint are not rate-limited at the network edge (gate G-AZURE); only Atlas's own per-key, per-person and per-process limits apply.
 - The security sign-off for AI assistant access (G-HOSTED-MCP) and the live check of colleague search in your tenant (G-IDENTITY) are not recorded, although both are on by default.
 - The deployment identity has Contributor on the resource group; a narrower custom role is a follow-up. Until then, whoever controls that identity could change a job or the app and so read its secrets.

@@ -7,6 +7,7 @@ import {
   RenderJobError,
 } from "./render-jobs.mjs";
 import { canonicalOrigin } from "./render-grant.mjs";
+import { requestIdHeader } from "./request-id.mjs";
 import { withLimitReason } from "./store-errors.mjs";
 
 /**
@@ -429,6 +430,8 @@ export function createRenderServiceClient({
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
             Accept: "application/json",
+            // DG-81: the current request's validated ID, for the service's logs.
+            ...requestIdHeader(),
           },
           body,
         },

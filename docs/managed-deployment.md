@@ -45,9 +45,9 @@ All resources live in one resource group. `<p>` is `namePrefix` (default `atlas`
 | Container Apps jobs                           | `atlas-db-roles`, `atlas-db-roles-init`, `atlas-migrate`, `atlas-backup`, `atlas-admin`                               | See [Jobs](#jobs). Only with `deployWorkloads=true`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Optional role assignments                     |                                                                                                                       | `deploymentPrincipalId`: **AcrPush** on the registry and **Contributor** on the resource group for the release workflow. `keyVaultOfficerPrincipalId`: **Key Vault Secrets Officer** on the vault for the person or group who maintains the secrets. Empty parameters create nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
-API versions: Container Apps `2025-01-01`, PostgreSQL `2025-08-01`, registry `2025-04-01`, Key Vault `2026-02-01`, identities `2024-11-30`, VNet `2025-01-01`, private DNS `2024-06-01`, private endpoints `2025-05-01`, Log Analytics `2025-02-01`, role assignments `2022-04-01`. `infra/azure/bicepconfig.json` turns on the `use-recent-api-versions` rule, so the linter warns when one of them becomes older than two years.
+API versions: Container Apps `2025-01-01`, PostgreSQL `2025-08-01`, registry `2025-04-01`, Key Vault `2026-02-01`, identities `2024-11-30`, VNet `2025-01-01`, private DNS `2024-06-01`, private endpoints `2025-05-01`, Log Analytics `2025-02-01`, role assignments `2022-04-01`; monitoring: see [Monitoring and alerts](#monitoring-and-alerts). `infra/azure/bicepconfig.json` turns on the `use-recent-api-versions` rule, so the linter warns when one of them becomes older than two years.
 
-Not provisioned here (open follow-ups): a custom domain and certificate (the default `*.azurecontainerapps.io` FQDN is the origin until then), alerts and budgets, PostgreSQL diagnostic settings, private endpoints for the registry and Key Vault, the G-AZURE ingress controls (restrict `/health/*` to the platform, rate-limit anonymous `/api/auth/login` and `/mcp`), and Blob Storage (no uploads exist yet).
+Not provisioned here (open follow-ups): a custom domain and certificate (the default `*.azurecontainerapps.io` FQDN is the origin until then), private endpoints for the registry and Key Vault, the G-AZURE ingress controls (restrict `/health/*` to the platform, rate-limit anonymous `/api/auth/login` and `/mcp`), and Blob Storage (no uploads exist yet).
 
 ## Provisioning order
 
@@ -437,6 +437,119 @@ The app needs one Entra application (single tenant) with these settings ([manage
 - **Eligibility groups:** one or more approved groups (`entraEligibilityGroupIds`). Membership must be type `Member`, the account enabled, and the user in one of the groups. Guests are refused.
 - **Readiness probe user** (`application` directory access only): an approved eligible member account (`entraReadinessObjectId`), not a real employee's account. Readiness inspects it through Graph every readiness cache window (10 s).
 
+## Monitoring and alerts
+
+DG-81 slice 1. `infra/azure/modules/monitoring.bicep`, deployed by `main.bicep` only when `alertEmails` is not empty. With the defaults nothing is created and nothing is billed: `alertEmails` is `[]` and `budgetAmount` is `0`.
+
+| Parameter                     | Default | Effect                                                                                                                                           |
+| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `alertEmails`                 | `[]`    | Recipients of every alert and of the budget notices. Empty: the module is not deployed (output `monitoringDeployed` is `false`).                 |
+| `alertServerErrorThreshold`   | `5`     | `request-failed` lines (5xx answers) within 15 minutes that raise `server-errors`.                                                               |
+| `alertLoginRefusedThreshold`  | `20`    | `login-refused` lines within 15 minutes that raise `login-refused`.                                                                              |
+| `alertPostgresStoragePercent` | `80`    | Database storage percentage that raises `postgres-storage`.                                                                                      |
+| `budgetAmount`                | `0`     | Monthly budget of the resource group in its billing currency. The budget is deployed only when this is above 0 **and** `budgetStartDate` is set. |
+| `budgetStartDate`             | `''`    | First day of the budget's first month (`yyyy-MM-01`). Keep it unchanged on later deployments.                                                    |
+
+What the module creates (with recipients set):
+
+- **Action group** `ag-<p>-alerts`: email receivers only, common alert schema. No webhook, SMS, voice, Logic App, function or runbook receiver, and no secret; `scripts/tests/deploy-infra.test.mjs` checks it.
+- **Five log alerts** (`alert-<p>-<key>`) on the Log Analytics workspace. The environment writes with the destination `log-analytics` (`environment.bicep`), so the tables are `ContainerAppConsoleLogs_CL` (what the app and the jobs print) and `ContainerAppSystemLogs_CL` (what the platform reports), message column `Log_s`. Each rule matches a JSON fragment the code writes; the test checks that every fragment is still written by the file it names.
+- **PostgreSQL diagnostic settings** `diag-<p>-postgres`: the server's `PostgreSQLLogs` and all metrics into the same workspace.
+- **Metric alert** `alert-<p>-postgres-storage` on `storage_percent`.
+- **Budget** `budget-<p>` (only with an amount and a start): notices at 80 % actual and 100 % forecast spend.
+
+API versions: action group `2023-01-01`, scheduled query rules `2026-03-01`, metric alerts `2026-01-01`, budgets `2026-06-01`, diagnostic settings `2021-05-01-preview` (the linter's suggested `2016-09-01` is the tenant-level setting, so the rule is disabled on that one line).
+
+### The alerts
+
+| Alert              | Severity | Reads                                                                                                                                                                           | Fires when                                            | What to do                                            |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------- |
+| `job-failed`       | 1        | Console lines `"backup":"failed"` (`scripts/backup-nightly.mjs`), `"migration":"failed"` (`scripts/migrate-managed.mjs`), `"dbRoles":"failed"` (`scripts/db-roles-managed.mjs`) | any such line in 15 minutes, checked every 15 minutes | [Runbook 9a](managed-runbooks.md#9a-job-failed)       |
+| `backup-stale`     | 1        | Console lines `"backup":"pushed"` or `"backup":"unchanged"` in the last 26 hours                                                                                                | none, checked hourly                                  | [Runbook 9b](managed-runbooks.md#9b-backup-stale)     |
+| `server-errors`    | 2        | Console lines `"event":"request-failed"` of the app (`server/managed/http.mjs`)                                                                                                 | `alertServerErrorThreshold` or more in 15 minutes     | [Runbook 9c](managed-runbooks.md#9c-server-errors)    |
+| `login-refused`    | 2        | Console lines `"event":"login-refused"` of the app (`server/managed/routes/auth.mjs`)                                                                                           | `alertLoginRefusedThreshold` or more in 15 minutes    | [Runbook 9d](managed-runbooks.md#9d-login-refused)    |
+| `probe-failed`     | 2        | System lines of the app containing `probe` and `failed` or `unhealthy`                                                                                                          | any in 15 minutes                                     | [Runbook 9e](managed-runbooks.md#9e-probe-failed)     |
+| `postgres-storage` | 2        | Metric `storage_percent` of the PostgreSQL server, hourly average                                                                                                               | above `alertPostgresStoragePercent`                   | [Runbook 9f](managed-runbooks.md#9f-postgres-storage) |
+
+Every alert resolves itself when its condition clears.
+
+### Queries for the logs
+
+Run these in the workspace (Logs). The app writes one JSON line per answered request, `event: "request-complete"` with `requestId`, `route`, `method`, `status` and `durationMs` (`server/managed/app.mjs`).
+
+Requests, writes, conflicts and errors per 15 minutes:
+
+```kusto
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == 'atlas' and Log_s contains '"event":"request-complete"'
+| extend r = parse_json(Log_s)
+| extend status = toint(r.status), method = tostring(r.method)
+| summarize requests = count(),
+            writes = countif(method in ('POST', 'PUT', 'PATCH', 'DELETE')),
+            conflicts = countif(status in (409, 412)),
+            errors = countif(status >= 500),
+            p95ms = percentile(toint(r.durationMs), 95)
+  by bin(TimeGenerated, 15m)
+| order by TimeGenerated desc
+```
+
+The routes behind the 5xx answers, with the cause the app names (`request-failed`):
+
+```kusto
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == 'atlas' and Log_s contains '"event":"request-failed"'
+| extend r = parse_json(Log_s)
+| project TimeGenerated, requestId = tostring(r.requestId), route = tostring(r.route), status = toint(r.status), code = tostring(r.code), Log_s
+| order by TimeGenerated desc
+```
+
+The last nightly backup:
+
+```kusto
+ContainerAppConsoleLogs_CL
+| where Log_s contains '"backup":'
+| project TimeGenerated, Log_s
+| order by TimeGenerated desc
+| take 5
+```
+
+The version each replica started with (`server-started`, `server/managed/start.mjs`: `releaseVersion`, `releaseCommit` and the build's `release`):
+
+```kusto
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == 'atlas' and Log_s contains '"event":"server-started"'
+| extend r = parse_json(Log_s)
+| project TimeGenerated, RevisionName_s, releaseVersion = tostring(r.releaseVersion), releaseCommit = tostring(r.releaseCommit)
+| order by TimeGenerated desc
+```
+
+One request across the services: the app forwards the request's ID as `X-Request-Id` to the render and convert services (`server/managed/request-id.mjs`). It is the inbound `X-Request-Id` only when that matches `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`, otherwise one the app generated; outside a request nothing is forwarded. The services accept the header but do not log it yet.
+
+### Daily jobs with more than one replica (lead decision 2026-11-30)
+
+The app runs with `activeRevisionsMode: 'Multiple'` (`infra/azure/modules/app.bicep:62`), so during a rollout, or with more than one replica, several processes run the daily jobs (`stats-rollup`, `access-marks`; `server/managed/composition.mjs:1632-1638`). Slice 1 keeps that and adds no lease. The rationale:
+
+- The ledger is per day and shared: the scheduler runs a job only when its last recorded day is before today and records the day after the run (`server/managed/migrations/102-scheduled-job-days.sql`, `server/managed/daily-jobs.mjs:20-36`). Every registered job must be safe to repeat for a day.
+- The statistics rollup takes a transaction advisory lock per day (`pg_advisory_xact_lock`, `server/managed/stats-rollup.mjs:412-415`), so two processes never roll up the same day at once.
+
+This is a lead decision, not an owner decision. Pilot acceptance (DG-456) asks the owner to confirm it or to ask for a lease.
+
+### Policy failures fail closed
+
+Only behaviour with a citation in code or a test is stated here.
+
+- A policy evaluation that throws, or a missing fact, answers `allowed: false` with `policy-unavailable` (`server/managed/policy.mjs:134-136`, `requireFact`; `server/managed/policy.mjs:151-166`, `guarded`). A fact the store cannot load throws `policy-unavailable` (`server/managed/facts.mjs:49-54`). Tests: `scripts/tests/managed-policy.test.mjs:1228-1236`; the group administrator evidence seam, `scripts/tests/managed-policy-administration.test.mjs:562`.
+- `policy-unavailable` stays an infrastructure failure (HTTP 503 and a `request-failed` line), never a quiet refusal (`docs/managed-policy.md:29`; for example `server/managed/asset-services.mjs:43-44`).
+- Readiness is false unless every probe answers true in time; a throw or a timeout counts as false (`server/managed/readiness.mjs:1-27`), and `/health/ready` then answers 503 (`server/managed/app.mjs:288-299`). The store and policy probe is false without a policy epoch and true only when an evaluation with no facts is refused (`server/managed/composition.mjs:272-284`).
+- A transaction that cannot take the policy lock retries at most three times and then fails; its work runs only once the lock is held (`server/managed/postgres.mjs:21`, `server/managed/postgres.mjs:106-119`). Tests: `scripts/tests/managed-request-failed.test.mjs:408`, `scripts/tests/managed-request-cost.test.mjs:622`.
+- A command whose audit row cannot be stored changes nothing (`scripts/integration/managed-audit-rollback.test.mjs:56`).
+
+This list covers the places named; it is not an audit of every service.
+
+### Not verified
+
+Nothing here has been deployed. Not checked on Azure: that the scheduled query rules accept the queries and the `P2D` window with an hourly check, how `skipQueryValidation` behaves before the custom tables exist, the exact wording of a failed probe in `ContainerAppSystemLogs_CL`, the `ContainerJobName_s` and `RevisionName_s` columns, the delivery of an alert email, and the budget's notices. These are in pilot acceptance (DG-456), with the recipients, the budget amount, named owners and escalation, and log retention.
+
 ## Evidence and limits
 
 This is the local check of 2026-10-05, made before the first deployment; it is kept as that record. What the live deployment has shown since, and what it has still to show, is in pilot acceptance (`planning/Roadmap/DG-456-pilot-acceptance/item.md`).
@@ -474,6 +587,6 @@ Not checked, because nothing contacted Azure or GitHub:
 
 - **Narrower deployer role:** replace the deployer's Contributor role with a custom role limited to the app, the jobs, the environment join and the identity assignment. Until then the deployer can change any workload's image or identity and so reach every secret a workload can read. The vault has `enabledForTemplateDeployment` off, so a template it deploys cannot read a secret through a parameter reference. The per-workload access protects against a compromised app or job, not against a compromised deployer.
 - **Missed releases:** add the missed-release reconciliation and release quarantine described in the deployment concept, or record that manual re-runs suffice.
-- **Ingress and observability:** a custom domain, the G-AZURE ingress controls, alerts, budgets and PostgreSQL diagnostics.
+- **Ingress and observability:** a custom domain and the G-AZURE ingress controls. Alerts, the budget and PostgreSQL diagnostics are in the template ([Monitoring and alerts](#monitoring-and-alerts)) but off until recipients are set, and not yet deployed (DG-456).
 - **G-RETENTION:** replace the 35-day backup retention placeholder when the decision is recorded.
 - **First provisioning checks:** confirm on Azure that an execution started from a template resolves the job's secret references (the administrator bootstrap), that the app and the jobs read their secrets through the per-secret role assignments and whether the first workloads run needs a repeat, and the Log Analytics columns the bootstrap script names.

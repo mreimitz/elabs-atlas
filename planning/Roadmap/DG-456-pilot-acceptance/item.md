@@ -120,6 +120,11 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The retention periods (G-RETENTION) and the operations gate (G-OPS) are decided by the owner (from DG-65)
 - [ ] The log sink and its retention are set up and checked (from DG-64)
 - [ ] The monthly cost is recorded next to the owner's budget (from DG-78)
+- [ ] The owner names the alert recipients (`alertEmails`) and, if wanted, the monthly budget (`budgetAmount`, `budgetStartDate`); the monitoring module deploys only then (from DG-81)
+- [ ] An alert delivery exercise on Azure: an injected job failure, a missing backup, a burst of 5xx answers and refused sign-ins, a failed probe and the storage alert each reach the named recipients, and each clears again (from DG-81)
+- [ ] On the live workspace: the scheduled query rules accept their queries and the two-day window, the `ContainerJobName_s` and `RevisionName_s` columns exist, and the wording of a failed probe in the system log matches the probe alert (from DG-81)
+- [ ] Named service, incident and backup owners, the escalation path, maintenance responsibility, secret rotation and patch cadence (from DG-81)
+- [ ] The owner confirms the lead decision of 2026-11-30 that daily jobs on several replicas need no lease (per-day ledger plus the rollup's advisory lock), or asks for a lease (from DG-81)
 - [ ] The owner reviews the line figures' contact sheet (both themes and schemes, plate widths 320 and 960 px, 4 times crops of every junction, in RS-15 outputs) and the known limit that 0.5 px lines read lighter than their targets on an ordinary-resolution screen (from DG-471)
 
 ### Production readings (measurements on the live server)

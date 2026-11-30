@@ -1203,3 +1203,83 @@ test("existing network: database and vault get private endpoints, and public acc
   // the endpoints exist.
   assert.equal(count(main, /^ {4}privateEndpoints$/gm), 4);
 });
+
+test("monitoring (DG-81): off without recipients, email only, log alerts on the tables and lines the code writes, budget only with an amount", () => {
+  const monitoring = infra["modules/monitoring.bicep"];
+  // Nothing of it is deployed, and nothing billed, until recipients are set.
+  assert.match(main, /^param alertEmails string\[\] = \[\]$/m);
+  assert.match(main, /^param budgetAmount int = 0$/m);
+  assert.match(main, /^param budgetStartDate string = ''$/m);
+  const module = declaration(main, "monitoring");
+  assert.match(
+    module.body,
+    /^module monitoring 'modules\/monitoring\.bicep' = if \(!empty\(alertEmails\)\) \{/,
+  );
+  assert.match(
+    module.body,
+    /logAnalyticsWorkspaceId: environment\.outputs\.logAnalyticsWorkspaceId/,
+  );
+  // The budget needs an amount and a start as well.
+  assert.match(
+    declaration(monitoring, "budget").body,
+    /= if \(budgetAmount > 0 && !empty\(budgetStartDate\)\) \{/,
+  );
+  // Email receivers only, and no secret of any kind.
+  const group = declaration(monitoring, "actionGroup").body;
+  assert.deepEqual(
+    [...group.matchAll(/^ {4}(\w+Receivers):/gm)].map((m) => m[1]),
+    ["emailReceivers"],
+  );
+  for (const forbidden of [
+    /secretRef/,
+    /listKeys/,
+    /@secure/,
+    /webhook/i,
+    /sms/i,
+    /voice/i,
+    /logicApp/i,
+    /azureFunction/i,
+    /runbook[A-Z]/,
+  ])
+    assert.doesNotMatch(monitoring, forbidden);
+  // The environment writes the classic Log Analytics tables (destination
+  // 'log-analytics'); every log alert reads one of them.
+  assert.match(environmentModule, /destination: 'log-analytics'/);
+  const queries = [...monitoring.matchAll(/^ {4}query: '(.+)'$/gm)].map(
+    (m) => m[1],
+  );
+  assert.equal(queries.length, 5);
+  for (const query of queries)
+    assert.match(
+      query,
+      /^(ContainerAppConsoleLogs_CL|ContainerAppSystemLogs_CL) \| /,
+    );
+  // Every JSON line an alert looks for is still written by the code.
+  const sources = [
+    "scripts/backup-nightly.mjs",
+    "scripts/migrate-managed.mjs",
+    "scripts/db-roles-managed.mjs",
+    "server/managed/http.mjs",
+    "server/managed/routes/auth.mjs",
+  ].map(read);
+  const lines = [...monitoring.matchAll(/"(\w+)":"([a-z-]+)"/g)].map((m) => [
+    m[1],
+    m[2],
+  ]);
+  assert.deepEqual(lines.map(([key, value]) => `${key}:${value}`).sort(), [
+    "backup:failed",
+    "backup:pushed",
+    "backup:unchanged",
+    "dbRoles:failed",
+    "event:login-refused",
+    "event:request-failed",
+    "migration:failed",
+  ]);
+  for (const [key, value] of lines)
+    assert.ok(
+      sources.some((text) => text.includes(`${key}: "${value}"`)),
+      `${key}: "${value}" is no longer written`,
+    );
+  // The contract documents the switch.
+  assert.match(contract, /alertEmails/);
+});

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { logSafely } from "./http.mjs";
 import { canonicalOrigin } from "./render-grant.mjs";
+import { requestIdHeader } from "./request-id.mjs";
 
 /**
  * DG-388 convert service client, protocol v1 (docs/convert-protocol.md; the fixtures in
@@ -462,6 +463,8 @@ export function createConvertServiceClient({
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
             Accept: "application/json",
+            // DG-81: the current request's validated ID, for the service's logs.
+            ...requestIdHeader(),
           },
           body,
         },

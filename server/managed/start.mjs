@@ -119,6 +119,10 @@ export async function startManagedServer({
     mode: "managed",
     host: config.host,
     port: server.address().port,
+    // DG-81: which release is running, from the validated configuration.
+    releaseVersion: config.releaseVersion ?? null,
+    releaseCommit: config.releaseCommit ?? null,
+    release: config.release ?? null,
   });
   return server;
 }

@@ -1,5 +1,9 @@
 # Hosted reads decide access once per request and read in sets Update Log
 
+## 2026-11-30
+
+* **Waiting on the whole walk**: no code is left. Five of six milestones are ticked (last code `8d3857ae`, on main since `e867745f`). "Evidence" waits for the supervisor's whole-walk proof, which starts at 21:57 tonight on main, followed by `--db all`. No fully green whole walk has run on a head containing `8d3857ae` since `fd2ff75b` (230 of 238, the 8 failures passing alone). The production p95 part is already the DG-456 milestone "Production p95 … (from DG-337)". The item retires on the SHA of a green whole walk.
+
 ## 2026-11-24
 
 * **Milestone "Candidates filtered in SQL" met and ticked** (commit on `c89a2a92`): a listing or search without the index now asks `documents.listCandidates` for the documents the caller could read at all (`readScope`: the draft scope's heads, current publications in readable folders, every document of an `unsettled` folder), so a hidden document is never examined or counted; each returned candidate is still authorized on its own. Every enforced statement-budget row's ceiling now equals its target, and every route named in the check meets its RS-28 target: areas 8, lists 10, document 8, revision 12, lock 15, project page 20 (project list 10), views 9, catalog all 10; `docs/managed-platform-contract.md` says so.

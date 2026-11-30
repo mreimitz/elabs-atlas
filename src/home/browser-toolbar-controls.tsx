@@ -25,7 +25,6 @@ import { hostedCreateInitial } from "../managed/library-collections";
 import { isAdministratorSession } from "../settings/settings-tabs";
 import { offered, useManagedSession } from "../managed/session";
 import { useKnownFolders, useManagedNav } from "../managed/store";
-import { useGateSession } from "../shell/sign-in-screen";
 import { useNewItems } from "../explorer/explorer-new-items";
 import type { ManagedFolder } from "../managed/guards";
 import { MenuEntryItems } from "../managed/menu-entries";
@@ -124,10 +123,9 @@ function navigate(patch: Partial<BrowserState>, replace = false) {
  * the managed server.
  */
 export function BrowserToolbarControls() {
-  const managed = useGateSession() !== null;
   const state = useBrowserState();
-  if (managed && state.collection === "recent") return null;
-  return <LocalBrowserToolbarControls hosted={managed} />;
+  if (state.collection === "recent") return null;
+  return <CollectionToolbarControls />;
 }
 
 /** The New menu's Create dialog in hosted mode, saving to the managed server (2026-10-06). */
@@ -222,18 +220,16 @@ function CatalogNewMenu() {
   );
 }
 
-function LocalBrowserToolbarControls({ hosted }: { hosted: boolean }) {
+/** Search, layout and New. Without a session (it could not load) nothing is offered (DG-113). */
+function CollectionToolbarControls() {
   const state = useBrowserState();
   const session = useManagedSession();
   const personalReady = useManagedNav(
     (s) => s.personal.area?.status === "ready",
   );
-  // Hosted New: as hosted Home's "New diagram" (a Personal area and `document.create`); a
-  // component is the role "New component" asks for (Personal has no fixed folders, DG-297).
-  const canCreate =
-    !hosted || (personalReady && offered(session, "document.create"));
-  const canCreateComponent =
-    !hosted || (personalReady && offered(session, "document.create"));
+  // New: as hosted Home's "New diagram" (a Personal area and `document.create`); a component
+  // is the role "New component" asks for (Personal has no fixed folders, DG-297).
+  const canCreate = personalReady && offered(session, "document.create");
   const [query, setQuery] = useState(state.query);
   const [createRole, setCreateRole] = useState<CreateRole | null>(null);
   const newButton = useRef<HTMLButtonElement>(null);
@@ -314,7 +310,9 @@ function LocalBrowserToolbarControls({ hosted }: { hosted: boolean }) {
           <span className="hidden sm:inline">{LABELS.curated}</span>
         </Button>
       ) : null}
-      {hosted && state.collection === "catalog" ? <CatalogScopeToggle /> : null}
+      {session !== null && state.collection === "catalog" ? (
+        <CatalogScopeToggle />
+      ) : null}
       <div
         role="group"
         aria-label={LABELS.layout}
@@ -339,8 +337,10 @@ function LocalBrowserToolbarControls({ hosted }: { hosted: boolean }) {
         ))}
       </div>
       {/* Icon only, named by its tooltip like every icon button (owner rule 2026-10-05). */}
-      {hosted && state.collection === "catalog" ? (
-        <CatalogNewMenu />
+      {state.collection === "catalog" ? (
+        session !== null ? (
+          <CatalogNewMenu />
+        ) : null
       ) : !canCreate ? null : (
         <DropdownMenu>
           <WithTooltip label={LABELS.new}>
@@ -349,11 +349,7 @@ function LocalBrowserToolbarControls({ hosted }: { hosted: boolean }) {
                 ref={newButton}
                 size="icon-sm"
                 className="shrink-0"
-                data-menu-items={[
-                  "create",
-                  ...(canCreateComponent ? ["new-component"] : []),
-                  "from-template",
-                ].join(" ")}
+                data-menu-items="create new-component from-template"
               >
                 <Plus aria-hidden="true" />
               </Button>
@@ -366,12 +362,10 @@ function LocalBrowserToolbarControls({ hosted }: { hosted: boolean }) {
               <FilePlus aria-hidden="true" />
               {CREATE_LABELS.menuCreate}
             </DropdownMenuItem>
-            {canCreateComponent ? (
-              <DropdownMenuItem onSelect={() => setCreateRole("component")}>
-                <Boxes aria-hidden="true" />
-                {CREATE_LABELS.menuNewComponent}
-              </DropdownMenuItem>
-            ) : null}
+            <DropdownMenuItem onSelect={() => setCreateRole("component")}>
+              <Boxes aria-hidden="true" />
+              {CREATE_LABELS.menuNewComponent}
+            </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() =>
                 navigate({
@@ -389,14 +383,12 @@ function LocalBrowserToolbarControls({ hosted }: { hosted: boolean }) {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      {hosted ? (
-        createRole !== null ? (
-          <HostedCreateDialog
-            role={createRole}
-            onClose={() => setCreateRole(null)}
-            returnFocus={() => newButton.current}
-          />
-        ) : null
+      {createRole !== null ? (
+        <HostedCreateDialog
+          role={createRole}
+          onClose={() => setCreateRole(null)}
+          returnFocus={() => newButton.current}
+        />
       ) : null}
     </div>
   );

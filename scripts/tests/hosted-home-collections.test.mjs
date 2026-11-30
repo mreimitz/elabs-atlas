@@ -392,6 +392,27 @@ test("hosted collection pages carry the toolbar and trail; the landing carries n
   );
 });
 
+test("DG-113: without a session the collection toolbar offers nothing to create, and Recent has no toolbar", () => {
+  prepareHosted();
+  const plus = (html) => html.match(/data-menu-items="[^"]*"/g) ?? [];
+  for (const collection of ["components", "templates", "catalog"]) {
+    browse(collection);
+    const offered = render(h(ui.BrowserToolbarControls), managedSession());
+    const none = render(h(ui.BrowserToolbarControls), null);
+    assert.match(none, /data-slot="browser-toolbar-controls"/, collection);
+    assert.match(none, /aria-label="Search library"/, collection);
+    assert.deepEqual(plus(none), [], `${collection}: no New without a session`);
+    assert.doesNotMatch(none, /data-slot="catalog-scope"/, collection);
+    if (collection !== "catalog")
+      assert.equal(plus(offered).length, 1, `${collection}: New with one`);
+  }
+  browse("recent");
+  assert.doesNotMatch(
+    render(h(ui.BrowserToolbarControls), null),
+    /browser-toolbar-controls/,
+  );
+});
+
 test("the hosted Catalog page's + is the Catalog folder's New menu: never Create…, hidden for non-administrators (DG-187 [93])", () => {
   // DG-299: the Catalog root is its own area's root, outside the Public tree.
   const catalog = folder({ name: "Catalog", slot: "catalog-root" });

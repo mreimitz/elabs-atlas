@@ -151,10 +151,10 @@ export function BrowserBreadcrumb({ state }: { state: BrowserState }) {
         </BreadcrumbList>
       </Breadcrumb>
     );
-  return <LocalBrowserBreadcrumb state={state} />;
+  return <CollectionBreadcrumb state={state} />;
 }
 
-function LocalBrowserBreadcrumb({ state }: { state: BrowserState }) {
+function CollectionBreadcrumb({ state }: { state: BrowserState }) {
   const { folders: catalogFolders, labels: catalogLabels } = useCatalog();
   const catalogRoots = useCatalogRoots();
   const collection =

@@ -1,7 +1,7 @@
 /**
- * Fixed Home/search above the single scrollable library hierarchy. A managed session ends the
- * rail with Reviews and Trash, directly above the account footer (owner decision 2026-10-10,
- * DG-127). In the explorer (DG-153, owner 2026-10-17) the rail is its tree column: search and the
+ * Fixed Home/search above the single scrollable library hierarchy, the hosted sidebar (DG-113
+ * removed local mode's workspace tree). The rail ends with Reviews and Trash, directly above the
+ * account footer (owner decision 2026-10-10, DG-127). In the explorer (DG-153, owner 2026-10-17) the rail is its tree column: search and the
  * library only, without Home, the Explorer item, Reviews or Trash.
  */
 import { House } from "lucide-react";
@@ -14,9 +14,7 @@ import {
   useSidebar,
 } from "@elabs-ai/components-ui";
 import { useRoute } from "../routes/use-hash";
-import { WorkspaceTree } from "./workspace-tree";
 import { WorkspaceSearch } from "./workspace-search";
-import { useGateSession } from "./sign-in-screen";
 import {
   ManagedNavigation,
   ManagedReviewsLink,
@@ -38,8 +36,6 @@ export function RailNav({
   const route = useRoute();
   const sidebar = variant === "sidebar";
   const { isMobile, setOpenMobile } = useSidebar();
-  // DG-56: a managed (version 2) session browses the server's areas, never the local tree.
-  const managed = useGateSession()?.version === 2;
   return (
     <SidebarGroup className="min-h-0 flex-1 overflow-hidden">
       <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
@@ -63,7 +59,7 @@ export function RailNav({
             </SidebarMenuItem>
           ) : null}
           <WorkspaceSearch opensPalette={sidebar} />
-          {managed && sidebar ? <ExplorerRailItem /> : null}
+          {sidebar ? <ExplorerRailItem /> : null}
         </SidebarMenu>
         <div
           data-slot="nav-tree-scroll"
@@ -72,9 +68,9 @@ export function RailNav({
           tabIndex={0}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain pe-3 focus-ring-inset"
         >
-          {managed ? <ManagedNavigation /> : <WorkspaceTree />}
+          <ManagedNavigation />
         </div>
-        {managed && sidebar ? (
+        {sidebar ? (
           <SidebarMenu
             data-slot="nav-final"
             className="shrink-0 border-t border-sidebar-border pt-2"

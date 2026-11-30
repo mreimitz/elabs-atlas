@@ -1,9 +1,9 @@
 import { DesignNavigation } from "../design/design-navigation";
 /**
  * The managed sidebar (DG-56, DG-75 step 2, DG-127): three top-level areas, Personal, Shared with
- * me and Public, each a row of local mode's `CollectionBranch` (so the collapsed icon rail shows
- * them) over an expandable folder tree whose documents load when a folder opens. Shown only for
- * a managed (version 2) gate session; local mode keeps its workspace tree untouched.
+ * me and Public, each a `CollectionBranch` row (so the collapsed icon rail shows
+ * them) over an expandable folder tree whose documents load when a folder opens. Shown for
+ * every session; DG-113 removed local mode's workspace tree.
  *
  * - Personal shows the contents of the caller's Personal root: its fixed Diagrams, Documents
  *   (DG-180), Components and Catalog folders first, then the person's own folders and diagrams;
@@ -111,7 +111,7 @@ import {
   type NavigationFreshness,
 } from "./navigation-freshness";
 import { tabChangeStream } from "./tab-change-stream";
-import { CollectionBranch } from "../shell/workspace-tree";
+import { CollectionBranch } from "../shell/collection-branch";
 import { HighlightedText, MatchLine } from "../shell/search-evidence";
 import { useHostedSearch } from "./full-text-search";
 import {
@@ -1671,8 +1671,8 @@ function DesignBranch({
 }
 
 /**
- * The three areas (DG-127): Personal, Shared with me and Public, each a row of local mode's
- * `CollectionBranch` (so the collapsed icon rail shows them) whose label opens and closes it.
+ * The three areas (DG-127): Personal, Shared with me and Public, each a
+ * `CollectionBranch` row (so the collapsed icon rail shows them) whose label opens and closes it.
  * While the explorer's search has a query, the rows give way to its hits (hosted search is
  * client-side over what the sidebar has loaded; DG-192: the sidebar's own field opens the
  * palette instead).

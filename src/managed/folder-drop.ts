@@ -18,7 +18,7 @@ import type { FolderActions } from "./folder-actions";
 import type { ManagedFolder } from "./guards";
 import { useKnownFolders } from "./store";
 
-/** Local mode's drop highlight (`workspace-tree.tsx`). */
+/** The sidebar's drop highlight (the same classes `CollectionBranch` paints). */
 export const DROP_HIGHLIGHT =
   "bg-sidebar-accent text-sidebar-accent-foreground";
 

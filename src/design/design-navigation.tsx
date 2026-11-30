@@ -7,7 +7,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@elabs-ai/components-ui";
-import { CollectionBranch } from "../shell/workspace-tree";
+import { CollectionBranch } from "../shell/collection-branch";
 import { toHash, useRoute, type DesignSection } from "../routes/use-hash";
 import { managedClient } from "../managed/store";
 import { isManagedApiError, type ManagedClient } from "../managed/client";

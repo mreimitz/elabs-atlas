@@ -1,8 +1,8 @@
 /**
  * Search evidence rows (DG-111 step 6: one component for local and hosted search results): a
  * title with its matched words highlighted, and one second line per matched field with a
- * bounded snippet. Local sidebar search (`workspace-tree.tsx`) and the hosted sidebar search
- * (`src/managed/navigation.tsx`) render the same rows from the same `FieldMatch` data.
+ * bounded snippet. The hosted sidebar search (`src/managed/navigation.tsx`) renders these rows
+ * from `FieldMatch` data (local mode's sidebar search left with its tree, DG-113).
  */
 import type { ReactNode } from "react";
 import {

@@ -30,8 +30,6 @@ const MIGRATED_DIALOGS = [
   "src/visual/visual-layout-controls.tsx",
   "src/shell/diagram-shell.tsx",
   "src/documentation/documentation-reader.tsx",
-  // wp/dg-189-c3b
-  "src/shell/workspace-tree.tsx",
   // wp/dg-188-c2a
   "src/home/create-dialog.tsx",
   "src/managed/name-dialog.tsx",

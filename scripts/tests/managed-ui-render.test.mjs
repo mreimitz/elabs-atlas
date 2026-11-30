@@ -427,12 +427,22 @@ test("a managed session gets managed navigation and Trash in the rail", () => {
     }),
   );
   assert.doesNotMatch(noTrash, /href="#m\/trash"/);
-  // Local mode keeps the workspace tree and search; their stores need a browser, so that
-  // path is covered by the browser check, not static markup.
   assert.doesNotMatch(
     managed,
     /Search the workspace|data-slot="workspace-search"/,
   );
+});
+
+test("the rail has no local workspace tree: without a session it still draws the hosted sidebar", () => {
+  // DG-113 slice 5: local mode's workspace tree is gone. A gate that could not read the session
+  // (503, network) opens the app without one; the rail then shows the hosted areas with their
+  // own loading and error states, never the local tree and its "dev server" error.
+  prepare();
+  for (const session of [null, localSession]) {
+    const rail = render(h(ui.RailNav), session);
+    assert.match(rail, /data-slot="managed-nav"/);
+    assert.doesNotMatch(rail, /Loading the workspace|from the dev server/);
+  }
 });
 
 test("a managed route in local mode renders the fallback unchanged", () => {

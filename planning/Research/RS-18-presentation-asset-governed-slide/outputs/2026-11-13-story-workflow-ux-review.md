@@ -117,7 +117,7 @@ Recommended implementation order: (1) a shared navigation/version contract and a
 - [Managed story reading/editor integration](../../../../src/managed/markdown-document-workspace.tsx)
 - [Editor defaults](../../../../src/story-editor/store.ts)
 - [Workspace navigation and tab identity](../../../../src/shell/mode-store.ts)
-- [Workspace tree](../../../../src/shell/workspace-tree.tsx)
+- Workspace tree: `src/shell/workspace-tree.tsx` (removed by DG-113 slice 5)
 - [Home entry](../../../../src/home/home-view.tsx)
 - [Shell header](../../../../src/shell/top-bar.tsx)
 - [Asset tabs](../../../../src/shell/doc-tabs.tsx)

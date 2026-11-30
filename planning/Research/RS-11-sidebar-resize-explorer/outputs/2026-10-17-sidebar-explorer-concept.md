@@ -647,7 +647,7 @@ fields yet.
   [src/home/browser-state.ts](../../../../src/home/browser-state.ts),
   [src/home/browser-navigation.tsx](../../../../src/home/browser-navigation.tsx),
   [src/managed/managed-home.tsx](../../../../src/managed/managed-home.tsx).
-- Right-click precedent: [src/shell/workspace-tree.tsx](../../../../src/shell/workspace-tree.tsx).
+- Right-click precedent: `src/shell/workspace-tree.tsx` (removed by DG-113 slice 5).
 - Routes: [src/routes/use-hash.ts](../../../../src/routes/use-hash.ts).
 - Server and contract: [schema/managed-api.v1.json](../../../../schema/managed-api.v1.json),
   [docs/managed-platform-contract.md](../../../../docs/managed-platform-contract.md),

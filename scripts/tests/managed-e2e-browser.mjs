@@ -7312,6 +7312,32 @@ async function componentLinkWalk(origin, page, name) {
   await expect(page.locator('[data-slot="edit-problems"]')).toHaveCount(0, {
     timeout: 10000,
   });
+  // The stray reference goes again, so the diagram has nothing unsaved: left in, the next
+  // step's page.goto met "Your changes … are not saved" and never opened its document.
+  // typeInFlowLine left it just before the line's last two characters.
+  await page.locator(".monaco-editor textarea").first().focus();
+  await page.keyboard.press(
+    process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End",
+  );
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  const strayText = `, ref: ${strayReference}`;
+  for (let i = 0; i < strayText.length; i += 1)
+    await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("Backspace");
+  await verify(
+    `${who}: without the stray reference the diagram has no problem and nothing unsaved`,
+    async () => {
+      await expect(
+        page.locator('[data-slot="managed-document-edit"]'),
+      ).not.toHaveAttribute("data-problems", "error", { timeout: 15000 });
+      await savedAs(page, "All changes saved");
+      await expect(page.locator(".monaco-editor").first()).not.toContainText(
+        UNKNOWN_DOCUMENT,
+      );
+    },
+  );
 }
 
 /**

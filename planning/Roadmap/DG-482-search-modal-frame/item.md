@@ -3,9 +3,9 @@ type: "Roadmap Item"
 title: "Search modal: frame, results and preview"
 description: "Cmd/Ctrl+K opens the one search surface of RS-38 contract 4: question row, kind tabs with counts, ranked result rows with part and snippet evidence and owner avatar, the preview with figure and outline, all states, built to the prototype and its build specification."
 tags: ["roadmap", "DG-482"]
-timestamp: "2026-11-30T21:15:00Z"
+timestamp: "2026-11-30T22:48:16Z"
 status: "planned"
-depends_on: ["DG-480"]
+depends_on: ["DG-480", "DG-500"]
 release: "unscheduled"
 mcp: "n/a: browser surface; the same answer reaches agents through find"
 ---

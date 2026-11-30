@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T22:48:51Z"
+timestamp: "2026-11-30T23:07:57Z"
 status: "active"
 ---
 
@@ -117,7 +117,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-484-search-open-and-open-tab](DG-484-search-open-and-open-tab/item.md) — Search modal: Open and Open tab, landing on the first finding · `planned`
 * [DG-485-search-reference-lookup](DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `planned`
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
-* [DG-487-home-recent-on-server](DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `planned`
+* [DG-487-home-recent-on-server](DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `active`
 * [DG-488-home-needs-and-since](DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `planned`
 * [DG-489-home-page-frame](DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `planned`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `planned`
@@ -128,6 +128,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-497-release-proves-workflow-rollback](DG-497-release-proves-workflow-rollback/item.md) — The release task proves a workflow rollback by default · `active`
 * [DG-498-search-part-index-hardening](DG-498-search-part-index-hardening/item.md) — Search: write-path hardening of the part index · `active`
 * [DG-499-audit-export-route](DG-499-audit-export-route/item.md) — Audit record export route for administrators · `planned`
+* [DG-500-search-exact-counts-from](DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

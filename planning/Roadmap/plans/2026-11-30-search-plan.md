@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Search: order and how one orchestrator runs it"
 description: "Delivery order of DG-478 to DG-486 (index the missing text, the part index, the ranked query, MCP find with evidence, the search modal in four items, ranked comments), their dependencies, the batches one orchestrator can run, the wireframe package the modal items build to, the points the owner has not yet confirmed, and the decisions already taken."
 tags: ["roadmap", "plan"]
-timestamp: "2026-11-30T21:03:22Z"
+timestamp: "2026-11-30T22:48:16Z"
 status: "planned"
 ---
 
@@ -20,8 +20,9 @@ Research: [RS-38](../../Research/RS-38-search-part-index-ranking-objectives/topi
 | 1 | [DG-478](../completed/DG-478-search-index-missing-content/item.md) Index story slides, diagram narration and flow labels | none | Text the index leaves out today is found by today's search. Worth shipping on its own. | n/a |
 | 2 | [DG-479](../completed/DG-479-search-part-index/item.md) Part index and word lexicon | DG-478 | Contract 1: weighted vectors, one row per part, the lexicon, the writer, the rebuild. No reader yet. | n/a |
 | 3 | [DG-480](../DG-480-search-ranked-query/item.md) Ranked query and the search answer | DG-479 | Contracts 2 and 3 (HTTP): tiers, ladder, evidence, counts, timeline, tag counts, scope in SQL. | follow-up DG-481 |
+| 3a | [DG-500](../DG-500-search-exact-counts-from/item.md) Exact counts from stored closure targets | DG-480 | Counts, timeline and tag counts include documents with parts again, never one the caller cannot open (owner 2026-11-30, "Safe now, exact later"). | n/a |
 | 4 | [DG-481](../DG-481-search-mcp-find-evidence/item.md) MCP find with evidence | DG-480 | Contract 3 (MCP): `find` with parts, stage, hint, mode, dates, tags. | in-item |
-| 5 | [DG-482](../DG-482-search-modal-frame/item.md) Search modal: frame, results and preview | DG-480 | Contract 4: the one search surface, built to the wireframes. | n/a |
+| 5 | [DG-482](../DG-482-search-modal-frame/item.md) Search modal: frame, results and preview | DG-480, DG-500 | Contract 4: the one search surface, built to the wireframes. | n/a |
 | 6 | [DG-483](../DG-483-search-modal-filters/item.md) Search modal: tags, time range and scope filters | DG-482 | Tags chip with counts, the timeline with the Updated/Created switch, the In chip. | n/a |
 | 7 | [DG-484](../DG-484-search-open-and-open-tab/item.md) Search modal: Open and Open tab | DG-482 | Open lands on the first finding and marks it; Open tab keeps the search open. | n/a |
 | 8 | [DG-485](../DG-485-search-reference-lookup/item.md) Search modal: reference lookup (insert mode) | DG-482 | The picker and the editors' insert commands use the modal; parts as rows. | n/a |
@@ -29,6 +30,7 @@ Research: [RS-38](../../Research/RS-38-search-part-index-ranking-objectives/topi
 
 ```text
 DG-478 -> DG-479 -> DG-480 -+-> DG-481
+                            +-> DG-500 (before DG-482)
                             +-> DG-482 -+-> DG-483
                             |           +-> DG-484
                             |           +-> DG-485
@@ -44,6 +46,7 @@ Each item is written to be built without a design decision left open: files to r
 | 1 | `/next-wp DG-478` | Alone: small, ships value, and the next item reuses its field functions. |
 | 2 | `/next-wp DG-479` | Alone: a migration and the write path of every save. |
 | 3 | `/next-wp DG-480` | Alone: the search route, the API schema, the client and the guards are shared seams. |
+| 3a | `/next-wp DG-500` | Alone: the index writer and the scope SQL; DG-481 may run beside it (MCP files only). DG-482 waits for it. |
 | 4 | `/next-wp DG-481 DG-482` | Parallel: server MCP files against browser shell files; they share nothing but the answer of DG-480. |
 | 5 | `/next-wp DG-483 DG-484` | Parallel: each owns new files (`scope-chip`, `tags-chip`, `time-range-popover` against `find-marks`, `pending-finding`); their edits to `search-modal.tsx` and `model.ts` are additions. Merge one at a time. |
 | 6 | `/next-wp DG-485` | Alone: it changes what the modal is opened for and removes the picker's search. |
@@ -91,6 +94,7 @@ The items rest on these defaults. Each can change without re-planning the track;
 - The time filter is a bar chart on a timeline with a range selector, with a switch between created and updated time.
 - Rows show the owner as an avatar.
 - Tags are a filter beside "In" and show on the asset preview.
+- A search count never includes a document the caller cannot open: DG-480 counts only rows without pins or a copy origin, DG-500 makes the counts exact before DG-482 shows them ("Safe now, exact later").
 - Two ways to open: "Open" (a tab, the search closes, the first finding is shown and highlighted) and "Open tab" (a new Atlas tab, the search stays open).
 
 ## What this track does not touch

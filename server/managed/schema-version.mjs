@@ -72,3 +72,22 @@ export function schemaServable(
     Number(unsafe) === 0
   );
 }
+
+/**
+ * The three columns `schemaServable` reads (`known`, `newest`, `unsafe`), as
+ * a SELECT list over `table`. The mark is read through `to_jsonb`, so the
+ * list also answers on a migrations table recorded before the `rollback`
+ * column existed (every newer row then counts as unsafe). Used by the store
+ * readiness (postgres.mjs) and the grants phase (scripts/db-roles-managed.mjs,
+ * DG-496), so both accept the same schemas.
+ */
+export function schemaStateColumns(
+  supported = SUPPORTED_SCHEMA_VERSION,
+  table = "schema_migrations",
+) {
+  if (!Number.isInteger(supported) || supported <= 0)
+    throw new TypeError("The supported schema version is a positive integer.");
+  if (!/^(?:public\.)?schema_migrations$/.test(table))
+    throw new TypeError("The migrations table is schema_migrations.");
+  return `(SELECT count(*) FILTER (WHERE version<=${supported})::int FROM ${table}) AS known,(SELECT max(version) FROM ${table}) AS newest,(SELECT count(*) FILTER (WHERE version>${supported} AND (to_jsonb(m)->>'rollback') IS DISTINCT FROM 'add-only')::int FROM ${table} m) AS unsafe`;
+}

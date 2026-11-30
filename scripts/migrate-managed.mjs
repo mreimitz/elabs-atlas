@@ -8,6 +8,41 @@ import { rollbackMark } from "../server/managed/schema-version.mjs";
 const defaultDirectory = fileURLToPath(
   new URL("../server/managed/migrations/", import.meta.url),
 );
+/**
+ * What a migration run does with the rows `schema_migrations` already holds
+ * (`applied`, by version) and this build's migration files (`migrations`).
+ * Every row this build has a file for must match it (version, name,
+ * checksum), or the run refuses with `migration-checksum-drift`. Rows past
+ * this build's last migration were written by a newer release: the run
+ * applies nothing and reports them (`newer`) when every one of them is
+ * marked add-only, so a rollback through the release workflow after an
+ * add-only migration migrates cleanly (DG-496); any other newer row (unmarked
+ * or no-rollback) refuses with `migration-schema-newer`, and a gap among them
+ * with `migration-checksum-drift`.
+ */
+export function compareApplied(applied, migrations) {
+  const shared = Math.min(applied.length, migrations.length);
+  for (let i = 0; i < shared; i++) {
+    const old = applied[i];
+    const next = migrations[i];
+    if (
+      old.version !== next.version ||
+      old.name !== next.file ||
+      old.checksum !== next.checksum
+    )
+      throw new StoreError("migration-checksum-drift");
+  }
+  if (applied.length <= migrations.length)
+    return { pending: migrations.slice(applied.length), newer: 0 };
+  const beyond = applied.slice(migrations.length);
+  beyond.forEach((row, i) => {
+    if (row.version !== migrations.length + i + 1)
+      throw new StoreError("migration-checksum-drift");
+  });
+  if (beyond.some((row) => row.rollback !== "add-only"))
+    throw new StoreError("migration-schema-newer");
+  return { pending: [], newer: beyond.length };
+}
 export async function migrateManaged({
   connectionString,
   ssl = { rejectUnauthorized: true },
@@ -98,18 +133,8 @@ export async function migrateManaged({
     const applied = (
       await client.query("SELECT * FROM schema_migrations ORDER BY version")
     ).rows;
-    for (let i = 0; i < applied.length; i++) {
-      const old = applied[i];
-      const next = migrations[i];
-      if (
-        !next ||
-        old.version !== next.version ||
-        old.name !== next.file ||
-        old.checksum !== next.checksum
-      )
-        throw new StoreError("migration-checksum-drift");
-    }
-    for (const migration of migrations.slice(applied.length)) {
+    const { pending, newer } = compareApplied(applied, migrations);
+    for (const migration of pending) {
       await client.query("BEGIN");
       try {
         await client.query(migration.sql);
@@ -134,10 +159,12 @@ export async function migrateManaged({
       }
     }
     await client.query("REVOKE ALL ON schema_migrations FROM PUBLIC");
-    return {
-      version: migrations.at(-1).version,
-      applied: migrations.length - applied.length,
-    };
+    return newer
+      ? { version: applied.at(-1).version, applied: 0, newer }
+      : {
+          version: migrations.at(-1).version,
+          applied: pending.length,
+        };
   } catch (error) {
     throw storeError(error);
   } finally {

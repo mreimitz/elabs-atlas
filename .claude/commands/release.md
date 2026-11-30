@@ -119,8 +119,10 @@ when the release has new migrations, and only from a verified mapping or the own
    safely read what this release saves, so switching back would break documents; stop and tell the
    owner. Documents it lists as unreadable keep their text; mention them in plain words.
 4. Nothing new: say so and stop. Argument `status`: stop here.
-5. New migrations mean this release cannot be undone by switching back: the previous version
-   requires the exact old schema (`docs/managed-deployment.md`, "Forward fix only"). Tell the
+5. New migrations can be undone by switching back only when every one starts with
+   `-- rollback: add-only` and the live release already contains DG-457 (readiness) and DG-496
+   (the workflow's migrate and grants jobs); otherwise the previous version cannot serve the new
+   schema (`docs/managed-deployment.md`, "Forward fix otherwise"). Tell the
    owner in plain words before the gate, and suggest a quiet time, because the old version may
    answer some requests with errors for a few minutes between the migration and the switch.
 
@@ -261,4 +263,5 @@ That previous revision is the one this release just replaced. It is not the deco
 host. After a release with a migration, never switch back: the previous version requires the
 exact old schema, so its readiness fails, its migrate and backup jobs refuse to run, and it
 cannot read content kinds the new version created. Fix forward with a new release
-(`docs/managed-deployment.md`, "Forward fix only").
+(`docs/managed-deployment.md`, "Forward fix otherwise"; the add-only exception there is the
+owner's call, never this command's).

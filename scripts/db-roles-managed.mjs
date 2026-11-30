@@ -3,7 +3,11 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve } from "node:path";
-import { SUPPORTED_SCHEMA_VERSION } from "../server/managed/schema-version.mjs";
+import {
+  SUPPORTED_SCHEMA_VERSION,
+  schemaServable,
+  schemaStateColumns,
+} from "../server/managed/schema-version.mjs";
 
 /**
  * Database roles and grants of a managed Atlas deployment (docs/managed-deployment.md).
@@ -509,7 +513,13 @@ export async function applyGrants(
         await step("set-role", () =>
           app.query(`SET LOCAL ROLE ${ROLES.migrator}`),
         );
-        const version = (
+        // DG-496: the grants apply to every schema this build can serve:
+        // exactly its own, or a newer one whose every newer migration is
+        // marked add-only (a rollback through the release workflow after an
+        // add-only migration). The grant files then cover this build's
+        // objects only; the newer release's grants job restores the rest when
+        // it runs again.
+        const state = (
           await step("schema-version", () =>
             app.query(
               "SELECT to_regclass('public.schema_migrations') IS NOT NULL AS present",
@@ -519,19 +529,16 @@ export async function applyGrants(
           ? (
               await step("schema-version", () =>
                 app.query(
-                  "SELECT count(*)::int AS count, max(version) AS version FROM public.schema_migrations",
+                  `SELECT ${schemaStateColumns(SUPPORTED_SCHEMA_VERSION, "public.schema_migrations")}`,
                 ),
               )
             ).rows[0]
-          : { count: 0, version: null };
-        if (
-          version.version !== SUPPORTED_SCHEMA_VERSION ||
-          version.count !== SUPPORTED_SCHEMA_VERSION
-        )
+          : { known: 0, newest: null, unsafe: 0 };
+        if (!schemaServable(state))
           throw new DbRolesError(
             "schema-version-mismatch",
-            "The database schema is not the version these grants are written for; run the migration first.",
-            { expected: SUPPORTED_SCHEMA_VERSION, found: version.version },
+            "The database schema is not one these grants are written for (this build's version, or newer with every newer migration marked add-only); run the migration first.",
+            { expected: SUPPORTED_SCHEMA_VERSION, found: state.newest },
           );
         const foreign = (
           await step("ownership-read", () =>
@@ -609,7 +616,7 @@ export async function applyGrants(
           phase: "grants",
           database: config.database,
           administrator: me.rolsuper ? "superuser" : "createrole",
-          schemaVersion: version.version,
+          schemaVersion: state.newest,
           files: files.map(({ name, sha256 }) => ({ name, sha256 })),
           runtimeReadableTables: check.readable,
           backupReadableTables: backup.readable,

@@ -7,7 +7,11 @@ import { measureStatement } from "./request-cost.mjs";
 import { currentCallScope, outsideCallScope } from "./call-scope.mjs";
 import { StoreError, storeError } from "./store-errors.mjs";
 import { postgresPoolOptions } from "./postgres-options.mjs";
-import { SUPPORTED_SCHEMA_VERSION, schemaServable } from "./schema-version.mjs";
+import {
+  SUPPORTED_SCHEMA_VERSION,
+  schemaServable,
+  schemaStateColumns,
+} from "./schema-version.mjs";
 export { SUPPORTED_SCHEMA_VERSION };
 /**
  * DG-152: how often one transaction asks for the policy row lock before its 55P03 lock timeout
@@ -537,7 +541,7 @@ export function createPostgresStore(options = {}) {
         // the rollback column still answers (every newer row then counts as
         // unmarked).
         const result = await probe(
-          `SELECT (SELECT count(*) FILTER (WHERE version<=${SUPPORTED_SCHEMA_VERSION})::int FROM schema_migrations) AS known,(SELECT max(version) FROM schema_migrations) AS newest,(SELECT count(*) FILTER (WHERE version>${SUPPORTED_SCHEMA_VERSION} AND (to_jsonb(m)->>'rollback') IS DISTINCT FROM 'add-only')::int FROM schema_migrations m) AS unsafe,(SELECT epoch FROM policy_state WHERE singleton=true) AS epoch,(SELECT sequence FROM event_clock WHERE singleton=true) AS sequence`,
+          `SELECT ${schemaStateColumns()},(SELECT epoch FROM policy_state WHERE singleton=true) AS epoch,(SELECT sequence FROM event_clock WHERE singleton=true) AS sequence`,
         );
         return (
           schemaServable(result.rows[0] ?? {}) &&

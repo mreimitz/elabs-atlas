@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { request } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -32,7 +32,11 @@ import {
   loadDbRolesEnvironment,
   loadSqlFiles,
 } from "../db-roles-managed.mjs";
-import { FRESH_MIGRATION } from "./migration-expectations.mjs";
+import {
+  FRESH_MIGRATION,
+  MIGRATION_FILES,
+  SUPPORTED_SCHEMA_VERSION,
+} from "./migration-expectations.mjs";
 import {
   configInput,
   groupId,
@@ -1247,4 +1251,76 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
     }
     expect(await call(port, "/health/ready"), 200);
   });
+
+  // DG-496: a rollback through the release workflow after an add-only
+  // migration. A newer release migrated (as atlas_migrator, from a
+  // directory holding this build's files plus one newer add-only file); this
+  // build then runs its own migrate and grants jobs, as the workflow does
+  // for the previous release, and stays ready. Past a newer no-rollback
+  // migration both jobs refuse and readiness answers 503. Last on purpose:
+  // the migration records are immutable, so the database stays newer.
+  await t.test(
+    "after a newer add-only migration this build migrates, grants and stays ready; past a no-rollback one it refuses",
+    async () => {
+      const S = SUPPORTED_SCHEMA_VERSION;
+      const source = fileURLToPath(
+        new URL("../../server/managed/migrations/", import.meta.url),
+      );
+      const newerRelease = async (extra) => {
+        const dir = await mkdtemp(join(tmpdir(), "atlas-dg496-"));
+        t.after(() => rm(dir, { recursive: true, force: true }));
+        for (const file of MIGRATION_FILES)
+          await writeFile(join(dir, file), await readFile(join(source, file)));
+        for (const [file, sql] of Object.entries(extra))
+          await writeFile(join(dir, file), sql);
+        return dir;
+      };
+      const added = {
+        [`${S + 1}-dg496-added.sql`]:
+          "-- rollback: add-only\nCREATE TABLE public.dg496_added(id integer PRIMARY KEY);\nALTER TABLE public.subjects ADD COLUMN dg496_note text;\n",
+      };
+      assert.deepEqual(
+        await migrateManaged({
+          connectionString: migratorUrl,
+          ssl: false,
+          directory: await newerRelease(added),
+        }),
+        { version: S + 1, applied: 1 },
+      );
+      // This build's migrate job: nothing to apply, the newer schema named.
+      assert.deepEqual(
+        await migrateManaged({ connectionString: migratorUrl, ssl: false }),
+        { version: S + 1, applied: 0, newer: 1 },
+      );
+      // This build's grants job accepts the schema it can serve.
+      const grants = cli("grants");
+      assert.equal(grants.status, 0, JSON.stringify(grants.err));
+      assert.equal(grants.out.schemaVersion, S + 1);
+      // The store probe itself: /health/ready caches its answer for
+      // readinessCacheMs (10 s), so it would still repeat the earlier one.
+      assert.equal(await pgStore.ready(), true);
+
+      // One more newer migration, marked no-rollback: both jobs refuse.
+      assert.deepEqual(
+        await migrateManaged({
+          connectionString: migratorUrl,
+          ssl: false,
+          directory: await newerRelease({
+            ...added,
+            [`${S + 2}-dg496-breaking.sql`]:
+              "-- rollback: no-rollback\nCREATE TABLE public.dg496_breaking(id integer PRIMARY KEY);\n",
+          }),
+        }),
+        { version: S + 2, applied: 1 },
+      );
+      await assert.rejects(
+        migrateManaged({ connectionString: migratorUrl, ssl: false }),
+        (error) => error?.code === "migration-schema-newer",
+      );
+      const refused = cli("grants");
+      assert.equal(refused.status, 1);
+      assert.equal(refused.err.code, "schema-version-mismatch");
+      assert.equal(await pgStore.ready(), false);
+    },
+  );
 });

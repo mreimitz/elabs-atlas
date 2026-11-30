@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { readFileSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import pg from "pg";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
@@ -21,7 +24,13 @@ import {
 } from "../../server/managed/search-text.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
-import { FRESH_MIGRATION, migratedFrom } from "./migration-expectations.mjs";
+import {
+  FRESH_MIGRATION,
+  MIGRATION_FILES,
+  migratedFrom,
+  prefixMigration,
+} from "./migration-expectations.mjs";
+import { findStarterContent, noPackContent } from "./helpers/active-pack.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
 /**
@@ -976,6 +985,326 @@ test("search index on PostgreSQL", async (t) => {
     `save (content.save, median of 40): ${median(samples.without).toFixed(1)} ms without the index, ${median(samples.with).toFixed(1)} ms with it`,
   );
   await assertIndexed(lake.id, "after timing");
+});
+
+// DG-478: the `corporate` story template the migration 109 story names (the active pack's
+// starter template; null when the pack seeds none, and the case skips).
+const CORPORATE_TEMPLATE = findStarterContent(
+  "templates/corporate.story-template.yaml",
+);
+/** DG-478: one word each, found only where the old index text never looked. */
+const REBUILT = {
+  slide: "zephyrslidebody",
+  notes: "quillspeakernote",
+  flow: "narwhalrelay",
+  caption: "kestrelfogcaption",
+};
+
+test("DG-478: migration 109 makes existing search rows rebuild with slide, flow-label and image text", async (t) => {
+  if (!CORPORATE_TEMPLATE)
+    return t.skip(noPackContent("story template `corporate`"));
+  const admin = new pg.Client({ connectionString });
+  await admin.connect();
+  const name = `atlas_search_109_${randomUUID().replaceAll("-", "")}`;
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(connectionString);
+  url.pathname = `/${name}`;
+  const prefixDirectory = await mkdtemp(join(tmpdir(), "atlas-search-109-"));
+  const store = createPostgresStore({ connectionString: url.href, ssl: false });
+  const db = new pg.Client({ connectionString: url.href });
+  await db.connect();
+  t.after(async () => {
+    await db.end();
+    await store.close();
+    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
+    await admin.end();
+    await rm(prefixDirectory, { recursive: true, force: true });
+  });
+
+  // The database stops at schema 108, before 109, through the real runner.
+  const migrationsDirectory = new URL(
+    "../../server/managed/migrations/",
+    import.meta.url,
+  );
+  const position = MIGRATION_FILES.indexOf(
+    "109-search-text-stories-flows-images.sql",
+  );
+  assert.equal(position, 108);
+  const BEFORE = MIGRATION_FILES.slice(0, position);
+  for (const file of BEFORE)
+    await writeFile(
+      join(prefixDirectory, file),
+      await readFile(new URL(file, migrationsDirectory)),
+    );
+  assert.deepEqual(
+    await migrateManaged({
+      connectionString: url.href,
+      ssl: false,
+      directory: prefixDirectory,
+    }),
+    prefixMigration(BEFORE),
+  );
+
+  const now = Date.now();
+  async function employee(displayName) {
+    const subject = await store.transaction((tx) =>
+      tx.subjects.upsert({ tenantId, objectId: randomUUID(), displayName }),
+    );
+    const session = await store.transaction((tx) =>
+      tx.sessions.create({
+        subjectId: subject.id,
+        tokenHash: sha(opaque()),
+        csrfHash: sha(opaque()),
+        absoluteExpiresAt: new Date(now + 3600000),
+        idleExpiresAt: new Date(now + 3600000),
+      }),
+    );
+    return {
+      ...subject,
+      eligible: true,
+      complete: true,
+      groupIds: [],
+      verifiedAt: now - 1,
+      expiresAt: now + 3600000,
+      writableUntil: now + 3600000,
+      identityVersion: "1",
+      sessionId: session.id,
+      sessionVersion: String(session.version),
+    };
+  }
+  const pat = await employee("Pat"),
+    dave = await employee("Dave");
+  const settings = {
+    store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: createGroupAdministratorEvidence({
+      tenantId,
+      groupObjectId: randomUUID(),
+    }),
+  };
+  const content = createContentServices({
+    ...settings,
+    contentCompatibility: createContentCompatibility(),
+    catalogCompatibility: createCatalogCompatibility(),
+  });
+  const review = createReviewServices(settings);
+  const desk = await store.transaction(
+    async (tx) => {
+      const f = await tx.folders.create({
+        name: "Desk",
+        ownerIds: [pat.id, dave.id],
+        accessMode: "restricted",
+        audit: { actorId: pat.id, action: "fixture", requestId: "r" },
+      });
+      for (const actor of [pat, dave])
+        await tx.grants.add({
+          folderId: f.id,
+          tenantId,
+          principalType: "user",
+          objectId: actor.objectId,
+          role: "folder-owner",
+        });
+      return f;
+    },
+    { policyMutation: true },
+  );
+  const create = async (title, kind, yaml) =>
+    (
+      await (kind === "story"
+        ? content.createStory({
+            actor: pat,
+            input: { folderId: desk.id, title, yaml },
+            requestId: randomUUID(),
+          })
+        : content.create({
+            actor: pat,
+            input: {
+              folderId: desk.id,
+              title,
+              kind,
+              yaml,
+              schemaVersion: "1",
+              dependencySelections: [],
+            },
+            requestId: randomUUID(),
+          }))
+    ).value;
+
+  // The story names the published `corporate` template (Dave approves Pat's).
+  const template = (
+    await content.createTemplate({
+      actor: pat,
+      folderId: desk.id,
+      title: "Corporate",
+      manifest: readFileSync(CORPORATE_TEMPLATE, "utf8"),
+      requestId: randomUUID(),
+    })
+  ).value;
+  const templateHead = (
+    await db.query("SELECT head_revision_id FROM documents WHERE id=$1", [
+      template.id,
+    ])
+  ).rows[0].head_revision_id;
+  const proposal = await review.submit({
+    actor: pat,
+    input: {
+      targetDocumentId: template.id,
+      submittedDocumentId: template.id,
+      submittedRevisionId: templateHead,
+      expectedPublicationId: null,
+      summary: "Share it.",
+    },
+    requestId: randomUUID(),
+  });
+  await review.approve({
+    actor: dave,
+    proposalId: proposal.id,
+    input: {
+      expectedPublicationId: null,
+      submittedRevisionId: templateHead,
+      comment: "Approved.",
+    },
+    ifMatch: (await review.proposal({ actor: dave, proposalId: proposal.id }))
+      .etag,
+    idempotencyKey: randomUUID(),
+    requestId: randomUUID(),
+  });
+
+  // Each new word sits only in a field the old index text left out: a slide's body and its
+  // speaker notes, a flow's label, an image's caption.
+  const story = await create(
+    "Quarterly pitch",
+    "story",
+    [
+      "---",
+      "kind: customer-pitch",
+      "template: corporate",
+      'title: "Quarterly pitch"',
+      'customer: "Acme"',
+      "story:",
+      "  routes:",
+      "    - id: rt-main",
+      "      title: Main",
+      "      default: true",
+      "      stops: [s-open, s-found]",
+      "---",
+      "",
+      "--- {#s-open layout=cover}",
+      "# Quarterly pitch",
+      "",
+      "--- {#s-found layout=title-content}",
+      "# What we found",
+      `The rollout reached ${REBUILT.slide} before the freeze.`,
+      "",
+      "::notes",
+      `Mention ${REBUILT.notes} before the questions.`,
+      "::",
+      "",
+    ].join("\n"),
+  );
+  const pipes = await create(
+    "Pipes",
+    "diagram",
+    `diagram: "1"\ntitle: Pipes\nnodes:\n  - id: src\n  - id: dst\nflows:\n  - { from: src, to: dst, label: ${REBUILT.flow} }\n`,
+  );
+  const objectId = randomUUID(),
+    objectKey = `image/${randomUUID()}`,
+    bytes = randomBytes(64),
+    hash = `sha256:${sha(bytes)}`;
+  await db.query(
+    "INSERT INTO asset_objects(id,object_key,content_hash,byte_length,content_type,status) VALUES($1,$2,$3,$4,'image/png','validated')",
+    [objectId, objectKey, hash, bytes.length],
+  );
+  await db.query("INSERT INTO asset_bytes(object_key,bytes) VALUES($1,$2)", [
+    objectKey,
+    bytes,
+  ]);
+  const pier = (
+    await content.createImage({
+      actor: pat,
+      folderId: desk.id,
+      title: "Pier",
+      descriptor: `asset: ${hash}\ntitle: Pier\nalt: A pier\ncaption: ${REBUILT.caption}\n`,
+      assetId: objectId,
+      requestId: randomUUID(),
+    })
+  ).value;
+  const runbook = await create("Runbook", "doc", MARKDOWN);
+  const ids = {
+    story: story.id,
+    diagram: pipes.id,
+    image: pier.id,
+    markdown: runbook.id,
+  };
+  const words = {
+    story: [REBUILT.slide, REBUILT.notes],
+    diagram: [REBUILT.flow],
+    image: [REBUILT.caption],
+    markdown: [],
+  };
+  /** `{ kind: [{ body, extracted }] }`: every index row of the four documents. */
+  const indexRows = async () => {
+    const found = {};
+    for (const [kind, id] of Object.entries(ids))
+      found[kind] = (
+        await db.query(
+          "SELECT body_text,extracted FROM document_search_text WHERE document_id=$1 ORDER BY source",
+          [id],
+        )
+      ).rows.map((r) => ({ body: r.body_text, extracted: r.extracted }));
+    return found;
+  };
+
+  // Each row as a server before DG-478 left it: extracted, without the new words.
+  for (const [kind, id] of Object.entries(ids))
+    for (const word of words[kind])
+      await db.query(
+        "UPDATE document_search_text SET body_text=replace(body_text,$2,''),extracted=true WHERE document_id=$1",
+        [id, word],
+      );
+  await db.query(
+    "UPDATE document_search_text SET extracted=true WHERE document_id=ANY($1::uuid[])",
+    [Object.values(ids)],
+  );
+  const before = await indexRows();
+  for (const [kind, rows] of Object.entries(before)) {
+    assert.equal(rows.length, 1, `${kind}: one head row`);
+    assert.equal(rows[0].extracted, true, `${kind}: extracted before 109`);
+    for (const word of words[kind])
+      assert.equal(rows[0].body.includes(word), false, `${kind}: old text`);
+  }
+
+  // Migration 109 through the real runner: exactly the story, diagram and image rows are
+  // marked for a rebuild; the Markdown row is left alone.
+  assert.deepEqual(
+    await migrateManaged({ connectionString: url.href, ssl: false }),
+    migratedFrom(108),
+  );
+  const migrated = await indexRows();
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(migrated).map(([kind, rows]) => [
+        kind,
+        rows.map((r) => r.extracted),
+      ]),
+    ),
+    { story: [false], diagram: [false], image: [false], markdown: [true] },
+  );
+
+  // The startup step rewrites exactly those three rows with the new text.
+  assert.deepEqual(await backfillSearchText(store), {
+    backfilled: 0,
+    repaired: 3,
+    done: true,
+  });
+  const rebuilt = await indexRows();
+  for (const [kind, rows] of Object.entries(rebuilt)) {
+    assert.equal(rows[0].extracted, true, `${kind}: extracted again`);
+    for (const word of words[kind])
+      assert.ok(rows[0].body.includes(word), `${kind}: ${word} indexed`);
+  }
+  assert.deepEqual(rebuilt.markdown, before.markdown);
 });
 
 test("migration 044 fails whole and clearly where pg_trgm is not allowed", async (t) => {

@@ -169,9 +169,14 @@ function az() {
             {
               name: "atlas",
               image: revision.image,
-              env: revision.version
-                ? [{ name: "ATLAS_RELEASE_VERSION", value: revision.version }]
-                : [],
+              env: [
+                ...(revision.version
+                  ? [{ name: "ATLAS_RELEASE_VERSION", value: revision.version }]
+                  : []),
+                ...(revision.commit
+                  ? [{ name: "ATLAS_RELEASE_COMMIT", value: revision.commit }]
+                  : []),
+              ],
             },
           ],
         },
@@ -182,7 +187,10 @@ function az() {
     return print(
       Object.entries(state.revisions).map(([name, r]) => ({
         name,
-        properties: { active: r.active },
+        properties: {
+          active: r.active,
+          ...(r.createdTime ? { createdTime: r.createdTime } : {}),
+        },
       })),
     );
   if (command.startsWith("containerapp revision deactivate")) {

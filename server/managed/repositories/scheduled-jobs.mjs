@@ -11,6 +11,14 @@ const NAME = /^[a-z][a-z0-9-]{0,63}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_NAMES = 64;
 
+// DG-81: the tables whose size the daily telemetry line reports.
+const TELEMETRY_TABLES = Object.freeze([
+  "revisions",
+  "asset_bytes",
+  "audit",
+  "event_outbox",
+]);
+
 const bad = () => {
   throw new StoreError("invalid-input");
 };
@@ -45,6 +53,38 @@ export function scheduledJobRepositories(tx) {
           "INSERT INTO scheduled_job_days(job,last_day) VALUES($1,$2::date) ON CONFLICT (job) DO UPDATE SET last_day = GREATEST(scheduled_job_days.last_day, EXCLUDED.last_day)",
           [name(job), day(last)],
         );
+      },
+      /**
+       * DG-81: the database's size and, for each telemetry table, its total
+       * size (with indexes and TOAST) and PostgreSQL's row estimate from the
+       * last ANALYZE (0 before the first). Catalog reads only: no table row
+       * is read, so the runtime role needs no grant beyond CONNECT.
+       */
+      async databaseSizes() {
+        const { rows } = await tx.query(
+          "SELECT pg_database_size(current_database())::text AS database_bytes, c.relname AS name, pg_total_relation_size(c.oid)::text AS bytes, GREATEST(c.reltuples, 0)::bigint::text AS estimated_rows FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname = ANY($1::text[])",
+          [TELEMETRY_TABLES],
+        );
+        const number = (value) => {
+          const parsed = Number(value);
+          if (!Number.isSafeInteger(parsed) || parsed < 0)
+            throw new StoreError("unavailable");
+          return parsed;
+        };
+        const tables = new Map(
+          rows.map((row) => [
+            row.name,
+            { bytes: number(row.bytes), rows: number(row.estimated_rows) },
+          ]),
+        );
+        if (rows.length === 0 || tables.size !== TELEMETRY_TABLES.length)
+          throw new StoreError("unavailable");
+        return {
+          databaseBytes: number(rows[0].database_bytes),
+          tables: Object.fromEntries(
+            TELEMETRY_TABLES.map((table) => [table, tables.get(table)]),
+          ),
+        };
       },
     }),
   };

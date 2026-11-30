@@ -6,7 +6,7 @@ Runbooks for the audited administrator recovery and offboarding defined by DG-73
 
 - **Who may act.** An administrator is a member of the configured company administrator group (none is named until G-IDENTITY) or the holder of an active Atlas administrator grant. A suspended person is never an administrator. Administrators read no content without an ordinary folder grant. A non-administrator gets 404 `not-found` for every `/api/v1/admin/*` call, the same answer as for an unknown person (`server/managed/routes/admin.mjs:25-40`).
 - **How to call the routes.** The routes need the administrator's own signed-in browser session: the `__Host-atlas_session` cookie, an exact `Origin` header and the session-bound `X-CSRF-Token` from `GET /api/auth/csrf` on every unsafe request (POST, PUT, DELETE). There is no API-key or service credential for them (`docs/managed-identity.md:131`: the `/api` routes never accept a key). `Idempotency-Key` is refused. `If-Match` is required where a step says so; read the ETag from the matching GET first (a missing one is 428, a stale one 412).
-- **Where the audit record is.** Every step below appends a row to the `audit` table (`actor_id`, `action`, `resource_id`, `request_id`, `details`; `server/managed/migrations/001-foundation.sql:28`) in the same transaction as the change. Atlas has no audit-reading route or CLI today. Read the rows with SQL as a role that holds `SELECT` on `audit`: `atlas_runtime` does (`infra/azure/sql/20-runtime-grants.sql:102`), `atlas_backup` does not (`infra/azure/sql/30-backup-role.sql:13`), and no dedicated read-only audit role exists today. Connect as the PostgreSQL administrator or through a reviewed ad hoc session; that access is itself not audited by Atlas. Query example for any step: `SELECT created_at, actor_id, action, resource_id, details FROM audit WHERE action = '<action>' ORDER BY created_at DESC LIMIT 20;`
+- **Where the audit record is.** Every step below appends a row to the `audit` table (`actor_id`, `action`, `resource_id`, `request_id`, `details`; `server/managed/migrations/001-foundation.sql:28`) in the same transaction as the change. Atlas has no audit-reading route or CLI today (the route is DG-499). Read the rows with SQL through the read-only role `atlas_audit_reader`, which holds `SELECT` on `audit` and nothing else (`infra/azure/sql/40-audit-reader.sql`); see [Read the audit record](#read-the-audit-record). `atlas_runtime` also holds it (`infra/azure/sql/20-runtime-grants.sql:102`) but is the app's credential, not a person's; `atlas_backup` does not (`infra/azure/sql/30-backup-role.sql:13`). That access is itself not audited by Atlas. Query example for any step: `SELECT created_at, actor_id, action, resource_id, details FROM audit WHERE action = '<action>' ORDER BY created_at DESC LIMIT 20;`
 - **Not verified live (applies to every runbook).** Nothing here has run against a real Entra tenant or on Azure. The development identity provider (`pnpm dev:managed`) and the PostgreSQL integration suites exercise the code paths. Real directory behavior (group membership removal, account deletion, guest conversion) is the DG-456 pilot acceptance item (`planning/Roadmap/DG-456-pilot-acceptance/item.md`).
 
 ## 1. Offboarding an employee
@@ -280,9 +280,29 @@ The platform reported a failed health probe. A probe fails while a replica start
 
 Database storage is above the threshold. Grow the server's storage (it cannot shrink again) or find what grew with the server's own metrics, now in the workspace through its diagnostic settings.
 
+## Read the audit record
+
+`atlas_audit_reader` (DG-81, [managed-deployment.md](managed-deployment.md#database-roles-and-grants)) has no login and no password. It can read the `audit` table and nothing else: not `subjects`, so a row names its actor by ID only, and no document, session, key or grant. It can write nothing. The grants phase of every release creates it and resets it to exactly that.
+
+1. **Who.** The owner names the people who may read the audit record (DG-456, pilot acceptance). Each needs their own database login on the server; never share the administrator's or a role's credential.
+2. **Grant.** As the PostgreSQL administrator, in the application database: `GRANT atlas_audit_reader TO <their login>;`. Nothing else is granted to them.
+3. **Read and export.** They connect with their own login and copy the rows to a CSV file on their own machine with `psql`'s client-side `\copy`, which needs no server file access:
+
+   ```sh
+   psql "host=<server>.postgres.database.azure.com dbname=atlas user=<their login> sslmode=verify-full" \
+     -c "SET ROLE atlas_audit_reader" \
+     -c "\copy (SELECT created_at, actor_id, action, resource_id, resource_version, request_id, details FROM audit WHERE created_at >= '<from>' AND created_at < '<to>' ORDER BY created_at, id) TO 'audit-<from>.csv' WITH (FORMAT csv, HEADER)"
+   ```
+
+   Narrow it with `AND action = '<action>'` or `AND resource_id = '<id>'`. The file holds person and resource IDs and the details of each change; keep it as access-restricted as the database.
+
+4. **Revoke** when the task is done: `REVOKE atlas_audit_reader FROM <their login>;`.
+
+Not verified on Azure: an Entra-authenticated login holding the role, and the connection string above against a real server. The PostgreSQL suite proves the role's limits through a test login (`scripts/integration/managed-db-roles.test.mjs`).
+
 ## What these runbooks do not cover
 
-- Fleet-wide session revocation, a group-level "revoke" route, reading audit rows through Atlas, and break-glass access to content: not implemented.
+- Fleet-wide session revocation, a group-level "revoke" route, reading audit rows through Atlas (DG-499; today through the reader role above), and break-glass access to content: not implemented.
 - A maintenance mode, an Azure job for the restore tool, and rebuilding an empty server from the git backup: not implemented (runbook 8).
 - A rehearsed alert: no alert has fired on a deployment yet, and no owner or escalation path is named (DG-456).
 - Measured restore times, and a restore run by an operator other than the runbook's author: DG-456 (pilot acceptance).

@@ -425,7 +425,8 @@
     "DG-495",
     "DG-496",
     "DG-497",
-    "DG-498"
+    "DG-498",
+    "DG-499"
   ],
   "allocated_rs": [
     "RS-01",
@@ -469,7 +470,7 @@
     "RS-39"
   ],
   "next_dc": 10,
-  "next_rm": 499,
+  "next_rm": 500,
   "next_rs": 40,
   "range_dc": [
     1,

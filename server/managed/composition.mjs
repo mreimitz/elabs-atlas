@@ -73,6 +73,7 @@ import { createTagServices } from "./tag-services.mjs";
 import { createDatabaseJobLedger } from "./daily-jobs.mjs";
 import { createScheduler } from "./scheduler.mjs";
 import { pruneAccessMarks } from "./access-mark-prune.mjs";
+import { recordDatabaseTelemetry } from "./db-telemetry.mjs";
 import { announceRelease as announceReleaseOnce } from "./release-announcement.mjs";
 import { locksAdapter } from "./routes/locks.mjs";
 // Also registers the DG-204 `editing.lock` revision hook.
@@ -1647,6 +1648,15 @@ function composeWith({
       // are deleted here, never on a request (access-mark-prune.mjs).
       dailyJobs.register("access-marks", () =>
         pruneAccessMarks({ store, clock }),
+      );
+      // DG-81: one db-telemetry line a day with the database's and the
+      // growing tables' sizes and row estimates, no row content
+      // (db-telemetry.mjs).
+      dailyJobs.register("db-telemetry", () =>
+        recordDatabaseTelemetry({
+          store,
+          log: (event) => logSafely(logger ?? (() => {}), event),
+        }),
       );
       // DG-308 user feedback: always saved; filed to GitHub by the worker
       // once an administrator set a repository and token. A GitHub API base

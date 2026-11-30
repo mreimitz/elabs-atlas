@@ -6,6 +6,7 @@ import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
+  AUDIT_READER,
   DbRolesError,
   ROLES,
   SQL_DIRECTORY,
@@ -1011,6 +1012,7 @@ test("grant files: names, no transaction control, no role switching", async () =
       "10-database-and-schema.sql",
       "20-runtime-grants.sql",
       "30-backup-role.sql",
+      "40-audit-reader.sql",
     ],
   );
   for (const file of files) {
@@ -1042,6 +1044,30 @@ test("grant files: names, no transaction control, no role switching", async () =
     await readFile(join(SQL_DIRECTORY, "10-database-and-schema.sql"), "utf8"),
     /REVOKE CREATE, TEMPORARY ON DATABASE/,
   );
+});
+
+test("40-audit-reader.sql: SELECT on audit and nothing else for atlas_audit_reader", async () => {
+  assert.equal(AUDIT_READER, "atlas_audit_reader");
+  assert.ok(!Object.values(ROLES).includes(AUDIT_READER));
+  const statements = (
+    await readFile(join(SQL_DIRECTORY, "40-audit-reader.sql"), "utf8")
+  )
+    .replace(/--.*$/gm, "")
+    .split(";")
+    .map((statement) => statement.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  assert.deepEqual(statements, [
+    "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM atlas_audit_reader",
+    "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM atlas_audit_reader",
+    "REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM atlas_audit_reader",
+    "REVOKE CREATE ON SCHEMA public FROM atlas_audit_reader",
+    "GRANT USAGE ON SCHEMA public TO atlas_audit_reader",
+    "GRANT SELECT ON public.audit TO atlas_audit_reader",
+  ]);
+  // No other grant file names the role.
+  for (const file of await loadSqlFiles())
+    if (file.name !== "40-audit-reader.sql")
+      assert.doesNotMatch(file.sql, /atlas_audit_reader/, file.name);
 });
 
 test("CLI arguments: exactly one explicit phase", () => {

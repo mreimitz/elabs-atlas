@@ -125,6 +125,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] On the live workspace: the scheduled query rules accept their queries and the two-day window, the `ContainerJobName_s` and `RevisionName_s` columns exist, and the wording of a failed probe in the system log matches the probe alert (from DG-81)
 - [ ] Named service, incident and backup owners, the escalation path, maintenance responsibility, secret rotation and patch cadence (from DG-81)
 - [ ] The owner confirms the lead decision of 2026-11-30 that daily jobs on several replicas need no lease (per-day ledger plus the rollup's advisory lock), or asks for a lease (from DG-81)
+- [ ] The owner names who may read the audit record; an administrator grants each named person's own database login the read-only `atlas_audit_reader` role and they export once with the runbook's `\copy` recipe on the live server ("Read the audit record" in `docs/managed-runbooks.md`; from DG-81)
 - [ ] The owner reviews the line figures' contact sheet (both themes and schemes, plate widths 320 and 960 px, 4 times crops of every junction, in RS-15 outputs) and the known limit that 0.5 px lines read lighter than their targets on an ordinary-resolution screen (from DG-471)
 
 ### Production readings (measurements on the live server)

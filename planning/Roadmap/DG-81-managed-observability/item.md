@@ -36,12 +36,13 @@ Low traffic does not remove the need to detect broken saves, failed deployments,
 
 ## Progress
 
-Slice 1 (2026-11-30) is built; the item stays active. Contract and runbooks: `docs/managed-deployment.md` ("Monitoring and alerts") and `docs/managed-runbooks.md` (section 9).
+Slice 1 and slice 2 (2026-11-30) are built; the item stays active. Slice 2 follows the supervisor's decisions of 2026-11-30 (Q1 to Q5). Contract and runbooks: `docs/managed-deployment.md` ("Monitoring and alerts") and `docs/managed-runbooks.md` (section 9).
 
-- Step 1, in part: the app forwards the request's validated or generated ID as `X-Request-Id` to the render and convert services; the `server-started` line carries the release version and commit; workspace queries for request, write, conflict and error rates, latency, the last backup and the running version. Not yet: the services logging the ID, revision and asset growth.
+- Step 1, in part: the app forwards the request's validated or generated ID as `X-Request-Id` to the render and convert services; the `server-started` line carries the release version and commit; workspace queries for request, write, conflict and error rates, latency, the last backup and the running version. Slice 2: the daily `db-telemetry` line (database size; size and estimated rows of revisions, uploads, audit and outbox; numbers only, its keys pinned by a test) with its workspace query, and `scripts/deploy/current-release.sh` naming the serving and the last good release with versions and commits (`commit not recorded` for a registry run's `acr-run-<id>`). Not yet: the services logging the ID.
+- Step 2, in part (slice 2): the audit row is written in the change's own transaction, so there is no audit backlog to alert on (documented with citations); the NOLOGIN `atlas_audit_reader` role reads `audit` and nothing else, with a documented `\copy` export recipe; the export route is DG-499 (mcp in-item). Outbox lag is not applicable (no relay); a stream-delay metric belongs to DG-339 after its owner gate.
 - Step 3, in part: `infra/azure/modules/monitoring.bicep` with an email-only action group, log alerts for failed jobs, a stale backup, 5xx bursts, refused sign-ins and failed probes, PostgreSQL diagnostics, a storage alert and an optional budget. Off until recipients are set; not deployed. Not yet: dashboards, directory-resolution alerts, a recovery-test alert.
 - Step 4, in part: duplicate daily jobs across replicas are a lead decision (2026-11-30: per-day ledger plus the rollup's advisory lock, no lease), for the owner to confirm in DG-456; the fail-closed behaviour of unavailable policy state is documented with code and test citations. Not yet: retry and rate-limit bounds.
-- Step 2 and step 5: not started. The owner steps (recipients, delivery exercise, owners and escalation) are in DG-456 G-OPS.
+- Step 5: not started. The owner steps (recipients, delivery exercise, owners and escalation) are in DG-456 G-OPS.
 
 ## Acceptance
 

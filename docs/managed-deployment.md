@@ -226,6 +226,8 @@ There is no frontend build, source, test, document, workspace or catalog data, p
 
 All three are `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`.
 
+**The audit reader `atlas_audit_reader`** (DG-81). A fourth role, with no login and no password: `NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`. It holds `USAGE` on schema `public` and `SELECT` on `audit`, and nothing else: no other table, view, column, sequence or function, no write and no ownership (`infra/azure/sql/40-audit-reader.sql`). No job or credential uses it. A person reads the audit record through it only after an administrator grants it to that person's own database login; that step, and who gets it, is in [Read the audit record](managed-runbooks.md#read-the-audit-record). Both phases create it when it is missing, because a release runs only the grants phase: `roles` with the other roles, `grants` as the administrator before it switches to the migrator. Both remove `LOGIN`, `CREATEDB` or `CREATEROLE` if someone added them and refuse `SUPERUSER`, `REPLICATION` or `BYPASSRLS`. It needs no migration and no new secret.
+
 **Administrator model.** Azure's server administrator is not a superuser. It is a member of `azure_pg_admin` with `CREATEROLE` and `CREATEDB`. In PostgreSQL 16, a `CREATEROLE` role that creates a role gets only ADMIN OPTION on it: it may change the role's attributes and password, but it may neither act as the role nor give it objects. The roles phase therefore grants the administrator membership `atlas_migrator WITH INHERIT FALSE, SET TRUE`, which is allowed because of that ADMIN OPTION. The administrator can then create the database owned by the migrator, transfer an existing one, and `SET ROLE atlas_migrator` in the grants phase, so the migrator, as the owner, issues every grant. It never inherits the owner's rights by accident. A superuser administrator, as in the local test harness or self-hosted PostgreSQL, needs no membership and gets none.
 
 **Phases.** `node scripts/db-roles-managed.mjs --phase roles|grants` (also `--phase=roles`):
@@ -242,7 +244,7 @@ All three are `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSR
   2. Applies every `infra/azure/sql/NN-name.sql` file in name order, as `atlas_migrator`, in one transaction.
   3. Refuses when the schema version is not exactly the one this code supports (`SUPPORTED_SCHEMA_VERSION`, 11).
   4. Refuses when any object in `public` is not owned by the migrator, which happens when migrations ran with another credential.
-  5. Verifies afterwards that `atlas_runtime` owns nothing, cannot create in `public`, and holds `SELECT`, `INSERT` and `UPDATE` on `api_keys`, which readiness requires; and that `atlas_backup` owns nothing, cannot create in `public`, can execute no function, may update, delete or truncate no table, and holds `SELECT` and `INSERT` on `backup_runs` and `SELECT` on `schema_migrations.version`. A failed check rolls the whole phase back.
+  5. Verifies afterwards that `atlas_runtime` owns nothing, cannot create in `public`, and holds `SELECT`, `INSERT` and `UPDATE` on `api_keys`, which readiness requires; and that `atlas_backup` owns nothing, cannot create in `public`, can execute no function, may update, delete or truncate no table, and holds `SELECT` and `INSERT` on `backup_runs` and `SELECT` on `schema_migrations.version`; and that `atlas_audit_reader` has no login, owns nothing, cannot create in `public`, can execute no function, may write no table, and can read exactly one relation, `audit`. A failed check rolls the whole phase back. The output names the reader's state (`auditReader`: `created`, `corrected` or `present`).
 
   The grant files may contain no transaction control or role switching (`scripts/tests/managed-db-roles.test.mjs`).
 
@@ -325,8 +327,10 @@ A migration that adds a table or a statement fails this test until the grant fil
 - **Grants before migration** are refused (`schema-version-mismatch`).
 - **Repairs:** a pre-existing database is transferred, a changed password is reset, and an added `CREATEDB` is removed.
 - **Migrations:** the real migrations run as `atlas_migrator`, which then owns every object.
-- **Catalog check:** the grants phase, at schema 11 with all three files, leaves exactly the privileges of `20-runtime-grants.sql` for `atlas_runtime` and of `30-backup-role.sql` for `atlas_backup` (tables, columns, functions, none grantable). No function is executable through PUBLIC. Both roles have `CONNECT` but no `TEMP` or `CREATE` on the database, `USAGE` but no `CREATE` on the schema, own nothing, and there are no sequences.
+- **Catalog check:** the grants phase, with all four files, leaves exactly the privileges of `20-runtime-grants.sql` for `atlas_runtime`, of `30-backup-role.sql` for `atlas_backup` and of `40-audit-reader.sql` for `atlas_audit_reader` (tables, columns, functions, none grantable). No function is executable through PUBLIC. Both roles have `CONNECT` but no `TEMP` or `CREATE` on the database, `USAGE` but no `CREATE` on the schema, own nothing, and there are no sequences.
 - **A wrong backup grant is refused:** a grant file that gives `atlas_backup` an `UPDATE` makes the grants phase fail with `verification-failed` and changes no privilege.
+- **The audit reader's limits (DG-81):** a test login granted `atlas_audit_reader` reads `audit`; every other relation in `public` and `auth` is refused with SQLSTATE 42501, and so are `INSERT`, `UPDATE`, `DELETE` and `TRUNCATE` on `audit` and `CREATE TABLE`; logging in as the reader itself fails. The grants phase alone corrects an added `LOGIN`, recreates a dropped reader, and refuses a grant file that also gives it `SELECT` on `subjects` with `verification-failed`, leaving the privileges unchanged.
+- **Database telemetry as `atlas_runtime` (DG-81):** the `db-telemetry` job reads the sizes through the runtime store and writes one line of the documented keys, integers only.
 - **Composed services as `atlas_runtime`:** the real composition with a real sign-in (isolated OIDC and Graph transport) answers `/health/ready` 200. Then:
   1. the operator bootstrap CLI grants the first administrator with the runtime credential;
   2. a root folder, two children and the deletion of an empty folder;
@@ -390,6 +394,15 @@ A migration that adds a table or a statement fails this test until the grant fil
 - **Older releases:** an older release cannot replace a newer one without `allow_older`.
 - **Missed events:** there is no scheduled reconciliation of missed release events. A release created by another workflow with the default `GITHUB_TOKEN` does not trigger this workflow; run it by hand. Editing a stable release that already exists does not trigger it again.
 - **Promotions:** promoting a pre-release to a stable release deploys it like a new stable release, with the same version guard.
+
+**Which release serves, and which one to roll back to** (DG-81). `bash scripts/deploy/current-release.sh` (environment `ATLAS_RESOURCE_GROUP`, `ATLAS_CONTAINER_APP`; the edition kit carries the same script) reads the Container App and stores nothing of its own:
+
+- **Serving:** the one revision that holds all traffic, with its `ATLAS_RELEASE_VERSION` and `ATLAS_RELEASE_COMMIT`. Split traffic is refused, as in the version guard.
+- **Last good release:** the newest active revision that takes no traffic. Step 7 of the rollout keeps exactly the previous revision active beside the new one, and a failed rollout deactivates its new revision, so this is the release that served before the current one. When no other revision is active, it says there is none.
+- **Output:** standard output is the serving version and nothing else, because the release steps read it as the deployed version. The two revisions, versions and commits go to standard error and, in a workflow, to the step outputs `serving_revision`, `serving_version`, `serving_commit`, `rollback_revision`, `rollback_version` and `rollback_commit`.
+- **"commit not recorded":** a release from the registry task without `ATLAS_RUN_COMMIT` stores `acr-run-<run id>` as its commit (`scripts/deploy/azure-release.sh`, step 2). That is not a source commit, so the script shows it, like an empty commit, as `commit not recorded` and leaves the commit output empty. What is stored is unchanged.
+
+`scripts/tests/deploy-scripts.test.mjs` checks this against the Azure CLI stand-in, including an `acr-run-` commit, an inactive older revision and a first release with nothing to roll back to.
 
 **Schema changes, outage and rollback.**
 
@@ -523,13 +536,60 @@ ContainerAppConsoleLogs_CL
 | order by TimeGenerated desc
 ```
 
+The database's size and its growing tables, once a day (`db-telemetry`, below):
+
+```kusto
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == 'atlas' and Log_s contains '"event":"db-telemetry"'
+| extend r = parse_json(Log_s)
+| project TimeGenerated,
+          databaseMB = tolong(r.databaseBytes) / 1048576,
+          revisionMB = tolong(r.revisionBytes) / 1048576, revisionRows = tolong(r.revisionRows),
+          uploadMB = tolong(r.uploadBytes) / 1048576, uploadRows = tolong(r.uploadRows),
+          auditMB = tolong(r.auditBytes) / 1048576, auditRows = tolong(r.auditRows),
+          outboxMB = tolong(r.outboxBytes) / 1048576, outboxRows = tolong(r.outboxRows)
+| order by TimeGenerated desc
+```
+
 One request across the services: the app forwards the request's ID as `X-Request-Id` to the render and convert services (`server/managed/request-id.mjs`). It is the inbound `X-Request-Id` only when that matches `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`, otherwise one the app generated; outside a request nothing is forwarded. The services accept the header but do not log it yet.
+
+### Database size telemetry (DG-81, supervisor decision 2026-11-30)
+
+The daily job `db-telemetry` (`server/managed/db-telemetry.mjs`) runs on the same scheduler and per-day ledger as the other daily jobs. It reads PostgreSQL's catalog only, `pg_database_size` and `pg_total_relation_size` with the planner's row estimate (`pg_class.reltuples`), so the runtime needs no new grant and no table is scanned. It writes one console line:
+
+```json
+{
+  "event": "db-telemetry",
+  "databaseBytes": 0,
+  "revisionBytes": 0,
+  "revisionRows": 0,
+  "uploadBytes": 0,
+  "uploadRows": 0,
+  "auditBytes": 0,
+  "auditRows": 0,
+  "outboxBytes": 0,
+  "outboxRows": 0
+}
+```
+
+- **What it measures:** the whole database; `revisions` (saved YAML), `asset_bytes` (uploaded files), `audit` and `event_outbox`, each with its total size including indexes and TOAST, and its estimated rows.
+- **What it never carries:** sizes and counts only. The keys are exactly these, in this order, and every value is a non-negative integer; anything else is refused and nothing is written, so no title, person, ID or row text can reach the log (`scripts/tests/managed-db-telemetry.test.mjs`).
+- **No alert reads it yet.** The storage alert `postgres-storage` covers a full disk; the line shows which table grows. Read it with the query above.
+
+### Audit backlog and outbox lag: not applicable (DG-81)
+
+Neither is a queue that can fall behind, so neither has a metric:
+
+- **Audit backlog:** the audit row is written in the same transaction as the change it records. A change whose audit row cannot be stored is rolled back (`scripts/integration/managed-audit-rollback.test.mjs:56`), so there is never an unwritten audit row waiting.
+- **Outbox lag:** no relay process moves outbox rows anywhere. Each server process tails the event clock itself while a change stream is open, and every stream rescans from its own cursor (`server/managed/event-stream.mjs:10-45`). The stream is off on Azure until DG-339's owner gate opens it (`ATLAS_EVENT_STREAM_ENABLED`, [platform contract](managed-platform-contract.md#change-stream-dg-338)). The outbox's growth is in `db-telemetry` (`outboxBytes`, `outboxRows`).
+- **Follow-up:** a stream-delay metric (the time from an outbox row to its delivery on an open stream) belongs to DG-339, after its owner gate turns the stream on.
 
 ### Daily jobs with more than one replica (lead decision 2026-11-30)
 
-The app runs with `activeRevisionsMode: 'Multiple'` (`infra/azure/modules/app.bicep:62`), so during a rollout, or with more than one replica, several processes run the daily jobs (`stats-rollup`, `access-marks`; `server/managed/composition.mjs:1632-1638`). Slice 1 keeps that and adds no lease. The rationale:
+The app runs with `activeRevisionsMode: 'Multiple'` (`infra/azure/modules/app.bicep:62`), so during a rollout, or with more than one replica, several processes run the daily jobs (`stats-rollup`, `access-marks`, `db-telemetry`; `server/managed/composition.mjs:1645-1660`). Slice 1 keeps that and adds no lease. The rationale:
 
 - The ledger is per day and shared: the scheduler runs a job only when its last recorded day is before today and records the day after the run (`server/managed/migrations/102-scheduled-job-days.sql`, `server/managed/daily-jobs.mjs:20-36`). Every registered job must be safe to repeat for a day.
+- `db-telemetry` only reads; a repeat writes one more line with the sizes of that moment.
 - The statistics rollup takes a transaction advisory lock per day (`pg_advisory_xact_lock`, `server/managed/stats-rollup.mjs:412-415`), so two processes never roll up the same day at once.
 
 This is a lead decision, not an owner decision. Pilot acceptance (DG-456) asks the owner to confirm it or to ask for a lease.

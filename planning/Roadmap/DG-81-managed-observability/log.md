@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Slice 2 built (supervisor decisions Q1 to Q5)**: daily `db-telemetry` line on the existing scheduler, sizes and counts only; NOLOGIN `atlas_audit_reader` with `SELECT` on `audit` only, created and verified by the grants phase (no migration, no secret); `\copy` recipe in the runbooks; follow-up DG-499 for an audit export route (mcp in-item); `current-release.sh` names the serving and rollback revisions with versions and commits, no new store; audit backlog and outbox lag documented as not applicable, stream-delay metric named as a DG-339 follow-up. Granting the reader to a person is an owner step in DG-456.
+
 * **Slice 1 built (lead-assigned)**: monitoring module (email-only alerts, PostgreSQL diagnostics and storage alert, optional budget), off until `alertEmails` is set; request ID forwarded to the render and convert services; release version in the `server-started` line; docs and runbooks. Lead decisions: log-based queries only, recipients empty by default, no wider `backup_runs` grant, no lease for daily jobs across replicas (recorded as a lead decision, owner confirmation in DG-456). Status planned to active; nothing deployed.
 
 ## 2026-10-03

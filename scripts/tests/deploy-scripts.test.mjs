@@ -220,6 +220,10 @@ test(
       assert.deepEqual(result.outputs, {
         serving_revision: "atlas--v1-0-0-r1-1",
         serving_version: "1.0.0",
+        serving_commit: "",
+        rollback_revision: "atlas--v0-9-0-r1-1",
+        rollback_version: "0.9.0",
+        rollback_commit: "",
       });
     } finally {
       h.close();
@@ -238,6 +242,100 @@ test(
       assert.match(result.stderr, /not on exactly one revision/);
     } finally {
       split.close();
+    }
+  },
+);
+
+test(
+  "current-release.sh names the serving and the last good release with versions and commits; an acr-run stand-in shows as not recorded (DG-81)",
+  { skip: !hasTools },
+  () => {
+    const sha = "c".repeat(40);
+    const h = harness({
+      latest: "atlas--v1-2-0-r9-1",
+      traffic: [{ latestRevision: true, weight: 100 }],
+      revisions: {
+        // Deactivated by an earlier rollout: never a rollback target.
+        "atlas--v1-0-0-r1-1": {
+          active: false,
+          image: "img@sha256:10",
+          version: "1.0.0",
+          commit: "a".repeat(40),
+          createdTime: "2026-11-01T10:00:00Z",
+        },
+        // Two active revisions besides the serving one: the newer wins.
+        "atlas--v1-1-0-r5-1": {
+          active: true,
+          image: "img@sha256:11",
+          version: "1.1.0",
+          commit: sha,
+          createdTime: "2026-11-20T10:00:00Z",
+        },
+        "atlas--v1-0-5-r3-1": {
+          active: true,
+          image: "img@sha256:105",
+          version: "1.0.5",
+          commit: "b".repeat(40),
+          createdTime: "2026-11-10T10:00:00Z",
+        },
+        "atlas--v1-2-0-r9-1": {
+          active: true,
+          image: "img@sha256:12",
+          version: "1.2.0",
+          commit: "acr-run-ca1f",
+          createdTime: "2026-11-29T10:00:00Z",
+        },
+      },
+    });
+    try {
+      const result = h.run("current-release.sh");
+      assert.equal(result.status, 0, result.stderr);
+      // The release steps read stdout as the deployed version: nothing else.
+      assert.equal(result.stdout, "1.2.0\n");
+      assert.deepEqual(result.outputs, {
+        serving_revision: "atlas--v1-2-0-r9-1",
+        serving_version: "1.2.0",
+        serving_commit: "",
+        rollback_revision: "atlas--v1-1-0-r5-1",
+        rollback_version: "1.1.0",
+        rollback_commit: sha,
+      });
+      assert.match(
+        result.stderr,
+        /served by atlas--v1-2-0-r9-1 \(release 1\.2\.0, commit not recorded\)/,
+      );
+      assert.match(
+        result.stderr,
+        new RegExp(
+          `roll back to is atlas--v1-1-0-r5-1 \\(release 1\\.1\\.0, ${sha}\\)`,
+        ),
+      );
+      assert.doesNotMatch(result.stderr, /acr-run-/);
+    } finally {
+      h.close();
+    }
+    // A first release: nothing else is active, so nothing to roll back to.
+    const alone = harness({
+      latest: "atlas--v1-0-0-r1-1",
+      traffic: [{ latestRevision: true, weight: 100 }],
+      revisions: {
+        "atlas--v1-0-0-r1-1": {
+          active: true,
+          image: "img@sha256:10",
+          version: "1.0.0",
+          commit: sha,
+        },
+      },
+    });
+    try {
+      const result = alone.run("current-release.sh");
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, "1.0.0\n");
+      assert.equal(result.outputs.serving_commit, sha);
+      assert.equal(result.outputs.rollback_revision, "");
+      assert.match(result.stderr, /no release to roll back to/);
+    } finally {
+      alone.close();
     }
   },
 );

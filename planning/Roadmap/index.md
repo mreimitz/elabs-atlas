@@ -94,6 +94,7 @@
 * [Your published work on Home](DG-495-home-published-work/) - Browse your published work on home.
 * [The release task proves a workflow rollback by default](DG-497-release-proves-workflow-rollback/) - Browse the release task proves a workflow rollback by default.
 * [Search: write-path hardening of the part index](DG-498-search-part-index-hardening/) - Browse search: write-path hardening of the part index.
+* [Audit record export route for administrators](DG-499-audit-export-route/) - Browse audit record export route for administrators.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

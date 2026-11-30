@@ -12,6 +12,10 @@ import * as oidc from "openid-client";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { createDatabaseJobLedger } from "../../server/managed/daily-jobs.mjs";
 import { createSetupService } from "../../server/managed/setup.mjs";
+import {
+  DB_TELEMETRY_KEYS,
+  recordDatabaseTelemetry,
+} from "../../server/managed/db-telemetry.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import {
   createManagedServer,
@@ -27,6 +31,7 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import { runAdminCli } from "../admin-managed.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
 import {
+  AUDIT_READER,
   ROLES,
   applyGrants,
   applyRoles,
@@ -131,6 +136,8 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
   const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
   const adminRole = `atlas_azure_admin_${suffix}`;
   const weakRole = `atlas_weak_admin_${suffix}`;
+  // A person's own login that the owner gives the audit reader role.
+  const auditPerson = `atlas_audit_person_${suffix}`;
   const adminPassword = secret();
   const weakPassword = secret();
   const database = `atlas_roles_${suffix}`;
@@ -182,7 +189,7 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
 
   const taken = (
     await su.query("SELECT rolname FROM pg_roles WHERE rolname = ANY($1)", [
-      Object.values(ROLES),
+      [...Object.values(ROLES), AUDIT_READER],
     ])
   ).rows;
   assert.deepEqual(taken, [], "the fixed role names must be free here");
@@ -207,6 +214,8 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
       ROLES.runtime,
       ROLES.backup,
       ROLES.migrator,
+      AUDIT_READER,
+      auditPerson,
       adminRole,
       weakRole,
     ])
@@ -246,7 +255,12 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
       assert.equal(first.out.administrator, "createrole");
       assert.equal(first.out.changed, true);
       assert.deepEqual(first.out.changes, {
-        rolesCreated: [ROLES.migrator, ROLES.runtime, ROLES.backup],
+        rolesCreated: [
+          ROLES.migrator,
+          ROLES.runtime,
+          ROLES.backup,
+          AUDIT_READER,
+        ],
         attributesCorrected: [],
         passwordsSet: [],
         migratorMembership: true,
@@ -274,6 +288,26 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
           },
           role.rolname,
         );
+      // DG-81: the audit reader is a group role: no login, no password.
+      assert.deepEqual(
+        (
+          await su.query(
+            "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolpassword IS NULL AS no_password FROM pg_authid WHERE rolname = $1",
+            [AUDIT_READER],
+          )
+        ).rows,
+        [
+          {
+            rolcanlogin: false,
+            rolsuper: false,
+            rolcreatedb: false,
+            rolcreaterole: false,
+            rolreplication: false,
+            rolbypassrls: false,
+            no_password: true,
+          },
+        ],
+      );
       // Passwords are stored as SCRAM verifiers.
       const stored = (
         await su.query(
@@ -292,6 +326,12 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
         )
       ).rows;
       assert.deepEqual(members, [
+        {
+          role: AUDIT_READER,
+          admin_option: true,
+          inherit_option: false,
+          set_option: false,
+        },
         {
           role: ROLES.backup,
           admin_option: true,
@@ -417,8 +457,11 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
           "10-database-and-schema.sql",
           "20-runtime-grants.sql",
           "30-backup-role.sql",
+          "40-audit-reader.sql",
         ],
       );
+      assert.equal(result.out.auditReader, "present");
+      assert.equal(result.out.auditReaderReadableTables, 1);
 
       // The catalog holds exactly what 20-runtime-grants.sql says for
       // atlas_runtime and 30-backup-role.sql for atlas_backup, nothing
@@ -466,6 +509,12 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
           role,
         );
       assert.ok(result.out.backupReadableTables >= 6);
+      // DG-81: the audit reader holds SELECT on audit, nothing else.
+      assert.deepEqual(await catalogGrants(AUDIT_READER), {
+        tables: { audit: "SELECT" },
+        columns: {},
+        functions: [],
+      });
       // No function is executable through PUBLIC any more.
       assert.equal(
         (
@@ -1319,6 +1368,134 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
     },
   );
 
+  await t.test(
+    "the audit reader reads audit and nothing else, and writes nothing",
+    async () => {
+      const password = secret();
+      secrets.push(password);
+      await su.query(
+        `CREATE ROLE ${auditPerson} LOGIN NOSUPERUSER PASSWORD '${password}'`,
+      );
+      // The runbook step: the owner grants the role to a named person.
+      await su.query(`GRANT ${AUDIT_READER} TO ${auditPerson}`);
+      const person = new pg.Client({
+        connectionString: at(auditPerson, password, database),
+      });
+      await person.connect();
+      cleanups.push(() => person.end());
+      const refused = async (sql, label) =>
+        assert.rejects(person.query(sql), { code: "42501" }, label ?? sql);
+      assert.ok(
+        (await person.query("SELECT count(*)::int AS n FROM public.audit"))
+          .rows[0].n >= 0,
+      );
+      // Every other table and view, in public and in auth, is refused.
+      const others = (
+        await appSu.query(
+          "SELECT quote_ident(n.nspname) || '.' || quote_ident(c.relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('public','auth') AND c.relkind IN ('r','p','v','m','f') AND NOT (n.nspname = 'public' AND c.relname = 'audit') ORDER BY 1",
+        )
+      ).rows.map((row) => row.name);
+      assert.ok(others.length > 50, "the schema's other tables");
+      for (const name of others)
+        await refused(`SELECT 1 FROM ${name} LIMIT 1`, name);
+      // No write on audit, no DDL, no function.
+      const actor = (
+        await appSu.query("SELECT id FROM public.subjects LIMIT 1")
+      ).rows[0].id;
+      await refused(
+        `INSERT INTO public.audit(id, actor_id, action) VALUES ('${randomUUID()}', '${actor}', 'reader.write')`,
+      );
+      await refused("UPDATE public.audit SET action = action");
+      await refused("DELETE FROM public.audit");
+      await refused("TRUNCATE public.audit");
+      await refused("CREATE TABLE public.reader_table(id integer)");
+      // Its own login is no way in: the role has none.
+      await assert.rejects(
+        new pg.Client({
+          connectionString: at(AUDIT_READER, secret(), database),
+        }).connect(),
+        (error) => error.code === "28000" || error.code === "28P01",
+      );
+    },
+  );
+
+  await t.test(
+    "a release's grants phase alone creates or corrects the audit reader; a wider grant is refused and rolled back",
+    async () => {
+      // A login someone added is removed again by the grants phase.
+      await su.query(`ALTER ROLE ${AUDIT_READER} LOGIN`);
+      const corrected = cli("grants");
+      assert.equal(corrected.status, 0, JSON.stringify(corrected.err));
+      assert.equal(corrected.out.auditReader, "corrected");
+      assert.equal(
+        (
+          await su.query(
+            "SELECT rolcanlogin FROM pg_roles WHERE rolname = $1",
+            [AUDIT_READER],
+          )
+        ).rows[0].rolcanlogin,
+        false,
+      );
+      // A grant file that lets the reader read another table is refused.
+      const dir = await mkdtemp(join(tmpdir(), "atlas-grants-"));
+      cleanups.push(() => rm(dir, { recursive: true, force: true }));
+      for (const file of await loadSqlFiles())
+        await writeFile(
+          join(dir, file.name),
+          file.name === "40-audit-reader.sql"
+            ? `${file.sql}\nGRANT SELECT ON public.subjects TO ${AUDIT_READER};\n`
+            : file.sql,
+        );
+      const acl = async () =>
+        (
+          await appSu.query(
+            "SELECT relacl::text AS acl FROM pg_class WHERE oid = 'public.subjects'::regclass",
+          )
+        ).rows[0].acl;
+      const before = await acl();
+      await assert.rejects(
+        applyGrants(config({}, "grants"), { directory: dir }),
+        (error) =>
+          error.code === "verification-failed" &&
+          /atlas_audit_reader/.test(error.message),
+      );
+      assert.deepEqual(await acl(), before);
+      // A deployment that predates the role: the release's grants phase
+      // creates it (the release runs no roles phase).
+      await su.query(`REVOKE ${AUDIT_READER} FROM ${auditPerson}`);
+      await appSu.query(`DROP OWNED BY ${AUDIT_READER}`);
+      await su.query(`DROP ROLE ${AUDIT_READER}`);
+      const created = cli("grants");
+      assert.equal(created.status, 0, JSON.stringify(created.err));
+      assert.equal(created.out.auditReader, "created");
+      assert.equal(created.out.auditReaderReadableTables, 1);
+      const again = cli("grants");
+      assert.equal(again.out.auditReader, "present");
+    },
+  );
+
+  await t.test(
+    "db-telemetry: the runtime role reads the sizes and writes one numbers-only line",
+    async () => {
+      const lines = [];
+      await recordDatabaseTelemetry({
+        store: pgStore,
+        log: (line) => lines.push(line),
+      });
+      assert.equal(lines.length, 1);
+      assert.deepEqual(Object.keys(lines[0]), [...DB_TELEMETRY_KEYS]);
+      assert.equal(lines[0].event, "db-telemetry");
+      for (const key of DB_TELEMETRY_KEYS.slice(1))
+        assert.ok(
+          Number.isSafeInteger(lines[0][key]) && lines[0][key] >= 0,
+          key,
+        );
+      assert.ok(lines[0].databaseBytes > 0);
+      assert.ok(lines[0].revisionBytes > 0);
+      assert.ok(lines[0].auditBytes > 0);
+    },
+  );
+
   await t.test("re-running both phases changes nothing", async () => {
     const snapshot = async () =>
       (
@@ -1332,7 +1509,7 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
             'columns', (SELECT jsonb_agg(jsonb_build_array(attrelid::regclass::text, attname, attacl::text) ORDER BY attrelid::regclass::text, attname) FROM pg_attribute WHERE attacl IS NOT NULL AND attrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)),
             'functions', (SELECT jsonb_agg(jsonb_build_array(oid::regprocedure::text, proowner::regrole::text, proacl::text) ORDER BY oid::regprocedure::text) FROM pg_proc WHERE pronamespace = 'public'::regnamespace)
           ) AS state`,
-          [[...Object.values(ROLES), adminRole]],
+          [[...Object.values(ROLES), AUDIT_READER, adminRole]],
         )
       ).rows[0].state;
     const before = await snapshot();

@@ -20,8 +20,12 @@ import {
  *                   and atlas_backup, lets the administrator SET ROLE to the
  *                   migrator, creates the application database owned by the
  *                   migrator (or transfers it), and checks every password by
- *                   logging in with it.
- *   --phase grants  after every migration: as the administrator, SET ROLE
+ *                   logging in with it. It also creates or corrects the
+ *                   NOLOGIN group role atlas_audit_reader (DG-81).
+ *   --phase grants  after every migration: as the administrator, ensure
+ *                   atlas_audit_reader exists (a release runs only this
+ *                   phase, so a deployment gains the role on its next
+ *                   release), then SET ROLE
  *                   atlas_migrator (the owner of every schema object) and
  *                   apply infra/azure/sql/*.sql in name order in one
  *                   transaction, then check the result.
@@ -47,6 +51,15 @@ export const ROLES = Object.freeze({
   runtime: "atlas_runtime",
   backup: "atlas_backup",
 });
+/**
+ * DG-81 (supervisor decision 2026-11-30): a group role that reads the audit
+ * table and nothing else. NOLOGIN, so it has no password and needs no
+ * secret: the owner grants it to a named person's own database login
+ * (docs/managed-runbooks.md, "Read the audit record"). It is not in ROLES,
+ * whose members are login roles with passwords. 40-audit-reader.sql holds
+ * its grants; the grants phase verifies them.
+ */
+export const AUDIT_READER = "atlas_audit_reader";
 const PASSWORD_ENVIRONMENT = Object.freeze({
   [ROLES.migrator]: "ATLAS_DB_MIGRATOR_PASSWORD",
   [ROLES.runtime]: "ATLAS_DB_RUNTIME_PASSWORD",
@@ -327,6 +340,45 @@ async function canLogin(config, ssl, role, password) {
   }
 }
 
+/**
+ * Creates atlas_audit_reader if it is missing and removes LOGIN, CREATEDB or
+ * CREATEROLE if someone added them. Answers "created", "corrected" or null.
+ * Run by both phases, as the administrator.
+ */
+async function ensureAuditReader(client) {
+  const row = (
+    await step("role-read", () =>
+      client.query(
+        "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls FROM pg_roles WHERE rolname = $1",
+        [AUDIT_READER],
+      ),
+    )
+  ).rows[0];
+  if (!row) {
+    await step("role-create", () =>
+      client.query(
+        `CREATE ROLE ${AUDIT_READER} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`,
+      ),
+    );
+    return "created";
+  }
+  if (row.rolsuper || row.rolreplication || row.rolbypassrls)
+    throw new DbRolesError(
+      "role-overprivileged",
+      "A role has SUPERUSER, REPLICATION or BYPASSRLS; a superuser must remove it first.",
+      { role: AUDIT_READER },
+    );
+  if (row.rolcanlogin || row.rolcreatedb || row.rolcreaterole) {
+    await step("role-attributes", () =>
+      client.query(
+        `ALTER ROLE ${AUDIT_READER} NOLOGIN NOCREATEDB NOCREATEROLE`,
+      ),
+    );
+    return "corrected";
+  }
+  return null;
+}
+
 /** Phase "roles": login roles, administrator membership, database ownership. */
 export async function applyRoles(config, { readFileImpl } = {}) {
   const ssl = await sslOptions(config, readFileImpl);
@@ -375,6 +427,9 @@ export async function applyRoles(config, { readFileImpl } = {}) {
         changes.attributesCorrected.push(role);
       }
     }
+    const reader = await ensureAuditReader(admin);
+    if (reader === "created") changes.rolesCreated.push(AUDIT_READER);
+    if (reader === "corrected") changes.attributesCorrected.push(AUDIT_READER);
     if (
       !me.rolsuper &&
       !(await step("membership-read", () => canSetMigrator(admin)))
@@ -510,6 +565,9 @@ export async function applyGrants(
         );
       await app.query("BEGIN");
       try {
+        // As the administrator, before switching to the migrator: the
+        // migrator may not create roles. Rolled back with everything else.
+        const auditReader = (await ensureAuditReader(app)) ?? "present";
         await step("set-role", () =>
           app.query(`SET LOCAL ROLE ${ROLES.migrator}`),
         );
@@ -611,6 +669,35 @@ export async function applyGrants(
             "verification-failed",
             "atlas_backup does not hold exactly the expected privileges after the grant files.",
           );
+        // The audit reader: SELECT on audit and nothing else; no login, no
+        // write, no function, no ownership, no CREATE.
+        const audit = (
+          await step("verify", () =>
+            app.query(
+              `SELECT has_table_privilege($1, 'public.audit', 'SELECT') AS audit,
+                NOT has_schema_privilege($1, 'public', 'CREATE') AS no_create,
+                NOT (SELECT rolcanlogin FROM pg_roles WHERE rolname = $1) AS no_login,
+                (SELECT count(*) FROM pg_class WHERE relowner = $1::regrole)::int + (SELECT count(*) FROM pg_proc WHERE proowner = $1::regrole)::int AS owned,
+                (SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p') AND (has_any_column_privilege($1, oid, 'INSERT') OR has_any_column_privilege($1, oid, 'UPDATE') OR has_table_privilege($1, oid, 'DELETE') OR has_table_privilege($1, oid, 'TRUNCATE')))::int AS writable,
+                (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND has_function_privilege($1, oid, 'EXECUTE'))::int AS executable,
+                (SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p','v','m','f') AND has_any_column_privilege($1, oid, 'SELECT'))::int AS readable`,
+              [AUDIT_READER],
+            ),
+          )
+        ).rows[0];
+        if (
+          !audit.audit ||
+          !audit.no_create ||
+          !audit.no_login ||
+          audit.owned !== 0 ||
+          audit.writable !== 0 ||
+          audit.executable !== 0 ||
+          audit.readable !== 1
+        )
+          throw new DbRolesError(
+            "verification-failed",
+            "atlas_audit_reader does not hold exactly the expected privileges after the grant files.",
+          );
         await app.query("COMMIT");
         return {
           phase: "grants",
@@ -620,6 +707,8 @@ export async function applyGrants(
           files: files.map(({ name, sha256 }) => ({ name, sha256 })),
           runtimeReadableTables: check.readable,
           backupReadableTables: backup.readable,
+          auditReader,
+          auditReaderReadableTables: audit.readable,
         };
       } catch (error) {
         await app.query("ROLLBACK").catch(() => {});

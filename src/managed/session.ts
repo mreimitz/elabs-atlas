@@ -7,10 +7,10 @@ import type {
   ManagedSession,
 } from "../workspace/client";
 
-/** The gate's session when it is a managed (version 2) one; `null` in local mode. */
+/** The gate's session; `null` when the probe failed (503 or network). */
 export function useManagedSession(): ManagedSession | null {
   const session = useGateSession();
-  return session && session.version === 2 ? session : null;
+  return session;
 }
 
 /**

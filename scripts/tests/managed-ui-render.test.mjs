@@ -46,14 +46,6 @@ const ui = (
   })
 ).module;
 
-const localSession = {
-  version: 1,
-  mode: "local",
-  user: null,
-  role: "admin",
-  capabilities: {},
-};
-
 function render(element, session) {
   return renderToStaticMarkup(
     h(
@@ -438,16 +430,16 @@ test("the rail has no local workspace tree: without a session it still draws the
   // (503, network) opens the app without one; the rail then shows the hosted areas with their
   // own loading and error states, never the local tree and its "dev server" error.
   prepare();
-  for (const session of [null, localSession]) {
+  for (const session of [null]) {
     const rail = render(h(ui.RailNav), session);
     assert.match(rail, /data-slot="managed-nav"/);
     assert.doesNotMatch(rail, /Loading the workspace|from the dev server/);
   }
 });
 
-test("a managed route in local mode renders the fallback unchanged", () => {
+test("a managed route without a session renders the fallback unchanged", () => {
   const fallback = h("p", null, "home-fallback");
-  for (const session of [localSession, null]) {
+  for (const session of [null]) {
     const html = render(
       h(ui.ManagedRoute, {
         route: { kind: "managed", view: "trash" },

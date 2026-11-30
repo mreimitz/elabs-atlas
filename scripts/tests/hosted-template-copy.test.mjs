@@ -94,13 +94,6 @@ const session = managedSession({ "copy.create": { allowed: true } });
 const noCopy = managedSession({
   "copy.create": { allowed: false, reason: "forbidden" },
 });
-const localSession = {
-  version: 1,
-  mode: "local",
-  user: null,
-  role: "admin",
-  capabilities: {},
-};
 
 function prepare() {
   ui.configureManaged({});
@@ -178,7 +171,7 @@ test("copy source: the loaded published document, never a draft or an unknown ID
   );
   assert.equal(ui.templateCopySource(session, docs, draft.id), null);
   assert.equal(ui.templateCopySource(session, docs, uuid(1)), null);
-  assert.equal(ui.templateCopySource(localSession, docs, published.id), null);
+  assert.equal(ui.templateCopySource(null, docs, published.id), null);
 });
 
 test("using a template sends the publication ID only, then opens the copy", async () => {

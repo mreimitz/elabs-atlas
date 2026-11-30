@@ -66,23 +66,6 @@ const { appThemes } = (
   })
 ).module;
 
-const local = {
-  version: 1,
-  mode: "local",
-  subject: null,
-  deploymentRole: null,
-  userAuthorizationEnforced: false,
-  capabilities: Object.fromEntries(
-    [
-      "workspace.read",
-      "workspace.write",
-      "catalog.read",
-      "catalog.documentation.write",
-      "mcp.connect",
-      "role.manage",
-    ].map((name) => [name, { allowed: name !== "role.manage", reason: "x" }]),
-  ),
-};
 const employee = managedSession();
 const administrator = {
   ...managedSession(),
@@ -145,7 +128,6 @@ test("sections: six for everyone, Administration only for a managed administrato
     "about",
   ];
   assert.deepEqual(ui.visibleTabs(null), general);
-  assert.deepEqual(ui.visibleTabs(local), general);
   assert.deepEqual(ui.visibleTabs(employee), general);
   assert.deepEqual(ui.visibleTabs(administrator), [
     ...general,
@@ -156,19 +138,15 @@ test("sections: six for everyone, Administration only for a managed administrato
     "updates",
     "backup",
   ]);
-  // A v1 "admin" role is not the managed administrator.
-  assert.equal(
-    ui.isAdministratorSession({ ...local, deploymentRole: "admin" }),
-    false,
-  );
+  assert.equal(ui.isAdministratorSession(null), false);
   assert.equal(ui.resolveTab("users", employee), "personal");
   assert.equal(ui.resolveTab("users", administrator), "users");
   // DG-217: Statistics is an Administration tab; Activity is everyone's.
   assert.equal(ui.resolveTab("statistics", employee), "personal");
-  assert.equal(ui.resolveTab("statistics", local), "personal");
+  assert.equal(ui.resolveTab("statistics", null), "personal");
   assert.equal(ui.resolveTab("statistics", administrator), "statistics");
   assert.equal(ui.resolveTab("activity", employee), "activity");
-  assert.equal(ui.resolveTab("activity", local), "activity");
+  assert.equal(ui.resolveTab("activity", null), "activity");
   assert.equal(ui.resolveTab("access", null), "access");
   assert.deepEqual(
     [...ui.GENERAL_TABS, ...ui.ADMIN_TABS].map(
@@ -192,7 +170,7 @@ test("sections: six for everyone, Administration only for a managed administrato
 });
 
 test("wide layout: a vertical tab list beside the one scrolling content pane", () => {
-  const html = sheet(local);
+  const html = sheet(null);
   assert.match(html, /data-layout="wide"/);
   const list = tagWith(html, 'role="tablist"');
   assert.match(list, /aria-orientation="vertical"/);
@@ -285,7 +263,7 @@ test("Administration joins the tab list for administrators only, under its label
   assert.equal(ui.resolveTab("handover", administrator), "personal");
   // One tab list: the Administration tabs share the general tabs' keyboard group.
   assert.equal(html.match(/role="tablist"/g).length, 1);
-  for (const session of [employee, local, null])
+  for (const session of [employee, null])
     assert.doesNotMatch(
       sheet(session),
       /settings-admin-label|data-settings-tab="(?:users|statistics|feedback|announcements)"/,
@@ -321,7 +299,7 @@ test("an administrator section opens only for an administrator", () => {
     /data-settings-section="admin-announcements"/,
   );
   assert.equal(ui.resolveTab("announcements", employee), "personal");
-  assert.equal(ui.resolveTab("announcements", local), "personal");
+  assert.equal(ui.resolveTab("announcements", null), "personal");
   assert.doesNotMatch(
     sheet(employee, { tab: "announcements" }),
     /data-settings-section="(?:admin-announcements|announcement-[a-z]+)"/,
@@ -333,7 +311,7 @@ test("an administrator section opens only for an administrator", () => {
 });
 
 test("Personal: the theme for everyone, the API keys for a managed session", () => {
-  const localHtml = sheet(local);
+  const localHtml = sheet(null);
   assert.match(localHtml, /data-settings-section="appearance"/);
   assert.match(localHtml, /role="radiogroup" aria-label="Theme"/);
   assert.match(localHtml, /data-settings-section="api-keys-local"/);
@@ -350,7 +328,7 @@ test("Personal: the theme for everyone, the API keys for a managed session", () 
 });
 
 test("DG-194: Personal offers the editor toolbar, Top bar + bubble by default or Top bar only", () => {
-  for (const session of [local, employee]) {
+  for (const session of [null, employee]) {
     const html = sheet(session);
     assert.match(html, /data-settings-section="editor-toolbar"/);
     assert.match(html, />Document editor</);
@@ -369,7 +347,7 @@ test("DG-194: Personal offers the editor toolbar, Top bar + bubble by default or
 
 test("MCP connection: local mode says it has no endpoint, the hosted endpoint with a key otherwise", () => {
   // DG-113: the local MCP endpoint is gone, so local mode offers no endpoint to copy.
-  const localHtml = sheet(local, { tab: "mcp" });
+  const localHtml = sheet(null, { tab: "mcp" });
   assert.match(localHtml, /data-slot="local-mcp-unavailable"/);
   assert.match(localHtml, /Local mode has no MCP endpoint/);
   assert.doesNotMatch(localHtml, new RegExp(`${ORIGIN}/mcp`));
@@ -521,7 +499,7 @@ test("the hosted MCP snippets carry the endpoint and a placeholder, never a key"
 test("Access and Shortcuts keep their content", () => {
   const managedAccess = sheet(administrator, { tab: "access" });
   assert.match(managedAccess, /<dd>Administrator<\/dd>/);
-  const shortcuts = sheet(local, { tab: "shortcuts" });
+  const shortcuts = sheet(null, { tab: "shortcuts" });
   assert.match(shortcuts, /Single keys work anywhere outside a text field/);
 });
 
@@ -542,7 +520,7 @@ function entries(html) {
 }
 
 test("About Atlas: everyone has it; the version box first, then the release notes", () => {
-  for (const session of [local, employee, administrator]) {
+  for (const session of [null, employee, administrator]) {
     const html = sheet(session, { tab: "about" });
     assert.match(tagWith(html, 'data-settings-tab="about"'), /role="tab"/);
     const version = html.indexOf('data-settings-section="version"');

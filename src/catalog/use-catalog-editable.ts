@@ -28,7 +28,7 @@ export function useCatalogEntryEditable(entry: CatalogEntry | undefined): boolea
   const { scope, files } = useCatalog();
   if (!entry) return false;
   return catalogEntryEditable({
-    hosted: session?.version === 2,
+    hosted: session !== null,
     editable,
     scope,
     file: catalogFileOf(files, entry),
@@ -44,7 +44,7 @@ export function useCatalogFoldersEditable(): boolean {
   const editable = useCatalogAdministrator();
   const { scope, files } = useCatalog();
   return catalogFoldersEditable({
-    hosted: session?.version === 2,
+    hosted: session !== null,
     editable,
     scope,
     files,

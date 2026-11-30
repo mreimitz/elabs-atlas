@@ -510,11 +510,11 @@ function RouteView({ route }: { route: Route }) {
 export function App() {
   const route = useRoute();
   const gate = useGateSession();
-  const managed = gate?.version === 2;
+  const managed = gate !== null;
   // 2026-10-06: managed documents' tabs are kept per account.
   useEffect(() => (managed ? startManagedTabs() : undefined), [managed]);
   // DG-133: a sharing email that waited for Microsoft's consent sign-in is sent once.
-  const managedSubject = gate?.version === 2 ? gate.subject.id : null;
+  const managedSubject = gate ? gate.subject.id : null;
   useEffect(() => {
     if (managedSubject) void resumeShareEmail(managedSubject);
   }, [managedSubject]);

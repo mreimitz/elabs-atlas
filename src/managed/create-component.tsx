@@ -40,7 +40,7 @@ export function hostedComponentFolder(
   session: AtlasSession | null,
   personalRootId: string | null,
 ): string | null {
-  if (!session || session.version !== 2) return null;
+  if (!session) return null;
   if (!offered(session, "document.create")) return null;
   return personalRootId;
 }

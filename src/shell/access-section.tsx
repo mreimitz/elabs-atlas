@@ -363,7 +363,7 @@ export function AccessPanel({
   onSignedOut?: () => void;
 }) {
   const known = state.status === "ready" ? state.session : gateSession;
-  const managed = known?.version === 2;
+  const managed = known != null;
   return (
     <DialogSection
       title={PANEL_LABELS.access}
@@ -415,9 +415,6 @@ export function AccessPanel({
 }
 
 const ACCOUNT_LABELS = {
-  // Local mode has no accounts: Atlas runs on the person's own workspace. NavUser needs a
-  // name and an email, so it says what is true rather than inventing a person.
-  local: { name: "Local workspace", email: "Not signed in" },
   managedWorkspace: `${organizationName} workspace`,
   // The single session probe failed (503 or network): say so rather than guess a mode.
   unknown: { name: "Atlas workspace", email: "Account details unavailable" },
@@ -429,17 +426,15 @@ export function accountUser(session: AtlasSession | null): {
   email: string;
 } {
   if (session === null) return ACCOUNT_LABELS.unknown;
-  if (session.mode === "managed" && session.subject)
-    return {
-      name: session.subject.displayName,
-      email: ACCOUNT_LABELS.managedWorkspace,
-    };
-  return ACCOUNT_LABELS.local;
+  return {
+    name: session.subject.displayName,
+    email: ACCOUNT_LABELS.managedWorkspace,
+  };
 }
 
 /**
- * The sidebar footer's account menu. Managed sessions show the signed-in person and end the
- * session from "Sign out"; local mode keeps the honest no-account row.
+ * The sidebar footer's account menu. A session shows the signed-in person and ends from
+ * "Sign out"; a failed probe keeps the honest account-unavailable row.
  */
 export function SessionAccount({
   session,
@@ -452,7 +447,7 @@ export function SessionAccount({
   signOutAction?: () => Promise<void>;
   onSignedOut?: () => void;
 }) {
-  const signedIn = session?.mode === "managed" && session.subject !== null;
+  const signedIn = session !== null;
   // The person's own name and picture (Settings → Profile), once loaded.
   const profile = useProfile();
   useEffect(() => {
@@ -462,8 +457,7 @@ export function SessionAccount({
   // The signed-in person's initials take their own colour, as their avatar has everywhere
   // (owner decision 2026-10-29). `NavUser` draws its own avatar, so the colour reaches its
   // fallback through this wrapper, which adds no box of its own.
-  const ink =
-    signedIn && session.subject ? personInk(session.subject.id) : undefined;
+  const ink = session ? personInk(session.subject.id) : undefined;
   const user = (
     <NavUser
       user={

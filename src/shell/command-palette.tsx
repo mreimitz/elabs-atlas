@@ -215,7 +215,7 @@ export function CommandPalette({
   onOpenSettings: () => void;
 }) {
   const open = useMode((s) => s.paletteOpen);
-  const hosted = useGateSession()?.version === 2;
+  const hosted = useGateSession() !== null;
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<PaletteGroupId>>(
     () => new Set(),

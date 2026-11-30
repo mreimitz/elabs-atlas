@@ -69,12 +69,9 @@ export function adminTabs(operations: OperationsOffer = "offered") {
   );
 }
 
-/** A managed (version 2) session of an administrator. */
+/** A session of a platform administrator. */
 export function isAdministratorSession(session: AtlasSession | null): boolean {
-  return (
-    session?.version === 2 &&
-    session.deploymentRole === "platform-administrator"
-  );
+  return session?.deploymentRole === "platform-administrator";
 }
 
 /** The sections this session may open, in order. */

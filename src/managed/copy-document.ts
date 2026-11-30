@@ -68,7 +68,7 @@ export function templateCopySource(
   documents: DocsByFolder,
   documentId: string,
 ): Pick<ManagedDocument, "publicationId" | "title"> | null {
-  if (!session || session.version !== 2) return null;
+  if (!session) return null;
   const document = allDocuments(documents).find((d) => d.id === documentId);
   return document && canMakeCopy(session, document) ? document : null;
 }

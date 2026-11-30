@@ -732,7 +732,7 @@ export function useBrowserItems(): {
   const catalog = useCatalog();
   // Data-source selection (DG-111 step 2): a hosted session lists the managed server's
   // documents. It has no file contents to index, so its search matches titles and folders.
-  const hosted = useGateSession()?.version === 2;
+  const hosted = useGateSession() !== null;
   const hostedDocuments = useHostedDocuments(hosted);
   const items = useMemo(
     () => [

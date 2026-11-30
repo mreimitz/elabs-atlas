@@ -2,17 +2,19 @@
  * Who may edit the catalog, and when a hosted client re-reads it. Pure rules, no React and no
  * network, so they are unit tested on their own.
  *
- * Local mode: the person owns the checkout, so editing is always offered. Hosted mode: reads are
- * for every session, writes for a platform administrator and (DG-299) per file for the owner or
+ * Reads are for every session, writes for a platform administrator and (DG-299) per file for the owner or
  * co-owner of the Catalog folder holding it, which the server reports as each file's `editable`
  * (the server enforces the same rule with 403; hiding the actions here is a courtesy, not the
  * control).
  */
 import type { AtlasSession } from "../workspace/client";
 
-/** `null` = no session known (no gate, or the probe failed): the local behaviour. */
+/**
+ * `null` = no session known (no gate, or the probe failed): editing stays offered and the
+ * server answers each write.
+ */
 export function catalogEditable(session: AtlasSession | null): boolean {
-  if (session === null || session.version !== 2) return true;
+  if (session === null) return true;
   return session.deploymentRole === "platform-administrator";
 }
 
@@ -78,7 +80,7 @@ export interface CatalogFile {
   editable?: boolean;
 }
 
-/** The query naming the scope: only a hosted Mine view names one (local mode has no scope). */
+/** The query naming the scope: only a hosted Mine view names one. */
 export function catalogScopeQuery(scope: CatalogScope, hosted: boolean): string {
   return hosted && scope === "mine" ? "?scope=mine" : "";
 }

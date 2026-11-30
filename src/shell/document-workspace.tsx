@@ -1,8 +1,8 @@
 /**
  * The document workspace (plan §3.4): the canvas with its inspector, the editor that slides in
  * for edit mode (desktop and tablet) or sits behind an Editor/Canvas switch (phones), the
- * presentation view, and a drill-in over the canvas. Local workspace files (`app.tsx`
- * `DocumentBoundary`) and managed documents (`managed/document-view.tsx`, owner decision of
+ * presentation view, and a drill-in over the canvas. A share link's document (`app.tsx`
+ * `SharedDocument`) and managed documents (`managed/document-view.tsx`, owner decision of
  * 2026-10-06) render the same workspace; each brings its own loading and error overlay.
  */
 import {

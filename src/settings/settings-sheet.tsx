@@ -242,10 +242,10 @@ export function SettingsSheet({
   const compact = compactProp ?? phone;
   const known =
     sessionState.status === "ready" ? sessionState.session : gateSession;
-  const managed = known?.version === 2;
+  const managed = known != null;
   const administrator = isAdministratorSession(known);
-  const paused = known?.version === 2 && writesPausedByOutage(known);
-  const selfId = known?.version === 2 ? known.subject.id : null;
+  const paused = known != null && writesPausedByOutage(known);
+  const selfId = known ? known.subject.id : null;
   const operations = useOperationsAvailability(
     administrator,
     preview?.operationsClient,

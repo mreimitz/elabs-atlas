@@ -31,13 +31,12 @@ export const CATALOG_COMMENT_LABELS = {
 /** Binds the entry's comments; answers whether this entry is the bound one. */
 export function useCatalogComments(entry: CatalogEntry): boolean {
   const session = useGateSession();
-  const managed = session?.version === 2;
   const { files } = useCatalog();
-  const file = managed ? catalogFileOf(files, entry) : undefined;
+  const file = session ? catalogFileOf(files, entry) : undefined;
   const documentId = file?.documentId ?? null;
-  const subjectId = managed ? session.subject.id : null;
+  const subjectId = session ? session.subject.id : null;
   const moderate = catalogCommentsModerated({
-    managed,
+    managed: session !== null,
     administrator: catalogEditable(session),
     file,
   });

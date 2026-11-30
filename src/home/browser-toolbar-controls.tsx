@@ -124,7 +124,7 @@ function navigate(patch: Partial<BrowserState>, replace = false) {
  * mode's and carry the same controls; New saves to the managed server.
  */
 export function BrowserToolbarControls() {
-  const managed = useGateSession()?.version === 2;
+  const managed = useGateSession() !== null;
   const state = useBrowserState();
   if (managed && state.collection === "recent") return null;
   return <LocalBrowserToolbarControls hosted={managed} />;

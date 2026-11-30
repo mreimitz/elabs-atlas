@@ -296,7 +296,7 @@ export function gateOutcome(
   if ("session" in probe)
     return {
       state: { kind: "app", session: probe.session },
-      dropNotice: notice !== null && probe.session.version === 2,
+      dropNotice: notice !== null,
     };
   if (isLocalModeRemoved(probe.error))
     return {
@@ -329,24 +329,19 @@ export function SessionGate({
     const settle = (result: { session: AtlasSession } | { error: unknown }) => {
       if (controller.signal.aborted) return;
       const { state: next, dropNotice } = gateOutcome(result, notice);
-      // DG-56: `#m/…` routes parse only for a managed session, which also has no local
-      // catalog API (the editor reads the bundled catalog).
+      // DG-56: `#m/…` routes parse only for a signed-in session.
       if (next.kind === "app" && next.session) {
-        setManagedRoutes(next.session.version === 2);
-        // 2026-10-07: hosted reads the live database catalog like local reads its files.
+        setManagedRoutes(true);
+        // 2026-10-07: hosted reads the live database catalog.
         setCatalogLive(true);
-        setCatalogHosted(next.session.version === 2);
-        // Recent diagrams and open tabs are stored per managed account (2026-10-06).
-        setStorageAccount(
-          next.session.version === 2 ? next.session.subject : null,
-        );
-        if (next.session.version === 2) {
-          // DG-278: from now on a 401 means this session ended (`session-end.ts`), and text
-          // another account kept on this tab is never restored.
-          const storage = keptEditStorage();
-          if (storage) discardOtherAccounts(storage, currentStorageAccount());
-          armSessionEnd();
-        }
+        setCatalogHosted(true);
+        // Recent diagrams and open tabs are stored per account (2026-10-06).
+        setStorageAccount(next.session.subject);
+        // DG-278: from now on a 401 means this session ended (`session-end.ts`), and text
+        // another account kept on this tab is never restored.
+        const storage = keptEditStorage();
+        if (storage) discardOtherAccounts(storage, currentStorageAccount());
+        armSessionEnd();
       }
       if (dropNotice) clearSignInNotice();
       setState(next);
@@ -358,10 +353,7 @@ export function SessionGate({
     return () => controller.abort();
   }, [probe, notice]);
   // DG-278: a session that ends while the app is open shows the sign-in screen, once.
-  const managed =
-    state.kind === "app" &&
-    state.session !== null &&
-    state.session.version === 2;
+  const managed = state.kind === "app" && state.session !== null;
   useEffect(() => {
     if (!managed) return;
     const unwatch = watchFetch();

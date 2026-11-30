@@ -347,9 +347,7 @@ test("the sidebar account row shows the managed user and the organization's work
   });
 });
 
-test("the sidebar account row keeps local wording and admits an unknown session", () => {
-  const html = account(local());
-  assert.match(html, /aria-label="Local workspace Not signed in"/);
+test("the sidebar account row admits an unknown session", () => {
   assert.deepEqual(accountUser(null), {
     name: "Atlas workspace",
     email: "Account details unavailable",

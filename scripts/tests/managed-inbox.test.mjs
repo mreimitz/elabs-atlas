@@ -582,7 +582,6 @@ test("the bell shows only for a signed-in person on the hosted server", () => {
   const hosted = bell(managedSession());
   assert.match(hosted, /data-slot="managed-inbox-button"/);
   assert.match(hosted, /aria-label="Inbox"/);
-  assert.equal(bell({ version: 1, mode: "local" }), "", "local mode");
   assert.equal(bell(null), "", "no session (failed probe, published page)");
 });
 

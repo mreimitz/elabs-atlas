@@ -104,7 +104,7 @@ export function CatalogEntryActions({
   readOnly: boolean;
   onDeleted?: () => void;
 }) {
-  const managed = useGateSession()?.version === 2;
+  const managed = useGateSession() !== null;
   const { scope, files } = useCatalog();
   const { copy } = useCopyToClipboard();
   const file = managed && scope === "mine" ? catalogFileOf(files, entry) : undefined;

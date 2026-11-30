@@ -21,8 +21,7 @@ const hosted = (deploymentRole) => ({
   deploymentRole,
 });
 
-test("editing is offered in local mode and with no known session", () => {
-  assert.equal(catalogEditable({ version: 1, mode: "local" }), true);
+test("editing is offered with no known session", () => {
   assert.equal(catalogEditable(null), true);
 });
 

@@ -147,7 +147,7 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
   // bar and the workspace stay mounted underneath (inert), so the tab is as it was on return;
   // the sidebar's body is inert too and its tree is not drawn (the explorer draws it, and the
   // tree's rows are found by id). It reads the hosted library, so a managed session offers it.
-  const managed = gateSession?.version === 2;
+  const managed = gateSession !== null;
   const explorerWanted = useExplorer((s) => s.open);
   const explorerOpen = explorerWanted && managed;
   const sidebarCovered = explorerOpen;
@@ -337,7 +337,7 @@ function DiagramShellFrame({ children }: DiagramShellProps) {
       />
       <ReplaceEditsDialog />
       <LeaveEditDialog />
-      {gateSession?.version === 2 ? <ManagedActionHost /> : null}
+      {gateSession ? <ManagedActionHost /> : null}
       <SearchSidebarBridge />
     </SidebarProvider>
   );

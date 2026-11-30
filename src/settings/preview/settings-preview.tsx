@@ -78,7 +78,7 @@ type ServerMode = keyof typeof PREVIEW_LABELS.servers;
 export function SettingsPreviewPage() {
   const gate = useGateSession();
   // Never inside a real managed session: its client and keys are that session's own.
-  if (gate?.version === 2)
+  if (gate)
     return (
       <main className="flex min-h-dvh items-center justify-center bg-background p-8 text-foreground">
         <StatePanel

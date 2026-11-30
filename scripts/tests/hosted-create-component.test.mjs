@@ -116,13 +116,6 @@ const unlisted = managedSession({ "document.create": undefined });
 const refused = managedSession({
   "document.create": { allowed: false, reason: "read-only" },
 });
-const localSession = {
-  version: 1,
-  mode: "local",
-  user: null,
-  role: "admin",
-  capabilities: {},
-};
 
 function prepare({ withComponents = true, ready = true, fetcher } = {}) {
   ui.configureManaged(
@@ -233,7 +226,6 @@ test("hosted does not offer it when document.create is refused or the Personal a
   assert.equal(ui.hostedComponentFolder(refused, personal.id), null);
   assert.equal(ui.hostedComponentFolder(session, null), null);
   assert.equal(ui.hostedComponentFolder(null, personal.id), null);
-  assert.equal(ui.hostedComponentFolder(localSession, personal.id), null);
 });
 
 test("the dialog is prefilled: the Personal top, the entry's name, description and link", async () => {

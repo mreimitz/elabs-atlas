@@ -33,6 +33,8 @@ let udpPackets = 0;
 let udpServer;
 const logs = [];
 const launched = [];
+// When set, the before() launch waits on it, so a test decides when a relaunch finishes.
+let relaunchGate = null;
 let originServer;
 let foreignServer;
 let running;
@@ -188,6 +190,7 @@ before(async () => {
     relaunchDelaysMs: [100],
     logger: (entry) => logs.push(entry),
     launch: async () => {
+      if (relaunchGate) await relaunchGate;
       const browser = await chromium.launch({
         headless: true,
         args: [...CHROMIUM_ARGS],
@@ -598,18 +601,27 @@ test("logs carry jobId, kind, status and ms, never the grant, page URL or conten
 
 test("a crashed browser makes healthz 503 and jobs 503 until it is relaunched", async () => {
   const first = launched.at(-1);
-  await first.close();
-  const down = await fetch(`${running.url}/healthz`);
-  assert.equal(down.status, 503);
-  assert.deepEqual(await down.json(), {
-    ok: false,
-    ready: false,
-    rendererVersion: running.service.rendererVersion(),
+  let releaseRelaunch;
+  relaunchGate = new Promise((resolve) => {
+    releaseRelaunch = resolve;
   });
-  const refused = await post(job());
-  assert.equal(refused.status, 503);
-  assert.equal(refused.body.code, "browser-unavailable");
-  assert.equal(refused.body.retryable, true);
+  try {
+    await first.close();
+    const down = await fetch(`${running.url}/healthz`);
+    assert.equal(down.status, 503);
+    assert.deepEqual(await down.json(), {
+      ok: false,
+      ready: false,
+      rendererVersion: running.service.rendererVersion(),
+    });
+    const refused = await post(job());
+    assert.equal(refused.status, 503);
+    assert.equal(refused.body.code, "browser-unavailable");
+    assert.equal(refused.body.retryable, true);
+  } finally {
+    relaunchGate = null;
+    releaseRelaunch();
+  }
   const deadline = Date.now() + 15_000;
   while (!running.service.status().ready && Date.now() < deadline)
     await new Promise((r) => setTimeout(r, 50));

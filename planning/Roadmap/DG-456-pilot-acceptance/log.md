@@ -3,6 +3,7 @@
 ## 2026-11-30
 
 * **Added from DG-401 (setup wizard, slice C1)**: the owner confirms that the first administrator is the identity of the passed test sign-in rather than a typed email address (Other section).
+* **DG-399 deliverable B1 covers the negative SAML tests**: the G-IDENTITY line for them is removed. Local tests now run the real samlify validation of `@better-auth/sso` through the assertion consumer service against a provider on 127.0.0.1: unsigned, signed by another key, tampered after signing, replayed, unsolicited or answering another request, wrong audience or issuer, and XML signature wrapping (an injected assertion, a moved signature); each is refused and leaves no account. Interoperation with a real enterprise SAML provider stays here as its own G-IDENTITY line.
 
 * **Added from DG-399 (single sign-on, deliverable A)**: the negative SAML signature tests (unsigned, foreign key, tampered, replayed), in the G-IDENTITY section; SAML stays off, every SAML route answering 404, until they pass.
 

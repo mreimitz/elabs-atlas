@@ -222,6 +222,35 @@ const SSO_ENDPOINTS = Object.freeze([
   "POST /sign-in/sso",
   `GET /sso/callback/${SSO_PROVIDER_ID}`,
 ]);
+/**
+ * DG-399 B1: single sign-on over SAML (ATLAS_AUTH_SSO_PROTOCOL=saml) has
+ * this fixed engine provider ID. The identity provider posts its response to
+ * the assertion consumer service `${ATLAS_PUBLIC_ORIGIN}${SAML_ACS_PATH}`
+ * (HTTP-POST binding) and knows Atlas by the entity ID `samlEntityId(origin)`,
+ * the address of Atlas's service provider metadata (docs/managed-identity.md
+ * "Single sign-on over SAML").
+ */
+export const SAML_PROVIDER_ID = "saml";
+export const SAML_ACS_PATH = `${PREFIX}sso/saml2/sp/acs/${SAML_PROVIDER_ID}`;
+export const SAML_METADATA_PATH = `${PREFIX}sso/saml2/sp/metadata`;
+export const samlEntityId = (origin) =>
+  `${origin}${SAML_METADATA_PATH}?providerId=${SAML_PROVIDER_ID}`;
+// In SAML mode instead of SSO_ENDPOINTS. The plugin's single logout,
+// IdP-initiated callbacks and every other provider's ACS stay 404.
+const SAML_ENDPOINTS = Object.freeze([
+  "POST /sign-in/sso",
+  `POST /sso/saml2/sp/acs/${SAML_PROVIDER_ID}`,
+  "GET /sso/saml2/sp/metadata",
+]);
+const SAML_ACS_ENDPOINT = `POST /sso/saml2/sp/acs/${SAML_PROVIDER_ID}`;
+const SAML_METADATA_ENDPOINT = "GET /sso/saml2/sp/metadata";
+// The plugin refuses a SAMLResponse over 262144 bytes; the form encoding of
+// base64 (`+`, `/`, `=` as %XX) at most triples it, plus the RelayState.
+const SAML_MAX_BODY_BYTES = 3 * 262144 + 1024;
+// The engine's relay state (generateRandomString(32)) and a base64 response
+// (an identity provider may wrap its lines).
+const SAML_RELAY_STATE = /^[A-Za-z0-9_-]{1,128}$/;
+const SAML_RESPONSE = /^[A-Za-z0-9+/=\r\n]+$/;
 const SSO_DISABLED_PATHS = Object.freeze([
   "/sso/providers",
   "/sso/get-provider",
@@ -682,6 +711,8 @@ export function createBetterAuthIdentityParts({
         // DG-398: the invitation accept route is mounted only while the
         // deployment admits by invitation.
         invitations: config.admissionPolicy === "invitation",
+        // DG-399 B1: which single sign-on routes answer (oidc or saml).
+        ssoProtocol: config.sso?.protocol ?? null,
       }),
       // Owner decision 2026-11-21: the first account (the owner) is the
       // administrator. Composition makes this the administrator group seam
@@ -827,7 +858,7 @@ function socialBody(raw) {
  * and the engine gets that plus Atlas's error page, nothing else (no login
  * hint, no scopes, no sign-up request, no other provider or domain lookup).
  */
-function ssoBody(raw) {
+function ssoBody(raw, providerId = SSO_PROVIDER_ID) {
   let input;
   try {
     input = JSON.parse(raw.toString("utf8"));
@@ -839,17 +870,50 @@ function ssoBody(raw) {
     typeof input !== "object" ||
     Array.isArray(input) ||
     Object.keys(input).sort().join(",") !== "callbackURL,providerId" ||
-    input.providerId !== SSO_PROVIDER_ID ||
+    input.providerId !== providerId ||
     typeof input.callbackURL !== "string" ||
     !SOCIAL_CALLBACK.test(input.callbackURL)
   )
     throw new IdentityError("invalid-request");
   return Buffer.from(
     JSON.stringify({
-      providerId: SSO_PROVIDER_ID,
+      providerId,
       callbackURL: input.callbackURL,
       errorCallbackURL: ERROR_PATH,
     }),
+  );
+}
+
+/**
+ * DG-399 B1: the identity provider's post to the assertion consumer service,
+ * re-encoded for the engine: a form (`application/x-www-form-urlencoded`)
+ * with exactly one SAMLResponse (base64) and one RelayState (the engine's
+ * state of the sign-in this browser started), nothing else. Without a
+ * RelayState there is no sign-in this browser started: refused before the
+ * engine (an IdP-initiated response is off in any case).
+ */
+function samlAcsBody(raw, contentType) {
+  const type = String(contentType ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (type !== "application/x-www-form-urlencoded")
+    throw new IdentityError("invalid-request");
+  const form = new URLSearchParams(raw.toString("utf8"));
+  const keys = [...form.keys()].sort().join(",");
+  const response = form.get("SAMLResponse");
+  const relayState = form.get("RelayState");
+  if (
+    keys !== "RelayState,SAMLResponse" ||
+    !SAML_RESPONSE.test(response) ||
+    !SAML_RELAY_STATE.test(relayState)
+  )
+    throw new IdentityError("invalid-request");
+  return Buffer.from(
+    new URLSearchParams({
+      SAMLResponse: response,
+      RelayState: relayState,
+    }).toString(),
   );
 }
 
@@ -1114,9 +1178,14 @@ async function invitationAccept({ req, res, identity, extras, requestId }) {
 export const betterAuthRoutes = Object.freeze({
   prefix: PREFIX,
   endpoints: Object.freeze([
-    ...[...ENGINE_ENDPOINTS, ...GOOGLE_ENDPOINTS, ...SSO_ENDPOINTS].map(
-      (endpoint) => endpoint.replace(" /", ` ${PREFIX}`),
-    ),
+    ...[
+      ...new Set([
+        ...ENGINE_ENDPOINTS,
+        ...GOOGLE_ENDPOINTS,
+        ...SSO_ENDPOINTS,
+        ...SAML_ENDPOINTS,
+      ]),
+    ].map((endpoint) => endpoint.replace(" /", ` ${PREFIX}`)),
     `GET ${BRIDGE_PATH}`,
     `GET ${ERROR_PATH}`,
     `GET ${METHODS_PATH}`,
@@ -1242,11 +1311,20 @@ export const betterAuthRoutes = Object.freeze({
       }
       const endpoint = `${req.method} ${url.pathname.slice(BETTER_AUTH_BASE_PATH.length)}`;
       const reset = PASSWORD_RESET_ENDPOINTS.includes(endpoint);
+      // Single sign-on answers its protocol's routes only: OIDC's, or SAML's
+      // (DG-399 B1); the other protocol's are 404.
+      const saml = extras.sso === true && extras.ssoProtocol === "saml";
+      const ssoEndpoints =
+        extras.sso !== true ? [] : saml ? SAML_ENDPOINTS : SSO_ENDPOINTS;
       if (
-        !ENGINE_ENDPOINTS.includes(endpoint) &&
-        !(extras.google === true && GOOGLE_ENDPOINTS.includes(endpoint)) &&
-        !(extras.sso === true && SSO_ENDPOINTS.includes(endpoint)) &&
-        !(reset && extras.engine.passwordReset?.() === true)
+        (!ENGINE_ENDPOINTS.includes(endpoint) &&
+          !(extras.google === true && GOOGLE_ENDPOINTS.includes(endpoint)) &&
+          !ssoEndpoints.includes(endpoint) &&
+          !(reset && extras.engine.passwordReset?.() === true)) ||
+        // The service provider metadata of the one provider only: any
+        // other provider ID would reach the plugin's provider table.
+        (endpoint === SAML_METADATA_ENDPOINT &&
+          url.search !== `?providerId=${SAML_PROVIDER_ID}`)
       ) {
         jsonAnswer(res, 404, "not-found", "Resource was not found.", requestId);
         return true;
@@ -1257,20 +1335,38 @@ export const betterAuthRoutes = Object.freeze({
       // cookie and lets an Origin-less POST through; this also refuses that,
       // before the engine sees the request, so a cross-site form cannot sign
       // a browser into another person's engine account (login CSRF).
-      if (req.method === "POST") assertSameOriginPost(req, origin);
+      // The one exception is the SAML assertion consumer service (DG-399
+      // B1): the identity provider's page posts it cross-site by design (the
+      // HTTP-POST binding). Its form is checked instead (samlAcsBody), and
+      // the engine binds it to this browser's sign-in: the encrypted relay
+      // state cookie must match the RelayState, and the response must answer
+      // the request ID that sign-in stored (InResponseTo), signed by the
+      // configured certificate.
+      const acs = saml && endpoint === SAML_ACS_ENDPOINT;
+      if (req.method === "POST" && !acs) assertSameOriginPost(req, origin);
       // Each passkey sign-in starts with a challenge row: expired ones go
       // first (at most once a minute), so abandoned ceremonies do not pile up.
       if (endpoint === "GET /passkey/generate-authenticate-options")
         await extras.engine.sweepChallenges?.();
       let body =
-        req.method === "POST" ? await readBody(req, MAX_BODY_BYTES) : undefined;
+        req.method === "POST"
+          ? await readBody(req, acs ? SAML_MAX_BODY_BYTES : MAX_BODY_BYTES)
+          : undefined;
       if (endpoint === "POST /sign-in/social") body = socialBody(body);
-      if (endpoint === "POST /sign-in/sso") body = ssoBody(body);
+      if (endpoint === "POST /sign-in/sso")
+        body = ssoBody(body, saml ? SAML_PROVIDER_ID : SSO_PROVIDER_ID);
+      if (acs) body = samlAcsBody(body, singleHeader(req, "content-type"));
       if (endpoint === "POST /request-password-reset")
         body = resetRequestBody(body);
       if (endpoint === "POST /reset-password") body = resetBody(body);
       // The canonical configured origin, never the Host header.
       const forwarded = headersOf(req, { clientAddress: true });
+      // The identity provider's origin means nothing to the engine (its
+      // origin check skips the ACS); the form is Atlas's re-encoding.
+      if (acs) {
+        forwarded.delete("origin");
+        forwarded.set("content-type", "application/x-www-form-urlencoded");
+      }
       if (
         endpoint === "POST /sign-in/social" ||
         endpoint === "POST /sign-in/sso" ||
@@ -1922,9 +2018,18 @@ export function resolveSsoUser(config, clock = Date.now) {
   const refuse = (code) => ({ action: "reject", code });
   return async (input, { database }) => {
     const sso = config.sso;
-    const claim = input?.verifiedIdTokenClaims?.[sso.groupsClaim];
-    const groups = Array.isArray(claim)
-      ? claim.filter((group) => typeof group === "string")
+    const samlMode = sso.protocol === "saml";
+    // The engine resolves only the configured protocol's provider.
+    if ((input?.protocol === "saml") !== samlMode)
+      return refuse("access_denied");
+    // OIDC: the signed ID token's claim (a list). SAML (B1): the signed
+    // assertion's attribute, one value or several.
+    const claim = samlMode
+      ? input?.providerAttributes?.[sso.groupsClaim]
+      : input?.verifiedIdTokenClaims?.[sso.groupsClaim];
+    const values = samlMode && typeof claim === "string" ? [claim] : claim;
+    const groups = Array.isArray(values)
+      ? values.filter((group) => typeof group === "string")
       : [];
     const administrator = groups.some((group) =>
       sso.administratorGroups.includes(group),
@@ -1938,7 +2043,10 @@ export function resolveSsoUser(config, clock = Date.now) {
     const account = await database.findOne({
       model: "account",
       where: [
-        { field: "providerId", value: SSO_PROVIDER_ID },
+        {
+          field: "providerId",
+          value: samlMode ? SAML_PROVIDER_ID : SSO_PROVIDER_ID,
+        },
         { field: "accountId", value: accountId },
       ],
     });
@@ -2154,8 +2262,21 @@ function ssoMemberPlugin() {
  * from `<issuer>/.well-known/openid-configuration`, with PKCE, the
  * authorization code flow and only the openid, email and profile scopes.
  * Atlas trusts no `email_verified` claim and keeps no token.
+ *
+ * The plugin declares its provider table (`ssoProvider`), which Atlas never
+ * creates: the engine's schema check on PostgreSQL refuses to start without
+ * it (SCHEMA_MISMATCH, every route 503). Atlas reads only `defaultSSO`, and
+ * the routes that would reach that table are disabled (SSO_DISABLED_PATHS)
+ * or 404 at the adapter, so the declaration is dropped.
  */
 function ssoPlugin(config, sso, clock) {
+  const plugin = ssoProtocolPlugin(config, sso, clock);
+  const { ssoProvider: _unused, ...schema } = plugin.schema ?? {};
+  return { ...plugin, schema };
+}
+
+function ssoProtocolPlugin(config, sso, clock) {
+  if (config.sso.protocol === "saml") return samlPlugin(config, sso, clock);
   const issuer = config.sso.issuer.replace(/\/$/, "");
   return sso({
     defaultSSO: [
@@ -2172,6 +2293,45 @@ function ssoPlugin(config, sso, clock) {
         },
       },
     ],
+    trustEmailVerified: false,
+    resolveUser: resolveSsoUser(config, clock),
+  });
+}
+/**
+ * DG-399 B1: the plugin over SAML. One provider from the environment
+ * (`defaultSSO`), service-provider initiated only: the sign-in stores its
+ * request ID and the response must answer it (InResponseTo), an unsolicited
+ * (IdP-initiated) response is refused, the assertion must be signed by the
+ * configured certificate and carry its timestamps, and an assertion ID is
+ * used once (auth.verification). Atlas signs no request (its metadata names
+ * no key), asks for no encryption and offers no single logout. Without
+ * relay state an error lands on Atlas's error answer.
+ */
+function samlPlugin(config, sso, clock) {
+  const entityId = samlEntityId(config.origin);
+  return sso({
+    defaultSSO: [
+      {
+        providerId: SAML_PROVIDER_ID,
+        domain: new URL(config.sso.entryPoint).hostname,
+        samlConfig: {
+          issuer: entityId,
+          entryPoint: config.sso.entryPoint,
+          cert: config.sso.idpCert,
+          callbackUrl: `${config.origin}${ERROR_PATH}`,
+          audience: entityId,
+          wantAssertionsSigned: true,
+          authnRequestsSigned: false,
+          idpMetadata: { entityID: config.sso.idpEntityId },
+          spMetadata: {},
+        },
+      },
+    ],
+    saml: {
+      enableInResponseToValidation: true,
+      allowIdpInitiated: false,
+      requireTimestamps: true,
+    },
     trustEmailVerified: false,
     resolveUser: resolveSsoUser(config, clock),
   });
@@ -2401,9 +2561,14 @@ export function betterAuthOptions(
     // discovery document, token, keys and user info (loopback and private
     // hosts need it). Atlas's own checks (same-origin posts, the redirect
     // allowlist) never read this list.
-    trustedOrigins: config.sso
-      ? [config.origin, new URL(config.sso.issuer).origin]
-      : [config.origin],
+    // Over SAML (B1) the engine fetches nothing: the public origin is the
+    // only trusted origin, so every redirect the plugin computes from relay
+    // state or configuration stays on Atlas (and Atlas's redirect allowlist
+    // keeps only the bridge and the error answer anyway).
+    trustedOrigins:
+      config.sso && config.sso.protocol !== "saml"
+        ? [config.origin, new URL(config.sso.issuer).origin]
+        : [config.origin],
     telemetry: { enabled: false },
     // One person, one sign-in method (owner decision 2026-11-21): a Google
     // sign-in never joins an existing engine user; it is refused instead.
@@ -2417,8 +2582,10 @@ export function betterAuthOptions(
       updateAccountOnSignIn: false,
       // The OAuth state lives in an encrypted cookie under the base path,
       // never in auth.verification. That table holds the passkey plugin's
-      // WebAuthn challenges and (DG-398) the password reset tokens (the
-      // runtime may select, insert and delete its rows,
+      // WebAuthn challenges, (DG-398) the password reset tokens and, over
+      // SAML (DG-399 B1), the request IDs a sign-in waits for and the
+      // assertion IDs already used (the runtime may select, insert and
+      // delete its rows,
       // infra/azure/sql/20-runtime-grants.sql).
       storeStateStrategy: "cookie",
     },
@@ -2502,6 +2669,15 @@ export function betterAuthOptions(
         httpOnly: true,
         secure: true,
       },
+      // DG-399 B1: the SAML sign-in's encrypted relay state rides a cookie
+      // that must come back on the identity provider's cross-site POST to
+      // the ACS, which a Lax cookie does not. Only this cookie, only over
+      // SAML; still Secure, HttpOnly, under the base path, ten minutes, and
+      // useless without the identity provider's signed answer to this
+      // sign-in's request ID.
+      ...(config.sso?.protocol === "saml"
+        ? { cookies: { relay_state: { attributes: { sameSite: "none" } } } }
+        : {}),
     },
   };
 }

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-11-30T23:00:00Z"
+timestamp: "2026-11-30T23:30:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -63,7 +63,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The real administrator group is confirmed in the live directory (from DG-80)
 - [ ] The security sign-off for the hosted MCP endpoint (G-HOSTED-MCP) is recorded (from DG-82)
 - [ ] Google sign-in on a personal sign-in deployment works in a browser with a real Google OAuth client: an invited address gets an account and an Atlas session, an uninvited one is refused and leaves no account (from DG-397; the browser proof covers password, passkey, sign-out, invitations and account deletion, but no Google client exists for tests)
-- [ ] Before SAML single sign-on is turned on: negative SAML tests against a test SAML provider show that an unsigned assertion, a response signed by another key, a tampered assertion and a replayed assertion are each refused and leave no account (from DG-399; deliverable A ships the SAML plugin code with every SAML route answering 404)
+- [ ] SAML single sign-on works with the organization's real enterprise SAML identity provider: metadata exchange, a signed assertion with the groups attribute, an admitted and a refused person (from DG-399; the negative tests against a local provider are covered by deliverable B1)
 
 ### G-AZURE and G-DEPLOYMENT (live server, ingress, deployed checks, releases)
 

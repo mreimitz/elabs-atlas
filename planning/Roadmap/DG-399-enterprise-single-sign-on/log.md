@@ -1,6 +1,14 @@
 # Enterprise single sign-on over OIDC or SAML Update Log
 
+## 2026-12-01
+
+* **Deliverable B1, rebase onto DG-398 A (supervisor numbering)**: the contract change keeps 1.42.0, now the file's version (the highest number); the DG-401 and DG-398 contract tests and the four version pins hand the exact version to B1's test. The adapter keeps DG-398's invitation accept route and password reset beside the SAML routes. Review round 1 PASS (opus); lead revert proofs: the provider-table test fails with the fix reverted, and all 25 SAML tests fail with the server and contract files at the base.
+
 ## 2026-11-30
+
+* **Deliverable A on PostgreSQL, found by B1's database run**: with the single sign-on keys set, A's engine declared the plugin's provider table, which Atlas never creates, so the engine's schema check on PostgreSQL refused every sign-in route (503); the default deployment, without those keys, is unaffected. B1 drops that table from the declared schema (test: the engine expects exactly the tables Atlas creates). SSO must not be switched on before B1 lands (supervisor decision 2026-11-30: A lands as is, single sign-on stays off by default).
+
+* **Deliverable B1, branch wp/DG-399-b1**: SAML single sign-on from environment keys, service-provider initiated, through the same plugin, group admission and break-glass as A. Local negative tests run the real samlify validation through the assertion consumer service against a provider on 127.0.0.1 (unsigned, another key, tampered, replayed, unsolicited or wrong InResponseTo, wrong audience or issuer, XML signature wrapping by an injected assertion and by a moved signature), each refused with no rows; the DG-456 line for them is removed, and interoperation with a real enterprise provider stays in DG-456. A SAML-mode conformance fixture joins the conformance suite. The PostgreSQL suite adds OIDC and SAML admission, refusal, the re-check after a refusal of a known person, and the break-glass audit row, as the runtime role. API contract 1.42.0 adds the assertion consumer service and the metadata to the auth MCP exclusion. No migration and no new grant.
 
 * **Deliverable A, rebase onto DG-401 slice A (supervisor numbering)**: the migration is 113 (111 and 112 belong to DG-479 and DG-401); the contract change keeps its reserved number 1.33.0 while the file's version stays DG-401's 1.40.0.
 

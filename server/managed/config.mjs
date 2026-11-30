@@ -55,11 +55,14 @@ export const BETTER_AUTH_GOOGLE_ENVIRONMENT = Object.freeze({
   clientSecret: "ATLAS_AUTH_GOOGLE_CLIENT_SECRET",
 });
 /**
- * The Better Auth kind's optional single sign-on provider (DG-399, OIDC):
- * environment keys only until the stored settings of DG-401. The four
- * required keys turn it on together; with none set the deployment has no
- * single sign-on; any other combination stops the start naming the first
- * missing required key (loadManagedConfig). Group lists are comma-separated.
+ * The Better Auth kind's optional single sign-on provider (DG-399):
+ * environment keys only until the stored settings of DG-401.
+ * `ATLAS_AUTH_SSO_PROTOCOL` picks OIDC (the default) or SAML (`saml`, B1).
+ * The protocol's four required keys turn it on together; with none set the
+ * deployment has no single sign-on; any other combination, an unknown
+ * protocol or a key of the other protocol stops the start naming the key
+ * (loadManagedConfig), never a value. Group lists are comma-separated; in
+ * SAML mode the groups claim names the assertion attribute.
  * Read only with that kind; they never select identity.
  */
 export const BETTER_AUTH_SSO_ENVIRONMENT = Object.freeze({
@@ -69,13 +72,35 @@ export const BETTER_AUTH_SSO_ENVIRONMENT = Object.freeze({
   admissionGroups: "ATLAS_AUTH_SSO_ADMISSION_GROUPS",
   administratorGroups: "ATLAS_AUTH_SSO_ADMIN_GROUPS",
   groupsClaim: "ATLAS_AUTH_SSO_GROUPS_CLAIM",
+  protocol: "ATLAS_AUTH_SSO_PROTOCOL",
+  samlEntryPoint: "ATLAS_AUTH_SSO_SAML_ENTRY_POINT",
+  samlIdpCert: "ATLAS_AUTH_SSO_SAML_IDP_CERT",
+  samlIdpEntityId: "ATLAS_AUTH_SSO_SAML_IDP_ENTITY_ID",
 });
-const SSO_REQUIRED = Object.freeze([
-  "issuer",
-  "clientId",
-  "clientSecret",
-  "admissionGroups",
-]);
+const SSO_REQUIRED = Object.freeze({
+  oidc: Object.freeze([
+    "issuer",
+    "clientId",
+    "clientSecret",
+    "admissionGroups",
+  ]),
+  saml: Object.freeze([
+    "samlEntryPoint",
+    "samlIdpCert",
+    "samlIdpEntityId",
+    "admissionGroups",
+  ]),
+});
+// The keys only one protocol reads; the other protocol refuses them.
+const SSO_ONLY = Object.freeze({
+  oidc: Object.freeze(["issuer", "clientId", "clientSecret"]),
+  saml: Object.freeze(["samlEntryPoint", "samlIdpCert", "samlIdpEntityId"]),
+});
+// The protocol the keys select: `oidc` when ATLAS_AUTH_SSO_PROTOCOL is unset.
+const ssoProtocol = (env) => {
+  const value = env[BETTER_AUTH_SSO_ENVIRONMENT.protocol];
+  return value === undefined || value === "" ? "oidc" : value;
+};
 const ssoList = (value) =>
   value
     .split(",")
@@ -335,18 +360,28 @@ function servicesFrom(env) {
           clientId: env[BETTER_AUTH_GOOGLE_ENVIRONMENT.clientId],
           clientSecret: env[BETTER_AUTH_GOOGLE_ENVIRONMENT.clientSecret],
         };
-      // DG-399: single sign-on, when all four required keys are set (a
-      // partial set already stopped the start in loadManagedConfig).
+      // DG-399: single sign-on, when the protocol's four required keys are
+      // set (a partial set already stopped the start in loadManagedConfig).
+      const protocol = ssoProtocol(env);
       if (
-        SSO_REQUIRED.every((key) =>
+        SSO_REQUIRED[protocol]?.every((key) =>
           present(env[BETTER_AUTH_SSO_ENVIRONMENT[key]]),
         )
       ) {
         const sso = BETTER_AUTH_SSO_ENVIRONMENT;
         identity.sso = {
-          issuer: env[sso.issuer],
-          clientId: env[sso.clientId],
-          clientSecret: env[sso.clientSecret],
+          ...(protocol === "saml"
+            ? {
+                protocol,
+                entryPoint: env[sso.samlEntryPoint],
+                idpCert: env[sso.samlIdpCert],
+                idpEntityId: env[sso.samlIdpEntityId],
+              }
+            : {
+                issuer: env[sso.issuer],
+                clientId: env[sso.clientId],
+                clientSecret: env[sso.clientSecret],
+              }),
           admissionGroups: ssoList(env[sso.admissionGroups]),
           administratorGroups: present(env[sso.administratorGroups])
             ? ssoList(env[sso.administratorGroups])
@@ -622,18 +657,38 @@ export function loadManagedConfig(env = process.env) {
         `${missing} is not set. Sign-in with Google needs both ATLAS_AUTH_GOOGLE_CLIENT_ID and ATLAS_AUTH_GOOGLE_CLIENT_SECRET; set ${missing}, or unset ${set[0]} for email and password only.`,
       );
     }
-    // DG-399: single sign-on needs its four required keys together; an
-    // optional key alone is a half-done setup too. Names the first missing
-    // required key, never a value.
+    // DG-399: single sign-on needs its protocol's four required keys
+    // together; an optional key alone is a half-done setup too. Names the
+    // first missing required key, never a value.
     const ssoSet = Object.values(BETTER_AUTH_SSO_ENVIRONMENT).filter((name) =>
       present(env[name]),
     );
-    const ssoMissing = SSO_REQUIRED.map(
-      (key) => BETTER_AUTH_SSO_ENVIRONMENT[key],
-    ).find((name) => !present(env[name]));
+    const protocol = ssoProtocol(env);
+    const protocolKey = BETTER_AUTH_SSO_ENVIRONMENT.protocol;
+    if (protocol !== "oidc" && protocol !== "saml")
+      throw new Error(
+        `${protocolKey} must be oidc or saml. Set it to saml for single sign-on over SAML, or unset it for OpenID Connect.`,
+      );
+    const other = protocol === "saml" ? "oidc" : "saml";
+    const foreign = SSO_ONLY[other]
+      .map((key) => BETTER_AUTH_SSO_ENVIRONMENT[key])
+      .find((name) => present(env[name]));
+    if (foreign && protocol === "oidc")
+      throw new Error(
+        `${protocolKey} is not set to saml. ${foreign} is a SAML key; set ${protocolKey}=saml for single sign-on over SAML, or unset every ATLAS_AUTH_SSO_SAML_ key.`,
+      );
+    if (foreign)
+      throw new Error(
+        `${foreign} is an OpenID Connect key and ${protocolKey} is saml; unset ${foreign}, or unset ${protocolKey} for OpenID Connect.`,
+      );
+    const ssoMissing = SSO_REQUIRED[protocol]
+      .map((key) => BETTER_AUTH_SSO_ENVIRONMENT[key])
+      .find((name) => !present(env[name]));
     if (ssoSet.length && ssoMissing)
       throw new Error(
-        `${ssoMissing} is not set. Single sign-on needs ATLAS_AUTH_SSO_ISSUER, ATLAS_AUTH_SSO_CLIENT_ID, ATLAS_AUTH_SSO_CLIENT_SECRET and ATLAS_AUTH_SSO_ADMISSION_GROUPS; set ${ssoMissing}, or unset every ATLAS_AUTH_SSO_ key for no single sign-on.`,
+        protocol === "saml"
+          ? `${ssoMissing} is not set. Single sign-on over SAML needs ATLAS_AUTH_SSO_SAML_ENTRY_POINT, ATLAS_AUTH_SSO_SAML_IDP_CERT, ATLAS_AUTH_SSO_SAML_IDP_ENTITY_ID and ATLAS_AUTH_SSO_ADMISSION_GROUPS; set ${ssoMissing}, or unset every ATLAS_AUTH_SSO_ key for no single sign-on.`
+          : `${ssoMissing} is not set. Single sign-on needs ATLAS_AUTH_SSO_ISSUER, ATLAS_AUTH_SSO_CLIENT_ID, ATLAS_AUTH_SSO_CLIENT_SECRET and ATLAS_AUTH_SSO_ADMISSION_GROUPS; set ${ssoMissing}, or unset every ATLAS_AUTH_SSO_ key for no single sign-on.`,
       );
   }
   // DG-398 (owner 2026-11-21): every deployment admits by exactly one form,

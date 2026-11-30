@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import { IdentityError } from "./identity-errors.mjs";
 
 export const objectIdPattern =
@@ -271,8 +272,10 @@ const AUTH_SECRET_MAX = 1024;
  * clientId, clientSecret, admissionGroups, administratorGroups, groupsClaim}
  * from the ATLAS_AUTH_SSO_* keys; null without): an https issuer (loopback
  * http only in development), at least one admission group, and the groups
- * claim (default `groups`). An Entra setting given beside it (tenant, client,
- * groups) is refused, so a mixed configuration never starts.
+ * claim (default `groups`); or over SAML (B1, `protocol: "saml"`, with
+ * `entryPoint`, `idpCert` and `idpEntityId` instead of the client). An Entra
+ * setting given beside it (tenant, client, groups) is refused, so a mixed
+ * configuration never starts.
  */
 export function validateBetterAuthIdentityConfig(input) {
   return validateBetterAuth(input, false);
@@ -442,6 +445,11 @@ function validateBetterAuth(input, development) {
  */
 function validateSso(input, development) {
   if (input === undefined || input === null) return null;
+  if (input?.protocol === "saml") return validateSamlSso(input, development);
+  if (input?.protocol === "oidc") {
+    const { protocol: _oidc, ...oidc } = input;
+    return validateSso(oidc, development);
+  }
   const {
     issuer,
     clientId,
@@ -478,23 +486,97 @@ function validateSso(input, development) {
     )
   )
     throw 0;
-  const groups = (list, min) => {
-    if (
-      !Array.isArray(list) ||
-      list.length < min ||
-      list.length > SSO_MAX_GROUPS ||
-      !list.every((group) => typeof group === "string" && SSO_GROUP.test(group))
-    )
-      throw 0;
-    return Object.freeze([...new Set(list)]);
-  };
   if (typeof groupsClaim !== "string" || !SSO_CLAIM.test(groupsClaim)) throw 0;
   return Object.freeze({
+    protocol: "oidc",
     issuer,
     clientId,
     clientSecret,
-    admissionGroups: groups(admissionGroups, 1),
-    administratorGroups: groups(administratorGroups, 0),
+    admissionGroups: ssoGroups(admissionGroups, 1),
+    administratorGroups: ssoGroups(administratorGroups, 0),
+    groupsClaim,
+  });
+}
+
+// A directory group list: `min` to SSO_MAX_GROUPS values, duplicates dropped.
+function ssoGroups(list, min) {
+  if (
+    !Array.isArray(list) ||
+    list.length < min ||
+    list.length > SSO_MAX_GROUPS ||
+    !list.every((group) => typeof group === "string" && SSO_GROUP.test(group))
+  )
+    throw 0;
+  return Object.freeze([...new Set(list)]);
+}
+
+// The IdP signing certificate as PEM: a PEM block or its bare base64 body
+// (one environment line), a parseable X.509 certificate, at most 16384
+// characters.
+const SAML_CERT_MAX = 16384;
+function samlCertificate(value) {
+  if (typeof value !== "string" || value.length > SAML_CERT_MAX) throw 0;
+  const body = value
+    .replace(/-----BEGIN CERTIFICATE-----/, "")
+    .replace(/-----END CERTIFICATE-----/, "")
+    .replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(body)) throw 0;
+  const pem = `-----BEGIN CERTIFICATE-----\n${body.match(/.{1,64}/g).join("\n")}\n-----END CERTIFICATE-----\n`;
+  new X509Certificate(pem);
+  return pem;
+}
+
+/**
+ * DG-399 B1: single sign-on over SAML (service-provider initiated only):
+ * `entryPoint` (the identity provider's single sign-on URL: https without
+ * credentials, query or fragment; a loopback http URL only in development),
+ * `idpCert` (its signing certificate), `idpEntityId` (its entity ID, 1 to
+ * 1024 characters without space or control character), the same group lists
+ * as OIDC and `groupsClaim`, here the assertion attribute that lists the
+ * person's groups (default `groups`).
+ */
+function validateSamlSso(input, development) {
+  const {
+    protocol,
+    entryPoint,
+    idpCert,
+    idpEntityId,
+    admissionGroups,
+    administratorGroups = [],
+    groupsClaim = "groups",
+    ...rest
+  } = input;
+  if (protocol !== "saml" || Object.keys(rest).length) throw 0;
+  if (typeof entryPoint !== "string" || entryPoint.length > 1024) throw 0;
+  const url = new URL(entryPoint);
+  const loopback =
+    development &&
+    url.protocol === "http:" &&
+    LOOPBACK_ORIGIN_HOSTS.includes(url.hostname);
+  if (
+    (url.protocol !== "https:" && !loopback) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    url.href.replace(/\/$/, "") !== entryPoint.replace(/\/$/, "")
+  )
+    throw 0;
+  if (
+    typeof idpEntityId !== "string" ||
+    idpEntityId.length < 1 ||
+    idpEntityId.length > 1024 ||
+    /[\s\p{Cc}]/u.test(idpEntityId)
+  )
+    throw 0;
+  if (typeof groupsClaim !== "string" || !SSO_CLAIM.test(groupsClaim)) throw 0;
+  return Object.freeze({
+    protocol: "saml",
+    entryPoint,
+    idpCert: samlCertificate(idpCert),
+    idpEntityId,
+    admissionGroups: ssoGroups(admissionGroups, 1),
+    administratorGroups: ssoGroups(administratorGroups, 0),
     groupsClaim,
   });
 }

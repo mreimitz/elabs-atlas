@@ -17813,8 +17813,8 @@
                 "properties": {
                   "providerId": {
                     "type": "string",
-                    "const": "oidc",
-                    "description": "The deployment's one single sign-on provider (SSO_PROVIDER_ID)."
+                    "enum": ["oidc", "saml"],
+                    "description": "The deployment's one single sign-on provider: oidc (SSO_PROVIDER_ID) when ATLAS_AUTH_SSO_PROTOCOL is unset or oidc, saml (SAML_PROVIDER_ID) when it is saml. The other value is 400 invalid-request."
                   },
                   "callbackURL": {
                     "type": "string",
@@ -17828,7 +17828,7 @@
         },
         "responses": {
           "200": {
-            "description": "The engine's answer with the identity provider's authorization URL (`url`: the authorization code flow with PKCE, scopes openid, email and profile, redirect_uri the callback below); the page navigates there. Sets the engine's encrypted OAuth state cookie (Path=/api/identity/better-auth/, SameSite=Lax), as for Google.",
+            "description": "The engine's answer with the identity provider's authorization URL (`url`: the authorization code flow with PKCE, scopes openid, email and profile, redirect_uri the callback below); the page navigates there. Sets the engine's encrypted OAuth state cookie (Path=/api/identity/better-auth/, SameSite=Lax), as for Google. In SAML mode (DG-399 B1) `url` is the identity provider's sign-on URL with a deflated AuthnRequest (HTTP-Redirect binding, unsigned) and its RelayState, and the cookie is the engine's relay-state cookie (Secure, HttpOnly, SameSite=None so the provider's cross-site POST to the assertion consumer service carries it, Path=/api/identity/better-auth/, 10 minutes).",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -17853,7 +17853,7 @@
             }
           },
           "400": {
-            "description": "Atlas: invalid-request for any body other than exactly {providerId:\"oidc\", callbackURL:<bridge>?state=<state>}. The engine: a body it refuses. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "description": "Atlas: invalid-request for any body other than exactly {providerId:<the configured protocol, oidc or saml>, callbackURL:<bridge>?state=<state>}. The engine: a body it refuses. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17937,8 +17937,189 @@
             "$ref": "#/components/responses/Error503"
           }
         },
-        "x-auth-protocol-exception": "Identity engine endpoint (contract D6): starts the single sign-on authorization code flow with the configured OIDC provider; proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
-        "description": "DG-399 deliverable A. Starts single sign-on with the deployment's one OpenID Connect identity provider (@better-auth/sso, pinned exactly to the engine's version; provider ID oidc). Only when ATLAS_AUTH_SSO_ISSUER, ATLAS_AUTH_SSO_CLIENT_ID, ATLAS_AUTH_SSO_CLIENT_SECRET and ATLAS_AUTH_SSO_ADMISSION_GROUPS are all set; with none 404 not-found, and with a partial set the server does not start. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. A body over 16384 bytes is 413 request-too-large. Atlas validates the body and sends the engine its own JSON body; it forwards only the Cookie, Origin and User-Agent headers plus its own X-Atlas-Client-Address and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. The engine owns the response body and its own error bodies. The plugin's other routes (provider management, domain verification, the shared callback and every SAML route) are 404 before the engine. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (docs/managed-identity.md \"Single sign-on over OIDC\")."
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6): starts single sign-on with the configured provider (the OIDC authorization code flow, or a SAML AuthnRequest); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-399 deliverable A. Starts single sign-on with the deployment's one OpenID Connect identity provider (@better-auth/sso, pinned exactly to the engine's version; provider ID oidc). Only when ATLAS_AUTH_SSO_ISSUER, ATLAS_AUTH_SSO_CLIENT_ID, ATLAS_AUTH_SSO_CLIENT_SECRET and ATLAS_AUTH_SSO_ADMISSION_GROUPS are all set; with none 404 not-found, and with a partial set the server does not start. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. A body over 16384 bytes is 413 request-too-large. Atlas validates the body and sends the engine its own JSON body; it forwards only the Cookie, Origin and User-Agent headers plus its own X-Atlas-Client-Address and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. The engine owns the response body and its own error bodies. The plugin's other routes (provider management, domain verification, the shared callback and every SAML route) are 404 before the engine. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (docs/managed-identity.md \"Single sign-on over OIDC\"). DG-399 deliverable B1: with ATLAS_AUTH_SSO_PROTOCOL=saml the provider is SAML 2.0 (provider ID saml; ATLAS_AUTH_SSO_SAML_ENTRY_POINT, ATLAS_AUTH_SSO_SAML_IDP_CERT, ATLAS_AUTH_SSO_SAML_IDP_ENTITY_ID and ATLAS_AUTH_SSO_ADMISSION_GROUPS), service-provider initiated only; docs/managed-identity.md \"Single sign-on over SAML\"."
+      }
+    },
+    "/api/identity/better-auth/sso/saml2/sp/acs/saml": {
+      "post": {
+        "operationId": "betterAuthSamlAcs",
+        "summary": "betterAuthSamlAcs",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-399",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "description": "The identity provider's HTTP-POST binding form: exactly these two fields, each once. Atlas re-encodes them and sends the engine only this form.",
+                "required": ["SAMLResponse", "RelayState"],
+                "additionalProperties": false,
+                "properties": {
+                  "SAMLResponse": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9+/=\\r\\n]+$",
+                    "description": "The base64 SAML Response."
+                  },
+                  "RelayState": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                    "description": "The engine's relay state from the sign-in start; it must equal the state in the engine's relay-state cookie."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "302": {
+            "description": "The engine's redirect. Success: its session cookie is set and Location is the bridge (GET /api/identity/better-auth/bridge?state=…), which continues as for a password sign-in to the standard three Atlas cookies. Failure (no or another relay-state cookie, an unsigned or wrongly signed response or assertion, a response changed after signing, more than one assertion, a wrong audience or issuer, an expired assertion, an unsolicited response or an InResponseTo that is not an open request of this server, a replayed assertion, a person in no admission or administrator group, an email that already belongs to another engine user): Location is GET /api/identity/better-auth/error?error=<engine code>, no session cookie, no engine or Atlas row for a new person; error answers 303 /#signin-refused, or /#signin-method-taken for account_not_linked.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The engine's session cookie on success, and the cleared relay-state cookie; never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Atlas: invalid-request for any body other than a form (application/x-www-form-urlencoded) of exactly SAMLResponse and RelayState, each once and of the patterns above. The engine: a body it refuses. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "description": "request-too-large: a body over 787456 bytes (three times the engine's 262144-byte response limit for base64 and form encoding, plus 1024), declared in Content-Length or sent; the connection is closed. Before the engine sees the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The engine's own rate limit, per client address and path. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6): the SAML assertion consumer service of the single sign-on provider (HTTP-POST binding; the response and its one assertion signed by the configured certificate, the audience this server's entity ID, InResponseTo an open request this server issued, each assertion ID used once); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-399 deliverable B1. The assertion consumer service URL of the SAML provider: register `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/sso/saml2/sp/acs/saml` (SAML_ACS_PATH) with entity ID `${ATLAS_PUBLIC_ORIGIN}/api/identity/better-auth/sso/saml2/sp/metadata?providerId=saml` (docs/managed-identity.md \"Single sign-on over SAML\"). Only when ATLAS_AUTH_SSO_PROTOCOL=saml; otherwise 404. Service-provider initiated only: an unsolicited (identity-provider initiated) response is refused. Atlas admits the person by the groups in the signed assertion's groups attribute (ATLAS_AUTH_SSO_GROUPS_CLAIM, default groups; one value or many), as for OIDC; a refused new person leaves no engine user, account or Atlas row, and a refused sign-in of a known person deletes auth.\"atlasSsoMember\". Atlas trusts no email verification and keeps no assertion. A cross-site POST from the provider's page, so no Origin rule (the only identity POST without one): the engine's relay-state cookie, the consumed request ID and the signature bind it to the browser and the request that started it. Atlas forwards only the re-encoded form plus the Cookie and User-Agent headers and its own X-Atlas-Client-Address. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+      }
+    },
+    "/api/identity/better-auth/sso/saml2/sp/metadata": {
+      "get": {
+        "operationId": "betterAuthSamlMetadata",
+        "summary": "betterAuthSamlMetadata",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-399",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "query",
+            "required": true,
+            "description": "The SAML provider; exactly the query ?providerId=saml, anything else is 404.",
+            "schema": {
+              "type": "string",
+              "const": "saml"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The service provider's SAML metadata: the entity ID, the assertion consumer service (HTTP-POST) and that assertions must be signed. Public by design; it names no person and no secret.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "description": "The engine's own rate limit, per client address and path. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6): the SAML service provider metadata, which the provider's administrator imports; grants no authority.",
+        "description": "DG-399 deliverable B1. The SAML service provider metadata at the entity ID URL. Only when ATLAS_AUTH_SSO_PROTOCOL=saml and the query is exactly ?providerId=saml; otherwise 404 before the engine. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (docs/managed-identity.md \"Single sign-on over SAML\")."
       }
     },
     "/api/identity/better-auth/sso/callback/oidc": {
@@ -49515,7 +49696,9 @@
             "betterAuthPasskeyRegistration",
             "betterAuthRequestPasswordReset",
             "betterAuthResetPassword",
-            "betterAuthAcceptInvitation"
+            "betterAuthAcceptInvitation",
+            "betterAuthSamlAcs",
+            "betterAuthSamlMetadata"
           ]
         },
         {

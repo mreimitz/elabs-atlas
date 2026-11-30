@@ -33,6 +33,7 @@ import {
   fakeBetterAuthEngine,
   withEngineSessions,
 } from "./helpers/better-auth-fake.mjs";
+import { keyWithCertificate } from "./helpers/saml-certificate.mjs";
 import {
   IDENTITY_CAPABILITIES,
   IDENTITY_PROVIDER_KINDS,
@@ -435,13 +436,20 @@ function developmentFixture() {
   };
 }
 
+// DG-399 B1: one identity provider certificate for the SAML fixture.
+let samlPem;
+const samlCertificate = () =>
+  (samlPem ??= keyWithCertificate("Conformance IdP").pem);
+
 // DG-397: the Better Auth adapter over an engine in memory (the real engine
 // runs in scripts/integration/managed-better-auth.test.mjs). The owner
 // account is the person; an invitee is an engine account without owner.
 // `sso` (DG-399, contract D criterion 3 in OIDC mode): the same adapter with
 // single sign-on configured; the person is one a mapped group admitted, and
 // losing them is the engine's member row going (a refused later sign-in),
-// read by the real directory rather than the injected fault.
+// read by the real directory rather than the injected fault. `sso: "saml"`
+// (DG-399 B1) is the same over SAML: the engine's sign-in is a different
+// protocol, the adapter's admission and directory are the same.
 function betterAuthFixture({ sso = false } = {}) {
   let now = Date.UTC(2026, 10, 2, 8, 0, 0);
   const clock = () => now;
@@ -453,16 +461,26 @@ function betterAuthFixture({ sso = false } = {}) {
   );
   const config = betterAuthIdentityAdapter.validateConfig(
     betterAuthInput(
-      sso
+      sso === "saml"
         ? {
             sso: {
-              issuer: "https://idp.example.test",
-              clientId: "atlas",
-              clientSecret: "client-secret",
+              protocol: "saml",
+              entryPoint: "https://idp.example.test/saml/sso",
+              idpCert: samlCertificate(),
+              idpEntityId: "https://idp.example.test/saml",
               admissionGroups: ["atlas-users"],
             },
           }
-        : {},
+        : sso
+          ? {
+              sso: {
+                issuer: "https://idp.example.test",
+                clientId: "atlas",
+                clientSecret: "client-secret",
+                admissionGroups: ["atlas-users"],
+              },
+            }
+          : {},
     ),
   );
   const identity = assembleIdentity({
@@ -547,6 +565,11 @@ const fixtures = [
   ["development", "development", developmentFixture],
   ["better-auth", "better-auth", () => betterAuthFixture()],
   ["better-auth sso", "better-auth", () => betterAuthFixture({ sso: true })],
+  [
+    "better-auth sso saml",
+    "better-auth",
+    () => betterAuthFixture({ sso: "saml" }),
+  ],
 ];
 
 test("every registered kind has a conformance fixture here", () => {

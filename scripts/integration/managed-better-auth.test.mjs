@@ -24,6 +24,14 @@
 // B1b: migration 107 adds auth.passkey (nothing in public), and the owner
 // registers a passkey through Atlas's routes and signs in with it as the
 // runtime role: three cookies, no engine session left, the counter moved.
+// DG-399 (deliverables A and B1): single sign-on over OIDC and SAML as the
+// runtime role, against test providers on 127.0.0.1 (scripts/tests/helpers/
+// oidc-provider.mjs and saml-idp.mjs): admission by directory groups writes
+// the engine user, account, auth."atlasSsoMember" and the Atlas subject, a
+// refusal writes none, a known person refused loses the member row and, at
+// the next re-check, their session and key; the SAML request and assertion
+// IDs live in auth.verification under its runtime grants; the owner's
+// password sign-in is the audited break-glass.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -32,17 +40,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { hashPassword } from "better-auth/crypto";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import {
   BETTER_AUTH_OWNER_GROUP,
   validateBetterAuthIdentityConfig,
+  validateDevelopmentBetterAuthIdentityConfig,
 } from "../../server/managed/identity-config.mjs";
 import {
   ENGINE_CLIENT_ADDRESS_HEADER,
   betterAuthOptions,
   createBetterAuthEngine,
   createBetterAuthIdentity,
+  createBreakGlassAudit,
   createEmailInvitationAdmission,
   createPasswordResetSignOut,
 } from "../../server/managed/identity-port/better-auth.mjs";
@@ -61,6 +72,14 @@ import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs
 import { createMail } from "../../server/managed/mail.mjs";
 import { betterAuthInput } from "../tests/helpers/better-auth-fake.mjs";
 import { readRuntimeGrants } from "../tests/helpers/runtime-grants.mjs";
+import { startOidcProvider } from "../tests/helpers/oidc-provider.mjs";
+import {
+  IDP_ENTITY_ID,
+  SAML_TEST_ORIGIN,
+  responseXml,
+  signAssertion,
+  startIdp,
+} from "../tests/helpers/saml-idp.mjs";
 import {
   authenticator,
   b64,
@@ -425,9 +444,10 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
           },
           { create: [], add: [] },
         );
-        // DG-399: with single sign-on the plugin's own provider table is
-        // planned but never created: Atlas configures its one provider from
-        // the environment (defaultSSO), so the engine never reads that table;
+        // DG-399: with single sign-on the engine plans nothing either. Atlas
+        // configures its one provider from the environment (defaultSSO) and
+        // drops the plugin's provider table from the schema it declares, so
+        // the engine's schema check on PostgreSQL finds no missing table;
         // Atlas's member table (113) needs nothing more.
         const { sso } = await import("@better-auth/sso");
         const withSso = validateBetterAuthIdentityConfig(
@@ -451,7 +471,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
               Object.keys(x.fields),
             ]),
           },
-          { create: ["ssoProvider"], add: [] },
+          { create: [], add: [] },
         );
       } finally {
         await pool.end();
@@ -1558,6 +1578,431 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       assert.equal(
         (await engineSignIn(OWNER.email, "owner-password-after-reset")).status,
         200,
+      );
+    },
+  );
+
+  // DG-399 (deliverables A and B1, criteria 2 and 4): single sign-on through
+  // the engine as the runtime role, against the test OIDC provider and the
+  // test SAML provider on 127.0.0.1. Admission by directory groups writes
+  // the engine user, its account, auth."atlasSsoMember" and the Atlas
+  // subject; a refusal writes none of them; a later refusal of a known
+  // person deletes the member row, so the next re-check ends their session
+  // and key; the owner's password sign-in is the audited break-glass.
+  await t.test(
+    "single sign-on as the runtime role: OIDC and SAML admit by groups, a refusal writes nothing, a known person refused loses access at the next re-check, the owner's password sign-in is audited",
+    async (st) => {
+      const SSO_ORIGIN = SAML_TEST_ORIGIN;
+      const PREFIX = "/api/identity/better-auth";
+      const SSO_GROUPS = {
+        admissionGroups: ["atlas-users"],
+        administratorGroups: ["atlas-admins"],
+      };
+      const client = { clientId: "atlas-sso-db", clientSecret: "sso-db" };
+      const provider = await startOidcProvider(st, client);
+      const idp = await startIdp(st);
+      const ssoInput = (sso) =>
+        betterAuthInput({
+          origin: SSO_ORIGIN,
+          callbackUrl: `${SSO_ORIGIN}/api/auth/callback`,
+          sso,
+        });
+      const assemble = (sso) => {
+        const ssoConfig = validateDevelopmentBetterAuthIdentityConfig(
+          ssoInput(sso),
+        );
+        assert.equal(ssoConfig.tenantId, config.tenantId);
+        // As composition builds it: the break-glass audit over the store.
+        const realEngine = createBetterAuthEngine({
+          config: ssoConfig,
+          database: { connectionString: runtimeUrl, ssl: false },
+          breakGlass: createBreakGlassAudit({
+            store,
+            tenantId: ssoConfig.tenantId,
+          }),
+        });
+        // The adapter answers any uncoded engine error as a bare 503: a
+        // thrown error or a 5xx answer is printed here (silent when green),
+        // then passed on unchanged. It found the missing provider table.
+        const ssoEngine = Object.freeze({
+          ...realEngine,
+          async handle(request) {
+            try {
+              const answer = await realEngine.handle(request);
+              if (answer.status >= 500)
+                console.error(
+                  "single sign-on engine answer",
+                  request.method,
+                  new URL(request.url).pathname,
+                  answer.status,
+                  await answer.clone().text(),
+                );
+              return answer;
+            } catch (error) {
+              console.error(
+                "single sign-on engine threw",
+                request.method,
+                new URL(request.url).pathname,
+                {
+                  message: error?.message,
+                  code: error?.code,
+                  status: error?.status ?? error?.statusCode,
+                  body: error?.body,
+                  cause: error?.cause,
+                },
+                error?.stack,
+              );
+              throw error;
+            }
+          },
+        });
+        cleanups.push(() => ssoEngine.close());
+        const ssoIdentity = createBetterAuthIdentity({
+          config: ssoConfig,
+          store,
+          clock,
+          readinessCacheMs: 0,
+          engine: ssoEngine,
+        });
+        const ssoKeys = createApiKeyAuthentication({
+          store,
+          config: ssoConfig,
+          principals: ssoIdentity.principals,
+          pepper,
+          credentialRevocations,
+          clock,
+        });
+        return { ssoConfig, ssoEngine, ssoIdentity, ssoKeys };
+      };
+      const oidc = assemble({
+        issuer: provider.issuer,
+        ...client,
+        ...SSO_GROUPS,
+      });
+      const saml = assemble({
+        protocol: "saml",
+        entryPoint: idp.entryPoint,
+        idpCert: idp.signing.pem,
+        idpEntityId: IDP_ENTITY_ID,
+        ...SSO_GROUPS,
+      });
+      const route = (mode, method, path, options = {}) => {
+        clients += 1;
+        return callRoute(mode.ssoIdentity, method, path, {
+          address: `198.51.100.${clients % 250}`,
+          ...options,
+        });
+      };
+      const start = async (mode, providerId) => {
+        const login = await mode.ssoIdentity.beginLogin({ returnPath: "/" });
+        const state = new URL(login.authorizationUrl).searchParams.get("state");
+        const cookies = jar();
+        const answer = await route(mode, "POST", `${PREFIX}/sign-in/sso`, {
+          headers: {
+            origin: [SSO_ORIGIN],
+            "content-type": ["application/json"],
+          },
+          body: JSON.stringify({
+            providerId,
+            callbackURL: `${PREFIX}/bridge?state=${state}`,
+          }),
+        });
+        assert.equal(answer.status, 200, answer.body);
+        cookies.take(answer.headers["Set-Cookie"]);
+        return {
+          url: JSON.parse(answer.body).url,
+          cookies,
+          state,
+          bindingToken: login.cookies[0].value,
+        };
+      };
+      const oidcSignIn = async (claims) => {
+        const begun = await start(oidc, "oidc");
+        const granted = provider.authorize(begun.url, claims);
+        const answer = await route(
+          oidc,
+          "GET",
+          `${PREFIX}/sso/callback/oidc?code=${granted.code}&state=${granted.state}`,
+          { headers: { cookie: [begun.cookies.header()] } },
+        );
+        begun.cookies.take(answer.headers["Set-Cookie"]);
+        return { ...begun, answer };
+      };
+      const samlPost = (begun, xml, cookie = begun.cookies.header()) =>
+        route(saml, "POST", `${PREFIX}/sso/saml2/sp/acs/saml`, {
+          headers: {
+            "content-type": ["application/x-www-form-urlencoded"],
+            cookie: [cookie],
+          },
+          body: new URLSearchParams({
+            SAMLResponse: Buffer.from(xml).toString("base64"),
+            RelayState: begun.request.relayState,
+          }).toString(),
+        });
+      const samlSignIn = async (person) => {
+        const begun = await start(saml, "saml");
+        begun.request = await idp.receive(begun.url);
+        const xml = signAssertion(
+          responseXml({
+            inResponseTo: begun.request.id,
+            destination: begun.request.acs,
+            ...person,
+          }),
+          idp.signing,
+        );
+        const cookieBefore = begun.cookies.header();
+        const answer = await samlPost(begun, xml, cookieBefore);
+        begun.cookies.take(answer.headers["Set-Cookie"]);
+        return { ...begun, answer, xml, cookieBefore };
+      };
+      const landing = (answer) =>
+        new URL(answer.headers.Location, SSO_ORIGIN).pathname;
+      const admit = async (mode, signedIn) => {
+        assert.equal(signedIn.answer.status, 302, signedIn.answer.body);
+        assert.equal(landing(signedIn.answer), `${PREFIX}/bridge`);
+        const callbackUrl = await mode.ssoIdentity.betterAuth.bridge({
+          state: signedIn.state,
+          bindingToken: signedIn.bindingToken,
+          headers: new Headers({ cookie: signedIn.cookies.header() }),
+        });
+        return tokens(
+          await mode.ssoIdentity.completeLogin({
+            callbackUrl,
+            bindingToken: signedIn.bindingToken,
+          }),
+        );
+      };
+      const rows = async () =>
+        (
+          await db.query(
+            'SELECT (SELECT count(*)::int FROM "auth"."user") AS users, (SELECT count(*)::int FROM "auth"."account") AS accounts, (SELECT count(*)::int FROM "auth"."session") AS sessions, (SELECT count(*)::int FROM "auth"."atlasSsoMember") AS members, (SELECT count(*)::int FROM public.subjects) AS subjects',
+          )
+        ).rows[0];
+      const person = async (email) =>
+        (
+          await db.query(
+            'SELECT u."id", u."atlasOwner", a."providerId", a."accountId", a."accessToken", a."refreshToken", a."idToken", m."administrator" FROM "auth"."user" u LEFT JOIN "auth"."account" a ON a."userId" = u."id" LEFT JOIN "auth"."atlasSsoMember" m ON m."userId" = u."id" WHERE u."email" = $1',
+            [email],
+          )
+        ).rows;
+      const refusedSignIn = async (label, signIn) => {
+        const before = await rows();
+        const { answer } = await signIn();
+        assert.equal(answer.status, 302, `${label}: ${answer.body}`);
+        assert.equal(landing(answer), `${PREFIX}/error`, label);
+        assert.deepEqual(await rows(), before, label);
+      };
+
+      // The runtime grants on auth.verification are what the SAML request
+      // IDs and used assertion IDs need: read, insert, delete, no update.
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT has_table_privilege($1, 'auth.verification', 'SELECT') AS s, has_table_privilege($1, 'auth.verification', 'INSERT') AS i, has_table_privilege($1, 'auth.verification', 'DELETE') AS d, has_table_privilege($1, 'auth.verification', 'UPDATE') AS u",
+            [role],
+          )
+        ).rows[0],
+        { s: true, i: true, d: true, u: false },
+      );
+
+      // OIDC: a person in an admission group is admitted.
+      const olga = {
+        sub: "oidc-sub-db",
+        email: "olga.oidc@example.test",
+        name: "Olga Oidc",
+        groups: ["atlas-users"],
+      };
+      const before = await rows();
+      const olgaTokens = await admit(oidc, await oidcSignIn(olga));
+      const [olgaRow, ...moreOlga] = await person(olga.email);
+      assert.equal(moreOlga.length, 0);
+      assert.deepEqual(
+        { ...olgaRow, id: undefined },
+        {
+          id: undefined,
+          atlasOwner: false,
+          providerId: "oidc",
+          accountId: olga.sub,
+          accessToken: null,
+          refreshToken: null,
+          idToken: null,
+          administrator: false,
+        },
+      );
+      assert.equal(await engineSessions(olgaRow.id), 0);
+      assert.deepEqual(await rows(), {
+        ...before,
+        users: before.users + 1,
+        accounts: before.accounts + 1,
+        members: before.members + 1,
+        subjects: before.subjects + 1,
+      });
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT identity_provider, external_subject FROM public.subjects WHERE object_id = $1",
+            [olgaRow.id],
+          )
+        ).rows,
+        [{ identity_provider: "better-auth", external_subject: null }],
+      );
+      const olgaActor = await oidc.ssoIdentity.authenticate(olgaTokens);
+      assert.equal(olgaActor.objectId, olgaRow.id);
+      const olgaKey = (
+        await keys.create({
+          actor: olgaActor,
+          input: { name: "Laptop", validity: "30d" },
+          requestId: randomUUID(),
+        })
+      ).secret;
+      assert.equal(
+        (
+          await oidc.ssoKeys.authenticateApiKey(olgaKey, {
+            requestId: randomUUID(),
+          })
+        ).id,
+        olgaActor.id,
+      );
+
+      // OIDC: a new person in no mapped group writes nothing.
+      await refusedSignIn("oidc outsider", () =>
+        oidcSignIn({
+          sub: "oidc-sub-outsider",
+          email: "otto.outsider@example.test",
+          name: "Otto Outsider",
+          groups: ["somewhere-else"],
+        }),
+      );
+      assert.deepEqual(await person("otto.outsider@example.test"), []);
+
+      // SAML: a person in an admission group is admitted; the request ID is
+      // consumed and the used assertion ID kept, as the runtime role.
+      const sasha = {
+        nameId: "saml-person-db",
+        email: "sasha.saml@example.test",
+        name: "Sasha Saml",
+        groups: ["atlas-users"],
+      };
+      const samlBefore = await rows();
+      const signedIn = await samlSignIn(sasha);
+      const sashaTokens = await admit(saml, signedIn);
+      const [sashaRow, ...moreSasha] = await person(sasha.email);
+      assert.equal(moreSasha.length, 0);
+      assert.equal(sashaRow.providerId, "saml");
+      assert.equal(sashaRow.accountId, sasha.nameId);
+      assert.equal(sashaRow.administrator, false);
+      assert.equal(sashaRow.accessToken, null);
+      assert.deepEqual(await rows(), {
+        ...samlBefore,
+        users: samlBefore.users + 1,
+        accounts: samlBefore.accounts + 1,
+        members: samlBefore.members + 1,
+        subjects: samlBefore.subjects + 1,
+      });
+      assert.equal(
+        (await saml.ssoIdentity.authenticate(sashaTokens)).objectId,
+        sashaRow.id,
+      );
+      // The same response and relay state cookie posted again sign nobody in.
+      const replayBefore = await rows();
+      const replay = await samlPost(
+        signedIn,
+        signedIn.xml,
+        signedIn.cookieBefore,
+      );
+      assert.equal(replay.status, 302);
+      assert.equal(landing(replay), `${PREFIX}/error`);
+      assert.deepEqual(await rows(), replayBefore);
+
+      // SAML: a new person in no mapped group writes nothing.
+      await refusedSignIn("saml outsider", () =>
+        samlSignIn({
+          nameId: "saml-outsider-db",
+          email: "sven.outsider@example.test",
+          name: "Sven Outsider",
+          groups: ["somewhere-else"],
+        }),
+      );
+      assert.deepEqual(await person("sven.outsider@example.test"), []);
+
+      // OIDC: the known person, now in no mapped group, is refused; the
+      // member row goes, and the next re-check ends the session and the key.
+      const refusedAgain = await oidcSignIn({ ...olga, groups: [] });
+      assert.equal(landing(refusedAgain.answer), `${PREFIX}/error`);
+      assert.equal(
+        (
+          await db.query(
+            'SELECT count(*)::int AS n FROM "auth"."atlasSsoMember" WHERE "userId" = $1',
+            [olgaRow.id],
+          )
+        ).rows[0].n,
+        0,
+      );
+      const { freshForMs } = apiKeyEvidenceTiming(oidc.ssoConfig);
+      offset += Math.max(oidc.ssoConfig.recheckWindowMs, freshForMs) + MINUTE;
+      await assert.rejects(oidc.ssoIdentity.authenticate(olgaTokens), refused);
+      await assert.rejects(
+        oidc.ssoKeys.authenticateApiKey(olgaKey, { requestId: randomUUID() }),
+        refused,
+      );
+      await oidc.ssoIdentity.settleBackgroundRechecks?.();
+
+      // Passwords off: another person's password sign-in is refused and
+      // recorded nowhere; the owner's is the break-glass, audited.
+      const breakGlass = async () =>
+        (
+          await db.query(
+            "SELECT details FROM public.audit WHERE action = 'auth.break-glass.sign-in' ORDER BY created_at",
+          )
+        ).rows.map((row) => row.details);
+      const patId = randomUUID();
+      await db.query(
+        `INSERT INTO "auth"."user" ("id", "name", "email", "emailVerified", "updatedAt") VALUES ($1, 'Pat Password', 'pat.password@example.test', true, now())`,
+        [patId],
+      );
+      await db.query(
+        `INSERT INTO "auth"."account" ("id", "userId", "providerId", "accountId", "password", "updatedAt") VALUES ($1, $2, 'credential', $3, $4, now())`,
+        [randomUUID(), patId, patId, await hashPassword("person-password-123")],
+      );
+      const password = (email, secretValue) =>
+        route(oidc, "POST", `${PREFIX}/sign-in/email`, {
+          headers: {
+            origin: [SSO_ORIGIN],
+            "content-type": ["application/json"],
+          },
+          body: JSON.stringify({ email, password: secretValue }),
+        });
+      const auditBefore = await breakGlass();
+      const pat = await password(
+        "pat.password@example.test",
+        "person-password-123",
+      );
+      assert.notEqual(pat.status, 200, pat.body);
+      assert.equal(await engineSessions(patId), 0);
+      assert.deepEqual(await breakGlass(), auditBefore);
+      const ownerId = (
+        await db.query('SELECT "id" FROM "auth"."user" WHERE "atlasOwner"')
+      ).rows[0].id;
+      // The owner's password as this subtest knows it: the DG-398 reset
+      // subtest before it changes the owner's password.
+      await db.query(
+        `UPDATE "auth"."account" SET "password" = $1 WHERE "userId" = $2 AND "providerId" = 'credential'`,
+        [await hashPassword(OWNER.password), ownerId],
+      );
+      const ownerAnswer = await password(OWNER.email, OWNER.password);
+      assert.equal(ownerAnswer.status, 200, ownerAnswer.body);
+      assert.deepEqual(await breakGlass(), [
+        ...auditBefore,
+        { method: "password" },
+      ]);
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.audit a JOIN public.subjects s ON s.id = a.actor_id WHERE a.action = 'auth.break-glass.sign-in' AND s.object_id = $1",
+            [ownerId],
+          )
+        ).rows[0].n,
+        auditBefore.length + 1,
       );
     },
   );

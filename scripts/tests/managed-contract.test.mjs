@@ -293,9 +293,16 @@ const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   // DG-399: single sign-on over OIDC.
   "betterAuthSignInSso",
   "betterAuthCallbackSso",
+  // DG-399 B1: single sign-on over SAML.
+  "betterAuthSamlAcs",
+  "betterAuthSamlMetadata",
   "betterAuthPasskeySignInOptions",
   "betterAuthPasskeySignIn",
 ]);
+// DG-399 B1: the SAML assertion consumer service is the provider's cross-site
+// POST, so it has no Origin rule; the engine's relay-state cookie, the consumed
+// request ID and the signature bind it to the browser and the request instead.
+const IDENTITY_CROSS_SITE_OPERATIONS = Object.freeze(["betterAuthSamlAcs"]);
 const IDENTITY_SESSION_OPERATIONS = Object.freeze([
   "betterAuthPasskeyRegistrationOptions",
   "betterAuthPasskeyRegistration",
@@ -365,7 +372,9 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
         names,
         IDENTITY_SESSION_OPERATIONS.includes(op.operationId)
           ? ["X-CSRF-Token", "Origin"]
-          : ["Origin"],
+          : IDENTITY_CROSS_SITE_OPERATIONS.includes(op.operationId)
+            ? []
+            : ["Origin"],
         op.operationId,
       );
     } else if (op.path.startsWith(SETUP_PATH_PREFIX)) {
@@ -4010,10 +4019,13 @@ test("authoring, public and review routes have explicit safe response contracts"
     "document.restore",
   );
   for (const op of operations) {
-    // The scheduler trigger takes no Origin (no browser; asserted above).
+    // The scheduler trigger takes no Origin (no browser; asserted above), nor
+    // does the SAML assertion consumer service (the provider's cross-site POST;
+    // asserted above).
     if (
       ["post", "put", "patch", "delete"].includes(op.method) &&
-      !SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId)
+      !SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId) &&
+      !IDENTITY_CROSS_SITE_OPERATIONS.includes(op.operationId)
     )
       assert.ok(
         op.parameters
@@ -5519,7 +5531,7 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
 });
 
 // DG-399 deliverable A (contract 1.33.0, landed after 1.40.0; the exact version is asserted
-// by the DG-401 test above): the engine's single sign-on start and OIDC callback
+// by the DG-399 B1 test below): the engine's single sign-on start and OIDC callback
 // routes, mounted by the identity adapter, public, and excluded from MCP with the auth family.
 test("DG-399 A single sign-on routes: the start and the OIDC callback under the identity prefix", () => {
   const expected = {
@@ -5537,7 +5549,7 @@ test("DG-399 A single sign-on routes: the start and the OIDC callback under the 
   }
 });
 
-// DG-487 (contract 1.34.0, landed after 1.40.0; the DG-401 test pins the version):
+// DG-487 (contract 1.34.0, landed after 1.40.0; the DG-399 B1 test pins the version):
 // GET /api/v1/me/recent, the person's recent work, mounted, session only, the closed models
 // the service answers, and the activity facade's verb recent.
 test("DG-487 recent work: listMyRecent mounted, its query, the closed RecentWork model, and MCP activity recent", () => {
@@ -5646,7 +5658,7 @@ test("DG-487 recent work: listMyRecent mounted, its query, the closed RecentWork
 });
 
 // DG-398 deliverable A (contract 1.36.0, owner decisions 2026-11-21 and 2026-11-30; landed
-// after 1.41.0, so the exact version is asserted by the DG-401 test above): the invitation
+// after 1.41.0; the exact version is asserted by the DG-399 B1 test below): the invitation
 // accept route and the password reset pair under the identity prefix, public and same-origin,
 // answering only Atlas's managed Error; the create answer's delivery and link; all excluded
 // from MCP with the auth family. 1.34.0 and 1.35.0 belong to DG-487 and DG-488.
@@ -5734,4 +5746,65 @@ test("DG-398 A invitation link and password reset: routes, closed shapes, delive
   ]);
   assert.ok(schemas.EmailInvitationCreated.required.includes("delivery"));
   assert.ok(!schemas.EmailInvitationCreated.required.includes("link"));
+});
+
+// DG-399 deliverable B1 (contract 1.42.0): the SAML assertion consumer service
+// and service provider metadata, mounted by the identity adapter, public, and
+// excluded from MCP with the auth family; the MCP tool contract is unchanged.
+test("DG-399 B1 SAML routes: the assertion consumer service and the metadata under the identity prefix", () => {
+  // 1.42.0 landed below DG-401 slice C1's 1.43.0; the exact version is
+  // asserted by the DG-401 setup routes test.
+  const acs =
+    contract.paths["/api/identity/better-auth/sso/saml2/sp/acs/saml"]?.post;
+  const metadata =
+    contract.paths["/api/identity/better-auth/sso/saml2/sp/metadata"]?.get;
+  assert.equal(acs?.operationId, "betterAuthSamlAcs");
+  assert.equal(metadata?.operationId, "betterAuthSamlMetadata");
+  for (const op of [acs, metadata]) {
+    assert.equal(op["x-work-item"], "DG-399");
+    assert.equal(op["x-status"], "implemented");
+    assert.deepEqual(op.security, []);
+    assert.ok(op["x-auth-protocol-exception"], op.operationId);
+  }
+  // The provider's form, exactly two fields; no Origin rule (see above).
+  const form =
+    acs.requestBody.content["application/x-www-form-urlencoded"].schema;
+  assert.deepEqual(Object.keys(acs.requestBody.content), [
+    "application/x-www-form-urlencoded",
+  ]);
+  assert.deepEqual(form.required.sort(), ["RelayState", "SAMLResponse"]);
+  assert.equal(form.additionalProperties, false);
+  assert.deepEqual(acs.parameters, []);
+  assert.deepEqual(Object.keys(acs.responses).sort(), [
+    "302",
+    "400",
+    "404",
+    "413",
+    "429",
+    "503",
+  ]);
+  // The metadata answers only ?providerId=saml.
+  assert.deepEqual(metadata.parameters, [
+    {
+      name: "providerId",
+      in: "query",
+      required: true,
+      description: metadata.parameters[0].description,
+      schema: { type: "string", const: "saml" },
+    },
+  ]);
+  assert.ok(metadata.responses[200].content["application/xml"]);
+  // The start names the configured protocol's provider.
+  assert.deepEqual(
+    contract.paths["/api/identity/better-auth/sign-in/sso"].post.requestBody
+      .content["application/json"].schema.properties.providerId.enum,
+    ["oidc", "saml"],
+  );
+  const auth = contract["x-managed-mcp"].exclusions.excluded.find(
+    (entry) => entry.family === "auth",
+  );
+  for (const operationId of ["betterAuthSamlAcs", "betterAuthSamlMetadata"])
+    assert.ok(auth.operations.includes(operationId), operationId);
+  // The MCP tool contract is the one B1 found (4.18.0 since DG-487).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.18.0");
 });

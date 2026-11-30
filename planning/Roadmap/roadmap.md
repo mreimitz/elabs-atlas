@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T02:49:08Z"
+timestamp: "2026-11-30T03:00:18Z"
 status: "active"
 ---
 
@@ -86,7 +86,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
 * [DG-395-identity-port-with-the](DG-395-identity-port-with-the/item.md) — Identity port with the Entra adapter · `active`
 * [DG-396-subject-key-for-more](DG-396-subject-key-for-more/item.md) — Subject key for more than one identity provider · `active`
-* [DG-397-personal-sign-in-with](DG-397-personal-sign-in-with/item.md) — Personal sign-in with Better Auth · `planned`
+* [DG-397-personal-sign-in-with](DG-397-personal-sign-in-with/item.md) — Personal sign-in with Better Auth · `active`
 * [DG-398-team-sign-in-invite](DG-398-team-sign-in-invite/item.md) — Team sign-in: invite anyone by email · `planned`
 * [DG-399-enterprise-single-sign-on](DG-399-enterprise-single-sign-on/item.md) — Enterprise single sign-on over OIDC or SAML · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
@@ -105,7 +105,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-457-readiness-accepts-a-newer](DG-457-readiness-accepts-a-newer/item.md) — Readiness accepts a newer add-only database schema · `planned`
 * [DG-462-core-tests-under-pack](DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `planned`
-* [DG-472-figure-model-an-object](DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `active`
+* [DG-472-figure-model-an-object](DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `blocked`
 * [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `active`
 * [DG-474-live-figures-assembly-hero](DG-474-live-figures-assembly-hero/item.md) — Live figures: assembly, hero response, turn and zoom · `planned`
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`

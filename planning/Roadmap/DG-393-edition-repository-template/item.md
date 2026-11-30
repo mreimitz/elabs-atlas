@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Edition repository template"
 description: "A small template repository, holding no Atlas source, from which an organization builds its own edition: a declaration file, a Dockerfile on the builder image, the pack, and one deploy folder per target."
 tags: ["roadmap", "DG-393"]
-timestamp: "2026-11-30T14:00:00Z"
+timestamp: "2026-11-30T19:00:00Z"
 status: "active"
 depends_on: ["DG-390", "DG-391", "DG-392"]
 mcp: "n/a: build and packaging, no hosted capability"
@@ -46,7 +46,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 ## Notes
 
 - The template lives in `edition-template/` (declaration, schema, Dockerfile, `.dockerignore`, `build.sh` and `deploy/compose/`). The fixture deploy folder is gone; further deploy targets are later work.
-- Starting point: `scripts/tests/fixtures/edition-repository/` (the compose file there was written, not run).
+- Started from the test fixture `scripts/tests/fixtures/edition-repository/`; its Dockerfile and compose files moved into `edition-template/` and the fixture folder is deleted.
 - Open question 1 of contract C (template as a folder in this repository or as its own repository) is the owner's and is decided before this item starts.
 
 ## Owner decisions (2026-11-21, question round)
@@ -54,6 +54,10 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 - The template is a folder in the Atlas repository that organizations copy; it is tested with every Atlas release.
 - Each organization pushes its edition image to its own registry; the Atlas namespace holds only the core images.
 - Catalog and starter content stay inside the pack, as today.
+
+## Decisions
+
+- 2026-11-30, deploy/compose (lead, fix round 1 of deliverable D): for the compose target the names and addresses (`COMPOSE_PROJECT_NAME`, `EDITION_PORT`, `ATLAS_PUBLIC_ORIGIN`) live in `.env`, which Docker Compose reads and a later deploy kit reads too; `settings.json` names only the target. This narrows contract C4's `settings.json` row ("names and addresses for this target") for compose.
 
 ## Test / gate
 

@@ -132,7 +132,7 @@ export function builderProblems({
   const local = typeof localBuilder === "string" && localBuilder !== "";
   if (edge && !local)
     problems.push(
-      `this builder is the edge build ${facts.version}, not an Atlas release; an edge builder builds only with ATLAS_BUILDER_LOCAL set (build.sh), never under a release tag`,
+      `this builder is the edge build ${facts.version}, not an Atlas release; an edge builder builds only with ATLAS_BUILDER_LOCAL set (build.sh), and its image tag then names the package version it was built from`,
     );
   const matches =
     declared === facts.version ||

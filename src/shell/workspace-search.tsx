@@ -22,10 +22,9 @@ import {
   cn,
   useSidebar,
 } from "@elabs-ai/components-ui";
-import { firstResultElement, focusSoon, workspaceElement } from "./focus";
+import { focusSoon, workspaceElement } from "./focus";
 import {
   consumePendingFocus,
-  isFiltering,
   registerSearchOpener,
   searchActions,
   useSearchFocusToken,
@@ -213,8 +212,8 @@ function FilterSearchField() {
    * `window` listener always runs first in the capture phase (capture goes outside-in: window
    * before document), so calling `preventDefault` here reaches Radix in time for the clear-only
    * first press — on every platform, not only the ones with a sheet, which is also why this is
-   * not just a branch of `onKeyDown` below (a bubble-phase React handler on the input itself
-   * would run too late to pre-empt Radix).
+   * not a React `onKeyDown` on the input (a bubble-phase handler there would run too late to
+   * pre-empt Radix).
    */
   useEffect(() => {
     const onWindowKeyDown = (event: KeyboardEvent) => {
@@ -234,24 +233,6 @@ function FilterSearchField() {
     window.addEventListener("keydown", onWindowKeyDown, true);
     return () => window.removeEventListener("keydown", onWindowKeyDown, true);
   }, [isMobile]);
-
-  /**
-   * ArrowDown / Enter while a query is filtering: jump straight to the top result — the tree
-   * below has already done the matching and ordering, this just reads the DOM row it rendered
-   * first, so there is no second copy of that logic here.
-   */
-  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (
-      isFiltering(query) &&
-      (event.key === "ArrowDown" || event.key === "Enter")
-    ) {
-      const first = firstResultElement();
-      if (!first) return;
-      event.preventDefault();
-      if (event.key === "Enter") first.click();
-      else first.focus();
-    }
-  };
 
   return (
     <>
@@ -286,7 +267,6 @@ function FilterSearchField() {
             onChange={(event) =>
               searchActions.setQuery(event.currentTarget.value)
             }
-            onKeyDown={onKeyDown}
           />
           {query !== "" ? (
             <button

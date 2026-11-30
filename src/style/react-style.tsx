@@ -1,23 +1,15 @@
 import {
   createContext,
   useContext,
-  useEffect,
   useMemo,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useTheme } from "@elabs-ai/components-tokens";
-import { toast } from "@elabs-ai/components-ui";
 import type { ArchDiagram } from "../spec/dialect";
 import { BUILTIN_PROFILES } from "./builtins";
 import { resolveStyle, themeBindingFor } from "./resolve-style";
-import {
-  currentStyleConfig,
-  onStyleConfigChange,
-  styleConfigVersion,
-  styleConfigIssues,
-  watchStyleConfig,
-} from "./config-service";
+import { currentStyleConfig, onStyleConfigChange } from "./config-service";
 import type { ResolvedStyle } from "./types";
 import { LIGHT_THEME } from "../themes/app-theme";
 const fallback = resolveStyle({
@@ -73,22 +65,3 @@ export function DiagramCanvasProvider({
   );
 }
 export const useDiagramCanvas = () => useContext(CanvasContext);
-const CONFIG_LABEL = "Workspace style configuration could not be applied";
-/** Mounted only in the local shell; pure shared pictures and offline viewers own their state. */
-export function StyleConfigBridge() {
-  const revision = useSyncExternalStore(
-    onStyleConfigChange,
-    styleConfigVersion,
-  );
-  useEffect(() => watchStyleConfig(), []);
-  useEffect(() => {
-    const issue = styleConfigIssues()[0];
-    if (issue)
-      toast.error(CONFIG_LABEL, {
-        id: "workspace-style-config",
-        description: issue.message,
-      });
-    else toast.dismiss("workspace-style-config");
-  }, [revision]);
-  return null;
-}

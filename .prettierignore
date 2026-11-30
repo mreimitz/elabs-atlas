@@ -33,8 +33,6 @@ scripts/fixtures/
 pack/*/checks/fixtures/
 # Illustration files the kit gallery writes (DG-183); a test compares them to the builder's output.
 .claude/skills/atlas-illustration/fixtures/*.yaml
-# Golden markup compared byte for byte (scripts/tests/home-landing-markup.test.mjs).
-scripts/tests/fixtures/home-landing-markup/
 scripts/tests/fixtures/web-document-contract/
 scripts/tests/fixtures/profile-descriptor/
 scripts/tests/fixtures/release-notes/

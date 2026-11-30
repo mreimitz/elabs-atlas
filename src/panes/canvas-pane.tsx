@@ -1110,8 +1110,8 @@ function DiagramCanvas({
       const pane = paneRef.current?.querySelector<HTMLElement>(".react-flow");
       return pane ? chromeFit(pane, laid, limits, fittedEdges) : null;
     },
-    // The only writer of `layout-ready-store.ts`: `use-autosave.ts`'s thumbnail waits for this
-    // before reading the canvas, so it never captures a layout mid-flight. Written at the event
+    // The only writer of `layout-ready-store.ts`: its readers wait for this before reading the
+    // canvas, so they never see a layout mid-flight. Written at the event
     // that settles the layout itself, not mirrored from `status` after the fact.
     onSettled: (settledStatus) => {
       if (settledStatus === "error") revealComponent();

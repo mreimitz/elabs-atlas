@@ -30,9 +30,6 @@ test("documentation edits preserve the file and undo across lenses, without weak
     const { registerAuthoringFlush } = await vite.ssrLoadModule(
       "/src/state/authoring-flush.ts",
     );
-    const { workspaceActions } = await vite.ssrLoadModule(
-      "/src/workspace/workspace-store.ts",
-    );
     const { historyActions, installHistory } = await vite.ssrLoadModule(
       "/src/state/history.ts",
     );
@@ -57,9 +54,6 @@ test("documentation edits preserve the file and undo across lenses, without weak
       window.location.hash = "#d/proof.yaml&into=component";
       diagramActions.setDocumentation("Forbidden drill edit");
       assert.equal(diagramStore.get().text, original);
-      window.location.hash = "#v/proof.yaml";
-      diagramActions.setDocumentation("Forbidden published edit");
-      assert.equal(diagramStore.get().text, original);
       window.location.hash = "#d/proof.yaml";
       diagramActions.setDocumentation("Good text");
       const before = diagramStore.get().text;
@@ -70,14 +64,13 @@ test("documentation edits preserve the file and undo across lenses, without weak
       assert.equal(diagramStore.get().text, before);
       diagramActions.setDocumentation("");
       assert.equal(diagramStore.get().text, original);
-      // A failed capture must abort closing, navigation and writes, retaining the editor.
+      // A failed capture must abort closing and navigation, retaining the editor.
       const blocked = registerAuthoringFlush(() => false);
       try {
         modeActions.setMode("view");
         assert.equal(modeStore.get().modes["proof.yaml"], "edit");
         navigate({ kind: "home" });
         assert.equal(window.location.hash, "#d/proof.yaml");
-        assert.equal((await workspaceActions.saveNow()).kind, "failed");
       } finally {
         blocked();
       }

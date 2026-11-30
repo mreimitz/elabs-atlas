@@ -129,7 +129,7 @@ export function EditorPane() {
   const documentationEditor = useRef<DocumentationEditorHandle>(null);
   const route = useRoute();
   const drilling = route.kind === "doc" && Boolean(route.into?.length);
-  const readOnly = drilling || route.kind === "view";
+  const readOnly = drilling;
   const text = useDiagram((s) => s.text);
   const loadCount = useDiagram((s) => s.loadCount);
   const path = useDiagram((s) => s.path);
@@ -142,7 +142,6 @@ export function EditorPane() {
         if (
           section !== "documentation" ||
           drilling ||
-          route.kind === "view" ||
           current.path !== path ||
           current.loadCount !== loadCount
         )
@@ -187,11 +186,7 @@ export function EditorPane() {
           value={section}
           onValueChange={(value) => {
             if (!value || value === section) return;
-            if (
-              section === "documentation" &&
-              !drilling &&
-              route.kind !== "view"
-            ) {
+            if (section === "documentation" && !drilling) {
               try {
                 const latest = documentationEditor.current?.getText();
                 if (latest !== undefined)

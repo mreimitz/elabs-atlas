@@ -19,9 +19,6 @@ export function docTabId(path: string): string {
   return `doc-tab-${path.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 }
 
-/** The attribute on each workspace row (`""` identifies the Diagrams collection root). */
-export const TREE_PATH_ATTR = "data-tree-path";
-
 type Finder = () => HTMLElement | null | undefined;
 
 /** How often to look again, and for how long by default: a store change, a React commit and a
@@ -108,16 +105,6 @@ export function workspaceCovered(): boolean {
 
 export function docTabElement(path: string): HTMLElement | null {
   return document.getElementById(docTabId(path));
-}
-
-/**
- * The first file row on screen. Folder links browse Home, so search must explicitly choose
- * a file when Enter opens the first matching document.
- */
-export function firstResultElement(): HTMLAnchorElement | null {
-  return document.querySelector<HTMLAnchorElement>(
-    `a[${TREE_PATH_ATTR}][data-tree-kind="file"]`,
-  );
 }
 
 /** The tab of the document on screen, if one is. */

@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CanvasShell,
-  ReactFlowProvider,
   useEdgesState,
   useNodesState,
   useReactFlow,
   type Edge,
   type Node,
 } from "../compat/flow";
-import { ThemeProvider, useTheme } from "@elabs-ai/components-tokens";
 import { Text, cn } from "@elabs-ai/components-ui";
 import { archEdgeTypes } from "../edges/edge-types"; // DG-219: no longer on the registry
 import {
-  compileText,
   archRegistry,
   drawnKind,
   type CompiledDiagram,
@@ -26,11 +23,6 @@ import {
   stageGraph,
   structureKey,
 } from "../state/pipeline";
-import {
-  loadComponentFiles,
-  type ComponentFiles,
-} from "../spec/compose/resolver";
-import { checkArchYaml } from "../spec/dialect";
 import { diagramKind } from "../spec/dialect/types"; // DG-91 D3
 import { PROC_LANE_TYPE, PROC_STEP_TYPE } from "../spec/flow-spec/process";
 import { SEQ_PARTICIPANT_TYPE } from "../spec/flow-spec/sequence"; // DG-92
@@ -45,12 +37,6 @@ import { archNodeCount } from "../nodes/arch-node-data"; // DG-286
 import { DiagramCanvasProvider, useResolvedStyle } from "../style/react-style";
 import { profileVariables } from "../style/profile-paint";
 import { canvasVariables } from "../style/canvas-paint";
-import { ICON_NAMES } from "../icons/icon-names";
-import { currentCatalog, onCatalogChange } from "../catalog/catalog-bundle";
-import { catalogService } from "../catalog/catalog-service";
-import { readFile, WorkspaceApiError } from "../workspace/client";
-import { loadComponentFile } from "../workspace/component-loader";
-import { onWorkspaceEvent, watchPath } from "../workspace/live-reload";
 import { FIT_MIN_ZOOM, useDiagramLayout } from "../layout/use-diagram-layout";
 import {
   chromeFit,
@@ -70,12 +56,9 @@ import { storyPartsOf } from "../illustration/runtime/story-parts";
 import { litStoryNodes } from "../story/visible-targets"; // DG-138
 import { DiagramLegend } from "../chrome/diagram-legend";
 import { DotGround } from "../ground/dot-ground";
-import { schemeOf, themeName } from "../themes/app-theme";
 import { StageBandLayer } from "../layout/stage-band-layer"; // DG-233
 
 const LABELS = {
-  waiting: (path: string) => `Waiting for ${path} …`,
-  notDrawn: (message: string) => `not drawn: ${message}`,
   loading: "Laying out the diagram…",
   layoutFailed: "The diagram could not be laid out.",
   empty: "No nodes yet",
@@ -127,146 +110,6 @@ export function liveSourceLine(compiled: CompiledDiagram): string {
       graph.edges.length,
     );
   return LABELS.source(archNodeCount(graph.nodes), graph.edges.length);
-}
-
-/** This viewer never installs text into the editor stores or mounts their writing services. */
-export function LiveView({
-  path,
-  theme,
-}: {
-  path: string;
-  theme?: "light" | "dark";
-}) {
-  const [scope, setScope] = useState<HTMLDivElement | null>(null);
-  const inherited = useTheme();
-  const wanted = theme ? themeName(theme) : inherited.theme;
-  return (
-    <div
-      ref={setScope}
-      data-slot="live-view"
-      data-theme={wanted}
-      data-color-scheme={schemeOf(wanted)}
-      className="h-dvh w-full bg-canvas text-foreground"
-    >
-      {scope ? (
-        <ThemeProvider
-          themes={inherited.themeDefinitions}
-          defaultTheme={wanted}
-          storageKey={null}
-          attributeTarget={scope}
-        >
-          <LiveTheme theme={wanted} />
-          <LiveDocument key={path} path={path} />
-        </ThemeProvider>
-      ) : null}
-    </div>
-  );
-}
-
-function LiveTheme({ theme }: { theme: string }) {
-  const { setTheme } = useTheme();
-  useEffect(() => setTheme(theme), [theme, setTheme]);
-  return null;
-}
-
-function LiveDocument({ path }: { path: string }) {
-  const [good, setGood] = useState<CompiledDiagram | null>(null);
-  const [message, setMessage] = useState<string | null>(LABELS.waiting(path));
-  useEffect(() => {
-    let disposed = false;
-    let generation = 0;
-    let running = false;
-    let files: ComponentFiles = new Map();
-    const refresh = async () => {
-      const request = ++generation;
-      running = true;
-      const current = () => !disposed && request === generation;
-      try {
-        const { text, mtime } = await readFile(path);
-        if (!current()) return;
-        if (!(mtime > 0))
-          throw new Error("The workspace service did not return a file.");
-        const catalog = currentCatalog();
-        const initial = checkArchYaml(text, ICON_NAMES, { catalog });
-        const nextFiles = initial.ast
-          ? await loadComponentFiles(initial.ast, loadComponentFile)
-          : new Map();
-        if (!current()) return;
-        files = nextFiles;
-        const compiled = compileText(text, {
-          files,
-          catalog: currentCatalog(),
-        });
-        const error = compiled.issues.find(
-          (issue) => issue.severity === "error",
-        );
-        if (compiled.ok && compiled.graph && compiled.spec && compiled.view) {
-          setGood(compiled);
-          setMessage(null);
-          document.title = `Atlas · ${compiled.spec.title ?? path}`;
-        } else setMessage(LABELS.notDrawn(error?.message ?? "Not a diagram."));
-      } catch (error) {
-        if (!current()) return;
-        setMessage(
-          error instanceof WorkspaceApiError && error.status === 404
-            ? LABELS.waiting(path)
-            : LABELS.notDrawn(
-                error instanceof Error ? error.message : String(error),
-              ),
-        );
-      } finally {
-        if (current()) running = false;
-      }
-    };
-    const run = () => void refresh();
-    const offPath = watchPath(path, run);
-    const offDependencies = onWorkspaceEvent((event) => {
-      if (event.path !== path && (running || files.has(event.path))) run();
-    });
-    const offService = catalogService.subscribe(() => undefined);
-    const offCatalog = onCatalogChange(run);
-    run();
-    return () => {
-      disposed = true;
-      generation += 1;
-      offPath();
-      offDependencies();
-      offService();
-      offCatalog();
-    };
-  }, [path]);
-  return (
-    <main
-      data-slot="live-picture"
-      className="relative h-full w-full"
-      aria-label={good?.spec?.title ?? path}
-      onContextMenu={(event) => event.preventDefault()}
-    >
-      {good ? (
-        <ReactFlowProvider>
-          <LiveCanvas compiled={good} />
-        </ReactFlowProvider>
-      ) : null}
-      {message ? (
-        <div
-          role="status"
-          data-slot="live-status"
-          className={cn(
-            "pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4 text-center",
-            good ? "bottom-4" : "inset-y-0 items-center",
-          )}
-        >
-          <Text
-            variant="meta"
-            tone="muted"
-            className="max-w-prose rounded-md bg-canvas/90 px-3 py-2 break-words"
-          >
-            {message}
-          </Text>
-        </div>
-      ) : null}
-    </main>
-  );
 }
 
 /**

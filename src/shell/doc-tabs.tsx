@@ -44,8 +44,7 @@ import { BROWSER_COLLECTIONS } from "../home/browser-navigation";
 import { workspaceCollection } from "./workspace-tree-model";
 import { splitCopySuffix } from "../home/templates";
 import { useRoute } from "../routes/use-hash";
-import { dismissDiskChange } from "../workspace/live-reload";
-import { folderOf, useWorkspace } from "../workspace/workspace-store";
+import { folderOf } from "../workspace/workspace-store";
 import type { ManagedFolder } from "../managed/guards";
 import { managedNavActions, useKnownFolders } from "../managed/store";
 import { allocateTabs, collidingTitles, TAB_PHONE_BELOW } from "./tab-widths";
@@ -89,10 +88,6 @@ const TAB_LABELS = {
   notSaved: "not saved",
   closeTitle: (title: string) => `Close “${title}”?`,
   close: (title: string) => `Close “${title}”`,
-  closeDescription:
-    "Its last autosave failed, so the file on disk is older than what you see. Closing drops the newer text.",
-  closeDescriptionConflict:
-    "The file changed on disk while this tab had unsaved edits. Closing drops your edits and keeps the file on disk as it is.",
   // 2026-10-06: a managed document's tab.
   closeDescriptionManaged:
     "Its last save did not reach the server, so the saved version is older than what you see. Closing drops the newer text.",
@@ -160,13 +155,11 @@ export function DocTabs() {
   const docs = useShellTabs();
   const route = useRoute();
   const shown = routeTabPath(route);
-  const localFailed = useWorkspace((s) => s.save === "error" || s.conflict);
-  const localConflict = useWorkspace((s) => s.conflict);
   const external = useExternalDocuments();
   const knownFolders = useKnownFolders();
   // A managed document's save state comes from the managed editor (2026-10-06).
   const failedAt = (path: string) =>
-    isManagedPath(path) ? Boolean(external[path]?.failed) : localFailed;
+    isManagedPath(path) && Boolean(external[path]?.failed);
   const pendingClose = useMode((s) => s.pendingClose);
   const themeChoice = useThemeChoice();
   const listRef = useRef<HTMLDivElement>(null);
@@ -319,13 +312,9 @@ export function DocTabs() {
       tone="destructive"
       title={TAB_LABELS.closeTitle(pendingTitle)}
       description={
-        pendingClose !== null && isManagedPath(pendingClose)
-          ? external[pendingClose]?.conflict
-            ? TAB_LABELS.closeDescriptionManagedConflict
-            : TAB_LABELS.closeDescriptionManaged
-          : localConflict
-            ? TAB_LABELS.closeDescriptionConflict
-            : TAB_LABELS.closeDescription
+        pendingClose !== null && external[pendingClose]?.conflict
+          ? TAB_LABELS.closeDescriptionManagedConflict
+          : TAB_LABELS.closeDescriptionManaged
       }
       confirmLabel={TAB_LABELS.closeConfirm}
       cancelLabel={TAB_LABELS.keepOpen}
@@ -334,8 +323,6 @@ export function DocTabs() {
         // SF1: discard the edits in memory first — never write them, and never navigate
         // through a save that could fail and send `closeTab` back onto the wrong tab.
         modeActions.closeTab(pendingClose, { discard: true });
-        // The disk change's Reload / Keep toast is answered by this close: take it down.
-        dismissDiskChange();
         focusSelectedTab();
       }}
     />

@@ -21,4 +21,5 @@ The browser application's own address bar and tabs cannot be hidden by Atlas.
 Local MCP `view` links use the local document route with this flag. Hosted MCP currently
 returns IDs; its authoring guidance requires the managed route above and a verified app base
 URL. A browser session still needs its own authorized sign-in. API keys never belong in URLs.
-Legacy local `#v/<path>` passive viewers and offline HTML exports retain their existing behavior.
+Offline HTML exports retain their existing behavior. The local `#v/<path>` passive viewer went
+with local mode (DG-113 slice 7).

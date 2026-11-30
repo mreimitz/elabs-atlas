@@ -149,9 +149,9 @@ test("navigation stays bounded and explicit replay starts again only on Play", (
   assert.equal(globalThis.window.location.hash, "#d/a.yaml");
 });
 
-test("live, private drill and other-document routes never get a share-step mutation", () => {
+test("private drill and other-document routes never get a share-step mutation", () => {
   storyActions.bind("a:first", "a.yaml", story);
-  for (const hash of ["#v/a.yaml", "#d/a.yaml&into=tenant", "#d/b.yaml"]) {
+  for (const hash of ["#d/a.yaml&into=tenant", "#d/b.yaml"]) {
     globalThis.window.location.hash = hash;
     replaced.length = 0;
     storyActions.go(1);

@@ -53,7 +53,6 @@ const ALLOWED = [
   "src/state/history.ts > src/shell/focus.ts",
   "src/state/history.ts > src/shell/lens-store.ts",
   "src/state/pipeline.ts > src/edges/group-flow-labels.ts",
-  "src/style/config-service.ts > src/workspace/client.ts",
 ];
 
 /** Files in the largest import cycle after the DG-219 cuts. Only ever lower it. */

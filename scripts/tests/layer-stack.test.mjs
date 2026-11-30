@@ -348,48 +348,26 @@ test("Leave that cannot end edit mode closes the question and keeps edit mode", 
   window.location.hash = "#home";
 });
 
-test("a local file's failed save or conflict is unsaved, as a managed one's is; pending is not", () => {
-  const local = "examples/a.yaml";
-  const workspace = (over) => ({
-    current: { path: local },
-    save: "idle",
-    conflict: false,
-    ...over,
-  });
-  assert.equal(
-    api.isUnsaved({ path: local, workspace: workspace({ save: "error" }) }),
-    true,
-  );
-  assert.equal(
-    api.isUnsaved({ path: local, workspace: workspace({ conflict: true }) }),
-    true,
-  );
-  for (const save of ["idle", "saving", "saved"])
-    assert.equal(
-      api.isUnsaved({ path: local, workspace: workspace({ save }) }),
-      false,
-      save,
-    );
-  assert.equal(
-    api.isUnsaved({
-      path: local,
-      workspace: workspace({ save: "error", current: { path: "other.yaml" } }),
-    }),
-    false,
-    "another file's failure is not this one's",
-  );
+test("a hosted document's failed save or conflict is unsaved; pending is not; a path without a hosted document never is", () => {
   const managed = api.managedPath("00000000-0000-4000-8000-0000000000a8");
-  const none = workspace({ current: null });
   for (const [external, unsaved] of [
     [{ failed: true, conflict: false }, true],
     [{ failed: false, conflict: true }, true],
     [{ failed: false, conflict: false }, false],
   ])
     assert.equal(
-      api.isUnsaved({ path: managed, workspace: none, external }),
+      api.isUnsaved({ path: managed, external }),
       unsaved,
       JSON.stringify(external),
     );
+  assert.equal(
+    api.isUnsaved({
+      path: "examples/a.yaml",
+      external: { failed: true, conflict: true },
+    }),
+    false,
+    "DG-113 slice 7: only hosted documents save",
+  );
 });
 
 test("Escape while pictures are edited ends picture editing only: the inspector and edit mode stay", () => {

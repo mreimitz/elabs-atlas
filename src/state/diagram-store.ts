@@ -129,14 +129,11 @@ function mayChangeText(documentationOnly = false): boolean {
     return false;
   if (typeof window === "undefined") return true;
   const route = parseRoute(window.location.hash);
-  return (
-    route.kind !== "view" &&
-    !(
-      route.kind === "doc" &&
-      "into" in route &&
-      Array.isArray(route.into) &&
-      route.into.length > 0
-    )
+  return !(
+    route.kind === "doc" &&
+    "into" in route &&
+    Array.isArray(route.into) &&
+    route.into.length > 0
   );
 }
 

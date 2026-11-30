@@ -493,14 +493,9 @@ test("the guard: an explicit Save passes the lens and story part only; setText s
   );
 
   lensStore.set({ ...lensStore.get(), target: "technical", position: 0 });
-  window.location.hash = api.toHash({ kind: "view", path });
-  assert.equal(api.authoredTextChangeable(), false, "a view route refuses");
   const s2 = api.openEditSession(api.diagramStore.get().text, compiled(), {
     kind: "element",
     id: "db",
-  });
-  assert.deepEqual(api.saveEditSession(s2, { ...s2.values, title: "No" }), {
-    kind: "failed",
   });
   window.location.hash = api.toHash({ kind: "doc", path, into: ["api"] });
   assert.equal(
@@ -662,14 +657,12 @@ test("the menu: Edit… first and Delete… in the edit group, Edit diagram… o
   ]);
   compositePreview.set({ path: null, graph: null, view: null });
 
-  // View mode, presenting, a view route and a drilled-into part: none of them.
+  // View mode, presenting and a drilled-into part: none of them.
   modeStore.set({ modes: { ...modeStore.get().modes, [path]: "view" } });
   assert.deepEqual(edit(node), []);
   assert.deepEqual(edit(sheet), []);
   modeStore.set({ modes: { ...modeStore.get().modes, [path]: "edit" } });
   window.location.hash = `${api.toHash({ kind: "doc", path })}&present`;
-  assert.deepEqual(edit(node), []);
-  window.location.hash = api.toHash({ kind: "view", path });
   assert.deepEqual(edit(node), []);
   window.location.hash = api.toHash({ kind: "doc", path, into: ["api"] });
   assert.deepEqual(edit(sheet), []);

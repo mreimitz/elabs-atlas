@@ -25,7 +25,6 @@ import {
   FolderOpen,
   Link,
   Redo2,
-  Trash2,
   Undo2,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -53,7 +52,7 @@ import {
 } from "../state/history";
 import { exportYaml, importYamlFile, YAML_ACCEPT } from "./files";
 import { currentFolder, workspaceActions } from "../workspace/workspace-store";
-import { modeActions, openDoc } from "../shell/mode-store";
+import { openDoc } from "../shell/mode-store";
 import { WithTooltip } from "../shell/with-tooltip";
 import {
   decodeDoc,
@@ -76,13 +75,6 @@ const DOCUMENT_LABELS = {
   share: "Copy share link",
   /** The toolbar's More menu: the File items (DG-284, owner decision M1). */
   more: "More",
-  trash: "Move to trash…",
-  trashTitle: (name: string) => `Move “${name}” to the trash?`,
-  trashDescription:
-    "It moves to _trash/ in the workspace folder, where Git or your file manager can bring it back. Its open tabs close.",
-  trashConfirm: "Move to trash",
-  keep: "Keep it",
-  trashFailed: (path: string) => `Could not trash “${path}”`,
   replaceTitle: (name: string) => `Open “${name}”?`,
   replaceTitleUntitled: "Open the shared diagram?",
   replaceDescription:
@@ -192,8 +184,6 @@ function load(doc: IncomingDoc) {
 
 /** Opens the platform file picker: the always-mounted `DocumentControls` registers it. */
 let pickFile: (() => void) | null = null;
-/** Asks to trash a workspace file: the always-mounted `DocumentControls` registers it. */
-let requestTrash: ((path: string) => void) | null = null;
 /** The More menu's trigger (the File items), where a dialog it caused returns focus. */
 let fileMenuTrigger: HTMLElement | null = null;
 
@@ -227,14 +217,6 @@ export function keepMovedFocus(event: Event): void {
   if (active && active !== globalThis.document.body) event.preventDefault();
 }
 
-/** The trash dialog's title: the diagram's own `title:` when it has one, else the file name. */
-function trashName(path: string): string {
-  return (
-    diagramStore.get().compiled.ast?.title?.trim() ||
-    (path.split("/").pop() ?? path)
-  );
-}
-
 export interface DocumentControlsProps {
   /** Undo and Redo show (edit mode). */
   showHistory?: boolean;
@@ -255,7 +237,6 @@ export function DocumentControls({
 }: DocumentControlsProps) {
   const { undo, redo } = useHistoryCounts();
   const [pending, setPending] = useState<IncomingDoc | null>(null);
-  const [trashPath, setTrashPath] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // P4: library gap — ConfirmDialog has no trigger, so Radix returns focus to none and it
   // lands on <body> (DG-13's workaround, docs/findings/DG-13-examples-review.md).
@@ -320,13 +301,8 @@ export function DocumentControls({
 
   useEffect(() => {
     pickFile = () => fileInput.current?.click();
-    requestTrash = (path) => {
-      returnFocusTo.current = fileMenuTrigger;
-      setTrashPath(path);
-    };
     return () => {
       pickFile = null;
-      requestTrash = null;
     };
   }, []);
 
@@ -398,47 +374,12 @@ export function DocumentControls({
           closeDialog();
         }}
       />
-      {/* The same move as the sidebar's Trash (workspace-tree.tsx): its tabs close first, so
-          the shown document leaves before its file does. */}
-      <ConfirmDialog
-        open={trashPath !== null}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) closeTrash();
-        }}
-        tone="destructive"
-        title={
-          trashPath === null
-            ? ""
-            : DOCUMENT_LABELS.trashTitle(trashName(trashPath))
-        }
-        description={DOCUMENT_LABELS.trashDescription}
-        confirmLabel={DOCUMENT_LABELS.trashConfirm}
-        cancelLabel={DOCUMENT_LABELS.keep}
-        onConfirm={() => {
-          const path = trashPath;
-          setTrashPath(null);
-          if (path === null) return;
-          modeActions.closeTabsAt(path);
-          workspaceActions.trash(path).catch((error: unknown) =>
-            toast.error(DOCUMENT_LABELS.trashFailed(path), {
-              description: error instanceof Error ? error.message : undefined,
-            }),
-          );
-        }}
-      />
     </>
   );
-
-  function closeTrash() {
-    setTrashPath(null);
-    setTimeout(() => returnFocusTo.current?.focus());
-  }
 }
 
 export interface FileMenuProps {
-  /** The workspace file "Move to trash…" offers, in edit mode; `null` hides the item. */
-  trashPath: string | null;
-  /** The menu's items instead of the workspace file's (a managed document, 2026-10-06). */
+  /** The menu's items instead of the default File items (a managed document, 2026-10-06). */
   items?: ReactNode;
   /**
    * DG-284 (owner decision 2026-11-01, Q6): the object's secondary commands (Promote lens),
@@ -452,7 +393,7 @@ export interface FileMenuProps {
  * named "More" at the end of the bar, as the compact bar's options menu is. Radix marks it as a
  * menu button (`aria-haspopup`).
  */
-export function FileMenu({ trashPath, items, actions }: FileMenuProps) {
+export function FileMenu({ items, actions }: FileMenuProps) {
   return (
     <DropdownMenu>
       <WithTooltip label={DOCUMENT_LABELS.more}>
@@ -472,7 +413,7 @@ export function FileMenu({ trashPath, items, actions }: FileMenuProps) {
         collisionPadding={8}
         onCloseAutoFocus={keepMovedFocus}
       >
-        {items ?? <FileItems trashPath={trashPath} />}
+        {items ?? <FileItems />}
         {actions ? (
           <>
             <DropdownMenuSeparator />
@@ -484,11 +425,8 @@ export function FileMenu({ trashPath, items, actions }: FileMenuProps) {
   );
 }
 
-/**
- * Import file…, Export YAML, Copy share link, and (edit mode, a workspace file) Move to trash…:
- * the File menu's items, in either bar.
- */
-function FileItems({ trashPath }: { trashPath: string | null }) {
+/** Import file…, Export YAML and Copy share link: the File menu's items, in either bar. */
+function FileItems() {
   return (
     <>
       <DropdownMenuItem onSelect={() => pickFile?.()}>
@@ -504,26 +442,15 @@ function FileItems({ trashPath }: { trashPath: string | null }) {
         <Link aria-hidden="true" />
         {DOCUMENT_LABELS.share}
       </DropdownMenuItem>
-      {trashPath === null ? null : (
-        <>
-          <DropdownMenuSeparator />
-          {/* P4: library gap — DropdownMenuItem has no destructive variant; like the
-              sidebar's Trash, it relies on its icon, its words and the confirm dialog. */}
-          <DropdownMenuItem onSelect={() => requestTrash?.(trashPath)}>
-            <Trash2 aria-hidden="true" />
-            {DOCUMENT_LABELS.trash}
-          </DropdownMenuItem>
-        </>
-      )}
     </>
   );
 }
 
 /** The compact top bar's file entries, first in its options menu (top-bar.tsx). */
-export function DocumentMenuItems({ trashPath }: { trashPath: string | null }) {
+export function DocumentMenuItems() {
   return (
     <>
-      <FileItems trashPath={trashPath} />
+      <FileItems />
       <DropdownMenuSeparator />
     </>
   );

@@ -2,7 +2,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type ComponentType,
@@ -21,19 +20,6 @@ import { DialogShell } from "../shell/dialog-shell";
 import { PUBLISH_COPY } from "../shell/copy";
 import { CreateDialog, type CreateDialogProps } from "../home/create-dialog";
 import { currentCatalog } from "../catalog/catalog-bundle";
-import {
-  workspaceActions,
-  workspaceStore,
-  useWorkspace,
-} from "../workspace/workspace-store";
-import { onServerEvent, onWorkspaceEvent } from "../workspace/live-reload";
-import {
-  componentRequest,
-  componentStatus,
-  replacementReview,
-  type ComponentStatus,
-  type ReplacementReview,
-} from "./client";
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -380,116 +366,6 @@ function ReplacementChecklist({
       ) : null}
     </div>
   );
-}
-
-const localStatus = (v: ComponentStatus): PublicationStatus => ({
-  componentState: v.componentState,
-  hasPublished: v.hasPublished,
-  catalogRef: v.catalogRef ?? null,
-});
-
-/** Local mode's source: the workspace component API for the file at `path`. */
-export function localPublicationSource(path: string): PublicationSource {
-  return {
-    status: async () => localStatus(await componentStatus(path)),
-    subscribe(refresh) {
-      const off = onServerEvent("component", refresh);
-      const offFile = onWorkspaceEvent((e) => {
-        if (e.path === path) refresh();
-      });
-      return () => {
-        off();
-        offFile();
-      };
-    },
-    async publish(catalogRef) {
-      const saved = await workspaceActions.saveNow();
-      if (
-        !["saved", "skipped"].includes(saved.kind) ||
-        workspaceStore.get().dirty ||
-        workspaceStore.get().current?.path !== path
-      )
-        throw new Error(
-          "Save this component and resolve any file conflict before publishing.",
-        );
-      let latest = await componentStatus(path);
-      if (catalogRef && catalogRef !== latest.catalogRef)
-        latest = await componentRequest<ComponentStatus>("link", {
-          path,
-          catalogRef,
-          revision: latest.revision,
-        });
-      const released = await componentRequest<ComponentStatus>("publish", {
-        path,
-        revision: latest.revision,
-      });
-      void workspaceActions.refreshTree();
-      return localStatus(released);
-    },
-    review: async () => localReview(path, await replacementReview(path)),
-    replaced: () => void workspaceActions.refreshTree(),
-  };
-}
-
-/** Local mode's review as the shared list shows it; `replace` posts local mode's body. */
-export function localReview(
-  path: string,
-  review: ReplacementReview,
-): ReviewModel {
-  const byPath = new Map(review.files.map((f) => [f.path, f]));
-  return {
-    source: review.source,
-    target: `ws/${path.replace(/\.ya?ml$/i, "")}`,
-    files: review.files.map((f) => ({
-      id: f.path,
-      title: f.title,
-      detail: f.path,
-      kind: f.kind,
-      occurrences: f.occurrences,
-    })),
-    problems: review.problems.map((p) => ({ label: p.path, error: p.error })),
-    complete: true,
-    async replace(selection) {
-      const outcome = await componentRequest<{
-        written: { path: string; count: number }[];
-        failed: { path: string; error: string }[];
-      }>("replace", {
-        path,
-        publishedAt: review.publishedAt,
-        files: selection.map((s) => ({
-          path: s.file,
-          revision: byPath.get(s.file)?.revision ?? "",
-          keys: s.keys,
-        })),
-      });
-      return {
-        written: outcome.written.map((w) => ({
-          label: w.path,
-          count: w.count,
-        })),
-        failed: outcome.failed.map((f) => ({ label: f.path, error: f.error })),
-      };
-    },
-  };
-}
-
-export function ComponentPublicationControls() {
-  const current = useWorkspace((s) => s.current),
-    dirty = useWorkspace((s) => s.dirty),
-    savedAt = useWorkspace((s) => s.savedAt);
-  const path = current?.path?.startsWith("components/") ? current.path : null;
-  const source = useMemo(
-    () => (path ? localPublicationSource(path) : null),
-    [path],
-  );
-  return path && source ? (
-    <PublicationControl
-      key={path}
-      source={source}
-      dirty={dirty}
-      version={savedAt}
-    />
-  ) : null;
 }
 
 /**

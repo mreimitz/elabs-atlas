@@ -138,7 +138,6 @@ export function atlasTargetOf(route: Route): AtlasTarget {
       return { kind: "page", page: "settings" };
     case "dev":
       return { kind: "page", page: "dev" };
-    case "view":
     case "empty":
       return { kind: "page", page: "workspace" };
     case "home":

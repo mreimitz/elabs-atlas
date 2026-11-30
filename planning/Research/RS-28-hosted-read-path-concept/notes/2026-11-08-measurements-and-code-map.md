@@ -52,7 +52,7 @@ document read 0.45 s → revision read 0.74 s and references → lock 0.73 s, re
 - **Navigation.** Four area loads in parallel on mount, then the Personal root's documents (three parallel requests per folder listing) and the folder index paged up to 20 pages ([navigation.tsx](../../../../src/managed/navigation.tsx), [store.ts](../../../../src/managed/store.ts)); every route change re-reads the first page of each expanded folder; `refreshAll` after most actions reloads the areas, the index and every loaded folder.
 - **Product page.** Open (document, then revision and snapshot in parallel) → resolve at once on first read → each section: `useHeadRevision` (document read) → figure (snapshot); documentation and inline documents: document read then revision; "used in" in parallel ([product-page.tsx](../../../../src/managed/product/product-page.tsx), [inline-document.tsx](../../../../src/managed/project/inline-document.tsx)). Every head change seen by the poll re-resolves after 400 ms.
 - **Project page.** Same open, then a 400 ms wait even on the first resolve ([project-page.tsx](../../../../src/managed/project/project-page.tsx)), then the About card and releases as sequential inline reads.
-- **Push.** The only `EventSource` is the retiring local mode's workspace stream ([workspace-events.ts](../../../../src/state/workspace-events.ts)); hosted code says "Hosted hosts have no change events".
+- **Push.** The only `EventSource` is the retiring local mode's workspace stream (`src/state/workspace-events.ts`, removed by DG-113 slice 7); hosted code says "Hosted hosts have no change events".
 
 ## Recorded reasons for today's choices
 

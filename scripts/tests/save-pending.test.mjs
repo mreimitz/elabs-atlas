@@ -25,65 +25,24 @@ const { module: api } = await runnerImport(
 );
 globalThis.Element = class Element {};
 globalThis.document = { querySelector: () => null };
+const ID = "00000000-0000-4000-8000-000000000001";
 const clean = () => ({
-  path: "diagrams/a.yaml",
+  path: api.managedPath(ID),
   text: "saved",
   loadedText: "saved",
-  workspace: {
-    current: { path: "diagrams/a.yaml", mtime: 1 },
-    dirty: false,
-    save: "saved",
-    conflict: false,
-  },
   external: { dirty: false, failed: false, conflict: false },
 });
 
-test("local debounce, in-flight save and newer typing stay pending until the latest text is saved", () => {
-  const input = clean();
-  assert.equal(api.isSavePending(input), false);
-  input.text = "new";
-  assert.equal(
-    api.isSavePending(input),
-    true,
-    "before the autosave subscriber mirrors dirty",
-  );
-  input.workspace.save = "saving";
-  input.loadedText = input.text;
-  assert.equal(
-    api.isSavePending(input),
-    true,
-    "in-flight write still owns the previous text",
-  );
-  input.workspace.save = "saved";
-  input.text = "newer";
-  assert.equal(
-    api.isSavePending(input),
-    true,
-    "older save success must not enable Done",
-  );
-  input.loadedText = input.text;
-  assert.equal(api.isSavePending(input), false);
-});
-
-test("failed and conflicting saves remain actionable, and another file's save cannot block Done", () => {
-  const input = clean();
-  input.text = "unsaved";
-  input.workspace.dirty = true;
-  input.workspace.save = "error";
-  assert.equal(api.isSavePending(input), false);
-  input.workspace.save = "saved";
-  input.workspace.conflict = true;
-  assert.equal(api.isSavePending(input), false);
-  input.workspace.conflict = false;
-  input.workspace.current.path = "diagrams/other.yaml";
-  assert.equal(api.isSavePending(input), false);
-  input.path = null;
-  assert.equal(api.isSavePending(input), false);
+test("a document without a hosted path never has a save pending (DG-113 slice 7)", () => {
+  for (const path of ["diagrams/a.yaml", null]) {
+    const input = { ...clean(), path, text: "new" };
+    input.external = { dirty: true, failed: false, conflict: false };
+    assert.equal(api.isSavePending(input), false);
+  }
 });
 
 test("managed debounce and in-flight writes use mirrored status plus the acknowledged source text", () => {
   const input = clean();
-  input.path = api.managedPath("00000000-0000-4000-8000-000000000001");
   input.external.dirty = true;
   assert.equal(api.isSavePending(input), true);
   input.external.dirty = false;
@@ -111,15 +70,14 @@ test("managed debounce and in-flight writes use mirrored status plus the acknowl
   );
 });
 
-function openLocal() {
-  const path = "diagrams/a.yaml";
-  api.setManagedRoutes(false);
-  window.location.hash = "#d/diagrams/a.yaml";
+function openManaged() {
+  const path = api.managedPath(ID);
+  api.setManagedRoutes(true);
+  window.location.hash = `#m/doc/${ID}`;
   api.diagramActions.load('diagram: "1"\nnodes: []\n', path);
-  api.workspaceStore.set({
-    current: { path, mtime: 1 },
+  api.updateExternalDocument(path, {
     dirty: false,
-    save: "saved",
+    failed: false,
     conflict: false,
   });
   api.modeStore.set({
@@ -139,7 +97,7 @@ function key(key) {
 }
 
 test("Done, E and Escape cannot leave during autosave, and all work after acknowledgement", () => {
-  const path = openLocal();
+  const path = openManaged();
   api.diagramStore.set({ text: "new text" });
   for (const leave of [
     () => api.modeActions.setMode("view"),
@@ -158,7 +116,7 @@ test("Done, E and Escape cannot leave during autosave, and all work after acknow
 });
 
 test("exit waits for a deferred editor change flushed by Done itself", () => {
-  const path = openLocal();
+  const path = openManaged();
   const unregister = api.registerAuthoringFlush(() => {
     api.diagramStore.set({ text: "deferred change" });
     return true;

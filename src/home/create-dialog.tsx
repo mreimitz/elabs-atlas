@@ -150,11 +150,7 @@ import {
   type WorkspaceFile,
   type WorkspaceTree,
 } from "../workspace/client";
-import {
-  CreatedDiagramNotOpenedError,
-  UnsavedEditsError,
-  workspaceActions,
-} from "../workspace/workspace-store";
+import { workspaceActions } from "../workspace/workspace-store";
 
 /** The dialog's strings, in one place (`conventions/i18n-strings`). */
 export const CREATE_LABELS = {
@@ -362,21 +358,14 @@ async function loadStarterSources(): Promise<{
 }
 
 /**
- * Write the new file (one exclusive write, see `writeNew`), refresh the tree and load it into the
- * editor like "New diagram" always did. Returns its path. Throws `CreatedDiagramNotOpenedError`
- * when the file exists but the open tab's unsaved edits refused the navigation.
+ * Write the new file (one exclusive write, see `writeNew`) and refresh the tree. Returns its
+ * path; the dialog's `open` then shows it.
  */
 export async function createFromDialog(
   input: Parameters<typeof writeNew>[0],
 ): Promise<string> {
   const path = await writeNew(input, { createUniqueFile });
-  // Refresh even when the current document's save guard prevents navigation.
   void workspaceActions.refreshTree().catch(() => undefined);
-  try {
-    await workspaceActions.open(path);
-  } catch (error) {
-    throw new CreatedDiagramNotOpenedError(path, error);
-  }
   return path;
 }
 
@@ -520,23 +509,13 @@ export const localCreateTarget: CreateTarget = {
   nameHint: CREATE_LABELS.nameHint,
   savesAs: (role) => CREATE_LABELS.savesAs[role],
   async create(input) {
-    try {
-      const path = await createFromDialog(input);
-      return {
-        open: () => {
-          openDoc(path, { mode: "edit" });
-          focusDocTab(path);
-        },
-      };
-    } catch (failure) {
-      if (
-        failure instanceof CreatedDiagramNotOpenedError ||
-        failure instanceof UnsavedEditsError
-      )
-        // The file exists; only the navigation was refused.
-        return { notOpened: failure.message };
-      throw failure;
-    }
+    const path = await createFromDialog(input);
+    return {
+      open: () => {
+        openDoc(path, { mode: "edit" });
+        focusDocTab(path);
+      },
+    };
   },
 };
 

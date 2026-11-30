@@ -1,35 +1,18 @@
-import { StyleConfigBridge } from "./style/react-style";
-import { lazy, Suspense, useEffect, useRef, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import {
   Button,
   FirstRunIllustration,
   StatePanel,
-  toast,
   Toaster,
 } from "@elabs-ai/components-ui";
-import { DiagramShell, ShellServices } from "./shell/diagram-shell";
+import { DiagramShell } from "./shell/diagram-shell";
 import { DocumentWorkspace } from "./shell/document-workspace";
-import { LiveView } from "./panes/live-view";
 import { navigate, parseRoute, useRoute, type Route } from "./routes/use-hash";
 import { browserActions } from "./home/browser-state";
 import { recordOpened } from "./home/browser-history";
 import { useCatalogEntry } from "./catalog/catalog-service";
-import { createStore } from "./state/create-store";
-import { focusSelectedTab, focusSoon } from "./shell/focus";
 import { diagramStore, useDiagram } from "./state/diagram-store";
-import {
-  UnsavedEditsError,
-  useWorkspace,
-  workspaceActions,
-} from "./workspace/workspace-store";
-import {
-  HOME_TAB,
-  currentMode,
-  docTitle,
-  fileTitle,
-  modeActions,
-  modeStore,
-} from "./shell/mode-store";
+import { HOME_TAB, fileTitle, modeActions } from "./shell/mode-store";
 import { lensActions } from "./shell/lens-store";
 // Dev routes — one gallery per work package, each in its own file so parallel items
 // merge without touching each other's code. DG-22 moved them under `#dev/<name>`.
@@ -145,9 +128,8 @@ const APP_LABELS = {
   block: "Block", // DG-165
   story: "Story", // DG-289
   openFailed: (path: string) => `Could not open ${path}`,
-  notOpened: (current: string, other: string) =>
-    `The edits in “${current}” are not saved yet, so “${other}” was not opened.`,
-  notOpenedDetail: "Your edits are still here.",
+  notHosted:
+    "This link names a file from a local workspace. Open the document from Home instead.",
   previewOnlyInDev: "Not part of this build",
   previewOnlyInDevDetail:
     "The Settings preview with sample data comes with development builds (pnpm dev) only.",
@@ -168,7 +150,6 @@ export function routeLabel(route: Route): string {
       return route.name;
     case "story":
       return APP_LABELS.story;
-    case "view":
     case "doc":
       return route.path ? fileTitle(route.path) : APP_LABELS.appName;
     case "managed":
@@ -180,132 +161,31 @@ export function routeLabel(route: Route): string {
 
 // ── The document route ────────────────────────────────────────────────────────────────
 
-/** Identity of the latest route request. Obsolete reads never install their document. */
-let opening: { path: string } | null = null;
 let documentRoute: string | null | undefined;
-const navigationStatus = createStore<{
-  error: { path: string; message: string } | null;
-}>({
-  error: null,
-});
-let retryFocus: string | null = null;
 
 /**
- * Make the diagram store show the route's document: its tab exists, and the file is read when
- * the store holds another one. Repeated effects reuse the same request; a new path supersedes
- * it immediately, and every asynchronous boundary rechecks the live route before committing.
+ * Make the shell follow the route's document: a hosted document opens in its tab, and its page
+ * loads it from the server (`managed/document-view.tsx`). DG-113: a workspace path has no reader
+ * any more; `RouteView` says so.
  */
 function syncDocRoute(): void {
   const route = parseCurrentRoute();
   const nextPath = route.kind === "doc" ? route.path : null;
   if (nextPath !== documentRoute) {
     documentRoute = nextPath;
-    navigationStatus.set({ error: null });
-    retryFocus = null;
     lensActions.settleForDocument();
   }
-  if (route.kind !== "doc") {
-    opening = null;
-    return;
-  }
+  if (route.kind !== "doc") return;
   if (route.path === null) {
-    opening = null;
-    // DG-18's Present button keeps only `key=value` parts, so presenting a workspace file
-    // writes a bare `#present`: put the path back (no Back step).
+    // DG-18's Present button keeps only `key=value` parts, so presenting a document writes a
+    // bare `#present`: put the path back (no Back step).
     const { path } = diagramStore.get();
     if (route.present && route.share === undefined && path !== null) {
       navigate({ ...route, path }, { replace: true });
     }
     return;
   }
-  const { path } = route;
-  // 2026-10-06: a managed document opens in a tab like a file, and its page loads it from the
-  // server (`managed/document-view.tsx`); no workspace file API ever sees its path.
-  if (isManagedPath(path)) {
-    opening = null;
-    modeActions.addTab(path);
-    return;
-  }
-  // DG-22 review 2: remembered before `addTab` so the `UnsavedEditsError` branch below can
-  // tell a tab it just added speculatively for this attempt (close it — it never loaded) from
-  // one that was already open before this call (a neighbour reached mid-close; leave it).
-  const wasOpen = modeStore.get().openPaths.includes(path);
-  modeActions.addTab(path);
-  if (path === diagramStore.get().path) {
-    opening = null;
-    return;
-  }
-  if (opening?.path === path || navigationStatus.get().error?.path === path)
-    return;
-  const request = { path };
-  opening = request;
-  const isCurrent = () => {
-    const now = parseCurrentRoute();
-    return opening === request && now.kind === "doc" && now.path === path;
-  };
-  workspaceActions.open(path, { isCurrent }).then(
-    () => {
-      if (opening !== request) return;
-      opening = null;
-      // The inspector is one flag for all documents: close it for view mode, or an
-      // edit-mode document's inspector stays open over the next one's view mode.
-      modeActions.setMode(currentMode());
-      if (retryFocus === path && diagramStore.get().path === path) {
-        retryFocus = null;
-        focusSelectedTab();
-      }
-      syncDocRoute();
-    },
-    (error: unknown) => {
-      if (opening !== request) return;
-      opening = null;
-      const now = parseCurrentRoute();
-      const stillAsked = now.kind === "doc" && now.path === path;
-      if (!stillAsked) {
-        syncDocRoute();
-        return;
-      }
-      if (error instanceof UnsavedEditsError) {
-        // The document on screen kept edits that did not reach disk: stay on it, and leave
-        // every tab as it was — a failed save on an ordinary tab switch must still refuse to
-        // drop edits, not close the tab the person was trying to reach.
-        // DG-22 review 2 (SF1): no unconditional `closeTab` here any more — the old call
-        // closed the REQUESTED tab (the neighbour), not the one with the failed edits.
-        // DG-22 review 2: but a tab this call itself just added for `path` (it was never open
-        // before) never loaded and would otherwise sit in the strip for good. `dropTab` (not
-        // `closeTab`) removes only that speculative tab — no save, no navigate, since it was
-        // never shown — and only when it did not already exist (never a pre-existing neighbour).
-        if (!wasOpen) modeActions.dropTab(path);
-        toast.error(
-          APP_LABELS.notOpened(docTitle(error.path), docTitle(path)),
-          {
-            description: APP_LABELS.notOpenedDetail,
-          },
-        );
-        if (stillAsked)
-          navigate({ kind: "doc", path: error.path }, { replace: true });
-      } else {
-        navigationStatus.set({
-          error: {
-            path,
-            message: error instanceof Error ? error.message : String(error),
-          },
-        });
-        if (retryFocus === path)
-          focusSoon(() =>
-            document.querySelector<HTMLElement>(
-              '[data-slot="document-load-retry"]',
-            ),
-          );
-        return;
-      }
-      // DG-22 review 2 (SF1): close the inspector if the document actually shown is in view mode — the
-      // previous code skipped this on the error path, so a view-mode document could keep
-      // showing the inspector left open by whatever failed to load.
-      modeActions.setMode(currentMode());
-      syncDocRoute();
-    },
-  );
+  if (isManagedPath(route.path)) modeActions.addTab(route.path);
 }
 
 /** The route as it is now (it may have moved on during a load). */
@@ -335,27 +215,6 @@ function useBrowserRoute(route: Route): void {
   }, [route]);
 }
 
-/** A route counts as opened only after the workspace has attached/read that exact file. */
-function useDocumentOpenHistory(route: Route): void {
-  const loadedPath = useWorkspace((state) => state.current?.path ?? null);
-  const shownPath = useDiagram((state) => state.path);
-  const lastOpened = useRef<string | null>(null);
-  useEffect(() => {
-    if (route.kind !== "doc" || route.path === null) {
-      lastOpened.current = null;
-    } else if (
-      route.path === loadedPath &&
-      route.path === shownPath &&
-      lastOpened.current !== route.path
-    ) {
-      recordOpened(`workspace:${route.path}`);
-      lastOpened.current = route.path;
-    } else if (lastOpened.current !== route.path) {
-      lastOpened.current = null;
-    }
-  }, [route, loadedPath, shownPath]);
-}
-
 /** A catalog entry joins Recent only when its valid detail route is actually opened. */
 function CatalogOpenHistory({ name }: { name: string }) {
   const entry = useCatalogEntry(name);
@@ -383,61 +242,37 @@ function useDocumentTitle(route: Route): void {
 
 // ── The workspace ─────────────────────────────────────────────────────────────────────
 
-function DocumentBoundary({
-  path,
-  presentation = false,
-}: {
-  path: string | null;
-  presentation?: boolean;
-}) {
+/** A share link's document (`#doc=…`), shown from the diagram store. */
+function SharedDocument({ presentation = false }: { presentation?: boolean }) {
   const route = useRoute();
-  const into = route.kind === "doc" ? route.into : undefined;
-  const shown = useDiagram((state) => state.path);
-  const status = useSyncExternalStore(
-    navigationStatus.subscribe,
-    navigationStatus.get,
-  );
-  const loading = path !== null && path !== shown;
-  const error = status.error?.path === path ? status.error : null;
   return (
     <DocumentWorkspace
       presentation={presentation}
       canvasOnly={route.kind === "doc" && route.canvasOnly}
-      loading={loading}
-      busy={loading && !error}
-      into={into}
-      overlay={
-        loading ? (
-          <div
-            data-slot={error ? "document-load-error" : "document-loading"}
-            role={error ? "alert" : "status"}
-            className="absolute inset-0 grid place-content-center gap-3 bg-background p-6 text-muted-foreground"
-          >
-            {error ? (
-              <>
-                <p className="font-medium text-foreground">
-                  {APP_LABELS.openFailed(fileTitle(path))}
-                </p>
-                <p>{error.message}</p>
-                <Button
-                  data-slot="document-load-retry"
-                  variant="outline"
-                  onClick={() => {
-                    retryFocus = path;
-                    navigationStatus.set({ error: null });
-                    syncDocRoute();
-                  }}
-                >
-                  {APP_LABELS.retry}
-                </Button>
-              </>
-            ) : (
-              APP_LABELS.loading(fileTitle(path))
-            )}
-          </div>
-        ) : null
-      }
+      into={route.kind === "doc" ? route.into : undefined}
     />
+  );
+}
+
+/** DG-113: a workspace path (`#d/<file>`) names a file hosted Atlas does not have. */
+function MissingDocument({ path }: { path: string }) {
+  return (
+    <main
+      data-slot="document-load-error"
+      className="flex min-h-full w-full items-center justify-center bg-background p-8 text-foreground"
+    >
+      <StatePanel
+        kind="empty"
+        titleAs="h1"
+        title={APP_LABELS.openFailed(fileTitle(path))}
+        description={APP_LABELS.notHosted}
+        actions={
+          <Button onClick={() => navigate({ kind: "home" })}>
+            {APP_LABELS.home}
+          </Button>
+        }
+      />
+    </main>
   );
 }
 
@@ -563,10 +398,6 @@ function RouteView({ route }: { route: Route }) {
           </div>
         </DiagramShell>
       );
-    case "view":
-      return (
-        <LiveView key={route.path} path={route.path} theme={route.theme} />
-      );
     case "dev":
       return <DevRoute name={route.name} />;
     case "doc": {
@@ -588,13 +419,18 @@ function RouteView({ route }: { route: Route }) {
             <ManagedDocumentPage key={managedId} id={managedId} />
           </DiagramShell>
         );
+      if (route.path !== null)
+        return (
+          <DiagramShell>
+            <MissingDocument path={route.path} />
+          </DiagramShell>
+        );
       // DG-18: presenting is the canvas alone, full viewport, outside the shell.
-      if (route.canvasOnly) return <DocumentBoundary path={route.path} />;
-      if (route.present)
-        return <DocumentBoundary path={route.path} presentation />;
+      if (route.canvasOnly) return <SharedDocument />;
+      if (route.present) return <SharedDocument presentation />;
       return (
         <DiagramShell>
-          <DocumentBoundary path={route.path} />
+          <SharedDocument />
         </DiagramShell>
       );
     }
@@ -667,16 +503,12 @@ function RouteView({ route }: { route: Route }) {
 }
 
 /**
- * Atlas (plan §3, V7): the routes over `location.hash` (`routes/use-hash.ts`), the dashboard
- * shell around each page, and the workspace services. The text, its compile and the selection
- * live in the diagram store; the file, autosave and tree in the workspace store; tabs and each
- * document's view/edit mode in the mode store. `ShellServices` (autosave, live reload) renders
- * here, once, above the routes, so it keeps running while presenting and on the dev galleries.
+ * Atlas (plan §3, V7): the routes over `location.hash` (`routes/use-hash.ts`) and the dashboard
+ * shell around each page. The text, its compile and the selection live in the diagram store;
+ * tabs and each document's view/edit mode in the mode store.
  */
 export function App() {
   const route = useRoute();
-  // DG-56: the local workspace services (autosave, live reload, component and catalog sync,
-  // the workspace style file) talk to `/api/workspace/*`, which a managed server does not have.
   const gate = useGateSession();
   const managed = gate?.version === 2;
   // 2026-10-06: managed documents' tabs are kept per account.
@@ -688,7 +520,6 @@ export function App() {
   }, [managedSubject]);
   useDocRoute(route);
   useBrowserRoute(route);
-  useDocumentOpenHistory(route);
   useDocumentTitle(route);
   return (
     <>
@@ -698,21 +529,11 @@ export function App() {
           name={`${route.vendor}/${route.entry}`}
         />
       ) : null}
-      {route.kind !== "view" ? (
-        <>
-          <Toaster />
-          {managed ? (
-            <Suspense fallback={null}>
-              <ImportReviewHost />
-            </Suspense>
-          ) : null}
-          {managed ? null : (
-            <>
-              <ShellServices />
-              <StyleConfigBridge />
-            </>
-          )}
-        </>
+      <Toaster />
+      {managed ? (
+        <Suspense fallback={null}>
+          <ImportReviewHost />
+        </Suspense>
       ) : null}
       <RouteView route={route} />
     </>

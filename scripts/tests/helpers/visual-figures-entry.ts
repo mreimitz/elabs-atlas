@@ -20,7 +20,6 @@ export { lensActions, lensStore } from "../../../src/shell/lens-store";
 export { diagramActions, diagramStore } from "../../../src/state/diagram-store";
 export { LiveCanvas } from "../../../src/panes/live-view";
 export { TitleBlock } from "../../../src/chrome/title-block";
-export { workspaceStore } from "../../../src/workspace/workspace-store";
 export { storyStore } from "../../../src/story/story-store";
 export {
   clearComponentFiles,

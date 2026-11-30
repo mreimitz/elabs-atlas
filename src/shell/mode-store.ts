@@ -30,11 +30,7 @@ import {
   useExternalDocuments,
 } from "../state/external-documents";
 import { navigate, parseRoute, useRoute, type Route } from "../routes/use-hash";
-import {
-  useWorkspace,
-  workspaceActions,
-  workspaceStore,
-} from "../workspace/workspace-store";
+import { useWorkspace, workspaceStore } from "../workspace/workspace-store";
 import { focusWorkspace } from "./focus"; // DG-22 review
 import { currentSavePending, hasUnsavedChanges } from "./save-pending";
 import { viewOverrideActions } from "./view-overrides-store"; // view mode overrides (maintainer 2026-09-27)
@@ -222,7 +218,6 @@ export function useMode<T>(select: (state: ModeState) => T): T {
 export function currentMode(): DocMode {
   const route = parseRoute(window.location.hash);
   if (
-    route.kind === "view" ||
     (route.kind === "doc" && route.into?.length) ||
     documentNavigationPending()
   )
@@ -625,11 +620,8 @@ export const modeActions = {
    * ("Close without saving"): then the edits are dropped in memory instead (never written),
    * before the tab list changes or the route moves, so the neighbour opens clean.
    * // DG-22 review 2 (SF1): `discard` is new; the body always ran the autosave branch before.
-   * // DG-22 review 2: the discard guard reads `workspaceStore`'s own open document, not the
-   * route — tabs show on Home too, so a tab can be the workspace's `current` document while
-   * the route is `#home` (e.g. "Close without saving" reached from there). Comparing against
-   * `routeDocPath()` missed that case and left the edits undiscarded, so they were written to
-   * disk once autosave recovered.
+   * The discard guard reads the path, not the route: tabs show on Home too ("Close without
+   * saving" reached from there).
    */
   closeTab(path: string, options: { discard?: boolean } = {}) {
     if (!options.discard && !flushAuthoring()) return;
@@ -638,19 +630,14 @@ export const modeActions = {
     if (index < 0) return;
     const external = externalActionsFor(path);
     if (options.discard && isManagedPath(path)) external?.discard(path);
-    else if (options.discard && workspaceStore.get().current?.path === path) {
-      workspaceActions.discard(path);
-    }
     const next = openPaths.filter((p) => p !== path);
     const { [path]: _closed, ...kept } = modes;
     setTabs(next);
     modeStore.set({ modes: kept, pendingClose: null });
     if (routeTabPath(parseRoute(window.location.hash)) !== path) return;
-    if (path !== HOME_TAB && !options.discard) {
-      // A managed document saves through its own editor (none open: nothing to save).
-      if (isManagedPath(path)) external?.saveNow();
-      else void workspaceActions.saveNow();
-    }
+    // A managed document saves through its own editor (none open: nothing to save).
+    if (path !== HOME_TAB && !options.discard && isManagedPath(path))
+      external?.saveNow();
     const neighbour = next[Math.min(index, next.length - 1)];
     if (neighbour) modeActions.selectTab(neighbour);
     else navigate({ kind: "empty" });
@@ -681,12 +668,10 @@ export const modeActions = {
    */
   requestClose(path: string) {
     if (!flushAuthoring()) return;
-    const { save, conflict, current } = workspaceStore.get();
-    const unsaved = isManagedPath(path)
-      ? diagramStore.get().path === path && externalDocument(path).failed
-      : path !== HOME_TAB &&
-        current?.path === path &&
-        (save === "error" || conflict);
+    const unsaved =
+      isManagedPath(path) &&
+      diagramStore.get().path === path &&
+      externalDocument(path).failed;
     if (unsaved) modeStore.set({ pendingClose: path });
     else modeActions.closeTab(path);
   },
@@ -849,9 +834,6 @@ export function useOpenDocs(): OpenDoc[] {
   const files = useWorkspace((s) => s.tree?.files);
   const shownPath = useDiagram((s) => s.path);
   const shownTitle = useDiagram((s) => s.drawn.ast?.title);
-  const unsaved = useWorkspace(
-    (s) => s.dirty || s.save === "error" || s.conflict,
-  );
   // Managed documents (2026-10-06): titles and save state from the managed modules.
   const external = useExternalDocuments();
   return useMemo(
@@ -867,12 +849,13 @@ export function useOpenDocs(): OpenDoc[] {
               ? external[path]?.title?.trim()
               : files?.find((file) => file.path === path)?.title?.trim()) ||
             fileTitle(path);
-          const dirty = managed
-            ? shown && Boolean(external[path]?.dirty || external[path]?.failed)
-            : shown && unsaved;
+          const dirty =
+            managed &&
+            shown &&
+            Boolean(external[path]?.dirty || external[path]?.failed);
           return { path, title, dirty };
         }),
-    [openPaths, files, shownPath, shownTitle, unsaved, external],
+    [openPaths, files, shownPath, shownTitle, external],
   );
 }
 

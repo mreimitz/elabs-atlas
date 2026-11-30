@@ -22,7 +22,6 @@ import {
   useSidebar,
   cn,
 } from "@elabs-ai/components-ui";
-import { useCatalogSync } from "../catalog/catalog-sync"; // DG-26
 import { ManagedActionHost } from "../managed/action-host"; // DG-153
 import { Explorer, EXPLORER_ID } from "../explorer/explorer"; // DG-153
 import { ReviewsModal, useReviewLinks } from "../reviews/reviews-modal"; // DG-215
@@ -35,11 +34,7 @@ import {
   useExplorer,
 } from "../explorer/explorer-store"; // DG-153
 import { navigate, toHash, useRoute, type Route } from "../routes/use-hash";
-import { useComponentSync } from "../workspace/component-sync";
-import { useLiveReload } from "../workspace/live-reload";
-import { useAutosave } from "../workspace/use-autosave";
 import { flushAuthoring } from "../state/authoring-flush";
-import { useWorkspace } from "../workspace/workspace-store";
 import { DocTabs, PhoneOpenTabs, PhoneShellTools } from "./doc-tabs";
 import {
   docTabId,
@@ -98,17 +93,6 @@ const SHELL_LABELS = {
   escapeKeep: "Keep editing",
   escapeLeave: "Leave",
 } as const;
-
-// DG-22 — the workspace services (DG-21's autosave and live reload). `App` renders this exactly
-// once above every route (presenting and the dev galleries included), not the shell: the shell
-// unmounts while presenting, and the navigation list that used to own them is gone.
-export function ShellServices() {
-  useAutosave();
-  useLiveReload();
-  useComponentSync();
-  useCatalogSync(); // DG-26
-  return null;
-}
 
 /**
  * The dashboard app shell frame (plan §3.1) — the Atlas rail (Home, Workspace tree, Catalog,
@@ -547,12 +531,7 @@ export function LeaveEditDialog() {
 /** `openDoc` from a share-link document with edits: those edits are no file, so ask first. */
 function ReplaceEditsDialog() {
   const pendingOpen = useMode((s) => s.pendingOpen);
-  // n10: the document's title where the tree knows one, not its file slug.
-  const files = useWorkspace((s) => s.tree?.files);
-  const title = pendingOpen
-    ? files?.find((file) => file.path === pendingOpen)?.title?.trim() ||
-      fileTitle(pendingOpen)
-    : "";
+  const title = pendingOpen ? fileTitle(pendingOpen) : "";
   return (
     <Dialog
       open={pendingOpen !== null}

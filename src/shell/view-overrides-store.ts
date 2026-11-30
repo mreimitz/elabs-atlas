@@ -23,33 +23,19 @@
  * moment the field's OWN value actually changes — even if a later edit sets it back to what it
  * was (A→B→A). This module subscribes to `diagram-store.ts` directly (not a component effect),
  * so it runs for the app's whole life, never only while some particular pane happens to stay
- * mounted, and works two different ways depending on whether the document stayed open the
- * whole time:
+ * mounted: while a document stays the CURRENTLY open one, every compile is compared to the
+ * previous one (`trackedDirection`/`trackedNodeStyle` below) — a mismatch drops that field's
+ * override right away, the instant the value changes. Switching to a DIFFERENT document never
+ * touches that document's own override.
  *
- * - While it stays the CURRENTLY open document, every compile is compared to the previous one
- *   (`trackedDirection`/`trackedNodeStyle` below) — a mismatch drops that field's override right
- *   away, the instant the value changes.
- * - Reopening it (a tab switch back, or a share/rename round trip) cannot have watched any of
- *   that: the doc may have been rewritten by another tab, or an agent/editor, while its own tab
- *   sat in the background. Comparing only the CURRENT value would miss an A→B→A that happened
- *   entirely offscreen (it nets back to what the override already assumed). Instead, each key's
- *   override remembers the file's `workspace-store.ts` mtime at the moment it was set
- *   (`revisionAtSet`); reopening the key compares that snapshot to the file's fresh mtime, and a
- *   mismatch drops the WHOLE override for that key, whether or not the value it settled on
- *   happens to match.
- *
- * Switching to a DIFFERENT document never touches that document's own override on its own
- * account — only the revision check above can drop it, on the visit where it is reopened.
+ * DG-113 slice 7: the local file's mtime check on reopening (`revisionAtSet`) went with the
+ * local workspace store; hosted documents never carried one.
  */
 import { useSyncExternalStore } from "react";
 import { createStore } from "../state/create-store";
 import { diagramStore } from "../state/diagram-store";
 import { overrideDocKey } from "../state/override-key";
 import { parseRoute } from "../routes/use-hash";
-import {
-  onWorkspaceFileSaved,
-  workspaceStore,
-} from "../workspace/workspace-store";
 import type { DiagramDirection } from "../layout/run-elk";
 import type { NodeStyle } from "../spec/dialect";
 
@@ -63,18 +49,9 @@ type ViewOverrideField = keyof ViewOverrides;
 interface ViewOverridesState {
   /** Document key → this viewer's own choice for it, field by field. */
   overrides: Record<string, ViewOverrides>;
-  /**
-   * Document key → the file's mtime the moment its override was (first) set; `null` when no
-   * mtime was known at that point (a share link, or a document that has never round-tripped
-   * through a workspace read). See the module doc above for what this is for.
-   */
-  revisionAtSet: Record<string, number | null>;
 }
 
-const store = createStore<ViewOverridesState>({
-  overrides: {},
-  revisionAtSet: {},
-});
+const store = createStore<ViewOverridesState>({ overrides: {} });
 
 const EMPTY_OVERRIDES: ViewOverrides = {};
 
@@ -134,13 +111,12 @@ function dropField(key: string, field: ViewOverrideField) {
   store.set({ overrides: withField(overrides, key, rest) });
 }
 
-/** Drop every field's override for `key` at once — the reset control, and a stale revision. */
+/** Drop every field's override for `key` at once — the reset control. */
 function dropAll(key: string) {
-  const { overrides, revisionAtSet } = store.get();
-  if (!(key in overrides) && !(key in revisionAtSet)) return;
+  const { overrides } = store.get();
+  if (!(key in overrides)) return;
   const { [key]: _o, ...restOverrides } = overrides;
-  const { [key]: _r, ...restRevisions } = revisionAtSet;
-  store.set({ overrides: restOverrides, revisionAtSet: restRevisions });
+  store.set({ overrides: restOverrides });
 }
 
 // ── Drop a stale override once the file itself changes (see the module doc above) ──────────
@@ -164,16 +140,6 @@ diagramStore.subscribe(() => {
     trackedKey = key;
     trackedDirection = direction;
     trackedNodeStyle = nodeStyle;
-    const revisionAtSet = store.get().revisionAtSet[key];
-    const current = workspaceStore.get().current;
-    const liveMtime = current?.path === path ? current.mtime : null;
-    if (
-      revisionAtSet !== undefined &&
-      liveMtime !== null &&
-      liveMtime !== revisionAtSet
-    ) {
-      dropAll(key);
-    }
     return;
   }
   if (direction !== trackedDirection) {
@@ -186,22 +152,11 @@ diagramStore.subscribe(() => {
   }
 });
 
-// The open document's compiles already invalidate changed fields. A successful local save
-// acknowledges that observed revision, so reopening after an unrelated edit preserves the
-// remaining override. External writes are never acknowledged here.
-onWorkspaceFileSaved((key, mtime) => {
-  const { revisionAtSet } = store.get();
-  if (revisionAtSet[key] !== undefined) {
-    store.set({ revisionAtSet: { ...revisionAtSet, [key]: mtime } });
-  }
-});
-
 export const viewOverrideActions = {
   /**
    * The view-mode control (top-bar.tsx): this viewer's own choice for one field, this document
    * only. Choosing the diagram's OWN current value (`fileValue`) removes the override instead
-   * of recording a redundant one that would only ever show as the file's own value anyway — so
-   * `use-autosave.ts`'s thumbnail guard (`hasOverride`) never skips a refresh for nothing.
+   * of recording a redundant one that would only ever show as the file's own value anyway.
    */
   setOverride<K extends ViewOverrideField>(
     key: string,
@@ -213,24 +168,12 @@ export const viewOverrideActions = {
       dropField(key, field);
       return;
     }
-    const { overrides, revisionAtSet } = store.get();
+    const { overrides } = store.get();
     const current = overrides[key];
     if (current?.[field] === value) return;
-    const nextOverrides = withField(overrides, key, {
-      ...current,
-      [field]: value,
+    store.set({
+      overrides: withField(overrides, key, { ...current, [field]: value }),
     });
-    // The first override on this key: remember the file's own revision right now, so
-    // reopening this document later (the subscription above) can tell a background rewrite
-    // happened even if the value it settled on matches this one again.
-    const nextRevisions =
-      current === undefined
-        ? {
-            ...revisionAtSet,
-            [key]: workspaceStore.get().current?.mtime ?? null,
-          }
-        : revisionAtSet;
-    store.set({ overrides: nextOverrides, revisionAtSet: nextRevisions });
   },
   /** The reset control (top-bar.tsx): back to the diagram's own setting for every field at once. */
   clear(key: string) {
@@ -238,49 +181,34 @@ export const viewOverrideActions = {
   },
   /**
    * A document (or every document under a moved folder) changed key: carry its open override
-   * (and the revision it was set against) to the new key, the same way `mode-store.ts`'s
+   * to the new key, the same way `mode-store.ts`'s
    * `moved` carries tabs and modes — `follow` is that call's own path-rewriter. A share-link key
    * never matches a workspace path, so this is a no-op for one.
    */
   moved(follow: (key: string) => string) {
-    const { overrides, revisionAtSet } = store.get();
-    const rekey = <V>(record: Record<string, V>) =>
-      Object.fromEntries(
-        Object.entries(record).map(([key, value]) => [follow(key), value]),
-      );
+    const { overrides } = store.get();
     store.set({
-      overrides: rekey(overrides),
-      revisionAtSet: rekey(revisionAtSet),
+      overrides: Object.fromEntries(
+        Object.entries(overrides).map(([key, value]) => [follow(key), value]),
+      ),
     });
   },
   /** A file or folder is trashed (`mode-store.ts` `closeTabsAt`): forget any override on record
    * for it, or for a file under it — nothing left to apply a viewer's choice TO. */
   forgetAt(path: string) {
-    const { overrides, revisionAtSet } = store.get();
+    const { overrides } = store.get();
     const keeps = ([key]: [string, unknown]) =>
       key !== path && !key.startsWith(`${path}/`);
     const keptOverrides = Object.fromEntries(
       Object.entries(overrides).filter(keeps),
     );
     if (Object.keys(keptOverrides).length !== Object.keys(overrides).length) {
-      const keptRevisions = Object.fromEntries(
-        Object.entries(revisionAtSet).filter(keeps),
-      );
-      store.set({ overrides: keptOverrides, revisionAtSet: keptRevisions });
+      store.set({ overrides: keptOverrides });
     }
   },
-  /**
-   * This document has an override on record right now (`use-autosave.ts`: never thumbnail one
-   * while a viewer's own choice, not the file's, could be on screen — see that file's mode
-   * gate for why a stale entry here is harmless: edit mode never reads an override at all).
-   */
+  /** This document has an override on record right now. */
   hasOverride(key: string): boolean {
     const current = store.get().overrides[key];
     return current !== undefined && Object.keys(current).length > 0;
-  },
-  /** Runs `listener` on every change to any document's overrides (`use-autosave.ts`: retry a
-   * thumbnail a moment ago skipped because an override was on record, once it clears). */
-  subscribe(listener: () => void): () => void {
-    return store.subscribe(listener);
   },
 };

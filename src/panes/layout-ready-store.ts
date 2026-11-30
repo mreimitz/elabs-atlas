@@ -1,11 +1,11 @@
 /**
  * Whether the open document's canvas has a settled layout. ELK lays a diagram out
  * asynchronously (`layout/use-diagram-layout.ts`), and the fit that centres the result runs a
- * render behind that; a thumbnail (`workspace/use-autosave.ts`) captured before both land shows
- * the canvas mid-relayout. `panes/canvas-pane.tsx` is the only writer, the moment its own
- * `status` from `useDiagramLayout` reaches `"ready"`; `use-autosave.ts` is the only reader,
+ * render behind that; a reader that looks before both land sees the canvas mid-relayout.
+ * `panes/canvas-pane.tsx` is the only writer, the moment its own `status` from
+ * `useDiagramLayout` reaches `"ready"`; the lens morph overlay and focus-on-open read it,
  * tracked by document path so a stale answer for a document no longer open never gates a
- * different one's thumbnail.
+ * different one.
  */
 import { createStore } from "../state/create-store";
 

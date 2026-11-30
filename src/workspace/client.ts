@@ -7,9 +7,6 @@
 const BASE = "/api/workspace";
 const SESSION_URL = "/api/session";
 
-/** The SSE stream of file changes (`state/workspace-events.ts`, DG-219). */
-export { WORKSPACE_EVENTS_URL } from "../state/workspace-events";
-
 export type WorkspaceFileKind = "diagram" | "component";
 
 export interface WorkspaceFile {
@@ -47,9 +44,6 @@ export interface WorkspaceWriteResult {
   mtime: number;
   size: number;
 }
-
-/** One SSE message: `add` / `change` carry the new mtime. */
-export type { WorkspaceEvent } from "../state/workspace-events"; // DG-219
 
 export type SessionCapabilityName =
   | "workspace.read"

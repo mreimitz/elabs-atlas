@@ -209,8 +209,7 @@ function refreshIfNeeded(): void {
   void refreshSearchIndex(tree);
 }
 
-// Live reload replaces the workspace store's `tree` on every disk event (`live-reload.ts`); a
-// module-level subscription (not a component effect keyed on the tree) keeps the index fresh
+// `refreshTree` replaces the workspace store's `tree`; a module-level subscription (not a component effect keyed on the tree) keeps the index fresh
 // for as long as `activateSearchIndex` has been called at least once.
 workspaceStore.subscribe(refreshIfNeeded);
 

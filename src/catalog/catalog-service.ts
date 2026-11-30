@@ -17,7 +17,6 @@ import { catalogEntryNames } from "../../server/catalog-hierarchy.mjs";
  */
 import { useMemo, useSyncExternalStore } from "react";
 import { nearestName } from "../spec/dialect/nearest-name";
-import { onServerEvent } from "../state/workspace-events"; // DG-219
 import { BUNDLED_CATALOG, BUNDLED_HIERARCHY, setCatalogEntries } from "./catalog-bundle"; // DG-26
 import type { CatalogEntry } from "./catalog-entry"; // DG-26
 import { syncIconLibrary } from "../icons/library-sync"; // DG-97
@@ -42,8 +41,6 @@ export type { CatalogEntry, CatalogPart } from "./catalog-entry"; // DG-26
 export type { CatalogFile, CatalogScope } from "./catalog-access"; // DG-129
 
 export const CATALOG_URL = "/api/catalog";
-/** The named server event (local mode's `watchCatalog`, removed by DG-113). */
-export const CATALOG_EVENT = "catalog";
 /** Generic glyphs: in the catalog as icons, never filled or edited. */
 export const LUCIDE_VENDOR = "lucide";
 
@@ -199,8 +196,6 @@ function ensureLoaded(): Promise<void> {
   first ??= load();
   return first;
 }
-
-onServerEvent(CATALOG_EVENT, () => void load());
 
 // Hosted hosts have no change events: poll the revision on the shared 30 s cadence (visible tab
 // only, DG-338), and on focus.

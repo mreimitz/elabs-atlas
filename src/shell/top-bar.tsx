@@ -2,7 +2,6 @@ import { ShellToolbarLocation, ShellToolbarActions } from "./shell-toolbar";
 import { isSavePending } from "./save-pending";
 import { AssetBar } from "./asset-bar";
 import { TreeBranchControls } from "../interaction/tree-branch-controls";
-import { ComponentPublicationControls } from "../components/component-workflow";
 import { HostedComponentPublication } from "../managed/component-publication";
 import { useShownManagedDocument } from "../managed/document-store";
 import { useDesignDraftPage } from "../managed/profile/design-draft-place";
@@ -86,7 +85,7 @@ import {
   useDiagram,
 } from "../state/diagram-store";
 import { docKey, overrideDocKey } from "../state/override-key";
-import { folderOf, useWorkspace } from "../workspace/workspace-store";
+import { folderOf } from "../workspace/workspace-store";
 import { setThemeChoice, useThemeChoice } from "./theme-preference";
 import { lensActions, useLens, type Lens } from "./lens-store"; // maintainer 2026-09-27 (lens switch)
 import {
@@ -115,7 +114,6 @@ import {
   treeShapeEdit,
 } from "./tree-shape-control"; // DG-96 T3
 import {
-  fileTitle,
   modeActions,
   useDocMode,
   useMode,
@@ -328,7 +326,6 @@ const TOP_BAR_LABELS = {
   saving: "Saving…",
   saved: "Saved",
   savedAt: (time: string) => `Saved · ${time}`,
-  notSaved: "Not saved",
 } as const;
 
 /**
@@ -644,8 +641,6 @@ export function TopBar() {
   // document's Export items move into More (the compact bar's options menu holds them already).
   const exportInMore = isMobile && onDoc && !compact;
   const inspectorOpen = useDiagram((s) => s.inspectorOpen); // DG-14
-  // Maintainer 2026-10-03: edit mode offers "Move to trash…" for the open workspace file.
-  const workspacePath = useWorkspace((s) => s.current?.path ?? null);
 
   // view mode overrides (maintainer 2026-09-27): this viewer's own choices for the shown
   // document, kept only for this tab — `viewOverrideActions.setOverride` never touches the
@@ -933,14 +928,10 @@ export function TopBar() {
             {/* DG-110 step 3: one control; a hosted document reads the managed server. */}
             {managedPath !== null ? (
               <HostedComponentPublication path={managedPath} />
-            ) : onDoc && managedPath === null ? (
-              <ComponentPublicationControls />
             ) : null}
-            {storyBar ? null : managedPath !== null ? (
+            {storyBar || managedPath === null ? null : (
               <ManagedSaveState path={managedPath} />
-            ) : onDoc ? (
-              <SaveState />
-            ) : null}
+            )}
             {readerBar ? (
               <ReaderBarActions model={readerBar} />
             ) : publishedStoryEditHref && !edit ? (
@@ -1020,7 +1011,6 @@ export function TopBar() {
             {onDoc && !compact ? (
               managedPath !== null ? (
                 <FileMenu
-                  trashPath={null}
                   items={
                     <>
                       <ManagedFileItems path={managedPath} />
@@ -1035,10 +1025,7 @@ export function TopBar() {
                   actions={moreActions}
                 />
               ) : (
-                <FileMenu
-                  trashPath={edit ? workspacePath : null}
-                  actions={moreActions}
-                />
+                <FileMenu actions={moreActions} />
               )
             ) : null}
             {compact && onDoc ? (
@@ -1240,7 +1227,7 @@ function TitleCrumbs({
       route.view === "document"
         ? TOP_BAR_LABELS.diagram
         : TOP_BAR_LABELS[route.view];
-  else heading = route.kind === "view" ? fileTitle(route.path) : route.name;
+  else heading = route.name;
   // Owner 2026-10-10: folder names can be long, so a short bar shows the name alone (and its
   // badge) and the whole path on hover; screen readers still hear the folders.
   // DG-284: with the name on its tab, a short bar keeps the folder the document is in.
@@ -1387,17 +1374,6 @@ function FileNameCrumb({ name }: { name: string }) {
   );
 }
 
-/** Successful autosave needs no label; keep failures visible beside their recovery actions. */
-function SaveState() {
-  const failed = useWorkspace((s) => s.save === "error" || s.conflict);
-  if (!failed) return null;
-  return (
-    <span role="status" className="text-meta text-nowrap text-muted-foreground">
-      {TOP_BAR_LABELS.notSaved}
-    </span>
-  );
-}
-
 /**
  * Edit / Done (plan §3.4): slides the editor in or out. DG-454 (owner request 2026-11-24): the
  * same on every asset. Reading, Edit is a bare pencil, its name and the `E` key in its tooltip
@@ -1423,7 +1399,6 @@ function EditToggle({
   const path = useDiagram((s) => s.path);
   const text = useDiagram((s) => s.text);
   const loadedText = useDiagram((s) => s.loadedText);
-  const workspace = useWorkspace((s) => s);
   const documents = useExternalDocuments();
   const saving =
     edit &&
@@ -1431,7 +1406,6 @@ function EditToggle({
       path,
       text,
       loadedText,
-      workspace,
       external: path ? documents[path] : undefined,
     });
   // Done keeps its name, width and use while a save is on its way: clicking it saves now and
@@ -2392,7 +2366,6 @@ export function DiagramOptionsMenu({
 }: DiagramOptionsMenuProps) {
   const inspectorOpen = useDiagram((s) => s.inspectorOpen); // DG-14
   const sourceOpen = useMode((s) => s.sourceOpen); // DG-284 (owner decision 2026-11-01, Q6)
-  const workspacePath = useWorkspace((s) => s.current?.path ?? null);
   // One shared id for both view-mode sections' scope note, rendered once below.
   const viewScopeHintId = useId();
   const viewDisabled = disabled || lensDisabled;
@@ -2440,7 +2413,7 @@ export function DiagramOptionsMenu({
         {managedPath !== null ? (
           <ManagedDocumentMenuItems path={managedPath} />
         ) : (
-          <DocumentMenuItems trashPath={edit ? workspacePath : null} />
+          <DocumentMenuItems />
         )}
 
         {/* Lens switch (maintainer 2026-09-27): works in both view and edit mode, so it

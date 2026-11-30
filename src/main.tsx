@@ -20,7 +20,6 @@ import { registerIconPacks } from "./icons/register-packs";
 import { AtlasAwareLink } from "./links";
 import { provideLinkLayer } from "./interaction/surface-link";
 import { provideFrameView } from "./nodes/frame-slot";
-import { parseRoute } from "./routes/use-hash";
 // DG-16: the text history, the unload guard and share links.
 import { guardUnload } from "./io/files";
 import { managedEditsUnsaved } from "./managed/editing/use-managed-editing";
@@ -61,10 +60,7 @@ function render() {
 // starts after it, so the shared document is where Undo stops.
 void loadSharedDoc().then(() => {
   installHistory();
-  window.addEventListener("keydown", (event) => {
-    if (parseRoute(window.location.hash).kind !== "view")
-      onHistoryKeyDown(event);
-  });
+  window.addEventListener("keydown", onHistoryKeyDown);
   guardUnload(() => {
     // A standalone picture is clean, but opening one must not discard retained unsaved text.
     const { text, loadedText } = diagramStore.get();

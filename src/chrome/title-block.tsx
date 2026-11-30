@@ -2,7 +2,6 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -24,7 +23,6 @@ import { chromeFitViewport } from "./fit-padding";
 import { motionMs } from "../motion";
 import { isZoneNode, ZONE_HEADER_HEIGHT } from "../nodes/zone-data";
 import { useDiagram } from "../state/diagram-store"; // DG-22
-import { folderOf, useWorkspace } from "../workspace/workspace-store"; // DG-22
 import type { DiagramKind } from "../spec/dialect/types"; // DG-91 D3
 import { KIND_BADGE_LABELS, kindNotice } from "./kind-chrome";
 import { useFigureReturn } from "../interaction/figure-return"; // DG-285 A18
@@ -95,12 +93,8 @@ export function TitleBlock({
 }: TitleBlockProps) {
   const badge = kind === "architecture" ? null : KIND_BADGE_LABELS[kind];
   const notice = kindNotice(kind);
-  // DG-89: the workspace's folder and date move into the title block's cells; the source line
-  // keeps DG-20's brand and counts. Off a workspace file the line is as before.
-  const pageWorkspace = useWorkspaceMeta();
-  const workspace = picture ? null : pageWorkspace;
-  const pageLine = useSourceLine(workspace ? undefined : sourceMeta);
-  const meta = (picture ? undefined : pageLine) ?? sourceMeta;
+  // DG-113 slice 7: the local file's folder and date cells (DG-89) went with local mode.
+  const meta = sourceMeta;
   const { zoom } = useViewport();
   const flow = useReactFlow();
   const flowStore = useStoreApi();
@@ -422,16 +416,6 @@ export function TitleBlock({
                     data-slot="diagram-title-cells"
                     className="mt-1 flex min-w-0 max-w-full flex-wrap gap-x-3 text-meta tabular-nums"
                   >
-                    {workspace ? (
-                      <div className="min-w-0 pe-0">
-                        <dt className="text-eyebrow uppercase text-muted-foreground">
-                          Project
-                        </dt>
-                        <dd className="truncate">
-                          {workspace.folder || "Workspace"}
-                        </dd>
-                      </div>
-                    ) : null}
                     <div className="ps-3">
                       <dt className="text-eyebrow uppercase text-muted-foreground">
                         Sheet
@@ -448,14 +432,6 @@ export function TitleBlock({
                       </dt>
                       <dd>{`${Math.round(zoom * 100)} %`}</dd>
                     </div>
-                    {workspace ? (
-                      <div className="ps-3">
-                        <dt className="text-eyebrow uppercase text-muted-foreground">
-                          Date
-                        </dt>
-                        <dd>{workspace.savedOn}</dd>
-                      </div>
-                    ) : null}
                   </dl>
                 </div>
                 {notice ? <KindNotice text={notice} /> : null}
@@ -578,48 +554,4 @@ function KindNotice({ text }: { text: string }) {
       {text}
     </Text>
   );
-}
-
-// ── DG-22: the workspace joins the source line ──────────────────────────────────────────
-// DG-20's canvas line reads "Atlas · 14 nodes · 14 flows"; with the workspace (DG-21) the open
-// file's folder and last-saved date follow the brand: "Atlas · examples · 27 Sep 2026 · 14
-// nodes · 14 flows". A root file has no folder; a share link (no file) keeps DG-20's line.
-
-const SOURCE_BRAND = "Atlas · ";
-// `27 Sep 2026`: built from parts, because en-GB's short month is "Sept" in current ICU data.
-const MONTH = new Intl.DateTimeFormat("en-US", { month: "short" });
-function savedOn(mtime: number): string {
-  const date = new Date(mtime);
-  return `${date.getDate()} ${MONTH.format(date)} ${date.getFullYear()}`;
-}
-
-export interface WorkspaceMeta {
-  /** The file's folder (`examples`), `""` at the workspace root. */
-  folder: string;
-  /** The file's last write (its mtime), as `27 Sep 2026`. */
-  savedOn: string;
-}
-
-/** The shown document's folder and last-saved date; `null` when it is no workspace file. */
-export function useWorkspaceMeta(): WorkspaceMeta | null {
-  const shown = useDiagram((s) => s.path);
-  const path = useWorkspace((s) => s.current?.path);
-  const mtime = useWorkspace((s) => s.current?.mtime ?? null);
-  return useMemo(
-    () =>
-      path === undefined || path !== shown || mtime === null
-        ? null
-        : { folder: folderOf(path), savedOn: savedOn(mtime) },
-    [path, shown, mtime],
-  );
-}
-
-/** DG-20's source line with the folder and date after the brand; any other line as it is. */
-function useSourceLine(meta: string | undefined): string | undefined {
-  const workspace = useWorkspaceMeta();
-  if (!workspace || !meta?.startsWith(SOURCE_BRAND)) return meta;
-  const place = [workspace.folder, workspace.savedOn]
-    .filter(Boolean)
-    .join(" · ");
-  return `${SOURCE_BRAND}${place} · ${meta.slice(SOURCE_BRAND.length)}`;
 }

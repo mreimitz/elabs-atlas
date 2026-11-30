@@ -238,22 +238,11 @@ function hosted({
   );
 }
 
-function local(path = "components/glue.yaml") {
-  ui.workspaceStore.set({
-    current: { path, mtime: 1 },
-    dirty: false,
-    savedAt: null,
-  });
-  return renderToStaticMarkup(h(ui.ComponentPublicationControls));
-}
-
-test("a hosted component document shows local mode's badge and Publish component… button", () => {
+test("a hosted component document shows the badge and Publish component… button", () => {
   const markup = hosted();
   assert.match(markup, />Draft</);
   assert.match(markup, /aria-label="Publish component"/);
   assert.match(markup, /<\/svg>Publish component…<\/button>/);
-  // The same component: the owner's hosted markup is local mode's markup.
-  assert.equal(markup, local());
 });
 
 test("someone who cannot approve sees the hosted Propose changes words", () => {
@@ -805,79 +794,4 @@ test("replace sends only the selection and reports written and failed documents"
     result: "Replaced 2 occurrence(s) in 1 file(s).",
     error: "Lakehouse: Request conflicts with current state.",
   });
-});
-
-// ── Local mode unchanged ───────────────────────────────────────────────────────────────────
-
-test("local mode's control, review and replace body are unchanged", async () => {
-  const markup = local();
-  assert.match(markup, />Draft</);
-  assert.match(markup, /aria-label="Publish component"/);
-  assert.equal(local("diagrams/a.yaml"), "");
-  const requests = [];
-  const previous = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    requests.push([url, init?.method, JSON.parse(init?.body ?? "null")]);
-    return new Response(
-      JSON.stringify({
-        written: [{ path: "diagrams/a.yaml", count: 1 }],
-        failed: [{ path: "diagrams/b.yaml", error: "Stale revision." }],
-      }),
-      { status: 200, headers: { "Content-Type": "application/json" } },
-    );
-  };
-  try {
-    const model = ui.localReview("components/glue.yaml", {
-      component: "components/glue.yaml",
-      source: CATALOG,
-      publishedAt: 1234,
-      files: [
-        {
-          path: "diagrams/a.yaml",
-          title: "A",
-          revision: "r1",
-          kind: "diagram",
-          occurrences: [
-            { key: "k1", id: "etl", title: "ETL", ref: CATALOG, blocked: null },
-          ],
-        },
-      ],
-      problems: [{ path: "diagrams/c.yaml", error: "Unreadable." }],
-    });
-    assert.equal(model.target, "ws/components/glue");
-    assert.equal(model.files[0].detail, "diagrams/a.yaml");
-    const list = renderToStaticMarkup(
-      h(ui.ReplacementList, {
-        review: model,
-        selected: new Set(),
-        busy: false,
-        onToggle() {},
-      }),
-    );
-    assert.ok(
-      list.includes(
-        "Some files could not be searched: diagrams/c.yaml: Unreadable.",
-      ),
-    );
-    const outcome = await model.replace([
-      { file: "diagrams/a.yaml", keys: ["k1"] },
-    ]);
-    assert.deepEqual(requests, [
-      [
-        "/api/workspace/components/replace",
-        "POST",
-        {
-          path: "components/glue.yaml",
-          publishedAt: 1234,
-          files: [{ path: "diagrams/a.yaml", revision: "r1", keys: ["k1"] }],
-        },
-      ],
-    ]);
-    assert.deepEqual(ui.replaceSummary(outcome), {
-      result: "Replaced 1 occurrence(s) in 1 file(s).",
-      error: "diagrams/b.yaml: Stale revision.",
-    });
-  } finally {
-    globalThis.fetch = previous;
-  }
 });

@@ -754,7 +754,6 @@ test("DG-371: Play automatically in the document bar's More menu opens the story
           TooltipProvider,
           null,
           h(FileMenu, {
-            trashPath: null,
             items: h(Fragment),
             actions: h(StoryAutoplayItem, { storyId: ID }),
           }),
@@ -831,7 +830,6 @@ test("the one Play entry (owner ruling 2026-11-22): a route row offers Play only
           TooltipProvider,
           null,
           h(FileMenu, {
-            trashPath: null,
             items: h(Fragment),
             actions: h(StoryRehearseItem, { storyId: ID }),
           }),

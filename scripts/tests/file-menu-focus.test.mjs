@@ -115,7 +115,6 @@ async function mountMenu(onChoose) {
           "div",
           null,
           h(FileMenu, {
-            trashPath: null,
             items: h(
               DropdownMenuItem,
               { onSelect: () => onChoose(panelTab) },

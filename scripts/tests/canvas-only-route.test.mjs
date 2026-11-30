@@ -38,9 +38,7 @@ test("preview flags are exact, document-scoped and do not bypass managed routing
   ]) {
     assert.equal(parseRoute(hash).canvasOnly, undefined);
   }
-  assert.deepEqual(parseRoute("#v/a.yaml&theme=dark"), {
-    kind: "view",
-    path: "a.yaml",
-    theme: "dark",
-  });
+  // DG-113 slice 7: the local read-only view route is gone; `#v/` is no document route.
+  assert.notEqual(parseRoute("#v/a.yaml&theme=dark").kind, "doc");
+  assert.notEqual(parseRoute("#v/a.yaml&theme=dark").kind, "view");
 });

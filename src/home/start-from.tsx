@@ -7,11 +7,8 @@
  * a free name. Templates are every diagram under `workspace/templates/` (DG-67 ships two);
  * dialect v1 now compiles (DG-26 landed), so a copy renders like any other diagram once opened.
  *
- * Writing and opening are two separate steps: a copy is written first and is never
- * lost even when the currently open tab has unsaved edits that failed to save — opening then
- * goes through the normal hash route (`openDoc`), which already has one correctly-worded toast
- * for "not opened" (`app.tsx`'s `UnsavedEditsError` handling) instead of a second one here that
- * would wrongly say the file was never created.
+ * Writing and opening are two separate steps: a copy is written first, then opened through the
+ * normal hash route (`openDoc`).
  */
 import { toast } from "@elabs-ai/components-ui";
 import { fileStem, titleWithCopySuffix } from "./templates";
@@ -22,16 +19,11 @@ import {
   readFile,
   type WorkspaceFile,
 } from "../workspace/client";
-import {
-  CreatedDiagramNotOpenedError,
-  UnsavedEditsError,
-  workspaceActions,
-} from "../workspace/workspace-store";
+import { workspaceActions } from "../workspace/workspace-store";
 
 /** The flow's strings, in one place (`conventions/i18n-strings`). */
 export const START_LABELS = {
   createFailed: "Could not create the diagram",
-  createdNotOpened: "Created, but not opened",
 } as const;
 
 /**
@@ -42,11 +34,7 @@ const CUSTOMERS_FOLDER = "customers";
 
 /**
  * Create (or copy), then open in edit mode and focus its tab. A write failure toasts "could not
- * create". The Create dialog also opens the file as its last step
- * and can refuse to (the currently open tab has unsaved edits that did not reach disk); the file
- * still exists then, so that case toasts a distinct message instead. The created-file error
- * carries its path and the navigation failure. `copyTemplate` never opens internally, so it
- * cannot raise this case; `openDoc` itself is synchronous and never throws.
+ * create"; `openDoc` itself is synchronous and never throws.
  */
 export async function createAndOpen(
   create: () => Promise<string>,
@@ -55,15 +43,6 @@ export async function createAndOpen(
   try {
     path = await create();
   } catch (error) {
-    if (
-      error instanceof CreatedDiagramNotOpenedError ||
-      error instanceof UnsavedEditsError
-    ) {
-      toast.error(START_LABELS.createdNotOpened, {
-        description: error.message,
-      });
-      return;
-    }
     toast.error(START_LABELS.createFailed, {
       description: error instanceof Error ? error.message : String(error),
     });

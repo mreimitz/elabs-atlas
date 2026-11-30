@@ -294,7 +294,7 @@ test("Replace content… is offered exactly where the open text may change: not 
   }
 });
 
-test("Replace content… is not offered on a drilled-into part or a view route, even in the technical lens", () => {
+test("Replace content… is not offered on a drilled-into part, even in the technical lens", () => {
   const before = ui.lensStore.get();
   const hadWindow = "window" in globalThis;
   globalThis.window ??= {
@@ -314,8 +314,6 @@ test("Replace content… is not offered on a drilled-into part or a view route, 
     assert.ok(titleIds("diagram").includes("replace-content"), "plain route");
     globalThis.window.location.hash = `#m/doc/${doc}&into=edge.core`;
     assert.ok(!titleIds("diagram").includes("replace-content"), "into");
-    globalThis.window.location.hash = "#v/workspace/cart.yaml";
-    assert.ok(!titleIds("diagram").includes("replace-content"), "view route");
   } finally {
     ui.setManagedRoutes(false);
     globalThis.window.location.hash = hash;

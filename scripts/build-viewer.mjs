@@ -104,7 +104,7 @@ export async function buildViewer({ writePublic = false } = {}) {
         .filter(
           ([id, info]) =>
             info.renderedLength > 0 &&
-            /src\/(workspace\/(client|live-reload|use-autosave)|catalog\/catalog-(service|bundle)|style\/config-service|state\/workspace-events|panes\/editor-pane|documentation\/(documentation-action|documentation-editor|documentation-source|workspace-documentation|catalog-documentation)|managed\/document-section-link)\./.test(
+            /src\/(workspace\/client|catalog\/catalog-(service|bundle)|style\/config-service|panes\/editor-pane|documentation\/(documentation-action|documentation-editor|documentation-source|workspace-documentation|catalog-documentation)|managed\/document-section-link)\./.test(
               id,
             ),
         )

@@ -293,11 +293,10 @@ test("canvas: what it draws does not depend on the page's lens, diagram, story o
     );
 });
 
-test("canvas: a figure's title block shows nothing of the page's story, diagram or workspace; the page's own still does", () => {
+test("canvas: a figure's title block shows nothing of the page's story or diagram; the page's own still does", () => {
   const saved = {
     story: M.storyStore.get(),
     diagram: M.diagramStore.get(),
-    workspace: M.workspaceStore.get(),
   };
   const draw = (node) =>
     renderToStaticMarkup(
@@ -322,12 +321,6 @@ test("canvas: a figure's title block shows nothing of the page's story, diagram 
       'diagram: "1"\ntitle: Other\nnodes:\n  - id: x\n',
       "other-folder/other.yaml",
     );
-    M.workspaceStore.set({
-      current: {
-        path: "other-folder/other.yaml",
-        mtime: Date.UTC(2026, 0, 5, 12),
-      },
-    });
     M.storyStore.set({
       story: { ...saved.story.story, steps: [{}, {}, {}] },
       index: 1,
@@ -346,11 +339,11 @@ test("canvas: a figure's title block shows nothing of the page's story, diagram 
       assert.equal(html.match(sheet)?.[1], "1 / 1", `${lens}: no story sheet`);
       assert.doesNotMatch(html, /other-folder|Project|Date|5 Jan 2026/, lens);
     }
-    // The page's own canvas, in the same state, keeps the story sheet and the workspace cells.
+    // The page's own canvas, in the same state, keeps the story sheet. DG-113 slice 7 removed
+    // the local workspace's Project and Date cells from every title block.
     const page = draw(h(M.LiveCanvas, { compiled: technical }));
     assert.equal(page.match(sheet)?.[1], "2 / 3");
-    assert.match(page, /other-folder/);
-    assert.match(page, /5 Jan 2026/);
+    assert.doesNotMatch(page, /Project|Date|5 Jan 2026/);
     // The figure renderer draws the technical figure in picture mode (the visual canvas always is).
     const renderer = readFileSync(
       join(root, "src/managed/figures/offscreen-figure.tsx"),
@@ -363,7 +356,6 @@ test("canvas: a figure's title block shows nothing of the page's story, diagram 
     );
   } finally {
     M.storyStore.set(saved.story);
-    M.workspaceStore.set(saved.workspace);
     M.diagramStore.set(saved.diagram);
     if (!hadWindow) delete globalThis.window;
   }

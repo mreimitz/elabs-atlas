@@ -110,7 +110,6 @@ export function setManagedRoutes(enabled: boolean): void {
 export type Route =
   | { kind: "home"; browser?: BrowserState }
   | { kind: "empty" }
-  | { kind: "view"; path: string; theme?: "light" | "dark" }
   | {
       kind: "doc";
       /**
@@ -316,16 +315,6 @@ export function parseRoute(hash: string): Route {
   const head =
     parts.find((part) => !part.includes("=") && part !== PRESENT_PARAM) ?? "";
 
-  if (head.startsWith("v/") && head.length > 2) {
-    const theme = parts
-      .find((part) => part === "theme=light" || part === "theme=dark")
-      ?.slice(6) as "light" | "dark" | undefined;
-    return {
-      kind: "view",
-      path: decodePath(head.slice(2)),
-      ...(theme ? { theme } : {}),
-    };
-  }
   // A managed document's reserved path is reached only through `#m/doc/<uuid>`, never as a
   // hand-written workspace path (that hash is Home).
   if (
@@ -533,8 +522,6 @@ export function toHash(route: Route): string {
       return "#workspace";
     case "home":
       return `#home${route.browser ? browserParams(route.browser) : ""}`;
-    case "view":
-      return `#v/${encodePath(route.path)}${route.theme ? `&theme=${route.theme}` : ""}`;
     case "doc": {
       const params = [
         ...(route.canvasOnly ? ["canvas=only"] : []),

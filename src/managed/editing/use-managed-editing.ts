@@ -18,7 +18,6 @@ import {
   diagramStore,
   documentActions,
 } from "../../state/diagram-store";
-import { AUTOSAVE_DELAY_MS } from "../../workspace/use-autosave";
 import { managedClient, managedNavStore } from "../store";
 import {
   currentComponentFiles,
@@ -321,7 +320,10 @@ export function keepForSignIn(editing: ManagedEditing): boolean {
   return kept && !elsewhere && !diagram;
 }
 
-/** Created on first use: local mode never builds it. */
+/** How long typing pauses before a draft is saved (plan V6). */
+export const AUTOSAVE_DELAY_MS = 800;
+
+/** Created on first use. */
 export function managedEditing(): ManagedEditing {
   if (session) return session;
   session = createManagedEditing({

@@ -653,19 +653,23 @@ function drawerItems() {
   return { hosted, local, pick };
 }
 
-test("the preview drawer shows a hosted document with local mode's drawer", () => {
+test("the preview drawer shows a hosted document; an item that is not a hosted document has no picture", () => {
   const { hosted, local, pick } = drawerItems();
   prepareHosted();
   const hostedDiagram = render(
     h(ui.BrowserPreview, { item: pick(hosted, "Payments platform") }),
     managedSession(),
   );
+  // DG-113 slice 7: the local file reader is gone, so a workspace path has no picture source.
   prepareLocal();
   const localDiagram = render(
     h(ui.BrowserPreview, { item: pick(local, "Payments platform") }),
     localSession,
   );
-  assert.deepEqual(structure(hostedDiagram), structure(localDiagram));
+  assert.match(localDiagram, /role="alert"/);
+  assert.match(localDiagram, /This document is not stored in Atlas\./);
+  assert.doesNotMatch(hostedDiagram, /not stored in Atlas/);
+  assert.match(hostedDiagram, /data-slot="entry-view"/);
   assert.match(hostedDiagram, />Open diagram</);
   // Location: the folder hosted Home names, never the internal path.
   assert.match(hostedDiagram, /data-slot="preview-reference"/);

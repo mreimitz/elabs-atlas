@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T21:16:23Z"
+timestamp: "2026-11-30T21:22:01Z"
 status: "active"
 ---
 
@@ -125,7 +125,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-493-home-pins](DG-493-home-pins/item.md) — Pins: a person's own shortcuts on Home · `planned`
 * [DG-494-home-featured-and-announcement](DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `planned`
 * [DG-495-home-published-work](DG-495-home-published-work/item.md) — Your published work on Home · `planned`
-* [DG-497-release-proves-workflow-rollback](DG-497-release-proves-workflow-rollback/item.md) — The release task proves a workflow rollback by default · `planned`
+* [DG-497-release-proves-workflow-rollback](DG-497-release-proves-workflow-rollback/item.md) — The release task proves a workflow rollback by default · `active`
 * [DG-498-search-part-index-hardening](DG-498-search-part-index-hardening/item.md) — Search: write-path hardening of the part index · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`

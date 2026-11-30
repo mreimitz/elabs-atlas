@@ -13,6 +13,7 @@ import {
   parseArgs,
   PLANNED_BUILD,
   parseContractChange,
+  previousOpsImage,
   proposeBump,
   release,
 } from "../release/release.mjs";
@@ -31,6 +32,19 @@ const staging = "127.0.0.1:5998/dg391-staging";
 const outDir = "/scratch/release-out";
 const previousImage = "127.0.0.1:5999/dg391-test/atlas:0.3.0";
 const previousRef = "v0.3.0";
+const previousOps = "127.0.0.1:5999/dg391-test/atlas-ops:0.3.0";
+const opsRead = [
+  "docker",
+  [
+    "buildx",
+    "imagetools",
+    "inspect",
+    "--format",
+    "{{json .Manifest}}",
+    previousOps,
+  ],
+];
+const opsPull = ["docker", ["pull", previousOps]];
 /** The build name the fake build-images.mjs reports (its org.atlas.build label). */
 const builtName = "1.261124.94100";
 const node = process.execPath;
@@ -65,6 +79,9 @@ function world({
   migrationsBefore = ["server/managed/migrations/101-file-import-jobs.sql"],
   migrationsNow = ["server/managed/migrations/101-file-import-jobs.sql"],
   built = null,
+  // DG-497: what the registry says about the previous ops tag, and whether its pull works.
+  registryRead = { status: 0, stdout: '{"digest":"sha256:1"}', stderr: "" },
+  pull = { status: 0, stdout: "", stderr: "" },
 } = {}) {
   const events = [];
   const runner = (command, args, options = {}) => {
@@ -89,6 +106,11 @@ function world({
           ),
         );
       throw new Error(`unexpected git ${key}`);
+    }
+    if (command === "docker") {
+      if (args[0] === "buildx") return registryRead;
+      if (args[0] === "pull") return pull;
+      throw new Error(`unexpected docker ${args.join(" ")}`);
     }
     assert.equal(command, node);
     const [file] = args;
@@ -214,6 +236,8 @@ test("a confirmed stable release runs the six steps in order and writes only aft
       [node, ["scripts/smoke-ops-image.mjs", `atlas-ops:${sha}`]],
       [node, ["scripts/smoke-render-image.mjs", `atlas-render:${sha}`]],
       [node, ["scripts/smoke-builder-image.mjs", `atlas-builder:${sha}`]],
+      opsRead,
+      opsPull,
       [
         node,
         [
@@ -224,6 +248,8 @@ test("a confirmed stable release runs the six steps in order and writes only aft
           previousImage,
           "--version",
           "0.4.0",
+          "--previous-ops",
+          previousOps,
         ],
       ],
       [
@@ -257,6 +283,10 @@ test("a confirmed stable release runs the six steps in order and writes only aft
   assert.deepEqual(record.proposal, { bump: "minor", version: "0.4.0" });
   assert.equal(record.confirmed, "0.4.0");
   assert.equal(record.build, builtName);
+  assert.deepEqual(record.previousOps, {
+    image: previousOps,
+    status: "pulled",
+  });
   assert.deepEqual(record.commands.at(-1), [
     "scripts/release/manifest.mjs",
     manifestArgs,
@@ -264,7 +294,7 @@ test("a confirmed stable release runs the six steps in order and writes only aft
   assert.deepEqual(result.digests, digests);
 });
 
-test("the upgrade check is called with its own CLI: --new-ops, --previous, --version", async () => {
+test("the upgrade check is called with its own CLI: --new-ops, --previous, --version, --previous-ops", async () => {
   for (const packageVersion of ["0.4.0", "1.2.0"]) {
     const w = world({ packageVersion });
     const planned = await release({
@@ -282,7 +312,134 @@ test("the upgrade check is called with its own CLI: --new-ops, --previous, --ver
       newOps: `atlas-ops:${sha}`,
       previous: previousImage,
       version: packageVersion,
+      previousOps,
     });
+    assert.deepEqual(planned.previousOps, {
+      image: previousOps,
+      status: "planned",
+    });
+  }
+});
+
+// DG-497: every release proves the workflow rollback of DG-496 by default. The task pulls the
+// previous ops image itself (the upgrade check never pulls); only a tag the registry reports
+// as absent (a first release) skips, with the reason logged and recorded (lead's choice).
+test("the previous ops image is atlas-ops at the previous runtime image's registry and tag", () => {
+  assert.equal(previousOpsImage(previousImage), previousOps);
+  assert.equal(previousOpsImage("atlas:0.3.0"), "atlas-ops:0.3.0");
+  assert.equal(
+    previousOpsImage("reg.example:5000/a/b/atlas:1.2.0-rc.1"),
+    "reg.example:5000/a/b/atlas-ops:1.2.0-rc.1",
+  );
+  for (const unresolvable of [
+    "127.0.0.1:5999/dg391-test/atlas@sha256:" + "0".repeat(64),
+    "127.0.0.1:5999/dg391-test/atlas:0.3.0@sha256:" + "0".repeat(64),
+    "127.0.0.1:5999/dg391-test/atlas",
+    "127.0.0.1:5999/dg391-test/atlas-render:0.3.0",
+    "127.0.0.1:5999/dg391-test/myatlas:0.3.0",
+    "",
+  ])
+    assert.equal(previousOpsImage(unresolvable), null, unresolvable);
+});
+
+test("a --previous-image that names no ops tag is refused before anything runs", async () => {
+  const w = world();
+  await assert.rejects(
+    release({
+      ...base,
+      previousImage: `127.0.0.1:5999/dg391-test/atlas@sha256:${"0".repeat(64)}`,
+      confirm: "0.4.0",
+      runner: w.runner,
+      fs: w.fs,
+    }),
+    (error) => error.code === "release_previous_ops_unresolvable",
+  );
+  assert.deepEqual(runs(w.events), []);
+});
+
+test("a previous ops tag the registry reports absent skips the rollback check with a stated reason", async () => {
+  const w = world({
+    registryRead: {
+      status: 1,
+      stdout: "",
+      stderr: `ERROR: ${previousOps}: not found\n`,
+    },
+  });
+  const logged = [];
+  const result = await release({
+    ...base,
+    confirm: "0.4.0",
+    runner: w.runner,
+    fs: w.fs,
+    log: (line) => logged.push(line),
+  });
+  const ran = runs(w.events).map(([, command, args]) => [command, args]);
+  assert.ok(!ran.some(([, args]) => args[0] === "pull"), "nothing pulled");
+  const upgrade = ran.find(([, args]) => args[0].endsWith("upgrade-check.mjs"));
+  assert.deepEqual(upgradeParseArgs(upgrade[1].slice(1)), {
+    newOps: `atlas-ops:${sha}`,
+    previous: previousImage,
+    version: "0.4.0",
+  });
+  assert.equal(result.previousOps.status, "skipped");
+  assert.match(result.previousOps.reason, /does not exist in the registry/);
+  assert.ok(
+    logged.some(
+      (line) => line.startsWith("Skipped: ") && line.includes(previousOps),
+    ),
+    "the skip is stated in the task's output",
+  );
+  const record = JSON.parse(
+    writes(w.events).find(([, path]) => path?.endsWith("release-run.json"))[2],
+  );
+  assert.deepEqual(record.previousOps, result.previousOps);
+  assert.deepEqual(
+    record.commands.find(([file]) => file.endsWith("upgrade-check.mjs"))[1],
+    upgrade[1].slice(1),
+    "the record names the upgrade check as it ran",
+  );
+});
+
+test("a failed registry read or a failed pull of an existing tag stops the release before the upgrade check", async () => {
+  for (const [what, setup, code] of [
+    [
+      "credential failure",
+      {
+        registryRead: {
+          status: 1,
+          stdout: "",
+          stderr: "error getting credentials - err: exit status 1\n",
+        },
+      },
+      "release_previous_ops_unreadable",
+    ],
+    [
+      "another ref absent",
+      {
+        registryRead: {
+          status: 1,
+          stdout: "",
+          stderr: "ERROR: some/other:1.0.0: not found\n",
+        },
+      },
+      "release_previous_ops_unreadable",
+    ],
+    [
+      "pull fails",
+      { pull: { status: 1, stdout: "", stderr: "toomanyrequests" } },
+      "release_previous_ops_pull_failed",
+    ],
+  ]) {
+    const w = world(setup);
+    await assert.rejects(
+      release({ ...base, confirm: "0.4.0", runner: w.runner, fs: w.fs }),
+      (error) => error.code === code,
+      what,
+    );
+    const ran = children(w.events);
+    assert.ok(!ran.includes("scripts/release/upgrade-check.mjs"), what);
+    assert.ok(!ran.includes("scripts/release/push.mjs"), what);
+    assert.deepEqual(writes(w.events), [], what);
   }
 });
 

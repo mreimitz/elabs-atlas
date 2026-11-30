@@ -35,10 +35,20 @@
  *   3. Build: scripts/release/build-images.mjs (four images, `<image>:sha-<12 hex>`).
  *   4. Smokes: scripts/smoke-{managed,ops,render,builder}-image.mjs, each given its image tag
  *      as its first argument (every smoke reads its tag from argv[2]).
- *   5. Upgrade check (scripts/release/upgrade-check.mjs --new-ops --previous --version), then
- *      scripts/release/push.mjs --channel --registry (--source-registry for a multi-platform
- *      build). Nothing is pushed unless step 2's confirmation was given and steps 1 to 4 and
- *      the upgrade check passed.
+ *   5. Upgrade check (scripts/release/upgrade-check.mjs --new-ops --previous --version
+ *      --previous-ops), then scripts/release/push.mjs --channel --registry (--source-registry
+ *      for a multi-platform build). Nothing is pushed unless step 2's confirmation was given
+ *      and steps 1 to 4 and the upgrade check passed.
+ *      The previous release's ops image (DG-497) is --previous-image with the repository
+ *      `atlas` read as `atlas-ops`, same registry and tag; a --previous-image that is not
+ *      `[<registry>/]atlas:<tag>` is refused before anything runs. Before the upgrade check
+ *      the task reads that tag from the registry (`docker buildx imagetools inspect`) and
+ *      pulls it (`docker pull`), because the upgrade check never pulls (`--pull never`); the
+ *      check then also runs the previous release's own migrate and grants jobs on the migrated
+ *      database, the workflow rollback of DG-496. Only when the registry answers that the tag
+ *      does not exist (a first release) is the rollback check skipped: the reason is logged
+ *      and recorded in release-run.json (`previousOps`). Any other failed read or a failed
+ *      pull stops the release (lead's choice, 2026-11-30).
  *   6. Manifest: scripts/release/manifest.mjs with the digests push.mjs printed and
  *      --build, the build name build-images.mjs stamped into org.atlas.build (and read back),
  *      so the manifest, the note and the labels carry one build name.
@@ -81,7 +91,7 @@ import {
   runStep,
 } from "./build-images.mjs";
 import { CONTRACT_KEYS, IMAGE_ORDER, migrationsAdded } from "./manifest.mjs";
-import { checkRegistry, compareVersions } from "./push.mjs";
+import { checkRegistry, compareVersions, registrySaysAbsent } from "./push.mjs";
 import { releaseName } from "./version.mjs";
 
 export const CHANGE_KINDS = Object.freeze(["breaking", "added", "changed"]);
@@ -172,6 +182,60 @@ export function findFullStamp(stampsDir, tree, fs) {
     }
   }
   return null;
+}
+
+/**
+ * The previous release's ops image: --previous-image with the repository `atlas` read as
+ * `atlas-ops`, same registry and tag. Null when the reference is not `[<registry>/]atlas:<tag>`
+ * (a digest, another repository), because then no ops tag can be named from it.
+ * @param {string} previousImage
+ */
+export function previousOpsImage(previousImage) {
+  const match = /^((?:[^@\s]*\/)?)atlas(:[\w][\w.-]{0,127})$/.exec(
+    String(previousImage ?? ""),
+  );
+  return match ? `${match[1]}atlas-ops${match[2]}` : null;
+}
+
+/**
+ * Step 5's preparation: read the previous ops tag from the registry and pull it. Returns
+ * `{ image, status: "pulled" }`, or `{ image, status: "skipped", reason }` only when the
+ * registry answers that the tag does not exist. Any other failure refuses the release.
+ */
+export function fetchPreviousOps(runner, image, log = () => {}) {
+  const read = runStep(
+    runner,
+    "docker",
+    [
+      "buildx",
+      "imagetools",
+      "inspect",
+      "--format",
+      "{{json .Manifest}}",
+      image,
+    ],
+    { capture: true },
+  );
+  if (read.status !== 0) {
+    if (registrySaysAbsent(read.stderr, image)) {
+      const reason = `${image} does not exist in the registry (a first release): the workflow rollback check (upgrade-check --previous-ops) is skipped.`;
+      log(`Skipped: ${reason}`);
+      return { image, status: "skipped", reason };
+    }
+    throw refuse(
+      "release_previous_ops_unreadable",
+      `Reading ${image} from the registry failed: ${read.stderr.trim() || `exit ${String(read.status)}`}. Only a tag the registry reports as absent skips the rollback check; nothing was pushed.`,
+    );
+  }
+  const pulled = runStep(runner, "docker", ["pull", image], { capture: true });
+  if (pulled.status !== 0) {
+    throw refuse(
+      "release_previous_ops_pull_failed",
+      `Pulling ${image} failed: ${pulled.stderr.trim() || `exit ${String(pulled.status)}`}. The tag exists, so the rollback check cannot be skipped; nothing was pushed.`,
+    );
+  }
+  log(`Pulled ${image} for the workflow rollback check.`);
+  return { image, status: "pulled" };
 }
 
 function git(runner, ...args) {
@@ -269,6 +333,13 @@ export async function release({
     );
   }
   checkRegistry(registry);
+  const previousOps = previousOpsImage(previousImage);
+  if (previousOps === null) {
+    throw refuse(
+      "release_previous_ops_unresolvable",
+      `--previous-image ${String(previousImage)} is not [<registry>/]atlas:<tag>, so the previous release's ops image (atlas-ops, same tag) cannot be named for the workflow rollback check. Give the previous runtime image by its tag.`,
+    );
+  }
   if (stagingRegistry !== undefined) {
     checkRegistry(stagingRegistry);
     if (stagingRegistry === registry) {
@@ -422,7 +493,7 @@ export async function release({
       : []),
   ];
   const smokeRuns = SMOKES.map(([script, image]) => [script, [images[image]]]);
-  const upgradeArgs = [
+  const upgradeBase = [
     "--new-ops",
     images["atlas-ops"],
     "--previous",
@@ -430,6 +501,8 @@ export async function release({
     "--version",
     packageVersion,
   ];
+  // Planned with the previous ops image; step 5 drops it only on a registry-confirmed skip.
+  let upgradeArgs = [...upgradeBase, "--previous-ops", previousOps];
   const pushArgs = [
     "--channel",
     channel,
@@ -480,6 +553,7 @@ export async function release({
     packageVersion,
     multiPlatform,
     migrationsAdded: migrations,
+    previousOps: { image: previousOps, status: "planned" },
     commands: [
       ["scripts/release/build-images.mjs", buildArgs],
       ...smokeRuns,
@@ -528,6 +602,12 @@ export async function release({
 
   // Step 5: upgrade check, then push.
   log("Step 5/6: upgrade check, then push.");
+  plan.previousOps = fetchPreviousOps(runner, previousOps, log);
+  if (plan.previousOps.status === "skipped") upgradeArgs = upgradeBase;
+  const upgradeAt = plan.commands.findIndex(([file]) =>
+    file.endsWith("upgrade-check.mjs"),
+  );
+  plan.commands[upgradeAt] = ["scripts/release/upgrade-check.mjs", upgradeArgs];
   node(runner, "scripts/release/upgrade-check.mjs", upgradeArgs, {
     step: "Upgrade check (upgrade-check.mjs)",
   });

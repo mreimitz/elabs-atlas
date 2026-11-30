@@ -4656,25 +4656,8 @@ async function withFormerPublicSections(page, answer) {
   let owner;
   for (const name of FORMER_PUBLIC_SECTIONS) {
     if (former.some((f) => f.name === name)) continue;
-    if (owner === undefined) {
-      const session = (await sessionStatus(page)).body;
-      const displayName = session?.subject?.displayName ?? "";
-      const found = displayName
-        ? await apiRaw(
-            page,
-            "GET",
-            `/api/v1/folders/${assets.id}/principals?query=${encodeURIComponent(displayName)}&type=user`,
-          )
-        : null;
-      const hit = found?.body?.items?.find(
-        (p) =>
-          p.subjectId === session?.subject?.id &&
-          p.tenantId === session?.subject?.tenantId,
-      );
-      owner = hit
-        ? { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
-        : null;
-    }
+    if (owner === undefined)
+      owner = (await ownPrincipal(page, assets.id)) ?? null;
     if (!owner) break;
     const made = await apiRaw(page, "POST", "/api/v1/folders", {
       parentId: assets.id,
@@ -4721,13 +4704,19 @@ async function personalRootId(page) {
 }
 
 /**
- * The user named exactly `displayName`, as a grant principal, from `page`'s person's search on
- * folder `folderId`; undefined when the search does not find them. The search answers 409 when a
+ * The user the search for `displayName` finds and `match` accepts (by default: named exactly
+ * `displayName`), as a grant principal, from `page`'s person's search on folder `folderId`;
+ * undefined when the search finds no such user or is refused. The search answers 409 when a
  * sharing policy changes during its first page, and the route says to ask again: other walks
  * change policies while one sets up. It is asked up to three times on a 409 only, each retry
  * printed; any other answer stands.
  */
-async function folderPrincipal(page, folderId, displayName) {
+async function folderPrincipal(
+  page,
+  folderId,
+  displayName,
+  match = (p) => p.displayName === displayName,
+) {
   const path = `/api/v1/folders/${folderId}/principals?query=${encodeURIComponent(displayName)}&type=user`;
   let found = await api(page, "GET", path);
   for (let attempt = 2; found.status === 409 && attempt <= 3; attempt++) {
@@ -4737,9 +4726,25 @@ async function folderPrincipal(page, folderId, displayName) {
     await page.waitForTimeout(500 * attempt);
     found = await api(page, "GET", path);
   }
-  const hit = found.body?.items?.find((p) => p.displayName === displayName);
+  const hit = found.body?.items?.find(match);
   return (
     hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
+  );
+}
+
+/**
+ * `page`'s own person, as a grant principal, from their search on folder `folderId`: searched by
+ * their name and matched on their session's subject, so a namesake is never taken. Undefined
+ * when the search does not find them (a reader who may not manage the folder finds nobody).
+ */
+async function ownPrincipal(page, folderId) {
+  const subject = (await sessionStatus(page)).body?.subject;
+  if (!subject?.displayName) return undefined;
+  return folderPrincipal(
+    page,
+    folderId,
+    subject.displayName,
+    (p) => p.subjectId === subject.id && p.tenantId === subject.tenantId,
   );
 }
 
@@ -7043,21 +7048,8 @@ async function typeInFlowLine(page, text, up = 0) {
  */
 async function componentLinkWalk(origin, page, name) {
   const who = name.split(" ")[0];
-  const session = (await sessionStatus(page)).body;
   const rootId = await personalRootId(page);
-  const found = await api(
-    page,
-    "GET",
-    `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(name)}&type=user`,
-  );
-  const me = found.body?.items?.find(
-    (principal) => principal.displayName === session?.subject?.displayName,
-  );
-  const self = me && {
-    type: "user",
-    tenantId: me.tenantId,
-    objectId: me.objectId,
-  };
+  const self = await ownPrincipal(page, rootId);
   const folder = await api(page, "POST", "/api/v1/folders", {
     parentId: null,
     name: "E2E linked components",
@@ -8064,21 +8056,8 @@ const OPENED_YAML =
  */
 async function componentOpenWalk(origin, page, name) {
   const who = name.split(" ")[0];
-  const session = (await sessionStatus(page)).body;
   const rootId = await personalRootId(page);
-  const found = await api(
-    page,
-    "GET",
-    `/api/v1/folders/${rootId}/principals?query=${encodeURIComponent(name)}&type=user`,
-  );
-  const me = found.body?.items?.find(
-    (principal) => principal.displayName === session?.subject?.displayName,
-  );
-  const self = me && {
-    type: "user",
-    tenantId: me.tenantId,
-    objectId: me.objectId,
-  };
+  const self = await ownPrincipal(page, rootId);
   const folder = await api(page, "POST", "/api/v1/folders", {
     parentId: null,
     name: "E2E opened components",

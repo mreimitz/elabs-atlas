@@ -195,7 +195,9 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.26.0 (DG-397 B1) sign-in with Google (start, callback) and the adapter's error answer.
   // 1.27.0 (DG-397 B1b) passkey: sign-in (options, verify) and the owner's registration (options, verify).
   // 1.28.0 (DG-477) a folder's listDocuments and listLibrary pages A to Z by title.
-  assert.equal(contract.info.version, "1.28.0");
+  // 1.29.0 (DG-397 B2) the Better Auth sign-in methods route, the error finish as a 303,
+  // the fixed {} sign-in answers and 403 for a refused passkey registration.
+  assert.equal(contract.info.version, "1.29.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

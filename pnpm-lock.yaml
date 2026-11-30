@@ -55,6 +55,9 @@ importers:
       '@prosemirror-adapter/react':
         specifier: 0.5.5
         version: 0.5.5(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@simplewebauthn/browser':
+        specifier: 13.3.0
+        version: 13.3.0
       '@tanstack/react-query':
         specifier: 5.107.1
         version: 5.107.1(@types/react@19.3.0)(react@19.3.0)

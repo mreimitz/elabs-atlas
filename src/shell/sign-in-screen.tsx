@@ -1,4 +1,4 @@
-import { organizationName, organizationShortName } from "../pack/wording";
+import { organizationName } from "../pack/wording";
 import {
   createContext,
   useContext,
@@ -40,13 +40,17 @@ import {
   discardOtherAccounts,
   keptEditStorage,
 } from "../managed/editing/kept-edits";
-import { BrandLogo } from "./brand-logo";
 import {
-  BlueprintGrid,
-  PanelTarget,
-  SignInBackdrop,
-  SignInDrawing,
-} from "./sign-in-art";
+  SignInMethodsProvider,
+  signInMethods,
+  type SignInMethods,
+} from "../managed/sign-in/sign-in-methods";
+import {
+  isPersonalSignInPath,
+  signInStateFrom,
+} from "../managed/sign-in/personal-sign-in";
+import { PersonalSignInPage } from "../managed/sign-in/personal-sign-in-page";
+import { SIGN_IN_PANEL, SignInFrame } from "./sign-in-frame";
 
 /**
  * Why the last browser sign-in did not end in a session (DG-72): the managed server's sign-in
@@ -54,9 +58,13 @@ import {
  * (suspended, not eligible, or any other refusal) and to `/#signin-unavailable` when it could
  * not decide (identity provider or directory unreachable). The hash names no reason, and
  * neither does the screen. `local-mode-removed` comes from the gate itself, never from a
- * hash: the server answered the removed local mode's version 1 session (DG-113).
+ * hash: the server answered the removed local mode's version 1 session (DG-113). With
+ * personal sign-in (DG-397) a Google sign-in whose email address already signs in another way
+ * comes back to `/#signin-method-taken`, and a personal sign-in that reached the server after
+ * its attempt ended (no login cookie any more) to `/#signin-expired`.
  */
-export type SignInNotice = "refused" | "unavailable" | "local-mode-removed";
+export type SignInNotice =
+  "refused" | "unavailable" | "method-taken" | "expired" | "local-mode-removed";
 
 type CallbackNotice = Exclude<SignInNotice, "local-mode-removed">;
 
@@ -64,6 +72,8 @@ type CallbackNotice = Exclude<SignInNotice, "local-mode-removed">;
 export const SIGN_IN_NOTICE_HASHES: Readonly<Record<CallbackNotice, string>> = {
   refused: "#signin-refused",
   unavailable: "#signin-unavailable",
+  "method-taken": "#signin-method-taken",
+  expired: "#signin-expired",
 };
 
 export const SIGN_IN_LABELS = {
@@ -75,14 +85,26 @@ export const SIGN_IN_LABELS = {
   redirecting: "Opening Microsoft sign-in…",
   hint: "If the sign-in page does not open or shows an error, sign-in may be unavailable. Try again later or contact your Atlas administrator.",
   checking: "Checking your session…",
-  panelTitle: "One source, every view.",
-  panelBody:
-    "Write your architecture once in YAML, then read it as a technical map, a visual picture or a guided story.",
+  panelTitle: SIGN_IN_PANEL.title,
+  panelBody: SIGN_IN_PANEL.body,
+  /**
+   * A deployment with personal sign-in (DG-397, identity kind `better-auth`): the person signs
+   * in on Atlas's own sign-in page, never at an organization's provider.
+   */
+  personal: {
+    body: "Sign in with your Atlas account to open this workspace.",
+    action: "Sign in",
+    redirecting: "Opening sign-in…",
+    hint: "If the sign-in page does not open, try again later or contact your Atlas administrator.",
+  },
   notices: {
     refused:
       "Your account can’t use Atlas right now. Contact your Atlas administrator.",
     unavailable:
       "Sign-in is temporarily unavailable. Try again in a few minutes.",
+    "method-taken":
+      "This email address already signs in to Atlas another way. Sign in with that method.",
+    expired: "This sign-in took too long. Start again.",
     "local-mode-removed":
       "This server runs Atlas’s old file-based local mode, which has been removed. Start hosted Atlas with pnpm dev and open the address it prints.",
   } satisfies Record<SignInNotice, string>,
@@ -121,14 +143,20 @@ function goToLogin() {
  * The anonymous managed-host screen: one explicit click, never an automatic redirect. After a
  * refused or unavailable sign-in it says so calmly, without any reason, and its one button
  * becomes "Try again" (the same single click to `/api/auth/login`). The notice comes from the
- * gate; the hash that carried it is cleared once the screen shows it.
+ * gate; the hash that carried it is cleared once the screen shows it. With personal sign-in
+ * (`methods`, DG-397) the words name Atlas's own sign-in page, not the organization's provider;
+ * there the gate shows this screen only with a notice and otherwise goes straight to the sign-in
+ * form (`opensPersonalSignIn`).
  */
 export function SignInScreen({
   onSignIn = goToLogin,
   notice = null,
+  methods = null,
 }: {
   onSignIn?: () => void;
   notice?: SignInNotice | null;
+  /** The deployment's personal sign-in methods; `null` for organization sign-in. */
+  methods?: SignInMethods | null;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const noticeId = useId();
@@ -149,112 +177,75 @@ export function SignInScreen({
   const NoticeIcon = notice === "unavailable" ? Clock : Info;
   // DG-113: the removed local mode has no sign-in to go to; the notice is the whole answer.
   const canSignIn = notice !== "local-mode-removed";
+  const words = methods
+    ? SIGN_IN_LABELS.personal
+    : {
+        body: SIGN_IN_LABELS.body,
+        action: SIGN_IN_LABELS.action,
+        redirecting: SIGN_IN_LABELS.redirecting,
+        hint: SIGN_IN_LABELS.hint,
+      };
   return (
-    <main
-      aria-labelledby="sign-in-title"
-      data-slot="sign-in-screen"
-      data-notice={notice ?? undefined}
-      className="relative isolate flex min-h-dvh items-center justify-center overflow-hidden bg-background px-4 py-16 text-foreground sm:px-12"
+    <SignInFrame
+      titleId="sign-in-title"
+      slot="sign-in-screen"
+      notice={notice ?? undefined}
     >
-      <SignInBackdrop />
-      {/* The split card, crop-marked on the sheet: the sign-in on the start side, what Atlas
-          does on the end side. */}
-      <section
-        data-slot="sign-in-card"
-        className="hairline-corners w-full max-w-lg lg:max-w-6xl [--hairline-corner-offset:--spacing(3)] [--hairline-corner-size:--spacing(4)]"
+      <Text variant="eyebrow" tone="muted">
+        {SIGN_IN_LABELS.eyebrow}
+      </Text>
+      <Heading
+        level={1}
+        size="display"
+        id="sign-in-title"
+        className="mt-3 text-balance sm:text-display-lg"
       >
-        <div className="grid overflow-hidden rounded-xl bg-card text-card-foreground shadow-2xl lg:min-h-[38rem] lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-          <div className="relative flex flex-col gap-10 p-8 sm:p-12">
-            <div className="flex items-center gap-3">
-              <BrandLogo />
-              <span aria-hidden="true" className="h-6 w-px bg-rule-strong" />
-              <span className="text-title">Atlas</span>
-            </div>
-            <div className="flex flex-1 flex-col justify-center">
-              <Text variant="eyebrow" tone="muted">
-                {SIGN_IN_LABELS.eyebrow}
-              </Text>
-              <Heading
-                level={1}
-                size="display"
-                id="sign-in-title"
-                className="mt-3 text-balance sm:text-display-lg"
-              >
-                {SIGN_IN_LABELS.title}
-              </Heading>
-              <Text as="p" tone="muted" className="mt-4 text-pretty">
-                {SIGN_IN_LABELS.body}
-              </Text>
-              {notice ? (
-                <Alert
-                  variant="info"
-                  data-slot="sign-in-notice"
-                  className="mt-6"
-                  id={noticeId}
-                >
-                  <NoticeIcon aria-hidden="true" />
-                  <AlertDescription>
-                    {SIGN_IN_LABELS.notices[notice]}
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {canSignIn ? (
-                <Button
-                  ref={button}
-                  size="lg"
-                  className="mt-8 w-full"
-                  disabled={pending}
-                  // Focus lands here on load: the notice is read with the button it explains.
-                  aria-describedby={notice ? noticeId : undefined}
-                  onClick={() => {
-                    setPending(true);
-                    onSignIn();
-                  }}
-                >
-                  {pending
-                    ? SIGN_IN_LABELS.redirecting
-                    : notice
-                      ? SIGN_IN_LABELS.tryAgain
-                      : SIGN_IN_LABELS.action}
-                </Button>
-              ) : null}
-              {canSignIn ? (
-                <div role="status" className="mt-4 min-h-6">
-                  {pending ? (
-                    <Text as="p" tone="muted">
-                      {SIGN_IN_LABELS.hint}
-                    </Text>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-            {/* The sheet's foot, ruled as the canvas title block is. */}
-            <div
-              aria-hidden="true"
-              className="flex items-center justify-between border-t border-rule pt-4 text-eyebrow text-muted-foreground uppercase"
-            >
-              <span>Sheet 00 · Sign in</span>
-              <span>{organizationShortName}</span>
-            </div>
-          </div>
-          <aside
-            data-slot="sign-in-panel"
-            className="relative isolate hidden flex-col justify-between gap-6 overflow-hidden bg-primary p-8 text-primary-foreground lg:flex xl:p-10"
-          >
-            <BlueprintGrid />
-            <PanelTarget className="absolute top-3 start-3" />
-            <PanelTarget className="absolute end-3 bottom-3" />
-            <SignInDrawing className="relative w-full" />
-            <div className="relative max-w-md">
-              <p className="text-title">{SIGN_IN_LABELS.panelTitle}</p>
-              <p className="mt-2 text-body opacity-85">
-                {SIGN_IN_LABELS.panelBody}
-              </p>
-            </div>
-          </aside>
+        {SIGN_IN_LABELS.title}
+      </Heading>
+      <Text as="p" tone="muted" className="mt-4 text-pretty">
+        {words.body}
+      </Text>
+      {notice ? (
+        <Alert
+          variant="info"
+          data-slot="sign-in-notice"
+          className="mt-6"
+          id={noticeId}
+        >
+          <NoticeIcon aria-hidden="true" />
+          <AlertDescription>{SIGN_IN_LABELS.notices[notice]}</AlertDescription>
+        </Alert>
+      ) : null}
+      {canSignIn ? (
+        <Button
+          ref={button}
+          size="lg"
+          className="mt-8 w-full"
+          disabled={pending}
+          // Focus lands here on load: the notice is read with the button it explains.
+          aria-describedby={notice ? noticeId : undefined}
+          onClick={() => {
+            setPending(true);
+            onSignIn();
+          }}
+        >
+          {pending
+            ? words.redirecting
+            : notice
+              ? SIGN_IN_LABELS.tryAgain
+              : words.action}
+        </Button>
+      ) : null}
+      {canSignIn ? (
+        <div role="status" className="mt-4 min-h-6">
+          {pending ? (
+            <Text as="p" tone="muted">
+              {words.hint}
+            </Text>
+          ) : null}
         </div>
-      </section>
-    </main>
+      ) : null}
+    </SignInFrame>
   );
 }
 
@@ -309,22 +300,83 @@ export function gateOutcome(
 }
 
 /**
+ * The personal sign-in page the address asks for (DG-397): `/sign-in` on a deployment whose
+ * methods answer says personal sign-in, with the login attempt's state (`null` when the address
+ * carries none or a malformed one: the page then offers to start again). `undefined` while the
+ * methods are not known yet, `null` when this is not that page.
+ */
+export function personalSignInPage(
+  location: Pick<Location, "pathname" | "search">,
+  methods: SignInMethods | null | undefined,
+): { state: string | null; methods: SignInMethods } | null | undefined {
+  if (!isPersonalSignInPath(location.pathname)) return null;
+  if (methods === undefined) return undefined;
+  return methods ? { state: signInStateFrom(location.search), methods } : null;
+}
+
+/**
+ * Whether the gate sends a signed-out person straight to the personal sign-in form (owner
+ * decision 2026-11-30, DG-397) instead of showing the sign-in screen first: on a personal
+ * sign-in deployment (`methods` known and not `null`) whenever the screen would show without a
+ * notice, the first visit and a session that ended alike. A notice (a refused, unavailable,
+ * method-taken or expired sign-in, or the removed local mode) keeps the screen, so the person reads why
+ * before trying again; organization (Entra) sign-in keeps its screen and its one click.
+ */
+export function opensPersonalSignIn(
+  state: GateState,
+  methods: SignInMethods | null | undefined,
+): boolean {
+  return state.kind === "sign-in" && state.notice === null && methods != null;
+}
+
+/**
  * Probes `/api/session` once before the app mounts. Only the managed anonymous answer
  * (401 `authentication-required`) and a version 1 session (the removed local mode) show the
  * sign-in screen; 503 and network failures render the app and its existing error/retry states. A parsed session is shared
  * with the app through `useGateSession`. A sign-in notice (`#signin-refused`,
- * `#signin-unavailable`) is read from the address before the probe starts (see `gateOutcome`).
+ * `#signin-unavailable`, `#signin-method-taken`, `#signin-expired`) is read from the address before the probe
+ * starts (see `gateOutcome`).
+ *
+ * DG-397: the gate also asks once which personal sign-in methods the deployment offers
+ * (`signInMethods`), before the session-end watch wraps `fetch`. The sign-in screen waits for
+ * that answer so its words are right the first time; `/sign-in` on a personal sign-in
+ * deployment is the personal sign-in page and probes no session; the app reads the answer
+ * through `useSignInMethods`. On that deployment a signed-out person without a notice goes
+ * straight to the sign-in form (`opensPersonalSignIn`): the gate starts the login attempt
+ * itself, which lands on `/sign-in?state=…`.
  */
 export function SessionGate({
   children,
   probe = getSession,
+  methods: askMethods = signInMethods,
+  startSignIn = goToLogin,
 }: {
   children: ReactNode;
   probe?: (signal?: AbortSignal) => Promise<AtlasSession>;
+  methods?: () => Promise<SignInMethods | null>;
+  /** Test seam: starts the login attempt (by default `/api/auth/login`). */
+  startSignIn?: () => void;
 }) {
   const [notice] = useState(() => signInNoticeFrom(window.location.hash));
   const [state, setState] = useState<GateState>({ kind: "checking" });
+  const [methods, setMethods] = useState<SignInMethods | null | undefined>(
+    undefined,
+  );
+  // First: this request must start before the session-end watch wraps `fetch`.
   useEffect(() => {
+    let live = true;
+    void askMethods().then((answer) => {
+      if (live) setMethods(answer);
+    });
+    return () => {
+      live = false;
+    };
+  }, [askMethods]);
+  const page = personalSignInPage(window.location, methods);
+  // On `/sign-in` the session is probed only once it is clear the page is not the personal one.
+  const probeNow = page === null;
+  useEffect(() => {
+    if (!probeNow) return;
     const controller = new AbortController();
     const settle = (result: { session: AtlasSession } | { error: unknown }) => {
       if (controller.signal.aborted) return;
@@ -351,7 +403,7 @@ export function SessionGate({
       (error: unknown) => settle({ error }),
     );
     return () => controller.abort();
-  }, [probe, notice]);
+  }, [probe, notice, probeNow]);
   // DG-278: a session that ends while the app is open shows the sign-in screen, once.
   const managed = state.kind === "app" && state.session !== null;
   useEffect(() => {
@@ -365,14 +417,35 @@ export function SessionGate({
       unwatch();
     };
   }, [managed]);
-  if (state.kind === "sign-in") return <SignInScreen notice={state.notice} />;
-  if (state.kind === "checking")
+  // Owner decision 2026-11-30: no screen and no click before the personal sign-in form.
+  const straightToForm = opensPersonalSignIn(state, methods);
+  useEffect(() => {
+    if (straightToForm) startSignIn();
+  }, [straightToForm, startSignIn]);
+  if (page)
+    return <PersonalSignInPage state={page.state} methods={page.methods} />;
+  if (straightToForm)
+    return (
+      <div role="status" className="sr-only">
+        {SIGN_IN_LABELS.personal.redirecting}
+      </div>
+    );
+  if (
+    state.kind === "checking" ||
+    (state.kind === "sign-in" && methods === undefined)
+  )
     return (
       <div role="status" className="sr-only">
         {SIGN_IN_LABELS.checking}
       </div>
     );
+  if (state.kind === "sign-in")
+    return <SignInScreen notice={state.notice} methods={methods} />;
   return (
-    <GateSessionProvider value={state.session}>{children}</GateSessionProvider>
+    <SignInMethodsProvider value={methods ?? null}>
+      <GateSessionProvider value={state.session}>
+        {children}
+      </GateSessionProvider>
+    </SignInMethodsProvider>
   );
 }

@@ -197,9 +197,9 @@ export function providerSecretHeld(
   return false;
 }
 
-/** Google's redirect address for this Atlas (Better Auth's callback under `/api/auth`). */
+/** Google's redirect address for this Atlas (the Better Auth adapter's `GOOGLE_CALLBACK_PATH`). */
 export const googleRedirectUri = (publicOrigin: string): string =>
-  `${publicOrigin.replace(/\/+$/, "")}/api/auth/callback/google`;
+  `${publicOrigin.replace(/\/+$/, "")}/api/identity/better-auth/callback/google`;
 
 /** Whether the person's own mailbox is a choice: only through Entra's delegated access (E1). */
 export const ownMailboxOffered = (draft: SignInDraft): boolean =>

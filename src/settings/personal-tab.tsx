@@ -1,13 +1,14 @@
 /**
  * Settings → Personal (owner decision of 2026-10-04): everything that belongs to the person,
  * not the deployment. The theme for this device; the document editor's toolbar (DG-194); for a
- * signed-in (managed) session, the person's notification switches (DG-210), the feedback they sent (DG-308) and own API keys. Without a
+ * signed-in (managed) session, the owner's passkey on a personal sign-in deployment (DG-397), the person's notification switches (DG-210), the feedback they sent (DG-308) and own API keys. Without a
  * session (the gate's probe failed) the API keys section says the session could not be loaded.
  */
 import { FlaskConical } from "lucide-react";
 import { Button, DialogSection, Text } from "@elabs-ai/components-ui";
 import { MyFeedbackSection } from "../feedback/feedback-lists";
 import { ApiKeysSection } from "../managed/api-keys/api-keys-section";
+import { PasskeySection } from "../managed/sign-in/passkey-section";
 import { SETTINGS_PREVIEW_ROUTE, navigate } from "../routes/use-hash";
 import { SessionUnavailableNote } from "../shell/session-unavailable";
 import { AppearanceSection } from "./appearance-section";
@@ -37,6 +38,8 @@ export function PersonalTab({
   return (
     <div className="flex flex-col gap-8">
       {managed ? <ProfileSection paused={paused} /> : null}
+      {/* DG-397: only on a personal sign-in deployment that offers passkeys. */}
+      {managed ? <PasskeySection paused={paused} /> : null}
       <AppearanceSection />
       <EditorToolbarSection />
       {managed ? <NotificationsSection paused={paused} /> : null}

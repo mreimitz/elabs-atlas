@@ -1,0 +1,341 @@
+/**
+ * Personal sign-in (DG-397, identity kind `better-auth`): the requests behind the sign-in page
+ * and the owner's passkey settings, without React, so their rules are tested on their own.
+ *
+ * The flow (docs/managed-identity.md, "Better Auth"): `GET /api/auth/login` creates the
+ * browser-bound login attempt and sends the browser to `/sign-in?state=<state>`. The page
+ * proves the person to the engine (email and password, a passkey, or Google), then opens the
+ * bridge `GET /api/identity/better-auth/bridge?state=<state>`, which hands the person to
+ * Atlas's own sign-in callback; that callback sends the browser on to the address it was
+ * headed for (the attempt's return path) or to `/#signin-refused`.
+ *
+ * Every request is a same-origin `fetch` with a JSON body: the deployment's no-referrer policy
+ * makes a form POST send `Origin: null`, which the adapter refuses. Engine messages never reach
+ * the person: each answer becomes one of the plain sentences below.
+ */
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from "@simplewebauthn/browser";
+
+export const BETTER_AUTH_BASE = "/api/identity/better-auth";
+/** Where `GET /api/auth/login` sends the browser on a personal sign-in deployment. */
+export const PERSONAL_SIGN_IN_PATH = "/sign-in";
+
+// The adapter's state: 32 random bytes, base64url (server/managed/identity-port/better-auth.mjs).
+const STATE = /^[A-Za-z0-9_-]{43}$/;
+
+export type PersonalSignInError =
+  | "missing-fields"
+  | "wrong-password"
+  | "too-many-tries"
+  | "passkey-cancelled"
+  | "passkey-unknown"
+  | "expired"
+  | "unavailable";
+
+export const PERSONAL_SIGN_IN_ERRORS: Readonly<
+  Record<PersonalSignInError, string>
+> = {
+  "missing-fields": "Enter your email address and password.",
+  "wrong-password":
+    "That email address and password do not match. Check them and try again.",
+  "too-many-tries": "Too many tries. Wait a few seconds, then try again.",
+  "passkey-cancelled":
+    "The passkey sign-in was cancelled. Try again, or sign in another way.",
+  "passkey-unknown":
+    "Atlas does not know this passkey. Sign in with your email and password.",
+  expired: "This sign-in took too long. Start again.",
+  unavailable:
+    "Sign-in is temporarily unavailable. Try again in a few minutes.",
+};
+
+export type SignInOutcome =
+  | { readonly ok: true; readonly next: string }
+  | { readonly ok: false; readonly error: PersonalSignInError };
+
+type Fetch = typeof fetch;
+const defaultFetch: Fetch = (input, init) => globalThis.fetch(input, init);
+
+/** Whether the page address is the personal sign-in page. */
+export const isPersonalSignInPath = (pathname: string): boolean =>
+  pathname === PERSONAL_SIGN_IN_PATH;
+
+/** The login attempt's state: exactly one well-formed `state` parameter, otherwise `null`. */
+export function signInStateFrom(search: string): string | null {
+  const params = new URLSearchParams(search);
+  const keys = [...params.keys()];
+  if (keys.length !== 1 || keys[0] !== "state") return null;
+  const state = params.get("state") ?? "";
+  return STATE.test(state) ? state : null;
+}
+
+/** Where the browser goes once the engine has proven the person. */
+export function bridgeUrl(state: string): string {
+  return `${BETTER_AUTH_BASE}/bridge?state=${state}`;
+}
+
+/** The `code` of an error body (the engine's or Atlas's), if any. */
+async function codeOf(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.json();
+    return body && typeof body === "object" && "code" in body
+      ? typeof body.code === "string"
+        ? body.code
+        : null
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The plain sentence for a refused engine answer. `step` is the request that failed: a 401
+ * from the password check is a wrong password, a 401 from the passkey check an unknown passkey.
+ */
+export function signInErrorFor(
+  step: "password" | "passkey" | "google",
+  status: number,
+  code: string | null,
+): PersonalSignInError {
+  if (status === 429) return "too-many-tries";
+  if (step === "password" && (status === 400 || status === 401))
+    return "wrong-password";
+  if (step === "passkey") {
+    if (code === "CHALLENGE_NOT_FOUND") return "expired";
+    if (status === 400 || status === 401) return "passkey-unknown";
+  }
+  return "unavailable";
+}
+
+const jsonPost = (body: unknown): RequestInit => ({
+  method: "POST",
+  cache: "no-store",
+  credentials: "same-origin",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** Email and password; on success the bridge is next. */
+export async function signInWithPassword(
+  {
+    email,
+    password,
+    state,
+  }: { email: string; password: string; state: string },
+  fetchImpl: Fetch = defaultFetch,
+): Promise<SignInOutcome> {
+  const address = email.trim();
+  if (!address || !password) return { ok: false, error: "missing-fields" };
+  try {
+    const response = await fetchImpl(
+      `${BETTER_AUTH_BASE}/sign-in/email`,
+      jsonPost({ email: address, password }),
+    );
+    if (response.ok) return { ok: true, next: bridgeUrl(state) };
+    return {
+      ok: false,
+      error: signInErrorFor(
+        "password",
+        response.status,
+        await codeOf(response),
+      ),
+    };
+  } catch {
+    return { ok: false, error: "unavailable" };
+  }
+}
+
+/** Google: the engine answers the address of Google's sign-in, which the browser opens. */
+export async function signInWithGoogle(
+  state: string,
+  fetchImpl: Fetch = defaultFetch,
+): Promise<SignInOutcome> {
+  try {
+    const response = await fetchImpl(
+      `${BETTER_AUTH_BASE}/sign-in/social`,
+      jsonPost({ provider: "google", callbackURL: bridgeUrl(state) }),
+    );
+    if (!response.ok)
+      return {
+        ok: false,
+        error: signInErrorFor(
+          "google",
+          response.status,
+          await codeOf(response),
+        ),
+      };
+    const body: unknown = await response.json();
+    const url =
+      body && typeof body === "object" && "url" in body ? body.url : null;
+    if (typeof url !== "string") return { ok: false, error: "unavailable" };
+    let target: URL;
+    try {
+      target = new URL(url);
+    } catch {
+      return { ok: false, error: "unavailable" };
+    }
+    if (target.protocol !== "https:")
+      return { ok: false, error: "unavailable" };
+    return { ok: true, next: target.href };
+  } catch {
+    return { ok: false, error: "unavailable" };
+  }
+}
+
+export type AuthenticationCeremony = (options: {
+  optionsJSON: PublicKeyCredentialRequestOptionsJSON;
+}) => Promise<AuthenticationResponseJSON>;
+
+/**
+ * A passkey: the engine's challenge, the browser's ceremony, the engine's check. A ceremony
+ * that throws (cancelled, timed out, no passkey on this device) is "cancelled".
+ */
+export async function signInWithPasskey(
+  state: string,
+  ceremony: AuthenticationCeremony,
+  fetchImpl: Fetch = defaultFetch,
+): Promise<SignInOutcome> {
+  let optionsJSON: PublicKeyCredentialRequestOptionsJSON;
+  try {
+    const response = await fetchImpl(
+      `${BETTER_AUTH_BASE}/passkey/generate-authenticate-options`,
+      { cache: "no-store", credentials: "same-origin" },
+    );
+    if (!response.ok)
+      return {
+        ok: false,
+        error: signInErrorFor(
+          "passkey",
+          response.status,
+          await codeOf(response),
+        ),
+      };
+    optionsJSON =
+      (await response.json()) as PublicKeyCredentialRequestOptionsJSON;
+  } catch {
+    return { ok: false, error: "unavailable" };
+  }
+  let answer: AuthenticationResponseJSON;
+  try {
+    answer = await ceremony({ optionsJSON });
+  } catch {
+    return { ok: false, error: "passkey-cancelled" };
+  }
+  // As the engine's own client sends it: the response without the extension results.
+  const { clientExtensionResults: _unused, ...response } = answer;
+  void _unused;
+  try {
+    const verified = await fetchImpl(
+      `${BETTER_AUTH_BASE}/passkey/verify-authentication`,
+      jsonPost({ response }),
+    );
+    if (verified.ok) return { ok: true, next: bridgeUrl(state) };
+    return {
+      ok: false,
+      error: signInErrorFor("passkey", verified.status, await codeOf(verified)),
+    };
+  } catch {
+    return { ok: false, error: "unavailable" };
+  }
+}
+
+export type AddPasskeyError =
+  "owner-only" | "cancelled" | "failed" | "unavailable";
+
+export const ADD_PASSKEY_ERRORS: Readonly<Record<AddPasskeyError, string>> = {
+  "owner-only": "Only the owner account can add a passkey.",
+  cancelled: "Adding the passkey was cancelled.",
+  failed: "The passkey was not added. Try again.",
+  unavailable:
+    "Passkeys cannot be added right now. Try again in a few minutes.",
+};
+
+export type RegistrationCeremony = (options: {
+  optionsJSON: PublicKeyCredentialCreationOptionsJSON;
+}) => Promise<RegistrationResponseJSON>;
+
+/** Atlas's refusal of a registration request, in plain words. */
+export function addPasskeyErrorFor(
+  status: number,
+  code: string | null,
+): AddPasskeyError {
+  if (status === 403 && code === "forbidden") return "owner-only";
+  // The plugin refused a verified registration (DG-397 B2): start again.
+  if (status === 403 && code === "passkey-refused") return "failed";
+  if (status === 400) return "failed";
+  return "unavailable";
+}
+
+/**
+ * The signed-in owner adds a passkey (Atlas's own registration routes: the Atlas session, its
+ * CSRF token and the owner check on the server; no engine session).
+ */
+export async function addPasskey(
+  ceremony: RegistrationCeremony,
+  fetchImpl: Fetch = defaultFetch,
+): Promise<{ ok: true } | { ok: false; error: AddPasskeyError }> {
+  let token: string;
+  try {
+    const csrf = await fetchImpl("/api/auth/csrf", {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    const body: unknown = csrf.ok ? await csrf.json() : null;
+    if (
+      !body ||
+      typeof body !== "object" ||
+      !("token" in body) ||
+      typeof body.token !== "string" ||
+      !body.token
+    )
+      return { ok: false, error: "unavailable" };
+    token = body.token;
+  } catch {
+    return { ok: false, error: "unavailable" };
+  }
+  const post = (path: string, body?: unknown): Promise<Response> =>
+    fetchImpl(`${BETTER_AUTH_BASE}/passkey/${path}`, {
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers:
+        body === undefined
+          ? { "X-CSRF-Token": token }
+          : { "X-CSRF-Token": token, "Content-Type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  let optionsJSON: PublicKeyCredentialCreationOptionsJSON;
+  try {
+    const response = await post("registration/options");
+    if (!response.ok)
+      return {
+        ok: false,
+        error: addPasskeyErrorFor(response.status, await codeOf(response)),
+      };
+    optionsJSON =
+      (await response.json()) as PublicKeyCredentialCreationOptionsJSON;
+  } catch {
+    return { ok: false, error: "unavailable" };
+  }
+  let answer: RegistrationResponseJSON;
+  try {
+    answer = await ceremony({ optionsJSON });
+  } catch {
+    return { ok: false, error: "cancelled" };
+  }
+  const { clientExtensionResults: _unused, ...response } = answer;
+  void _unused;
+  try {
+    const saved = await post("registration", { response });
+    if (saved.ok) return { ok: true };
+    return {
+      ok: false,
+      error: addPasskeyErrorFor(saved.status, await codeOf(saved)),
+    };
+  } catch {
+    return { ok: false, error: "unavailable" };
+  }
+}

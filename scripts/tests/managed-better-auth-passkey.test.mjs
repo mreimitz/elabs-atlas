@@ -5,6 +5,7 @@
 // scripts/integration/managed-better-auth.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { memoryStore } from "./helpers/identity-harness.mjs";
 import { betterAuthInput } from "./helpers/better-auth-fake.mjs";
@@ -32,7 +33,8 @@ const PASSWORD = "correct horse battery staple";
 // client address, so one test's requests never count against another's.
 let setups = 0;
 
-async function setup() {
+/** `wrapEngine` (optional) changes the engine the identity sees, not the test's. */
+async function setup({ wrapEngine = (engine) => engine } = {}) {
   setups += 1;
   const ownAddress = `203.0.113.${setups}`;
   const db = {
@@ -64,7 +66,7 @@ async function setup() {
     config,
     store,
     readinessCacheMs: 0,
-    engine,
+    engine: wrapEngine(engine),
   });
   const owner = await engine.createOwnerAccount({
     email: "olive@example.test",
@@ -477,7 +479,15 @@ test("passkey: expired challenges are swept when a ceremony starts", async (t) =
     updatedAt: new Date(Date.now() - 301000),
   });
   const atlas = await f.ownerSession();
+  // The registration start sweeps too, once the sweep's minute has passed
+  // (B2: at most one sweep a minute, the test below).
+  const realNow = Date.now;
+  t.after(() => {
+    Date.now = realNow;
+  });
+  Date.now = () => realNow() + 60001;
   const registration = await f.registrationCall(OPTIONS_PATH, atlas);
+  Date.now = realNow;
   assert.equal(registration.status, 200, registration.body);
   assert.ok(f.db.verification.every((row) => row.identifier !== "abandoned"));
 });
@@ -547,4 +557,197 @@ test("passkey: a registration context opens only unchanged, under its own secret
   assert.equal(contexts.open(context, now + 299999), owner);
   assert.equal(contexts.open(context, now + 300000), null);
   assert.equal(contexts.open(context, now + 3_600_000), null);
+});
+
+test("B2: a registration the check after verification refuses is 403 passkey-refused, not an outage, and stores nothing", async (t) => {
+  const f = await setup();
+  t.after(() => f.engine.close());
+  const atlas = await f.ownerSession();
+  // Engine level: the owner's options verified for another subject is the
+  // engine's own 403 (an APIError from afterVerification), not its 500.
+  const options = await f.engine.passkeyRegistrationOptions({
+    userId: f.owner.id,
+  });
+  const challengeCookie = options.headers.getSetCookie()[0].split(";")[0];
+  const other = await f.engine.verifyPasskeyRegistration({
+    userId: "11111111-1111-4111-8111-111111111111",
+    challengeCookie,
+    body: {
+      response: authenticator().register({
+        challenge: (await options.json()).challenge,
+      }),
+    },
+  });
+  assert.equal(other.status, 403);
+  assert.equal(f.db.passkey.length, 0);
+  // Through Atlas's route: the registration context expired between the
+  // options and the registration (its challenge row still valid), so the
+  // check after verification refuses it. Atlas answers 403 passkey-refused,
+  // its own code: the owner-only "forbidden" would tell the owner they are not
+  // the owner (review round 1 of DG-397 B2).
+  const engineJar = jar();
+  const routeOptions = await f.registrationCall(OPTIONS_PATH, atlas);
+  assert.equal(routeOptions.status, 200, routeOptions.body);
+  engineJar.take(routeOptions.headers["Set-Cookie"]);
+  const { challenge } = JSON.parse(routeOptions.body);
+  f.db.verification.at(-1).expiresAt = new Date(Date.now() + 600000);
+  const realNow = Date.now;
+  t.after(() => {
+    Date.now = realNow;
+  });
+  Date.now = () => realNow() + 301000;
+  const refused = await f.registrationCall(REGISTRATION_PATH, atlas, {
+    engineJar,
+    body: JSON.stringify({ response: authenticator().register({ challenge }) }),
+  });
+  Date.now = realNow;
+  assert.equal(refused.status, 403, refused.body);
+  assert.equal(JSON.parse(refused.body).code, "passkey-refused");
+  assert.equal(
+    JSON.parse(refused.body).error,
+    "The passkey was not added. Try again.",
+  );
+  assert.equal(refused.headers["Cache-Control"], "no-store");
+  assert.equal(f.db.passkey.length, 0);
+  assert.equal(f.db.session.length, 0);
+});
+
+test("B2: an engine fault on registration verify is 503 service-unavailable, and stores nothing", async (t) => {
+  // The engine answers its verify with a 500 (a fault, not a refusal).
+  const verified = [];
+  const f = await setup({
+    wrapEngine: (engine) => ({
+      ...engine,
+      async verifyPasskeyRegistration(input) {
+        verified.push(input.userId);
+        return new Response('{"message":"internal"}', {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    }),
+  });
+  t.after(() => f.engine.close());
+  const atlas = await f.ownerSession();
+  const engineJar = jar();
+  const routeOptions = await f.registrationCall(OPTIONS_PATH, atlas);
+  assert.equal(routeOptions.status, 200, routeOptions.body);
+  engineJar.take(routeOptions.headers["Set-Cookie"]);
+  const { challenge } = JSON.parse(routeOptions.body);
+  const failed = await f.registrationCall(REGISTRATION_PATH, atlas, {
+    engineJar,
+    body: JSON.stringify({ response: authenticator().register({ challenge }) }),
+  });
+  assert.equal(failed.status, 503, failed.body);
+  assert.equal(JSON.parse(failed.body).code, "service-unavailable");
+  assert.equal(failed.headers["Cache-Control"], "no-store");
+  assert.deepEqual(verified, [f.owner.id]);
+  assert.equal(f.db.passkey.length, 0);
+});
+
+test("B2: the challenge sweep runs at most once a minute per process, not on every ceremony start", async (t) => {
+  const f = await setup();
+  t.after(() => f.engine.close());
+  const expired = (identifier) => ({
+    id: randomUUID(),
+    identifier,
+    value: "{}",
+    expiresAt: new Date(Date.now() - 1000),
+    createdAt: new Date(Date.now() - 301000),
+    updatedAt: new Date(Date.now() - 301000),
+  });
+  const left = () =>
+    f.db.verification
+      .filter((row) => row.value === "{}")
+      .map((row) => row.identifier);
+  f.db.verification.push(expired("first"));
+  assert.equal((await f.call("GET", SIGN_IN_OPTIONS_PATH)).status, 200);
+  assert.deepEqual(left(), []);
+  // A second ceremony within the minute, by sign-in and by registration:
+  // no DELETE runs, the expired row stays.
+  f.db.verification.push(expired("second"));
+  assert.equal((await f.call("GET", SIGN_IN_OPTIONS_PATH)).status, 200);
+  const registration = await f.engine.passkeyRegistrationOptions({
+    userId: f.owner.id,
+  });
+  assert.equal(registration.status, 200);
+  assert.deepEqual(left(), ["second"]);
+  // A minute later the next ceremony sweeps again.
+  const realNow = Date.now;
+  t.after(() => {
+    Date.now = realNow;
+  });
+  Date.now = () => realNow() + 60001;
+  assert.equal(
+    (await f.call("GET", SIGN_IN_OPTIONS_PATH, { address: "192.0.2.251" }))
+      .status,
+    200,
+  );
+  Date.now = realNow;
+  assert.deepEqual(left(), []);
+});
+
+test("B2: the password and passkey sign-in answers are a fixed empty object: no engine token, user or ID reaches the page", async (t) => {
+  const f = await setup();
+  t.after(() => f.engine.close());
+  const device = authenticator();
+  const registered = await f.register(await f.ownerSession(), device);
+  assert.equal(registered.status, 200, registered.body);
+  const leaks = (body) =>
+    [
+      f.owner.id,
+      "olive@example.test",
+      "Olive Owner",
+      ...f.db.session.map((row) => row.token),
+    ].filter((secret) => body.includes(secret));
+  // Password.
+  const password = await f.call("POST", `${PREFIX}/sign-in/email`, {
+    headers: { origin: [ORIGIN], "content-type": ["application/json"] },
+    body: JSON.stringify({ email: "olive@example.test", password: PASSWORD }),
+  });
+  assert.equal(password.status, 200, password.body);
+  assert.equal(password.body, "{}");
+  assert.deepEqual(leaks(password.body), []);
+  assert.match(password.headers["Content-Type"], /^application\/json/);
+  assert.equal(password.headers["Content-Length"], 2);
+  assert.equal(password.headers["Cache-Control"], "no-store");
+  // The engine session cookie is still set: the bridge needs it.
+  assert.match(
+    [].concat(password.headers["Set-Cookie"]).join("\n"),
+    new RegExp(`${ENGINE_COOKIE}=`),
+  );
+  // Passkey.
+  const cookies = jar();
+  const options = await f.call("GET", SIGN_IN_OPTIONS_PATH);
+  cookies.take(options.headers["Set-Cookie"]);
+  const passkey = await f.call("POST", SIGN_IN_PATH, {
+    headers: {
+      origin: [ORIGIN],
+      "content-type": ["application/json"],
+      cookie: [cookies.header()],
+    },
+    body: JSON.stringify({
+      response: device.assert({
+        challenge: JSON.parse(options.body).challenge,
+        userHandle: b64(Buffer.from(f.owner.id)),
+      }),
+    }),
+  });
+  assert.equal(passkey.status, 200, passkey.body);
+  assert.equal(passkey.body, "{}");
+  assert.deepEqual(leaks(passkey.body), []);
+  assert.match(
+    [].concat(passkey.headers["Set-Cookie"]).join("\n"),
+    new RegExp(`${ENGINE_COOKIE}=`),
+  );
+  // A refusal keeps the engine's error body (IdentityEngineError).
+  const wrong = await f.call("POST", `${PREFIX}/sign-in/email`, {
+    headers: { origin: [ORIGIN], "content-type": ["application/json"] },
+    body: JSON.stringify({
+      email: "olive@example.test",
+      password: "not the password at all",
+    }),
+  });
+  assert.equal(wrong.status, 401);
+  assert.equal(typeof JSON.parse(wrong.body).code, "string");
 });

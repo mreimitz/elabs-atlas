@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
+import { GOOGLE_CALLBACK_PATH } from "../../server/managed/identity-port/better-auth.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const load = async (path) =>
@@ -206,9 +207,18 @@ test("personal sign-in: Google is mandatory, its secret is needed unless held", 
     false,
     "Google's held secret never stands in for Entra's",
   );
+});
+
+// DG-397: the address setup shows for the Google OAuth client is the server's own callback
+// route (GOOGLE_CALLBACK_PATH, the identity contract), never a guessed one.
+test("Google's redirect address is the Better Auth adapter's callback route", () => {
   assert.equal(
     model.googleRedirectUri("https://atlas.example.org/"),
-    "https://atlas.example.org/api/auth/callback/google",
+    "https://atlas.example.org/api/identity/better-auth/callback/google",
+  );
+  assert.equal(
+    model.googleRedirectUri("https://atlas.example.org"),
+    `https://atlas.example.org${GOOGLE_CALLBACK_PATH}`,
   );
 });
 

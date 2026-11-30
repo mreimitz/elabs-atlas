@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.28.0",
+    "version": "1.29.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -15964,7 +15964,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Authorized result.",
+            "description": "Authorized result: Location is the identity provider's sign-in. A better-auth deployment (ATLAS_IDENTITY_PROVIDER=better-auth, contract 1.29.0) goes to Atlas's own sign-in page, /sign-in?state= with the attempt's state, instead of a provider authorize URL.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -16192,7 +16192,7 @@
         },
         "responses": {
           "200": {
-            "description": "Signed in to the engine: its session cookie is set and the browser continues to the bridge.",
+            "description": "Signed in to the engine: its session cookie is set and the browser continues to the bridge. The body is exactly {} (contract 1.29.0, DG-397 B2): the engine's own answer, which names its session token and user record, never reaches the page.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -16211,7 +16211,9 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The engine's own answer; Atlas does not shape it."
+                  "description": "Exactly {}.",
+                  "additionalProperties": false,
+                  "maxProperties": 0
                 }
               }
             }
@@ -16607,7 +16609,7 @@
         ],
         "responses": {
           "303": {
-            "description": "Location: GET /api/auth/callback with a code (valid for 60 seconds, HMAC under ATLAS_AUTH_SECRET) naming the state, the login binding cookie and the engine user, plus the state. The engine session it read is ended first, so an engine session never outlives a sign-in. Sets no cookie.",
+            "description": "Location: GET /api/auth/callback with a code (valid for 60 seconds, HMAC under ATLAS_AUTH_SECRET) naming the state, the login binding cookie and the engine user, plus the state. The engine session it read is ended first, so an engine session never outlives a sign-in. Sets no cookie. A refused navigation (Accept text/html, Sec-Fetch-Dest document or absent, Sec-Fetch-Mode navigate or absent: the browser arriving from the engine) is also 303, with Cache-Control no-store, no body and no cookie change: Location /#signin-expired without a valid login binding cookie (the attempt ran out), /#signin-unavailable when the engine or the store could not answer (otherwise 503), /#signin-refused for any other refusal (otherwise 401). The engine session the request carries is ended on every refusal, navigation or not (contract 1.29.0, DG-397 B2).",
             "headers": {
               "Location": {
                 "schema": {
@@ -16629,7 +16631,7 @@
           }
         },
         "x-auth-protocol-exception": "Identity engine bridge (contract D6): turns the engine session and this browser's login binding cookie (__Host-atlas_login) into a one-time callback code; no domain authority.",
-        "description": "DG-397 (contract 1.25.0). Answered by the Better Auth adapter itself, not the engine. Needs the engine session cookie and the login binding cookie of the same browser; a missing or invalid one, an unknown state, or another query member is 401 authentication-required without a cookie change. A GET without a side effect on Atlas data; it ends the engine session it reads. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; any other path under /api/identity/better-auth/ than this one, GET error and the engine endpoints (with Google configured also sign-in/social and callback/google) answers 404 (the engine's GET get-session among them: its answer carries the engine session token)."
+        "description": "DG-397 (contract 1.25.0). Answered by the Better Auth adapter itself, not the engine. Needs the engine session cookie and the login binding cookie of the same browser; a missing or invalid one, an unknown state, or another query member is 401 authentication-required without a cookie change (a navigation: 303 to a sign-in notice, see 303), after the engine session the request carries is ended. A GET without a side effect on Atlas data; it ends the engine session it reads. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; any other path under /api/identity/better-auth/ than this one, GET error, GET methods and the engine endpoints (with Google configured also sign-in/social and callback/google) answers 404 (the engine's GET get-session among them: its answer carries the engine session token)."
       }
     },
     "/api/identity/better-auth/callback/google": {
@@ -16759,15 +16761,74 @@
           }
         ],
         "responses": {
-          "401": {
-            "$ref": "#/components/responses/Error401"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error409"
+          "303": {
+            "description": "Back to the start page with a fixed fragment and no body: Location is exactly /#signin-method-taken for error=account_not_linked, otherwise exactly /#signin-refused. Nothing of the engine's query or message reaches the address. Sets no cookie.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["/#signin-method-taken", "/#signin-refused"]
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
           }
         },
         "x-auth-protocol-exception": "Identity engine error landing (contract D6): where the engine sends a browser whose sign-in failed; no side effect, no authority.",
-        "description": "DG-397 B1 (contract 1.26.0). Answered by the Better Auth adapter itself, never the engine: the plain refusal of an engine sign-in that ended in an error redirect (the Google callback). `error=account_not_linked` (the Google email already belongs to an engine user, an email and password account for example; one sign-in method per person, owner decision 2026-11-21) is 409 sign-in-method-taken, \"This email address already signs in to Atlas another way. Sign in with that method.\"; any other value or none is 401 authentication-required. Sets no cookie. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth, with or without Google."
+        "description": "DG-397 B1 (contract 1.26.0). Answered by the Better Auth adapter itself, never the engine: where an engine sign-in that ended in an error redirect (the Google callback) lands. Since contract 1.29.0 (DG-397 B2) it answers 303 to the start page, which shows its own sentence for the fragment: `error=account_not_linked` (the Google email already belongs to an engine user, an email and password account for example; one sign-in method per person, owner decision 2026-11-21) goes to /#signin-method-taken, any other value or none to /#signin-refused. Sets no cookie. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth, with or without Google."
+      }
+    },
+    "/api/identity/better-auth/methods": {
+      "get": {
+        "operationId": "betterAuthSignInMethods",
+        "summary": "betterAuthSignInMethods",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The sign-in methods this deployment offers besides email and password.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["google", "passkey"],
+                  "properties": {
+                    "google": {
+                      "type": "boolean",
+                      "description": "True when both ATLAS_AUTH_GOOGLE_CLIENT_ID and ATLAS_AUTH_GOOGLE_CLIENT_SECRET are set (sign-in/social and callback/google are mounted)."
+                    },
+                    "passkey": {
+                      "type": "boolean",
+                      "description": "Always true with this provider: the passkey sign-in routes are always mounted (a passkey is optional for the owner, so a person may have none)."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          }
+        },
+        "x-auth-protocol-exception": "Identity adapter configuration read (contract D6): tells the sign-in page which methods to offer, before any session; names no person, no secret and grants no authority.",
+        "description": "DG-397 B2 (contract 1.29.0). Answered by the Better Auth adapter itself, never the engine: the sign-in page (/sign-in?state=, where beginLogin sends a better-auth deployment) asks which methods to offer. Public, no cookie read or set, Cache-Control no-store; a query string is ignored. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth, with or without Google. With another kind (entra, development) the path is not an Atlas route: the foundation answers it as any unknown /api/ path without a session, 401 authentication-required, and the page reads any answer but 200 as no personal sign-in methods (not a Better Auth deployment)."
       }
     },
     "/api/identity/better-auth/passkey/generate-authenticate-options": {
@@ -16867,7 +16928,7 @@
         },
         "responses": {
           "200": {
-            "description": "Signed in to the engine with a passkey: its session cookie is set, the challenge is used, the passkey's signature counter moves, and the browser continues to the bridge.",
+            "description": "Signed in to the engine with a passkey: its session cookie is set, the challenge is used, the passkey's signature counter moves, and the browser continues to the bridge. The body is exactly {} (contract 1.29.0, DG-397 B2): the engine's own answer, its session row and user record, never reaches the page.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -16886,7 +16947,9 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "The engine's own answer; Atlas does not shape it."
+                  "description": "Exactly {}.",
+                  "additionalProperties": false,
+                  "maxProperties": 0
                 }
               }
             }
@@ -17154,7 +17217,7 @@
             "$ref": "#/components/responses/Error401"
           },
           "403": {
-            "description": "csrf-invalid: the CSRF token or the Origin does not match. forbidden: the session's person is not the owner account.",
+            "description": "csrf-invalid: the CSRF token or the Origin does not match. forbidden: the session's person is not the owner account (\"Only the owner account can register a passkey.\"). passkey-refused (contract 1.29.0, DG-397 B2): the plugin's check after verification refused the registration (its signed registration context expired or names another user, or the server-set subject differs), \"The passkey was not added. Try again.\"; nothing is stored and the owner starts again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17180,7 +17243,7 @@
             "$ref": "#/components/responses/Error503"
           }
         },
-        "description": "Finishes registering a passkey for the owner account: the plugin checks the WebAuthn answer against the challenge the cookie names and stores the passkey (auth.passkey). A missing, used or expired challenge, or an answer that does not verify, is 400 invalid-request and stores nothing. Owner only (DG-397 B1b, contract 1.27.0): Atlas's own route, not the engine's. It needs the Atlas session, its CSRF token and the exact Origin (as every Atlas write), then the owner flag of the session's engine user (another person: 403 forbidden). Atlas then calls the passkey plugin's server API for that engine user with a signed registration context (five minutes); no engine session is read or created, before, during or after. The plugin's own generate-register-options, verify-registration, list-user-passkeys, delete-passkey and update-passkey paths are disabled and 404. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
+        "description": "Finishes registering a passkey for the owner account: the plugin checks the WebAuthn answer against the challenge the cookie names and stores the passkey (auth.passkey). A missing, used or expired challenge, or an answer that does not verify, is 400 invalid-request and stores nothing. Owner only (DG-397 B1b, contract 1.27.0): Atlas's own route, not the engine's. It needs the Atlas session, its CSRF token and the exact Origin (as every Atlas write), then the owner flag of the session's engine user (another person: 403 forbidden). A registration the plugin's afterVerification check refuses is 403 passkey-refused, \"The passkey was not added. Try again.\", and stores nothing (contract 1.29.0; before, 503); only a real fault (the engine answering anything else) is 503 service-unavailable. Atlas then calls the passkey plugin's server API for that engine user with a signed registration context (five minutes); no engine session is read or created, before, during or after. The plugin's own generate-register-options, verify-registration, list-user-passkeys, delete-passkey and update-passkey paths are disabled and 404. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
       }
     },
     "/api/v1/publications/{publicationId}/assets/{assetId}/content": {
@@ -26887,7 +26950,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 sign-in-method-taken when a Google sign-in's email already belongs to another sign-in method (betterAuthError, DG-397); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock).",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock).",
             "maxLength": 4096
           },
           "requestId": {
@@ -46828,6 +46891,7 @@
             "betterAuthSignInSocial",
             "betterAuthCallbackGoogle",
             "betterAuthError",
+            "betterAuthSignInMethods",
             "betterAuthPasskeySignInOptions",
             "betterAuthPasskeySignIn",
             "betterAuthPasskeyRegistrationOptions",

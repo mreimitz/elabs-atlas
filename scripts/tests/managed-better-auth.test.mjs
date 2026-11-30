@@ -282,6 +282,118 @@ test("carry-over 2: an external subject with whitespace or a control character i
   assert.equal(inspected, false);
 });
 
+/** node:http's `req.headers` for a fake request's `headersDistinct`. */
+const joinedHeaders = (headersDistinct) =>
+  Object.fromEntries(
+    Object.entries(headersDistinct).map(([name, values]) => [
+      name,
+      values.join(", "),
+    ]),
+  );
+
+/** The adapter's route handler over a fake request; the answer as sent. */
+async function routeAnswer(identity, method, path, headersDistinct = {}) {
+  const res = {
+    status: 0,
+    headers: {},
+    body: "",
+    headersSent: false,
+    writeHead(status, headers) {
+      this.status = status;
+      this.headers = headers;
+      this.headersSent = true;
+    },
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
+    end(body) {
+      this.body = body ? String(body) : "";
+    },
+  };
+  const req = Object.assign((async function* () {})(), {
+    method,
+    url: path,
+    headers: joinedHeaders(headersDistinct),
+    headersDistinct,
+  });
+  await betterAuthIdentityAdapter.routes.handle({ req, res, identity });
+  return res;
+}
+
+// Review round 1 of DG-397 B2: a refused bridge never shows JSON to a
+// person arriving from the engine, and never leaves the engine session.
+test("a bridge navigation without the login cookie goes to the expired notice and ends the engine session", async () => {
+  const f = setup();
+  const engineSession = f.engine.signIn(f.owner);
+  const navigation = {
+    accept: ["text/html,application/xhtml+xml"],
+    "sec-fetch-dest": ["document"],
+    "sec-fetch-mode": ["navigate"],
+    cookie: [engineSession.headers.get("cookie")],
+  };
+  const answer = await routeAnswer(
+    f.identity,
+    "GET",
+    `/api/identity/better-auth/bridge?state=${"a".repeat(43)}`,
+    navigation,
+  );
+  assert.equal(answer.status, 303);
+  assert.equal(answer.headers.Location, "/#signin-expired");
+  assert.equal(answer.headers["Cache-Control"], "no-store");
+  assert.equal(answer.body, "");
+  assert.equal(f.engine.sessions.size, 0);
+  // Any other refusal (here a query with more than the state) is the
+  // refused notice, again with the engine session ended.
+  const login = await f.identity.beginLogin({ returnPath: "/" });
+  const again = f.engine.signIn(f.owner);
+  const refusedAnswer = await routeAnswer(
+    f.identity,
+    "GET",
+    `/api/identity/better-auth/bridge?state=${"a".repeat(43)}&next=y`,
+    {
+      ...navigation,
+      cookie: [
+        `${again.headers.get("cookie")}; __Host-atlas_login=${login.cookies[0].value}`,
+      ],
+    },
+  );
+  assert.equal(refusedAnswer.status, 303);
+  assert.equal(refusedAnswer.headers.Location, "/#signin-refused");
+  assert.equal(refusedAnswer.headers["Cache-Control"], "no-store");
+  assert.equal(f.engine.sessions.size, 0);
+  // A fetch keeps the JSON answer, and still ends the engine session.
+  const fetched = f.engine.signIn(f.owner);
+  const json = await routeAnswer(
+    f.identity,
+    "GET",
+    `/api/identity/better-auth/bridge?state=${"a".repeat(43)}`,
+    { cookie: [fetched.headers.get("cookie")] },
+  );
+  assert.equal(json.status, 401);
+  assert.equal(JSON.parse(json.body).code, "authentication-required");
+  assert.equal(f.engine.sessions.size, 0);
+});
+
+test("a bridge navigation the engine cannot answer goes to the unavailable notice", async () => {
+  const f = setup();
+  f.engine.currentSession = async () => {
+    throw new Error("engine down");
+  };
+  const login = await f.identity.beginLogin({ returnPath: "/" });
+  const answer = await routeAnswer(
+    f.identity,
+    "GET",
+    `/api/identity/better-auth/bridge?state=${new URL(login.authorizationUrl).searchParams.get("state")}`,
+    {
+      accept: ["text/html"],
+      cookie: [`__Host-atlas_login=${login.cookies[0].value}`],
+    },
+  );
+  assert.equal(answer.status, 303);
+  assert.equal(answer.headers.Location, "/#signin-unavailable");
+  assert.equal(answer.headers["Cache-Control"], "no-store");
+});
+
 test("routes: only the allowlisted engine endpoints and the bridge answer", async () => {
   const f = setup();
   const answer = async (method, path, headersDistinct = {}) => {
@@ -302,6 +414,7 @@ test("routes: only the allowlisted engine endpoints and the bridge answer", asyn
     const req = Object.assign((async function* () {})(), {
       method,
       url: path,
+      headers: joinedHeaders(headersDistinct),
       headersDistinct,
     });
     await betterAuthIdentityAdapter.routes.handle({
@@ -685,4 +798,75 @@ test("routes: an engine redirect goes only to the bridge or the error answer on 
     assert.equal(res.status, 503, location);
     assert.equal(res.headers.Location, undefined, location);
   }
+});
+
+test("B2: an engine redirect reaches the browser without the engine's body", async () => {
+  const f = setup();
+  const engine = {
+    ...f.engine,
+    handle: async () =>
+      new Response(
+        JSON.stringify({ token: "engine-session-token", user: { id: "u" } }),
+        {
+          status: 302,
+          headers: {
+            location: `${ORIGIN}/api/identity/better-auth/bridge?state=${"a".repeat(43)}`,
+            "content-type": "application/json",
+          },
+        },
+      ),
+  };
+  const identity = {
+    ...f.identity,
+    betterAuth: { ...f.identity.betterAuth, engine, google: true },
+  };
+  const res = {
+    status: 0,
+    headers: {},
+    body: "",
+    headersSent: false,
+    writeHead(status, headers) {
+      this.status = status;
+      this.headers = headers;
+      this.headersSent = true;
+    },
+    end(body) {
+      this.body = body ? String(body) : "";
+    },
+  };
+  const req = Object.assign((async function* () {})(), {
+    method: "GET",
+    url: "/api/identity/better-auth/callback/google?code=x&state=y",
+    headersDistinct: {},
+  });
+  await betterAuthIdentityAdapter.routes.handle({ req, res, identity });
+  assert.equal(res.status, 302);
+  assert.equal(res.body, "");
+  assert.equal(res.headers["Content-Length"], 0);
+  assert.equal(res.headers["Content-Type"], undefined);
+  assert.equal(res.headers["Cache-Control"], "no-store");
+});
+
+test("B2: beginLogin sends the browser to the sign-in page /sign-in with only the attempt's state", async () => {
+  const f = setup();
+  const login = await f.identity.beginLogin({ returnPath: "/library" });
+  const url = new URL(login.authorizationUrl);
+  assert.equal(url.origin, ORIGIN);
+  assert.equal(url.pathname, "/sign-in");
+  assert.deepEqual([...url.searchParams.keys()], ["state"]);
+  assert.match(url.searchParams.get("state"), /^[A-Za-z0-9_-]{43}$/);
+  // The return target stays in the attempt, as before: the callback sends
+  // the person there after sign-in.
+  const state = url.searchParams.get("state");
+  const engineSession = f.engine.signIn(f.owner);
+  const callbackUrl = await f.identity.betterAuth.bridge({
+    state,
+    bindingToken: login.cookies[0].value,
+    headers: engineSession.headers,
+  });
+  const result = await f.identity.completeLogin({
+    callbackUrl,
+    bindingToken: login.cookies[0].value,
+  });
+  assert.equal(result.returnPath, "/library");
 });

@@ -31,6 +31,9 @@ import {
   stageManagedOps,
   stageManagedRuntime,
 } from "../build-managed.mjs";
+// Read by namespace too, so a build without RUNTIME_BROWSER_ONLY_PACKAGES
+// still loads this file and the test below fails rather than the import.
+import * as build from "../build-managed.mjs";
 import { loadAssets } from "../../server/managed/assets.mjs";
 import { imageBuildArgs } from "../local-image.mjs";
 
@@ -1217,8 +1220,10 @@ test("staged ops tree holds only the CLIs, their imports, the data files and the
 // client and framework peers (react, react-dom, vue and its compilers,
 // typescript, postcss, @babel/parser) stay out of the image. Pinned: a new
 // package in the image is a reviewed change to this list. DG-397 B1b: the
-// passkey plugin adds 24 (@simplewebauthn/server and its ASN.1 and X.509
+// passkey plugin adds 23 (@simplewebauthn/server and its ASN.1 and X.509
 // stack); a pnpm override gives tsyringe the one tslib 2 the stack shares.
+// DG-397 B2: @simplewebauthn/browser, which only the plugin's browser entry
+// loads, is not in the image (RUNTIME_BROWSER_ONLY_PACKAGES).
 test("the runtime package closure is exactly the pinned list, without optional peers", async () => {
   const closure = await runtimePackageClosure(RUNTIME_DEPENDENCIES);
   assert.deepEqual(
@@ -1251,7 +1256,6 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "@peculiar/asn1-x509-attr",
       "@peculiar/utils",
       "@peculiar/x509",
-      "@simplewebauthn/browser",
       "@simplewebauthn/server",
       "@standard-schema/spec",
       "ajv",
@@ -1295,4 +1299,51 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "zod",
     ],
   );
+});
+
+// DG-397 B2: the passkey plugin declares @simplewebauthn/browser as a
+// dependency, but only its browser entry (dist/client.mjs) imports it. The
+// image leaves it out; the install keeps it for the frontend bundle.
+test("@simplewebauthn/browser stays out of the runtime image but stays installed for the browser", async () => {
+  assert.deepEqual(build.RUNTIME_BROWSER_ONLY_PACKAGES, [
+    "@simplewebauthn/browser",
+  ]);
+  const closure = await runtimePackageClosure(["@better-auth/passkey"]);
+  const names = closure.map((entry) => entry.name);
+  assert.ok(names.includes("@better-auth/passkey"));
+  assert.ok(names.includes("@simplewebauthn/server"));
+  assert.ok(!names.includes("@simplewebauthn/browser"));
+  const passkey = closure.find(
+    (entry) => entry.name === "@better-auth/passkey",
+  );
+  const manifest = JSON.parse(
+    await readFile(join(passkey.directory, "package.json"), "utf8"),
+  );
+  assert.ok(manifest.dependencies["@simplewebauthn/browser"]);
+  const browserEntry = await readFile(
+    join(passkey.directory, "dist", "client.mjs"),
+    "utf8",
+  );
+  assert.match(browserEntry, /@simplewebauthn\/browser/);
+  for (const file of await readdir(join(passkey.directory, "dist")))
+    if (file !== "client.mjs" && file.endsWith(".mjs"))
+      assert.doesNotMatch(
+        await readFile(join(passkey.directory, "dist", file), "utf8"),
+        /@simplewebauthn\/browser/,
+        `${file} is a server entry and must not load the browser package`,
+      );
+  const installed = JSON.parse(
+    await readFile(
+      join(
+        passkey.directory,
+        "..",
+        "..",
+        "@simplewebauthn",
+        "browser",
+        "package.json",
+      ),
+      "utf8",
+    ),
+  );
+  assert.equal(installed.name, "@simplewebauthn/browser");
 });

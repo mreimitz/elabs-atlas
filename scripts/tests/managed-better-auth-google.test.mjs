@@ -255,6 +255,8 @@ test("google: a sign-in through the engine callback ends in an Atlas session wit
   t.after(() => f.engine.close());
   const first = await googleSignIn(f);
   assert.equal(first.callback.status, 302, first.callback.body);
+  // B2: the callback's redirect carries no body.
+  assert.equal(first.callback.body, "");
   assert.equal(
     new URL(first.callback.headers.Location, ORIGIN).pathname,
     `${PREFIX}/bridge`,
@@ -321,17 +323,46 @@ test("google: an email that already signs in with a password is refused with a p
     f.db.account.map((row) => row.providerId),
     ["credential"],
   );
+  // B2: the error finish is a 303 to the start page with a fixed fragment
+  // the sign-in page turns into its sentence; nothing of the engine's.
   const error = await f.call("GET", location.pathname + location.search);
-  assert.equal(error.status, 409);
-  assert.deepEqual(JSON.parse(error.body), {
-    error:
-      "This email address already signs in to Atlas another way. Sign in with that method.",
-    code: "sign-in-method-taken",
-    requestId: "req-1",
-  });
-  const other = await f.call("GET", `${PREFIX}/error?error=state_mismatch`);
-  assert.equal(other.status, 401);
-  assert.equal(JSON.parse(other.body).code, "authentication-required");
+  assert.equal(error.status, 303);
+  assert.equal(error.headers.Location, "/#signin-method-taken");
+  assert.equal(error.headers["Cache-Control"], "no-store");
+  assert.equal(error.body, "");
+  for (const query of [
+    "error=state_mismatch",
+    "error=account_not_linked2&error_description=evil%20text",
+    "error_description=account_not_linked",
+    "",
+  ]) {
+    const other = await f.call("GET", `${PREFIX}/error?${query}`);
+    assert.equal(other.status, 303, query);
+    assert.equal(other.headers.Location, "/#signin-refused", query);
+    assert.equal(other.body, "", query);
+  }
+});
+
+test("B2: GET methods names exactly google and passkey, no-store; Google follows the keys", async (t) => {
+  stubGoogle(t, { current: {} });
+  for (const [google, expected] of [
+    [GOOGLE, { google: true, passkey: true }],
+    [null, { google: false, passkey: true }],
+  ]) {
+    const f = setup({ google });
+    t.after(() => f.engine.close());
+    const answer = await f.call("GET", `${PREFIX}/methods`);
+    assert.equal(answer.status, 200, answer.body);
+    assert.equal(answer.body, JSON.stringify(expected));
+    assert.deepEqual(JSON.parse(answer.body), expected);
+    assert.equal(answer.headers["Cache-Control"], "no-store");
+    assert.match(answer.headers["Content-Type"], /^application\/json/);
+    // Only GET.
+    const post = await f.call("POST", `${PREFIX}/methods`, {
+      headers: { origin: [ORIGIN] },
+    });
+    assert.equal(post.status, 404);
+  }
 });
 
 test("google: without both keys the Google paths are the adapter's 404 and the engine has no Google provider", async (t) => {

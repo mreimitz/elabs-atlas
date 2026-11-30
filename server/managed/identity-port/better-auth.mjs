@@ -13,6 +13,7 @@ import {
 } from "../identity-config.mjs";
 import { eligibilityVersion } from "../directory.mjs";
 import { postgresPoolOptions } from "../postgres-options.mjs";
+import { isNavigation } from "../http.mjs";
 import {
   COOKIE_NAMES,
   managedCookies,
@@ -47,9 +48,12 @@ import {
  *    sign-in.
  *
  * Sign-in: `beginLogin` creates the usual browser-bound login attempt and
- * sends the browser to the engine's sign-in (deliverable B's page; until it
- * lands, `POST /api/identity/better-auth/sign-in/email`). With an engine
- * session the browser opens `GET /api/identity/better-auth/bridge?state=`,
+ * sends the browser to the sign-in page `/sign-in?state=` (the frontend's
+ * own route; it asks `GET methods` which methods to offer, then posts to
+ * the engine's `sign-in/email`, `sign-in/social` or passkey sign-in; the
+ * password and passkey sign-ins answer a fixed `{}` on success, B2). With
+ * an engine session the browser opens
+ * `GET /api/identity/better-auth/bridge?state=`,
  * which ends that engine session and answers 303 to `/api/auth/callback`
  * with a short-lived code (HMAC under ATLAS_AUTH_SECRET) naming the state,
  * the login binding cookie and the engine user. `completeLogin` consumes
@@ -69,7 +73,8 @@ import {
  * body), Google returns to `GET callback/google` (GOOGLE_CALLBACK_PATH, the
  * redirect URI to register), and the engine session goes through the same
  * bridge. No account linking: a Google sign-in whose email already belongs
- * to an engine user is refused (`GET error`, 409 sign-in-method-taken).
+ * to an engine user is refused: `GET error` answers 303 to the start page
+ * with `#signin-method-taken` (any other engine error `#signin-refused`).
  * Without Google both paths answer 404.
  *
  * Passkey (DG-397 B1b, owner 2026-11-30: optional for the owner account):
@@ -92,6 +97,28 @@ const PREFIX = `${BETTER_AUTH_BASE_PATH}/`;
 const BRIDGE_PATH = `${PREFIX}bridge`;
 // Atlas's own answer to an engine sign-in that ended in an error redirect.
 const ERROR_PATH = `${PREFIX}error`;
+// The sign-in page's question (DG-397 B2): which sign-in methods this
+// deployment offers. Only this kind mounts it; with another kind the path
+// is no Atlas route and the foundation answers its 401, which the page reads
+// as no personal sign-in methods. A query string is ignored.
+const METHODS_PATH = `${PREFIX}methods`;
+// The sign-in page (the frontend's own route, served by the static
+// fallback): beginLogin sends the browser there with the attempt's state.
+const SIGN_IN_PAGE_PATH = "/sign-in";
+// Where a failed Google sign-in lands: the start page, with a fixed
+// fragment the page turns into its own sentence. Never the engine's text.
+const ERROR_LOCATIONS = Object.freeze({
+  methodTaken: "/#signin-method-taken",
+  refused: "/#signin-refused",
+});
+// A refused bridge navigation (the browser arrives from the engine): back to
+// the start page with a fixed notice, never a JSON body on screen. The same
+// three fragments the sign-in screen reads (src/shell/sign-in-screen.tsx).
+const BRIDGE_REFUSAL_LOCATIONS = Object.freeze({
+  expired: "/#signin-expired",
+  unavailable: "/#signin-unavailable",
+  refused: "/#signin-refused",
+});
 /**
  * The Google redirect URI's path (the engine's callback route), under the
  * deployment's public origin: `${ATLAS_PUBLIC_ORIGIN}${GOOGLE_CALLBACK_PATH}`
@@ -401,7 +428,7 @@ export function createBetterAuthIdentityParts({
           expiresAt: new Date(now + config.attemptTtlMs),
         }),
       );
-      const url = new URL(`${PREFIX}sign-in`, config.origin);
+      const url = new URL(SIGN_IN_PAGE_PATH, config.origin);
       url.searchParams.set("state", state);
       return {
         authorizationUrl: url.href,
@@ -422,17 +449,22 @@ export function createBetterAuthIdentityParts({
 
   /**
    * The bridge: the engine has proven the person (its session cookie). The
-   * engine session is ended here, whatever follows, and a code bound to
-   * this browser's login attempt names the engine user for the callback.
+   * engine session is ended first, whatever follows (a refusal included),
+   * and a code bound to this browser's login attempt names the engine user
+   * for the callback. No login cookie (it lasts as long as the attempt) is
+   * an expired attempt: the refusal carries `attemptExpired`.
    */
   async function bridge({ state, bindingToken, headers }) {
     return guarded(async () => {
-      if (!validToken(state) || !validToken(bindingToken))
-        throw authenticationRequired();
       const session = await engine.currentSession(headers);
-      if (!session || typeof session.token !== "string")
+      if (session && typeof session.token === "string")
+        await engine.endSession(session.token);
+      if (!validToken(bindingToken))
+        throw Object.assign(authenticationRequired(), {
+          attemptExpired: true,
+        });
+      if (!validToken(state) || !session || typeof session.token !== "string")
         throw authenticationRequired();
-      await engine.endSession(session.token);
       if (
         typeof session.userId !== "string" ||
         !objectIdPattern.test(session.userId)
@@ -702,6 +734,10 @@ async function passkeyRegistration({ req, res, identity, extras, url }) {
   // A challenge that is missing, expired or used, or a WebAuthn answer
   // that does not verify: the person starts again.
   if (answer.status === 400) throw new IdentityError("invalid-request");
+  // The check after verification refused it (registration context expired
+  // or naming another user, or the server-set subject differs): nothing was
+  // stored. A refusal, not a fault.
+  if (answer.status === 403) throw new IdentityError("passkey-refused");
   if (answer.status !== 200) throw new Error("passkey registration failed");
   const created = await answer.json();
   const text = JSON.stringify({
@@ -719,20 +755,44 @@ async function passkeyRegistration({ req, res, identity, extras, url }) {
   res.end(text);
 }
 
-/** The engine's answer to the browser: status, type, cookies, no-store. */
-async function sendEngineAnswer(req, res, answer, origin) {
+/**
+ * The engine's sign-ins (DG-397 B2). Their success body names the engine's
+ * session token and user record (password: `{redirect, token, user}`;
+ * passkey: `{session, user}`, the whole session row); the page needs only
+ * the status and the engine's session cookie, which the bridge reads and
+ * ends. Atlas answers a fixed `{}` instead. A refusal keeps the engine's
+ * error body (IdentityEngineError).
+ */
+const SIGN_IN_ENDPOINTS = Object.freeze([
+  "POST /sign-in/email",
+  "POST /passkey/verify-authentication",
+]);
+
+/**
+ * The engine's answer to the browser: status, type, cookies, no-store. A
+ * redirect has no body; a successful sign-in (`signIn`) has the fixed `{}`.
+ */
+async function sendEngineAnswer(req, res, answer, origin, { signIn } = {}) {
   const headers = { "Cache-Control": "no-store" };
   const type = answer.headers.get("content-type");
   if (type) headers["Content-Type"] = type;
   const cookies = answer.headers.getSetCookie?.() ?? [];
   if (cookies.length) headers["Set-Cookie"] = cookies;
+  const redirected = answer.status >= 300 && answer.status < 400;
   // The engine's redirects (the Google callback) go only to the bridge
   // or Atlas's error answer on this origin, never elsewhere.
-  if (answer.status >= 300 && answer.status < 400) {
+  if (redirected) {
     headers.Location = engineRedirect(answer.headers.get("location"), origin);
     if (!headers.Location) throw new Error("engine redirect refused");
   }
-  const text = Buffer.from(await answer.arrayBuffer());
+  let text = Buffer.from(await answer.arrayBuffer());
+  if (redirected) {
+    text = Buffer.alloc(0);
+    delete headers["Content-Type"];
+  } else if (signIn === true && answer.status === 200) {
+    text = Buffer.from("{}");
+    headers["Content-Type"] = "application/json; charset=utf-8";
+  }
   headers["Content-Length"] = text.length;
   res.writeHead(answer.status, headers);
   res.end(req.method === "HEAD" ? undefined : text);
@@ -768,6 +828,7 @@ export const betterAuthRoutes = Object.freeze({
     ),
     `GET ${BRIDGE_PATH}`,
     `GET ${ERROR_PATH}`,
+    `GET ${METHODS_PATH}`,
     `POST ${PASSKEY_REGISTRATION_OPTIONS_PATH}`,
     `POST ${PASSKEY_REGISTRATION_PATH}`,
   ]),
@@ -786,35 +847,62 @@ export const betterAuthRoutes = Object.freeze({
     const url = new URL(req.url, "http://atlas.invalid");
     try {
       if (url.pathname === BRIDGE_PATH && req.method === "GET") {
-        if ([...url.searchParams.keys()].join(",") !== "state")
-          throw authenticationRequired();
-        const location = await extras.bridge({
-          state: url.searchParams.get("state"),
-          bindingToken: managedCookies(req).login,
-          headers: headersOf(req),
-        });
+        // Any other query is refused, after bridge() has ended the engine
+        // session the request carries (state undefined fails its check).
+        const onlyState = [...url.searchParams.keys()].join(",") === "state";
+        let location;
+        try {
+          location = await extras.bridge({
+            state: onlyState ? url.searchParams.get("state") : undefined,
+            bindingToken: managedCookies(req).login,
+            headers: headersOf(req),
+          });
+        } catch (error) {
+          // A navigation gets a notice on the start page, the way
+          // routes/auth.mjs finishLogin answers one; a fetch keeps JSON.
+          if (!isNavigation(req, url.pathname)) throw error;
+          res.writeHead(303, {
+            Location:
+              error?.attemptExpired === true
+                ? BRIDGE_REFUSAL_LOCATIONS.expired
+                : error instanceof IdentityError && error.status !== 503
+                  ? BRIDGE_REFUSAL_LOCATIONS.refused
+                  : BRIDGE_REFUSAL_LOCATIONS.unavailable,
+            "Cache-Control": "no-store",
+            "Content-Length": 0,
+          });
+          res.end();
+          return true;
+        }
         redirect(req, res, 303, location);
         return true;
       }
       // An engine sign-in that ended in an error redirect (the Google
-      // callback's `errorCallbackURL`): a plain refusal, never linked.
+      // callback's `errorCallbackURL`): back to the start page with one of
+      // two fixed fragments, never linked and never the engine's text.
       if (url.pathname === ERROR_PATH && req.method === "GET") {
-        if (url.searchParams.get("error") === "account_not_linked")
-          jsonAnswer(
-            res,
-            409,
-            "sign-in-method-taken",
-            "This email address already signs in to Atlas another way. Sign in with that method.",
-            requestId,
-          );
-        else
-          jsonAnswer(
-            res,
-            401,
-            "authentication-required",
-            "Authentication is required.",
-            requestId,
-          );
+        res.writeHead(303, {
+          Location:
+            url.searchParams.get("error") === "account_not_linked"
+              ? ERROR_LOCATIONS.methodTaken
+              : ERROR_LOCATIONS.refused,
+          "Cache-Control": "no-store",
+          "Content-Length": 0,
+        });
+        res.end();
+        return true;
+      }
+      if (url.pathname === METHODS_PATH && req.method === "GET") {
+        const text = JSON.stringify({
+          google: extras.google === true,
+          passkey: true,
+        });
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Length": Buffer.byteLength(text),
+          "Cache-Control": "no-store",
+        });
+        res.end(text);
         return true;
       }
       if (
@@ -841,7 +929,7 @@ export const betterAuthRoutes = Object.freeze({
       // a browser into another person's engine account (login CSRF).
       if (req.method === "POST") assertSameOriginPost(req, origin);
       // Each passkey sign-in starts with a challenge row: expired ones go
-      // first, so abandoned ceremonies do not pile up.
+      // first (at most once a minute), so abandoned ceremonies do not pile up.
       if (endpoint === "GET /passkey/generate-authenticate-options")
         await extras.engine.sweepChallenges?.();
       let body =
@@ -858,7 +946,9 @@ export const betterAuthRoutes = Object.freeze({
           ...(body ? { body } : {}),
         }),
       );
-      await sendEngineAnswer(req, res, answer, origin);
+      await sendEngineAnswer(req, res, answer, origin, {
+        signIn: SIGN_IN_ENDPOINTS.includes(endpoint),
+      });
       return true;
     } catch (error) {
       if (res.headersSent) {
@@ -887,6 +977,14 @@ export const betterAuthRoutes = Object.freeze({
           403,
           error.code,
           "Only the owner account can register a passkey.",
+          requestId,
+        );
+      else if (error?.code === "passkey-refused")
+        jsonAnswer(
+          res,
+          403,
+          error.code,
+          "The passkey was not added. Try again.",
           requestId,
         );
       else if (error?.code === "invalid-request")
@@ -1000,6 +1098,22 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
   // the start, not the first sign-in.
   assertNoEngineOverrides();
   let pending = null;
+  // The challenge sweep runs at most once per CHALLENGE_SWEEP_INTERVAL_MS in
+  // this process, not on every ceremony start. A failed sweep is retried by
+  // the next ceremony.
+  let lastSweep = -Infinity;
+  const sweepExpired = async (context) => {
+    const now = Date.now();
+    if (now - lastSweep < CHALLENGE_SWEEP_INTERVAL_MS) return;
+    const previous = lastSweep;
+    lastSweep = now;
+    try {
+      await sweep(context);
+    } catch (error) {
+      lastSweep = previous;
+      throw error;
+    }
+  };
   const engine = () =>
     (pending ??= (async () => {
       const { betterAuth } = await (
@@ -1069,7 +1183,7 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
      */
     async passkeyRegistrationOptions({ userId }) {
       const { auth, context } = await engine();
-      await sweep(context);
+      await sweepExpired(context);
       return auth.api.generatePasskeyRegistrationOptions({
         query: {
           context: passkeyContexts(config.secret).issue(userId, Date.now()),
@@ -1093,9 +1207,12 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
         asResponse: true,
       });
     },
-    /** Deletes expired WebAuthn challenges (abandoned ceremonies). */
+    /**
+     * Deletes expired WebAuthn challenges (abandoned ceremonies), at most
+     * once per CHALLENGE_SWEEP_INTERVAL_MS.
+     */
     async sweepChallenges() {
-      await sweep((await engine()).context);
+      await sweepExpired((await engine()).context);
     },
     async ready() {
       const { pool } = await engine();
@@ -1138,6 +1255,13 @@ export function createBetterAuthEngine({ config, database, load } = {}) {
 }
 
 // Expired rows of auth.verification: the plugin's abandoned challenges.
+// Swept at most once a minute per process (DG-397 B2): every ceremony start
+// used to run a DELETE, and the per-address rate limit does not bound the
+// total, so many clients meant a DELETE per request. A challenge lives five
+// minutes and only expired rows are deleted, so the throttle keeps an
+// expired row at most about a minute longer; the table never grows faster
+// than ceremonies start.
+const CHALLENGE_SWEEP_INTERVAL_MS = 60000;
 const sweep = (context) =>
   context.adapter.deleteMany({
     model: "verification",
@@ -1179,9 +1303,17 @@ function passkeyPlugin(config, passkey) {
       async afterVerification({ ctx, user, context }) {
         const userId = contexts.open(context, Date.now());
         const subject = ctx.headers?.get?.(PASSKEY_SUBJECT_HEADER);
-        // A refusal before anything is stored (the plugin answers 500).
-        if (!userId || userId !== user.id || subject !== userId)
-          throw new Error("passkey registration refused");
+        // A refusal before anything is stored. The engine's own APIError
+        // (the plugin passes it through), so the answer is its 403 and
+        // Atlas answers 403 forbidden; any other throw is the plugin's 500,
+        // which stays Atlas's 503. The engine is loaded by now: this import
+        // reads the module cache, and an Entra deployment never gets here.
+        if (!userId || userId !== user.id || subject !== userId) {
+          const { APIError } = await import("better-auth");
+          throw new APIError("FORBIDDEN", {
+            message: "Passkey registration refused.",
+          });
+        }
         return { userId };
       },
     },

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Personal sign-in with Better Auth"
 description: "A deployment without any corporate identity provider works for one person: an owner account with a password and, optionally, a passkey, through a Better Auth adapter of the identity port."
 tags: ["roadmap", "DG-397"]
-timestamp: "2026-11-30T17:00:00Z"
+timestamp: "2026-11-30T19:00:00Z"
 status: "active"
 depends_on: ["DG-395", "DG-396"]
 mcp: "excluded: sign-in and administration are not offered over MCP (owner 2026-11-08)"
@@ -59,6 +59,12 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 ## Owner decisions (2026-11-29)
 
 - Google sign-in is built in this item and is optional: a deployment without a Google client still starts, with email and password only (owner, 2026-11-29, answering the setup prototype's question).
+
+## Owner decisions (2026-11-30)
+
+- A person other than the owner is admitted by an invitation by email (B3): the administrator invites an email address, and the engine creates a user only for the owner claim or an open invitation for that address, so a refused person leaves no rows. This needs migration 110 (assigned by the test supervisor), with a database test; its rollback note goes in this item.
+- The sign-in gate goes straight to the personal sign-in form on a deployment without a corporate provider; there is no extra "Sign in" step.
+- The buttons "Sign in with a passkey" and "Sign in with Google" keep their full wording as a recorded exception to the short-label rule (`.claude/rules/ui-controls.md`): they are the well-known sign-in phrases people look for, and Google's branding guideline asks for "Sign in with Google". No other label inherits it.
 
 ## Test / gate
 

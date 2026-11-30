@@ -800,7 +800,8 @@ test("better-auth routes over HTTP: allowlisted paths reach the adapter, others 
   };
   const signIn = await call("/api/identity/better-auth/sign-in/email", post);
   assert.equal(signIn.status, 200);
-  assert.deepEqual(signIn.json, { ok: true });
+  // DG-397 B2: a successful sign-in answers the fixed {}, never the engine's body.
+  assert.deepEqual(signIn.json, {});
   assert.equal(signIn.headers["cache-control"], "no-store");
   assert.equal(
     (await call("/api/identity/better-auth/sign-out", post)).status,
@@ -836,6 +837,26 @@ test("better-auth routes over HTTP: allowlisted paths reach the adapter, others 
   assert.equal(crossSite.status, 403);
   assert.equal(crossSite.json.code, "csrf-invalid");
   assert.equal(seen.length, 2, "a refused request never reaches the engine");
+});
+
+// Review round 1 of DG-397 B2: with another identity kind the methods path
+// is not an Atlas route. Nothing mounts it, so the foundation answers it as
+// any unknown /api/ path without a session: 401 authentication-required
+// (server/managed/app.mjs), which the sign-in page reads as "no personal
+// sign-in methods" (src/managed/sign-in/sign-in-methods.ts).
+test("an Entra composition answers the Better Auth methods path with the foundation's 401", async (t) => {
+  const composed = composeManagedServices({
+    services: { identity: configInput, cursorKeys },
+    seams: recordingSeams().seams,
+  });
+  t.after(() => composed.close());
+  assert.equal(composed.dependencies.identityRoutes, undefined);
+  const call = await serveComposed(t, composed.dependencies);
+  const answer = await call("/api/identity/better-auth/methods", {
+    headers: { accept: "application/json" },
+  });
+  assert.equal(answer.status, 401);
+  assert.equal(answer.json.code, "authentication-required");
 });
 
 /** A served composition: readiness probes stubbed true, nothing else changed. */

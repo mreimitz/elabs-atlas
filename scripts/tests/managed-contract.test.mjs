@@ -230,7 +230,7 @@ test("managed OpenAPI references, operation IDs and path identities are complete
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze(["getStoryRenderImage"]);
 
 /**
- * DG-397 (contract 1.25.0, Google sign-in 1.26.0, passkey 1.27.0): the identity adapter's own
+ * DG-397 (contract 1.25.0, Google sign-in 1.26.0, passkey 1.27.0, sign-in page 1.29.0): the identity adapter's own
  * routes, mounted by the adapter (app.mjs, before managedRoute), never by the managed route table.
  * They come before any Atlas session, so they are public and their posts are
  * same-origin only (Origin) instead of the session CSRF token. The engine
@@ -318,6 +318,97 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
     true,
   );
   assert.equal(resolve(schemas.Session.properties.subject).type, "object");
+});
+
+/**
+ * DG-397 B2 (contract 1.29.0): the sign-in page's methods question, the error
+ * finish as a redirect to the start page, the fixed {} sign-in answers and the
+ * 403 of a passkey registration refused after verification.
+ */
+test("DG-397 B2 Better Auth answers are the shapes the server sends", () => {
+  const byId = Object.fromEntries(operations.map((op) => [op.operationId, op]));
+  const noStore = { type: "string", const: "no-store" };
+
+  const methods = byId.betterAuthSignInMethods;
+  assert.equal(methods.method, "get");
+  assert.equal(methods.path, "/api/identity/better-auth/methods");
+  assert.deepEqual(methods.security, []);
+  assert.deepEqual(methods.parameters, []);
+  assert.equal(methods.requestBody, undefined);
+  // Review round 1: with another identity kind the path is no Atlas route
+  // and the foundation answers 401 (managed-composition-routes.test.mjs);
+  // nothing answers 404 there.
+  assert.deepEqual(Object.keys(methods.responses).sort(), ["200", "401"]);
+  assert.match(
+    methods.description,
+    /another kind .*401 authentication-required/,
+  );
+  assert.deepEqual(
+    methods.responses[200].headers["Cache-Control"].schema,
+    noStore,
+  );
+  const answer = methods.responses[200].content["application/json"].schema;
+  assert.equal(answer.additionalProperties, false);
+  assert.deepEqual(answer.required, ["google", "passkey"]);
+  assert.deepEqual(Object.keys(answer.properties), ["google", "passkey"]);
+  for (const name of ["google", "passkey"])
+    assert.equal(answer.properties[name].type, "boolean", name);
+
+  const error = byId.betterAuthError;
+  assert.deepEqual(Object.keys(error.responses), ["303"]);
+  assert.equal(error.responses[303].content, undefined);
+  assert.deepEqual(error.responses[303].headers.Location.schema.enum, [
+    "/#signin-method-taken",
+    "/#signin-refused",
+  ]);
+  assert.deepEqual(
+    error.responses[303].headers["Cache-Control"].schema,
+    noStore,
+  );
+  assert.doesNotMatch(JSON.stringify(contract), /sign-in-method-taken/);
+
+  for (const id of ["betterAuthSignInEmail", "betterAuthPasskeySignIn"])
+    assert.deepEqual(
+      byId[id].responses[200].content["application/json"].schema,
+      {
+        type: "object",
+        description: "Exactly {}.",
+        additionalProperties: false,
+        maxProperties: 0,
+      },
+      id,
+    );
+
+  // The owner-only refusal and the plugin's refusal are two codes.
+  const refusals =
+    byId.betterAuthPasskeyRegistration.responses[403].description;
+  assert.match(refusals, /forbidden: the session's person is not the owner/);
+  assert.match(refusals, /passkey-refused .*refused the registration/);
+  assert.match(refusals, /The passkey was not added\. Try again\./);
+  assert.match(
+    contract.components.schemas.Error.properties.code.description,
+    /403 passkey-refused/,
+  );
+
+  // A refused bridge navigation is a redirect to a sign-in notice.
+  const bridge303 = byId.betterAuthBridge.responses[303].description;
+  for (const notice of [
+    "/#signin-expired",
+    "/#signin-unavailable",
+    "/#signin-refused",
+  ])
+    assert.ok(bridge303.includes(notice), notice);
+  assert.match(bridge303, /ended on every refusal/);
+
+  assert.match(
+    byId.beginLogin.responses[302].description,
+    /better-auth deployment .*\/sign-in\?state=/,
+  );
+
+  const auth = contract["x-managed-mcp"].exclusions.excluded.find(
+    (entry) => entry.family === "auth",
+  );
+  assert.ok(auth.operations.includes("betterAuthSignInMethods"));
 });
 
 test("x-status implemented is exactly the set of routes the managed server mounts", () => {

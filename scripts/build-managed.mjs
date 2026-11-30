@@ -203,6 +203,19 @@ export const RUNTIME_DEPENDENCIES = Object.freeze([
 ]);
 
 /**
+ * Browser-only packages a runtime dependency declares but the server never
+ * loads. The runtime closure skips them, so the image does not carry them;
+ * they stay installed for the frontend bundle. DG-397 B2: only the passkey
+ * plugin's `./client` entry (`dist/client.mjs`, the browser ceremony) imports
+ * @simplewebauthn/browser; the server imports the package root, which needs
+ * @simplewebauthn/server alone. Staging still fails if server code imports
+ * one of these, because none is a RUNTIME_DEPENDENCIES entry.
+ */
+export const RUNTIME_BROWSER_ONLY_PACKAGES = Object.freeze([
+  "@simplewebauthn/browser",
+]);
+
+/**
  * Repository files and directories the runtime image may contain, except the
  * DEVELOPMENT_ONLY_MODULES below.
  */
@@ -792,8 +805,10 @@ async function packageDirectory(name, fromDirectory, boundary) {
  * without it, and an installed one is there for another consumer (DG-397:
  * better-auth's optional peers react, vue, next, svelte, drizzle and the
  * rest are client or framework integrations the server never loads; pg, the
- * one it does load, is a runtime dependency of its own). Two versions of one
- * package name cannot be flattened safely, so they fail the build.
+ * one it does load, is a runtime dependency of its own). A browser-only
+ * package (RUNTIME_BROWSER_ONLY_PACKAGES) is never followed either. Two
+ * versions of one package name cannot be flattened safely, so they fail the
+ * build.
  */
 export async function runtimePackageClosure(names, { from = root } = {}) {
   const boundary = await realpath(resolve(from));
@@ -805,6 +820,7 @@ export async function runtimePackageClosure(names, { from = root } = {}) {
   }));
   while (pending.length) {
     const { name, from: origin, required } = pending.shift();
+    if (RUNTIME_BROWSER_ONLY_PACKAGES.includes(name)) continue;
     const directory = await packageDirectory(name, origin, boundary);
     if (!directory) {
       if (required)

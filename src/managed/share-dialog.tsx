@@ -5,9 +5,10 @@
  *
  * - The list comes from `GET /folders/{id}/grants` together with its ETag.
  * - A colleague is found by name (`searchPrincipals`, owner requirement of 2026-10-04): a
- *   debounced search from 2 characters, people only. A server without the search (404, or 401
- *   for an unmounted path) or without a directory (503) hides the box with a short note; a 429
- *   asks to try again shortly. "Change owner" uses the same search.
+ *   debounced search from 2 characters, people only. A server without the search (404, 405,
+ *   501) or without a directory (503) hides the box with a short note; a 429 asks to try again
+ *   shortly. A 401 is a session that ended (DG-278): the sign-in screen, never this note.
+ *   "Change owner" uses the same search.
  * - Roles: Reader, Contributor, Co-owner (`folder-owner`). Co-owners are also the `owners`
  *   the request carries, so at least one must remain.
  */
@@ -236,14 +237,15 @@ export function searchText(value: string): string | null {
 }
 
 /**
- * What a refused search means: `unavailable` (no search on this server: 404, 401 for an
- * unmounted path, 405/501, or 503 without a directory), `busy` (429), or an `error` to show.
+ * What a refused search means: `unavailable` (no search on this server: 404, 405/501, or 503
+ * without a directory), `busy` (429), or an `error` to show. A 401 is not "no search": the
+ * session ended, and `session-end.ts` has already put the sign-in screen up (DG-278).
  */
 export function searchRefusal(
   error: unknown,
 ): "unavailable" | "busy" | "error" {
   if (!isManagedApiError(error)) return "error";
-  if ([401, 404, 405, 501, 503].includes(error.status)) return "unavailable";
+  if ([404, 405, 501, 503].includes(error.status)) return "unavailable";
   if (error.status === 429) return "busy";
   return "error";
 }

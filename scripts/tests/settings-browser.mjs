@@ -1082,8 +1082,16 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
       method === "DELETE"
     ) {
       const mode = data.folderDelete ?? "mounted";
-      if (mode === "unmounted")
+      // A 401 means the session ended (DG-278, `src/managed/session-end.ts`), never a missing
+      // route: the delete ships in the same image as the app.
+      if (mode === "signed-out")
         return route.fulfill(fail(401, "authentication-required"));
+      if (mode === "no-route")
+        return route.fulfill({
+          status: 404,
+          contentType: "text/plain",
+          body: "Not Found",
+        });
       if (mode === "method-not-allowed")
         return route.fulfill(fail(405, "method-not-allowed"));
       const found = data.folders.find((f) => f.id === m[1]);
@@ -2980,6 +2988,14 @@ async function openFolderMenu(page, name) {
   return menu;
 }
 
+/** Opens the open folder menu's New submenu (DG-187: a folder menu draws its New entries there). */
+async function openNewSubmenu(page) {
+  await page.locator('[role="menu"] [data-menu-sub="new"]').first().click();
+  const content = page.locator('[data-menu-sub-content="new"]').first();
+  await expect(content).toBeVisible();
+  return content;
+}
+
 /** No element of `root` reaches past its right edge or the viewport's. */
 async function fitsHorizontally(locator) {
   return locator.evaluate((root) => {
@@ -3218,10 +3234,12 @@ async function managedShareSearch(browser) {
 }
 
 /**
- * Folder menus: New folder… and Delete folder… on owned folders (Personal and Shared with
- * me), never Delete for a Personal root; New folder in a team folder names the person as
- * owner; Delete: 204 (row and Home tile gone, toast, focus on the parent), 409 with the server's sentence, 412
- * reload, and a server without the route (401 unmounted, 405) as a calm note.
+ * Folder menus: New folder… (in the New submenu, DG-187) and Delete folder… on owned folders
+ * (Personal and Shared with me), never Delete or Share for the Personal root (a fixed folder,
+ * DG-126); New folder in a team folder names the person as owner; Delete: 204 (row and Home
+ * tile gone, toast, focus on the parent), 409 with the server's sentence, 412 reload, a proxy
+ * without the route (bare 404) or 405 as a calm note, and a 401 as a session that ended: the
+ * sign-in screen, not the note (DG-278).
  */
 async function managedFolderActions(browser) {
   for (const [size, theme] of VARIANTS) {
@@ -3248,17 +3266,25 @@ async function managedFolderActions(browser) {
     report.measurements.push({ label: `${label} menus`, menus });
     check(
       `${label}: owned folders offer New folder… and Delete folder…; roots and others' folders do not`,
-      menus.personal === "new-diagram new-folder share" &&
-        menus.architecture === "new-diagram new-folder share move delete" &&
-        menus.team === "new-diagram new-folder share move delete" &&
-        menus.colleague === "new-diagram access" &&
-        menus.colleagueSub === "new-diagram access",
+      menus.personal ===
+        "show-in-explorer new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog" &&
+        menus.architecture ===
+          "show-in-explorer rename move new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share publish-folder delete" &&
+        menus.team ===
+          "show-in-explorer rename move new-diagram import-file import-folder new-folder share delete shared-move" &&
+        menus.colleague ===
+          "show-in-explorer new-diagram import-file import-folder access shared-move" &&
+        menus.colleagueSub ===
+          "show-in-explorer new-diagram import-file import-folder access shared-move",
       JSON.stringify(menus),
     );
     const menu = await openFolderMenu(page, "Team Platform");
+    const teamNew = await openNewSubmenu(page);
     check(
-      `${label}: the Team Platform menu reads New folder… and Delete folder…`,
-      (await menu.getByRole("menuitem", { name: "New folder…" }).isVisible()) &&
+      `${label}: the Team Platform menu reads New folder… (under New) and Delete folder…`,
+      (await teamNew
+        .getByRole("menuitem", { name: "New folder…" })
+        .isVisible()) &&
         (await menu
           .getByRole("menuitem", { name: "Delete folder…" })
           .isVisible()),
@@ -3297,7 +3323,8 @@ async function managedFolderActions(browser) {
     }
 
     // New folder in a team folder: the person is its owner (from the folder's grants).
-    const newMenu = await openFolderMenu(page, "Team Platform");
+    await openFolderMenu(page, "Team Platform");
+    const newMenu = await openNewSubmenu(page);
     await newMenu.getByRole("menuitem", { name: "New folder…" }).click();
     const create = page.getByRole("dialog", { name: "New folder" });
     await expect(
@@ -3337,7 +3364,8 @@ async function managedFolderActions(browser) {
     check(`${label}: the new folder shows under Team Platform`, true);
     await shot(page, `${label}-new-folder`);
 
-    // Delete it by keyboard: menu button, End, Enter; Cancel has focus, Tab to Delete.
+    // Delete it by keyboard: menu button, End, Enter; the dialog itself has focus (never a
+    // footer button, `src/shell/dialog-shell.tsx`), Tab reaches Delete.
     const { trigger } = await folderMenu(page, "Runbooks");
     await trigger.focus();
     await page.keyboard.press("Enter");
@@ -3352,12 +3380,23 @@ async function managedFolderActions(browser) {
     });
     await expect(drop).toBeVisible();
     check(
-      `${label}: the confirmation opens on its safe action`,
-      await drop
-        .getByRole("button", { name: "Cancel" })
-        .evaluate((el) => el === document.activeElement),
+      `${label}: the confirmation opens on the dialog itself, Delete is not one Enter away`,
+      await drop.evaluate((el) => el === document.activeElement),
     );
-    await page.keyboard.press("Tab");
+    const deleteButton = drop.getByRole("button", { name: "Delete folder" });
+    let tabs = 0;
+    while (
+      tabs < 5 &&
+      !(await deleteButton.evaluate((el) => el === document.activeElement))
+    ) {
+      await page.keyboard.press("Tab");
+      tabs += 1;
+    }
+    check(
+      `${label}: Tab reaches Delete folder`,
+      await deleteButton.evaluate((el) => el === document.activeElement),
+      `tabs=${tabs}`,
+    );
     await page.keyboard.press("Enter");
     await expect(drop).toBeHidden();
     await expect(
@@ -3419,8 +3458,9 @@ async function managedFolderActions(browser) {
       true,
     );
 
-    // A server without the route: 401 for the unmounted path (session fine), or 405.
-    for (const mode of ["unmounted", "method-not-allowed"]) {
+    // A server without the route: a proxy's bare 404 (no contract envelope), or 405. Not a 401:
+    // that is a session that ended (DG-278), checked below.
+    for (const mode of ["no-route", "method-not-allowed"]) {
       data.folderDelete = mode;
       const m = await openFolderMenu(page, "Team Platform");
       await m.getByRole("menuitem", { name: "Delete folder…" }).click();
@@ -3439,7 +3479,7 @@ async function managedFolderActions(browser) {
             .locator(`[data-managed-folder="${data.team.id}"]`)
             .count()) === 1,
       );
-      if (mode === "unmounted") await shot(page, `${label}-delete-unavailable`);
+      if (mode === "no-route") await shot(page, `${label}-delete-unavailable`);
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
       await page.waitForTimeout(350);
@@ -3462,10 +3502,27 @@ async function managedFolderActions(browser) {
       page.errors.length === 0,
       page.errors.join(" | "),
     );
+    // Last, since it ends the session: a 401 from the delete is the sign-in screen (DG-278).
+    data.folderDelete = "signed-out";
+    const last = await openFolderMenu(page, "Team Platform");
+    await last.getByRole("menuitem", { name: "Delete folder…" }).click();
+    await page
+      .getByRole("alertdialog", { name: "Delete folder “Team Platform”?" })
+      .getByRole("button", { name: "Delete folder" })
+      .click();
+    await expect(page.locator('[data-slot="sign-in-screen"]')).toBeVisible();
+    check(
+      `${label}: a 401 from the delete ends the session: the sign-in screen, no "not available" note`,
+      (await page.getByText(FOLDER_DELETE_UNAVAILABLE).count()) === 0,
+    );
+    await shot(page, `${label}-delete-signed-out`);
     report.requests[label] = log;
     await page.context().close();
   }
 }
+
+const FOLDER_DELETE_UNAVAILABLE =
+  "Deleting folders is not available on this server yet.";
 
 /**
  * Settings → Personal → API keys re-read: on opening Settings, on returning to the Personal

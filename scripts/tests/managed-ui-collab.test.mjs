@@ -1388,7 +1388,6 @@ test("name search: from 2 characters, trimmed, and what each refusal means", asy
   // No search on this server, or no directory behind it: hide the box, keep the ID field.
   for (const [status, code] of [
     [404, "not-found"],
-    [401, "authentication-required"],
     [405, "method-not-allowed"],
     [503, "service-unavailable"],
   ])
@@ -1401,8 +1400,11 @@ test("name search: from 2 characters, trimmed, and what each refusal means", asy
     searchRefusal(new ManagedApiError(429, "capacity-exceeded", "x")),
     "busy",
   );
+  // A 401 is a session that ended (DG-278), not a server without the search: the sign-in
+  // screen replaces the page, so the dialog never says "not available" for it.
   for (const [status, code] of [
     [400, "invalid-request"],
+    [401, "authentication-required"],
     [403, "forbidden"],
     [0, "network"],
   ])

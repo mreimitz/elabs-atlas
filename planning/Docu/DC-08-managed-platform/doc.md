@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-30T19:28:02Z"
+timestamp: "2026-11-30T20:01:38Z"
 status: "current"
 ---
 
@@ -2513,6 +2513,22 @@ Completed 2026-11-24. Roadmap item: [DG-451](/Roadmap/completed/DG-451-folder-re
 **Where the code lives:**
 
 - `server/managed/deletion-services.mjs`
+
+### DG-457 — Readiness accepts a newer add-only database schema
+
+Completed 2026-11-30. Roadmap item: [DG-457](/Roadmap/completed/DG-457-readiness-accepts-a-newer/item.md).
+
+**Shipped:** A release stays ready on a database a newer release migrated when every newer migration starts with -- rollback: add-only; migrations record that mark in schema_migrations.rollback, and an unmarked or no-rollback newer migration or an older schema keeps readiness at 503 (a846ec0a; live proof: upgrade-check run 72569-7fda4301 passed, enforced, previous image 61e686f6 on schema 111)
+
+**Planned vs delivered:** 'Within the same major' is a rule for migration authors (a breaking change marks its first migration no-rollback), not a version comparison in code; Milestone 3 used a probe migration 111 that was never committed, on own image tags; the real previous-release pair is checked by DG-456
+
+**Known gaps:** Rollback through the release workflow (migrate and grants jobs) moved to DG-496; the backup export and pnpm dev still require the exact schema version; The upgrade check still probes a database migrated only by the new release; migrating with the previous ops image first and writing a row is not done
+
+**Where the code lives:**
+
+- `server/managed/schema-version.mjs`
+- `server/managed/postgres.mjs`
+- `scripts/migrate-managed.mjs`
 
 ### DG-458 — Render grants for people in many directory groups
 

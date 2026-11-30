@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T20:18:24Z"
+timestamp: "2026-11-30T20:18:45Z"
 status: "active"
 ---
 
@@ -103,7 +103,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-454-one-asset-bar-for](DG-454-one-asset-bar-for/item.md) — One asset bar for every asset view · `active`
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
-* [DG-457-readiness-accepts-a-newer](DG-457-readiness-accepts-a-newer/item.md) — Readiness accepts a newer add-only database schema · `active`
 * [DG-462-core-tests-under-pack](DG-462-core-tests-under-pack/item.md) — Core tests pass under an organization pack · `planned`
 * [DG-472-figure-model-an-object](DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `active`
 * [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `active`
@@ -474,6 +473,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-451-folder-restore-answer-shows](completed/DG-451-folder-restore-answer-shows/item.md) — Folder restore answer shows the folder's parent · `done`
 * [DG-452-mcp-media-changes-on](completed/DG-452-mcp-media-changes-on/item.md) — MCP Media changes on Public documents need editLive · `done`
 * [DG-453-mcp-file-import-into](completed/DG-453-mcp-file-import-into/item.md) — MCP file import into a Personal draft · `done`
+* [DG-457-readiness-accepts-a-newer](completed/DG-457-readiness-accepts-a-newer/item.md) — Readiness accepts a newer add-only database schema · `done`
 * [DG-458-render-grant-many-groups](completed/DG-458-render-grant-many-groups/item.md) — Render grants for people in many directory groups · `done`
 * [DG-459-starter-product-catalog-bound](completed/DG-459-starter-product-catalog-bound/item.md) — Starter run survives a renamed product that holds its catalog entry · `done`
 * [DG-460-pack-release-entries](completed/DG-460-pack-release-entries/item.md) — An organization pack adds its own release entries · `done`

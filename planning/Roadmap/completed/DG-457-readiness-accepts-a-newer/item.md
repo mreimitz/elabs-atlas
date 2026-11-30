@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Readiness accepts a newer add-only database schema"
 description: "The previous minor release stays ready on a database that a newer release of the same major migrated, so an application rollback never needs a database restore."
 tags: ["roadmap", "DG-457"]
-timestamp: "2026-11-30T19:55:00Z"
-status: "active"
+timestamp: "2026-11-30T20:01:38Z"
+status: "done"
 mcp: "n/a: readiness behaviour of the server, no hosted capability"
 ---
 
@@ -22,7 +22,7 @@ Contract A5.2 promises that the previous minor release keeps running on the migr
 
 - [x] Readiness passes when the database schema is at or above the supported version and every newer migration is add-only within the same major; it fails on an older or unknown schema
 - [x] Each migration records whether it is add-only or marked no rollback, and readiness refuses a database past a no-rollback migration
-- [ ] The release upgrade check passes for a release that adds a migration, proven live against the previous release image
+- [x] The release upgrade check passes for a release that adds a migration, proven live against the previous release image
 
 ## Notes
 

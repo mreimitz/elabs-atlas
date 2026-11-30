@@ -18,6 +18,7 @@ import { layeredStarterContent } from "../server/organization-pack-starters.mjs"
 import { loadOrganizationPack } from "../server/organization-pack.mjs";
 import { localSettings, testImageTags } from "../server/local-settings.mjs";
 import { postgresPoolOptions } from "../server/managed/postgres-options.mjs";
+import { SUPPORTED_SCHEMA_VERSION } from "../server/managed/schema-version.mjs";
 import { releaseName } from "./release/version.mjs";
 
 /**
@@ -454,12 +455,20 @@ export async function ensureDatabase({
   if (container) {
     if (!ownedByHarness(container.Config?.Labels)) throw foreignContainer(name);
     const binding = container.HostConfig?.PortBindings?.["5432/tcp"];
-    if (
+    const recreate =
       !Array.isArray(binding) ||
       binding.length !== 1 ||
       binding[0]?.HostIp !== "127.0.0.1" ||
-      (options.dbPort !== 0 && Number(binding[0]?.HostPort) !== options.dbPort)
-    ) {
+      (options.dbPort !== 0 && Number(binding[0]?.HostPort) !== options.dbPort);
+    if (container.State?.Running)
+      await refuseSharedDatabaseInUse({
+        name,
+        recreate,
+        dbPort: options.dbPort,
+        supported: SUPPORTED_SCHEMA_VERSION,
+        run,
+      });
+    if (recreate) {
       log(
         `Recreating ${name} for 127.0.0.1:${options.dbPort || "a free port"}; the data volume ${volume} is kept.`,
       );
@@ -496,6 +505,68 @@ export async function ensureDatabase({
   } else if (!container.State?.Running)
     await withPortHint(run(["start", name]), options.dbPort);
   return { container: name, volume, port: await loopbackPort(name, run) };
+}
+
+/** One answer from the running development database, read inside its container. */
+async function databaseAnswer(name, sql, run) {
+  try {
+    const answer = await run([
+      "exec",
+      name,
+      "psql",
+      "-U",
+      DEV_DEFAULTS.user,
+      "-d",
+      DEV_DEFAULTS.database,
+      "-AtXc",
+      sql,
+    ]);
+    return String(answer).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Incident 2026-11-30: a second run with another --db-port recreated the shared
+ * development database under a running dev server, and migrated it to that
+ * checkout's newer schema, so the running server answered readiness 503 until it
+ * was restarted (its store accepts exactly its own schema version). While another
+ * Atlas server holds connections to the running container, this run neither
+ * recreates it nor lets it be migrated to another schema version. A database that
+ * cannot answer (still starting) has no server connected to it.
+ */
+async function refuseSharedDatabaseInUse({
+  name,
+  recreate,
+  dbPort,
+  supported,
+  run,
+}) {
+  const servers = Number(
+    await databaseAnswer(
+      name,
+      "SELECT count(*) FROM pg_stat_activity WHERE application_name='atlas-managed' AND datname=current_database()",
+      run,
+    ),
+  );
+  if (!(servers > 0)) return;
+  const inUse = `Another Atlas dev server is connected to the development database ${name}`;
+  const way =
+    "Stop that server first, or run with --ephemeral for a throwaway database.";
+  if (recreate)
+    throw new DevError(
+      `${inUse}, so it is not recreated for 127.0.0.1:${dbPort || "a free port"}. ${way}`,
+    );
+  const schema = await databaseAnswer(
+    name,
+    "SELECT max(version) FROM schema_migrations",
+    run,
+  );
+  if (schema !== String(supported))
+    throw new DevError(
+      `${inUse}. The database is at schema ${schema || "unknown"} and this checkout expects ${supported}; migrating it would leave that server not ready. ${way}`,
+    );
 }
 
 async function withPortHint(command, port) {

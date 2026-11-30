@@ -37,6 +37,7 @@ import {
 import * as devManaged from "../dev-managed.mjs";
 // The expected defaults are the active pack's local settings, so the test holds in a fork too.
 import { localSettings } from "../../server/local-settings.mjs";
+import { SUPPORTED_SCHEMA_VERSION } from "../../server/managed/schema-version.mjs";
 const LOCAL = localSettings();
 
 // The pnpm dev:managed harness (scripts/dev-managed.mjs). The database steps run
@@ -73,6 +74,9 @@ function fakeDocker({
   volumes = [],
   images = ["postgres:16"],
   failures = {},
+  // What `docker exec ... psql` answers inside the running container: the other
+  // Atlas servers connected to it and its schema version.
+  database = { servers: 0, schema: SUPPORTED_SCHEMA_VERSION },
 } = {}) {
   const calls = [];
   const state = {
@@ -157,6 +161,12 @@ function fakeDocker({
       };
       state.containers.set(created.name, created);
       return created.id;
+    }
+    if (command === "exec") {
+      const sql = args.at(-1);
+      if (/pg_stat_activity/.test(sql)) return `${database.servers}\n`;
+      if (/schema_migrations/.test(sql)) return `${database.schema}\n`;
+      throw new Error(`unexpected query ${sql}`);
     }
     if (command === "start") {
       state.containers.get(sub).running = true;
@@ -821,11 +831,17 @@ test("restart: a running database is reused, a stopped one started, both as they
   const fake = fakeDocker({ containers: [existing()], volumes: [ownVolume] });
   const reused = await ensure(fake, {});
   assert.equal(reused.port, 54329);
-  assert.deepEqual(fake.commands(), ["container inspect", "container inspect"]);
+  // A running container is first asked whether another Atlas server uses it.
+  const asked = [
+    "container inspect",
+    `exec ${target.container}`,
+    "container inspect",
+  ];
+  assert.deepEqual(fake.commands(), asked);
   // --db-port 0 accepts whatever loopback port the container has.
   fake.calls.length = 0;
   assert.equal((await ensure(fake, { dbPort: 0 })).port, 54329);
-  assert.deepEqual(fake.commands(), ["container inspect", "container inspect"]);
+  assert.deepEqual(fake.commands(), asked);
   // After a reboot the container exists but is stopped.
   fake.state.containers.get(target.container).running = false;
   fake.calls.length = 0;
@@ -885,6 +901,74 @@ test("restart: another port or a non-loopback binding recreates the container an
       label,
     );
   }
+});
+
+test("a database another Atlas server is connected to is neither recreated nor migrated to another schema", async () => {
+  const another = { HostIp: "127.0.0.1", HostPort: "55329" };
+  // Incident 2026-11-30: --db-port recreated the shared container under a
+  // running server, and the new run migrated it past that server's schema.
+  const anywhere = { HostIp: "0.0.0.0", HostPort: "55329" };
+  for (const [bindings, dbPort, database, refusal] of [
+    [
+      [another],
+      55493,
+      { servers: 3, schema: SUPPORTED_SCHEMA_VERSION },
+      /connected to the development database atlas-dev-test-db, so it is not recreated for 127\.0\.0\.1:55493\. Stop that server first, or run with --ephemeral/,
+    ],
+    [
+      [anywhere],
+      0,
+      { servers: 1, schema: SUPPORTED_SCHEMA_VERSION },
+      /so it is not recreated for 127\.0\.0\.1:a free port/,
+    ],
+    [
+      [another],
+      55329,
+      { servers: 3, schema: SUPPORTED_SCHEMA_VERSION - 2 },
+      new RegExp(
+        `at schema ${SUPPORTED_SCHEMA_VERSION - 2} and this checkout expects ${SUPPORTED_SCHEMA_VERSION}; migrating it would leave that server not ready`,
+      ),
+    ],
+  ]) {
+    const fake = fakeDocker({
+      containers: [existing({ bindings })],
+      volumes: [ownVolume],
+      database,
+    });
+    const label = JSON.stringify({ bindings, dbPort, database });
+    await assert.rejects(
+      ensure(fake, { dbPort }),
+      (error) => error instanceof DevError && refusal.test(error.message),
+      label,
+    );
+    assert.ok(
+      !fake.calls.some(([command]) => ["rm", "run", "start"].includes(command)),
+      label,
+    );
+    assert.equal(fake.state.containers.get(target.container).id, "c-existing");
+  }
+  // No other server, or one on the same schema at the same port: reused as before.
+  for (const database of [
+    { servers: 0, schema: SUPPORTED_SCHEMA_VERSION - 2 },
+    { servers: 2, schema: SUPPORTED_SCHEMA_VERSION },
+  ]) {
+    const fake = fakeDocker({
+      containers: [existing({ bindings: [another] })],
+      volumes: [ownVolume],
+      database,
+    });
+    const result = await ensure(fake, { dbPort: 55329 });
+    assert.equal(result.container, target.container, JSON.stringify(database));
+    assert.equal(fake.state.containers.get(target.container).id, "c-existing");
+  }
+  // A stopped container has no server connected: nothing is asked inside it.
+  const stopped = fakeDocker({
+    containers: [existing({ running: false, bindings: [another] })],
+    volumes: [ownVolume],
+    database: { servers: 3, schema: 1 },
+  });
+  await ensure(stopped, { dbPort: 55493 });
+  assert.ok(!stopped.calls.some(([command]) => command === "exec"));
 });
 
 test("a container or volume the harness did not label is refused and never touched", async () => {

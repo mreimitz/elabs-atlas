@@ -289,6 +289,7 @@ test("without a picture (or only a web image) the cover is the page miniature", 
   assert.deepEqual(await ui.loadMarkdownPreview(draft(), signal(), client), {
     kind: "excerpt",
     text: "How money moves.",
+    info: { design: "plain", kindLabel: null },
   });
 });
 

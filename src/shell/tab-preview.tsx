@@ -7,7 +7,7 @@
  * lines, an Image asset's picture, and the kind's glyph for anything else. Visual only — the
  * tab itself already carries the whole title for assistive technology.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   HoverCard,
@@ -17,15 +17,10 @@ import {
 } from "@elabs-ai/components-ui";
 import { DiagramCardPreview } from "../home/diagram-card-preview";
 import { CoverFrame, CoverPlaceholder } from "../home/landing-parts";
-import { DocumentPreviewCover } from "../explorer/explorer-card-preview";
+import { AssetCoverById } from "../home/asset-cover";
 import { assetKind } from "../managed/asset-kinds";
 import type { DocumentKind } from "../managed/guards";
-import type { FolderListing } from "../managed/library-collections";
-import {
-  pictureKey,
-  readManagedDocument,
-  useManagedCover,
-} from "../managed/use-managed-compiled";
+import { pictureKey, useManagedCover } from "../managed/use-managed-compiled";
 import { passEscapeThrough } from "./layer-stack";
 
 /** An open dialog or menu, above which the tab's card never opens. */
@@ -43,26 +38,6 @@ function DrawingPreview({ id, title }: { id: string; title: string }) {
       identity={cover.document ? pictureKey(cover.document) : `${id}:loading`}
       loading={cover.status === "loading"}
     />
-  );
-}
-
-/** A managed Markdown document's or Image asset's cover: its listing is read first. */
-function PagePreview({ id, kind }: { id: string; kind: DocumentKind }) {
-  const [listing, setListing] = useState<FolderListing | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    readManagedDocument(id, controller.signal).then(
-      (doc) => {
-        if (!controller.signal.aborted) setListing(doc);
-      },
-      () => {},
-    );
-    return () => controller.abort();
-  }, [id]);
-  return listing ? (
-    <DocumentPreviewCover listing={listing} compact />
-  ) : (
-    <GlyphPreview kind={kind} />
   );
 }
 
@@ -87,8 +62,8 @@ function Preview({
 }) {
   if (assetKind(kind).opensInDiagramEditor)
     return <DrawingPreview id={documentId} title={title} />;
-  if (kind === "doc" || kind === "image")
-    return <PagePreview id={documentId} kind={kind} />;
+  if (kind === "doc" || kind === "image" || kind === "story")
+    return <AssetCoverById id={documentId} kind={kind} compact />;
   return <GlyphPreview kind={kind} />;
 }
 

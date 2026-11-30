@@ -19,10 +19,16 @@
  * markers).
  */
 import { useEffect, useState } from "react";
-import { Text } from "@elabs-ai/components-ui";
+import {
+  documentCoverInfo,
+  documentCoverParts,
+  type DocumentCoverInfo,
+} from "../home/asset-cover-model";
+import { DocumentCoverPage } from "../home/document-cover";
 import { CoverFrame, CoverPlaceholder } from "../home/landing-parts";
 import { usePreviewVisible } from "../home/use-preview-visible";
 import { assetKind } from "../managed/asset-kinds";
+import type { DocumentKind } from "../managed/guards";
 import { isAbort, type ManagedClient } from "../managed/client";
 import {
   assetUrlFor,
@@ -50,7 +56,7 @@ import { markdownCardImages, markdownExcerpt } from "./card-preview-text";
 /** What a non-drawing cover shows once loaded. */
 export type CardPreview =
   | { kind: "image"; src: string }
-  | { kind: "excerpt"; text: string }
+  | { kind: "excerpt"; text: string; info: DocumentCoverInfo }
   /** Nothing to show (an Image asset that links no single picture): the kind's glyph. */
   | { kind: "none" };
 
@@ -163,6 +169,8 @@ export async function loadMarkdownPreview(
   return {
     kind: "excerpt",
     text: markdownExcerpt(text, { title: listing.title }),
+    // DG-490: the design and kind the text names, read from the text already loaded.
+    info: documentCoverInfo(text),
   };
 }
 
@@ -245,38 +253,28 @@ function CoverImage({ src, onError }: { src: string; onError: () => void }) {
   );
 }
 
-/** The page miniature: the title and the first lines on a sheet of the card's surface. */
+/** The page miniature (DG-490): the design's cover band with kind and title, then the first lines. */
 function CoverExcerpt({
   title,
-  text,
+  assetKindId,
+  preview,
   compact,
 }: {
   title: string;
-  text: string;
+  assetKindId: DocumentKind;
+  preview: Extract<CardPreview, { kind: "excerpt" }>;
   compact: boolean;
 }) {
   return (
-    <div
-      className={`absolute inset-x-4 top-3 bottom-0 flex flex-col overflow-hidden rounded-t-sm border border-b-0 border-border bg-card mask-b-from-60% ${compact ? "gap-1 px-3 pt-2" : "gap-1.5 px-4 pt-3"}`}
-    >
-      <Text
-        as="span"
-        variant="meta"
-        className="line-clamp-1 shrink-0 font-medium break-words"
-      >
-        {title}
-      </Text>
-      {text ? (
-        <Text
-          as="span"
-          variant="meta"
-          tone="muted"
-          className="whitespace-pre-line break-words"
-        >
-          {text}
-        </Text>
-      ) : null}
-    </div>
+    <DocumentCoverPage
+      compact={compact}
+      parts={documentCoverParts({
+        title,
+        assetKindId,
+        info: preview.info,
+        text: preview.text,
+      })}
+    />
   );
 }
 
@@ -311,7 +309,8 @@ export function DocumentPreviewCover({
         ) : shown?.kind === "excerpt" ? (
           <CoverExcerpt
             title={listing.title}
-            text={shown.text}
+            assetKindId={listing.kind}
+            preview={shown}
             compact={compact}
           />
         ) : (

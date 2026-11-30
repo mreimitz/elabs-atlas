@@ -22,6 +22,10 @@ export const SCANNED = Object.freeze([
   "server/managed/story-render.mjs",
   "server/managed/story-stylesheet.mjs",
   "server/managed/story-html.mjs",
+  // DG-490: the covers draw in the asset's design, never a literal.
+  "src/home/asset-cover.tsx",
+  "src/home/asset-cover-model.ts",
+  "src/home/document-cover.tsx",
 ]);
 
 /** Literals allowed by file, each with its reason. Never add a brand colour here. */

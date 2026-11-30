@@ -54707,6 +54707,160 @@ async function detailsPanelHomeWalk(origin, { admin, adminName }) {
   );
 }
 
+/**
+ * Step 21x5b (DG-490): the covers of a document and a story on Home. A document card shows its
+ * title and kind on a cover band; a story card shows its first slide (the scene thumbnail, or
+ * its sketch where no render service answers).
+ */
+async function assetCoverWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: the covers of a document and a story`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+  const folder = (personal.body?.children?.items ?? []).find(
+    (entry) => entry.slot === "personal-documents",
+  );
+  const docTitle = `E2E cover doc ${suffix}`;
+  const storyTitle = `E2E cover story ${suffix}`;
+  const made = async (title, kind, yaml) => {
+    // The generic create refuses a story (400 story-create-elsewhere): a story has its own route.
+    const created =
+      kind === "story"
+        ? await apiAgain(admin, "POST", "/api/v1/stories", {
+            folderId: await personalRootId(admin),
+            title,
+            yaml,
+          })
+        : await apiAgain(admin, "POST", "/api/v1/documents", {
+            folderId: folder?.id,
+            title,
+            kind,
+            yaml,
+            schemaVersion: "1",
+            dependencySelections: [],
+          });
+    check(
+      `Setup: ${who}: ${adminName} makes the ${kind} "${title}" (201)`,
+      created.status === 201,
+      `${created.status} ${created.body?.code ?? ""}`,
+    );
+    return created.body?.id;
+  };
+  const docId = await made(
+    docTitle,
+    "doc",
+    `# ${docTitle}\n\nHow the covers read.\n\nA second line of text.\n`,
+  );
+  const storyId = await made(
+    storyTitle,
+    "story",
+    [
+      "---",
+      "kind: customer-pitch",
+      "template: corporate",
+      `title: "${storyTitle}"`,
+      'customer: ""',
+      "story:",
+      "  routes:",
+      "    - id: rt-main",
+      "      title: Main",
+      "      default: true",
+      "      stops: [s-open, s-next]",
+      "---",
+      "",
+      "--- {#s-open layout=cover}",
+      `# ${storyTitle}`,
+      "## The first slide",
+      "",
+      "--- {#s-next layout=title-content}",
+      "# The second slide",
+      "Some text on the second slide.",
+      "",
+    ].join("\n"),
+  );
+  // A Home card is a recently opened document: open each once so the recent list holds it.
+  for (const id of [docId, storyId]) {
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.waitForFunction(
+      (documentId) =>
+        Object.keys(localStorage).some(
+          (key) =>
+            key.startsWith("atlas.managed.recent.") &&
+            (localStorage.getItem(key) ?? "").includes(documentId),
+        ),
+      id,
+      { timeout: 60000 },
+    );
+  }
+  await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  const card = (id) => admin.locator(`[data-resource-id="${id}"]`).first();
+  await verify(
+    `${who}: the document card shows its title and kind on a cover band, with its first lines`,
+    async () => {
+      const cover = card(docId).locator('[data-slot="document-cover"]');
+      await cover.scrollIntoViewIfNeeded();
+      await expect(cover).toBeVisible({ timeout: 60000 });
+      await expect(
+        cover.locator('[data-slot="document-cover-title"]'),
+      ).toHaveText(docTitle);
+      await expect(
+        cover.locator('[data-slot="document-cover-kind"]'),
+      ).toHaveText(/\S/);
+      const lines = cover.locator('[data-slot="document-cover-lines"]');
+      await expect(lines).toContainText("How the covers read.");
+      // The lines are reader text: no `{#id}` heading marker, no repeat of the band's title.
+      await expect(lines).not.toContainText("{#");
+      await expect(lines).not.toContainText(docTitle);
+      // The card's corner badge (Draft) never covers the cover's kind label.
+      const badges = card(docId).locator('[data-slot="cover-badges"]');
+      if (await badges.count()) {
+        const a = await badges.first().boundingBox();
+        const b = await cover
+          .locator('[data-slot="document-cover-kind"]')
+          .boundingBox();
+        const overlap =
+          a &&
+          b &&
+          a.x < b.x + b.width &&
+          b.x < a.x + a.width &&
+          a.y < b.y + b.height &&
+          b.y < a.y + a.height;
+        if (overlap) {
+          throw new Error(
+            `badge ${JSON.stringify(a)} covers kind label ${JSON.stringify(b)}`,
+          );
+        }
+      }
+    },
+  );
+  await verify(
+    `${who}: the story card shows its first slide (the scene picture or its sketch), not the glyph`,
+    async () => {
+      const cover = card(storyId).locator('[data-cover="story"]');
+      await cover.scrollIntoViewIfNeeded();
+      await expect(cover).toBeVisible({ timeout: 60000 });
+      await expect(
+        cover.locator('[data-slot="studio-card-thumbnail"]'),
+      ).toHaveAttribute("data-thumbnail", /^(picture|sketch)$/, {
+        timeout: 60000,
+      });
+    },
+  );
+  check(
+    `${who}: no page error and no server error (5xx)`,
+    admin.errors.length === errorsBefore &&
+      admin.serverErrors.length === serverErrorsBefore,
+    [
+      ...admin.errors.slice(errorsBefore),
+      ...admin.serverErrors.slice(serverErrorsBefore),
+    ].join(" | "),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Step 21x3: the Details panel (DG-190, UI/UX review 2026-10-24).
 // ---------------------------------------------------------------------------
@@ -92725,6 +92879,9 @@ function walkSteps(origin) {
     }),
     // Step 21x5 (DG-190): a Home card's History and Used in open the document with the panel.
     admin(detailsPanelHomeWalk),
+    // Step 21x5b (DG-490): a document card shows its title on its cover; a story card its first slide.
+    // Its story names the corporate design, release starter content: without it the create is 422.
+    admin(assetCoverWalk, starter),
     // Step 21y (owner report 2026-10-18): references drawn in the editor and on paper.
     admin(referenceDrawingWalk),
     // Step 21y1 (DG-195): the block editor's dialog on a figure and a picture, light and dark.

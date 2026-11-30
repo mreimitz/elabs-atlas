@@ -9,6 +9,8 @@ import {
   type WorkspaceBrowseItem,
 } from "./browser-model";
 import { useBrowseCompiled } from "./browser-compiled";
+import { AssetCoverById } from "./asset-cover";
+import { managedDocumentId } from "../state/managed-path";
 import { DiagramCardPreview } from "./diagram-card-preview";
 import { CoverFrame, CoverPlaceholder } from "./landing-parts";
 import { usePreviewVisible } from "./use-preview-visible";
@@ -18,6 +20,9 @@ function WorkspaceCover({ item }: { item: WorkspaceBrowseItem }) {
   const { ref, visible } = usePreviewVisible();
   const markdown = isDocumentItem(item);
   const { result, identity } = useBrowseCompiled(item, visible && !markdown);
+  const hostedId = managedDocumentId(item.path);
+  if (markdown && hostedId)
+    return <AssetCoverById id={hostedId} kind={itemAssetKind(item)} />;
   if (markdown)
     return (
       <CoverFrame>

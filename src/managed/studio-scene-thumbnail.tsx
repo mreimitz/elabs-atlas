@@ -13,7 +13,7 @@
  * - The map never asks for a restricted scene (`PreviewBand`), so none is requested here.
  */
 import { Skeleton } from "@elabs-ai/components-ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import type { StoryScene } from "../../server/managed/story-envelope.mjs";
 import { usePreviewVisible } from "../home/use-preview-visible";
@@ -133,18 +133,20 @@ function SceneSketch({
   );
 }
 
-function MapSceneThumbnail({
+/**
+ * One scene's picture with its sketch as the fallback: the map's card band, and (DG-490) a story
+ * card's cover, which passes the first slide's own sketch.
+ */
+export function MapSceneThumbnail({
   documentId,
   revisionId,
   sceneKey,
-  scene,
-  context,
+  sketch,
 }: {
   documentId: string;
   revisionId: string;
   sceneKey: string;
-  scene: StoryScene;
-  context: StudioContext;
+  sketch: ReactNode;
 }) {
   const { ref, band } = useMapThumbnail(documentId, revisionId, sceneKey);
   return (
@@ -168,7 +170,7 @@ function MapSceneThumbnail({
           className="size-full object-contain"
         />
       ) : band.kind === "sketch" ? (
-        <SceneSketch scene={scene} context={context} />
+        sketch
       ) : (
         <Skeleton
           data-slot="studio-card-skeleton"
@@ -193,8 +195,7 @@ export function studioSceneThumbnail(
           documentId={documentId}
           revisionId={revisionId}
           sceneKey={scene.id}
-          scene={scene}
-          context={context}
+          sketch={<SceneSketch scene={scene} context={context} />}
         />
       );
     },

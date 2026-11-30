@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Covers for documents and stories"
 description: "A document shows a cover drawn from its title, kind and document design; a story shows its first slide. One cover component serves Home, the Explorer, tab previews and search."
 tags: ["roadmap", "DG-490"]
-timestamp: "2026-11-30T18:50:00Z"
-status: "planned"
+timestamp: "2026-11-30T19:20:00Z"
+status: "active"
 release: "unscheduled"
 mcp: "n/a: browser rendering of data the existing reads return"
 ---

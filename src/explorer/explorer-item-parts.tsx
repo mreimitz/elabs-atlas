@@ -17,9 +17,7 @@ import {
 } from "react";
 import { Folder, ImageIcon, Library, Lock } from "lucide-react";
 import { Badge, Text, cn } from "@elabs-ai/components-ui";
-import { DiagramCardPreview } from "../home/diagram-card-preview";
 import { CoverCard, CoverFrame, CoverPlaceholder } from "../home/landing-parts";
-import { usePreviewVisible } from "../home/use-preview-visible";
 import { kindListIcon } from "../managed/asset-kinds";
 import { DROP_HIGHLIGHT } from "../managed/folder-drop";
 import { ProfileGlyph } from "../managed/profile/profile-picture";
@@ -30,9 +28,9 @@ import {
 import { ArchMark } from "../nodes/arch-mark";
 import { formatWhen, useManagedSession } from "../managed/session";
 import { useKnownFolders, useManagedNav } from "../managed/store";
-import { pictureKey, useManagedCover } from "../managed/use-managed-compiled";
 import { BLOCK_KIND_ICONS } from "../managed/sidebar-blocks";
-import { DocumentPreviewCover, MediaItemCover } from "./explorer-card-preview";
+import { MediaItemCover } from "./explorer-card-preview";
+import { AssetCover } from "../home/asset-cover";
 import { watchFolderCount } from "./explorer-count-loads";
 import {
   catalogFolderKind,
@@ -465,9 +463,8 @@ export function catalogEntrySummary(
 }
 
 /**
- * A document card's cover, loaded once the card nears the viewport: a drawing's picture; a
- * Markdown document's first picture or first lines; an Image asset's picture
- * (`explorer-card-preview.tsx`). The details card draws it too, in Home's size.
+ * A document card's cover, the one `AssetCover` (DG-490): a drawing, a document's picture or page,
+ * an Image asset's picture, a story's first slide. The details card draws it too, in Home's size.
  */
 export function TileCover({
   item,
@@ -476,33 +473,5 @@ export function TileCover({
   item: Extract<ExplorerItem, { kind: "document" }>;
   compact?: boolean;
 }) {
-  const kind = item.listing.kind;
-  if (kind === "doc" || kind === "image")
-    return <DocumentPreviewCover listing={item.listing} compact={compact} />;
-  return <DrawingCover item={item} compact={compact} />;
-}
-
-/** A diagram's (component's, catalog entry's) cover: its compiled drawing. */
-function DrawingCover({
-  item,
-  compact,
-}: {
-  item: Extract<ExplorerItem, { kind: "document" }>;
-  compact: boolean;
-}) {
-  const { ref, visible } = usePreviewVisible();
-  const cover = useManagedCover(item.id, visible);
-  return (
-    <div ref={ref} data-cover="drawing">
-      <DiagramCardPreview
-        compact={compact}
-        compiled={cover.status === "ready" ? cover.compiled : null}
-        title={item.listing.title}
-        identity={
-          cover.document ? pictureKey(cover.document) : `${item.id}:loading`
-        }
-        loading={cover.status === "loading"}
-      />
-    </div>
-  );
+  return <AssetCover listing={item.listing} compact={compact} />;
 }

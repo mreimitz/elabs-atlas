@@ -37,13 +37,13 @@ import { FingerprintCover, hasFingerprint } from "../home/fingerprint-cover";
 import { DiagramCardPreview } from "../home/diagram-card-preview";
 import { usePreviewVisible } from "../home/use-preview-visible";
 import { browseCollection } from "../home/browser-navigation";
+import { AssetCover, AssetPlaceholder } from "../home/asset-cover";
 import {
   COLLECTION_LINKS,
   COVER_GRID_COMPACT_CLASS,
   EXPLORE_TEMPLATES,
   CoverCard,
   CoverFrame,
-  CoverPlaceholder,
   HeroWelcome,
   LibraryLinks,
   RecentBand,
@@ -640,16 +640,11 @@ function ManagedCover({
   kind: DocumentKind;
   compact?: boolean;
 }) {
+  if (!hasFingerprint(shape))
+    return <AssetPlaceholder kind={kind} compact={compact} />;
   return (
     <CoverFrame compact={compact}>
-      {hasFingerprint(shape) ? (
-        <FingerprintCover shape={shape} />
-      ) : (
-        <CoverPlaceholder
-          icon={assetKind(kind).icon}
-          label={assetKind(kind).label}
-        />
-      )}
+      <FingerprintCover shape={shape} />
     </CoverFrame>
   );
 }
@@ -747,12 +742,10 @@ function RecentCard({
       compact
       cover={
         <div ref={ref}>
-          {markdown ? (
-            <ManagedCover
-              shape={undefined}
-              kind={knownKind === "image" ? "image" : "doc"}
-              compact
-            />
+          {markdown && document ? (
+            <AssetCover listing={document} compact />
+          ) : markdown ? (
+            <ManagedCover shape={undefined} kind={knownKind} compact />
           ) : (
             <DiagramCardPreview
               compiled={cover.status === "ready" ? cover.compiled : null}

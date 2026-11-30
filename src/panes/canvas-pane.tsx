@@ -170,6 +170,7 @@ import { useEffectiveSequenceLens } from "../shell/sequence-lens-store"; // DG-9
 import { LensTransitionPreparation, lensOpacity } from "./lens-morph-overlay";
 import { LensChrome, LensChromeTarget } from "./lens-chrome";
 import { VisualCanvasPane } from "./visual-canvas-pane"; // maintainer 2026-09-27 (lens switch)
+import { stillLiveFigures } from "../illustration/runtime/motion"; // DG-474
 
 /** The pane's strings, in one place (`conventions/i18n-strings`). */
 const CANVAS_LABELS = {
@@ -921,6 +922,8 @@ function DiagramCanvas({
       const pane = paneRef.current;
       if (pane) {
         const cover = pane.cloneNode(true) as HTMLElement;
+        // DG-474: a live figure in the cover shows its still (a copied engine canvas is blank).
+        stillLiveFigures(cover);
         cover.inert = true;
         cover.setAttribute("aria-hidden", "true");
         cover.setAttribute("data-diagram-export", "exclude");

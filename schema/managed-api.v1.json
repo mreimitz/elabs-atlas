@@ -45306,6 +45306,13 @@
       "actions": ["export.create"],
       "target": "static renderer template may be public if it contains no managed data; resolved export remains authorized",
       "status": "target-only"
+    },
+    {
+      "transport": "rest",
+      "operation": "GET /viewer.live.json",
+      "actions": ["export.create"],
+      "target": "static live figure code of the published viewer (DG-474), fetched by a publish only when the page shows a figure model; carries no managed data; resolved export remains authorized",
+      "status": "target-only"
     }
   ],
   "x-decision-gates": [

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Live figures: assembly, hero response, turn and zoom"
 description: "A figure file is live in the canvas and the published viewer: it assembles, its hero answers hover and click, and the viewer can turn and zoom it. The reference engine draws it from the model; the kit still shows wherever no engine can run. A page without a figure loads nothing new."
 tags: ["roadmap", "DG-474"]
-timestamp: "2026-11-29T16:57:24Z"
-status: "planned"
+timestamp: "2026-11-30T19:41:25Z"
+status: "active"
 depends_on: ["DG-472"]
 release: "unscheduled"
 mcp: "n/a: screen behaviour only; the hosted preview frames of a figure ship with the figure model item"
@@ -22,13 +22,13 @@ Owner decisions of 2026-11-29 (RS-15): the live figure is wanted, with the shade
 
 ## Milestones
 
-- [ ] Engine in place: the reference engine files with their licence file are in `src/illustration/live/vendor/` (placed by the owner or a session the owner directs; an implementer never fetches them), its 3D library is a dependency pinned to the version the engine needs, its notice is in `NOTICE`, and both load only where a figure is shown (check: production build; a page without a figure requests neither; sizes recorded)
-- [ ] Adapter: a model drives the engine with no figure code; part ids are reachable from pointer hits; theme roles are mapped onto the engine tone variables (check: the spike subject draws, assembles in mounting order and its hero reaches each declared state)
-- [ ] Parity with the kit still: the engine line look at the rest view against the still of the same model, overlaid (check: camera, plate fit and outlines agree within a recorded pixel tolerance, tones within a recorded contrast tolerance, for the three fixtures)
-- [ ] Runtime beside the existing illustration runtime (files: `src/illustration/live/`): the stack, draw and none intros; hero hover, click and leave on the tween or the spring; turn inside the limits with return; zoom with the scrolling-page rule; reduced motion; keyboard (part walk, Enter or Space on the hero, Escape); touch; pause when off screen or hidden; two instances independent; dispose leaves the still
-- [ ] Canvas and published viewer use the runtime for a figure body and fall back to the still when the engine cannot start; print and exports show the still
-- [ ] Contract text: the motion contract in `docs/illustration-standard.md` gains the spring and the live modes; `docs/illustration-runtime.md` describes the live runtime
-- [ ] Browser proof in hosted mode, once, at the end: pointer, keyboard, touch emulation and reduced motion on the three fixtures; frame time recorded on this machine while turning one figure and six, and frames stop when nothing moves; the hosted browser proof still passes (a measurement on a named phone is an owner step and moves to DG-456)
+- [x] Engine in place: the reference engine files with their licence file are in `src/illustration/live/vendor/` (placed by the owner or a session the owner directs; an implementer never fetches them), its 3D library is a dependency pinned to the version the engine needs, its notice is in `NOTICE`, and both load only where a figure is shown (check: production build; a page without a figure requests neither; sizes recorded)
+- [x] Adapter: a model drives the engine with no figure code; part ids are reachable from pointer hits; theme roles are mapped onto the engine tone variables (check: the spike subject draws, assembles in mounting order and its hero reaches each declared state)
+- [x] Parity with the kit still: the engine line look at the rest view against the still of the same model, overlaid (check: camera, plate fit and outlines agree within a recorded pixel tolerance, tones within a recorded contrast tolerance, for the three fixtures)
+- [x] Runtime beside the existing illustration runtime (files: `src/illustration/live/`): the stack, draw and none intros; hero hover, click and leave on the tween or the spring; turn inside the limits with return; zoom with the scrolling-page rule; reduced motion; keyboard (part walk, Enter or Space on the hero, Escape); touch; pause when off screen or hidden; two instances independent; dispose leaves the still
+- [x] Canvas and published viewer use the runtime for a figure body and fall back to the still when the engine cannot start; print and exports show the still
+- [x] Contract text: the motion contract in `docs/illustration-standard.md` gains the spring and the live modes; `docs/illustration-runtime.md` describes the live runtime
+- [x] Browser proof in hosted mode, once, at the end: pointer, keyboard, touch emulation and reduced motion on the three fixtures; frame time recorded on this machine while turning one figure and six, and frames stop when nothing moves; the hosted browser proof still passes (a measurement on a named phone is an owner step and moves to DG-456)
 
 ## Linked research
 

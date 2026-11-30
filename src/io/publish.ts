@@ -25,7 +25,8 @@ import {
   PRESERVE_COLOR_PACKS,
 } from "../icons/register-packs";
 import { createViewerSnapshot } from "../viewer/create-snapshot";
-import { viewerHtml, type ViewerTemplate } from "../viewer/html";
+import { viewerHtml } from "../viewer/html";
+import { fetchViewerTemplate } from "./viewer-template"; // DG-474
 import type { EmbeddedIcon } from "../viewer/manifest";
 import { liveViewState } from "./publish-view-state";
 import { pictureFileName, saveBlob } from "./export";
@@ -137,12 +138,7 @@ export async function publishDiagram({
     },
     loadIcon: (name) => icon(name, managed),
   });
-  const response = await fetch("/viewer.template.json");
-  if (!response.ok)
-    throw new Error(
-      "The offline viewer could not be built. Try publishing again.",
-    );
-  const template = (await response.json()) as ViewerTemplate;
+  const template = await fetchViewerTemplate(snapshot);
   const current = diagramStore.get();
   if (
     current.text !== text ||

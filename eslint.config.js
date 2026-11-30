@@ -19,6 +19,8 @@ export default [
       ".claude/worktrees/**",
       ".repo-cleanup/**",
       "planning/**",
+      // The reference engine for live figures: vendored unchanged, never edited (NOTICE).
+      "src/illustration/live/vendor/**",
     ],
   },
   js.configs.recommended,

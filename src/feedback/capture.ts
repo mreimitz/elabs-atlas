@@ -9,7 +9,11 @@
  * Custom properties are not copied into the clone: their values are already resolved in every
  * computed style, and copying them made the YAML editor (hundreds of `--vscode-*` variables on
  * every node) take 16 s instead of 0.7 s (spike of 2026-11-01).
+ *
+ * DG-474: a live figure is captured as its still: its engine canvas (whose last frame a copy
+ * cannot read) and status line stay out, and the still the engine hid shows again.
  */
+import { stillLiveFigures } from "../illustration/runtime/motion";
 
 export interface Capture {
   /** The PNG, at the device pixel ratio. */
@@ -25,7 +29,7 @@ export interface Capture {
 
 /** Elements the capture leaves out: tooltips and anything Atlas marks for exclusion. */
 export const CAPTURE_EXCLUDE =
-  '[data-feedback-exclude], [data-slot="tooltip-content"], [role="tooltip"], [data-sonner-toaster]';
+  '[data-feedback-exclude], [data-slot="tooltip-content"], [role="tooltip"], [data-sonner-toaster], [data-live] canvas, [data-live] [data-live-figure-status]';
 
 /** Whether a node stays in the capture. */
 export function keepInCapture(node: Node): boolean {
@@ -50,6 +54,8 @@ export function standardStyleProperties(
 export function plainButton(cloned: Node) {
   if (cloned.nodeType !== 1) return;
   const element = cloned as HTMLElement;
+  // DG-474: a live figure's copy, its children already cloned, shows its still.
+  if (element.matches?.("[data-live]")) stillLiveFigures(element);
   if (element.dataset?.feedbackIcon !== undefined)
     element.style.setProperty("display", "block", "important");
   if (element.dataset?.feedbackButton !== undefined) {

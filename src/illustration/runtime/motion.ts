@@ -1,3 +1,4 @@
+import { LIVE_DEFAULT_NAME, LIVE_KEY_HINT } from "../live/hint.mjs"; // DG-474
 /**
  * DG-183: plays the motion an inline illustration declares, and stops every motion (its own SMIL
  * animation and stylesheet included) under reduced motion and in print, so the drawing shows its
@@ -111,12 +112,52 @@ const mediaQuery = (
  * a draw-on would be caught with its strokes hidden). Each illustration root gets
  * `data-motion-off`, and its SMIL animation elements and stylesheet are removed. Only for a copy:
  * nothing here is restored.
+ * DG-474: a live figure shows its still in the copy (`stillLiveFigures`).
  */
 export function stillIllustrations(root: ParentNode): void {
+  stillLiveFigures(root);
   for (const svg of root.querySelectorAll("svg[data-atlas-illustration]")) {
     svg.setAttribute(MOTION_OFF, "");
     for (const el of svg.querySelectorAll([...SMIL, "set", "style"].join(",")))
       el.remove();
+  }
+}
+
+/**
+ * DG-474: each live figure (`[data-live]`, its container, `root` itself included) in a copy of
+ * the page shows its still: the engine's canvases (a copied canvas is blank) and the runtime's
+ * status line are removed, and the still the runtime hid under its first frame is shown again.
+ * The container loses what the runtime wrote on it (focus stop, group role, keyboard hint name,
+ * `data-live`), and the still is no longer hidden from assistive technology: it takes the
+ * figure's name back as a picture. For any copy of a live canvas (a picture, a story's still
+ * frame, a measurement cover); only for a copy: nothing here is restored.
+ */
+export function stillLiveFigures(root: ParentNode): void {
+  const plates = [...root.querySelectorAll("[data-live]")];
+  if ((root as Element).matches?.("[data-live]")) plates.push(root as Element);
+  for (const plate of plates) {
+    for (const el of plate.querySelectorAll(
+      "canvas, [data-live-figure-status]",
+    ))
+      el.remove();
+    const name = plate
+      .getAttribute("aria-label")
+      ?.replace(LIVE_KEY_HINT, "")
+      .trim();
+    const named = name && name !== `${LIVE_DEFAULT_NAME}.` ? name : null;
+    for (const attr of ["tabindex", "role", "aria-label", "data-live"])
+      plate.removeAttribute(attr);
+    for (const svg of plate.querySelectorAll<SVGSVGElement>(
+      "svg[data-atlas-illustration]",
+    )) {
+      svg.style.removeProperty("opacity");
+      svg.removeAttribute("inert");
+      if (named && !svg.hasAttribute("aria-label")) {
+        svg.removeAttribute("aria-hidden");
+        svg.setAttribute("role", "img");
+        svg.setAttribute("aria-label", named);
+      }
+    }
   }
 }
 

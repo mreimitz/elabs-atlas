@@ -50,6 +50,7 @@ async function fixture(t) {
       "dist/icons/vendor/cloud.svg": "<svg></svg>",
       "dist/favicon.svg": "<svg></svg>",
       "dist/viewer.template.json": '{"code":"public viewer","css":""}',
+      "dist/viewer.live.json": '{"code":"public live figure code"}',
       "dist/.env": "private-secret",
       "dist/assets/app.js.map": "private-source-map",
       "dist/assets/private.yaml": "private-document",
@@ -371,6 +372,7 @@ test("GET/HEAD assets, worker scripts, MIME, navigation fallback, and security h
     ["/assets/editor.worker.js", "text/javascript"],
     ["/icons/vendor/cloud.svg", "image/svg+xml"],
     ["/viewer.template.json", "application/json"],
+    ["/viewer.live.json", "application/json"],
     ["/favicon.svg", "image/svg+xml"],
   ]) {
     const response = await call(port, path);

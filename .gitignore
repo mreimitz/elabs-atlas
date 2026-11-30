@@ -21,6 +21,7 @@ workspace/_trash/
 # DG-43 generated offline viewer template
 .viewer/
 public/viewer.template.json
+public/viewer.live.json
 
 # Private compiled server engine; built from source for the managed image.
 .managed/

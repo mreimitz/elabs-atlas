@@ -71,6 +71,7 @@ import {
 import type { ReadableScene } from "../manifest";
 import { placeholderForScene } from "../placeholder-adapter";
 import { SceneLoading } from "./scene-stage";
+import { stillLiveFigures } from "../../illustration/runtime/motion"; // DG-474
 
 export type CanvasSceneKind = "diagram" | "illustration";
 
@@ -169,9 +170,11 @@ export interface CanvasSceneAdapter extends SceneAdapter {
  * A still copy of a canvas pane's drawing, for the moment the pane is unmounted: inert, hidden
  * from assistive technology, out of the tab order. Ids are renamed inside the copy (and every
  * `#id` reference to them), so it never collides with the live canvas that took the stores.
+ * DG-474: a live figure in it shows its still (a copied engine canvas is blank).
  */
-function stillOf(mountPoint: HTMLElement, sceneId: string): HTMLElement {
+export function stillOf(mountPoint: HTMLElement, sceneId: string): HTMLElement {
   const copy = mountPoint.cloneNode(true) as HTMLElement;
+  stillLiveFigures(copy);
   copy.setAttribute("data-slot", "canvas-still");
   copy.setAttribute("aria-hidden", "true");
   copy.setAttribute("inert", "");

@@ -9,7 +9,14 @@ const run = promisify(execFile);
 const script = fileURLToPath(
   new URL("../scripts/build-viewer.mjs", import.meta.url),
 );
-const output = new URL("../.viewer/template.json", import.meta.url);
+/** The files one build writes, by the path each is served at (DG-474: the live figure code). */
+const outputs = new Map([
+  [
+    "/viewer.template.json",
+    new URL("../.viewer/template.json", import.meta.url),
+  ],
+  ["/viewer.live.json", new URL("../.viewer/live.json", import.meta.url)],
+]);
 export function atlasViewer() {
   let cached;
   let generation = 0;
@@ -31,7 +38,8 @@ export function atlasViewer() {
         server.watcher.off("change", invalidate),
       );
       server.middlewares.use(async (req, res, next) => {
-        if (req.url?.split("?")[0] !== "/viewer.template.json") return next();
+        const path = req.url?.split("?")[0];
+        if (!outputs.has(path)) return next();
         if (req.method !== "GET") {
           res.statusCode = 405;
           res.end("Method not allowed");
@@ -47,7 +55,13 @@ export function atlasViewer() {
                   maxBuffer: 4_000_000,
                 }),
               )
-              .then(() => readFile(output, "utf8"))
+              // Both files are read once per build, never while a later build writes them.
+              .then(async () => {
+                const files = new Map();
+                for (const [path, file] of outputs)
+                  files.set(path, await readFile(file, "utf8"));
+                return files;
+              })
               .catch((error) => {
                 if (started === generation) cached = undefined;
                 throw error;
@@ -57,7 +71,7 @@ export function atlasViewer() {
               () => undefined,
             );
           }
-          const template = await cached;
+          const template = (await cached).get(path);
           if (started !== generation)
             throw new Error(
               "Viewer source changed during its build. Please retry export.",

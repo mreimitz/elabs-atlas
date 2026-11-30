@@ -255,8 +255,8 @@ function fastSteps(plan) {
     steps.push({
       key: "audit-ui",
       label: "UI audit",
-      cmd: bin("brand-ui"),
-      args: ["audit", "src", "--strict"],
+      cmd: process.execPath,
+      args: ["scripts/audit-ui.mjs"],
     });
   if (plan.okfTests)
     steps.push({

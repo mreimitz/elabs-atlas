@@ -156,6 +156,13 @@
 }
 /* Print draws the rest state: no effects, no highlights, no cursor. */
 @media print {
+  /* DG-474: a live figure prints its still: the engine's canvas goes, the still shows. */
+  [data-live] canvas {
+    display: none !important;
+  }
+  [data-live] svg[data-atlas-illustration] {
+    opacity: 1 !important;
+  }
   [data-atlas-illustration] [data-stack-muted] > :not(foreignObject) {
     opacity: 1;
     filter: none;

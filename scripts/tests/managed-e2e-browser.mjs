@@ -427,6 +427,7 @@ import { runBuildModeWalk } from "./helpers/build-mode-walk.mjs";
 import { runIllustrationStoryWalk } from "./helpers/illustration-story-walk.mjs";
 import { runLineIllustrationWalk } from "./helpers/line-illustration-walk.mjs";
 import { runFigureModelWalk } from "./helpers/figure-model-walk.mjs";
+import { runLiveFigureWalk } from "./helpers/live-figure-walk.mjs";
 import { runStorySessionIsolationWalk } from "./helpers/story-session-isolation-walk.mjs";
 import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
 import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
@@ -58816,6 +58817,32 @@ async function figureModelWalk(origin, people) {
 }
 
 /**
+ * Step 21v, continued (DG-474 milestone 7): the three line fixtures as figure models drawn live
+ * by the reference engine over their stills, on the canvas and in a published page: pointer,
+ * keyboard, touch, Ctrl+wheel, reduced motion, dark, phone, print and export stills, the WebGL
+ * fallback, a published page offline with no CSP violation, a page without a figure that loads
+ * no live code, and frame time with one and six figures (`helpers/live-figure-walk.mjs`).
+ */
+async function liveFigureWalk(origin, people) {
+  return runLiveFigureWalk(origin, people, {
+    api,
+    check,
+    verify,
+    shot,
+    mcpClient,
+    preferTheme,
+    keepTheme,
+    restoreTheme,
+    appliedTheme,
+    LIGHT,
+    DARK,
+    browser: () => browser,
+    report,
+    out,
+  });
+}
+
+/**
  * Step 21v, continued (DG-171): the Catalog page has an "Illustration Primitives" folder of its
  * own, and its eight drawings (the illustration kit's ready-made figures) are drawn, on the shelf
  * and on the folder's own page.
@@ -92816,6 +92843,8 @@ function walkSteps(origin) {
     admin(lineIllustrationWalk),
     // DG-472 (milestone 7): a figure model made through MCP on the canvas, in a document, in print.
     admin(figureModelWalk),
+    // DG-474 (milestone 7): figure models drawn live on the canvas and in a published page.
+    admin(liveFigureWalk),
     // DG-324 (H12): a drawing in a story takes the story's theme; alone it does not.
     admin(themedDiagramWalk),
     // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,

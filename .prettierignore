@@ -25,6 +25,9 @@ catalog/
 # Append-only evidence.
 docs/findings/
 
+# The reference engine for live figures: vendored unchanged, never edited (NOTICE).
+src/illustration/live/vendor/
+
 # Lockfile and exact-text test fixtures (parsers assert positions and preserved text).
 pnpm-lock.yaml
 **/__fixtures__/

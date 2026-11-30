@@ -14,7 +14,7 @@
     "dev:managed": "node scripts/dev-managed.mjs",
     "dev:managed:reset": "node scripts/dev-managed.mjs --reset",
     "dev:managed:check": "node scripts/dev-managed-check.mjs",
-    "build": "node scripts/build-viewer.mjs && vite build",
+    "build": "node scripts/build-viewer.mjs && vite build && node scripts/check-live-build.mjs",
     "release:manifest": "node scripts/release/manifest.mjs",
     "release": "node scripts/release/release.mjs",
     "release:build": "node scripts/release/build-images.mjs",
@@ -22,7 +22,7 @@
     "release:upgrade-check": "node scripts/release/upgrade-check.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "audit:ui": "brand-ui audit src --strict",
+    "audit:ui": "node scripts/audit-ui.mjs",
     "lint": "eslint .",
     "lint:claude": "node .claude/lints/validate.mjs && prettier --check .claude",
     "hooks:test": "node --test \".claude/hooks/tests/*.test.mjs\"",
@@ -97,6 +97,7 @@
     "pg": "8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "three": "0.160.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
@@ -108,6 +109,7 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
+    "@types/three": "0.160.0",
     "@vitejs/plugin-react": "^4.3.4",
     "eslint": "^9.17.0",
     "eslint-config-prettier": "^9.1.0",

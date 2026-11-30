@@ -2766,12 +2766,12 @@ test("local REST routes have managed action mappings", () => {
   // DG-113 removed local mode's middleware and its file routes (`/api/workspace/tree`, `file`,
   // `events` and the rest) with it. What the inventory keeps is what still answers under the old
   // paths: the hosted server (the session, the catalog family, the component routes) and the
-  // viewer template the dev server builds.
+  // viewer template the dev server builds, with its live figure file (DG-474).
   assert.deepEqual(
     inventory
       .filter((entry) => entry.status !== "implemented")
       .map((entry) => entry.operation),
-    ["GET /viewer.template.json"],
+    ["GET /viewer.template.json", "GET /viewer.live.json"],
   );
   // DG-113 removed the local MCP endpoint and its tools; the inventory keeps only REST routes.
   assert.deepEqual(

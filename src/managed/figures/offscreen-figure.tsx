@@ -51,6 +51,7 @@ import { edgePath } from "../../story/use-story-camera";
 import { appThemes, themeName } from "../../themes/app-theme";
 import { ContentThemeScope } from "../../themes/content-theme-context";
 import { IllustrationSurfaceContext } from "../../illustration/kind/surface-context";
+import { LiveFiguresContext } from "../../nodes/illustration/use-live-figure"; // DG-474
 import {
   CustomerOmissionError,
   customerSourceSteps,
@@ -457,23 +458,26 @@ async function drawPicture(
             <IllustrationSurfaceContext.Provider
               value={request.surface ?? "light"}
             >
-              <ReactFlowProvider>
-                <FlowProbe into={flow} />
-                {visual ? (
-                  <VisualLiveCanvas
-                    ast={visual.ast}
-                    sources={visual.sources}
-                    headingLevel={2}
-                  />
-                ) : (
-                  <LiveCanvas
-                    compiled={compiled}
-                    headingLevel={2}
-                    picture
-                    {...(step ? { storyStep: step } : {})}
-                  />
-                )}
-              </ReactFlowProvider>
+              {/* DG-474: a picture is the still; no live figure starts off screen. */}
+              <LiveFiguresContext.Provider value={false}>
+                <ReactFlowProvider>
+                  <FlowProbe into={flow} />
+                  {visual ? (
+                    <VisualLiveCanvas
+                      ast={visual.ast}
+                      sources={visual.sources}
+                      headingLevel={2}
+                    />
+                  ) : (
+                    <LiveCanvas
+                      compiled={compiled}
+                      headingLevel={2}
+                      picture
+                      {...(step ? { storyStep: step } : {})}
+                    />
+                  )}
+                </ReactFlowProvider>
+              </LiveFiguresContext.Provider>
             </IllustrationSurfaceContext.Provider>
           </div>
         </ContentThemeScope>

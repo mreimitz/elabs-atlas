@@ -30,7 +30,66 @@ export const VIEWER_ADAPTERS = Object.freeze({
   "managed/document-section-link": "document-section-link",
   "managed/reference-hosted": "reference-hosted",
   "managed/element-link-access": "element-link-access", // DG-286
+  // DG-474: the live figure runtime is in the page (only one with a figure), not fetched by it.
+  "illustration/live/host-load.mjs": "live-figures",
 });
+
+/** DG-474: the global the page's live figure code defines (`src/viewer/adapters/live-figures.ts`). */
+export const LIVE_GLOBAL = "AtlasLiveFigures";
+/** DG-474: modules that are only ever in the page's live figure code, never in the viewer's own. */
+const LIVE_ONLY =
+  /(?:node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?three\/|src\/illustration\/live\/(?:vendor\/|mount\.mjs|runtime\.mjs|load\.mjs))/;
+
+/** The rendered modules of a build's chunks that match `pattern`. */
+const modulesMatching = (outputs, pattern) =>
+  outputs
+    .filter((o) => o.type === "chunk")
+    .flatMap((o) =>
+      Object.entries(o.modules)
+        .filter(([id, info]) => info.renderedLength > 0 && pattern.test(id))
+        .map(([id]) => id),
+    );
+
+/**
+ * DG-474 milestone 5: the live figure runtime (`src/illustration/live/runtime.mjs`, with the
+ * mount module, the reference engine and three inlined) as one classic script that defines
+ * `AtlasLiveFigures`. The publisher puts it into a page's one script only when the page shows a
+ * figure model (fetched from `viewer.live.json` for that publish only), so the page keeps its
+ * single script hash and its policy. Nothing in it may be
+ * fetched: an asset it names is inlined (the engine's own stylesheet, unused on a shared stage).
+ */
+async function buildLiveFigures() {
+  const result = await build({
+    configFile: false,
+    root,
+    publicDir: false,
+    logLevel: "warn",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    build: {
+      write: false,
+      minify: true,
+      assetsInlineLimit: Infinity,
+      lib: {
+        entry: resolve(root, "src/illustration/live/runtime.mjs"),
+        formats: ["iife"],
+        name: LIVE_GLOBAL,
+      },
+      rollupOptions: { output: { inlineDynamicImports: true } },
+    },
+  });
+  const outputs = (Array.isArray(result) ? result : [result]).flatMap(
+    (r) => r.output,
+  );
+  const extra = outputs.filter((o) => o.type !== "chunk");
+  if (extra.length)
+    throw Error(
+      `The live figure code has external assets: ${extra.map((o) => o.fileName).join(", ")}`,
+    );
+  const code = outputs.map((o) => o.code).join("\n");
+  if (!modulesMatching(outputs, /src\/illustration\/live\/vendor\//).length)
+    throw Error("The live figure code does not carry the reference engine.");
+  return code;
+}
 const adapters = new Map(
   Object.entries(VIEWER_ADAPTERS).map(([source, target]) => [
     resolve(root, `src/${source}`),
@@ -111,19 +170,34 @@ export async function buildViewer({ writePublic = false } = {}) {
     );
   if (forbidden.length)
     throw Error(`Viewer contains authoring services: ${forbidden.join(", ")}`);
+  // DG-474: the viewer's own code never carries the engine or three; only `live` does.
+  const liveOnly = modulesMatching(outputs, LIVE_ONLY);
+  if (liveOnly.length)
+    throw Error(
+      `Viewer carries the live figure engine: ${liveOnly.join(", ")}`,
+    );
   const template = { code, css };
+  // DG-474: the live figure code is a file of its own (`viewer.live.json`), fetched by a publish
+  // only for a page with a figure, so every other publish downloads what it did before.
+  const live = await buildLiveFigures();
   await mkdir(resolve(root, ".viewer"), { recursive: true });
   await writeFile(
     resolve(root, ".viewer/template.json"),
     JSON.stringify(template),
   );
-  if (writePublic)
+  await writeFile(resolve(root, ".viewer/live.json"), liveFile(live));
+  if (writePublic) {
     await writeFile(
       resolve(root, "public/viewer.template.json"),
       JSON.stringify(template),
     );
-  return template;
+    await writeFile(resolve(root, "public/viewer.live.json"), liveFile(live));
+  }
+  return { ...template, live };
 }
+
+/** DG-474: `viewer.live.json`, the live figure code a figure page's publish adds to its script. */
+export const liveFile = (live) => JSON.stringify({ code: live });
 if (
   process.argv[1] &&
   fileURLToPath(import.meta.url) === resolve(process.argv[1])

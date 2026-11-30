@@ -3,10 +3,42 @@ import {
   validateSnapshot,
   type ViewerSnapshot,
 } from "./manifest";
+import { parse } from "yaml";
 import { schemeOf } from "../themes/app-theme";
 export interface ViewerTemplate {
   code: string;
   css: string;
+  /**
+   * DG-474: the live figure runtime with the reference engine and three, one classic script that
+   * defines `AtlasLiveFigures` (`scripts/build-viewer.mjs`). Only a page that shows a figure
+   * model carries it; a publish fetches it for such a page only (`src/io/viewer-template.ts`).
+   */
+  live?: string;
+}
+
+/**
+ * DG-474: whether a published snapshot shows a figure model (docs/dialect-v2.md §16): an
+ * illustration document whose root writes a `figure` mapping. Such a page carries the live figure
+ * code; any other page is written exactly as before.
+ */
+export function snapshotHasFigure(snapshot: ViewerSnapshot): boolean {
+  return Object.values(snapshot.documents).some((text) => {
+    if (typeof text !== "string" || !text.includes("figure")) return false;
+    try {
+      const root: unknown = parse(text);
+      if (!root || typeof root !== "object" || Array.isArray(root))
+        return false;
+      const { kind, figure } = root as Record<string, unknown>;
+      return (
+        kind === "illustration" &&
+        !!figure &&
+        typeof figure === "object" &&
+        !Array.isArray(figure)
+      );
+    } catch {
+      return false;
+    }
+  });
 }
 const htmlText = (text: string) =>
   text.replace(
@@ -27,7 +59,15 @@ export async function viewerHtml(
   const colorScheme = schemeOf(snapshot.theme);
   if (typeof template.code !== "string" || typeof template.css !== "string")
     throw new Error("The offline viewer template is invalid.");
-  const code = template.code.replace(/<\/script/gi, "<\\/script");
+  if (template.live !== undefined && typeof template.live !== "string")
+    throw new Error("The offline viewer template is invalid.");
+  // DG-474: a page with a figure model runs the live figure code first, in the same one script,
+  // so the policy below keeps its single hash; a fault in it leaves the viewer and the still.
+  const script =
+    template.live && snapshotHasFigure(snapshot)
+      ? `try{${template.live}\n}catch(e){}\n${template.code}`
+      : template.code;
+  const code = script.replace(/<\/script/gi, "<\\/script");
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(code),

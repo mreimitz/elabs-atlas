@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Live figure parity</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #808080;
+      }
+      #row {
+        display: flex;
+        gap: 24px;
+        padding: 16px;
+        align-items: flex-start;
+      }
+      #row > div {
+        flex: none;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="row"></div>
+    <script type="module" src="./page.mjs"></script>
+  </body>
+</html>

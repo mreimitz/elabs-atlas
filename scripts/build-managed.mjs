@@ -25,7 +25,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { buildViewer } from "./build-viewer.mjs";
+import { buildViewer, liveFile } from "./build-viewer.mjs";
 import { buildManagedEngine } from "./build-managed-engine.mjs";
 import {
   CORPORATE_THEME,
@@ -143,10 +143,14 @@ export async function buildManaged({
   await engineBuild();
   await checkEngineImports(root);
   await writeReleaseIcons({ from: root, outDir: output });
+  // DG-474: the live figure code is a file of its own, fetched only by a figure page's publish.
+  const { live, ...template } = viewer;
   await writeFile(
     resolve(output, "viewer.template.json"),
-    JSON.stringify(viewer),
+    JSON.stringify(template),
   );
+  if (typeof live === "string")
+    await writeFile(resolve(output, "viewer.live.json"), liveFile(live));
   // Only complete managed artifacts may be accepted by the managed runtime.
   await writeFile(
     marker,

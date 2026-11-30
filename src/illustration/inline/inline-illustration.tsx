@@ -16,6 +16,10 @@
  * under reduced motion and in print; the print path draws the tree without its animation.
  * `parts` gives a part's title and documentation: hovering or stepping to it shows them in a
  * card, and its title is what is announced.
+ * DG-474: `covered` says a live figure is drawn over this still (`../live/`): the still runtime
+ * lets go (the live figure is the one focus stop and speaks for the parts), the drawing leaves
+ * the accessibility tree, and the card follows `coveredPart`, the live figure's active part,
+ * anchored on the still's part. The drawing itself is untouched: it shows again as it was.
  */
 import {
   createContext,
@@ -55,6 +59,7 @@ import {
   resolveIllustrationTokens,
   resolvePrintTokens,
   tokenStyle,
+  type IllustrationTokens,
 } from "./tokens";
 import { useContentTheme } from "../../themes/content-theme-context";
 
@@ -170,6 +175,12 @@ export interface InlineIllustrationProps {
   figure?: boolean;
   /** DG-183: title and documentation (Markdown) per `data-part` id, shown in the part's card. */
   parts?: Readonly<Record<string, IllustrationPartInfo>>;
+  /** DG-474: a live figure is drawn over this still: no still runtime, no accessible drawing. */
+  covered?: boolean;
+  /** DG-474: while `covered`, the live figure's active part id; its card shows. */
+  coveredPart?: string | null;
+  /** DG-474: called after the drawing's tokens are applied, and again when they change. */
+  onTokens?: (tokens: IllustrationTokens, dark: boolean) => void;
 }
 
 /** How long a part's card stays after the pointer leaves the part (to reach the card). */
@@ -189,6 +200,9 @@ export function InlineIllustration({
   fallback = null,
   figure = false,
   parts,
+  covered = false,
+  coveredPart = null,
+  onTokens,
 }: InlineIllustrationProps) {
   const ref = useRef<SVGSVGElement>(null);
   const prefix = `ill${useId().replace(/[^A-Za-z0-9_-]/g, "")}-`;
@@ -220,6 +234,12 @@ export function InlineIllustration({
     [printId, dark, profile, contentTheme],
   );
 
+  const onTokensRef = useRef(onTokens);
+  onTokensRef.current = onTokens;
+  useEffect(() => {
+    onTokensRef.current?.(tokens, dark);
+  }, [tokens, dark]);
+
   const onSvgRef = useRef(onSvg);
   onSvgRef.current = onSvg;
   const [live, setLive] = useState<SVGSVGElement | null>(null);
@@ -250,7 +270,8 @@ export function InlineIllustration({
   }, [moving, live, tree]);
 
   // DG-173: hover, keyboard and story parts on screen; print keeps the rest state.
-  const interactive = printId === null && hasParts(tree);
+  // DG-474: under a live figure the still runtime lets go; the live figure has the keyboard.
+  const interactive = printId === null && !covered && hasParts(tree);
   const [spoken, setSpoken] = useState("");
   const announce = useCallback((text: string) => setSpoken(text), []);
   // DG-183: the part's card and its announced title.
@@ -303,14 +324,28 @@ export function InlineIllustration({
     onActive,
     growth,
   });
-  const cardInfo = interactive && card?.isConnected ? infoOf(card) : undefined;
+  // DG-474: under a live figure the card follows its active part, on the still's part.
+  const liveCard =
+    covered && coveredPart && live
+      ? ([...live.querySelectorAll("[data-part]")].find(
+          (part) => part.getAttribute("data-part") === coveredPart,
+        ) ?? null)
+      : null;
+  const [dismissed, setDismissed] = useState<Element | null>(null);
+  useEffect(() => setDismissed(null), [coveredPart]);
+  const shownCard = covered ? (liveCard !== dismissed ? liveCard : null) : card;
+  const cardInfo =
+    (interactive || covered) && shownCard?.isConnected
+      ? infoOf(shownCard)
+      : undefined;
   const cardTitleId = useId();
   const storyParts = useContext(IllustrationStoryContext);
   const heldParts = elementId ? storyParts?.get(elementId) : undefined;
   useEffect(() => {
     runtime.highlight(heldParts ?? []);
-    // Icon/slot resolution rebuilds the children while keeping the SVG root.
-  }, [runtime, live, heldParts, tree]);
+    // Icon/slot resolution rebuilds the children while keeping the SVG root. DG-474: the
+    // runtime attaches again when a live figure stops covering the still (`interactive`).
+  }, [runtime, live, heldParts, tree, interactive]);
 
   const onRatioRef = useRef(onRatio);
   onRatioRef.current = onRatio;
@@ -326,9 +361,9 @@ export function InlineIllustration({
       xmlns="http://www.w3.org/2000/svg"
       data-atlas-illustration=""
       data-element-id={elementId}
-      role={title && !interactive ? "img" : undefined}
-      aria-label={title || undefined}
-      aria-hidden={title || interactive ? undefined : true}
+      role={title && !interactive && !covered ? "img" : undefined}
+      aria-label={covered ? undefined : title || undefined}
+      aria-hidden={(title || interactive) && !covered ? undefined : true}
       focusable={interactive ? undefined : "false"}
       className={className}
       style={{
@@ -342,18 +377,20 @@ export function InlineIllustration({
       }}
     />
   );
-  if (!interactive) return drawing;
+  // One shape whatever the state, so the drawing's root survives a live figure coming and going.
   return (
     <>
       {drawing}
-      <span aria-live="polite" className="sr-only">
-        {spoken}
-      </span>
-      {card && cardInfo ? (
+      {interactive ? (
+        <span aria-live="polite" className="sr-only">
+          {spoken}
+        </span>
+      ) : null}
+      {shownCard && cardInfo ? (
         <IllustrationPartCard
-          part={card}
+          part={shownCard}
           info={cardInfo}
-          label={partLabel(card)}
+          label={partLabel(shownCard)}
           titleId={cardTitleId}
           onPointerEnter={() => {
             overCard.current = true;
@@ -366,7 +403,8 @@ export function InlineIllustration({
           onDismiss={() => {
             overCard.current = false;
             clearHide();
-            setCard(null);
+            if (covered) setDismissed(shownCard);
+            else setCard(null);
           }}
         />
       ) : null}

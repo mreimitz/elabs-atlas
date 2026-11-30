@@ -6,16 +6,24 @@
  * Until the marks load, it draws with placeholders at the same size.
  * DG-183: a free drawing (`data.svg`) is drawn as written, in `InlineIllustration`'s figure mode:
  * its own and declared motion play, and a documented part shows its title and documentation.
+ * DG-474: a figure model's still (also `data.svg`) is then made live on screen (`useLiveFigure`):
+ * the live figure runtime draws over it and the still stays wherever the engine cannot start.
  */
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { Node, NodeProps } from "../../compat/flow";
 import { InlineIllustration } from "../../illustration/inline";
 import { renderIllustration } from "../../illustration/kind/render-scene";
 import { IllustrationSurfaceContext } from "../../illustration/kind/surface-context";
+import { IllustrationStoryContext } from "../../illustration/runtime/story-context";
 import type { IllustrationFigureData } from "../../spec/flow-spec/illustration";
 import { ILLUSTRATION_FIGURE_TYPE } from "../../spec/flow-spec/illustration";
 import { loadFigureMarks, type FigureMarks } from "./figure-loads";
 import { pickPart } from "../../state/part-pick";
+import {
+  livePlateFits,
+  useLiveFigure,
+  type LiveFigureLook,
+} from "./use-live-figure";
 
 export type IllustrationFigureNode = Node<
   IllustrationFigureData & Record<string, unknown>,
@@ -49,6 +57,40 @@ export function IllustrationFigure({
 }: NodeProps<IllustrationFigureNode>) {
   const marks = useFigureMarks(data);
   const surface = useContext(IllustrationSurfaceContext);
+  // DG-474: a story step's part highlights on this figure (the still shows them).
+  const storyParts = useContext(IllustrationStoryContext);
+  // DG-474: a figure model the dialect accepted, drawn live over its still. The host element
+  // is sized as the still (below), so it is 5:4 when the still's plate is (`LIVE_PLATE`).
+  const figure = data.illustration?.figure;
+  const model =
+    figure?.ok &&
+    data.svg !== undefined &&
+    data.svg !== "" &&
+    livePlateFits(data.width, data.height)
+      ? figure.model
+      : undefined;
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const [still, setStill] = useState<SVGSVGElement | null>(null);
+  const [look, setLook] = useState<LiveFigureLook | null>(null);
+  const onTokens = useCallback(
+    (tokens: Readonly<Record<string, string>>, dark: boolean) =>
+      setLook({ tokens, dark }),
+    [],
+  );
+  const { live, active, takeFocus } = useLiveFigure({
+    container,
+    still,
+    model,
+    name: data.title,
+    parts: data.parts,
+    look,
+    held: (storyParts?.get(id)?.length ?? 0) > 0,
+  });
+  // DG-474: the live figure ended with focus on it: the still, its focus stop again (its runtime
+  // attached in this commit's earlier child effects), takes it back.
+  useEffect(() => {
+    if (!live && still && takeFocus()) still.focus({ preventScroll: true });
+  }, [live, still, takeFocus]);
   const drawn = useMemo(
     () =>
       data.svg !== undefined
@@ -77,6 +119,8 @@ export function IllustrationFigure({
   if (!drawn.svg) return null;
   return (
     <div
+      // Only a figure model has a live figure; any other body skips the extra render.
+      ref={model ? setContainer : undefined}
       data-slot="illustration-figure"
       style={{ width: drawn.width, height: drawn.height }}
       // Owner walk-through 2026-10-19: a click on a part picks that element for the inspector
@@ -96,6 +140,9 @@ export function IllustrationFigure({
         elementId={id}
         {...(data.svg !== undefined
           ? { figure: true, parts: data.parts ?? {} }
+          : {})}
+        {...(model
+          ? { onSvg: setStill, onTokens, covered: live, coveredPart: active }
           : {})}
       />
     </div>

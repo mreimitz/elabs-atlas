@@ -53,6 +53,8 @@ function permitted(path) {
       "/favicon.png",
       "/favicon.ico",
       "/viewer.template.json",
+      // DG-474: the live figure code, fetched only by a publish of a page with a figure.
+      "/viewer.live.json",
       "/icons/index.json",
     ].includes(path)
   )

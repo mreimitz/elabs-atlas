@@ -999,9 +999,12 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
       method === "GET"
     ) {
       const mode = data.search ?? "mounted";
-      // The foundation answers an unmounted `/api/v1` path 401.
-      if (mode === "unmounted")
+      // A 401 means the session ended (DG-278, `src/managed/session-end.ts`). The search ships in
+      // the same image as the app, so a hosted server never lacks the route behind a 401.
+      if (mode === "signed-out")
         return route.fulfill(fail(401, "authentication-required"));
+      if (mode === "method-not-allowed")
+        return route.fulfill(fail(405, "method-not-allowed"));
       if (mode === "not-found") return route.fulfill(fail(404, "not-found"));
       if (mode === "no-directory")
         return route.fulfill(fail(503, "service-unavailable"));
@@ -2949,8 +2952,12 @@ const variantLabel = (size, theme) =>
  */
 async function openSidebar(page) {
   const phone = (page.viewportSize()?.width ?? 1440) < 768;
+  // A phone opens the sidebar sheet from the document bar's Menu (DG-422).
   await page
-    .getByRole("button", { name: phone ? "Toggle Sidebar" : "Open sidebar" })
+    .getByRole(
+      "button",
+      phone ? { name: "Menu", exact: true } : { name: "Open sidebar" },
+    )
     .first()
     .click();
   await page.waitForTimeout(400);
@@ -2993,7 +3000,8 @@ async function fitsHorizontally(locator) {
 /**
  * Share → "Find a colleague by name": debounced search from 2 characters, results added with
  * the chosen role and saved; no match, 429, and duplicate names; then a server without the
- * search (401 unmounted, 404, 503) hides the box and keeps the directory-ID fallback.
+ * search (405, 404, 503) hides the box and keeps the directory-ID fallback, and a 401 from the
+ * search is a session that ended: the sign-in screen, not the fallback (DG-278).
  */
 async function managedShareSearch(browser) {
   for (const [size, theme] of VARIANTS) {
@@ -3146,7 +3154,7 @@ async function managedShareSearch(browser) {
     );
     // No search on this server: hidden, with a note; the ID field keeps working and takes
     // the focus that was in the search box.
-    for (const mode of ["unmounted", "not-found", "no-directory"]) {
+    for (const mode of ["method-not-allowed", "not-found", "no-directory"]) {
       data.search = mode;
       const again = await openFolderMenu(page, "Team Platform");
       await again.getByRole("menuitem", { name: "Share…" }).click();
@@ -3176,7 +3184,8 @@ async function managedShareSearch(browser) {
         `${label}: ${mode}: adding by directory ID still works`,
         (await dialog.getByText(/^Directory ID [0-9a-f]{8}…$/).count()) === 1,
       );
-      if (mode === "unmounted") await shot(page, `${label}-search-unavailable`);
+      if (mode === "method-not-allowed")
+        await shot(page, `${label}-search-unavailable`);
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
     }
@@ -3185,6 +3194,24 @@ async function managedShareSearch(browser) {
       page.errors.length === 0,
       page.errors.join(" | "),
     );
+    // A 401 from the search: the session ended, so the sign-in screen replaces the page.
+    data.search = "signed-out";
+    const last = await openFolderMenu(page, "Team Platform");
+    await last.getByRole("menuitem", { name: "Share…" }).click();
+    await page
+      .getByRole("dialog", { name: "Share “Team Platform”" })
+      .getByRole("combobox", { name: "Find a colleague by name" })
+      .fill("Pri");
+    await expect(page.locator('[data-slot="sign-in-screen"]')).toBeVisible();
+    check(
+      `${label}: a 401 from the search ends the session: the sign-in screen, no fallback note`,
+      (await page
+        .getByText(
+          "Searching by name is not available on this server. Add a colleague by their directory object ID instead.",
+        )
+        .count()) === 0,
+    );
+    await shot(page, `${label}-signed-out`);
     report.requests[label] = log;
     await page.context().close();
   }

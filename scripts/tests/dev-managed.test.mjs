@@ -1222,12 +1222,15 @@ test("Vite options: same-origin app without CORS, harness directories denied", a
   assert.equal(options.cors, false);
   assert.deepEqual(options.fs.deny, [...VITE_FS_DENY]);
   assert.deepEqual(Object.keys(options.proxy), [PROXY_PATTERN]);
-  assert.deepEqual(options.proxy[PROXY_PATTERN], {
+  const { configure, ...proxy } = options.proxy[PROXY_PATTERN];
+  assert.deepEqual(proxy, {
     target: "http://127.0.0.1:40001",
     changeOrigin: false,
     xfwd: false,
     ws: false,
   });
+  // Drops a request the browser dropped (the test below).
+  assert.equal(typeof configure, "function");
   // The deny list replaces Vite's defaults, so it must keep every one of them.
   const { resolveConfig } = await import("vite");
   const resolved = await resolveConfig(
@@ -1316,6 +1319,60 @@ test("the harness's Vite refuses its secrets, sends no CORS headers and leaves S
   assert.deepEqual(forwarded, [
     { url: "/api/session?x=1", host: `localhost:${port}` },
   ]);
+});
+
+test("a request the browser drops before the API server answers is dropped at the API server too", async (t) => {
+  // Vite's proxy ends the API server's response when the browser goes away only once that
+  // response has started. A change stream (`GET /api/v1/events`) the page drops sooner, a load
+  // or reload right after the page opened it, stayed open at the API server until its 30-minute
+  // lifetime and held one of the person's eight streams (2026-11-30 walk: 429 from step ~115 on).
+  const { createServer } = await import("vite");
+  const base = await mkdtemp(join(tmpdir(), "atlas-dev-vite-drop-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  let arrived;
+  const arrival = new Promise((resolve) => (arrived = resolve));
+  let closed;
+  const closing = new Promise((resolve) => (closed = resolve));
+  const api = createHttpServer((req, res) => {
+    res.on("close", () => closed(res.writableEnded ? "ended" : "dropped"));
+    arrived(res);
+  });
+  await new Promise((done) => api.listen(0, "127.0.0.1", done));
+  t.after(() => {
+    api.closeAllConnections();
+    return new Promise((done) => api.close(done));
+  });
+  const vite = await createDevViteServer(createServer, {
+    root: base,
+    configFile: false,
+    envFile: false,
+    cacheDir: join(base, "vite-cache"),
+    optimizeDeps: { noDiscovery: true, include: [] },
+    logLevel: "silent",
+    server: devViteServerOptions({ port: 0, apiPort: api.address().port }),
+  });
+  t.after(() => vite.close());
+  await vite.listen();
+  const origin = `http://localhost:${vite.httpServer.address().port}`;
+
+  const browser = new AbortController();
+  const request = fetch(`${origin}/api/v1/events`, {
+    signal: browser.signal,
+    headers: { Accept: "text/event-stream" },
+  }).catch(() => null);
+  const upstream = await arrival;
+  // The browser goes away while the API server is still preparing the stream.
+  browser.abort();
+  await request;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  // Then the API server opens the stream, as the event hub does after its head read.
+  upstream.writeHead(200, { "Content-Type": "text/event-stream" });
+  upstream.write(": open\n\n");
+  const outcome = await Promise.race([
+    closing,
+    new Promise((resolve) => setTimeout(() => resolve("still open"), 3000)),
+  ]);
+  assert.equal(outcome, "dropped");
 });
 
 test("servers must have bound a loopback address", () => {

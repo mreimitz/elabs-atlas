@@ -52080,10 +52080,11 @@ async function mentionMenuWalk(origin, { admin, adminName }) {
 
 /**
  * Step 21x (DG-160, owner report 2026-10-18): a diagram the person just made in
- * Personal/Diagrams (a shared draft, never published) is offered by the visual editor's
- * Insert → Reference… dialog: under the Diagrams filter with no search text, and in the
- * side bar's Personal tree under its folder (owner report 2026-11-06: the picker's tree is the
- * side bar's). No page error and no server error (5xx).
+ * Personal/Diagrams (in a folder of the walk's own there; a shared draft, never published) is
+ * offered by the visual editor's Insert → Reference… dialog: under the Diagrams filter with no
+ * search text, and in the side bar's Personal tree under its folder (owner report 2026-11-06:
+ * the picker's tree is the side bar's). The diagram and its host go to Trash afterwards. No
+ * page error and no server error (5xx).
  */
 async function referencePickerWalk(origin, { admin, adminName }) {
   const who = `${adminName}: the reference picker`;
@@ -52094,30 +52095,44 @@ async function referencePickerWalk(origin, { admin, adminName }) {
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
   );
+  // A folder of its own inside Personal/Diagrams: a folder lists its first 50 documents and
+  // offers the rest behind "More documents", and by this point of a whole walk Personal/Diagrams
+  // holds more than 50 of the person's documents, so a diagram made there need not be among
+  // the first (2026-11-30 proof).
+  const folder = await apiAgain(admin, "POST", "/api/v1/folders", {
+    parentId: diagramsFolder?.id,
+    name: `E2E picker ${suffix}`,
+    accessMode: "inherited",
+    grants: [],
+  });
   const diagramTitle = `E2E pickable ${suffix}`;
   const diagram = await apiAgain(admin, "POST", "/api/v1/documents", {
-    folderId: diagramsFolder?.id,
+    folderId: folder.body?.id,
     title: diagramTitle,
     kind: "diagram",
     yaml: `diagram: "1"\ntitle: ${diagramTitle}\nnodes:\n  - { id: api }\n`,
     schemaVersion: "1",
     dependencySelections: [],
   });
+  const hostTitle = `E2E picker host ${suffix}`;
   const made = await apiAgain(admin, "POST", "/api/v1/documents", {
-    folderId: diagramsFolder?.id,
-    title: `E2E picker host ${suffix}`,
+    folderId: folder.body?.id,
+    title: hostTitle,
     kind: "doc",
-    yaml: `# E2E picker host ${suffix}\n\nA paragraph.\n`,
+    yaml: `# ${hostTitle}\n\nA paragraph.\n`,
     schemaVersion: "1",
     dependencySelections: [],
   });
   check(
-    `Setup: ${adminName} makes a diagram and a document in Personal/Diagrams`,
-    diagram.status === 201 &&
+    `Setup: ${adminName} makes a diagram and a document in a folder of Personal/Diagrams`,
+    Boolean(diagramsFolder?.id) &&
+      folder.status === 201 &&
+      Boolean(folder.body?.id) &&
+      diagram.status === 201 &&
       Boolean(diagram.body?.id) &&
       made.status === 201 &&
       Boolean(made.body?.id),
-    `${diagram.status} ${diagram.body?.code ?? ""} ${made.status} ${made.body?.code ?? ""}`,
+    `${folder.status} ${folder.body?.code ?? ""} ${diagram.status} ${diagram.body?.code ?? ""} ${made.status} ${made.body?.code ?? ""}`,
   );
   const diagramKey = `ws:${diagram.body?.id}`;
   await admin.goto(`${origin}/#m/doc/${made.body?.id}`, {
@@ -52177,6 +52192,13 @@ async function referencePickerWalk(origin, { admin, adminName }) {
     )
       await node.click();
   }
+  // The walk's own folder shows once Personal/Diagrams is open.
+  const ownFolder = picker.locator(
+    `[data-slot="reference-tree"] [data-tree-id="personal/folder:${folder.body?.id}"]`,
+  );
+  await expect(ownFolder).toBeVisible({ timeout: 30000 });
+  if ((await ownFolder.getAttribute("aria-expanded")) !== "true")
+    await ownFolder.click();
   await verify(
     `${who}: the Personal tree holds the diagram under its folder`,
     () =>
@@ -52190,6 +52212,11 @@ async function referencePickerWalk(origin, { admin, adminName }) {
   );
   await shot(admin, "reference-picker-personal-tree");
   await admin.keyboard.press("Escape");
+  // The walk's diagram and document go to Trash, so they crowd no later step's folder.
+  await trashMade(admin, adminName, [
+    { id: diagram.body.id, title: diagramTitle },
+    { id: made.body.id, title: hostTitle },
+  ]);
 
   // c. No page error and no server error (5xx).
   const fresh = admin.errors.slice(errorsBefore);
@@ -53541,7 +53568,27 @@ async function catalogUploadWalk(origin, { admin, adminName }) {
       dialog.getByRole("img", { name: "Chosen picture" }),
     ).toBeVisible({ timeout: 10000 });
     await dialog.getByLabel("Name").fill(label);
+    // The server's answer, so a refusal names its reason rather than only a dialog that stays.
+    const answered = admin
+      .waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/catalog/entry",
+        { timeout: 30000 },
+      )
+      .then(async (response) => ({
+        status: response.status(),
+        body: await response.text().catch(() => ""),
+      }))
+      .catch((error) => ({ status: 0, body: String(error?.message ?? "") }));
     await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+    const upload = await answered;
+    check(
+      `${who}: the server accepts the upload (201)`,
+      upload.status === 201,
+      `${upload.status} ${upload.body}`.slice(0, 500),
+    );
+    if (upload.status === 201) created = true;
     const entry = explorerItem(admin, `${FOLDER}/${slug}`);
     await verify(
       `${who}: Upload icon… adds "${label}" to ${UPLOAD_VENDOR_LABEL} / Analytics, listed there at once`,
@@ -99870,10 +99917,50 @@ async function diagnose(list, prefix) {
   return { waiting, answers: answered, screenshots };
 }
 
+/** Every browser profile open now, with its pages. */
+function browserState() {
+  return new Map(
+    (browser?.contexts() ?? []).map((context) => [
+      context,
+      new Set(context.pages()),
+    ]),
+  );
+}
+
+/**
+ * Closes what the step left open beyond the shared people's pages: a profile it opened that
+ * holds no shared page, and a tab it opened in a profile that was already open (a shared
+ * person's second tab, a popup). Each open page keeps a change stream to the server, and the
+ * server allows a person eight; a tab left behind by one step is a slot fewer for every later
+ * one. Says what it closed.
+ */
+async function closeLeftovers(stepName, before, w) {
+  let tabs = 0;
+  let profiles = 0;
+  for (const [context, pagesNow] of browserState()) {
+    const known = before.get(context);
+    if (!known && ![...pagesNow].some((page) => w.isShared(page))) {
+      await context.close().catch(() => {});
+      profiles++;
+      continue;
+    }
+    for (const page of pagesNow)
+      if (!known?.has(page) && !w.isShared(page) && !page.isClosed()) {
+        await page.close().catch(() => {});
+        tabs++;
+      }
+  }
+  if (tabs || profiles)
+    console.log(
+      `CLEANUP ${stepName}: closed ${tabs} tab(s) and ${profiles} browser profile(s) it left open`,
+    );
+}
+
 /**
  * DG-246: runs the selected steps in order. A step fails when it throws or any check it made
  * failed; its pages are photographed and closed, report.json records why, and the next step
- * runs. A step whose need failed is skipped as failed. Returns the failed steps' names.
+ * runs. A step whose need failed is skipped as failed. What a step left open beyond the shared
+ * pages is closed after it either way. Returns the failed steps' names.
  */
 async function runSteps(selected, w) {
   const outcome = new Map();
@@ -99901,6 +99988,7 @@ async function runSteps(selected, w) {
     const checksBefore = report.checks.length;
     const openedBefore = opened.length;
     const logBefore = report.failureLog;
+    const openBefore = browserState();
     const started = Date.now();
     w.used = new Set();
     currentStep = step.name;
@@ -99943,6 +100031,7 @@ async function runSteps(selected, w) {
             .context()
             .close()
             .catch(() => {});
+      await closeLeftovers(step.name, openBefore, w);
       continue;
     }
     failed.push(step.name);
@@ -99965,6 +100054,7 @@ async function runSteps(selected, w) {
         .context()
         .close()
         .catch(() => {});
+    await closeLeftovers(step.name, openBefore, w);
   }
   return failed;
 }

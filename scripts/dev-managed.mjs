@@ -1195,6 +1195,25 @@ function developmentSignIn(provider) {
 }
 
 /**
+ * A request the browser drops before the API server has answered is dropped at the API server
+ * too. Vite ends the API server's response when the browser goes away only once that response
+ * has started (its `proxyRes` handler), and http-proxy's own abort listens for an event Node no
+ * longer sends for a request whose body was read. So a change stream (`GET /api/v1/events`)
+ * dropped by a load or reload right after the page opened it stayed open at the API server
+ * until its 30-minute lifetime, holding one of the person's eight streams (a long browser walk
+ * reached the limit and its pages got 429, 2026-11-30). Once the answer has started, Vite's
+ * handler ends it; before, this one ends the request to the API server.
+ */
+function dropAbandonedRequests(proxy) {
+  proxy.on("proxyReq", (proxyReq, _req, res) => {
+    res.once("close", () => {
+      if (!res.writableEnded && !proxyReq.res && !proxyReq.destroyed)
+        proxyReq.destroy();
+    });
+  });
+}
+
+/**
  * Server options of the harness's Vite. It serves the repository root like a plain Vite
  * server does, so `fs.deny` keeps the harness's own directories out (they also live outside
  * the root), and CORS is off: the app is same-origin through the proxy, and no other
@@ -1214,6 +1233,7 @@ export function devViteServerOptions({ port, apiPort }) {
         changeOrigin: false,
         xfwd: false,
         ws: false,
+        configure: dropAbandonedRequests,
       },
     },
   };

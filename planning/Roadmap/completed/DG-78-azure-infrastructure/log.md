@@ -1,5 +1,10 @@
 # DG-78 log
 
+## 2026-11-30
+
+* **Remaining work closed (branch wp/DG-78, base f9bbf126)**: the stale docs are corrected (`docs/managed-deployment.md`, `docs/deploy-to-azure.md`); the narrower deployer role moved to DG-64 (lead decision 2026-11-30, supervisor session) with its live proof in DG-456. Already handed off: the live steps (private endpoints, live what-if, monthly cost) to DG-456, measured capacity to DG-62, budget alerts to DG-81; the separate test environment is superseded (owner decision 2026-10-05, production only).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-10-26
 
 * **Release scope**: This item does not hold the next release (owner decision 2026-10-26: app gaps hold it, operations gaps do not). The live steps (private endpoints, live what-if, monthly cost) moved to DG-123; the narrower release role and the stale docs stay open as later work.

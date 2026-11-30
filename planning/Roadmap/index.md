@@ -98,7 +98,6 @@
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Managed threat model and cross-surface security hardening](DG-64-security-hardening/) - Browse managed threat model and cross-surface security hardening.
-* [Repeatable Azure infrastructure and isolated environments](DG-78-azure-infrastructure/) - Browse repeatable azure infrastructure and isolated environments.
 * [Stable-release automatic deployment and application rollback](DG-79-automatic-release-deployment/) - Browse stable-release automatic deployment and application rollback.
 * [Protected backups and verified one-hour/four-hour recovery](DG-80-backup-restore/) - Browse protected backups and verified one-hour/four-hour recovery.
 * [Operational telemetry, audit, alerting, and service ownership](DG-81-managed-observability/) - Browse operational telemetry, audit, alerting, and service ownership.

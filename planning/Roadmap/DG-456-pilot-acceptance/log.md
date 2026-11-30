@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Added from DG-64 (moved from DG-78)**: a full `/release` under the narrower deployer role (G-AZURE and G-DEPLOYMENT section). DG-78's other live steps (private endpoints, live what-if, monthly cost) were already here.
+
 * **Moved from DG-397**: the Google browser leg of personal sign-in (a real Google OAuth client, invited and uninvited address). DG-397 retires with it named as a gap.
 * **Added from DG-402 (deploy kit)**: the compose rollout on a real Docker engine, the Azure rollout of the neutral edition to a test environment, an edition registry-task run (checking that it runs the copied release scripts), in the G-AZURE and G-DEPLOYMENT section; a backup run and restore on both edition targets, in the G-OPS section.
 

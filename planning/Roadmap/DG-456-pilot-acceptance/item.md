@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-11-30T19:30:00Z"
+timestamp: "2026-11-30T23:00:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -68,6 +68,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 
 - [ ] The database and Key Vault move off public endpoints once IT allows a private network (from DG-78)
 - [ ] A what-if of the infrastructure template against the live resource group reports no changes (from DG-78)
+- [ ] A full `/release` runs under the narrower deployer role instead of Contributor on the resource group (from DG-64, moved from DG-78)
 - [ ] A deliberately failing check is seen to stop a release on the live release path (from DG-61)
 - [ ] A release records the real commit, and `/release` step 3's migration diff and previous-version check resolve it (from DG-79, DG-61)
 - [ ] When the owner re-enables the GitHub workflows, a run uses the release workflow's SHA-pinned actions without a resolution error (from DG-61)

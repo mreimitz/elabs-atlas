@@ -1,5 +1,9 @@
 # DG-64 log
 
+## 2026-11-30
+
+* **Milestone added (moved from DG-78)**: the narrower deployer role, replacing Contributor on the resource group (`infra/azure/main.bicep:469`) with a custom role limited to the app, its revisions and traffic, the jobs, the environment join and the identity assignment. Lead decision 2026-11-30 (supervisor session): workflow privileges are this item's step 5, and a wrong action list breaks the next `/release`, so it needs a live proof (DG-456).
+
 ## 2026-11-24
 
 * **Remaining-work check (base f7f366f4)**: Every acceptance line has local evidence: direct cross-boundary requests (route conformance test, DB suites), hostile Markdown, SVG and YAML (the D2/D3 corpora, DG-440, DG-441, DG-443), permission changes during export and import jobs (D5, DG-440 record transaction), no keyless `/mcp` (conformance test, DB suite `managed-mcp`), and a disposition per finding in `docs/managed-threat-model.md`. The browser CSP/XSS/CSRF step shipped in DG-440 (`securityHeadersWalk`); the threat model now cites it on the CSRF and script-injection rows, and its "Not verified here" line no longer says no browser check exists. What is left is not local work: ingress limits in front of `/mcp` and every check against a deployed environment (gate G-AZURE), log sink and retention (gate G-OPS), pinning the release workflow's actions by SHA (workflows disabled by the owner since 2026-11-06), and the owner's open decisions of 2026-11-23 (HSTS subdomain scope, icon allowlist, media cache lifetime, `/api/version` contents, prompt-injection stance under G-HOSTED-MCP). These belong with pilot acceptance (DG-123), which the project rules name but which has no item in this bundle. The item stays active until the supervisor's proof runs on merged main are green; then it can retire with those steps moved.

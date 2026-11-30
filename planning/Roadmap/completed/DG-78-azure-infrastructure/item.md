@@ -2,25 +2,24 @@
 type: "Roadmap Item"
 title: "Repeatable Azure infrastructure and isolated environments"
 description: "Repeatable Azure infrastructure and isolated environments"
-tags: ["roadmap","DG-78","internal-v1","azure-internal","M1","P0"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
+tags: ["roadmap", "DG-78", "internal-v1", "azure-internal", "M1", "P0"]
+timestamp: "2026-11-30T21:24:52Z"
+status: "done"
+depends_on: ["DG-71", "DG-57"]
+effort: "M (estimate; revalidate before implementation)"
+mcp: "n/a: infrastructure, no hosted capability"
+milestone: "M1"
 priority: "P0"
 release: "internal-v1"
-milestone: "M1"
-track: "azure-internal"
-effort: "M (estimate; revalidate before implementation)"
-depends_on: ["DG-71","DG-57"]
 source: "planning/Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md"
-mcp: "n/a: infrastructure, no hosted capability"
+track: "azure-internal"
 ---
-
 
 # DG-78 — Repeatable Azure infrastructure and isolated environments
 
 **Internal V1 priority: professional organization employee platform.** No deferred V2 item is a release prerequisite.
 
-Read [CURRENT.md](../plans/current.md), the [deployment concept](../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. Bounded implementation slices are authorized; Azure provisioning, spending, corporate identity registration and production promotion remain owner actions. Progress and evidence are in this item's log.
+Read [CURRENT.md](../../plans/current.md), the [deployment concept](../../../Research/RS-07-hosted-platform-architecture/outputs/2026-10-02-azure-deployment-concept.md), and dependency contracts first. Bounded implementation slices are authorized; Azure provisioning, spending, corporate identity registration and production promotion remain owner actions. Progress and evidence are in this item's log.
 
 ## Owner decisions that change this item
 
@@ -79,10 +78,10 @@ release: internal-v1
 
 Checked against main `8e3162e3`'s code and tests, not against this log. Still missing:
 
-- The release identity and the release task's identity hold Contributor on the whole resource group; the narrower role is still open (`docs/managed-deployment.md`).
+- ~~The release identity and the release task's identity hold Contributor on the whole resource group; the narrower role is still open (`docs/managed-deployment.md`).~~ Moved to DG-64 on 2026-11-30 (lead decision), with its live proof in DG-456.
 - Not built here and left to DG-81: budget alerts.
 - Live steps for DG-456 when this retires: the database and Key Vault move off public endpoints once IT allows a private network; a what-if of the template against the live resource group reports no changes; the monthly cost is recorded next to the owner's budget.
-- Docs say nothing has run on Azure yet (`docs/managed-deployment.md`, `docs/deploy-to-azure.md`), which is stale.
+- ~~Docs say nothing has run on Azure yet (`docs/managed-deployment.md`, `docs/deploy-to-azure.md`), which is stale.~~ Closed 2026-11-30: both say a production deployment runs on Azure Container Apps, updated only by `/release`, and that the GitHub workflows have never run; the 2026-10-05 evidence list is marked as the pre-deployment record.
 
 ## Release scope (2026-10-26)
 

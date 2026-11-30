@@ -1,6 +1,6 @@
 # Managed deployment on Azure
 
-The step-by-step setup is [Deploy Atlas to Azure](deploy-to-azure.md). Operator runbooks for offboarding, recovery and revocation are in [managed-runbooks.md](managed-runbooks.md). This is the deployment contract of the managed Atlas server: the Azure resources, every app setting and secret with its source, the database roles and their complete grants, and the release workflow with its guarantees. It describes the definitions in this repository. **Nothing has been deployed or run on Azure or GitHub yet.** What was checked, and what was not, is listed under [Evidence and limits](#evidence-and-limits).
+The step-by-step setup is [Deploy Atlas to Azure](deploy-to-azure.md). Operator runbooks for offboarding, recovery and revocation are in [managed-runbooks.md](managed-runbooks.md). This is the deployment contract of the managed Atlas server: the Azure resources, every app setting and secret with its source, the database roles and their complete grants, and the release workflow with its guarantees. It describes the definitions in this repository. **A production deployment runs on Azure Container Apps**: it was provisioned from these templates (audit of 2026-10-26), its host is recorded in the deploy settings (`deploy/azure/settings.json`), and it is updated only by `/release` through the registry release task. **The GitHub workflows have never run**: CI and Release are disabled (owner decision 2026-11-06). What was checked locally before the first deployment, and what was not, is listed under [Evidence and limits](#evidence-and-limits); the live steps still to be observed are in pilot acceptance (`planning/Roadmap/DG-456-pilot-acceptance/item.md`).
 
 | Part                      | Files                                                                                                                                                                                           |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -438,6 +438,8 @@ The app needs one Entra application (single tenant) with these settings ([manage
 - **Readiness probe user** (`application` directory access only): an approved eligible member account (`entraReadinessObjectId`), not a real employee's account. Readiness inspects it through Graph every readiness cache window (10 s).
 
 ## Evidence and limits
+
+This is the local check of 2026-10-05, made before the first deployment; it is kept as that record. What the live deployment has shown since, and what it has still to show, is in pilot acceptance (`planning/Roadmap/DG-456-pilot-acceptance/item.md`).
 
 Checked locally on 2026-10-05:
 

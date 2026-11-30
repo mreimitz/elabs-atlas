@@ -368,6 +368,7 @@
 * [Private diagram copies, provenance, and source restrictions](DG-75-personal-diagram-copies/) - Browse private diagram copies, provenance, and source restrictions.
 * [Change proposals, owner self-approval, and atomic publication](DG-76-proposal-approval-publication/) - Browse change proposals, owner self-approval, and atomic publication.
 * [Full saved history, YAML comparison, and restore as a new revision](DG-77-version-history-compare-restore/) - Browse full saved history, yaml comparison, and restore as a new revision.
+* [Repeatable Azure infrastructure and isolated environments](DG-78-azure-infrastructure/) - Browse repeatable azure infrastructure and isolated environments.
 * [Optional authenticated hosted MCP using shared policy](DG-82-hosted-mcp-authorization/) - Browse optional authenticated hosted mcp using shared policy.
 * [Card family and catalog shelves](DG-84-ui-card-family-catalog-shelves/) - Browse card family and catalog shelves.
 * [Live home hero and fingerprint covers](DG-85-ui-live-hero-fingerprints/) - Browse live home hero and fingerprint covers.

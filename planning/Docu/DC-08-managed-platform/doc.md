@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-11-30T21:03:22Z"
+timestamp: "2026-11-30T21:24:52Z"
 status: "current"
 ---
 
@@ -2835,6 +2835,21 @@ Completed 2026-10-24. Roadmap item: [DG-77](/Roadmap/completed/DG-77-version-his
 
 - `src/managed/`
 - `server/managed/`
+
+### DG-78 — Repeatable Azure infrastructure and isolated environments
+
+Completed 2026-11-30. Roadmap item: [DG-78](/Roadmap/completed/DG-78-azure-infrastructure/item.md).
+
+**Shipped:** Repeatable Azure infrastructure from reviewed Bicep templates (infra/azure/): Container Apps with one production environment, PostgreSQL, registry, Key Vault with per-secret roles and five per-workload identities, the jobs; provisioned live (audit 2026-10-26) and updated only by /release through the registry release task. Docs now state that a production deployment runs and that the GitHub workflows have never run (branch wp/DG-78).
+
+**Planned vs delivered:** Azure Container Apps with one production environment instead of App Service slots and a separate test environment (owner decision 2026-10-05).; The narrower deployer role, replacing Contributor on the resource group, moved to DG-64 with its live proof in DG-456 (lead decision 2026-11-30).
+
+**Known gaps:** Live steps in DG-456: the database and Key Vault off public endpoints once IT allows a private network, a what-if against the live resource group with no changes, the monthly cost next to the owner's budget, and a /release under the narrower role.; Measured capacity for 5-10 concurrent users and sizing: DG-62.; Budget alerts: DG-81.; Separate test environment: superseded, production only (owner decision 2026-10-05).
+
+**Where the code lives:**
+
+- `infra/azure/`
+- `scripts/deploy/`
 
 ### DG-82 — Optional authenticated hosted MCP using shared policy
 

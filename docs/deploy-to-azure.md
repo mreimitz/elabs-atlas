@@ -659,7 +659,7 @@ App and job logs are in the Log Analytics workspace `log-atlas` (_Container App 
 
 These are known and not yet built or not yet verified:
 
-- Nothing here has run on Azure or GitHub. Expect to adjust details during the first setup.
+- A production deployment runs on Azure and is updated by the registry release task (`/release`), but this guide has not been followed end to end on a new resource group since; commands marked _(unverified)_ are still unverified. Expect to adjust details during a new setup. The GitHub workflows have never run: CI and Release are disabled (owner decision 2026-11-06).
 - No restore job for bulk re-import from the backup repository.
 - No alerts or budget yet: set an Azure budget alert and a failure alert for the `atlas-backup` and `atlas-migrate` jobs in the portal.
 - The health endpoints, sign-in and the AI assistant endpoint are not rate-limited at the network edge (gate G-AZURE); only Atlas's own per-key, per-person and per-process limits apply.

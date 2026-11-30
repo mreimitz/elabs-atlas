@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Atlas roadmap — organization internal platform first"
 description: "Release membership, scope and dependencies of every open roadmap item."
 tags: ["roadmap", "plan"]
-timestamp: "2026-10-27T12:46:55Z"
+timestamp: "2026-11-30T21:24:53Z"
 status: "active"
 ---
 
@@ -33,7 +33,7 @@ Internal V1 means the upcoming professional organization employee service; V2 is
 | [DG-75](../completed/DG-75-personal-diagram-copies/item.md)         | Private diagram copies, provenance, and source restrictions        | DG-73, DG-74                                                                       | planned     |
 | [DG-76](../completed/DG-76-proposal-approval-publication/item.md)   | Change proposals, owner self-approval, and atomic publication      | DG-75, DG-73                                                                       | planned     |
 | [DG-77](../completed/DG-77-version-history-compare-restore/item.md) | Full saved history, YAML comparison, and restore as a new revision | DG-74, DG-73, DG-76                                                                | planned     |
-| [DG-78](../DG-78-azure-infrastructure/item.md)            | Repeatable Azure infrastructure and isolated environments          | DG-71, DG-57                                                                       | planned     |
+| [DG-78](../completed/DG-78-azure-infrastructure/item.md)            | Repeatable Azure infrastructure and isolated environments          | DG-71, DG-57                                                                       | planned     |
 | [DG-79](../DG-79-automatic-release-deployment/item.md)    | Stable-release automatic deployment and application rollback       | DG-78, DG-61, DG-74, DG-72                                                         | planned     |
 | [DG-80](../DG-80-backup-restore/item.md)                  | Protected backups and verified one-hour/four-hour recovery         | DG-78, DG-74, DG-65                                                                | planned     |
 | [DG-81](../DG-81-managed-observability/item.md)           | Operational telemetry, audit, alerting, and service ownership      | DG-57, DG-78, DG-73                                                                | planned     |

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T21:22:01Z"
+timestamp: "2026-11-30T21:31:27Z"
 status: "active"
 ---
 
@@ -131,7 +131,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 * [DG-64-security-hardening](DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `active`
-* [DG-78-azure-infrastructure](DG-78-azure-infrastructure/item.md) — Repeatable Azure infrastructure and isolated environments · `active`
 * [DG-79-automatic-release-deployment](DG-79-automatic-release-deployment/item.md) — Stable-release automatic deployment and application rollback · `active`
 * [DG-80-backup-restore](DG-80-backup-restore/item.md) — Protected backups and verified one-hour/four-hour recovery · `active`
 * [DG-81-managed-observability](DG-81-managed-observability/item.md) — Operational telemetry, audit, alerting, and service ownership · `planned`
@@ -505,6 +504,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-75-personal-diagram-copies](completed/DG-75-personal-diagram-copies/item.md) — Private diagram copies, provenance, and source restrictions · `done`
 * [DG-76-proposal-approval-publication](completed/DG-76-proposal-approval-publication/item.md) — Change proposals, owner self-approval, and atomic publication · `done`
 * [DG-77-version-history-compare-restore](completed/DG-77-version-history-compare-restore/item.md) — Full saved history, YAML comparison, and restore as a new revision · `done`
+* [DG-78-azure-infrastructure](completed/DG-78-azure-infrastructure/item.md) — Repeatable Azure infrastructure and isolated environments · `done`
 * [DG-82-hosted-mcp-authorization](completed/DG-82-hosted-mcp-authorization/item.md) — Optional authenticated hosted MCP using shared policy · `done`
 * [DG-84-ui-card-family-catalog-shelves](completed/DG-84-ui-card-family-catalog-shelves/item.md) — Card family and catalog shelves · `done`
 * [DG-85-ui-live-hero-fingerprints](completed/DG-85-ui-live-hero-fingerprints/item.md) — Live home hero and fingerprint covers · `done`

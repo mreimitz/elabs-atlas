@@ -6,6 +6,16 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // and the bounds of `external_subject`, as the table's checks hold them.
 export const IDENTITY_PROVIDER_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 export const EXTERNAL_SUBJECT_MAX = 255;
+// Schema 104 (subjects_external_subject_text): no whitespace and no control
+// character in an external subject, the same characters the table refuses.
+export const EXTERNAL_SUBJECT_REFUSED =
+  /[\s\p{Cc}\u0080-\u009f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/u;
+/** True for an external subject the subject key accepts (schema 103, 104). */
+export const validExternalSubject = (value) =>
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= EXTERNAL_SUBJECT_MAX &&
+  !EXTERNAL_SUBJECT_REFUSED.test(value);
 // The subject key columns of an upsert: `identityProvider` absent records
 // 'entra', the column's default (a person a grant or invitation names before
 // they first sign in); `externalSubject` absent or null means the
@@ -17,9 +27,7 @@ function subjectKeyValues({ identityProvider, externalSubject }) {
         !IDENTITY_PROVIDER_PATTERN.test(identityProvider))) ||
     (externalSubject !== undefined &&
       externalSubject !== null &&
-      (typeof externalSubject !== "string" ||
-        !externalSubject.length ||
-        externalSubject.length > EXTERNAL_SUBJECT_MAX))
+      !validExternalSubject(externalSubject))
   )
     throw new StoreError("invalid-input");
   return [identityProvider ?? "entra", externalSubject ?? null];
@@ -201,6 +209,20 @@ export function identityRepositories(tx) {
             )
           ).rows[0],
         );
+      },
+    },
+    // DG-397: the Better Auth engine's own sessions (schema 105, "auth"),
+    // ended inside the Atlas logout transaction so both end, or neither.
+    identityEngine: {
+      async endSessions(userId) {
+        tx.write();
+        if (typeof userId !== "string" || !uuid.test(userId))
+          throw new StoreError("invalid-input");
+        return (
+          await tx.query('DELETE FROM "auth"."session" WHERE "userId"=$1', [
+            userId,
+          ])
+        ).rowCount;
       },
     },
     sessions: {

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { managedRoute } from "../../server/managed/routes/index.mjs";
+import { betterAuthRoutes } from "../../server/managed/identity-port/better-auth.mjs";
 import { adminRoutes } from "../../server/managed/routes/admin.mjs";
 import { statsRoutes } from "../../server/managed/routes/stats.mjs";
 import {
@@ -228,12 +229,32 @@ test("managed OpenAPI references, operation IDs and path identities are complete
  */
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze(["getStoryRenderImage"]);
 
+/**
+ * DG-397 (contract 1.25.0): the identity adapter's own routes, mounted by the
+ * adapter (app.mjs, before managedRoute), never by the managed route table.
+ * They come before any Atlas session, so they are public and their posts are
+ * same-origin only (Origin) instead of the session CSRF token. The two engine
+ * endpoints may also answer the engine's own refusal (IdentityEngineError).
+ */
+const IDENTITY_ADAPTER_PREFIX = "/api/identity/";
+const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
+  "betterAuthSignInEmail",
+  "betterAuthSignOut",
+]);
+const ENGINE_OR_ATLAS_ERROR = {
+  anyOf: [
+    { $ref: "#/components/schemas/Error" },
+    { $ref: "#/components/schemas/IdentityEngineError" },
+  ],
+};
+
 test("every protected operation has identity, policy and CSRF boundaries", () => {
   for (const op of operations) {
     const isPublic =
       op.path.startsWith("/health/") ||
       op.path === "/api/version" ||
-      ["/api/auth/login", "/api/auth/callback"].includes(op.path);
+      ["/api/auth/login", "/api/auth/callback"].includes(op.path) ||
+      op.path.startsWith(IDENTITY_ADAPTER_PREFIX);
     if (isPublic) assert.deepEqual(op.security, []);
     else {
       assert.deepEqual(
@@ -247,7 +268,16 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
       for (const code of [401, 403, 404, 503])
         assert.ok(op.responses[code], `${op.operationId}: ${code}`);
     }
-    if (["post", "put", "patch", "delete"].includes(op.method)) {
+    if (
+      ["post", "put", "patch", "delete"].includes(op.method) &&
+      op.path.startsWith(IDENTITY_ADAPTER_PREFIX)
+    ) {
+      const names = op.parameters
+        .map(resolve)
+        .filter((item) => item.in === "header" && item.required)
+        .map((item) => item.name);
+      assert.deepEqual(names, ["Origin"], op.operationId);
+    } else if (["post", "put", "patch", "delete"].includes(op.method)) {
       assert.ok(
         op.parameters
           .map(resolve)
@@ -276,8 +306,16 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
 test("x-status implemented is exactly the set of routes the managed server mounts", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
   const implemented = [];
+  const adapterOperations = [];
   for (const op of operations) {
     if (!op.path.startsWith("/api/") || op.path === "/api/version") continue;
+    // The identity adapter's routes are its own mount, never managedRoute's.
+    if (op.path.startsWith(IDENTITY_ADAPTER_PREFIX)) {
+      assert.equal(op["x-status"], "implemented", op.operationId);
+      assert.equal(managedRoute(op.path, op.method.toUpperCase()), undefined);
+      adapterOperations.push(`${op.method.toUpperCase()} ${op.path}`);
+      continue;
+    }
     const concrete = op.path.replace(/\{[^}]+\}/g, sample);
     const route = managedRoute(concrete, op.method.toUpperCase());
     if (op["x-status"] === "implemented") {
@@ -459,6 +497,11 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "PUT /api/v1/folders/{folderId}/grants",
     "PUT /api/v1/me/notification-settings",
   ]);
+  // Exactly the paths the Better Auth adapter answers other than 404.
+  assert.deepEqual(
+    adapterOperations.sort(),
+    [...betterAuthRoutes.endpoints].sort(),
+  );
   // DG-109: private copies are mounted on every hosted server (G-CAPACITY
   // copy part, 2026-10-10: no per-person limit; docs/managed-server.md).
   const copy = operations.find((op) => op.operationId === "createPrivateCopy");
@@ -2427,6 +2470,16 @@ test("errors and foundation payloads preserve precise fail-closed contract", () 
     for (const [code, raw] of Object.entries(op.responses)) {
       const response = resolve(raw);
       if (op.method === "head") assert.equal(response.content, undefined);
+      else if (
+        Number(code) >= 400 &&
+        IDENTITY_ENGINE_OPERATIONS.includes(op.operationId) &&
+        ["400", "401", "403", "429"].includes(code)
+      )
+        assert.deepEqual(
+          response.content["application/json"].schema,
+          ENGINE_OR_ATLAS_ERROR,
+          `${op.operationId} ${code}`,
+        );
       else if (Number(code) >= 400)
         assert.deepEqual(response.content["application/json"].schema, {
           $ref: "#/components/schemas/Error",

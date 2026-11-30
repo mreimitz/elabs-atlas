@@ -23,11 +23,16 @@ const identityStrings = Object.freeze({
   directoryAccess: "ATLAS_ENTRA_DIRECTORY_ACCESS",
 });
 const groupVariable = "ATLAS_ENTRA_ELIGIBILITY_GROUP_IDS";
+// DG-397: the Better Auth adapter (ATLAS_IDENTITY_PROVIDER=better-auth).
+const AUTH_SECRET_ENVIRONMENT = "ATLAS_AUTH_SECRET";
+const IDENTITY_POOL_ENVIRONMENT = "ATLAS_IDENTITY_POOL_MAX";
 /** Every variable that selects managed identity; see docs/managed-identity.md. */
 export const IDENTITY_ENVIRONMENT = Object.freeze([
   ...Object.values(identityStrings),
   groupVariable,
   ...Object.values(identityNumbers),
+  AUTH_SECRET_ENVIRONMENT,
+  IDENTITY_POOL_ENVIRONMENT,
 ]);
 /**
  * Principal (people) search for the sharing dialog (DG-74): exactly `true`
@@ -197,6 +202,24 @@ function servicesFrom(env) {
       : [];
     for (const [key, name] of Object.entries(identityNumbers))
       identity[key] = integer(env[name]);
+    // DG-397: the Better Auth adapter's own settings. Its secret is read only
+    // with that kind; its pool size, absent, is the adapter's default (3).
+    if (env.ATLAS_IDENTITY_PROVIDER === "better-auth") {
+      identity.secret = env[AUTH_SECRET_ENVIRONMENT];
+      if (present(env[IDENTITY_POOL_ENVIRONMENT]))
+        identity.poolMax = integer(env[IDENTITY_POOL_ENVIRONMENT]);
+      // Optional for this kind: absent means the adapter's default.
+      if (!present(env[identityNumbers.networkTimeoutMs]))
+        delete identity.networkTimeoutMs;
+      for (const key of [
+        "maxGraphPages",
+        "maxGraphResults",
+        "maxGraphResponseBytes",
+      ])
+        if (!present(env[identityNumbers[key]])) delete identity[key];
+      for (const key of Object.keys(identityStrings))
+        if (key !== "origin" && !present(identity[key])) delete identity[key];
+    }
     // Exactly "true"; anything else fails closed to no search.
     if (env[PRINCIPAL_SEARCH_ENVIRONMENT] === "true")
       identity.search = { enabled: true, groupReadPermission: null };

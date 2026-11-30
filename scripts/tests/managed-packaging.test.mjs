@@ -558,6 +558,8 @@ test("staged runtime contains only the allowlist and the runtime package closure
         peerDependencies: { ajv: "1" },
       }),
       "node_modules/nodemailer/package.json": pkg("nodemailer"),
+      // DG-397: the identity engine of the Better Auth adapter.
+      "node_modules/better-auth/package.json": pkg("better-auth"),
     });
     const result = await stageManagedRuntime({ outDir: output, from: source });
     assert.deepEqual(
@@ -565,6 +567,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
       [
         "ajv-formats@1.0.0",
         "ajv@1.0.0",
+        "better-auth@1.0.0",
         "jose@1.0.0",
         "nodemailer@1.0.0",
         "openid-client@1.0.0",
@@ -580,6 +583,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "dist/index.html",
       "node_modules/ajv-formats/package.json",
       "node_modules/ajv/package.json",
+      "node_modules/better-auth/package.json",
       "node_modules/jose/package.json",
       "node_modules/nodemailer/package.json",
       "node_modules/openid-client/package.json",
@@ -1200,4 +1204,63 @@ test("staged ops tree holds only the CLIs, their imports, the data files and the
     await rm(source, { recursive: true, force: true });
     await rm(output, { recursive: true, force: true });
   }
+});
+
+// DG-397 fix round 1: the runtime closure is what the server loads. A peer
+// its package marks optional is never followed, so better-auth's installed
+// client and framework peers (react, react-dom, vue and its compilers,
+// typescript, postcss, @babel/parser) stay out of the image. Pinned: a new
+// package in the image is a reviewed change to this list.
+test("the runtime package closure is exactly the pinned list, without optional peers", async () => {
+  const closure = await runtimePackageClosure(RUNTIME_DEPENDENCIES);
+  assert.deepEqual(
+    closure.map((entry) => entry.name),
+    [
+      "@better-auth/core",
+      "@better-auth/drizzle-adapter",
+      "@better-auth/kysely-adapter",
+      "@better-auth/memory-adapter",
+      "@better-auth/mongo-adapter",
+      "@better-auth/prisma-adapter",
+      "@better-auth/telemetry",
+      "@better-auth/utils",
+      "@better-fetch/fetch",
+      "@noble/ciphers",
+      "@noble/hashes",
+      "@standard-schema/spec",
+      "ajv",
+      "ajv-formats",
+      "better-auth",
+      "better-call",
+      "defu",
+      "fast-deep-equal",
+      "fast-uri",
+      "jose",
+      "json-schema-traverse",
+      "kysely",
+      "nanostores",
+      "nodemailer",
+      "oauth4webapi",
+      "openid-client",
+      "pg",
+      "pg-cloudflare",
+      "pg-connection-string",
+      "pg-int8",
+      "pg-pool",
+      "pg-protocol",
+      "pg-types",
+      "pgpass",
+      "postgres-array",
+      "postgres-bytea",
+      "postgres-date",
+      "postgres-interval",
+      "require-from-string",
+      "rou3",
+      "set-cookie-parser",
+      "split2",
+      "xtend",
+      "yaml",
+      "zod",
+    ],
+  );
 });

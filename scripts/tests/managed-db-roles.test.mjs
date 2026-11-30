@@ -291,6 +291,68 @@ test("every table of the migrations has an explicit runtime decision", () => {
   ]);
 });
 
+// DG-397 (contract D6, schema 105): the identity engine's schema "auth".
+// Every engine table the migrations create has an explicit decision, the
+// section starts from nothing, and every statement Atlas's own code runs on
+// an engine table is covered. The engine's own statements run in the
+// PostgreSQL suite (scripts/integration/managed-better-auth.test.mjs) as
+// atlas_runtime.
+test("schema auth: every engine table has an explicit runtime decision, nothing more", () => {
+  const engineTables = [
+    ...new Set(
+      [...migrationText.matchAll(/CREATE TABLE "auth"\."([A-Za-z_]+)"/g)].map(
+        (m) => m[1],
+      ),
+    ),
+  ].sort();
+  assert.deepEqual(engineTables, [
+    "account",
+    "session",
+    "user",
+    "verification",
+  ]);
+  const { engine } = grants;
+  assert.deepEqual(
+    [...Object.keys(engine.tables), ...engine.noGrant].sort(),
+    engineTables,
+  );
+  assert.deepEqual(engine.noGrant, ["verification"]);
+  assert.equal(engine.schemaUsage, true);
+  assert.deepEqual(engine.resets, [
+    "ALL ALL TABLES IN SCHEMA auth",
+    "ALL ALL SEQUENCES IN SCHEMA auth",
+    "ALL ALL FUNCTIONS IN SCHEMA auth",
+    "CREATE SCHEMA auth",
+  ]);
+  // The least the engine's routes, the bridge and Atlas's logout need.
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(engine.tables)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([table, p]) => [table, [...p].sort().join(",")]),
+    ),
+    {
+      account: "INSERT,SELECT",
+      session: "DELETE,INSERT,SELECT",
+      user: "INSERT,SELECT",
+    },
+  );
+  // Atlas's own statements on engine tables (quoted names, as the engine's).
+  const uses = [
+    ...code.matchAll(
+      /\b(SELECT\b[^;"'`]*?\bFROM|INSERT INTO|UPDATE|DELETE FROM)\s+"auth"\."([A-Za-z_]+)"/g,
+    ),
+  ];
+  assert.ok(uses.length >= 1, "the logout's engine session delete");
+  for (const [, verb, table] of uses) {
+    const kind = verb.startsWith("SELECT") ? "SELECT" : verb.split(" ")[0];
+    assert.ok(engine.tables[table]?.has(kind), `${kind} auth.${table}`);
+  }
+  // Schema public is never named for an engine table.
+  for (const table of engineTables)
+    assert.ok(!grants.tables[table], `public.${table} is not an engine table`);
+});
+
 test("personal profiles: the runtime reads, inserts and updates, never deletes or truncates", () => {
   assert.deepEqual([...grants.tables.subject_profiles].sort(), [
     "INSERT",

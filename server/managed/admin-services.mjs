@@ -629,6 +629,10 @@ export function createAdminServices(config) {
     principalSearchLimiter,
     invitationOrigin,
     invitationEmailLimit,
+    // DG-397 (DG-396 carry-over 4): the composed identity's kind, recorded
+    // as `identity_provider` of a person an invitation creates. Absent: the
+    // repository default (`entra`).
+    identityProvider,
     ...serviceConfig
   } = config;
   const mailer = mailOf({ mail: configuredMail }, directory);
@@ -1118,6 +1122,7 @@ export function createAdminServices(config) {
             tenantId,
             objectId,
             displayName,
+            identityProvider,
           });
           const locked = await lockTarget(tx, actor, state, subject.id);
           await decide(tx, actor, state, "admin.user.invite", {

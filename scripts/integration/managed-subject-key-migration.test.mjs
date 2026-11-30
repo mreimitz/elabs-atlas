@@ -165,8 +165,14 @@ async function baseTables(client) {
 
 test("subject key migration: add-only, the previous release keeps signing in, constraints refuse, dumps restore", async (t) => {
   assert.ok(KEY_FILE, "the subject key migration exists");
-  assert.equal(Number(KEY_FILE.slice(0, 3)), SUPPORTED_SCHEMA_VERSION);
   const previous = await previousRelease(t);
+  // The key migration comes right after the previous release's schema. It
+  // was the newest migration when DG-396 added it; DG-397's migrations 104
+  // and 105 follow it, so the suite migrates to the current schema and the
+  // newer records it sets aside below are every one after the previous
+  // release's.
+  assert.equal(Number(KEY_FILE.slice(0, 3)), previous.migrations.length + 1);
+  assert.ok(Number(KEY_FILE.slice(0, 3)) <= SUPPORTED_SCHEMA_VERSION);
   // The previous release's schema: every migration it ships, a prefix of
   // this checkout's directory without the key migration.
   assert.deepEqual(

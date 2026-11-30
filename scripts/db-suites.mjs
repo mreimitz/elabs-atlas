@@ -130,6 +130,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-approved-copy-switch.test.mjs",
   "scripts/integration/managed-held-directory-tokens.test.mjs",
   "scripts/integration/managed-subject-key-migration.test.mjs",
+  // DG-397: its own database, migrated from 104 to the current schema.
+  "scripts/integration/managed-better-auth.test.mjs",
   "scripts/integration/managed-presentation-kinds-migration.test.mjs",
   "scripts/integration/managed-locks.test.mjs",
   "scripts/integration/managed-comment-notifications.test.mjs",

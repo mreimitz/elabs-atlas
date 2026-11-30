@@ -782,6 +782,8 @@ function composeWith({
   // Sanitized: the decoded pepper is non-enumerable and never reported.
   const apiKeys = apiKeyPepperFrom(services?.apiKeyPepper);
   const dependencies = {};
+  // DG-397: the identity's own resources (the Better Auth engine pool).
+  let closeIdentity = () => {};
   // The one-time Public catch-up (public-catch-up.mjs), once composed.
   let publicCatchUp = null;
   let seedCatalog = async () => ({ seeded: false, skipped: true });
@@ -1001,8 +1003,35 @@ function composeWith({
           // How long session directory checks take, and whether a request
           // waited for one (directory-check entries).
           logger: (event) => logSafely(logger ?? (() => {}), event),
+          // DG-397: the Better Auth engine's own pool reaches the store's
+          // database (its schema `auth`); `seams.identityEngine` replaces
+          // the engine in tests.
+          ...(selectedIdentity.kind === "better-auth"
+            ? {
+                database: {
+                  connectionString: services.store?.connectionString,
+                  ssl:
+                    services.store?.tls === "disable"
+                      ? false
+                      : { rejectUnauthorized: true },
+                },
+                ...(seams.identityEngine
+                  ? { engine: seams.identityEngine }
+                  : {}),
+              }
+            : {}),
         });
+    closeIdentity = () => identity.close?.();
     dependencies.identity = identityAdapter(identity, identityConfig);
+    // Contract D1 `routes`: the adapter's own paths, mounted by app.mjs
+    // before every other /api route (the development sign-in mounts its
+    // routes through its harness instead).
+    if (!provider && selectedIdentity.routes)
+      dependencies.identityRoutes = Object.freeze({
+        prefix: selectedIdentity.routes.prefix,
+        handle: ({ req, res, requestId }) =>
+          selectedIdentity.routes.handle({ req, res, identity, requestId }),
+      });
     // DG-333 "Served skill": the Atlas skills for an MCP client, stamped with the tool
     // contract version and this release: the settings MCP tab downloads them
     // (GET /api/v1/mcp-skills, one skill or all at once) and a connected assistant reads
@@ -1233,6 +1262,9 @@ function composeWith({
         mail,
         administratorEvidence,
         principalSearchLimiter,
+        // DG-397 (DG-396 carry-over 4): a person a grant creates is recorded
+        // under the composed provider, so their sign-in matches the key.
+        identityProvider: selectedIdentity.kind,
         // Owner decision 2026-10-11 (DG-133): the sharing email links the
         // configured public origin, like the invitation email.
         shareEmailOrigin: identityConfig.origin,
@@ -1840,6 +1872,9 @@ function composeWith({
           ...serviceConfig,
           administratorEvidence,
           credentialRevocations,
+          // DG-397 (DG-396 carry-over 4): a person an invitation creates is
+          // recorded under the composed provider.
+          identityProvider: selectedIdentity.kind,
           // DG-130 invitations: the same directory as sign-in and sharing.
           directory: identity.principals,
           mail,
@@ -2163,9 +2198,11 @@ function composeWith({
       // and the feedback worker stop next; a prebuilt seam store belongs to
       // its caller.
       eventHub?.close();
-      closing ??= Promise.all([dailyJobs.stop(), feedbackWorker?.stop()]).then(
-        () => (ownsStore ? store.close?.() : undefined),
-      );
+      closing ??= Promise.all([
+        dailyJobs.stop(),
+        feedbackWorker?.stop(),
+        Promise.resolve().then(() => closeIdentity()),
+      ]).then(() => (ownsStore ? store.close?.() : undefined));
       return closing.catch(() => {});
     },
   };

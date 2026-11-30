@@ -1034,6 +1034,10 @@ export function createFolderServices(config) {
       shareEmailLimit,
       // DG-276: the inbox notifier (notification-services.mjs), optional.
       notifier = null,
+      // DG-397 (DG-396 carry-over 4): the composed identity's kind, recorded
+      // as `identity_provider` of a person a grant creates. Absent: the
+      // repository default (`entra`).
+      identityProvider,
     } = config,
     c = createServiceContext(config),
     // DG-403: the mail port (mail.mjs); without one, today's Graph send
@@ -1440,6 +1444,7 @@ export function createFolderServices(config) {
           tenantId: settings.tenantId,
           objectId,
           displayName: e.displayName,
+          identityProvider,
         });
         // Invitation evidence holds only while the invitation is active now.
         await requireActiveInvitation(tx, subject.id, e);
@@ -2692,6 +2697,7 @@ export function createFolderServices(config) {
         tenantId: settings.tenantId,
         objectId,
         displayName: e.displayName,
+        identityProvider,
       });
       await requireActiveInvitation(tx, subject.id, e);
       if (subject.suspendedAt != null) {
@@ -2863,6 +2869,7 @@ export function createFolderServices(config) {
             tenantId: settings.tenantId,
             objectId,
             displayName: e.displayName,
+            identityProvider,
           });
           await requireActiveInvitation(tx, subject.id, e);
           subjects.push(subject);

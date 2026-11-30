@@ -188,6 +188,9 @@ export async function writeReleaseIcons({ from = root, outDir, palette }) {
 export const RUNTIME_DEPENDENCIES = Object.freeze([
   "ajv",
   "ajv-formats",
+  // DG-397: the Better Auth identity adapter (identity-port/better-auth.mjs),
+  // MIT, pinned exactly.
+  "better-auth",
   // DG-403: the smtp mail adapter (server/managed/mail-smtp.mjs), MIT-0.
   "nodemailer",
   "openid-client",
@@ -777,9 +780,14 @@ async function packageDirectory(name, fromDirectory, boundary) {
 
 /**
  * Production closure of `names` resolved with Node's lookup rules from the
- * installed tree (pnpm's isolated layout included). Optional and peer
- * dependencies are included only when installed. Two versions of one package
- * name cannot be flattened safely, so they fail the build.
+ * installed tree (pnpm's isolated layout included). Optional dependencies and
+ * required peers are included only when installed. A peer its package marks
+ * optional (`peerDependenciesMeta`) is never followed: the package works
+ * without it, and an installed one is there for another consumer (DG-397:
+ * better-auth's optional peers react, vue, next, svelte, drizzle and the
+ * rest are client or framework integrations the server never loads; pg, the
+ * one it does load, is a runtime dependency of its own). Two versions of one
+ * package name cannot be flattened safely, so they fail the build.
  */
 export async function runtimePackageClosure(names, { from = root } = {}) {
   const boundary = await realpath(resolve(from));
@@ -815,7 +823,11 @@ export async function runtimePackageClosure(names, { from = root } = {}) {
       ...manifest.optionalDependencies,
       ...manifest.peerDependencies,
     }))
-      pending.push({ name: dependency, from: directory, required: false });
+      if (
+        manifest.optionalDependencies?.[dependency] !== undefined ||
+        manifest.peerDependenciesMeta?.[dependency]?.optional !== true
+      )
+        pending.push({ name: dependency, from: directory, required: false });
   }
   return [...closure.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -1229,7 +1241,11 @@ export const OPS_DATA_FILES = Object.freeze([
 ]);
 
 /** Third-party packages the operator CLIs import (the runtime's set). */
-export const OPS_DEPENDENCIES = RUNTIME_DEPENDENCIES;
+// DG-397: the operator CLIs never sign anyone in, so the identity engine
+// (better-auth) stays out of the operations image.
+export const OPS_DEPENDENCIES = Object.freeze(
+  RUNTIME_DEPENDENCIES.filter((name) => name !== "better-auth"),
+);
 
 /**
  * Where an imported file of the operator CLIs may come from: the CLIs

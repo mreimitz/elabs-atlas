@@ -853,9 +853,13 @@ test("every managed write transaction site is gated or a reviewed identity exemp
       // dev-identity.mjs (pnpm dev:managed only, never staged into the image)
       // signs in with the same reviewed identity-layer sites; session-issue.mjs
       // is the session issuance both sign-in providers share.
+      // identity-port/better-auth.mjs (DG-397) starts and consumes its
+      // sign-in attempts with the same reviewed identity-layer sites; its
+      // sessions come from session-issue.mjs too.
       if (
         file === "identity.mjs" ||
         file === "dev-identity.mjs" ||
+        file === "identity-port/better-auth.mjs" ||
         file === "session-issue.mjs"
       ) {
         const reasons = identityExemptions.filter(([p]) => p.test(args));
@@ -1115,6 +1119,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // Sign-in start and attempt consumption; its sessions come from
     // session-issue.mjs like the Entra identity's.
     "dev-identity.mjs": 2,
+    // DG-397: the Better Auth adapter's sign-in start and attempt
+    // consumption (reviewed identity exemptions above).
+    "identity-port/better-auth.mjs": 2,
     // The document export record (DG-141) and the DG-226 story PDF record
     // (recordStoryPdf); each gates directly with c.authenticate(tx).
     "export-records.mjs": 2,
@@ -1256,8 +1263,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // DG-309 added two: the release start's marking and the fix notice claim
   // give-back. DG-319 added one: the project tag adoption. DG-339 added
   // two: the access mark pruning and the release announcement. DG-403 added
-  // one: the daily job ledger's day record.
-  assert.equal(exempted.length, 35);
+  // one: the daily job ledger's day record. DG-397 added two: the Better
+  // Auth adapter's sign-in attempt start and consumption.
+  assert.equal(exempted.length, 37);
 });
 
 test("evidence time is taken before the first directory request", async () => {

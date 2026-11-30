@@ -33,9 +33,40 @@ export function parseRuntimeGrants(text) {
   const functions = [];
   const resets = [];
   let schemaUsage = false;
+  // DG-397: the identity engine's schema "auth" (schema 105), kept apart so
+  // the public maps stay what the PostgreSQL suite compares with schema
+  // public; table-level grants only, no column, sequence or function grant.
+  const engine = {
+    tables: {},
+    noGrant: [...text.matchAll(/^-- auth\.([a-z_]+): no privilege\.$/gm)]
+      .map((match) => match[1])
+      .sort(),
+    resets: [],
+    schemaUsage: false,
+  };
   for (const statement of statements) {
     let match;
     if (
+      (match = statement.match(
+        /^REVOKE (ALL|CREATE) ON (ALL TABLES IN SCHEMA auth|ALL SEQUENCES IN SCHEMA auth|ALL FUNCTIONS IN SCHEMA auth|SCHEMA auth) FROM atlas_runtime$/,
+      ))
+    )
+      engine.resets.push(`${match[1]} ${match[2]}`);
+    else if (statement === "GRANT USAGE ON SCHEMA auth TO atlas_runtime")
+      engine.schemaUsage = true;
+    else if (
+      (match = statement.match(
+        /^GRANT ([A-Z, ]+) ON auth\.(?:"([a-z]+)"|([a-z_]+)) TO atlas_runtime$/,
+      ))
+    ) {
+      const table = match[2] ?? match[3];
+      const privileges = match[1].split(",").map((p) => p.trim());
+      if (privileges.some((p) => !TABLE_PRIVILEGES.has(p)))
+        throw new Error(`Unexpected table privilege in: ${statement}`);
+      if (engine.tables[table])
+        throw new Error(`Table granted twice: auth.${table}`);
+      engine.tables[table] = new Set(privileges);
+    } else if (
       (match = statement.match(
         /^REVOKE (ALL|CREATE) ON (ALL TABLES IN SCHEMA public|ALL SEQUENCES IN SCHEMA public|ALL FUNCTIONS IN SCHEMA public|SCHEMA public) FROM atlas_runtime$/,
       ))
@@ -75,6 +106,7 @@ export function parseRuntimeGrants(text) {
     noGrant,
     resets,
     schemaUsage,
+    engine,
   };
 }
 

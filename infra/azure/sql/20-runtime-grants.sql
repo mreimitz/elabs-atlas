@@ -518,3 +518,31 @@ GRANT UPDATE (last_day) ON public.scheduled_job_days TO atlas_runtime;
 GRANT EXECUTE ON FUNCTION public.valid_catalog_descriptor(text, text) TO atlas_runtime;
 GRANT EXECUTE ON FUNCTION public.canonical_catalog_json(jsonb) TO atlas_runtime;
 GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;
+
+-- The Better Auth identity engine's schema "auth" (DG-397, schema 105,
+-- server/managed/identity-port/better-auth.mjs). The engine connects as
+-- atlas_runtime with search_path "auth"; the migrator owns the schema and
+-- its tables, and the engine never runs its own migration. The section
+-- starts from nothing like the public one, so a repeated run converges.
+-- What the engine does with the routes Atlas mounts (sign-in with email and
+-- password, sign-out, get-session) and with the bridge: reads the user and
+-- its credential account, creates a short session, reads it and deletes it
+-- (sign-out, the bridge's end of the engine session, an expired session
+-- found by get-session). Atlas's logout deletes the person's engine
+-- sessions in its own transaction (repositories/identity.mjs
+-- identityEngine.endSessions). The owner account (test means until the
+-- setup wizard, DG-401) inserts one user and one credential account.
+-- No UPDATE (session refresh is off; no route changes a user or an
+-- account), no DELETE of a user or an account (removing an engine account
+-- is an operator action as the migrator; ON DELETE CASCADE ends its
+-- sessions), no TRUNCATE, nothing on verification (no route the engine
+-- answers reads or writes it).
+REVOKE ALL ON ALL TABLES IN SCHEMA auth FROM atlas_runtime;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA auth FROM atlas_runtime;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA auth FROM atlas_runtime;
+REVOKE CREATE ON SCHEMA auth FROM atlas_runtime;
+GRANT USAGE ON SCHEMA auth TO atlas_runtime;
+GRANT SELECT, INSERT ON auth."user" TO atlas_runtime;
+GRANT SELECT, INSERT ON auth.account TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON auth.session TO atlas_runtime;
+-- auth.verification: no privilege.

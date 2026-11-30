@@ -3,8 +3,8 @@ import { objectIdPattern } from "./identity-config.mjs";
 import { IdentityError } from "./identity-errors.mjs";
 import { COOKIE_NAMES } from "./routes/transport.mjs";
 import {
-  EXTERNAL_SUBJECT_MAX,
   IDENTITY_PROVIDER_PATTERN,
+  validExternalSubject,
 } from "./repositories/identity.mjs";
 
 /**
@@ -142,10 +142,7 @@ export function createSessionIssuance({
     if (
       typeof objectId !== "string" ||
       !objectIdPattern.test(objectId) ||
-      (externalSubject !== null &&
-        (typeof externalSubject !== "string" ||
-          !externalSubject.length ||
-          externalSubject.length > EXTERNAL_SUBJECT_MAX)) ||
+      (externalSubject !== null && !validExternalSubject(externalSubject)) ||
       typeof returnPath !== "string"
     )
       throw authenticationRequired();
@@ -197,6 +194,16 @@ export function createSessionIssuance({
           if (error?.code === "conflict") throw authenticationRequired();
           throw error;
         }
+        // DG-397 (DG-396 carry-over 1): a known row keeps the provider and
+        // external subject it was created with; a proof from another
+        // provider, or of another external subject, for the same object ID
+        // is not this person's sign-in. Refused, nothing written (the
+        // transaction rolls the display name back).
+        if (
+          (subject.identityProvider ?? "entra") !== provider ||
+          (subject.externalSubject ?? null) !== externalSubject
+        )
+          throw authenticationRequired();
         // Same exclusive policy lock as revokeSubject: evidence obtained
         // before a recorded revocation cannot create a session after it.
         if (

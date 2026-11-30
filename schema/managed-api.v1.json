@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.24.0",
+    "version": "1.25.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -16151,6 +16151,320 @@
         "description": ""
       }
     },
+    "/api/identity/better-auth/sign-in/email": {
+      "post": {
+        "operationId": "betterAuthSignInEmail",
+        "summary": "betterAuthSignInEmail",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "The engine's body; at least these two members.",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 320
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in to the engine: its session cookie is set and the browser continues to the bridge.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The engine's session cookie `__Secure-atlas-engine.session_token` (Secure, HttpOnly, SameSite=Lax, Path=/api/identity/better-auth/), set on a sign-in and cleared on a sign-out; never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The engine's own answer; Atlas does not shape it."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Atlas: a body over 16384 bytes (invalid-request). The engine: a body it refuses. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The engine refused the credentials; no cookie is set. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Atlas: csrf-invalid (the same-origin rule above). The engine: a refusal of its own. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "description": "The engine's own sign-in rate limit. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-397 (contract 1.25.0). Email and password sign-in to the Better Auth engine; until DG-397's sign-in page lands, the page that beginLogin sends a better-auth deployment to posts here. Public sign-up is off; the minimum password length is 12. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. The engine also checks the origin of a request that carries a cookie. The Better Auth engine (better-auth, pinned in package.json) owns this request and response body and its own error bodies (`{code, message}`); Atlas forwards the body (at most 16384 bytes) and only the Cookie, Content-Type, Origin and User-Agent headers, and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (the adapter's route mount, before every other /api route); with another provider the path is not an Atlas route."
+      }
+    },
+    "/api/identity/better-auth/sign-out": {
+      "post": {
+        "operationId": "betterAuthSignOut",
+        "summary": "betterAuthSignOut",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The engine session of the request's engine cookie is ended and the cookie cleared.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "The engine's session cookie `__Secure-atlas-engine.session_token` (Secure, HttpOnly, SameSite=Lax, Path=/api/identity/better-auth/), set on a sign-in and cleared on a sign-out; never an Atlas cookie.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The engine's own answer; Atlas does not shape it."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Atlas: a body over 16384 bytes (invalid-request). The engine: a body it refuses. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The engine refused the credentials; no cookie is set. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Atlas: csrf-invalid (the same-origin rule above). The engine: a refusal of its own. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "description": "The engine's own sign-in rate limit. An Atlas refusal has the managed Error body; an engine refusal has the engine's (IdentityEngineError).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdentityEngineError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine endpoint (contract D6); proves who signs in, grants no Atlas authority. The Atlas session comes only from the bridge and GET /api/auth/callback.",
+        "description": "DG-397 (contract 1.25.0). Ends the engine's own session. It is not the Atlas sign-out: POST /api/auth/logout ends the Atlas session and, in the same transaction, the person's engine sessions. Same-origin only, instead of the session CSRF token (there is no Atlas session yet): exactly one Origin, the configured origin, and Sec-Fetch-Site same-origin when the browser sends it; anything else is 403 csrf-invalid before the engine sees the request. The engine also checks the origin of a request that carries a cookie. The Better Auth engine (better-auth, pinned in package.json) owns this request and response body and its own error bodies (`{code, message}`); Atlas forwards the body (at most 16384 bytes) and only the Cookie, Content-Type, Origin and User-Agent headers, and returns the engine's status, Content-Type and Set-Cookie with Cache-Control no-store. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth (the adapter's route mount, before every other /api route); with another provider the path is not an Atlas route."
+      }
+    },
+    "/api/identity/better-auth/bridge": {
+      "get": {
+        "operationId": "betterAuthBridge",
+        "summary": "betterAuthBridge",
+        "security": [],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-397",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "description": "The state of this browser's login attempt (beginLogin). No other query member is accepted.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Location: GET /api/auth/callback with a code (valid for 60 seconds, HMAC under ATLAS_AUTH_SECRET) naming the state, the login binding cookie and the engine user, plus the state. The engine session it read is ended first, so an engine session never outlives a sign-in. Sets no cookie.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-auth-protocol-exception": "Identity engine bridge (contract D6): turns the engine session and this browser's login binding cookie (__Host-atlas_login) into a one-time callback code; no domain authority.",
+        "description": "DG-397 (contract 1.25.0). Answered by the Better Auth adapter itself, not the engine. Needs the engine session cookie and the login binding cookie of the same browser; a missing or invalid one, an unknown state, or another query member is 401 authentication-required without a cookie change. A GET without a side effect on Atlas data; it ends the engine session it reads. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth; any other path under /api/identity/better-auth/ than this one and the two engine endpoints answers 404 (the engine's GET get-session among them: its answer carries the engine session token)."
+      }
+    },
     "/api/v1/publications/{publicationId}/assets/{assetId}/content": {
       "get": {
         "operationId": "getPublicationsAssetBytes",
@@ -25819,6 +26133,30 @@
         "format": "uuid",
         "description": "Server-generated UUID. Immutable across renames and moves; never a filesystem path or email.",
         "maxLength": 4096
+      },
+      "IdentityEngineError": {
+        "type": "object",
+        "description": "DG-397 (contract 1.25.0): a refusal the Better Auth engine answers itself on its own endpoints (betterAuthSignInEmail, betterAuthSignOut). The engine owns the shape; Atlas passes it through unchanged and adds no member. Never on any other operation.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "maxProperties": 16,
+        "additionalProperties": {
+          "description": "A member the engine adds; any JSON value."
+        }
       },
       "Error": {
         "type": "object",
@@ -45837,7 +46175,15 @@
           "reason": "Browser sign-in and the cookie session's CSRF token; an MCP client authenticates with a personal API key instead.",
           "decided": "2026-11-08",
           "decision": "DG-330 seed exclusion list (item intake 2026-11-08); not a separate owner answer",
-          "operations": ["getCsrf", "beginLogin", "finishLogin", "logout"]
+          "operations": [
+            "getCsrf",
+            "beginLogin",
+            "finishLogin",
+            "logout",
+            "betterAuthSignInEmail",
+            "betterAuthSignOut",
+            "betterAuthBridge"
+          ]
         },
         {
           "family": "health",

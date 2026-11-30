@@ -550,6 +550,8 @@ test("administration shares one administrator group seam and one credential revo
     "clock",
     "credentialRevocations",
     "directory",
+    // DG-397: the composed identity's kind, recorded for an invitee.
+    "identityProvider",
     // DG-309: the invitation email limit is shared with the feedback fix
     // notice email.
     "invitationEmailLimit",
@@ -761,6 +763,79 @@ test("personal API keys and hosted MCP share the composition's one credential re
       assert.equal(typeof without.dependencies[name].health, "function");
     await without.close();
   }
+});
+
+// DG-397 fix round 1: over HTTP through createManagedServer, an allowlisted
+// path under /api/identity/better-auth/ reaches the adapter (and so the
+// engine), any other path there answers 404 without reaching the engine,
+// and the mount sits before managedRoute: an unauthenticated POST without a
+// CSRF token is answered by the engine, not refused as a managed route.
+test("better-auth routes over HTTP: allowlisted paths reach the adapter, others 404, mounted before managed routes", async (t) => {
+  const { betterAuthInput, fakeBetterAuthEngine } =
+    await import("./helpers/better-auth-fake.mjs");
+  const engine = fakeBetterAuthEngine();
+  const seen = [];
+  const handle = engine.handle;
+  engine.handle = async (request) => {
+    seen.push(`${request.method} ${new URL(request.url).pathname}`);
+    return handle(request);
+  };
+  const composed = composeManagedServices({
+    services: {
+      identity: betterAuthInput(),
+      identityProvider: "better-auth",
+      cursorKeys,
+    },
+    seams: { ...recordingSeams().seams, identityEngine: engine },
+  });
+  t.after(() => composed.close());
+  const call = await serveComposed(t, composed.dependencies);
+  const post = {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: betterAuthInput().origin,
+    },
+    body: "{}",
+  };
+  const signIn = await call("/api/identity/better-auth/sign-in/email", post);
+  assert.equal(signIn.status, 200);
+  assert.deepEqual(signIn.json, { ok: true });
+  assert.equal(signIn.headers["cache-control"], "no-store");
+  assert.equal(
+    (await call("/api/identity/better-auth/sign-out", post)).status,
+    200,
+  );
+  assert.deepEqual(seen, [
+    "POST /api/identity/better-auth/sign-in/email",
+    "POST /api/identity/better-auth/sign-out",
+  ]);
+  for (const [path, options] of [
+    ["/api/identity/better-auth/sign-up/email", post],
+    ["/api/identity/better-auth/get-session", {}],
+    ["/api/identity/better-auth/sign-in/email", {}],
+  ]) {
+    const answer = await call(path, options);
+    // The adapter's own 404, not a managed route's.
+    assert.equal(answer.status, 404, path);
+    assert.deepEqual(answer.json, {
+      error: "Resource was not found.",
+      code: "not-found",
+      requestId: answer.headers["x-request-id"],
+    });
+  }
+  // A cross-site form post is refused by the adapter, before the engine.
+  const crossSite = await call("/api/identity/better-auth/sign-in/email", {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      origin: "https://evil.example",
+    },
+    body: "email=a%40b.test&password=x",
+  });
+  assert.equal(crossSite.status, 403);
+  assert.equal(crossSite.json.code, "csrf-invalid");
+  assert.equal(seen.length, 2, "a refused request never reaches the engine");
 });
 
 /** A served composition: readiness probes stubbed true, nothing else changed. */
@@ -1131,4 +1206,42 @@ test("composition wires the story readiness report over a resolution with check 
     },
   });
   assert.equal(without.dependencies.storyReadiness, undefined);
+});
+
+// DG-397 (DG-396 carry-over 4): a person a grant or an invitation creates is
+// recorded under the composed provider; the adapter's routes are mounted.
+test("grants and invitations record the composed identity provider", async () => {
+  const { betterAuthInput, fakeBetterAuthEngine } =
+    await import("./helpers/better-auth-fake.mjs");
+  const configOf = (calls, name) =>
+    calls.find((call) => call.name === name).config;
+  const entra = recordingSeams();
+  const composedEntra = composeManagedServices({
+    services: { identity: configInput, cursorKeys },
+    seams: entra.seams,
+  });
+  assert.equal(configOf(entra.calls, "folder").identityProvider, "entra");
+  assert.equal(configOf(entra.calls, "admin").identityProvider, "entra");
+  assert.equal(composedEntra.dependencies.identityRoutes, undefined);
+  const better = recordingSeams();
+  const composed = composeManagedServices({
+    services: {
+      identity: betterAuthInput(),
+      identityProvider: "better-auth",
+      cursorKeys,
+    },
+    seams: { ...better.seams, identityEngine: fakeBetterAuthEngine() },
+  });
+  assert.equal(composed.status.identity, "configured");
+  assert.equal(
+    configOf(better.calls, "folder").identityProvider,
+    "better-auth",
+  );
+  assert.equal(configOf(better.calls, "admin").identityProvider, "better-auth");
+  assert.equal(
+    composed.dependencies.identityRoutes.prefix,
+    "/api/identity/better-auth/",
+  );
+  await composed.close();
+  await composedEntra.close();
 });

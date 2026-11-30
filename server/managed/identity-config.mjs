@@ -224,6 +224,136 @@ function validate(input, development) {
     throw new IdentityError("identity-unavailable");
   }
 }
+/**
+ * DG-397: the organization identifier of a Better Auth deployment until the
+ * setup wizard (DG-401) records the real one. A named placeholder, never an
+ * environment key (owner decision): every Better Auth deployment before
+ * DG-401 is the same one organization.
+ */
+export const BETTER_AUTH_ORGANIZATION_PLACEHOLDER =
+  "a7a50000-0000-4000-8000-000000000001";
+/**
+ * DG-397: the one eligibility "group" of a Better Auth deployment, which only
+ * the owner account holds. The engine has no groups; this fixed ID lets the
+ * shared session layer verify persisted owner evidence during an outage
+ * exactly as it verifies group evidence (directory.mjs
+ * `persistedEligibilityBasis`). Never offered to people search or grants
+ * (the adapter has neither groups nor search).
+ */
+export const BETTER_AUTH_OWNER_GROUP = "a7a50000-0000-4000-8000-0000000000a0";
+// ATLAS_AUTH_SECRET: the engine's secret and the bridge-code key.
+const AUTH_SECRET_MIN = 32;
+const AUTH_SECRET_MAX = 1024;
+
+/**
+ * The Better Auth adapter's validation (identity-port/better-auth.mjs). The
+ * session rules are the same as Entra's (the four session numbers, the
+ * revocation limits and the evidence reuse); there is no client, group or
+ * Graph setting, the organization is the placeholder, and `secret`
+ * (ATLAS_AUTH_SECRET, 32 to 1024 characters) and `poolMax`
+ * (ATLAS_IDENTITY_POOL_MAX, 1 to 10, absent 3) are its own. An Entra
+ * setting given beside it (tenant, client, groups) is refused, so a mixed
+ * configuration never starts.
+ */
+export function validateBetterAuthIdentityConfig(input) {
+  try {
+    if (!input) throw 0;
+    for (const name of [
+      "tenantId",
+      "clientId",
+      "clientSecret",
+      "membershipMode",
+      "readinessObjectId",
+      "directoryAccess",
+    ])
+      if (input[name] !== undefined && input[name] !== "") throw 0;
+    if (Array.isArray(input.eligibilityGroupIds)) {
+      if (input.eligibilityGroupIds.length) throw 0;
+    } else if (input.eligibilityGroupIds !== undefined) throw 0;
+    const origin = new URL(input.origin);
+    const callback = new URL(input.callbackUrl);
+    if (
+      origin.protocol !== "https:" ||
+      origin.origin !== input.origin ||
+      origin.username ||
+      origin.password ||
+      callback.href !== `${origin.origin}/api/auth/callback`
+    )
+      throw 0;
+    if (
+      typeof input.secret !== "string" ||
+      input.secret.length < AUTH_SECRET_MIN ||
+      input.secret.length > AUTH_SECRET_MAX ||
+      /[\s\p{Cc}]/u.test(input.secret)
+    )
+      throw 0;
+    const poolMax = input.poolMax ?? 3;
+    if (!integer(poolMax, 10)) throw 0;
+    for (const [name, max] of Object.entries({
+      absoluteSessionMs: 604800000,
+      idleSessionMs: 604800000,
+      evidenceMaxAgeMs: 300000,
+      attemptTtlMs: 900000,
+    }))
+      if (!integer(input[name], max)) throw 0;
+    const networkTimeoutMs = input.networkTimeoutMs ?? 10000;
+    if (!integer(networkTimeoutMs, 30000)) throw 0;
+    if (input.idleSessionMs > input.absoluteSessionMs) throw 0;
+    const recheckWindowMs =
+      input.recheckWindowMs ?? REVOCATION_LIMITS.recheckWindowMs;
+    const outageGraceMs =
+      input.outageGraceMs ?? REVOCATION_LIMITS.outageGraceMs;
+    const sessionEvidenceReuseMs =
+      input.sessionEvidenceReuseMs ?? SESSION_EVIDENCE_REUSE.reuseMs;
+    if (
+      !Number.isSafeInteger(sessionEvidenceReuseMs) ||
+      sessionEvidenceReuseMs < 0 ||
+      sessionEvidenceReuseMs > SESSION_EVIDENCE_REUSE.reuseMs ||
+      !integer(recheckWindowMs, REVOCATION_LIMITS.recheckWindowMs) ||
+      !Number.isSafeInteger(outageGraceMs) ||
+      outageGraceMs < 0 ||
+      outageGraceMs > REVOCATION_LIMITS.outageGraceMs ||
+      input.evidenceMaxAgeMs > recheckWindowMs
+    )
+      throw 0;
+    const config = Object.freeze({
+      origin: input.origin,
+      callbackUrl: input.callbackUrl,
+      secret: input.secret,
+      poolMax,
+      tenantId: BETTER_AUTH_ORGANIZATION_PLACEHOLDER,
+      absoluteSessionMs: input.absoluteSessionMs,
+      idleSessionMs: input.idleSessionMs,
+      evidenceMaxAgeMs: input.evidenceMaxAgeMs,
+      attemptTtlMs: input.attemptTtlMs,
+      networkTimeoutMs,
+      recheckWindowMs,
+      outageGraceMs,
+      sessionEvidenceReuseMs,
+      directoryAccess: "application",
+      eligibilityGroupIds: Object.freeze([BETTER_AUTH_OWNER_GROUP]),
+      // No people search: the engine has no directory to search.
+      search: Object.freeze({
+        enabled: false,
+        groupReadPermission: null,
+        queryCodepoints: 128,
+        queryBytes: 512,
+        defaultLimit: 20,
+        maxLimit: 100,
+        maxCandidatePages: 2,
+        maxCandidates: 100,
+        maxUserInspections: 100,
+        concurrency: 4,
+        maxAggregateBytes: 16777216,
+      }),
+    });
+    validated.add(config);
+    return config;
+  } catch {
+    throw new IdentityError("identity-unavailable");
+  }
+}
+
 export function requireIdentityConfig(config) {
   if (!validated.has(config)) throw new IdentityError("identity-unavailable");
   return config;

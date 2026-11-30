@@ -14,7 +14,11 @@ import { IdentityError } from "../identity-errors.mjs";
  */
 
 /** The registered adapter kinds. `better-auth` joins with DG-397. */
-export const IDENTITY_PROVIDER_KINDS = Object.freeze(["entra", "development"]);
+export const IDENTITY_PROVIDER_KINDS = Object.freeze([
+  "entra",
+  "development",
+  "better-auth",
+]);
 
 /** What a directory may or may not offer; the UI hides what is false. */
 export const IDENTITY_CAPABILITIES = Object.freeze([

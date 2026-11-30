@@ -1091,3 +1091,26 @@ test("automatic sign-in: no picker, straight to the real callback, one real sess
   assert.equal(await h.provider.hasSession(undefined), false);
   assert.equal(await h.provider.hasSession("not a token"), false);
 });
+
+test("migration 104 relabels the development tenant's 'entra' rows before the subject key becomes immutable", () => {
+  // DG-397 fix round 1 (the DG-396 carry-over 1): rows a development
+  // database created before schema 103 read 'entra', the sign-in issues
+  // them as 'development' and refuses a different provider, and the
+  // trigger subjects_key_immutable blocks a later repair. The relabel names
+  // exactly this module's fixed tenant and runs before the trigger exists.
+  const sql = readFileSync(
+    join(root, "server/managed/migrations/104-subject-key-guards.sql"),
+    "utf8",
+  ).replace(/--[^\n]*/g, "");
+  const relabel = sql.match(
+    /UPDATE public\.subjects SET identity_provider = 'development'\s+WHERE tenant_id = '([0-9a-f-]{36})'\s+AND identity_provider = 'entra';/,
+  );
+  assert.ok(relabel, "migration 104 relabels the development tenant's rows");
+  assert.equal(relabel[1], DEVELOPMENT_TENANT_ID);
+  assert.ok(
+    relabel.index < sql.indexOf("CREATE TRIGGER subjects_key_immutable"),
+    "the relabel runs before the immutable-key trigger exists",
+  );
+  // The only row-changing statement of the migration.
+  assert.equal(sql.match(/^\s*(UPDATE|DELETE|INSERT)\s/gm).length, 1);
+});

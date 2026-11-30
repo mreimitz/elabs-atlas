@@ -29,8 +29,14 @@ import {
 } from "../../server/managed/identity.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import {
+  betterAuthInput,
+  fakeBetterAuthEngine,
+  withEngineSessions,
+} from "./helpers/better-auth-fake.mjs";
+import {
   IDENTITY_CAPABILITIES,
   IDENTITY_PROVIDER_KINDS,
+  betterAuthIdentityAdapter,
   entraIdentityAdapter,
   identityProviderKind,
   isIdentityAdapter,
@@ -98,7 +104,7 @@ function faulty(directory, flags) {
 // The harness store plus active invitations (DG-130): `invite` records a
 // known subject row with an active invitation, as the administration
 // service does before the person first signs in.
-function invitationStore(store) {
+function invitationStore(store, identityProvider = "entra") {
   const invited = new Set();
   // As PostgreSQL reads it: `invited` is derived from the invitation rows on
   // every read of a subject, never stored on the subject itself.
@@ -126,6 +132,10 @@ function invitationStore(store) {
         objectId,
         displayName: "Invited person",
         eligibilityRevokedAt: null,
+        // DG-397: as the administration service records it, under the
+        // composed identity's kind (DG-396 carry-over 4).
+        identityProvider,
+        externalSubject: null,
       });
     },
   };
@@ -343,7 +353,7 @@ function developmentFixture() {
   let now = Date.UTC(2026, 10, 2, 8, 0, 0);
   const clock = () => now;
   const flags = {};
-  const store = invitationStore(memoryStore(clock));
+  const store = invitationStore(memoryStore(clock), "development");
   const provider = createDevelopmentIdentityProvider({
     env: { ATLAS_DEV_IDENTITY: "1" },
     listenHost: "127.0.0.1",
@@ -421,6 +431,82 @@ function developmentFixture() {
   };
 }
 
+// DG-397: the Better Auth adapter over an engine in memory (the real engine
+// runs in scripts/integration/managed-better-auth.test.mjs). The owner
+// account is the person; an invitee is an engine account without owner.
+function betterAuthFixture() {
+  let now = Date.UTC(2026, 10, 2, 8, 0, 0);
+  const clock = () => now;
+  const flags = {};
+  const engine = fakeBetterAuthEngine();
+  const store = withEngineSessions(
+    invitationStore(memoryStore(clock), "better-auth"),
+    engine,
+  );
+  const config = betterAuthIdentityAdapter.validateConfig(betterAuthInput());
+  const identity = assembleIdentity({
+    kind: betterAuthIdentityAdapter.kind,
+    config,
+    store,
+    clock,
+    readinessCacheMs: 0,
+    create: (options) => {
+      const parts = betterAuthIdentityAdapter.create({ ...options, engine });
+      return { ...parts, directory: faulty(parts.directory, flags) };
+    },
+  });
+  const owner = engine.addUser({ atlasOwner: true, name: "Olive Owner" });
+  async function begin(returnPath = "/", objectId = owner) {
+    const login = await identity.beginLogin({ returnPath });
+    const state = new URL(login.authorizationUrl).searchParams.get("state");
+    const bindingToken = login.cookies[0].value;
+    const callbackUrl = await identity.betterAuth.bridge({
+      state,
+      bindingToken,
+      headers: engine.signIn(objectId).headers,
+    });
+    return { callbackUrl, bindingToken, login };
+  }
+  const signInAs = async (objectId) =>
+    identity.completeLogin(await begin("/", objectId));
+  return {
+    kind: "better-auth",
+    identity,
+    searchText: "a",
+    config,
+    store,
+    state: store.state,
+    flags,
+    engine,
+    person: owner,
+    groupIds: null,
+    begin,
+    signIn: () => signInAs(owner),
+    outage: (on = true) => {
+      flags.outage = on;
+    },
+    lose: () => {
+      flags.lost = true;
+    },
+    restore: () => {
+      flags.lost = false;
+    },
+    // The engine proves only its own accounts: an engine session naming
+    // anything else is refused at the bridge.
+    badSubject: async () => signInAs("not-an-object-id"),
+    invitee: () => engine.addUser({ name: "Ivy Invitee" }),
+    signInAs,
+    // The engine's database answers no more: its readiness fails.
+    down: () => {
+      engine.flags.down = true;
+    },
+    advance: (ms) => {
+      now += ms;
+    },
+    now: clock,
+  };
+}
+
 // [label, kind, fixture]: Entra in both directory access modes.
 const fixtures = [
   ["entra application", "entra", () => entraFixture()],
@@ -431,6 +517,7 @@ const fixtures = [
     { delegatedAccess: true },
   ],
   ["development", "development", developmentFixture],
+  ["better-auth", "better-auth", betterAuthFixture],
 ];
 
 test("every registered kind has a conformance fixture here", () => {
@@ -1127,13 +1214,13 @@ conformance(
 );
 
 test("case 24: an adapter kind that is not registered refuses composition and names the kind", () => {
-  // `better-auth` is refused until its adapter is registered (DG-397).
-  for (const kind of ["better-auth", "okta", "entra2", "x".repeat(32)])
+  // `better-auth` is registered since DG-397; these are not.
+  for (const kind of ["okta", "better-auth2", "entra2", "x".repeat(32)])
     assert.throws(
       () => composeManagedServices({ services: { identityProvider: kind } }),
       (error) =>
         error.message ===
-        `Unknown identity provider ${JSON.stringify(kind)}: Atlas accepts "entra" or "development".`,
+        `Unknown identity provider ${JSON.stringify(kind)}: Atlas accepts "entra" or "development" or "better-auth".`,
       kind,
     );
   // Names only a value of the D2 provider-name shape, never anything else
@@ -1338,7 +1425,7 @@ test("ATLAS_IDENTITY_PROVIDER: unset or blank is none; any other value reaches c
   );
   assert.throws(
     () => composeManagedServices({ services: services("okta") }),
-    /^IdentityProviderKindError: Unknown identity provider "okta": Atlas accepts "entra" or "development"\.$/,
+    /^IdentityProviderKindError: Unknown identity provider "okta": Atlas accepts "entra" or "development" or "better-auth"\.$/,
   );
 });
 

@@ -196,6 +196,23 @@ export async function createManagedServer({
             },
           });
         }
+        // Contract D1 `routes` (DG-397): an identity adapter's own paths,
+        // `/api/identity/<kind>/`, answered by the adapter alone. The
+        // dependency is read only for a path under `/api/identity/` (every
+        // adapter prefix is one, contract.mjs), so no other route consults it.
+        const identityRoutes = path.startsWith("/api/identity/")
+          ? routeDependencies.identityRoutes
+          : undefined;
+        if (identityRoutes && path.startsWith(identityRoutes.prefix)) {
+          route = "identity-adapter";
+          try {
+            await identityRoutes.handle({ req, res, requestId, logger });
+          } catch (error) {
+            if (res.headersSent) return res.destroy();
+            return failWith(error, UNAVAILABLE);
+          }
+          return;
+        }
         const managed = managedRoute(path, req.method);
         if (managed) {
           route = managed.name;

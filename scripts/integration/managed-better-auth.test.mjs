@@ -1,0 +1,562 @@
+// DG-397 (contract D, criteria 3, 5, 6 and 9): the Better Auth adapter of
+// the identity port with the real engine (better-auth, pinned) on
+// PostgreSQL, in a database of its own.
+//
+// The suite migrates a fresh database to schema 103, then 104, then the
+// current schema, so it can prove that migration 104 relabels the
+// development tenant's 'entra' rows (and no other) before the subject key
+// becomes immutable, that migration 105 adds schema "auth" and no
+// table of schema public; that migration 104's CHECK refuses an external
+// subject with whitespace and its trigger keeps a subject key immutable;
+// that the engine's own migration planner finds nothing to create or add;
+// and, with the engine and Atlas's store connected as a runtime role holding
+// exactly infra/azure/sql/20-runtime-grants.sql, that an owner sign-in with
+// email and password ends in the standard three cookies, that Atlas logout
+// leaves no engine session, that a personal API key works and stops when
+// the person is no longer admitted, that deleting the engine account ends
+// the Atlas session within the recheck window, and that an invitation
+// records the provider `better-auth`.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import pg from "pg";
+import { migrateManaged } from "../migrate-managed.mjs";
+import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import {
+  BETTER_AUTH_OWNER_GROUP,
+  validateBetterAuthIdentityConfig,
+} from "../../server/managed/identity-config.mjs";
+import {
+  betterAuthOptions,
+  createBetterAuthEngine,
+  createBetterAuthIdentity,
+} from "../../server/managed/identity-port/better-auth.mjs";
+import {
+  apiKeyEvidenceTiming,
+  createApiKeyAuthentication,
+  createApiKeyServices,
+  registerApiKeyRevocation,
+} from "../../server/managed/api-keys.mjs";
+import { createCredentialRevocations } from "../../server/managed/identity.mjs";
+import { createAdminServices } from "../../server/managed/admin-services.mjs";
+import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
+import { betterAuthInput } from "../tests/helpers/better-auth-fake.mjs";
+import { readRuntimeGrants } from "../tests/helpers/runtime-grants.mjs";
+import {
+  MIGRATION_FILES,
+  SUPPORTED_SCHEMA_VERSION,
+  prefixMigration,
+} from "./migration-expectations.mjs";
+
+const connectionString = process.env.ATLAS_DB_TEST_URL;
+const container = process.env.ATLAS_DB_TEST_CONTAINER;
+if (
+  process.env.ATLAS_DB_TEST_HARNESS !== "disposable-v1" ||
+  !/^atlas-storage-test-[a-f0-9-]+$/.test(container ?? "") ||
+  !connectionString?.includes("@127.0.0.1:")
+)
+  throw Error("Run only via scripts/test-managed-db.mjs");
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const migrations = join(root, "server/managed/migrations");
+const MINUTE = 60000;
+const ORIGIN = betterAuthInput().origin;
+const OWNER = {
+  email: "olive.owner@example.test",
+  password: "correct horse battery staple",
+  name: "Olive Owner",
+};
+const ENGINE_COOKIE = "__Secure-atlas-engine.session_token";
+const tokens = (result) => ({
+  sessionToken: result.cookies[0].value,
+  csrfToken: result.cookies[1].value,
+});
+const refused = (error) => error?.code === "authentication-required";
+const permissionDenied = (error) => error?.code === "42501";
+
+test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, invitations", async (t) => {
+  const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
+  const database = `atlas_ba_${suffix}`;
+  const role = `atlas_ba_rt_${suffix}`;
+  const rolePassword = randomUUID();
+  const at = (user, password) => {
+    const url = new URL(connectionString);
+    if (user) {
+      url.username = user;
+      url.password = password;
+    }
+    url.pathname = `/${database}`;
+    return url.href;
+  };
+  const suUrl = at();
+  const runtimeUrl = at(role, rolePassword);
+  const su = new pg.Client({ connectionString });
+  await su.connect();
+  await su.query(`CREATE DATABASE ${database}`);
+  const db = new pg.Client({ connectionString: suUrl });
+  const cleanups = [];
+  t.after(async () => {
+    for (const cleanup of cleanups.reverse())
+      await Promise.resolve()
+        .then(cleanup)
+        .catch(() => {});
+    await db.end().catch(() => {});
+    await su.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    await su.query(`DROP ROLE IF EXISTS ${role}`);
+    await su.end();
+  });
+  await db.connect();
+  const publicTables = async () =>
+    (
+      await db.query(
+        "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p','v','m','f') ORDER BY 1",
+      )
+    ).rows.map((r) => r.relname);
+  const authTables = async () =>
+    (
+      await db.query(
+        "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'auth' AND c.relkind = 'r' ORDER BY 1",
+      )
+    ).rows.map((r) => r.relname);
+
+  // Schema 103 first, then 104, from a directory holding only the prefix.
+  const at104 = MIGRATION_FILES.slice(0, 104);
+  assert.equal(at104.at(-1), "104-subject-key-guards.sql");
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 105);
+  const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
+  cleanups.push(() => rm(prefix, { recursive: true, force: true }));
+  for (const name of at104.slice(0, 103))
+    await symlink(join(migrations, name), join(prefix, name));
+  assert.deepEqual(
+    await migrateManaged({
+      connectionString: suUrl,
+      ssl: false,
+      directory: prefix,
+    }),
+    prefixMigration(at104.slice(0, 103)),
+  );
+  // At 103, rows as a development database and an Entra one hold them:
+  // written without a key, so both read migration 103's default 'entra'.
+  const DEVELOPMENT_TENANT = "de000000-0000-4000-8000-000000000000";
+  const ENTRA_TENANT = randomUUID();
+  const devRow = randomUUID(),
+    entraRow = randomUUID();
+  await db.query(
+    "INSERT INTO public.subjects(id, tenant_id, object_id, display_name) VALUES ($1, $2, gen_random_uuid(), 'Dev person'), ($3, $4, gen_random_uuid(), 'Entra person')",
+    [devRow, DEVELOPMENT_TENANT, entraRow, ENTRA_TENANT],
+  );
+  await symlink(join(migrations, at104[103]), join(prefix, at104[103]));
+  assert.deepEqual(
+    await migrateManaged({
+      connectionString: suUrl,
+      ssl: false,
+      directory: prefix,
+    }),
+    prefixMigration(at104, 103),
+  );
+  await t.test(
+    "migration 104 relabels the development tenant's 'entra' rows, no other row",
+    async () => {
+      const providers = Object.fromEntries(
+        (
+          await db.query(
+            "SELECT id, identity_provider FROM public.subjects WHERE id = ANY($1)",
+            [[devRow, entraRow]],
+          )
+        ).rows.map((r) => [r.id, r.identity_provider]),
+      );
+      assert.deepEqual(providers, {
+        [devRow]: "development",
+        [entraRow]: "entra",
+      });
+      // The key is immutable from here on: the relabel ran first.
+      await assert.rejects(
+        db.query(
+          "UPDATE public.subjects SET identity_provider = 'entra' WHERE id = $1",
+          [devRow],
+        ),
+        (error) => error.constraint === "subjects_key_immutable",
+      );
+      // The probe rows leave; the suite's later subtests see none of them.
+      await db.query("DELETE FROM public.subjects WHERE id = ANY($1)", [
+        [devRow, entraRow],
+      ]);
+    },
+  );
+  const before = await publicTables();
+
+  await t.test(
+    "migration 105: schema auth with the engine's tables; public gains no table",
+    async () => {
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM pg_namespace WHERE nspname = 'auth'",
+          )
+        ).rows[0].n,
+        0,
+      );
+      assert.deepEqual(
+        await migrateManaged({ connectionString: suUrl, ssl: false }),
+        prefixMigration(MIGRATION_FILES, 104),
+      );
+      assert.deepEqual(await publicTables(), before);
+      assert.deepEqual(await authTables(), [
+        "account",
+        "session",
+        "user",
+        "verification",
+      ]);
+    },
+  );
+
+  await t.test(
+    "the engine's migration planner finds nothing to create or add",
+    async () => {
+      const { getMigrations } = await import("better-auth/db/migration");
+      const pool = new pg.Pool({
+        connectionString: suUrl,
+        options: "-c search_path=auth",
+      });
+      try {
+        const config = validateBetterAuthIdentityConfig(betterAuthInput());
+        const planned = await getMigrations(betterAuthOptions(config, pool));
+        assert.deepEqual(
+          {
+            create: planned.toBeCreated.map((x) => x.table),
+            add: planned.toBeAdded.map((x) => [x.table, Object.keys(x.fields)]),
+          },
+          { create: [], add: [] },
+        );
+      } finally {
+        await pool.end();
+      }
+      // And the engine's tables are still in auth, none in public.
+      assert.deepEqual(await publicTables(), before);
+    },
+  );
+
+  // The runtime role, with exactly the reviewed grants file.
+  await su.query(
+    `CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${rolePassword}'`,
+  );
+  const grantsSql = (
+    await readFile(join(root, "infra/azure/sql/20-runtime-grants.sql"), "utf8")
+  ).replaceAll("atlas_runtime", role);
+  await db.query(`BEGIN; ${grantsSql}; COMMIT;`);
+
+  await t.test(
+    "the runtime role holds exactly the reviewed schema auth grants",
+    async () => {
+      const expected = readRuntimeGrants().engine;
+      const rows = (
+        await db.query(
+          "SELECT c.relname AS name, string_agg(a.privilege_type, ',' ORDER BY a.privilege_type) AS privileges, bool_or(a.is_grantable) AS grantable FROM pg_class c, aclexplode(c.relacl) a WHERE c.relnamespace = 'auth'::regnamespace AND a.grantee = $1::regrole GROUP BY 1 ORDER BY 1",
+          [role],
+        )
+      ).rows;
+      for (const row of rows) assert.equal(row.grantable, false, row.name);
+      assert.deepEqual(
+        Object.fromEntries(rows.map((r) => [r.name, r.privileges])),
+        Object.fromEntries(
+          Object.entries(expected.tables)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([table, p]) => [table, [...p].sort().join(",")]),
+        ),
+      );
+      const schema = (
+        await db.query(
+          "SELECT has_schema_privilege($1, 'auth', 'USAGE') AS usage, has_schema_privilege($1, 'auth', 'CREATE') AS create, (SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname = 'auth') AS owner",
+          [role],
+        )
+      ).rows[0];
+      assert.deepEqual(
+        { usage: schema.usage, create: schema.create },
+        { usage: true, create: false },
+      );
+      assert.notEqual(schema.owner, role);
+      const runtime = new pg.Client({ connectionString: runtimeUrl });
+      await runtime.connect();
+      try {
+        await assert.rejects(
+          runtime.query('SELECT 1 FROM "auth"."verification"'),
+          permissionDenied,
+        );
+        await assert.rejects(
+          runtime.query('UPDATE "auth"."user" SET "name" = "name"'),
+          permissionDenied,
+        );
+        await assert.rejects(
+          runtime.query('DELETE FROM "auth"."user"'),
+          permissionDenied,
+        );
+        await assert.rejects(
+          runtime.query('CREATE TABLE "auth"."x" (id int)'),
+          permissionDenied,
+        );
+      } finally {
+        await runtime.end();
+      }
+    },
+  );
+
+  let offset = 0;
+  const clock = () => Date.now() + offset;
+  const config = validateBetterAuthIdentityConfig(betterAuthInput());
+  const engine = createBetterAuthEngine({
+    config,
+    database: { connectionString: runtimeUrl, ssl: false },
+  });
+  cleanups.push(() => engine.close());
+  const store = createPostgresStore({
+    connectionString: runtimeUrl,
+    ssl: false,
+  });
+  cleanups.push(() => store.close());
+  const identity = createBetterAuthIdentity({
+    config,
+    store,
+    clock,
+    readinessCacheMs: 0,
+    engine,
+  });
+  const engineSessions = async (userId) =>
+    (
+      await db.query(
+        'SELECT count(*)::int AS n FROM "auth"."session" WHERE "userId" = $1',
+        [userId],
+      )
+    ).rows[0].n;
+  /** Email and password through the engine's own route, as a browser does. */
+  const engineSignIn = async (
+    email = OWNER.email,
+    password = OWNER.password,
+  ) => {
+    const answer = await engine.handle(
+      new Request(`${ORIGIN}/api/identity/better-auth/sign-in/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN },
+        body: JSON.stringify({ email, password }),
+      }),
+    );
+    const cookie = answer.headers
+      .getSetCookie()
+      .find((line) => line.startsWith(`${ENGINE_COOKIE}=`));
+    return { status: answer.status, cookie: cookie?.split(";")[0] };
+  };
+  const signIn = async () => {
+    const login = await identity.beginLogin({ returnPath: "/" });
+    const state = new URL(login.authorizationUrl).searchParams.get("state");
+    const bindingToken = login.cookies[0].value;
+    const engineSession = await engineSignIn();
+    assert.equal(engineSession.status, 200);
+    assert.ok(engineSession.cookie, "the engine's session cookie");
+    const callbackUrl = await identity.betterAuth.bridge({
+      state,
+      bindingToken,
+      headers: new Headers({ cookie: engineSession.cookie }),
+    });
+    return identity.completeLogin({ callbackUrl, bindingToken });
+  };
+
+  let owner;
+  await t.test(
+    "the owner account (test means until DG-401): one, as the runtime role",
+    async () => {
+      owner = (await engine.createOwnerAccount(OWNER)).id;
+      assert.match(owner, /^[0-9a-f-]{36}$/);
+      const row = (
+        await db.query(
+          'SELECT "atlasOwner", "email" FROM "auth"."user" WHERE "id" = $1',
+          [owner],
+        )
+      ).rows[0];
+      assert.deepEqual(row, { atlasOwner: true, email: OWNER.email });
+      await assert.rejects(
+        engine.createOwnerAccount({
+          ...OWNER,
+          email: "second.owner@example.test",
+        }),
+      );
+      // A wrong password gets no engine session.
+      const wrong = await engineSignIn(OWNER.email, "wrong password here");
+      assert.notEqual(wrong.status, 200);
+      assert.equal(wrong.cookie, undefined);
+    },
+  );
+
+  let first;
+  await t.test(
+    "sign-in ends in the standard three cookies; the bridge ends the engine session",
+    async () => {
+      first = await signIn();
+      assert.deepEqual(
+        first.cookies.map((cookie) => [cookie.name, cookie.maxAge > 0]),
+        [
+          ["__Host-atlas_session", true],
+          ["__Host-atlas_csrf", true],
+          ["__Host-atlas_login", false],
+        ],
+      );
+      assert.equal(await engineSessions(owner), 0);
+      const subject = (
+        await db.query(
+          "SELECT identity_provider, external_subject FROM public.subjects WHERE object_id = $1",
+          [owner],
+        )
+      ).rows;
+      assert.deepEqual(subject, [
+        { identity_provider: "better-auth", external_subject: null },
+      ]);
+      const actor = await identity.authenticate(tokens(first));
+      assert.equal(actor.objectId, owner);
+      assert.deepEqual(actor.groupIds, [BETTER_AUTH_OWNER_GROUP]);
+    },
+  );
+
+  await t.test("Atlas logout leaves no engine session", async () => {
+    // Another browser signed in to the engine only.
+    assert.equal((await engineSignIn()).status, 200);
+    assert.equal(await engineSessions(owner), 1);
+    await identity.logout({ origin: ORIGIN, ...tokens(first) });
+    assert.equal(await engineSessions(owner), 0);
+    await assert.rejects(identity.authenticate(tokens(first)), refused);
+  });
+
+  // Shared by administration and both key factories, as composition does.
+  const credentialRevocations = registerApiKeyRevocation(
+    createCredentialRevocations(),
+  );
+  const pepper = Buffer.alloc(32, 7);
+  const settings = { store, tenantId: config.tenantId, clock };
+  const keys = createApiKeyServices({
+    ...settings,
+    pepper,
+    credentialRevocations,
+  });
+  const keyAuth = createApiKeyAuthentication({
+    store,
+    config,
+    principals: identity.principals,
+    pepper,
+    credentialRevocations,
+    clock,
+  });
+
+  let second, secret;
+  await t.test("a personal API key works under this adapter", async () => {
+    second = await signIn();
+    const actor = await identity.authenticate(tokens(second));
+    const created = await keys.create({
+      actor,
+      input: { name: "Laptop", validity: "30d" },
+      requestId: randomUUID(),
+    });
+    secret = created.secret;
+    const keyActor = await keyAuth.authenticateApiKey(secret, {
+      requestId: randomUUID(),
+    });
+    assert.equal(keyActor.objectId, owner);
+    assert.equal(keyActor.id, actor.id);
+  });
+
+  await t.test("an invitation records the provider better-auth", async () => {
+    const invitee = (
+      await db.query(
+        `INSERT INTO "auth"."user" ("name", "email", "emailVerified", "updatedAt") VALUES ('Ivy Invitee', 'ivy@example.test', true, now()) RETURNING "id"`,
+      )
+    ).rows[0].id;
+    // The owner as an administrator through group evidence of the owner's
+    // one eligibility group (the shape DG-397's administrator question
+    // proposes; composition does not configure it yet).
+    const admin = createAdminServices({
+      ...settings,
+      directory: identity.principals,
+      administratorEvidence: createGroupAdministratorEvidence({
+        tenantId: config.tenantId,
+        groupObjectId: BETTER_AUTH_OWNER_GROUP,
+      }),
+      credentialRevocations,
+      invitationOrigin: ORIGIN,
+      identityProvider: "better-auth",
+    });
+    await admin.invite({
+      actor: await identity.authenticate(tokens(second)),
+      input: {
+        person: { type: "user", tenantId: config.tenantId, objectId: invitee },
+      },
+      requestId: randomUUID(),
+    });
+    assert.deepEqual(
+      (
+        await db.query(
+          "SELECT identity_provider, external_subject FROM public.subjects WHERE object_id = $1",
+          [invitee],
+        )
+      ).rows,
+      [{ identity_provider: "better-auth", external_subject: null }],
+    );
+  });
+
+  await t.test(
+    "deleting the engine account ends the Atlas session and the API key",
+    async () => {
+      await db.query('DELETE FROM "auth"."user" WHERE "id" = $1', [owner]);
+      const { freshForMs } = apiKeyEvidenceTiming(config);
+      offset += Math.max(config.recheckWindowMs, freshForMs) + MINUTE;
+      await assert.rejects(identity.authenticate(tokens(second)), refused);
+      await assert.rejects(
+        keyAuth.authenticateApiKey(secret, { requestId: randomUUID() }),
+        refused,
+      );
+      await identity.settleBackgroundRechecks?.();
+    },
+  );
+
+  await t.test(
+    "migration 104: the external subject CHECK and the immutable subject key",
+    async () => {
+      const subject = (
+        await db.query("SELECT id FROM public.subjects WHERE object_id = $1", [
+          owner,
+        ])
+      ).rows[0].id;
+      // A new person of the same tenant whose external subject holds a
+      // space. Only the key columns are given: a new row starts in the
+      // initial administration state (migration 009's insert guard), so a
+      // copy of the signed-in owner's row would be refused by that guard
+      // before the CHECK is reached.
+      await assert.rejects(
+        db.query(
+          "INSERT INTO public.subjects(id, tenant_id, object_id, display_name, identity_provider, external_subject) SELECT gen_random_uuid(), tenant_id, gen_random_uuid(), 'Probe', 'better-auth', 'a b' FROM public.subjects WHERE id = $1",
+          [subject],
+        ),
+        (error) =>
+          error.code === "23514" &&
+          error.constraint === "subjects_external_subject_text",
+      );
+      for (const assignment of [
+        "identity_provider = 'entra'",
+        "external_subject = 'someone-else'",
+      ])
+        await assert.rejects(
+          db.query(`UPDATE public.subjects SET ${assignment} WHERE id = $1`, [
+            subject,
+          ]),
+          (error) =>
+            error.code === "23514" &&
+            error.constraint === "subjects_key_immutable",
+          assignment,
+        );
+      // Other columns still change.
+      await db.query(
+        "UPDATE public.subjects SET display_name = display_name WHERE id = $1",
+        [subject],
+      );
+    },
+  );
+});

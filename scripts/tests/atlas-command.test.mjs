@@ -555,7 +555,7 @@ test("the neutral pack's checks import nothing outside the pack test kit", () =>
   const files = readdirSync(join(root, "pack/neutral/checks"))
     .filter((name) => name.endsWith(".test.mjs"))
     .map((name) => join(root, "pack/neutral/checks", name));
-  assert.equal(files.length, 10);
+  assert.equal(files.length, 11);
   assert.deepEqual(
     atlas.forbiddenCheckImports({
       files,

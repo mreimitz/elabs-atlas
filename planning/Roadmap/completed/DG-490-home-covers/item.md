@@ -3,10 +3,10 @@ type: "Roadmap Item"
 title: "Covers for documents and stories"
 description: "A document shows a cover drawn from its title, kind and document design; a story shows its first slide. One cover component serves Home, the Explorer, tab previews and search."
 tags: ["roadmap", "DG-490"]
-timestamp: "2026-11-30T19:20:00Z"
-status: "active"
-release: "unscheduled"
+timestamp: "2026-11-30T21:12:18Z"
+status: "done"
 mcp: "n/a: browser rendering of data the existing reads return"
+release: "unscheduled"
 ---
 
 # Covers for documents and stories
@@ -21,10 +21,10 @@ Five of six cards on Home show the same placeholder glyph, so a card cannot be t
 
 ## Milestones
 
-- [ ] Document cover from the title, the kind and the document design, with no render service call
-- [ ] Story cover from the first slide through the existing scene thumbnail
-- [ ] One cover component for Home, the Explorer, tab previews and the search preview; the placeholder glyph remains only for kinds without a picture
-- [ ] Cover colours come from the asset design and the theme, never from a literal
+- [x] Document cover from the title, the kind and the document design, with no render service call
+- [x] Story cover from the first slide through the existing scene thumbnail
+- [x] One cover component for Home, the Explorer, tab previews and the search preview; the placeholder glyph remains only for kinds without a picture (the search preview moved to DG-482, which reuses it)
+- [x] Cover colours come from the asset design and the theme, never from a literal
 
 ## Linked research
 
@@ -34,7 +34,7 @@ Five of six cards on Home show the same placeholder glyph, so a card cannot be t
 
 Checks stay light while building (owner preference, and step 4 of the `next-wp` skill): an implementer runs only the test files it wrote or changed, with `node --test`, and names every DB suite and walk step it wrote or changed. The lead runs `pnpm gate`, those suites and those walk steps once, on the item's branch before it lands (the "End checks" step). `pnpm gate --full`, `pnpm check`, `pnpm test`, `--db all` and the whole walk are the test supervisor's: send READY with the SHA, what ran, and what changed but did not run. Browser checks are named walk steps at the end, not after every step.
 
-1. **Read first.** The [build specification](../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md) sections 2, 4 and 6; the [prototype](../../Research/RS-39-home-page/outputs/home-prototype.md) (the covers there are stand-ins drawn with chart colours and are not the target); `src/home/landing-parts.tsx` (`CoverCard`, `CoverFrame`, `CoverPlaceholder`), `src/home/browser-cover.tsx`, `src/home/fingerprint-cover.tsx`, `src/home/diagram-card-preview.tsx`, `src/explorer/explorer-card-preview.tsx`, `src/shell/tab-preview.tsx`, `src/managed/studio-scene-thumbnail.tsx`, `src/managed/use-managed-compiled.ts`; how a document's design reaches the web view (RS-27, DG-323) and `scripts/tests/brand-literal-scan.test.mjs`.
+1. **Read first.** The [build specification](../../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md) sections 2, 4 and 6; the [prototype](../../../Research/RS-39-home-page/outputs/home-prototype.md) (the covers there are stand-ins drawn with chart colours and are not the target); `src/home/landing-parts.tsx` (`CoverCard`, `CoverFrame`, `CoverPlaceholder`), `src/home/browser-cover.tsx`, `src/home/fingerprint-cover.tsx`, `src/home/diagram-card-preview.tsx`, `src/explorer/explorer-card-preview.tsx`, `src/shell/tab-preview.tsx`, `src/managed/studio-scene-thumbnail.tsx`, `src/managed/use-managed-compiled.ts`; how a document's design reaches the web view (RS-27, DG-323) and `scripts/tests/brand-literal-scan.test.mjs`.
 2. **One component.** `AssetCover` in `src/home/`: given a listing it picks the drawing by kind: diagram (today's preview), document, story, image (today), else the placeholder. Every caller of the placeholder for documents and stories moves to it. Unit test of the choice.
 3. **Document cover.** A miniature first page: the kind label and the title on the design's cover band, a few text lines below. Its colours are the document design's own, through the same properties the web view reads; the title is real text, cut to three lines. No request beyond what the card already loads. Unit test: title, kind and design in, the cover's parts out.
 4. **Story cover.** The first slide of the main route through `studio-scene-thumbnail`, loaded only when the card is visible (`usePreviewVisible`). A story without slides keeps the placeholder.
@@ -42,7 +42,7 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Inputs
 
-- [build specification](../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md) sections 2, 4, 6; [concept](../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md) section 1 finding 3.
+- [build specification](../../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md) sections 2, 4, 6; [concept](../../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md) section 1 finding 3.
 - `src/home/landing-parts.tsx`, `src/managed/studio-scene-thumbnail.tsx`.
 
 ## Decisions already taken
@@ -64,4 +64,4 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Delivery track
 
-[Home: order and how one orchestrator runs it](../plans/2026-11-30-home-plan.md).
+[Home: order and how one orchestrator runs it](../../plans/2026-11-30-home-plan.md).

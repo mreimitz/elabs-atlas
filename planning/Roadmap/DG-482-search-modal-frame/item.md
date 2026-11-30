@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Search modal: frame, results and preview"
 description: "Cmd/Ctrl+K opens the one search surface of RS-38 contract 4: question row, kind tabs with counts, ranked result rows with part and snippet evidence and owner avatar, the preview with figure and outline, all states, built to the prototype and its build specification."
 tags: ["roadmap", "DG-482"]
-timestamp: "2026-11-30T12:43:03Z"
+timestamp: "2026-11-30T21:15:00Z"
 status: "planned"
 depends_on: ["DG-480"]
 release: "unscheduled"
@@ -26,6 +26,7 @@ The current palette shows unranked groups of five without telling where a match 
 - [ ] All stages and states of contract 4 section 8 render from the real answer
 - [ ] Keyboard, focus and screen reader rules of contract 4 sections 9 and 10 hold
 - [ ] Sidebar and Home search callers use the same surface
+- [ ] The preview shows the result's cover through the shared cover component of DG-490 (`AssetCover` in `src/home/asset-cover.tsx`, model `src/home/asset-cover-model.ts`), not a new one; moved here from DG-490
 
 ## Linked research
 

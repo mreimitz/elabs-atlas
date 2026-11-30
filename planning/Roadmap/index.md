@@ -87,7 +87,6 @@
 * [Home reads: recent work kept on the server](DG-487-home-recent-on-server/) - Browse home reads: recent work kept on the server.
 * [Home reads: what needs you and what changed since your last visit](DG-488-home-needs-and-since/) - Browse home reads: what needs you and what changed since your last visit.
 * [Home page: hero, slots and hairline seams](DG-489-home-page-frame/) - Browse home page: hero, slots and hairline seams.
-* [Covers for documents and stories](DG-490-home-covers/) - Browse covers for documents and stories.
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
 * [Home for a reader: featured lead, continue reading, products](DG-492-home-reader/) - Browse home for a reader: featured lead, continue reading, products.
 * [Pins: a person's own shortcuts on Home](DG-493-home-pins/) - Browse pins: a person's own shortcuts on home.

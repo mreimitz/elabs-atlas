@@ -351,6 +351,7 @@
 * [Line look profile for object figures](DG-471-line-look-profile-for/) - Browse line look profile for object figures.
 * [Search: index story slides, diagram narration and flow labels](DG-478-search-index-missing-content/) - Browse search: index story slides, diagram narration and flow labels.
 * [Search: part index and word lexicon](DG-479-search-part-index/) - Browse search: part index and word lexicon.
+* [Covers for documents and stories](DG-490-home-covers/) - Browse covers for documents and stories.
 * [Rollback through the release workflow after an add-only migration](DG-496-workflow-rollback-after-add-only/) - Browse rollback through the release workflow after an add-only migration.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.

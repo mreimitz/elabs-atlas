@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-11-24T04:35:40Z"
+timestamp: "2026-11-30T21:12:18Z"
 status: "current"
 ---
 
@@ -526,6 +526,21 @@ Completed 2026-11-23. Roadmap item: [DG-422](/Roadmap/completed/DG-422-phone-hea
 
 - `src/shell/`
 - `src/feedback/`
+
+### DG-490 — Covers for documents and stories
+
+Completed 2026-11-30. Roadmap item: [DG-490](/Roadmap/completed/DG-490-home-covers/item.md).
+
+**Shipped:** Documents and stories show their own cover on Home, in the Explorer grid and in tab previews, through one AssetCover component: a document cover drawn from its title, kind and document design colours with no render-service call, a story cover from its first slide (the real scene picture when visible, a sketch otherwise), colours from the design and the theme only. Landed as e7c74e73.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The search-preview cover moved to DG-482 (search modal), which reuses AssetCover; the search modal did not exist yet.; The scene-picture path of a story cover was not exercised: the render service is off in the throwaway walk server.
+
+**Where the code lives:**
+
+- `src/home/asset-cover.tsx`
+- `src/home/asset-cover-model.ts`
 
 ### DG-68 — Shell polish
 

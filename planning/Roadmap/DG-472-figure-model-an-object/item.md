@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Figure model: an object described as data"
 description: "An object figure is written as data (solids, mounting, one hero and its states) under a closed schema. Atlas validates it, derives the still from it in the line look, accepts it as the body of an illustration file and builds it through hosted MCP. Nothing in the file runs."
 tags: ["roadmap", "DG-472"]
-timestamp: "2026-11-30T03:01:00Z"
-status: "blocked"
+timestamp: "2026-11-30T03:06:00Z"
+status: "active"
 depends_on: ["DG-471"]
 mcp: "in-item"
 release: "unscheduled"

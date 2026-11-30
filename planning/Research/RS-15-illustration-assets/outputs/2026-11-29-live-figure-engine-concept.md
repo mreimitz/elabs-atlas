@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Live figures: a declarative object model and the engine that draws it"
 description: "Concept for the live half of the line-figure direction of 2026-11-29: a declarative figure model that replaces figure code, three engine options compared (bundle the reference, an own GPU engine, an own engine on the existing kit), the recommendation as revised after the owner confirmed the shader styles, the runtime behaviour with starting values, static fallbacks, safety limits, the MCP path and the spikes to run before any build."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-11-29T17:20:00Z"
+timestamp: "2026-11-30T03:06:00Z"
 status: "review"
 ---
 
@@ -62,7 +62,6 @@ figure:
         - circle: 26
           at: [42, -6]
           span: [0, 10]
-          crease: 2
           repeat: { count: 3, step: [0, 0, 13] }
     - id: lid
       mounts: { on: store, from: up }
@@ -77,7 +76,7 @@ parts:
   lid: { title: Store, documentation: Opens to show what is kept. }
 ```
 
-This is the subject of [the spike](2026-11-29-line-look-spike.mjs), written as data. The numbers are the spike's.
+This is the subject of [the spike](2026-11-29-line-look-spike.mjs), written as data. The numbers are the spike's. (Amended 2026-11-30: the repeated store ring carries no `crease`, as the table below requires.)
 
 ### Fields
 
@@ -85,7 +84,7 @@ This is the subject of [the spike](2026-11-29-line-look-spike.mjs), written as d
 | --- | --- | --- |
 | `figure.model` | The model version | `atlas-figure/1` |
 | `figure.intro` | How it first appears | `stack`, `draw`, `none` |
-| `figure.hero` | The id of the hero part | one existing part id |
+| `figure.hero` | The hero: one part, or one family of identical parts | one existing part id, or 2 to 12 existing part ids whose solids are the same up to a move; at most one family |
 | `parts[].id` | The part's id; becomes `data-part` in the still and the key in the file's `parts` map | the existing id pattern; at most 24 parts |
 | `parts[].mounts.on` | The part this one is fixed to; the first part has none | an earlier part's id |
 | `parts[].mounts.from` | The outward normal of the face it mounts on: the direction it arrives from | `up`, `front`, `side`, or a unit axis vector |
@@ -93,13 +92,16 @@ This is the subject of [the spike](2026-11-29-line-look-spike.mjs), written as d
 | footprint | `rrect: [u0, v0, u1, v1]` with `r`, or `circle: radius` with `at: [u, v]`, or `polygon: [[u, v], ...]` | a polygon has 3 to 64 points and may not cross itself |
 | `axis`, `span` | The extrusion axis (`z` by default) and its start and end | `x`, `y` or `z`; end greater than start |
 | `crease` | The inset of the crease ring from the top edge | under half the shorter side; omitted on repeats by rule |
+| `marks` | Flat marks on one face of the solid, drawn thin in the mark tone. Each has a `face` (`up`, `front` or `side`: the solid's +z, +y or +x face) and one shape: `line: [[u, v], [u, v]]`, `rrect: [u0, v0, u1, v1]` with `r`, or `circle: radius` with `at: [u, v]`, in model units in the face's plane ((x, y) on `up`, (x, z) on `front`, (y, z) on `side`) | at most 32 marks per figure; each inside its face; not on a repeat; never text |
 | `repeat` | The same solid `count` times, each moved by `step` | count 2 to 24 |
 | `tone` | A line tone for a part that is not the hero | `edge` (default), `mid`, `lo` |
-| `states` | Named poses of a part, each a `move: [dx, dy, dz]` and/or a `turn: { about: [x, y, z], axis, degrees }` from rest | at most 4 states per part; only the hero (or its family) may have states in version 1 |
+| `states` | Named poses of a part, each a `move: [dx, dy, dz]` and/or a `turn: { about: [x, y, z], axis, degrees }` from rest | at most 4 states per part; only the hero, or each part of the hero family, may have states in version 1; every part of a family has the same `states`, `on` and `clock`, written out on each |
 | `on` | Which state a pointer event selects: `hover`, `click`. `leave` always returns to rest. A click may `hold` for a time and return | hold 0 to 5000 ms |
 | `clock` | How a state change is played | `tween` or `spring` |
 
 All coordinates are model units; the plate fit scales them. Every value is a number, an id or a word from a closed list. There are no expressions, no references outside the file, no colours and no timing values other than `hold`.
+
+Amended 2026-11-30 (owner decision, from the DG-472 round trip of six objects): `marks` and the hero family were added, because a gauge's scale ticks, a crate's label plate and a device's family of keys could not be written otherwise.
 
 Not in version 1, named so nobody slips them in: a part that follows the pointer continuously (a needle turning toward it), cut-outs and openings, more than one hero family, free curves, text on a face, and camera moves authored in the file.
 

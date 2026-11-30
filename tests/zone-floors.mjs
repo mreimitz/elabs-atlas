@@ -18,7 +18,7 @@
  * when, at any step, a zone's box exceeds its drawn frame by more than 24 px, or a zone is
  * more than 24 px larger than the same zone in the fresh layout of the same document state
  * (a stale floor outliving its layout). It prints every measured number.
- * Screenshots go to `--evidence` (default .evidence/zone-floors, not committed).
+ * Screenshots go to `--evidence` (default .local/evidence/zone-floors, not committed).
  *
  * Sequences (`--only`): orderFold, orderStory, orderLens, orderEdit, orderSink, orderWindow
  * on an "Order platform" (edge zone, cloud zone with authored `direction: LR` and sibling
@@ -131,7 +131,10 @@ const arg = (name) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : null;
 };
-const evidence = resolve(root, arg("--evidence") ?? ".evidence/zone-floors");
+const evidence = resolve(
+  root,
+  arg("--evidence") ?? ".local/evidence/zone-floors",
+);
 const only = arg("--only")?.split(",");
 mkdirSync(evidence, { recursive: true });
 /** Issue #17: Collapse all / Expand all are entries of the bar's View options menu. */

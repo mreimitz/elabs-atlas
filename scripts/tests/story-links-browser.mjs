@@ -14,7 +14,7 @@
  * line becomes `[words](#scene)` with every other byte unchanged.
  *
  * Screenshots (light and dark) of the storyline with a link and of the Link control go to
- * ATLAS_EVIDENCE (default .evidence/DG-370/). Writes nothing else; needs no database.
+ * ATLAS_EVIDENCE (default .local/evidence/DG-370/). Writes nothing else; needs no database.
  *
  * Run: node scripts/tests/story-links-browser.mjs
  */
@@ -32,7 +32,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_LINKS_PORT ?? testPort(5370));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.evidence/DG-370/", import.meta.url))
+  fileURLToPath(new URL("../../.local/evidence/DG-370/", import.meta.url))
 ).replace(/\/+$/, "")}/`;
 await mkdir(out, { recursive: true });
 const STORY = readFileSync(

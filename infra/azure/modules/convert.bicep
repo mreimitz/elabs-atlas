@@ -1,5 +1,5 @@
 // The Container App `<app>-convert` (DG-388): the private convert service
-// (convert-service/), Docling on CPU, that turns one uploaded PDF, Word,
+// (services/convert/), Docling on CPU, that turns one uploaded PDF, Word,
 // PowerPoint or Excel file into Markdown, pictures and an import report for
 // the web app (docs/convert-protocol.md).
 //
@@ -61,7 +61,7 @@ param maxReplicas int
 @description('Container Apps secrets (Key Vault references through identityId): exactly convert-service-token, the shared bearer token.')
 param secrets array
 
-// The port the image listens on (convert-service/Dockerfile: PORT=8091).
+// The port the image listens on (services/convert/Dockerfile: PORT=8091).
 var port = 8091
 
 resource convert 'Microsoft.App/containerApps@2025-01-01' = {
@@ -115,7 +115,7 @@ resource convert 'Microsoft.App/containerApps@2025-01-01' = {
           }
           // GET /healthz (no auth) answers 200 once every engine has loaded
           // its models and 503 before, or for good when loading failed
-          // (convert-service/service.py).
+          // (services/convert/service.py).
           probes: [
             {
               // An engine that never loads restarts the container.

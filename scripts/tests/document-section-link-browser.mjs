@@ -28,7 +28,8 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const APP_THEMES = loadOrganizationPack({ root }).manifest.theme.schemes;
 const port = Number(process.env.ATLAS_TEST_PORT ?? testPort(5196));
 const out =
-  process.env.ATLAS_EVIDENCE ?? ".evidence/playwright/document-section-link";
+  process.env.ATLAS_EVIDENCE ??
+  ".local/evidence/playwright/document-section-link";
 await mkdir(out, { recursive: true });
 const server = await createServer({
   root,

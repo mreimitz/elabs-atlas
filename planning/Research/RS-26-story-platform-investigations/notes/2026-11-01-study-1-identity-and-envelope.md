@@ -26,7 +26,7 @@ chunk of leaf directives in the DG-221 attribute grammar, `::route{…}`, `::con
 - **Code under test**: the shipped DG-221 parser and save pass
   (`parsePresentation`, `addPresentationIds`, `parseAttributes` from
   [presentation-source.mjs](../../../../server/managed/story-source.mjs)) plus a
-  git-ignored prototype `.review/story/study-1/envelope.mjs` (parse, save pass, serializers for
+  git-ignored prototype `.local/review/story/study-1/envelope.mjs` (parse, save pass, serializers for
   the three placements, a compile to scenes, beats, routes and runtime instance paths, and
   spike-only diagnostics for duplicate ids, dangling connections, route stops outside the story,
   default-route count, undeclared exits, unresolved links, nesting depth and cycles);
@@ -147,4 +147,4 @@ return stack are study 2's.
 - [Dialect v1](../../../../docs/dialect-v1.md) — "Stories": the diagram step-id save rule this mirrors.
 - [Comment anchors](../../../../server/managed/comment-anchors.mjs), [document references](../../../../server/managed/document-references.mjs) — the consumers of the ids.
 - Fixtures: [branching-two-routes.md](../../../../tests/fixtures/stories/branching-two-routes.md), [linked-section-library.md](../../../../tests/fixtures/stories/linked-section-library.md), [linked-section-host.md](../../../../tests/fixtures/stories/linked-section-host.md), [linked-section-cycle.md](../../../../tests/fixtures/stories/linked-section-cycle.md).
-- Spike evidence outside the bundle: `.review/story/study-1/` (`envelope.mjs`, `run.mjs`, `results.json`).
+- Spike evidence outside the bundle: `.local/review/story/study-1/` (`envelope.mjs`, `run.mjs`, `results.json`).

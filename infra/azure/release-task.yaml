@@ -15,10 +15,10 @@
 # used. The registry's builder mis-reads nested .dockerignore exceptions, so
 # scripts/deploy/registry-context.sh prepares the clone first; every build
 # uses BuildKit. The render image's context is limited by its own
-# deny-by-default list (render-service/Dockerfile.dockerignore), copied over
+# deny-by-default list (services/render/Dockerfile.dockerignore), copied over
 # the root .dockerignore after the other two builds, so the result does not
 # depend on whether the builder reads a Dockerfile's own ignore file; the
-# convert image's list (convert-service/Dockerfile.dockerignore) replaces it
+# convert image's list (services/convert/Dockerfile.dockerignore) replaces it
 # in turn before the last build.
 version: v1.1.0
 stepTimeout: 1800
@@ -32,14 +32,14 @@ steps:
     build: --target ops -t $Registry/atlas-ops:{{.Run.ID}} -f Dockerfile .
     env: ["DOCKER_BUILDKIT=1"]
   - id: render-context
-    cmd: mcr.microsoft.com/azure-cli:2.91.0 cp render-service/Dockerfile.dockerignore .dockerignore
+    cmd: mcr.microsoft.com/azure-cli:2.91.0 cp services/render/Dockerfile.dockerignore .dockerignore
   - id: build-render
-    build: -t $Registry/atlas-render:{{.Run.ID}} -f render-service/Dockerfile .
+    build: -t $Registry/atlas-render:{{.Run.ID}} -f services/render/Dockerfile .
     env: ["DOCKER_BUILDKIT=1"]
   - id: convert-context
-    cmd: mcr.microsoft.com/azure-cli:2.91.0 cp convert-service/Dockerfile.dockerignore .dockerignore
+    cmd: mcr.microsoft.com/azure-cli:2.91.0 cp services/convert/Dockerfile.dockerignore .dockerignore
   - id: build-convert
-    build: -t $Registry/atlas-convert:{{.Run.ID}} -f convert-service/Dockerfile .
+    build: -t $Registry/atlas-convert:{{.Run.ID}} -f services/convert/Dockerfile .
     env: ["DOCKER_BUILDKIT=1"]
   - id: push
     push:

@@ -1,7 +1,7 @@
 ---
 type: "Research Note"
 title: "UI concept — six scenes of the Presentation asset in the Atlas frame"
-description: "Where the UI concept and mockups for presentations live (.review/presentations), what the six scenes show (create, editor, reference wizard, presenter view, template pin and compare, validation), the interaction model they fix, and the open points for the owner."
+description: "Where the UI concept and mockups for presentations live (.local/review/presentations), what the six scenes show (create, editor, reference wizard, presenter view, template pin and compare, validation), the interaction model they fix, and the open points for the owner."
 tags: ["research", "RS-18", "ui", "mockups"]
 timestamp: "2026-10-24T19:40:00Z"
 status: "final"
@@ -10,7 +10,7 @@ status: "final"
 # UI concept (2026-10-24)
 
 The UI concept follows the house pattern of the comments and history concepts: a scene-based
-HTML prototype in the Atlas frame plus a PLAN write-up, both in `.review/presentations/`
+HTML prototype in the Atlas frame plus a PLAN write-up, both in `.local/review/presentations/`
 (outside the bundle, gitignored like the other reviews):
 
 - `atlas-presentation-concept.html` — six scenes, rendered and checked in Chromium;
@@ -53,6 +53,6 @@ HTML prototype in the Atlas frame plus a PLAN write-up, both in `.review/present
 
 # Citations
 
-- `.review/presentations/atlas-presentation-concept.html` and `PLAN-presentations.md` (outside the bundle).
+- `.local/review/presentations/atlas-presentation-concept.html` and `PLAN-presentations.md` (outside the bundle).
 - [Presentation concept](../outputs/2026-10-24-presentation-concept.md), [template contract](../outputs/2026-10-24-template-contract.md), [reference study](../outputs/2026-10-24-reference-study.md) — the decisions the scenes render.
 - [RS-16 topic](../../RS-16-ui-ux-consistency-review/topic.md) for the chrome rules; [RS-17 topic](../../RS-17-collaboration-comments-history-reviews-views/topic.md) for comments and compare.

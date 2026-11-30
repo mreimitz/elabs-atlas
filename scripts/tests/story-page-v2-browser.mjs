@@ -17,7 +17,7 @@
  * Add scene and new route, names edited in place, the Scenes tab's route checklist.
  *
  * Screenshots (light and dark, three widths, both tabs) go to ATLAS_EVIDENCE (default
- * .evidence/DG-411/). Writes nothing else; needs no database.
+ * .local/evidence/DG-411/). Writes nothing else; needs no database.
  *
  * Run: node scripts/tests/story-page-v2-browser.mjs
  */
@@ -35,7 +35,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_BOARD_PORT ?? testPort(5411));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.evidence/DG-411/", import.meta.url))
+  fileURLToPath(new URL("../../.local/evidence/DG-411/", import.meta.url))
 ).replace(/\/+$/, "")}/`;
 await mkdir(out, { recursive: true });
 

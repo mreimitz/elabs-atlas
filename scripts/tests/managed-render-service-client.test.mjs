@@ -685,7 +685,7 @@ test("DG-419: composition's render status maps to the refusal's reason", () => {
     "keys-required",
   );
   // A token read from a file with its trailing newline is invalid on the web side, while the
-  // render service (render-service/start.mjs, length only) starts with it.
+  // render service (services/render/start.mjs, length only) starts with it.
   assert.equal(
     reasonForRenderStatus(
       composeManagedServices({

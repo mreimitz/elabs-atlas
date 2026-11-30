@@ -17,7 +17,7 @@
  * budgets).
  *
  * Run: node scripts/tests/story-present-browser.mjs
- * Screenshots go to ATLAS_EVIDENCE (default .review/story/DG-291/); with
+ * Screenshots go to ATLAS_EVIDENCE (default .local/review/story/DG-291/); with
  * ATLAS_UPDATE_BASELINES=1 the baselines in tests/fixtures/story-player/present-baselines/ are
  * written.
  */
@@ -35,7 +35,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_STORY_PRESENT_PORT ?? testPort(5192));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-291/", import.meta.url))
+  fileURLToPath(new URL("../../.local/review/story/DG-291/", import.meta.url))
 ).replace(/\/+$/, "")}/`;
 const baselines = `${root}tests/fixtures/story-player/present-baselines/`;
 const update = process.env.ATLAS_UPDATE_BASELINES === "1";

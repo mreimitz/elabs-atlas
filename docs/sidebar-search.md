@@ -52,14 +52,5 @@ like the tool, finds Markdown documents by body, headings and heading ids.
 
 ## Browser regression check
 
-Start the app's Vite server on a dedicated port, then run `tests/sidebar-search.mjs` with
-`DIAGRAM_URL` pointing to that server and Playwright available as `PLAYWRIGHT_MODULE` (package
-specifier or module file URL). `SEARCH_EVIDENCE_DIR` optionally saves screenshots. The check
-uses its own browser context and virtual workspace fixtures; it does not create or change
-workspace files.
-
-Coverage includes light/dark at 1440, 1280 and 390 pixels, folder depths one through three,
-incremental typing/backspace, rail resizing, multi-field queries, very long descriptions,
-long matched words, false-positive title evidence, no-results, keyboard focus and Escape,
-plus the existing spec-check page. The output records the number of geometry checks and any
-missing visible terms.
+The local-mode browser check for this search was retired with that mode (2026-11-30). The hosted
+search is covered by `scripts/tests/hosted-full-text-search.test.mjs` and `scripts/tests/home-browser.test.mjs`.

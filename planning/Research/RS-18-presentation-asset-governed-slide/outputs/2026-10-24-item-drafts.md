@@ -24,7 +24,7 @@ parallel) → PR-9 (needs RS-17's comment items) → PR-10.
 
 ## Brief for the orchestrator (binding, owner 2026-10-24)
 
-- **The spike is evidence, not implementation.** `.review/presentations/spike/` uses the old
+- **The spike is evidence, not implementation.** `.local/review/presentations/spike/` uses the old
   colour-named tokens and hand-placed geometry. The template contract and the manifest are the
   source; copying the spike's CSS into Atlas is a mistake.
 - **Nothing in code names a company or a colour** (P39, P44). Role tokens and generic kinds only;
@@ -63,7 +63,7 @@ parallel) → PR-9 (needs RS-17's comment items) → PR-10.
 
 **Effort** M (3–4 days) · **depends on** PR-1.
 
-**Finding.** The sample-decks note measured the organization master (zones, theme, text styles) and `.review/presentations/org-master/master-extract.json` holds the raw extraction; artwork files sit beside it. Document templates live in Public/Templates under folder-owner governance (D29); the catalog has a `design` section for brand artwork (RS-14).
+**Finding.** The sample-decks note measured the organization master (zones, theme, text styles) and `.local/review/presentations/org-master/master-extract.json` holds the raw extraction; artwork files sit beside it. Document templates live in Public/Templates under folder-owner governance (D29); the catalog has a `design` section for brand artwork (RS-14).
 
 **Design (binding).** Template contract §2–§5: roles not colours (P39), eleven layouts, fixed zones with `anchor`/`flip`, artwork variants, surfaces, class vocabulary generated from the tokens (contract §4 layer 5), semver with minor/major semantics (concept §5). The template asset is text: `manifest.yaml` plus one HTML/CSS part per layout, edited with the normal source editor, proposed and approved like any asset; a **template preview page** renders every layout with sample content and every primitive on both surfaces. The `.potx` importer is a server job that produces a *draft* manifest and artwork uploads (P12): slide size, theme colour roles mapped to token roles by their theme slot, fonts, master and layout placeholder geometry in canvas px, background pictures as artwork with `anchor`/`flip` read from `xfrm`, layouts named after the PowerPoint layouts with a suggested mapping to the eleven Atlas layouts; everything else (grouped shapes, effects, gradients) is listed as "not imported" for the brand team.
 
@@ -86,7 +86,7 @@ parallel) → PR-9 (needs RS-17's comment items) → PR-10.
 
 **Effort** M (3–4 days) · **depends on** PR-1, PR-2.
 
-**Finding.** The spike (`.review/presentations/spike/`) renders the pilot's slides on reveal.js 6.0.2 with the contract's zones and primitives; it records the engine's pitfalls (plugin paths, instance API, controls off for renders, self-hosted Inter).
+**Finding.** The spike (`.local/review/presentations/spike/`) renders the pilot's slides on reveal.js 6.0.2 with the contract's zones and primitives; it records the engine's pitfalls (plugin paths, instance API, controls off for renders, self-hosted Inter).
 
 **Design (binding).** Concept §6; `@revealjs/react` behind one `SlideDeck` component so the fully custom renderer stays possible; canvas 1920×1080 from the manifest; fragments from `reveal`/`only`/`{.fragment}`/story stepping; curated transitions and `auto-animate` by `{#id}`; presentation page `#p/<id>/<slide-id>[/<step>]` full-screen with Esc overview; presenter window on reveal's notes plugin data with BroadcastChannel sync, `[click]` highlighting, elapsed/pace; `Present` for everyone who can read (P37); draft vs publication banner.
 
@@ -114,7 +114,7 @@ parallel) → PR-9 (needs RS-17's comment items) → PR-10.
 
 **Effort** L (5 days) · **depends on** PR-3, PR-4; reuses DG-158…DG-165 (visual document editor) and DG-191/DG-193/DG-194 (menus, block handle, bubble toolbars).
 
-**Design (binding).** UI concept scene 2 and `.review/presentations/PLAN-presentations.md` §2: source is the model, span-scoped splices keyed by ids (never a re-serialisation; idempotence test on the pilot); one live Milkdown editor on the focused slot; region outlines on hover; fixed chrome locked with hint and snap edges; box selection with handles, snap lines (region edges/centres, siblings, chrome; 8 px screen threshold, one snap per axis), `x y w h` read-out, arrow nudges; sorter strip of live scaled thumbnails lazily mounted, last build state (P36), drag to reorder, duplicate, hide; bubble toolbar on embeds and the panel both (P35); docked panel Slide · Validation · Notes; layout change re-assigns regions by name; one item menu (RS-16 C3); Escape layer stack (C1).
+**Design (binding).** UI concept scene 2 and `.local/review/presentations/PLAN-presentations.md` §2: source is the model, span-scoped splices keyed by ids (never a re-serialisation; idempotence test on the pilot); one live Milkdown editor on the focused slot; region outlines on hover; fixed chrome locked with hint and snap edges; box selection with handles, snap lines (region edges/centres, siblings, chrome; 8 px screen threshold, one snap per axis), `x y w h` read-out, arrow nudges; sorter strip of live scaled thumbnails lazily mounted, last build state (P36), drag to reorder, duplicate, hide; bubble toolbar on embeds and the panel both (P35); docked panel Slide · Validation · Notes; layout change re-assigns regions by name; one item menu (RS-16 C3); Escape layer stack (C1).
 
 **Steps → checks.** 1. Views and panel shell → switching views keeps the slide. 2. Sorter with thumbnails and reorder → source order changes, ids kept. 3. Slot editing → typing in the title rewrites only the `#` line. 4. Box drag/resize with snapping → exactly one line of the source changes per drop (byte-diff test). 5. Layout picker → `layout=` rewritten, orphans flagged L-003. 6. Validation tab fed by PR-1 on save → the pilot with an injected error shows it with the fix action. 7. Browser recording of the whole flow for the owner.
 
@@ -172,7 +172,7 @@ parallel) → PR-9 (needs RS-17's comment items) → PR-10.
 
 **Effort** S (1–2 days) · **depends on** all of the above.
 
-**Design (binding).** P32: `tests/fixtures/presentations/pilot-ai-analysis.md` loaded into the organization deployment with real referenced diagrams (the two fixture diagrams authored as real marketecture diagrams with a 3-step story), rendered, presented and exported; side-by-side sheet against the original deck's pages in `.review/presentations/`; owner review notes become either fixes or template changes (never code constants).
+**Design (binding).** P32: `tests/fixtures/presentations/pilot-ai-analysis.md` loaded into the organization deployment with real referenced diagrams (the two fixture diagrams authored as real marketecture diagrams with a 3-step story), rendered, presented and exported; side-by-side sheet against the original deck's pages in `.local/review/presentations/`; owner review notes become either fixes or template changes (never code constants).
 
 **Acceptance.** Owner signs off the fidelity sheet; every review finding is closed as a fixture, a template change or a rule.
 

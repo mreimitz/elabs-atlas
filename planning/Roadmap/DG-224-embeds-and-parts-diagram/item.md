@@ -47,7 +47,7 @@ Realises the four diagram modes (P16), live document and presentation parts in b
 
 Every item reads the same four documents first: [concept](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
 
-- **The spike is evidence, not implementation.** `.review/presentations/spike/` uses the old
+- **The spike is evidence, not implementation.** `.local/review/presentations/spike/` uses the old
   colour-named tokens and hand-placed geometry. The template contract and the manifest are the
   source; copying the spike's CSS into Atlas is a mistake.
 - **Nothing in code names a company or a colour** (P39, P44). Role tokens and generic kinds only;

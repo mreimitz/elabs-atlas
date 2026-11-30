@@ -10,7 +10,7 @@ and the MCP contract (`…/2026-10-24-mcp-contract.md`); the implementing agent'
   `pack/<id>/checks/fixtures/presentations/pilot-ai-analysis.md` (read it through
   `testFixturePath` in `scripts/tests/helpers/dialect-fixtures.mjs`). Must validate with zero
   errors and render; the owner reviews fidelity against the original deck in
-  `.review/presentations/`.
+  `.local/review/presentations/`.
 - `lint/<rule>-<case>.md` — one minimal presentation per linter rule and case; `valid-minimal.md`
   must pass clean.
 - `expected.json` — for every file the diagnostics that must be reported, by `code`, `severity`

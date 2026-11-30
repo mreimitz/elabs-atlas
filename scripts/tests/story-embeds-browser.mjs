@@ -2,7 +2,7 @@
  * DG-224b in a real browser (chromium): every embed mode of a diagram on a slide, drawn by the
  * figure pipeline from fixture diagrams (tests/story-player/embed-harness), and the picker's
  * "How it appears" step. Writes a screenshot of each mode at 1280 and of the wizard (light and
- * dark, and the wizard at phone width) to ATLAS_EVIDENCE (default `.review/story/DG-224b/`).
+ * dark, and the wizard at phone width) to ATLAS_EVIDENCE (default `.local/review/story/DG-224b/`).
  * Needs no database and no `pnpm dev`. Each screenshot is compared with its baseline in
  * tests/fixtures/story-player/embed-baselines/ (at most 1% of pixels may differ);
  * ATLAS_UPDATE_BASELINES=1 writes the baselines instead.
@@ -31,7 +31,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_EMBED_PORT ?? testPort(5301));
 const out =
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-224b/", import.meta.url));
+  fileURLToPath(new URL("../../.local/review/story/DG-224b/", import.meta.url));
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 const dir = out.endsWith("/") ? out : `${out}/`;

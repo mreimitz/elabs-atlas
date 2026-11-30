@@ -2,7 +2,7 @@
 // RS-26 study 8: generates the synthetic large story and the page that plays it.
 //   node scripts/spikes/rs26/study8-build.mjs [outDir]
 // Writes tests/fixtures/stories/synthetic-large-story.json (the story's structure, deterministic)
-// and, under outDir (default .review/story/study-8/site, git-ignored): inline.html, fetch.html,
+// and, under outDir (default .local/review/story/study-8/site, git-ignored): inline.html, fetch.html,
 // scenes/<id>.html, assets/photo.png. Slide scenes are drawn by the shipped static renderer
 // (server/managed/story-render.mjs) from the pilot deck; the other scene types are
 // stand-ins (see the study note): the story player does not exist yet.
@@ -36,7 +36,8 @@ const starterFile = (key) => {
   if (!entry) throw new Error(`no starter file ${key}`);
   return entry.file;
 };
-const outDir = process.argv[2] ?? at("../../../.review/story/study-8/site");
+const outDir =
+  process.argv[2] ?? at("../../../.local/review/story/study-8/site");
 mkdirSync(`${outDir}/scenes`, { recursive: true });
 mkdirSync(`${outDir}/assets`, { recursive: true });
 

@@ -149,7 +149,7 @@ test("the web, ops, builder and render Dockerfiles declare each A4 argument and 
     ["Dockerfile", "ops"],
     ["Dockerfile", "builder"],
     ["Dockerfile", "runtime"],
-    ["render-service/Dockerfile", "runtime"],
+    ["services/render/Dockerfile", "runtime"],
   ]) {
     const text = await readFile(
       new URL(`../../${path}`, import.meta.url),

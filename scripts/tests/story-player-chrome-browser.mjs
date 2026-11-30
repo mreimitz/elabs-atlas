@@ -12,7 +12,7 @@
  *   asks to edit the scene shown;
  * - nothing overflows the viewport at 1280 and 390, light and dark.
  *
- * Screenshots (light and dark, 1280 and 390) go to ATLAS_EVIDENCE (default .review/story/DG-364/).
+ * Screenshots (light and dark, 1280 and 390) go to ATLAS_EVIDENCE (default .local/review/story/DG-364/).
  *
  * Run: node scripts/tests/story-player-chrome-browser.mjs
  */
@@ -30,7 +30,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_STORY_PLAYER_PORT ?? testPort(5194));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-364/", import.meta.url))
+  fileURLToPath(new URL("../../.local/review/story/DG-364/", import.meta.url))
 ).replace(/\/+$/, "")}/`;
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });

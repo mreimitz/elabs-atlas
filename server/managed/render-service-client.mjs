@@ -77,7 +77,7 @@ const isPlain = (value) =>
  * 172.16/12, 192.168/16), and IPv6 loopback or unique-local (fc00::/7). Every other address
  * must be `https:`, so the bearer token and the grants never cross a shared network in clear
  * text. `hostname` is a WHATWG `URL.hostname` (already lowercased, IP literals normalized).
- * The same rule lives in `render-service/service.mjs` (the two images share no module);
+ * The same rule lives in `services/render/service.mjs` (the two images share no module);
  * `scripts/tests/render-transport.test.mjs` holds them equal.
  */
 export function privateNetworkHost(hostname) {

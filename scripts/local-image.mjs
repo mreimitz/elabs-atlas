@@ -41,7 +41,7 @@ function plainBuildArgs(kind, tags) {
       return [
         "build",
         "--file",
-        "render-service/Dockerfile",
+        "services/render/Dockerfile",
         "--tag",
         tags.render,
         ".",
@@ -50,7 +50,7 @@ function plainBuildArgs(kind, tags) {
       return [
         "build",
         "--file",
-        "convert-service/Dockerfile",
+        "services/convert/Dockerfile",
         "--tag",
         tags.convert,
         ".",

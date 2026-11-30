@@ -37,13 +37,13 @@ Recorded 2026-10-24 before any item was created: `main` was at `1fc9d5b09fb841dc
 
 ## The plan files
 
-The owner's plan and prototypes live in `.review/`, which is ignored by git (owner decision 2026-10-24), so they are cited as text, not links. They are treated as findings and owner decisions, not as instructions that override the project rules or [PRODUCT.md](../../../PRODUCT.md).
+The owner's plan and prototypes live in `.local/review/`, which is ignored by git (owner decision 2026-10-24), so they are cited as text, not links. They are treated as findings and owner decisions, not as instructions that override the project rules or [PRODUCT.md](../../../PRODUCT.md).
 
-- `.review/comments/PLAN-comments.md`: what is built (§1, principles), UX (§2: right-click entry, reading, resolving, notifications, per-kind differences), UI (§3), domain model (§4), routes (§5), MCP tools (§6), client architecture (§7), acceptance criteria (§8), the original six slices (§9), questions (§10), owner decisions (§11), Reviews redesign (§12), statistics (§13), asset views (§14).
-- `.review/comments/atlas-comments-concept.html`: comments prototype. Scene 1 "Diagram: pins on nodes, flows and zones", scene 2 "Document: text ranges, blocks and chart parts", scene 3 "Notifications and the MCP loop". Its pins are superseded by the marker prototype below.
-- `.review/comments/atlas-marker-concept.html` (added 2026-10-24): marker prototype, the UI contract for how a thread is shown on an asset; see "Design update 2026-10-24".
-- `.review/comments/atlas-history-concept.html`: history prototype. Scene 1 "History panel", scene 2 "Compare versions", scene 3 "Reviews — same anatomy, one large modal".
-- `.review/menus/REVIEW-4-history-compare.md`: history as a release timeline (§2.1), compare as a review (§2.2), data and API changes (§3), acceptance (§4).
+- `.local/review/comments/PLAN-comments.md`: what is built (§1, principles), UX (§2: right-click entry, reading, resolving, notifications, per-kind differences), UI (§3), domain model (§4), routes (§5), MCP tools (§6), client architecture (§7), acceptance criteria (§8), the original six slices (§9), questions (§10), owner decisions (§11), Reviews redesign (§12), statistics (§13), asset views (§14).
+- `.local/review/comments/atlas-comments-concept.html`: comments prototype. Scene 1 "Diagram: pins on nodes, flows and zones", scene 2 "Document: text ranges, blocks and chart parts", scene 3 "Notifications and the MCP loop". Its pins are superseded by the marker prototype below.
+- `.local/review/comments/atlas-marker-concept.html` (added 2026-10-24): marker prototype, the UI contract for how a thread is shown on an asset; see "Design update 2026-10-24".
+- `.local/review/comments/atlas-history-concept.html`: history prototype. Scene 1 "History panel", scene 2 "Compare versions", scene 3 "Reviews — same anatomy, one large modal".
+- `.local/review/menus/REVIEW-4-history-compare.md`: history as a release timeline (§2.1), compare as a review (§2.2), data and API changes (§3), acceptance (§4).
 - REVIEW.md, REVIEW-2 and REVIEW-3 are used only where the plan cites them (the Reviews findings 85 to 88 behind §12); they are summarised in RS-16.
 
 The prototypes are the UI contract for layout and wording; colours come from brand-ui tokens, never from the prototype's raw values.
@@ -148,9 +148,9 @@ Shared registration files edited additively by several new items (each adds only
 
 # Citations
 
-- `.review/comments/PLAN-comments.md`, the owner's collaboration plan (git-ignored, cited as text).
-- `.review/comments/atlas-comments-concept.html` and `.review/comments/atlas-history-concept.html`, the prototypes (git-ignored).
-- `.review/menus/REVIEW-4-history-compare.md`, review part 4 (git-ignored).
+- `.local/review/comments/PLAN-comments.md`, the owner's collaboration plan (git-ignored, cited as text).
+- `.local/review/comments/atlas-comments-concept.html` and `.local/review/comments/atlas-history-concept.html`, the prototypes (git-ignored).
+- `.local/review/menus/REVIEW-4-history-compare.md`, review part 4 (git-ignored).
 - [RS-16](../RS-16-ui-ux-consistency-review/topic.md), the UI/UX review behind DG-186 to DG-202.
 - [Master plan](../../Roadmap/plans/current.md), Collaboration section.
 - [DG-150](../../Roadmap/DG-150-change-notification-email/item.md), email and digest.

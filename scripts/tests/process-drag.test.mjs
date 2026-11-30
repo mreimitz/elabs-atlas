@@ -1,7 +1,7 @@
 // DG-94 P4c — dragging a process step within its lane: the step `position` key (normalize,
 // validate, schema, completions, compile, publish), its text edit, the switch back to Auto, the
 // drag rule (cell, row, in-row neighbours) through the family on real scenes, and the canvas
-// defaults. tests/process-drag.mjs is the browser proof.
+// defaults. (Its local-mode browser proof was retired with that mode.)
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

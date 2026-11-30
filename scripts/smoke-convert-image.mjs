@@ -176,7 +176,7 @@ try {
   assert.deepEqual(config.Cmd, [
     "python",
     "-I",
-    "/app/convert-service/service.py",
+    "/app/services/convert/service.py",
   ]);
 
   // A container without its token refuses to start.
@@ -207,7 +207,7 @@ try {
     "--env",
     `ATLAS_CONVERT_SERVICE_TOKEN=${TOKEN}`,
     "--volume",
-    `${root}convert-service/test_service.py:/app/convert-service/test_service.py:ro`,
+    `${root}services/convert/test_service.py:/app/services/convert/test_service.py:ro`,
     "--volume",
     `${root}scripts/tests/fixtures/convert-protocol-v1:/app/scripts/tests/fixtures/convert-protocol-v1:ro`,
     tag,
@@ -338,7 +338,7 @@ try {
       serviceName,
       "python",
       "-I",
-      "convert-service/test_service.py",
+      "services/convert/test_service.py",
     ],
     { timeout: STEP_TIMEOUT_MS, killSignal: "SIGKILL" },
   ).catch((error) => error);

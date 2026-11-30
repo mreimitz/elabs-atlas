@@ -8,7 +8,7 @@
  * - the Form (Edit) makes the editor editable, the page to read (View) does not,
  * - a phone (390 px) draws no editing control, even in Edit.
  * Screenshots, light and dark at 1280 and 390, go to ATLAS_EVIDENCE (default
- * `.review/DG-327/step1b`).
+ * `.local/review/DG-327/step1b`).
  *
  * Starts its own throwaway hosted server unless ATLAS_TEST_ORIGIN names a running one.
  */
@@ -24,7 +24,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 
-const out = process.env.ATLAS_EVIDENCE ?? ".review/DG-327/step1b";
+const out = process.env.ATLAS_EVIDENCE ?? ".local/review/DG-327/step1b";
 mkdirSync(out, { recursive: true });
 const harness = process.env.ATLAS_TEST_ORIGIN
   ? null

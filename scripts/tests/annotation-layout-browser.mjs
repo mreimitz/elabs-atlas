@@ -15,7 +15,7 @@ const origin =
   `http://localhost:${localSettings().dockerPort}`;
 const documentId =
   process.env.ATLAS_TEST_DOCUMENT ?? "7cef1eb0-ed81-4003-a625-28992de0c479";
-const out = process.env.ATLAS_EVIDENCE ?? ".evidence/annotation-layout";
+const out = process.env.ATLAS_EVIDENCE ?? ".local/evidence/annotation-layout";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1000, height: 1100 } });

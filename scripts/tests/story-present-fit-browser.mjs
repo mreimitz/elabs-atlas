@@ -6,7 +6,7 @@
  *   its pane (the whole diagram, never cropped, at any pane shape), and the scene fills it.
  *
  * Run: node scripts/tests/story-present-fit-browser.mjs
- * Screenshots (light and dark, 1280 and 390) go to ATLAS_EVIDENCE (default .evidence/DG-364/presenter/).
+ * Screenshots (light and dark, 1280 and 390) go to ATLAS_EVIDENCE (default .local/evidence/DG-364/presenter/).
  */
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
@@ -22,7 +22,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_STORY_PRESENT_FIT_PORT ?? testPort(5196));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.evidence/DG-364/presenter/", import.meta.url))
+  fileURLToPath(
+    new URL("../../.local/evidence/DG-364/presenter/", import.meta.url),
+  )
 ).replace(/\/+$/, "")}/`;
 await mkdir(out, { recursive: true });
 

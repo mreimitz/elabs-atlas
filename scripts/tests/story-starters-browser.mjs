@@ -9,7 +9,7 @@
  * offers exactly the three starters, the Story step keeps keyboard access, and the screenshots.
  *
  * Run: node scripts/tests/story-starters-browser.mjs
- * Screenshots go to ATLAS_EVIDENCE (default .review/story/DG-228-create/).
+ * Screenshots go to ATLAS_EVIDENCE (default .local/review/story/DG-228-create/).
  */
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
 import assert from "node:assert/strict";
@@ -39,7 +39,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_STORY_STARTERS_PORT ?? testPort(5193));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-228-create/", import.meta.url))
+  fileURLToPath(
+    new URL("../../.local/review/story/DG-228-create/", import.meta.url),
+  )
 ).replace(/\/+$/, "")}/`;
 await mkdir(out, { recursive: true });
 

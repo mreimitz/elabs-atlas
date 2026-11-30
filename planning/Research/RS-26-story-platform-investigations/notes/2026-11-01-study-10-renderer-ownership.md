@@ -33,7 +33,7 @@ with Atlas stepping, and the renderer item is renamed so its title no longer nam
   three-layer diagram embed stepped 1–3. Plus a **probe slide** `s-probe` with one card per
   step form of the compiler's grammar: `c-p1 reveal="1-"` (open), `c-p2 reveal="1-2"`
   (closed), `c-p3 only="2"` (only), `c-p4 reveal="1,3"` (list).
-- **Spikes** (git-ignored, `.review/story/study-10/`): `build.mjs` renders the visible slides
+- **Spikes** (git-ignored, `.local/review/story/study-10/`): `build.mjs` renders the visible slides
   with the shipped `renderSlide`, `presentationStylesheet` and `slideDocument` and writes
   `export.html` (the shipped no-script export), `static.html` (b) and `reveal.html` (a), and
   the `-probe` variants. Both spikes share one external controller (`ctl.go/next/prev`, a
@@ -100,4 +100,4 @@ owner's call.
 - [Owner interview 2026-10-24](../../RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md) — P15 and P30.
 - [Fidelity spike note](../../RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md) — the reveal.js 6 spike and `steps.png`.
 - [presentation-render.mjs](../../../../server/managed/story-render.mjs), [presentation-stylesheet.mjs](../../../../server/managed/story-stylesheet.mjs), [presentation-html.mjs](../../../../server/managed/story-html.mjs), [presentation-compile.mjs](../../../../server/managed/story-compile.mjs) — the shipped renderer, layers, export page and compiler used by both spikes.
-- Spike evidence outside the bundle: `.review/story/study-10/` (`build.mjs`, `measure.py`, `sizes.mjs`, `results.json`, `shots/`); reveal.js 6.0.2 copied from `.review/presentations/spike/`.
+- Spike evidence outside the bundle: `.local/review/story/study-10/` (`build.mjs`, `measure.py`, `sizes.mjs`, `results.json`, `shots/`); reveal.js 6.0.2 copied from `.local/review/presentations/spike/`.

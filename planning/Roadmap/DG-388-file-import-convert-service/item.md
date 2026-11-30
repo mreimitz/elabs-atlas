@@ -36,7 +36,7 @@ The review of 2026-11-20 asks for PDF import. People without an AI client need i
 ## Scope and references
 
 - Solution: [RS-34 solutions paper](../../Research/RS-34-user-feedback-solutions/outputs/2026-11-21-feedback-solutions.md), section 3.1, steps 2 to 5, with the published converter numbers.
-- Files: a new service directory beside `render-service/`; `server/managed/config.mjs` (variables on the render service's pattern); the New asset dialog; `infra/azure/`; `docs/deploy-to-azure.md`; `docs/managed-mcp.md`.
+- Files: a new service directory beside `services/render/`; `server/managed/config.mjs` (variables on the render service's pattern); the New asset dialog; `infra/azure/`; `docs/deploy-to-azure.md`; `docs/managed-mcp.md`.
 - Open decisions: the default engine (after the bake-off) and D2 (keep the source file or discard it). The engines' licences are listed in the paper as facts; the choice is the owner's.
 - Order: last of the RS-34 items. The bake-off (first milestone) needs no code in Atlas and can run at any time; [DG-384](../completed/DG-384-import-recipe-for-ai-clients/item.md) covers AI clients until this item lands.
 - Not in this item: importing a slide deck as a story.

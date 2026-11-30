@@ -1,42 +1,6 @@
 {
   "samples": [
     {
-      "path": ".agents/skills/repo-cleanup/tests/redact.test.mjs",
-      "label": "AWS access key id",
-      "count": 4,
-      "reason": "made-up input of the redaction test"
-    },
-    {
-      "path": ".agents/skills/repo-cleanup/tests/redact.test.mjs",
-      "label": "Google API key",
-      "count": 1,
-      "reason": "made-up input of the redaction test"
-    },
-    {
-      "path": ".agents/skills/repo-cleanup/tests/redact.test.mjs",
-      "label": "Slack token",
-      "count": 1,
-      "reason": "made-up input of the redaction test"
-    },
-    {
-      "path": ".agents/skills/repo-cleanup/tests/redact.test.mjs",
-      "label": "model provider key",
-      "count": 1,
-      "reason": "made-up input of the redaction test"
-    },
-    {
-      "path": ".agents/skills/repo-cleanup/tests/redact.test.mjs",
-      "label": "npm token",
-      "count": 1,
-      "reason": "made-up input of the redaction test"
-    },
-    {
-      "path": ".agents/skills/repo-cleanup/tests/redact.test.mjs",
-      "label": "private key block",
-      "count": 1,
-      "reason": "made-up input of the redaction test"
-    },
-    {
       "path": ".claude/skills/repo-cleanup/tests/redact.test.mjs",
       "label": "AWS access key id",
       "count": 4,

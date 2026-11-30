@@ -286,6 +286,6 @@ Still open, and not blocking:
 - [Kit solids](../../../../src/illustration/kit/solid.mjs)
 - [Hosted response headers](../../../../server/managed/http.mjs)
 - [Story page rendering](../../../../server/managed/story-render.mjs)
-- [Render service](../../../../render-service/service.mjs)
+- [Render service](../../../../services/render/service.mjs)
 - [Scene adapters item](../../../Roadmap/DG-290-native-scene-adapters/item.md)
 - [Hosted illustration builder item](../../../Roadmap/DG-306-atlas-hosted-illustration-builder/item.md)

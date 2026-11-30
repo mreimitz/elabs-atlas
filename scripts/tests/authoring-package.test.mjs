@@ -21,6 +21,8 @@ import {
   repositoryAdapters,
   checkRepositoryAdapters,
   generateRepositoryAdapters,
+  checkWorkflowPointers,
+  generateWorkflowPointers,
 } from "../authoring-package-adapters.mjs";
 
 const repo = path.resolve(
@@ -89,7 +91,7 @@ test("deterministic byte-identical builds and explicit exclusion of workspace, c
   for (const file of [
     "workspace/private.md",
     ".env",
-    ".evidence/private.md",
+    ".local/evidence/private.md",
     "mcp/skills/atlas/references/not-allowed.md",
   ]) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -639,4 +641,55 @@ test("repository alias preflight rejects missing entries and symlink targets bef
   assert.throws(() => generateRepositoryAdapters(root), /Symlink/);
   assert.deepEqual(fs.readFileSync(first), before);
   assert.equal(fs.readFileSync(outside, "utf8"), "unchanged");
+});
+
+test("the checked-in Codex workflow pointers match every .claude skill and command", () => {
+  assert.ok(checkWorkflowPointers(repo) >= 10);
+});
+
+test("Codex workflow pointers link to their canonical file and go stale when it changes", (t) => {
+  const root = fixture(t);
+  fs.mkdirSync(path.join(root, ".claude/skills/demo"), { recursive: true });
+  fs.mkdirSync(path.join(root, ".claude/commands"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, ".claude/skills/demo/SKILL.md"),
+    "---\nname: demo\ndescription: Demo skill.\n---\n\nBody.\n",
+  );
+  fs.writeFileSync(
+    path.join(root, ".claude/commands/demo.md"),
+    "---\ndescription: Same name as the skill.\n---\n",
+  );
+  fs.writeFileSync(
+    path.join(root, ".claude/commands/run.md"),
+    '---\ntype: "Agent Command"\ndescription: "Run it."\n---\n',
+  );
+  assert.throws(
+    () => checkWorkflowPointers(root),
+    /Stale Codex workflow pointers/,
+  );
+  assert.deepEqual(generateWorkflowPointers(root), { checked: 2, updated: 2 });
+  const skill = fs.readFileSync(
+    path.join(root, ".agents/skills/demo/SKILL.md"),
+    "utf8",
+  );
+  assert.match(skill, /description: "Demo skill\."/);
+  assert.match(
+    skill,
+    /\(\.\.\/\.\.\/\.\.\/\.claude\/skills\/demo\/SKILL\.md\)/,
+  );
+  const command = fs.readFileSync(
+    path.join(root, ".agents/skills/source-command-run/SKILL.md"),
+    "utf8",
+  );
+  assert.match(command, /name: source-command-run/);
+  assert.match(command, /\.claude\/commands\/run\.md/);
+  assert.ok(
+    !fs.existsSync(path.join(root, ".agents/skills/source-command-demo")),
+  );
+  assert.deepEqual(generateWorkflowPointers(root), { checked: 2, updated: 0 });
+  fs.writeFileSync(
+    path.join(root, ".claude/commands/run.md"),
+    '---\ndescription: "Run it differently."\n---\n',
+  );
+  assert.throws(() => checkWorkflowPointers(root), /source-command-run/);
 });

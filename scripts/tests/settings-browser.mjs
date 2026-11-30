@@ -38,7 +38,7 @@
  * server (`vite`, `pnpm dev`) serves; a production build has no such page:
  *
  *   pnpm exec vite --port <any free port> --strictPort &
- *   ATLAS_URL=http://localhost:5261 ATLAS_EVIDENCE=.evidence/settings node scripts/tests/settings-browser.mjs
+ *   ATLAS_URL=http://localhost:5261 ATLAS_EVIDENCE=.local/evidence/settings node scripts/tests/settings-browser.mjs
  *
  * ONLY=localMode,managedEmployee,… runs a subset; report.json lands beside the screenshots.
  */
@@ -86,7 +86,7 @@ const ACCOUNT_ROW = new RegExp(
 
 const base =
   process.env.ATLAS_URL ?? `http://localhost:${localSettings().localModePort}`;
-const out = process.env.ATLAS_EVIDENCE ?? ".evidence/settings";
+const out = process.env.ATLAS_EVIDENCE ?? ".local/evidence/settings";
 mkdirSync(out, { recursive: true });
 const report = { measurements: [], checks: [], screenshots: [], requests: {} };
 const check = (name, ok, detail = "") => {

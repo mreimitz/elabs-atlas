@@ -32,7 +32,7 @@ const arg = (name) => {
 };
 const evidence = resolve(
   root,
-  arg("--evidence") ?? ".evidence/visual-label-mode",
+  arg("--evidence") ?? ".local/evidence/visual-label-mode",
 );
 mkdirSync(evidence, { recursive: true });
 const FIXTURE = readFileSync(

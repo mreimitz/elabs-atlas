@@ -26,8 +26,8 @@ route (S18); Presentations become Stories and extend (S19); the kinds are rename
 authored named routes with a default (S21); full reuse in the first release (S22). Atlas calls
 no model and stores no model key.
 
-**Evidence rules.** A spike lives under `.review/story/study-N/` (ignored by git, like the
-existing reveal spike under `.review/presentations/spike/`); its decisive numbers, screenshots'
+**Evidence rules.** A spike lives under `.local/review/story/study-N/` (ignored by git, like the
+existing reveal spike under `.local/review/presentations/spike/`); its decisive numbers, screenshots'
 descriptions and conclusions are transcribed into the study note so the evidence that matters is
 inside the repository. Fixtures and tests that outlive the study land under `tests/` where the
 item will keep them. Every measured number states the machine, browser and dataset.
@@ -88,7 +88,7 @@ item will keep them. Every measured number states the machine, browser and datas
   section used twice unless every instance is named.
   (c) Return to the section's parent scene by structure only: simplest, but a repeated instance
   returns to the first occurrence.
-- **Evidence to produce** — A pure controller prototype under `.review/story/study-2/` with a
+- **Evidence to produce** — A pure controller prototype under `.local/review/story/study-2/` with a
   Node test over the study-1 fixture (section used twice, nested once): a scripted walk enters
   each instance, goes two levels deep, returns twice, and the test asserts the scene reached
   each time; the table of frames the stack held at each step goes into the note.
@@ -152,7 +152,7 @@ item will keep them. Every measured number states the machine, browser and datas
   but native focus state (diagram camera, beat) does not fit in a hash without a grammar.
   (c) A server-relayed channel over the existing SSE stream: works across machines, but SSE is
   target-only and carries no document bodies, and it stores or relays session state (S16).
-- **Evidence to produce** — A two-window spike under `.review/story/study-4/` on the hosted
+- **Evidence to produce** — A two-window spike under `.local/review/story/study-4/` on the hosted
   dev app: scripted Playwright run opening presenter and audience, stepping through slide beats
   and one diagram walkthrough step, closing and reopening the audience, with a table of what the
   audience showed after each action; the note records latency per action (median of 5 runs,
@@ -182,7 +182,7 @@ item will keep them. Every measured number states the machine, browser and datas
   behaviour that the pane already owns.
   (c) Pre-rendered frames per step (static images): trivial hosting, loses interaction and lens
   switching the owner expects in a native scene.
-- **Evidence to produce** — A spike under `.review/story/study-5/` mounting `CanvasPane`
+- **Evidence to produce** — A spike under `.local/review/story/study-5/` mounting `CanvasPane`
   inside a stage container with the story bar hidden and steps driven by an external index; a
   browser recording described in the note (which element of the walkthrough is highlighted per
   beat, camera behaviour, lens switch while on a beat); a list of the pane props and store calls
@@ -249,7 +249,7 @@ item will keep them. Every measured number states the machine, browser and datas
   storage exists.
 - **Evidence to produce** — A CSP trace in the note (what `server/managed/http.mjs` allows
   today: `img-src https:`, `frame-src 'self' https:`, `connect-src 'self'`, no `media-src`);
-  a spike under `.review/story/study-7/` with one https video and one demo page in a sandboxed
+  a spike under `.local/review/story/study-7/` with one https video and one demo page in a sandboxed
   frame: activation on a deliberate action, timeout to a static fallback after a stated number
   of seconds, dispose on scene exit, measured on the hosted dev app; a one-page option sheet for
   the owner with the consequences of (a), (b) and (c).
@@ -348,7 +348,7 @@ item will keep them. Every measured number states the machine, browser and datas
   export already use this renderer; overview and some transitions must be rebuilt.
   (c) reveal.js for Present only, static for Explore and export: two renderings of one slide
   that may differ.
-- **Evidence to produce** — Two spikes under `.review/story/study-10/` on the pilot deck:
+- **Evidence to produce** — Two spikes under `.local/review/story/study-10/` on the pilot deck:
   (a) reveal driven by an external index with its keyboard disabled, (b) the static render
   with a fragment stepper; a comparison table in the note: fragment fidelity against the
   spike's `steps.png`, keyboard ownership, reduced-motion behaviour, bundle size added, time
@@ -358,7 +358,7 @@ item will keep them. Every measured number states the machine, browser and datas
   gesture; DG-223 keeps milestones (list) and gives up (list); P15 is confirmed / amended as
   follows."
 - **Bound** — 2 days. Ends when the table is complete for both spikes.
-- **Inputs already in the repository** — `.review/presentations/spike/` (reveal.js 6 spike
+- **Inputs already in the repository** — `.local/review/presentations/spike/` (reveal.js 6 spike
   with `steps.png`, ignored by git); `server/managed/presentation-render.mjs` line 6 ("No
   reveal, no script, no measurement") and `presentation-html.mjs`, `presentation-preview.mjs`,
   `presentation-stylesheet.mjs`; the DG-223 item draft and binding brief in

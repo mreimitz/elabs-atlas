@@ -41,7 +41,7 @@ describe("guard-secrets", () => {
       "git add deploy/signing.key",
       "git add ~/.ssh/id_ed25519",
       "git add -f .managed/content-engine.mjs",
-      "git add -f .evidence/run.png",
+      "git add -f .local/evidence/run.png",
       "git add workspace/_trash/old.yaml",
       "git add .claude/settings.local.json",
       "git commit -am wip .env",

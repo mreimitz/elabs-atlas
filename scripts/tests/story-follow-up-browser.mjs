@@ -26,7 +26,7 @@
  * reader hides it (hideTrigger).
  *
  * Run: node scripts/tests/story-follow-up-browser.mjs
- * Screenshots (light, dark, 1280, 390) go to ATLAS_EVIDENCE (default .review/story/DG-296/).
+ * Screenshots (light, dark, 1280, 390) go to ATLAS_EVIDENCE (default .local/review/story/DG-296/).
  */
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
@@ -42,7 +42,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_STORY_FOLLOW_UP_PORT ?? testPort(5196));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-296/", import.meta.url))
+  fileURLToPath(new URL("../../.local/review/story/DG-296/", import.meta.url))
 ).replace(/\/+$/, "")}/`;
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });

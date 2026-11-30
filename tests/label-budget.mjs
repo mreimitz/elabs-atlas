@@ -31,7 +31,10 @@ const arg = (name) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : null;
 };
-const evidence = resolve(root, arg("--evidence") ?? ".evidence/label-budget");
+const evidence = resolve(
+  root,
+  arg("--evidence") ?? ".local/evidence/label-budget",
+);
 mkdirSync(evidence, { recursive: true });
 const FIXTURE = readFileSync(
   testFixturePath("scripts/fixtures/layout-quality/answers-peers.yaml"),

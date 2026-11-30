@@ -57,7 +57,7 @@ if (lintRoot !== root && !lintRoot.startsWith(worktrees)) process.exit(0);
 
 const rel = path.relative(lintRoot, abs).split(path.sep).join("/");
 const PROTECTED =
-  /^(workspace|catalog|planning|scripts\/fixtures|schema|\.worktrees|\.evidence|node_modules|dist)\//;
+  /^(workspace|catalog|planning|scripts\/fixtures|schema|\.worktrees|\.local|node_modules|dist)\//;
 if (PROTECTED.test(rel)) process.exit(0);
 
 const bin = path.join("node_modules", ".bin", "eslint");

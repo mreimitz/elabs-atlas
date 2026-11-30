@@ -19,7 +19,7 @@ const instructions = (source) =>
     .filter((line) => line && !line.startsWith("#"));
 
 test("the render image context is deny-by-default and names only what the image needs", async () => {
-  const ignore = (await text("render-service/Dockerfile.dockerignore"))
+  const ignore = (await text("services/render/Dockerfile.dockerignore"))
     .split("\n")
     .filter((line) => line && !line.startsWith("#"));
   assert.deepEqual(ignore, [
@@ -28,20 +28,20 @@ test("the render image context is deny-by-default and names only what the image 
     "!pnpm-lock.yaml",
     "!patches/",
     "!patches/*.patch",
-    "!render-service/service.mjs",
-    "!render-service/start.mjs",
+    "!services/render/service.mjs",
+    "!services/render/start.mjs",
   ]);
 });
 
 test("the render image copies only the service, playwright-core and Inter, and runs as node", async () => {
-  const lines = instructions(await text("render-service/Dockerfile"));
+  const lines = instructions(await text("services/render/Dockerfile"));
   const copies = lines.filter((line) => line.startsWith("COPY"));
   assert.deepEqual(copies, [
     "COPY package.json pnpm-lock.yaml ./",
     "COPY patches/ ./patches/",
     "COPY --from=build /stage/node_modules/ ./node_modules/",
     "COPY --from=build /stage/fonts/inter/ /usr/local/share/fonts/inter/",
-    "COPY render-service/service.mjs render-service/start.mjs ./render-service/",
+    "COPY services/render/service.mjs services/render/start.mjs ./services/render/",
   ]);
   const web = instructions(await text("Dockerfile"));
   const webBase = web
@@ -60,7 +60,7 @@ test("the render image copies only the service, playwright-core and Inter, and r
     lines.findIndex((l) => l.startsWith("FROM ") && l.endsWith("AS runtime")),
   );
   assert.ok(runtime.includes("USER node"));
-  assert.equal(runtime.at(-1), 'CMD ["node", "render-service/start.mjs"]');
+  assert.equal(runtime.at(-1), 'CMD ["node", "services/render/start.mjs"]');
   assert.ok(lines.some((line) => /--only-shell chromium/.test(line)));
   assert.ok(
     lines.some((line) => /fc-list : family \| grep -qx 'Inter'/.test(line)),
@@ -86,7 +86,7 @@ test("the render image copies only the service, playwright-core and Inter, and r
   assert.deepEqual(imageBuildArgs("render", { render: "x-render-test" }), [
     "build",
     "--file",
-    "render-service/Dockerfile",
+    "services/render/Dockerfile",
     "--tag",
     "x-render-test",
     ".",
@@ -99,8 +99,8 @@ test("the render image copies only the service, playwright-core and Inter, and r
 
 test("the service imports nothing from the Atlas server or the repository sources", async () => {
   for (const file of [
-    "render-service/service.mjs",
-    "render-service/start.mjs",
+    "services/render/service.mjs",
+    "services/render/start.mjs",
   ]) {
     const source = await text(file);
     const imports = [...source.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
@@ -113,10 +113,10 @@ test("the service imports nothing from the Atlas server or the repository source
 });
 
 test("the entry point launches Chromium with the service's network-closing arguments", async () => {
-  const start = await text("render-service/start.mjs");
+  const start = await text("services/render/start.mjs");
   const launches = [...start.matchAll(/args:\s*([^\n]+)/g)].map((m) => m[1]);
   assert.deepEqual(launches, ["[...CHROMIUM_ARGS],"]);
-  const { CHROMIUM_ARGS } = await import("../../render-service/service.mjs");
+  const { CHROMIUM_ARGS } = await import("../../services/render/service.mjs");
   for (const arg of [
     "--proxy-server=http://127.0.0.1:9",
     "--proxy-bypass-list=<-loopback>",

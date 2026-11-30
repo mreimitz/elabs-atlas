@@ -2,7 +2,7 @@
  * RS-36 contract B6 in Chromium: the issued story classes as the browser draws them from the
  * real stylesheet stack (`presentationStylesheet`). An ink class on a filled element wins over the
  * fill's implied ink. Static pages built from the sample design; needs no dev server and writes
- * nothing outside .evidence. Run: node scripts/tests/story-design-classes-browser.mjs
+ * nothing outside .local/evidence. Run: node scripts/tests/story-design-classes-browser.mjs
  */
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -11,7 +11,8 @@ import { presentationStylesheet } from "../../server/managed/story-render.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
 
 const out =
-  process.env.ATLAS_EVIDENCE ?? ".evidence/playwright/story-design-classes";
+  process.env.ATLAS_EVIDENCE ??
+  ".local/evidence/playwright/story-design-classes";
 await mkdir(out, { recursive: true });
 const manifest = await sampleDesign();
 const rgb = (hex) => {

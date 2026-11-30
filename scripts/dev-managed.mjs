@@ -44,7 +44,7 @@ import { releaseName } from "./release/version.mjs";
  *   browser origin is therefore the Vite origin, which is the configured public origin.
  * - Seed content is created through the real services (never SQL) and is idempotent.
  * - The render service (DG-226: story PDF, scene thumbnails, the MCP story verb render) runs as
- *   a child process (`node render-service/start.mjs`) on a free 127.0.0.1 port, with a token
+ *   a child process (`node services/render/start.mjs`) on a free 127.0.0.1 port, with a token
  *   generated per run and kept in memory, allowed to open only the app's own origin. The file
  *   import converter (DG-388) runs from the local convert image (`pnpm image:convert`) in a
  *   labelled Docker container published on 127.0.0.1 only. Both stop with the servers; a
@@ -1502,7 +1502,7 @@ export const devServiceToken = () => randomBytes(32).toString("base64url");
 const SERVICE_START_MS = 60_000;
 
 /**
- * Starts the render service as a child process: `node render-service/start.mjs` (the
+ * Starts the render service as a child process: `node services/render/start.mjs` (the
  * container's entry point, which resolves Chromium through `@playwright/test` in a checkout)
  * on a free 127.0.0.1 port, allowed to open only `origin`, the app's own (DG-226: the
  * service loads `origin + pageUrl`, and the render grant checks that `Host`, which Vite's proxy
@@ -1518,7 +1518,7 @@ export async function startDevRenderService({
   origin,
   log = () => {},
   signal,
-  script = join(root, "render-service", "start.mjs"),
+  script = join(root, "services/render", "start.mjs"),
   start = spawn,
   port: choosePort = freePort,
   token = devServiceToken(),

@@ -9,7 +9,7 @@ import { test } from "node:test";
 import {
   parseAllowedOrigins,
   privateNetworkHost as serviceRule,
-} from "../../render-service/service.mjs";
+} from "../../services/render/service.mjs";
 import {
   privateNetworkHost as clientRule,
   renderServiceConfigFrom,

@@ -2,7 +2,7 @@
  * DG-223a browser proof of the slide scene, on its static harness
  * (tests/story-player/slide-harness/) served by a throwaway Vite server on port 5295 + the local testPortOffset (override
  * with ATLAS_SLIDE_PORT). Writes nothing outside its evidence folder (default
- * `.review/story/DG-223a`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
+ * `.local/review/story/DG-223a`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
  *
  * It proves, in Chromium:
  * - the pilot presents its 9 slides (hidden ones excluded) with no page error;
@@ -16,7 +16,7 @@
  *
  * DG-223b adds, on a second harness page (adapter.html: the slide adapter hosted by the real
  * DG-289 controller and scene runtime over the slide-only pilot manifest), with its own evidence
- * folder (default `.review/story/DG-223b`, override with ATLAS_EVIDENCE_ADAPTER):
+ * folder (default `.local/review/story/DG-223b`, override with ATLAS_EVIDENCE_ADAPTER):
  * - an author link in the slide is not reached by Tab;
  * - Continue (Right) walks every fragment of the main route in order and leaves a slide after
  *   its last one; slide 3's story steps show as the controller moves the beat;
@@ -40,10 +40,10 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_SLIDE_PORT ?? testPort(5295));
 const out =
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-223a/", import.meta.url));
+  fileURLToPath(new URL("../../.local/review/story/DG-223a/", import.meta.url));
 const outAdapter =
   process.env.ATLAS_EVIDENCE_ADAPTER ??
-  fileURLToPath(new URL("../../.review/story/DG-223b/", import.meta.url));
+  fileURLToPath(new URL("../../.local/review/story/DG-223b/", import.meta.url));
 for (const dir of [out, outAdapter]) {
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });

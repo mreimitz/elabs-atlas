@@ -16,7 +16,7 @@ surfaces, and the primitives `card-row`, `card`, `stat`, `stat-grid`, `feature-l
 `badge-list`, `comparison`, `quote-panel`, `callout`, `band`, `columns`. Eight slides: the pilot
 deck's cover and slides 2–5, the stat board from the 74-slide deck, a light-surface variant and a
 quote slide. Rendered in headless Chromium at 1920 × 1080, screenshots per slide and per story
-step, overflow measured, PDF printed. The folder is in `.review/presentations/spike/` (open
+step, overflow measured, PDF printed. The folder is in `.local/review/presentations/spike/` (open
 `index.html` over http; `shoot.py` reproduces the screenshots and the PDF).
 
 ## What it proves
@@ -92,7 +92,7 @@ the contract so they cannot recur:
 
 # Citations
 
-- Spike files in `.review/presentations/spike/` (outside the bundle): `index.html`, `shoot.py`, `sheet.png`, `steps.png`, `pdfcheck.png`, `spike.pdf`; reveal.js 6.0.2 from npm.
+- Spike files in `.local/review/presentations/spike/` (outside the bundle): `index.html`, `shoot.py`, `sheet.png`, `steps.png`, `pdfcheck.png`, `spike.pdf`; reveal.js 6.0.2 from npm.
 - [Template contract](../outputs/2026-10-24-template-contract.md) — tokens, zones, primitives rendered.
 - [Sample-decks note](2026-10-24-sample-decks.md) — the originals compared against.
 - [Library landscape](2026-10-24-library-landscape.md) — reveal.js 6 facts; [enforcement patterns](2026-10-24-brand-enforcement-patterns.md) — `@layer` isolation (layer 6) and the measure-first visual gate (layer 7).

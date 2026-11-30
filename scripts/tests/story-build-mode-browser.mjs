@@ -5,7 +5,7 @@
  * the player"), on the shipped `SlidesPane` in its harness (tests/story-player/build-mode-harness/)
  * served by a throwaway Vite server on port 5368 + the local testPortOffset (override with
  * ATLAS_BUILD_PORT). It writes nothing outside its evidence folder (default
- * `.evidence/DG-368-build-mode`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
+ * `.local/evidence/DG-368-build-mode`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
  *
  * It proves, in Chromium:
  * - two clicks on the canvas write tests/fixtures/stories-rework/operations/build-order.after.md
@@ -37,7 +37,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_BUILD_PORT ?? testPort(5368));
 const out =
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.evidence/DG-368-build-mode/", import.meta.url));
+  fileURLToPath(
+    new URL("../../.local/evidence/DG-368-build-mode/", import.meta.url),
+  );
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 

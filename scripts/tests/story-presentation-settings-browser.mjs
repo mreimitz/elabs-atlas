@@ -17,7 +17,7 @@ const THEME_NAMES = ORGANIZATION_PACK.manifest.theme.schemes;
 const THEME_PREFERENCE_KEY = `${ORGANIZATION_PACK.manifest.theme.storagePrefix}-theme-preference`;
 
 const out =
-  process.env.ATLAS_EVIDENCE ?? ".evidence/story-presentation-settings";
+  process.env.ATLAS_EVIDENCE ?? ".local/evidence/story-presentation-settings";
 mkdirSync(out, { recursive: true });
 const harness = process.env.ATLAS_TEST_ORIGIN
   ? null

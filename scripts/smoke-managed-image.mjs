@@ -224,7 +224,7 @@ function scan(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = dir + '/' + e.name;
     const app = !p.startsWith('/app/node_modules/');
-    assert.ok(!/(^|\\/)(\\.git|\\.claude|\\.github|\\.codex|\\.agents|\\.evidence|\\.env[^/]*|\\.npmrc|planning|workspace|catalog|__fixtures__|__tests__)(\\/|$)/.test(p), p);
+    assert.ok(!/(^|\\/)(\\.git|\\.claude|\\.github|\\.codex|\\.agents|\\.local|\\.env[^/]*|\\.npmrc|planning|workspace|catalog|__fixtures__|__tests__)(\\/|$)/.test(p), p);
     // DG-397: better-auth's OAuth helper modules carry "credentials" in their
     // names; they are code, exempt by exact path only.
     const codeNamedCredentials = /^\\/app\\/node_modules\\/@better-auth\\/core\\/(?:dist\\/oauth2\\/(?:basic-credentials|client-credentials-token)\\.(?:mjs|d\\.mts)|src\\/oauth2\\/(?:basic-credentials|client-credentials-token)\\.ts)$/.test(p);

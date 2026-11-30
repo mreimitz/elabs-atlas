@@ -3,7 +3,7 @@
  * string shorthand, comments, roots, a one-child list, refusals that leave the text alone, ids
  * never changing), the drop index from a drop position on real TB, LR and radial layouts, the auto
  * and read-only guards, and the switch-on leftovers (a drill mark is structure; its icon names the
- * kind). tests/tree-activation.mjs part (h) is the browser proof.
+ * kind). Its local-mode browser proof was retired with that mode.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";

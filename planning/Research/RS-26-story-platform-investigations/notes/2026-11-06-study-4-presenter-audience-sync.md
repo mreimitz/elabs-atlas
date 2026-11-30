@@ -177,4 +177,4 @@ budget covers that).
 - [Storytelling decision register](../../RS-18-presentation-asset-governed-slide/outputs/2026-10-31-storytelling-decision-register.md) — S12, S14, S16, S17 and R4 (two windows of one browser session, presenter owns focus).
 - [DG-291 item](../../../Roadmap/DG-291-present-mode/item.md) — Present; its open points on the phone remote and two presenter tabs.
 - [Study 10 note](2026-11-01-study-10-renderer-ownership.md) — method and machine.
-- Spike code: [scripts/spikes/rs26/study4/](../../../../scripts/spikes/rs26/study4/). Raw results outside the bundle: `.review/story/study-4/results.json` (git-ignored).
+- Spike code: [scripts/spikes/rs26/study4/](../../../../scripts/spikes/rs26/study4/). Raw results outside the bundle: `.local/review/story/study-4/results.json` (git-ignored).

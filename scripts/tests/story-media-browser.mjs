@@ -7,7 +7,7 @@
  * names: `localhost` is the demo site, `127.0.0.1` the video host (two origins). link-info and the
  * image's content route are answered by the test (the server's guarded fetch refuses loopback
  * addresses, RS-26 study 7). Needs no database, no `pnpm dev`; writes only its evidence folder
- * (default `.review/story/DG-290b`, override with ATLAS_EVIDENCE) and, with ATLAS_UPDATE_BASELINES=1,
+ * (default `.local/review/story/DG-290b`, override with ATLAS_EVIDENCE) and, with ATLAS_UPDATE_BASELINES=1,
  * the committed baselines (tests/fixtures/story-player/media-baselines/).
  *
  * In Chromium it proves:
@@ -56,7 +56,7 @@ const outsidePort = Number(
 );
 const out =
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-290b/", import.meta.url));
+  fileURLToPath(new URL("../../.local/review/story/DG-290b/", import.meta.url));
 const baselines = fileURLToPath(
   new URL(
     "../../tests/fixtures/story-player/media-baselines/",

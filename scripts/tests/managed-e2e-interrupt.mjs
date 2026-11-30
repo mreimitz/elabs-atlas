@@ -19,7 +19,7 @@
  * process group the script started is gone, no container named after a process of the
  * hosted mode remains, and the container's volumes are gone. Processes, containers and volumes
  * a failed case left behind are removed before this script ends. Each run's output, report.json
- * and screenshots go to `--evidence` (default `.evidence/managed-e2e-interrupt`, ignored by
+ * and screenshots go to `--evidence` (default `.local/evidence/managed-e2e-interrupt`, ignored by
  * Git). Needs Docker and Playwright's Chromium; not part of `pnpm test`; about half a minute.
  * `--only` runs some of the cases by name. Exit code 0 only when every check passed.
  */
@@ -60,7 +60,7 @@ function parseArgs(argv) {
   return {
     evidence: resolve(
       root,
-      options.evidence ?? ".evidence/managed-e2e-interrupt",
+      options.evidence ?? ".local/evidence/managed-e2e-interrupt",
     ),
     only: options.only,
   };

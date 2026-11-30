@@ -15,7 +15,7 @@
  *   does not read (no crash), the loading skeleton, View, a phone (390 px) in View and Edit, and a
  *   reader of the published design in the Design area;
  * - measures drag frames, layout switches and the repaint after an edit.
- * Screenshots, light and dark, go to ATLAS_EVIDENCE (default `.review/DG-327/story`).
+ * Screenshots, light and dark, go to ATLAS_EVIDENCE (default `.local/review/DG-327/story`).
  *
  * Starts its own throwaway hosted server unless ATLAS_TEST_ORIGIN names a running one.
  */
@@ -38,7 +38,7 @@ const LIGHT_THEME = THEME_NAMES.light;
 const DARK_THEME = THEME_NAMES.dark;
 const THEME_PREFERENCE_KEY = `${ORGANIZATION_PACK.manifest.theme.storagePrefix}-theme-preference`;
 
-const out = process.env.ATLAS_EVIDENCE ?? ".review/DG-327/story";
+const out = process.env.ATLAS_EVIDENCE ?? ".local/review/DG-327/story";
 mkdirSync(out, { recursive: true });
 const harness = process.env.ATLAS_TEST_ORIGIN
   ? null

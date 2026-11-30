@@ -1,5 +1,5 @@
 // The Container App `<app>-render` (DG-382): the private render service of
-// DG-226 (render-service/), one warm headless Chromium that draws story
+// DG-226 (services/render/), one warm headless Chromium that draws story
 // slides, history and compare pictures and the story PDF for the web app.
 //
 // Internal ingress only: reachable from inside the Container Apps
@@ -53,7 +53,7 @@ param secrets array
 @description('ATLAS_RENDER_ALLOWED_ORIGINS: comma-separated origins a job may load, the web app\'s public origin.')
 param allowedOrigins string
 
-// The port the image listens on (render-service/Dockerfile: PORT=8090).
+// The port the image listens on (services/render/Dockerfile: PORT=8090).
 var port = 8090
 
 resource render 'Microsoft.App/containerApps@2025-01-01' = {
@@ -104,7 +104,7 @@ resource render 'Microsoft.App/containerApps@2025-01-01' = {
             memory: memory
           }
           // GET /healthz (no auth) answers 200 while the browser is up and
-          // 503 while it is relaunching (render-service/service.mjs).
+          // 503 while it is relaunching (services/render/service.mjs).
           probes: [
             {
               // A browser that stays down for a minute (longer than the

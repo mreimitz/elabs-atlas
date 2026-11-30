@@ -149,7 +149,7 @@ try {
     "node",
     "the image runs as the unprivileged node user",
   );
-  assert.deepEqual(config.Cmd, ["node", "render-service/start.mjs"]);
+  assert.deepEqual(config.Cmd, ["node", "services/render/start.mjs"]);
 
   owned.networks.push(network);
   await docker("network", "create", "--internal", "--label", label, network);

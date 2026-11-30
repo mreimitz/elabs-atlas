@@ -10,7 +10,7 @@ status: "draft"
 # Web document presentation: concept
 
 Status: concept written 2026-10-25 for the owner; nothing here is implemented or allocated.
-Companion: `concept-board.html` beside this file (also `.review/web-document/`), rendered as
+Companion: `concept-board.html` beside this file (also `.local/review/web-document/`), rendered as
 `2026-10-25-concept-board-*.png`. References read for it: the organization's Acme Cinemas customer
 story, shadcnblocks gallery1, and the brand-ui templates Blog Article, Customer Story,
 Case Studies and Developers (elabs-ai.com, org-light theme).

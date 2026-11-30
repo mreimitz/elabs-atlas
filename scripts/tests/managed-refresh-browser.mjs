@@ -21,7 +21,7 @@ import {
 
 const canvasOnly = process.env.ATLAS_TEST_CANVAS_ONLY === "1";
 const out =
-  process.env.ATLAS_EVIDENCE ?? ".evidence/playwright/managed-refresh";
+  process.env.ATLAS_EVIDENCE ?? ".local/evidence/playwright/managed-refresh";
 mkdirSync(out, { recursive: true });
 // The started server's output goes to server.log in the evidence directory.
 const harness = process.env.ATLAS_TEST_ORIGIN

@@ -184,7 +184,7 @@ test("render service: a child on a free loopback port, allowed only the app's or
     assert.match(started.renderService.token, TOKEN);
     const [{ command, args, options, child }] = fake.calls;
     assert.equal(command, process.execPath);
-    assert.match(args[0], /render-service[/\\]start\.mjs$/);
+    assert.match(args[0], /services[/\\]render[/\\]start\.mjs$/);
     assert.equal(args.length, 1);
     assert.equal(
       options.env.ATLAS_RENDER_SERVICE_TOKEN,
@@ -272,7 +272,7 @@ test("render service: a browser that does not launch, an early exit or a missing
   assert.deepEqual(
     await startDevRenderService({
       origin: "http://localhost:6199",
-      script: "/nonexistent/render-service/start.mjs",
+      script: "/nonexistent/services/render/start.mjs",
     }),
     { status: "off", reason: "missing" },
   );
@@ -281,7 +281,7 @@ test("render service: a browser that does not launch, an early exit or a missing
 });
 
 // The real entry point with the real Chromium: the environment the harness gives it is one
-// `render-service/start.mjs` accepts. Skipped only where Playwright's Chromium is not installed.
+// `services/render/start.mjs` accepts. Skipped only where Playwright's Chromium is not installed.
 const chromiumPath = (() => {
   try {
     return createRequire(import.meta.url)(

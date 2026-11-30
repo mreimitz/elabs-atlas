@@ -11,7 +11,8 @@ import { chromium } from "@playwright/test";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const outFile =
-  process.argv[2] ?? `${here}/../../../../.review/story/study-4/results.json`;
+  process.argv[2] ??
+  `${here}/../../../../.local/review/story/study-4/results.json`;
 const RUNS = Number(process.argv[3] ?? 5);
 const PORT = 5294;
 const mime = { ".html": "text/html", ".js": "text/javascript" };

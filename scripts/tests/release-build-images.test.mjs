@@ -147,7 +147,7 @@ function imageArgs(image, tag, f) {
     case "atlas-render":
       return [
         "--file",
-        "render-service/Dockerfile",
+        "services/render/Dockerfile",
         "--tag",
         tag,
         ...labelArgs(f),
@@ -368,7 +368,7 @@ test("a failed multi-platform build still removes the builder and stops", () => 
     packageVersion: "1.1.0",
     f,
     fail: {
-      "docker buildx build --builder atlas-release-feedc0de --platform linux/amd64,linux/arm64 --provenance=false --sbom=false --push --file render-service/Dockerfile":
+      "docker buildx build --builder atlas-release-feedc0de --platform linux/amd64,linux/arm64 --provenance=false --sbom=false --push --file services/render/Dockerfile":
         "render failed",
     },
   });

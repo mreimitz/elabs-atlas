@@ -20,7 +20,6 @@ const HISTORY_FOLDERS = [
   "planning/",
   "docs/findings/",
   "docs/releases/",
-  "Claude outputs/",
   "mcp/evaluation/",
 ];
 

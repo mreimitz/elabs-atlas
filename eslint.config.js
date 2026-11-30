@@ -11,7 +11,7 @@ export default [
       "dist/**",
       "node_modules/**",
       ".viewer/**",
-      ".evidence/**",
+      ".local/evidence/**",
       ".managed/**",
       ".superpowers/**",
       ".worktrees/**",

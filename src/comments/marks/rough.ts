@@ -1,6 +1,6 @@
 /**
  * DG-207-b — the rough-path generator of the hand-drawn comment marks, ported from the owner's
- * marker prototype's reference script (`.review/comments/atlas-marker-concept.html`, design
+ * marker prototype's reference script (`.local/review/comments/atlas-marker-concept.html`, design
  * update 2026-10-24) rather than rewritten: the same linear congruential generator, jitter,
  * Catmull-Rom curves and stroke shapes, typed. Curves (highlight, underline, bracket, arrow,
  * circle) go through Catmull-Rom; frames are straight segments so their corners stay crisp.

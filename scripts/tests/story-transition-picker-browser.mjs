@@ -4,7 +4,7 @@
  * hovering plays two panes (a pane's transform changes), reduced motion plays nothing, the
  * story-level popover opens off the edit bar, the scene's and the connection's pickers are one
  * compact row each that opens the group in a popover, and the screenshots (light, dark, phone) go to
- * `ATLAS_EVIDENCE` (default `.evidence/DG-367-pickers/`).
+ * `ATLAS_EVIDENCE` (default `.local/evidence/DG-367-pickers/`).
  *
  * Run: node scripts/tests/story-transition-picker-browser.mjs
  */
@@ -22,7 +22,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_PICKERS_PORT ?? testPort(5197));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.evidence/DG-367-pickers/", import.meta.url))
+  fileURLToPath(
+    new URL("../../.local/evidence/DG-367-pickers/", import.meta.url),
+  )
 ).replace(/\/+$/, "")}/`;
 await mkdir(out, { recursive: true });
 

@@ -15,7 +15,7 @@ const origin =
   `http://localhost:${localSettings().dockerPort}`;
 const documentId =
   process.env.ATLAS_TEST_DOCUMENT ?? "fefa5358-1811-4351-9d76-b97f120e0729";
-const out = process.env.ATLAS_EVIDENCE ?? ".evidence/zone-edit-by-header";
+const out = process.env.ATLAS_EVIDENCE ?? ".local/evidence/zone-edit-by-header";
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });

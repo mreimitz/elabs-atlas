@@ -24,7 +24,7 @@
  * once to mount its scenes (warm), then timed. Worst-run rule as in study 8: each category's
  * worst sample is checked against its budget, the medians are printed beside it. The 1-minute
  * load average is read before each context opens and written with the samples to the evidence
- * folder (default `.review/story/DG-291-timing/`, ATLAS_EVIDENCE). Study 8 measured under a load
+ * folder (default `.local/review/story/DG-291-timing/`, ATLAS_EVIDENCE). Study 8 measured under a load
  * of 6 to 12: above 12 the figures are marked indicative (the checks still run and set the exit
  * code). Needs no database and no `pnpm dev`: a throwaway Vite server on 127.0.0.1:5332
  * (ATLAS_TIMING_PORT); every request leaving the page's origin is aborted.
@@ -46,7 +46,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_TIMING_PORT ?? testPort(5332));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-291-timing/", import.meta.url))
+  fileURLToPath(
+    new URL("../../.local/review/story/DG-291-timing/", import.meta.url),
+  )
 ).replace(/\/+$/, "")}/`;
 await mkdir(out, { recursive: true });
 

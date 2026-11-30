@@ -1,6 +1,5 @@
 dist
 node_modules
-.review
 .env
 .env.*
 !.env.example
@@ -12,7 +11,10 @@ infra/local-entra/certs/
 test-results/
 playwright-report/
 .turbo
+# Former scratch folders, now under .local/ (evidence/, review/); ignored until older
+# worktrees that still write them are gone.
 .evidence/
+.review/
 # DG-21: deleted workspace files land here (never rm); not versioned.
 workspace/_trash/
 
@@ -39,11 +41,13 @@ __pycache__/
 # Agent and integration worktrees
 .claude/worktrees/
 
-# Agent tool scratch: browser evidence belongs in .evidence/, never in the repository.
+# Agent tool scratch: browser evidence belongs in .local/evidence/, never in the repository.
 output/
 .playwright-mcp/
 .superpowers/
 
-# Run logs and hand-off notes live on this machine only (DG-405, owner decision 8): never
-# tracked, never published. /next-wp writes .local/runs/, builders write .local/handoff/.
+# The one local scratch folder (DG-405, owner decision 8): never tracked, never published.
+# /next-wp writes .local/runs/, builders write .local/handoff/, agents and browser checks write
+# screenshots and logs to .local/evidence/ (pruned after 7 days by the SessionStart hook);
+# owner plans, prototypes and review captures live in .local/review/ (never pruned).
 .local/

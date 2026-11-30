@@ -27,7 +27,7 @@
  * budget (study 8 set them from its worst warm run plus 25 %, so a median within them proves
  * nothing about the worst case), prints the medians beside the worst runs, and writes both, with
  * the 1-minute load average read before each harness context, to the evidence folder (default
- * `.review/story/DG-290-close`, override with ATLAS_EVIDENCE). The exit code follows the checked
+ * `.local/review/story/DG-290-close`, override with ATLAS_EVIDENCE). The exit code follows the checked
  * categories only.
  *
  * `--derive` runs only the canvas switch category and prints its worst warm run plus 25 %,
@@ -56,7 +56,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_TIMING_PORT ?? testPort(5331));
 const out =
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-290-close/", import.meta.url));
+  fileURLToPath(
+    new URL("../../.local/review/story/DG-290-close/", import.meta.url),
+  );
 await mkdir(out, { recursive: true });
 
 /** Study 8: warm scene switch, key to second frame, any pair of types; one action's script. */

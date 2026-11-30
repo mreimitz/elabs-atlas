@@ -21,7 +21,7 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  * Bea's administrator role and signs Dana out, so use it only on a development database. It
  * skips step 8, which cannot be undone.
  * Screenshots of every step and report.json go to `--evidence` (default
- * `.evidence/managed-e2e`, ignored by Git), and the started server's output to server.log there.
+ * `.local/evidence/managed-e2e`, ignored by Git), and the started server's output to server.log there.
  * A failed API check names the error's request ID, its `request-failed` line in server.log
  * names the cause. Not part of `pnpm test`: it needs Docker and a
  * browser. Exit code 0 only when every check passed and the harness stopped cleanly; 75 when the
@@ -402,7 +402,7 @@ import {
   stopDevManagedHarness,
   waitForHarnessEvent,
 } from "./helpers/managed-dev-harness.mjs";
-import { pdfPageCount } from "../../render-service/service.mjs";
+import { pdfPageCount } from "../../services/render/service.mjs";
 import { pdfPageExtents } from "./helpers/pdf-page-extent.mjs";
 import { startFakeGitHub } from "./helpers/fake-github.mjs";
 import { startFakeConvertService } from "./helpers/fake-convert-service.mjs";
@@ -669,7 +669,9 @@ const harnessStarted = !options.origin;
 const selection = selectSteps(walkSteps(""), options);
 const out = resolve(
   root,
-  options.evidence ?? process.env.ATLAS_EVIDENCE ?? ".evidence/managed-e2e",
+  options.evidence ??
+    process.env.ATLAS_EVIDENCE ??
+    ".local/evidence/managed-e2e",
 );
 mkdirSync(out, { recursive: true });
 /** `ATLAS_E2E_CPU_SLOWDOWN=4` runs every page four times slower, as a busy CI runner does. */
@@ -5074,7 +5076,7 @@ async function parityWalk(origin, { bea, admin, adminName }) {
   const drillCanvas = bea.locator(
     '[data-slot="drill-canvas"][data-ready="true"]',
   );
-  // A late reference load can cancel the first camera move (tests/drill-in-promote.mjs).
+  // A late reference load can cancel the first camera move (seen by the retired local-mode drill-in check).
   for (let press = 1; press <= 3; press++) {
     await tile.focus();
     await bea.keyboard.press("Enter");
@@ -18491,7 +18493,7 @@ async function publishedDrillInWalk(origin, { admin, adminName }) {
       expect(participant).toHaveCount(1, { timeout: 60000 }),
     );
     // The published canvas's pane takes pointer hovers; the card opens from the keyboard, as in
-    // tests/component-preview.mjs. A "?" pressed while the page is still wiring its canvas is
+    // the retired local-mode preview check. A "?" pressed while the page is still wiring its canvas is
     // lost (the same page opens the card at once when idle), so it is pressed again while no
     // card shows, as Enter is below.
     const openCard = view.locator('[data-slot="details-card"]');

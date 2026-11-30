@@ -19,25 +19,25 @@ const instructions = (source) =>
     .filter((line) => line && !line.startsWith("#"));
 
 test("the convert image context is deny-by-default and names only the lock and the service", async () => {
-  const ignore = (await text("convert-service/Dockerfile.dockerignore"))
+  const ignore = (await text("services/convert/Dockerfile.dockerignore"))
     .split("\n")
     .filter((line) => line && !line.startsWith("#"));
   assert.deepEqual(ignore, [
     "**",
-    "!convert-service/requirements.lock",
-    "!convert-service/service.py",
+    "!services/convert/requirements.lock",
+    "!services/convert/service.py",
   ]);
 });
 
 test("the convert image installs by hash, fetches its models at build time and runs offline as an unprivileged user", async () => {
-  const lines = instructions(await text("convert-service/Dockerfile"));
+  const lines = instructions(await text("services/convert/Dockerfile"));
   assert.deepEqual(
     lines.filter((line) => line.startsWith("COPY")),
     [
-      "COPY convert-service/requirements.lock /tmp/requirements.lock",
+      "COPY services/convert/requirements.lock /tmp/requirements.lock",
       "COPY --from=build /opt/venv/ /opt/venv/",
       "COPY --from=build /opt/models/ /opt/models/",
-      "COPY convert-service/service.py /app/convert-service/service.py",
+      "COPY services/convert/service.py /app/services/convert/service.py",
     ],
   );
   const bases = lines
@@ -74,7 +74,7 @@ test("the convert image installs by hash, fetches its models at build time and r
   assert.ok(!runtime.some((line) => /^USER (root|0)\b/.test(line)));
   assert.equal(
     runtime.at(-1),
-    'CMD ["python", "-I", "/app/convert-service/service.py"]',
+    'CMD ["python", "-I", "/app/services/convert/service.py"]',
   );
   assert.ok(runtime.some((line) => line.startsWith("HEALTHCHECK ")));
   const keywords = lines.map((line) => line.split(" ")[0]);
@@ -96,7 +96,7 @@ test("the convert image has its own build and smoke commands", async () => {
   assert.deepEqual(imageBuildArgs("convert", { convert: "x-convert-test" }), [
     "build",
     "--file",
-    "convert-service/Dockerfile",
+    "services/convert/Dockerfile",
     "--tag",
     "x-convert-test",
     ".",
@@ -104,7 +104,7 @@ test("the convert image has its own build and smoke commands", async () => {
 });
 
 test("the lock pins every package with hashes, CPU-only torch and no CUDA", async () => {
-  const lock = await text("convert-service/requirements.lock");
+  const lock = await text("services/convert/requirements.lock");
   const pins = [...lock.matchAll(/^([a-z0-9][a-z0-9._-]*)==(\S+) \\$/gm)].map(
     (match) => [match[1], match[2]],
   );
@@ -125,13 +125,13 @@ test("the lock pins every package with hashes, CPU-only torch and no CUDA", asyn
     "no GPU package",
   );
   assert.match(
-    await text("convert-service/requirements.in"),
+    await text("services/convert/requirements.in"),
     /^docling==2\.152\.0$/m,
   );
 });
 
 test("the service reads its token from the environment, compares it in constant time and serves HTTP from the standard library", async () => {
-  const source = await text("convert-service/service.py");
+  const source = await text("services/convert/service.py");
   assert.ok(source.includes('os.environ.get("ATLAS_CONVERT_SERVICE_TOKEN"'));
   assert.ok(source.includes("hmac.compare_digest"));
   // Docling loads inside the engine; the HTTP layer imports only the standard library.

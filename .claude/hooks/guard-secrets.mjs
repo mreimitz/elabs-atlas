@@ -36,7 +36,7 @@ const secret = new RegExp(
     String.raw`\.(pem|key|p12|pfx|keystore|jks)\b`, // keys and certificates
     String.raw`\bid_(rsa|ed25519|ecdsa)\b`, // SSH keys
     String.raw`(^|[\s'"/=])\.managed\/`, // private compiled managed engine
-    String.raw`(^|[\s'"/=])\.evidence\/`, // local browser evidence, may hold real diagrams
+    String.raw`(^|[\s'"/=])\.local\/`, // local browser evidence, may hold real diagrams
     String.raw`workspace\/_trash\/`, // recoverable deletions of real user diagrams
     String.raw`\bsettings\.local\.json\b`, // personal Claude Code overrides
   ].join("|"),
@@ -47,7 +47,7 @@ if (secret.test(scrubbed)) {
   process.stderr.write(
     "BLOCKED — refusing to stage or commit a likely secret, private build output, or local " +
       "evidence file. Secrets belong in the deployment's runtime secret configuration or a " +
-      "git-ignored .env file; .managed/, .evidence/ and workspace/_trash/ are local-only " +
+      "git-ignored .env file; .managed/, .local/evidence/ and workspace/_trash/ are local-only " +
       "(see .gitignore and .claude/rules/managed-server.md). If this file is genuinely safe, " +
       "ask the owner to commit it.\n",
   );

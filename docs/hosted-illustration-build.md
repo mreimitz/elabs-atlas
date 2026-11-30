@@ -98,7 +98,7 @@ It also checks live capability discovery for all three tools and the brand profi
 workspace catalog. Run only after the integrated code is stable:
 
 ```sh
-node scripts/tests/managed-e2e-browser.mjs --only illustrationAuthoringWalk --evidence .evidence/hosted-illustration-build/walk
+node scripts/tests/managed-e2e-browser.mjs --only illustrationAuthoringWalk --evidence .local/evidence/hosted-illustration-build/walk
 ```
 
 The walk requires Docker PostgreSQL, managed build dependencies and Playwright

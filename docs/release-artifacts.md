@@ -4,12 +4,12 @@ Status: the release name, the release manifest and the release-note skeleton are
 
 ## Images
 
-| Image           | Purpose                                                                                      | Built from                  |
-| --------------- | -------------------------------------------------------------------------------------------- | --------------------------- |
-| `atlas`         | The hosted server with the neutral pack.                                                     | `Dockerfile`, runtime stage |
-| `atlas-ops`     | Operations commands: migrate, backup, restore, export, starter content.                      | `Dockerfile`, ops stage     |
-| `atlas-render`  | The render service (documents and images through a browser).                                 | `render-service/Dockerfile` |
-| `atlas-builder` | Build tool for editions: the Atlas sources, pinned dependencies and `atlas`. Never deployed. | `Dockerfile`, builder stage |
+| Image           | Purpose                                                                                      | Built from                   |
+| --------------- | -------------------------------------------------------------------------------------------- | ---------------------------- |
+| `atlas`         | The hosted server with the neutral pack.                                                     | `Dockerfile`, runtime stage  |
+| `atlas-ops`     | Operations commands: migrate, backup, restore, export, starter content.                      | `Dockerfile`, ops stage      |
+| `atlas-render`  | The render service (documents and images through a browser).                                 | `services/render/Dockerfile` |
+| `atlas-builder` | Build tool for editions: the Atlas sources, pinned dependencies and `atlas`. Never deployed. | `Dockerfile`, builder stage  |
 
 Every image of one release carries the same version and commit. The registry release task builds the first three; it does not build `atlas-builder` until DG-391, and the release manifest keeps it optional.
 

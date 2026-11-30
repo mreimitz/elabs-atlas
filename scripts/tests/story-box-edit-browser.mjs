@@ -3,7 +3,7 @@
  * snapping → exactly one line of the source changes per drop (byte-diff test)"), on its static
  * harness (tests/story-player/box-harness/) served by a throwaway Vite server on port 5303 + the local testPortOffset
  * (override with ATLAS_BOX_PORT). It writes nothing outside its evidence folder (default
- * `.review/story/DG-225-box`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
+ * `.local/review/story/DG-225-box`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
  *
  * It proves, in Chromium, on a copy of the pilot's s-layer slide with two boxes:
  * - a drag and drop of a box changes exactly one source line, its `:::box` line, and only its
@@ -35,7 +35,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_BOX_PORT ?? testPort(5303));
 const out =
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-225-box/", import.meta.url));
+  fileURLToPath(
+    new URL("../../.local/review/story/DG-225-box/", import.meta.url),
+  );
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 

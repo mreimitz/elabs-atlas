@@ -19,4 +19,4 @@ the same files; nothing here is duplicated for Codex.
    API key (`Authorization: Bearer $ATLAS_API_KEY`); setup in `docs/managed-mcp.md`.
 
 Never create agent folders, copies of these instructions, or tool output in the repository root.
-Scratch and browser evidence go in `.evidence/` (ignored); worktrees go in `.claude/worktrees/`.
+Scratch and browser evidence go in `.local/evidence/` (ignored); worktrees go in `.claude/worktrees/`.

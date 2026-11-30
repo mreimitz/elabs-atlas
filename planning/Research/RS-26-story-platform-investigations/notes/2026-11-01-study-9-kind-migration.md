@@ -25,7 +25,7 @@ alias; (b) add the story kinds beside the presentation kinds and retire the old 
 - **Dataset**: a throwaway copy of the tree at base `c500d79f` (main's migrations end at 058),
   in the session scratchpad, never in the repository; a fresh database per suite with the
   seeded starter content (the corporate brand template is the only content of the two kinds).
-- **Spike scripts** (git-ignored, `.review/story/study-9/`): `rename.py` (narrow pattern rules
+- **Spike scripts** (git-ignored, `.local/review/story/study-9/`): `rename.py` (narrow pattern rules
   plus file renames, writes `report.json`), `fixup.py` (refusal texts), `fixup2.py` (kind-keyed
   maps), `rootrefs.py` (root-level files that name the kind).
 - **Migration under test**: `059-story-kinds.sql` in the copy only. The real number is assigned
@@ -151,4 +151,4 @@ copy; the dry run's migration was numbered 059 in the copy only.
 - [mcp/errors.mjs](../../../../server/managed/mcp/errors.mjs), [mcp/tools.mjs](../../../../server/managed/mcp/tools.mjs) — refusal texts.
 - [starter-seed.mjs](../../../../server/managed/starter-seed.mjs), corporate template (in the source repository) — the only seeded content of the kinds.
 - Pilot fixture (in the source repository), contract fixtures (in the source repository) — no stored-kind name inside.
-- Spike evidence outside the bundle: `.review/story/study-9/` (`rename.py`, `fixup.py`, `fixup2.py`, `rootrefs.py`, `report.json`).
+- Spike evidence outside the bundle: `.local/review/story/study-9/` (`rename.py`, `fixup.py`, `fixup2.py`, `rootrefs.py`, `report.json`).

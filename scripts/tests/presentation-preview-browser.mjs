@@ -5,7 +5,7 @@
  * primitives, all visible; no console error; no element outside its 1920 × 1080 slide and no
  * region or box overflowing; the fixed zones at the template contract §4 positions within 2 px;
  * artwork placed by its anchor and flip. Saves one screenshot per slide (layout × surface and
- * primitive × surface). Static page, no dev server; writes only under .evidence.
+ * primitive × surface). Static page, no dev server; writes only under .local/evidence.
  * Run: node scripts/tests/presentation-preview-browser.mjs
  */
 import assert from "node:assert/strict";
@@ -24,7 +24,8 @@ import {
 } from "./helpers/presentation-brand.mjs";
 
 const out =
-  process.env.ATLAS_EVIDENCE ?? ".evidence/playwright/presentation-preview";
+  process.env.ATLAS_EVIDENCE ??
+  ".local/evidence/playwright/presentation-preview";
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 

@@ -10,7 +10,8 @@ const APP_THEMES = [APP_THEME.schemes.light, APP_THEME.schemes.dark];
 const THEME_PREFERENCE_KEY = `${APP_THEME.storagePrefix}-theme-preference`;
 
 const origin = process.env.ATLAS_TEST_ORIGIN ?? "http://127.0.0.1:5187";
-const out = process.env.ATLAS_EVIDENCE ?? ".evidence/playwright/canvas-only";
+const out =
+  process.env.ATLAS_EVIDENCE ?? ".local/evidence/playwright/canvas-only";
 await mkdir(out, { recursive: true });
 const path = "canvas-only-proof.yaml";
 const childFixture = new URL(

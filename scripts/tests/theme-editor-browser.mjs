@@ -21,7 +21,7 @@
  *   colour reads Overridden), Suggest changes into Themes and its approval (a new theme at
  *   version 1; Corporate keeps its version), light, dark and 390 px; a reader gets no button
  *   and a 404.
- * Evidence goes to ATLAS_EVIDENCE (default `.review/DG-327/theme`).
+ * Evidence goes to ATLAS_EVIDENCE (default `.local/review/DG-327/theme`).
  *
  * Starts its own throwaway hosted server unless ATLAS_TEST_ORIGIN names a running one.
  */
@@ -45,7 +45,7 @@ const LIGHT_THEME = THEME_NAMES.light;
 const DARK_THEME = THEME_NAMES.dark;
 const THEME_PREFERENCE_KEY = `${ORGANIZATION_PACK.manifest.theme.storagePrefix}-theme-preference`;
 
-const out = process.env.ATLAS_EVIDENCE ?? ".review/DG-327/theme";
+const out = process.env.ATLAS_EVIDENCE ?? ".local/review/DG-327/theme";
 mkdirSync(out, { recursive: true });
 const harness = process.env.ATLAS_TEST_ORIGIN
   ? null

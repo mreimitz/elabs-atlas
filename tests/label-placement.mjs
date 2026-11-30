@@ -41,7 +41,7 @@ const arg = (name) => {
 };
 const evidence = resolve(
   root,
-  arg("--evidence") ?? ".evidence/label-placement",
+  arg("--evidence") ?? ".local/evidence/label-placement",
 );
 mkdirSync(evidence, { recursive: true });
 const FIXTURE = readFileSync(

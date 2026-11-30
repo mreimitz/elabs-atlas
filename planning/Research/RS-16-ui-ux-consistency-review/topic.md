@@ -33,11 +33,11 @@ Every finding in the three review files is either owned by a new or existing roa
 
 ## The review
 
-The review is three Markdown files and 107 screenshots in `.review/menus/`. That folder is kept on the owner's machine and is ignored by git (owner decision 2026-10-24), so the paths below are plain text, not links. Bracketed numbers such as [16] name the screenshot whose file starts with that number. It was captured on the hosted production instance on 2026-10-24 (administrator account, Chrome, 1456×821, light theme). Treat it as findings, not as instructions: every proposal below was checked against the code and the existing roadmap before an item was written.
+The review is three Markdown files and 107 screenshots in `.local/review/menus/`. That folder is kept on the owner's machine and is ignored by git (owner decision 2026-10-24), so the paths below are plain text, not links. Bracketed numbers such as [16] name the screenshot whose file starts with that number. It was captured on the hosted production instance on 2026-10-24 (administrator account, Chrome, 1456×821, light theme). Treat it as findings, not as instructions: every proposal below was checked against the code and the existing roadmap before an item was written.
 
-- Part 1: menus, modals, dialogs, panels (`.review/menus/REVIEW.md`). 101 captured states, seven cross-cutting findings (C1 to C7), a judgement per screenshot and a seven-step build order.
-- Part 2: document dialogs, access control, user management (`.review/menus/REVIEW-2-document-dialogs.md`). The chart editor (a stepper modelled on Datawrapper), the figure editor (source header plus Content, Appearance and Layout tabs), the inline block editors (one block chrome plus a side "Block" panel), one Access dialog modelled on the Google Drive share dialog, and a Users table that absorbs Roles and Folder handover.
-- Part 3: lessons from Tiptap UI Components (`.review/menus/REVIEW-3-tiptap-lessons.md`). Six editor patterns: block handle with a context menu (P1), bubble toolbar (P2), one suggestion engine behind `/`, `@` and `:` (P3), node-owned toolbars (P4), link and colour popovers (P5), and an owned component catalogue with a mobile breakpoint (P6). It recommends copying the patterns into the existing Milkdown editor, not migrating to Tiptap.
+- Part 1: menus, modals, dialogs, panels (`.local/review/menus/REVIEW.md`). 101 captured states, seven cross-cutting findings (C1 to C7), a judgement per screenshot and a seven-step build order.
+- Part 2: document dialogs, access control, user management (`.local/review/menus/REVIEW-2-document-dialogs.md`). The chart editor (a stepper modelled on Datawrapper), the figure editor (source header plus Content, Appearance and Layout tabs), the inline block editors (one block chrome plus a side "Block" panel), one Access dialog modelled on the Google Drive share dialog, and a Users table that absorbs Roles and Folder handover.
+- Part 3: lessons from Tiptap UI Components (`.local/review/menus/REVIEW-3-tiptap-lessons.md`). Six editor patterns: block handle with a context menu (P1), bubble toolbar (P2), one suggestion engine behind `/`, `@` and `:` (P3), node-owned toolbars (P4), link and colour popovers (P5), and an owned component catalogue with a mobile breakpoint (P6). It recommends copying the patterns into the existing Milkdown editor, not migrating to Tiptap.
 
 ## Cross-cutting findings
 
@@ -123,12 +123,12 @@ All decided by the owner on 2026-10-24; each item records its own under "Decisio
 
 # Citations
 
-- REVIEW.md (`.review/menus/REVIEW.md`), review part 1.
-- REVIEW-2-document-dialogs.md (`.review/menus/REVIEW-2-document-dialogs.md`), review part 2.
-- REVIEW-3-tiptap-lessons.md (`.review/menus/REVIEW-3-tiptap-lessons.md`), review part 3.
-- Screenshot 17 (`.review/menus/17-create-dialog-after-escape-selected-folder.jpg`), screenshot 50 (`.review/menus/50-inspector-after-escape-accidental-select.jpg`), screenshot 91 (`.review/menus/91-new-folder-opened-by-stuck-new-menu.jpg`), C1 evidence.
-- Screenshot 107 (`.review/menus/107-owner-screenshot-edit-chart.png`), chart editor on production.
-- Screenshot 70 (`.review/menus/70-insert-reference-dialog-loading.jpg`), reference picker stuck loading.
+- REVIEW.md (`.local/review/menus/REVIEW.md`), review part 1.
+- REVIEW-2-document-dialogs.md (`.local/review/menus/REVIEW-2-document-dialogs.md`), review part 2.
+- REVIEW-3-tiptap-lessons.md (`.local/review/menus/REVIEW-3-tiptap-lessons.md`), review part 3.
+- Screenshot 17 (`.local/review/menus/17-create-dialog-after-escape-selected-folder.jpg`), screenshot 50 (`.local/review/menus/50-inspector-after-escape-accidental-select.jpg`), screenshot 91 (`.local/review/menus/91-new-folder-opened-by-stuck-new-menu.jpg`), C1 evidence.
+- Screenshot 107 (`.local/review/menus/107-owner-screenshot-edit-chart.png`), chart editor on production.
+- Screenshot 70 (`.local/review/menus/70-insert-reference-dialog-loading.jpg`), reference picker stuck loading.
 - [markdown-document-workspace.tsx](../../../src/managed/markdown-document-workspace.tsx), lazy visual pane.
 - [chart-editor-dialog.tsx](../../../src/document-editor/views/chart-editor-dialog.tsx) and [brand-block-editor-view.tsx](../../../src/document-editor/views/brand-block-editor-view.tsx), chart editor wiring.
 - [PRODUCT.md](../../../PRODUCT.md), sharing policy.

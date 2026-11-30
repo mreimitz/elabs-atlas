@@ -9,7 +9,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const out = `${root}.evidence/waiting-screen/browser`;
+const out = `${root}.local/evidence/waiting-screen/browser`;
 await mkdir(out, { recursive: true });
 const server = await testViteServer({
   root,

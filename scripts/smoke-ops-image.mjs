@@ -241,7 +241,7 @@ function scan(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = dir + '/' + e.name;
     const app = !p.startsWith('/app/node_modules/');
-    assert.ok(!/(^|\\/)(\\.git|\\.claude|\\.github|\\.codex|\\.agents|\\.evidence|\\.env[^/]*|\\.npmrc|planning|workspace|catalog|__fixtures__|__tests__)(\\/|$)/.test(p), p);
+    assert.ok(!/(^|\\/)(\\.git|\\.claude|\\.github|\\.codex|\\.agents|\\.local|\\.env[^/]*|\\.npmrc|planning|workspace|catalog|__fixtures__|__tests__)(\\/|$)/.test(p), p);
     assert.ok(!/(\\.pem|\\.key|id_rsa[^/]*|credentials[^/]*|pnpm-lock\\.yaml|\\.bicep|\\.ya?ml)$/i.test(p), p);
     if (app) {
       const staged = srcFiles.includes(p.slice(5)) || (e.isDirectory() && srcFiles.some((f) => f.startsWith(p.slice(5) + '/')));

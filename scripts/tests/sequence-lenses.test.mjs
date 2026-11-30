@@ -1,5 +1,5 @@
 // DG-92 S4a2 — the Compact lens of the `sequence` family, the message-kind legend, the sequence
-// lens store and the story rule. Pure and Node-only; the browser half is tests/sequence-lenses.mjs.
+// lens store and the story rule. Pure and Node-only; the local-mode browser half was retired.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

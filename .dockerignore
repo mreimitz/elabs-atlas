@@ -88,7 +88,7 @@
 # Explicit exclusions apply even below allowed directories.
 **/.env*
 **/.git/**
-**/.evidence/**
+**/.local/evidence/**
 **/.agents/**
 **/.codex/**
 **/.skills/**

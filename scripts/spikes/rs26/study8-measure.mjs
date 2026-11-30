@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
-const site = process.argv[2] ?? at("../../../.review/story/study-8/site");
+const site = process.argv[2] ?? at("../../../.local/review/story/study-8/site");
 const outFile =
-  process.argv[3] ?? at("../../../.review/story/study-8/results.json");
+  process.argv[3] ?? at("../../../.local/review/story/study-8/results.json");
 const RUNS = Number(process.argv[4] ?? 7);
 const PORT = 5294;
 const types = { ".html": "text/html", ".png": "image/png" };

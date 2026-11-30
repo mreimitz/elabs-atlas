@@ -39,7 +39,7 @@ const arg = (name) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : null;
 };
-const evidence = resolve(root, arg("--evidence") ?? ".evidence/acts");
+const evidence = resolve(root, arg("--evidence") ?? ".local/evidence/acts");
 mkdirSync(evidence, { recursive: true });
 
 const DIAGRAMS = [

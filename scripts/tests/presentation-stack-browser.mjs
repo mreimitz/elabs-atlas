@@ -1,7 +1,7 @@
 /**
  * DG-222 hardened checks 3 and 4 in Chromium: the layer order protects the fixed chrome, and
  * inlined icons take their colours from the surface. Renders static pages built from the stack;
- * needs no dev server and writes nothing outside .evidence. Run: node scripts/tests/presentation-stack-browser.mjs
+ * needs no dev server and writes nothing outside .local/evidence. Run: node scripts/tests/presentation-stack-browser.mjs
  */
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -17,7 +17,7 @@ import {
 } from "./helpers/presentation-brand.mjs";
 
 const out =
-  process.env.ATLAS_EVIDENCE ?? ".evidence/playwright/presentation-stack";
+  process.env.ATLAS_EVIDENCE ?? ".local/evidence/playwright/presentation-stack";
 await mkdir(out, { recursive: true });
 const manifest = await corporate();
 const vocabulary = templateVocabulary(manifest).css;

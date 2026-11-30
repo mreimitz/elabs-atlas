@@ -34,7 +34,10 @@ const arg = (name) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : null;
 };
-const evidence = resolve(root, arg("--evidence") ?? ".evidence/zone-flow");
+const evidence = resolve(
+  root,
+  arg("--evidence") ?? ".local/evidence/zone-flow",
+);
 mkdirSync(evidence, { recursive: true });
 
 const YAML = `diagram: "1"

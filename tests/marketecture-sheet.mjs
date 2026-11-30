@@ -40,7 +40,7 @@ const arg = (name) => {
 };
 const evidence = resolve(
   root,
-  arg("--evidence") ?? ".evidence/marketecture-sheet",
+  arg("--evidence") ?? ".local/evidence/marketecture-sheet",
 );
 mkdirSync(evidence, { recursive: true });
 const FIXTURE = readFileSync(

@@ -23,7 +23,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_STORY_EXPLORE_PORT ?? testPort(5193));
 const out = `${(
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-292/", import.meta.url))
+  fileURLToPath(new URL("../../.local/review/story/DG-292/", import.meta.url))
 ).replace(/\/+$/, "")}/`;
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });

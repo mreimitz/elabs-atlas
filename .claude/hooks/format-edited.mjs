@@ -29,7 +29,7 @@ if (!fs.existsSync(abs)) process.exit(0);
 
 const rel = path.relative(root, abs).split(path.sep).join("/");
 const PROTECTED =
-  /^(workspace|catalog|planning|scripts\/fixtures|schema|\.worktrees|\.evidence|node_modules|dist)\//;
+  /^(workspace|catalog|planning|scripts\/fixtures|schema|\.worktrees|\.local|node_modules|dist)\//;
 if (PROTECTED.test(rel)) process.exit(0);
 
 const prettier = path.join(root, "node_modules", ".bin", "prettier");

@@ -4,7 +4,7 @@
  * with the recording stub adapter on the stage), served by a throwaway Vite server on port 5297
  * (override with ATLAS_STORY_CHROME_PORT). No hosted story page exists yet (DG-291 builds it);
  * the hosted walk step is `storyNavigationWalk`. Needs no database and no `pnpm dev`. Writes only
- * its evidence folder (default `.review/story/DG-289b`, override with ATLAS_EVIDENCE) and, with
+ * its evidence folder (default `.local/review/story/DG-289b`, override with ATLAS_EVIDENCE) and, with
  * ATLAS_UPDATE_BASELINES=1, the baselines in tests/fixtures/story-player/chrome-baselines/.
  *
  * It proves, in Chromium:
@@ -44,7 +44,9 @@ const out = `${(
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(
     new URL(
-      page ? "../../.review/story/DG-289/" : "../../.review/story/DG-289b/",
+      page
+        ? "../../.local/review/story/DG-289/"
+        : "../../.local/review/story/DG-289b/",
       import.meta.url,
     ),
   )

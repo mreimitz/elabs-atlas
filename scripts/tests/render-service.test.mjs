@@ -12,7 +12,7 @@ import {
   parseJob,
   pdfPageCount,
   startRenderServer,
-} from "../../render-service/service.mjs";
+} from "../../services/render/service.mjs";
 
 /**
  * DG-226 render service (protocol v1) against two local fixture servers on 127.0.0.1: the job

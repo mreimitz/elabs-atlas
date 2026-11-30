@@ -165,7 +165,7 @@ param appMaxReplicas int = 1
 @description('ATLAS_DATABASE_POOL_MAX per replica.')
 param databasePoolMax int = 10
 
-@description('Run the private render service (render-service/, DG-382) as the Container App <appName>-render with internal ingress only, and point the app at it (ATLAS_RENDER_SERVICE_URL, ATLAS_RENDER_SERVICE_TOKEN). Needs the Key Vault secret atlas-render-service-token and renderImage. Set false to deploy without it: story pictures, measured diagnostics and the story PDF then answer render-unavailable.')
+@description('Run the private render service (services/render/, DG-382) as the Container App <appName>-render with internal ingress only, and point the app at it (ATLAS_RENDER_SERVICE_URL, ATLAS_RENDER_SERVICE_TOKEN). Needs the Key Vault secret atlas-render-service-token and renderImage. Set false to deploy without it: story pictures, measured diagnostics and the story PDF then answer render-unavailable.')
 param renderService bool = true
 
 @description('Render service image, for example crexample.azurecr.io/atlas-render@sha256:... Required with deployWorkloads and renderService.')
@@ -182,7 +182,7 @@ param renderMemory string = '2Gi'
 @description('Maximum render service replicas. One replica is always kept warm.')
 param renderMaxReplicas int = 1
 
-@description('Run the private convert service (convert-service/, DG-388) as the Container App <appName>-convert with internal ingress only, on the dedicated workload profile `convert`, and point the app at it (ATLAS_CONVERT_SERVICE_URL, ATLAS_CONVERT_SERVICE_TOKEN). Needs the Key Vault secret atlas-convert-service-token and convertImage. Off by default: a dedicated node is billed while it runs. Without it, file import answers convert-unavailable.')
+@description('Run the private convert service (services/convert/, DG-388) as the Container App <appName>-convert with internal ingress only, on the dedicated workload profile `convert`, and point the app at it (ATLAS_CONVERT_SERVICE_URL, ATLAS_CONVERT_SERVICE_TOKEN). Needs the Key Vault secret atlas-convert-service-token and convertImage. Off by default: a dedicated node is billed while it runs. Without it, file import answers convert-unavailable.')
 param convertService bool = false
 
 @description('Convert service image, for example crexample.azurecr.io/atlas-convert@sha256:... Required with deployWorkloads and convertService.')

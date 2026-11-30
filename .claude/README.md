@@ -22,11 +22,11 @@ This folder contains repository instructions for Claude Code. `CLAUDE.md` is the
 | `commands/next-wp.md`                | `/next-wp` — pointer to the roadmap runner skill                       |
 | `commands/repo-cleanup.md`           | `/repo-cleanup` — pointer to the audit skill                           |
 | `hooks/guard-repo-scope.mjs`         | Blocks writes outside this repository (worktrees of it are allowed)    |
-| `hooks/guard-secrets.mjs`            | Blocks staging secrets, `.managed/`, `.evidence/` and trash            |
+| `hooks/guard-secrets.mjs`            | Blocks staging secrets, `.managed/`, `.local/evidence/` and trash      |
 | `hooks/format-edited.mjs`            | Prettier on edited files whose committed version was already formatted |
 | `hooks/validate-claude-edit.mjs`     | Re-validates this package after an edit under `.claude/`               |
 | `hooks/planning-okf.mjs`             | Applies the planning bundle's OKF checks to edits under `planning/`    |
-| `hooks/prune-evidence.mjs`           | At session start, deletes `.evidence/` files older than 7 days         |
+| `hooks/prune-evidence.mjs`           | At session start, deletes `.local/evidence/` files older than 7 days   |
 | `skills/research-intake/`            | Interview that scopes a new research topic before it is created        |
 | `commands/new-research.md`           | `/new-research` — create an `RS-NN` research topic                     |
 | `commands/new-roadmap.md`            | `/new-roadmap` — create a `DG-NN` roadmap item                         |

@@ -13,7 +13,7 @@ import { testViteServer } from "./helpers/vite-server.mjs";
 const ORGANIZATION_PACK = loadOrganizationPack();
 const THEME_NAMES = ORGANIZATION_PACK.manifest.theme.schemes;
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const evidence = `${root}.evidence/story-audience/runtime`;
+const evidence = `${root}.local/evidence/story-audience/runtime`;
 await mkdir(evidence, { recursive: true });
 const server = await testViteServer({
   root,

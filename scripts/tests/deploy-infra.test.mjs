@@ -274,7 +274,7 @@ test("render service (DG-382): internal-only Container App with one warm replica
   assert.match(render, /minReplicas: 1\n/);
   assert.match(render, /activeRevisionsMode: 'Single'/);
   // The port the image listens on, and every platform probe on /healthz.
-  const dockerfile = read("render-service/Dockerfile");
+  const dockerfile = read("services/render/Dockerfile");
   const imagePort = dockerfile.match(/^ENV .*\bPORT=(\d+)\b/m)[1];
   assert.match(dockerfile, new RegExp(`^EXPOSE ${imagePort}$`, "m"));
   assert.match(render, new RegExp(`^var port = ${imagePort}$`, "m"));
@@ -288,10 +288,10 @@ test("render service (DG-382): internal-only Container App with one warm replica
       type,
     );
   assert.equal(count(render, /path: '/g), 3);
-  assert.match(read("render-service/service.mjs"), /path === "\/healthz"/);
+  assert.match(read("services/render/service.mjs"), /path === "\/healthz"/);
   // The service's variables are the ones it reads; the token only by
   // reference to the Key Vault secret, through the render identity.
-  const start = read("render-service/start.mjs");
+  const start = read("services/render/start.mjs");
   for (const name of [
     "ATLAS_RENDER_SERVICE_TOKEN",
     "ATLAS_RENDER_ALLOWED_ORIGINS",
@@ -424,11 +424,11 @@ test("render service (DG-382): internal-only Container App with one warm replica
   };
   assert.match(
     releaseTask,
-    /- id: render-context\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ cp render-service\/Dockerfile\.dockerignore \.dockerignore\n/,
+    /- id: render-context\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ cp services\/render\/Dockerfile\.dockerignore \.dockerignore\n/,
   );
   assert.match(
     releaseTask,
-    /- id: build-render\n {4}build: -t \$Registry\/atlas-render:\{\{\.Run\.ID\}\} -f render-service\/Dockerfile \.\n {4}env: \["DOCKER_BUILDKIT=1"\]\n/,
+    /- id: build-render\n {4}build: -t \$Registry\/atlas-render:\{\{\.Run\.ID\}\} -f services\/render\/Dockerfile \.\n {4}env: \["DOCKER_BUILDKIT=1"\]\n/,
   );
   assert.ok(step("build-ops") < step("render-context"));
   assert.ok(step("render-context") < step("build-render"));
@@ -438,7 +438,10 @@ test("render service (DG-382): internal-only Container App with one warm replica
     /- id: push\n {4}push:\n {6}- \$Registry\/atlas:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-ops:\{\{\.Run\.ID\}\}\n {6}- \$Registry\/atlas-render:\{\{\.Run\.ID\}\}\n/,
   );
   // The local image script builds the same Dockerfile.
-  assert.match(read("scripts/local-image.mjs"), /"render-service\/Dockerfile"/);
+  assert.match(
+    read("scripts/local-image.mjs"),
+    /"services\/render\/Dockerfile"/,
+  );
 });
 
 test("convert service (DG-388): internal-only Container App on its dedicated profile, off by default, Key Vault token, wired to the app, built by the release task", () => {
@@ -488,7 +491,7 @@ test("convert service (DG-388): internal-only Container App on its dedicated pro
   assert.match(convert, /minReplicas: 1\n/);
   assert.match(convert, /activeRevisionsMode: 'Single'/);
   // The port the image listens on, and every platform probe on /healthz.
-  const dockerfile = read("convert-service/Dockerfile");
+  const dockerfile = read("services/convert/Dockerfile");
   const imagePort = dockerfile.match(/\bPORT=(\d+)\b/)[1];
   assert.match(dockerfile, new RegExp(`^EXPOSE ${imagePort}$`, "m"));
   assert.match(convert, new RegExp(`^var port = ${imagePort}$`, "m"));
@@ -502,10 +505,13 @@ test("convert service (DG-388): internal-only Container App on its dedicated pro
       type,
     );
   assert.equal(count(convert, /path: '/g), 3);
-  assert.match(read("convert-service/service.py"), /self\.path == "\/healthz"/);
+  assert.match(
+    read("services/convert/service.py"),
+    /self\.path == "\/healthz"/,
+  );
   // Exactly the token (a Key Vault reference through its own identity), the
   // job count and the port: the names the service reads.
-  const service = read("convert-service/service.py");
+  const service = read("services/convert/service.py");
   assert.deepEqual(
     [...convert.matchAll(/\{ name: '([A-Z_]+)', /g)].map((m) => m[1]).sort(),
     ["ATLAS_CONVERT_MAX_JOBS", "ATLAS_CONVERT_SERVICE_TOKEN", "PORT"],
@@ -605,11 +611,11 @@ test("convert service (DG-388): internal-only Container App on its dedicated pro
   };
   assert.match(
     releaseTask,
-    /- id: convert-context\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ cp convert-service\/Dockerfile\.dockerignore \.dockerignore\n/,
+    /- id: convert-context\n {4}cmd: mcr\.microsoft\.com\/azure-cli:[0-9.]+ cp services\/convert\/Dockerfile\.dockerignore \.dockerignore\n/,
   );
   assert.match(
     releaseTask,
-    /- id: build-convert\n {4}build: -t \$Registry\/atlas-convert:\{\{\.Run\.ID\}\} -f convert-service\/Dockerfile \.\n {4}env: \["DOCKER_BUILDKIT=1"\]\n/,
+    /- id: build-convert\n {4}build: -t \$Registry\/atlas-convert:\{\{\.Run\.ID\}\} -f services\/convert\/Dockerfile \.\n {4}env: \["DOCKER_BUILDKIT=1"\]\n/,
   );
   assert.ok(step("build-render") < step("convert-context"));
   assert.ok(step("convert-context") < step("build-convert"));
@@ -620,7 +626,7 @@ test("convert service (DG-388): internal-only Container App on its dedicated pro
   );
   assert.match(
     read("scripts/local-image.mjs"),
-    /"convert-service\/Dockerfile"/,
+    /"services\/convert\/Dockerfile"/,
   );
 });
 

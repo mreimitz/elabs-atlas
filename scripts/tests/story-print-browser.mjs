@@ -2,7 +2,7 @@
  * DG-226 browser proof of the story's print page (`src/story-player/print/`), on its static
  * harness (tests/story-player/print-harness/) served by a throwaway Vite server on port 5306 + the local testPortOffset
  * (override with ATLAS_PRINT_PORT). Writes nothing outside its evidence folder (default
- * `.review/story/DG-226`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
+ * `.local/review/story/DG-226`, override with ATLAS_EVIDENCE); needs no database, no `pnpm dev`.
  *
  * It proves, in Chromium:
  * - one `[data-render-page]` sheet per page of the default route, in order, with `data-scene`
@@ -63,7 +63,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_PRINT_PORT ?? testPort(5306));
 const out =
   process.env.ATLAS_EVIDENCE ??
-  fileURLToPath(new URL("../../.review/story/DG-226/", import.meta.url));
+  fileURLToPath(new URL("../../.local/review/story/DG-226/", import.meta.url));
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 

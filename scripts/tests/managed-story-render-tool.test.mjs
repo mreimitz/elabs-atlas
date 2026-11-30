@@ -2,7 +2,7 @@
  * DG-227 criterion 3: story verb render, the measured stage (L-201..L-203) of a saved story through
  * the DG-226 render path. The tool runs story verb read's own read first (same refusal for the same
  * person), then `stories.measure`, which is story-exports.mjs `measure` over the requester's
- * manifest (view `revision-live`, the print page's `&draft`) and one render-service `measure`
+ * manifest (view `revision-live`, the print page's `&draft`) and one services/render `measure`
  * job under a one-job grant. Fake manifest service, grants and render service; the real tool,
  * export service and diagnostics check. The policy-checked manifest service itself is covered by
  * the DB suites of DG-288 (story manifest) and DG-226 (managed-render-grant).
@@ -724,7 +724,7 @@ test("DG-382: a deployment without a render service is not retryable; a busy or 
 /**
  * DG-465 (owner deck report 2026-11-29): the first story verb render answered `timed-out`
  * almost every time and the repeat succeeded. The render service keeps one warm browser
- * (render-service/service.mjs), but each call draws two jobs one after the other for the person
+ * (services/render/service.mjs), but each call draws two jobs one after the other for the person
  * (measure, then the PNG route render), each loading the print page in a fresh browser context,
  * so a first call often needs more than the 11 s call budget, and the repeat only succeeded
  * because both renders were kept by then. Verb render now has a longer budget, with its socket

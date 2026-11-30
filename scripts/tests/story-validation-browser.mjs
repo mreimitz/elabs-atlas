@@ -2,7 +2,7 @@
  * DG-225 D4 browser proof of the slide editor's Validation tab, on its static harness
  * (tests/story-player/validation-harness/) served by a throwaway Vite server on port 5304 + the local testPortOffset
  * (override with ATLAS_VALIDATION_PORT). Writes nothing outside its evidence folder (default
- * `.review/story/DG-225-validation`, override with ATLAS_EVIDENCE); needs no database, no
+ * `.local/review/story/DG-225-validation`, override with ATLAS_EVIDENCE); needs no database, no
  * `pnpm dev`.
  *
  * The save's diagnostics are the real save inspection's (content-compatibility.mjs
@@ -46,7 +46,7 @@ const port = Number(process.env.ATLAS_VALIDATION_PORT ?? testPort(5304));
 const out =
   process.env.ATLAS_EVIDENCE ??
   fileURLToPath(
-    new URL("../../.review/story/DG-225-validation/", import.meta.url),
+    new URL("../../.local/review/story/DG-225-validation/", import.meta.url),
   );
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });

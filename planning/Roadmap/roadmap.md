@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-11-30T23:07:57Z"
+timestamp: "2026-12-01T08:17:00Z"
 status: "active"
 ---
 
@@ -117,7 +117,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-484-search-open-and-open-tab](DG-484-search-open-and-open-tab/item.md) — Search modal: Open and Open tab, landing on the first finding · `planned`
 * [DG-485-search-reference-lookup](DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `planned`
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
-* [DG-487-home-recent-on-server](DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `active`
 * [DG-488-home-needs-and-since](DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `planned`
 * [DG-489-home-page-frame](DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `planned`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `planned`
@@ -489,6 +488,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-471-line-look-profile-for](completed/DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `done`
 * [DG-478-search-index-missing-content](completed/DG-478-search-index-missing-content/item.md) — Search: index story slides, diagram narration and flow labels · `done`
 * [DG-479-search-part-index](completed/DG-479-search-part-index/item.md) — Search: part index and word lexicon · `done`
+* [DG-487-home-recent-on-server](completed/DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `done`
 * [DG-490-home-covers](completed/DG-490-home-covers/item.md) — Covers for documents and stories · `done`
 * [DG-496-workflow-rollback-after-add-only](completed/DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Home page: hero, slots and hairline seams"
 description: "Home becomes the page of the RS-39 prototype for a returning author: the kept hero with the search field, Continue with the Earlier list, New in Public, the side column with Needs you and Since your last visit, the hairline elements between bands, and the quiet, loading, failed and narrow states. The Library and Folders bands are removed."
 tags: ["roadmap", "DG-489"]
-timestamp: "2026-11-30T18:50:00Z"
+timestamp: "2026-12-01T00:30:00Z"
 status: "planned"
 depends_on: ["DG-487", "DG-488"]
 release: "unscheduled"

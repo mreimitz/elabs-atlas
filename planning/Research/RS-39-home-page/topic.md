@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "Home page: resume, respond, discover"
 description: "Replace the current hosted Home (hero, recent cards, nine library links, folder tiles) with a page that shows what the sidebar and search cannot: the work a person or their assistant touched last, what is waiting on them, what changed around them, and how to start, from one layout whose slots fill by what the person has (new user, returning author, reader)."
 tags: ["research", "RS-39"]
-timestamp: "2026-11-30T21:12:18Z"
+timestamp: "2026-11-30T23:08:06Z"
 status: "active"
 ---
 
@@ -45,7 +45,7 @@ The colours in the prototype and the state images are an example. The applicatio
 
 Allocated on 2026-11-30 at the owner's request; creation is planning authorization, not implementation or release approval. Order and batches: [Home plan](../../Roadmap/plans/2026-11-30-home-plan.md).
 
-- [DG-487](../../Roadmap/DG-487-home-recent-on-server/item.md) Home reads: recent work kept on the server.
+- [DG-487](../../Roadmap/completed/DG-487-home-recent-on-server/item.md) Home reads: recent work kept on the server.
 - [DG-488](../../Roadmap/DG-488-home-needs-and-since/item.md) Home reads: what needs you and what changed since your last visit.
 - [DG-489](../../Roadmap/DG-489-home-page-frame/item.md) Home page: hero, slots and hairline seams.
 - [DG-490](../../Roadmap/completed/DG-490-home-covers/item.md) Covers for documents and stories.

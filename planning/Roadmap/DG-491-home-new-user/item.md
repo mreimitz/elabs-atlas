@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Home for a new user: start here, examples and setup"
 description: "A person with no asset of their own sees three ways to start (connect an assistant, start from a template, import a file), one approved example per kind, a short setup list derived from facts the server already holds, and what was shared with them."
 tags: ["roadmap", "DG-491"]
-timestamp: "2026-11-30T18:50:00Z"
+timestamp: "2026-12-01T00:30:00Z"
 status: "planned"
 depends_on: ["DG-489"]
 release: "unscheduled"
-mcp: "n/a: interface state only (a hidden flag); the facts shown come from existing reads"
+mcp: "in-item"
 ---
 
 # Home for a new user: start here, examples and setup

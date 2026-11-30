@@ -84,7 +84,6 @@
 * [Search modal: Open and Open tab, landing on the first finding](DG-484-search-open-and-open-tab/) - Browse search modal: open and open tab, landing on the first finding.
 * [Search modal: reference lookup (insert mode)](DG-485-search-reference-lookup/) - Browse search modal: reference lookup (insert mode).
 * [Search: comments in the ranked list](DG-486-search-comments-ranked/) - Browse search: comments in the ranked list.
-* [Home reads: recent work kept on the server](DG-487-home-recent-on-server/) - Browse home reads: recent work kept on the server.
 * [Home reads: what needs you and what changed since your last visit](DG-488-home-needs-and-since/) - Browse home reads: what needs you and what changed since your last visit.
 * [Home page: hero, slots and hairline seams](DG-489-home-page-frame/) - Browse home page: hero, slots and hairline seams.
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.

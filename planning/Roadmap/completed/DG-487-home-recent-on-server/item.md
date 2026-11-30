@@ -3,10 +3,10 @@ type: "Roadmap Item"
 title: "Home reads: recent work kept on the server"
 description: "One read returns what a person or their assistant worked on and opened last, from the views and revisions the server already records, on any device, with an MCP tool for the same answer; the browser-only recent list is retired."
 tags: ["roadmap", "DG-487"]
-timestamp: "2026-11-30T19:20:00Z"
-status: "active"
-release: "unscheduled"
+timestamp: "2026-11-30T23:08:06Z"
+status: "done"
 mcp: "in-item"
+release: "unscheduled"
 ---
 
 # Home reads: recent work kept on the server
@@ -21,10 +21,10 @@ Home's recent list lives in one browser's storage, capped at 12: a new laptop sh
 
 ## Milestones
 
-- [ ] The read of contract section 2 answers from asset views and revisions, filtered to what the person may still read
-- [ ] Assistant edits are marked, with whether the person has seen them since
-- [ ] The MCP verb returns the same answer and is documented
-- [ ] Home, the command palette and every other reader of the browser list use the read; the list and its storage name are removed
+- [x] The read of contract section 2 answers from asset views and revisions, filtered to what the person may still read
+- [x] Assistant edits are marked, with whether the person has seen them since
+- [x] The MCP verb returns the same answer and is documented
+- [x] Home, the command palette and every other reader of the browser list use the read; the list and its storage name are removed
 
 ## Linked research
 
@@ -34,7 +34,7 @@ Home's recent list lives in one browser's storage, capped at 12: a new laptop sh
 
 Checks stay light while building (owner preference, and step 4 of the `next-wp` skill): an implementer runs only the test files it wrote or changed, with `node --test`, and names every DB suite and walk step it wrote or changed. The lead runs `pnpm gate`, those suites and those walk steps once, on the item's branch before it lands (the "End checks" step). `pnpm gate --full`, `pnpm check`, `pnpm test`, `--db all` and the whole walk are the test supervisor's: send READY with the SHA, what ran, and what changed but did not run. Browser checks are named walk steps at the end, not after every step.
 
-1. **Read first, in this order.** The [draft contract](../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) sections 1, 2 and 9; `docs/managed-platform-contract.md` on asset views (DG-205), personal activity (DG-217) and changed-since-visit (DG-379); `server/managed/migrations/041-asset-views.sql` and `042-revision-kind-digest.sql`; the services that write and read views and revisions (find them from the routes `POST /documents/{id}/visit` and `GET /me/activity`); `src/managed/recent.ts` and its readers (`grep -rl 'managed/recent\|"./recent"' src`); `docs/managed-mcp.md`, "Tools" and "Facade convention".
+1. **Read first, in this order.** The [draft contract](../../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) sections 1, 2 and 9; `docs/managed-platform-contract.md` on asset views (DG-205), personal activity (DG-217) and changed-since-visit (DG-379); `server/managed/migrations/041-asset-views.sql` and `042-revision-kind-digest.sql`; the services that write and read views and revisions (find them from the routes `POST /documents/{id}/visit` and `GET /me/activity`); `src/managed/recent.ts` and its readers (`grep -rl 'managed/recent\|"./recent"' src`); `docs/managed-mcp.md`, "Tools" and "Facade convention".
 2. **Confirm the contract.** Correct draft section 2 where the services disagree (how a key's revisions name the person, what `own` means for the person's own history, the cursor). Write the confirmed section into `docs/managed-platform-contract.md`. Decide the index the newest-per-person read needs and add it as one additive migration if `asset_views_dedup` does not serve it; state the query plan in the item's finding.
 3. **Service and route.** `GET /api/v1/me/recent` with `limit`, `kind`, `by`, `cursor`. One row per document, the newer of the person's last view and the last revision they or their keys saved. Permission at read time with the listing's policy. DB suite, new or extended and named in READY: own views and edits appear; another person's do not; a row disappears when access ends and returns when it is given back; a view with an `embed:` source does not count; `kind` and `by=assistant` filter; the limit holds.
 4. **Flags.** `lastAction`, `unseen`, `unpublishedChanges`, `changedSinceVisit` as the contract defines them, each with a DB test that fails without the rule.
@@ -44,7 +44,7 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Inputs
 
-- [draft contract](../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) sections 1, 2, 9; [concept](../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md) sections 1 and 4.
+- [draft contract](../../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) sections 1, 2, 9; [concept](../../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md) sections 1 and 4.
 - `server/managed/migrations/041-asset-views.sql`, `042-revision-kind-digest.sql`; `src/managed/recent.ts`; `src/managed/client.ts`.
 
 ## Decisions already taken
@@ -67,4 +67,4 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Delivery track
 
-[Home: order and how one orchestrator runs it](../plans/2026-11-30-home-plan.md).
+[Home: order and how one orchestrator runs it](../../plans/2026-11-30-home-plan.md).

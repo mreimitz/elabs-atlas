@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-11-30T21:12:18Z"
+timestamp: "2026-11-30T23:08:06Z"
 status: "current"
 ---
 
@@ -526,6 +526,20 @@ Completed 2026-11-23. Roadmap item: [DG-422](/Roadmap/completed/DG-422-phone-hea
 
 - `src/shell/`
 - `src/feedback/`
+
+### DG-487 — Home reads: recent work kept on the server
+
+Completed 2026-11-30. Roadmap item: [DG-487](/Roadmap/completed/DG-487-home-recent-on-server/item.md).
+
+**Shipped:** Home's recently opened list comes from the server (GET /api/v1/me/recent, listMyRecent, migration 114), the same on every device: asset views and revisions filtered to what the person may still read, assistant edits marked with whether the person has seen them, images and brand templates never listed (owner decision 2026-11-30); MCP activity verb recent with kind and by (tool contract 4.18.0); Home, the command palette and the reference picker read it, and the browser-stored list and its storage name are gone.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** The four Home walk steps ran on the pre-rebase head e513cd75 (35/35), not again after the rebase onto stack12, which changed only version comments and generated MCP references.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-490 — Covers for documents and stories
 

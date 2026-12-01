@@ -2,7 +2,8 @@
 // server. Lead reading 4 (Public, Catalog and Design unchanged): there an editing manager keeps
 // the "Find the new owner by name" field, and no row offers Make owner, since adding someone to
 // make them owner would grant them the whole folder first. Elsewhere Make owner in a row's role
-// menu stages the new owner, and while one is staged the dialog hides its corner Close.
+// menu stages the new owner. DG-511: in every area the corner Close stays until a new owner is
+// staged (through the search or a row's menu); while one is staged the dialog hides it.
 // A stylesheet a package imports (brand-ui's) loads as nothing, as under `pnpm test`.
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
@@ -100,8 +101,11 @@ const me = grant(
 );
 const bea = grant({ role: "reader" }, { displayName: "Bea Author" });
 
-/** The server: each folder, its grants (one ETag, as `loadSharing` checks), the documents. */
-function server(entries, documents) {
+/**
+ * The server: each folder, its grants (one ETag, as `loadSharing` checks), the documents, and
+ * any further answers by the start of their request (`GET /api/v1/folders/…/principals?`).
+ */
+function server(entries, documents, byPrefix = {}) {
   const table = {};
   for (const { folder: f, grants } of entries) {
     table[`GET /api/v1/folders/${f.id}`] = () =>
@@ -123,6 +127,8 @@ function server(entries, documents) {
   const fetcher = async (input, init = {}) => {
     const key = `${init.method ?? "GET"} ${input}`;
     if (table[key]) return table[key]();
+    for (const [prefix, answer] of Object.entries(byPrefix))
+      if (key.startsWith(prefix)) return answer(key);
     unexpected.push(key);
     return respond(404, { code: "not-found", error: "Not found." });
   };
@@ -198,6 +204,28 @@ async function roleMenu(trigger) {
 const hidesCornerClose = (content) =>
   content.className.split(/\s+/).includes(dialog.NO_CORNER_CLOSE);
 
+/** Types into a field as a person does (React reads the native value setter's change). */
+async function type(input, text) {
+  const setter = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    "value",
+  ).set;
+  await act(async () => {
+    setter.call(input, text);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+/** Waits (past the search's pause) until `find` returns something. */
+async function waitFor(find) {
+  for (let tick = 0; tick < 100; tick += 1) {
+    const found = find();
+    if (found) return found;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+  }
+  return find();
+}
+
 test("DG-506 In Public an editing manager hands a diagram over through the owner search, and no row offers Make owner", async () => {
   const publicRoot = folder({
     name: "Public",
@@ -220,6 +248,7 @@ test("DG-506 In Public an editing manager hands a diagram over through the owner
     { displayName: "Bea Author" },
   );
   const doc = documentBody({ folderId: team.id, ownerId: OTHER });
+  const carl = grant({}, { displayName: "Carl Colleague" }).principal;
   const { fetcher } = server(
     [
       { folder: publicRoot, grants: [] },
@@ -227,6 +256,10 @@ test("DG-506 In Public an editing manager hands a diagram over through the owner
       { folder: team, grants: [me, coOwner] },
     ],
     [doc],
+    {
+      [`GET /api/v1/folders/${team.id}/principals?`]: () =>
+        respond(200, page([carl])),
+    },
   );
   const content = await open(fetcher, doc);
   const triggers = [
@@ -240,8 +273,8 @@ test("DG-506 In Public an editing manager hands a diagram over through the owner
     "the owner search field is shown",
   );
   assert.match(content.textContent, /Find the new owner by name/);
-  // While the search is shown a new owner is being chosen: Cancel is the one way out.
-  assert.equal(hidesCornerClose(content), true, content.className);
+  // DG-511: the search alone is not a choice; the corner Close stays until someone is staged.
+  assert.equal(hidesCornerClose(content), false, content.className);
   // One entry per screen: no row's role menu offers Make owner.
   for (const trigger of triggers) {
     const menu = await roleMenu(trigger);
@@ -256,6 +289,18 @@ test("DG-506 In Public an editing manager hands a diagram over through the owner
     );
     await key(window.document.activeElement ?? window.document.body, "Escape");
   }
+  // Choosing a person from the search stages them, and then Cancel is the one way out.
+  await type(content.querySelector("[data-slot=owner-search]"), "Carl");
+  const option = await waitFor(() =>
+    [
+      ...window.document.querySelectorAll("[data-slot=share-search-result]"),
+    ].find((item) => item.textContent.includes("Carl Colleague")),
+  );
+  assert.ok(option, "the search offers Carl Colleague");
+  await act(async () => option.click());
+  const staged = window.document.querySelector("[data-slot=managed-access]");
+  assert.match(staged.textContent, /New owner: Carl Colleague/);
+  assert.equal(hidesCornerClose(staged), true, staged.className);
 });
 
 test("DG-506 Outside Public, Make owner in a row's menu stages the owner and the dialog hides its corner Close", async () => {

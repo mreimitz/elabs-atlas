@@ -1735,12 +1735,12 @@ export function AccessDialog({
       </>
     );
 
-  const ownerChoosing =
-    Boolean(changeOwner) && (ownerSearch || stagedOwner !== null);
+  // DG-511: the search alone is not a choice; the corner Close stays until a new owner is staged.
+  const ownerChoosing = Boolean(changeOwner) && stagedOwner !== null;
   const className = cn(
     // One size while results and rows come and go; capped by the viewport.
     editing && "h-[600px]",
-    // While a new owner is being chosen (the search shown, or a choice staged), one way out.
+    // Only while a new owner is staged, one way out: Done or Keep the current owner.
     ownerChoosing && NO_CORNER_CLOSE,
   );
   const bodyClassName = editable

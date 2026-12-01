@@ -72085,6 +72085,12 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
     await appliedTheme(dana),
   );
   await shot(dana, "public-handover-access-light");
+  // DG-511: the search alone is not a choice; the corner Close stays until someone is staged.
+  const cornerClose = dialog.locator(':scope > [data-slot="dialog-close"]');
+  await verify(
+    "Dana: with the owner search shown and nobody chosen, the corner Close is there",
+    () => expect(cornerClose).toBeVisible({ timeout: 30000 }),
+  );
   await dialog.getByLabel("Find the new owner by name").fill("Chris Colleague");
   const choose = dialog.getByRole("option", {
     name: "Make Chris Colleague owner",
@@ -72093,6 +72099,10 @@ async function publicOwnerHandoverWalk(browser, origin, { adminName }) {
     expect(choose).toBeVisible({ timeout: 30000 }),
   );
   await choose.click();
+  await verify(
+    "Dana: once Chris is staged the corner Close goes; Cancel or Done is the way out",
+    () => expect(cornerClose).toBeHidden({ timeout: 30000 }),
+  );
   const done = dialog
     .locator('[data-slot="dialog-footer"]')
     .getByRole("button", { name: "Done", exact: true });

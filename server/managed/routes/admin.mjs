@@ -40,7 +40,9 @@ import { RENDER_UNAVAILABLE_REASONS } from "../render-reasons.mjs";
  * 503), then the administrator gate: a non-administrator gets 404
  * `not-found` for every administration request, decided before any path
  * parameter, query, header or body is examined, and identical to the answer
- * an administrator gets for an unknown person. Then canonical UUID path
+ * an administrator gets for an unknown person. Then the route's own service
+ * methods (503 when this deployment lacks them, such as the email
+ * invitations without personal sign-in, DG-397). Then canonical UUID path
  * parameters, strict query, `Idempotency-Key` refused, `If-Match` rules,
  * JSON body, and the service, which decides again in its own transaction.
  */
@@ -262,9 +264,7 @@ function adminRoute(
       typeof identity?.authenticate !== "function" ||
       (unsafe && typeof identity?.authenticateUnsafe !== "function") ||
       !admin ||
-      [...ADAPTER_METHODS, ...methods].some(
-        (name) => typeof admin[name] !== "function",
-      ) ||
+      ADAPTER_METHODS.some((name) => typeof admin[name] !== "function") ||
       (body && !Number.isSafeInteger(bodyLimit))
     )
       throw unavailable();
@@ -277,6 +277,11 @@ function adminRoute(
           })
         : await identity.authenticate({ sessionToken: cookies.session });
       await admin.gate({ actor });
+      // A route's own methods are checked after the gate: one this
+      // deployment lacks (DG-397's email invitations under Entra) answers a
+      // non-administrator 404 like every route, an administrator 503.
+      if (methods.some((name) => typeof admin[name] !== "function"))
+        throw unavailable();
       for (const value of Object.values(params))
         if (!UUID.test(value)) throw invalid();
       const parsed = parseQuery(req.url, query);

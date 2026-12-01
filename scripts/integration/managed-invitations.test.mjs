@@ -1647,9 +1647,12 @@ test("DG-198 users table: a non-administrator gets 404 on every administration r
   // route is covered without editing this list.
   assert.ok(adminRoutes.length >= 16);
   for (const route of adminRoutes) {
+    // Every other path parameter (resourceId, DG-397's invitationId, any
+    // later one) gets a random ID: a literal "{...}" is refused as an
+    // invalid request target before any route runs.
     const path = route.path
       .replace("{subjectId}", invited.json.id)
-      .replace("{resourceId}", randomUUID());
+      .replace(/\{[A-Za-z]+\}/g, () => randomUUID());
     const label = `${route.method} ${route.path}`;
     const response =
       route.method === "GET"

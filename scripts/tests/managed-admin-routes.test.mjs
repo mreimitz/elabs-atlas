@@ -935,6 +935,56 @@ test("DG-397 B3 email invitations: the services' answers, 409 for a second open 
   );
 });
 
+// A route whose services are absent on this deployment (the DG-397 email
+// invitations on an Entra deployment) answers like every other route to a
+// non-administrator: 404 after the gate, never a 503 that would tell them
+// which sign-in is configured. An administrator still gets the 503.
+test("a non-administrator gets 404 on a route whose services this deployment lacks; an administrator gets 503", async (t) => {
+  const stub = services();
+  for (const name of [
+    "listEmailInvitations",
+    "inviteEmail",
+    "cancelEmailInvitation",
+  ])
+    delete stub.admin[name];
+  const entra = await serve(t, dependencies(stub));
+  const body = json({ email: "ivy@example.test" });
+  const routes = [
+    { path: "/api/v1/admin/email-invitations" },
+    {
+      path: "/api/v1/admin/email-invitations",
+      method: "POST",
+      unsafe: true,
+      body,
+    },
+    {
+      path: `/api/v1/admin/email-invitations/${SUBJECT}`,
+      method: "DELETE",
+      unsafe: true,
+    },
+  ];
+  for (const r of routes) {
+    const request = (who) =>
+      call(entra, r.path, {
+        method: r.method ?? "GET",
+        headers: r.unsafe
+          ? unsafeHeaders(who, r.body?.headers)
+          : headersFor(who),
+        body: r.body?.body,
+      });
+    const label = `${r.method ?? "GET"} ${r.path}`;
+    const employee = await request("employee");
+    assert.equal(employee.status, 404, `${label}: ${employee.body}`);
+    assert.equal(employee.json.code, "not-found", label);
+    expectError(await request("admin"), 503, "service-unavailable");
+  }
+  assert.deepEqual(
+    [...new Set(stub.calls.map(([name]) => name))],
+    ["gate"],
+    "only the gate ran",
+  );
+});
+
 test("DG-382 render service status: the administrator's read, never a URL, token or upstream text", async (t) => {
   const stub = services();
   const read =

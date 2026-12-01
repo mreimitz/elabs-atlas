@@ -1,5 +1,9 @@
 # Home page: hero, slots and hairline seams Update Log
 
+## 2026-12-01
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 5 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **Initialization**: Created roadmap item [item.md](item.md).
@@ -38,3 +42,7 @@ The lead's walk on the built branch (1131 of 1135 checks) failed four steps; rev
 - All four steps pass when rerun alone; the other steps are cited from the first run.
 
 The settings browser flows for Home then found a product bug: on a phone the inbox bell lives in the sidebar sheet, which draws nothing while closed, so Home's "Inbox" and "1 more in your inbox" did nothing. Home's links now open the sheet, and the bell opens its popover as it mounts (`InboxSidebarBridge` in `src/shell/doc-tabs.tsx`, `registerInboxRevealer` in `src/managed/inbox-button.tsx`). Escape closes the popover, then the sheet. Test-side fixes in the same flows: the hero drawing shows from the two-column width only, the seen mark is read after the mock logs it, and each cover is counted while its card is on screen (covers draw only near the viewport). Home's settings flow passes 66 of 66.
+
+## 2026-12-01 — landed and retired
+
+Landed by the supervisor as 709c379d in stack29 (main d0a8d931), the same change as the reviewed squash. Proof on the landing tree, run by the supervisor: the fast gate (1248 unit tests), eight DB suites and the walk steps beaWalk, keysWalk, parityWalk, readerOpenWalk and the five home walk steps, all green. Retired into DC-04 with `complete-roadmap --no-task-board`; the whole walk on merged main stays the supervisor's proof run.

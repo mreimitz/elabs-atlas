@@ -357,6 +357,7 @@
 * [Search: ranked query and the search answer](DG-480-search-ranked-query/) - Browse search: ranked query and the search answer.
 * [Home reads: recent work kept on the server](DG-487-home-recent-on-server/) - Browse home reads: recent work kept on the server.
 * [Home reads: what needs you and what changed since your last visit](DG-488-home-needs-and-since/) - Browse home reads: what needs you and what changed since your last visit.
+* [Home page: hero, slots and hairline seams](DG-489-home-page-frame/) - Browse home page: hero, slots and hairline seams.
 * [Covers for documents and stories](DG-490-home-covers/) - Browse covers for documents and stories.
 * [Rollback through the release workflow after an add-only migration](DG-496-workflow-rollback-after-add-only/) - Browse rollback through the release workflow after an add-only migration.
 * [Search: rows without vectors are rebuilt without a restart](DG-501-search-rebuild-unbuilt-rows/) - Browse search: rows without vectors are rebuilt without a restart.

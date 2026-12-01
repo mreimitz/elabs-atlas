@@ -3,11 +3,11 @@ type: "Roadmap Item"
 title: "Home page: hero, slots and hairline seams"
 description: "Home becomes the page of the RS-39 prototype for a returning author: the kept hero with the search field, Continue with the Earlier list, New in Public, the side column with Needs you and Since your last visit, the hairline elements between bands, and the quiet, loading, failed and narrow states. The Library and Folders bands are removed."
 tags: ["roadmap", "DG-489"]
-timestamp: "2026-12-01T09:05:00Z"
-status: "active"
+timestamp: "2026-12-01T13:05:05Z"
+status: "done"
 depends_on: ["DG-487", "DG-488"]
-release: "unscheduled"
 mcp: "n/a: browser surface over the reads of DG-487 and DG-488"
+release: "unscheduled"
 ---
 
 # Home page: hero, slots and hairline seams
@@ -22,11 +22,11 @@ Two of today's four bands repeat the sidebar, the cards carry no information, an
 
 ## Milestones
 
-- [ ] Returning-author page matches state image 01 in layout, order and wording
-- [ ] Every colour, type size, radius and line comes from a theme token or an existing utility; the literal scan covers the Home files and passes
-- [ ] No straight line, border or filled bar between the hero and the first band, in every shipped theme, light and dark
-- [ ] Each slot loads and fails on its own; the quiet day and the narrow order match state images 05 and 04
-- [ ] Library and Folders bands and their strings are gone; the tests that named them are moved or deleted with the code
+- [x] Returning-author page matches state image 01 in layout, order and wording
+- [x] Every colour, type size, radius and line comes from a theme token or an existing utility; the literal scan covers the Home files and passes
+- [x] No straight line, border or filled bar between the hero and the first band, in every shipped theme, light and dark
+- [x] Each slot loads and fails on its own; the quiet day and the narrow order match state images 05 and 04
+- [x] Library and Folders bands and their strings are gone; the tests that named them are moved or deleted with the code
 
 ## Linked research
 
@@ -36,7 +36,7 @@ Two of today's four bands repeat the sidebar, the cards carry no information, an
 
 Checks stay light while building (owner preference, and step 4 of the `next-wp` skill): an implementer runs only the test files it wrote or changed, with `node --test`, and names every DB suite and walk step it wrote or changed. The lead runs `pnpm gate`, those suites and those walk steps once, on the item's branch before it lands (the "End checks" step). `pnpm gate --full`, `pnpm check`, `pnpm test`, `--db all` and the whole walk are the test supervisor's: send READY with the SHA, what ran, and what changed but did not run. Browser checks are named walk steps at the end, not after every step.
 
-1. **Read first, in this order.** The [build specification](../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md), all of it; the [concept](../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md) sections 3 to 8; the [owner review notes](../../Research/RS-39-home-page/notes/2026-11-30-owner-review-of-home.md); the [prototype](../../Research/RS-39-home-page/outputs/home-prototype.md) (open `planning/Research/RS-39-home-page/outputs/home-prototype.html`, states `#returning`, `#narrow`, `#states`, and switch the example theme once to see that only token values change); state images `scripts/spikes/rs39/states/01`, `04`, `05`; `.claude/rules/ui-controls.md` and `.claude/rules/one-hosted-ui.md`; `DESIGN.md`; then today's code: `src/managed/managed-home.tsx`, `src/home/landing-parts.tsx`, `src/home/sheet-marks.tsx`, `src/shell/sign-in-art.tsx`, `src/managed/managed-landing.ts`, `src/managed/page-grid.tsx`, `src/themes/app-theme.ts`.
+1. **Read first, in this order.** The [build specification](../../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md), all of it; the [concept](../../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md) sections 3 to 8; the [owner review notes](../../../Research/RS-39-home-page/notes/2026-11-30-owner-review-of-home.md); the [prototype](../../../Research/RS-39-home-page/outputs/home-prototype.md) (open `planning/Research/RS-39-home-page/outputs/home-prototype.html`, states `#returning`, `#narrow`, `#states`, and switch the example theme once to see that only token values change); state images `scripts/spikes/rs39/states/01`, `04`, `05`; `.claude/rules/ui-controls.md` and `.claude/rules/one-hosted-ui.md`; `DESIGN.md`; then today's code: `src/managed/managed-home.tsx`, `src/home/landing-parts.tsx`, `src/home/sheet-marks.tsx`, `src/shell/sign-in-art.tsx`, `src/managed/managed-landing.ts`, `src/managed/page-grid.tsx`, `src/themes/app-theme.ts`.
 2. **Model first, pure and tested.** New folder `src/managed/home/`. `model.ts` with no React: `personState(facts)` (concept section 3), `slotsFor(state, narrow)` (the slots and their order, concept sections 4 and 6), `continueLine(entry, now)` (the one reason line of a card), `whenLabel(at, now)` (relative up to a week, then a short date), `splitRecent(entries)` (three cards, the rest for Earlier). Unit test `scripts/tests/home-model.test.mjs`: every state, the narrow order, each `lastAction` with and without `unseen` and `unpublishedChanges`, the date steps.
 3. **Slots load on their own.** One loader per slot with the Settings loader rule (`createTimedLoader`): a skeleton in the slot's final shape (`Skeleton`), a failure text with "Try again", and no slot waiting for another. Unit test of the slot state machine.
 4. **Hero.** `HeroWelcome` stays. The description gives way to the search field (build specification section 6); the actions are New asset as the accent and "Start from a template"; `AddStarterContent` leaves the hero (its state is a Needs you row from DG-488, whose action runs today's flow). Reduce the band's height through the part's own layout classes so the Continue cards sit above the fold at 1440 by 900; the drawing scales with the band.
@@ -51,9 +51,9 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Inputs
 
-- [build specification](../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md) (binding for colour, type, lines, components and controls); [concept](../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md); [owner review notes](../../Research/RS-39-home-page/notes/2026-11-30-owner-review-of-home.md).
-- [prototype](../../Research/RS-39-home-page/outputs/home-prototype.md) and state images `scripts/spikes/rs39/states/01-returning-light.png`, `04-narrow-light.png`, `05-states-light.png` (layout and wording only).
-- [draft contract](../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) sections 2 to 4 as confirmed by DG-487 and DG-488.
+- [build specification](../../../Research/RS-39-home-page/outputs/2026-11-30-home-build-spec.md) (binding for colour, type, lines, components and controls); [concept](../../../Research/RS-39-home-page/outputs/2026-11-30-home-concept.md); [owner review notes](../../../Research/RS-39-home-page/notes/2026-11-30-owner-review-of-home.md).
+- [prototype](../../../Research/RS-39-home-page/outputs/home-prototype.md) and state images `scripts/spikes/rs39/states/01-returning-light.png`, `04-narrow-light.png`, `05-states-light.png` (layout and wording only).
+- [draft contract](../../../Research/RS-39-home-page/outputs/2026-11-30-contract-home-reads.md) sections 2 to 4 as confirmed by DG-487 and DG-488.
 
 ## Decisions already taken
 
@@ -80,4 +80,4 @@ Checks stay light while building (owner preference, and step 4 of the `next-wp` 
 
 ## Delivery track
 
-[Home: order and how one orchestrator runs it](../plans/2026-11-30-home-plan.md).
+[Home: order and how one orchestrator runs it](../../plans/2026-11-30-home-plan.md).

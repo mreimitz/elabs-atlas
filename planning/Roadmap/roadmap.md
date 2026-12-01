@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T11:29:37Z"
+timestamp: "2026-12-01T13:05:05Z"
 status: "active"
 ---
 
@@ -113,7 +113,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-484-search-open-and-open-tab](DG-484-search-open-and-open-tab/item.md) — Search modal: Open and Open tab, landing on the first finding · `planned`
 * [DG-485-search-reference-lookup](DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `planned`
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
-* [DG-489-home-page-frame](DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `active`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `planned`
 * [DG-492-home-reader](DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `planned`
 * [DG-493-home-pins](DG-493-home-pins/item.md) — Pins: a person's own shortcuts on Home · `planned`
@@ -497,6 +496,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-480-search-ranked-query](completed/DG-480-search-ranked-query/item.md) — Search: ranked query and the search answer · `done`
 * [DG-487-home-recent-on-server](completed/DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `done`
 * [DG-488-home-needs-and-since](completed/DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `done`
+* [DG-489-home-page-frame](completed/DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `done`
 * [DG-490-home-covers](completed/DG-490-home-covers/item.md) — Covers for documents and stories · `done`
 * [DG-496-workflow-rollback-after-add-only](completed/DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `done`
 * [DG-501-search-rebuild-unbuilt-rows](completed/DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `done`

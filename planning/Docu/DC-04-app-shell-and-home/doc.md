@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-01T08:45:25Z"
+timestamp: "2026-12-01T13:05:05Z"
 status: "current"
 ---
 
@@ -550,6 +550,20 @@ Completed 2026-12-01. Roadmap item: [DG-488](/Roadmap/completed/DG-488-home-need
 **Planned vs delivered:** Delivered as planned.
 
 **Known gaps:** Struck by the findings: the design-major kind, dismissing a row, folder shares in Since (no grant time), product follow. Row facts the reads lack (template version step, folder sharer, move to Released, product update second line) move to DG-502. Only Home in the browser moves the last-visit mark (owner exclusion home-mark).
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-489 — Home page: hero, slots and hairline seams
+
+Completed 2026-12-01. Roadmap item: [DG-489](/Roadmap/completed/DG-489-home-page-frame/item.md).
+
+**Shipped:** Home is one page of slots under a shorter hero: the search field, Continue cards with the Earlier list, New in Public, and a side column with Needs you and Since your last visit, joined by the hairline elements, with their own loading, failed, quiet and narrow states. The Library and Folders bands, the folder tiles and their menu, and the fingerprint covers are gone; cards draw the real cover. On a phone, Home's inbox links open the sidebar sheet and its bell. Landed as 709c379d (stack29, main d0a8d931).
+
+**Planned vs delivered:** Against the state images: the hero drawing still bleeds below the hero (today's HeroWelcome kept); the shell's Home header row stays; at 820 wide Continue shows two cards per row, not three. Rows with no state image use a plain who-did-what line; the row details the reads lack moved to DG-502.
+
+**Known gaps:** The whole browser walk on merged main is the supervisor's proof run; on the landing tree the supervisor ran the home walk steps (five home*Walk plus beaWalk, keysWalk, parityWalk, readerOpenWalk), the fast gate and eight DB suites, all green. The pnpm dev check at 1440x900 was against a fresh database, so most slots showed their empty state. Loading the story cover lazily from Home is not possible while asset-cover.tsx is imported statically elsewhere.
 
 **Where the code lives:**
 

@@ -18,6 +18,7 @@ import {
   createEmailInvitationAdmission,
   createEngineMessages,
   createPasswordResetSignOut,
+  PASSWORD_RESET_REQUEST_ANSWER_MS,
 } from "../../server/managed/identity-port/better-auth.mjs";
 import { createMail, createNoMail } from "../../server/managed/mail.mjs";
 
@@ -199,7 +200,8 @@ async function setup({
   setups += 1;
   const ownAddress = `203.0.113.${setups}`;
   const db = { user: [], session: [], account: [], verification: [] };
-  const faults = { account: false, user: null };
+  // `revoke`: the Atlas store fails to end the person's sessions (DG-398 B).
+  const faults = { account: false, user: null, revoke: false };
   // With `sso` the deployment admits by directory groups, not by invitation.
   const config = validateBetterAuthIdentityConfig(
     betterAuthInput(sso ? { sso } : {}),
@@ -220,6 +222,13 @@ async function setup({
           fn({
             ...tx,
             identityEngine: { endSessions: async () => 0 },
+            sessions: {
+              ...tx.sessions,
+              async revokeAll(input) {
+                if (faults.revoke) throw new Error("the Atlas store is down");
+                return tx.sessions.revokeAll(input);
+              },
+            },
             apiKeys: {
               async revokeAll({ subjectId }) {
                 let count = 0;
@@ -721,6 +730,63 @@ test("reset: the identity as composition builds it wires the sign-out; a reset r
   );
 });
 
+test("reset: the new password and the Atlas sign-out are one unit: a sign-out that fails keeps the old password, the Atlas sessions and the link, and answers a plain 503", async (t) => {
+  const mail = recordingMail();
+  const f = await setup({ mail: mail.port });
+  t.after(() => f.engine.close());
+  // An Atlas session, so the person has a subject and the sign-out has sessions to end.
+  const session = await f.atlasSession(OWNER.email, OWNER.password);
+  await f.call("POST", `${PREFIX}/request-password-reset`, {
+    body: { email: OWNER.email },
+  });
+  const token = /#reset=([A-Za-z0-9_-]+)/.exec(mail.sent[0].html)[1];
+  f.faults.revoke = true;
+  const reset = await f.call("POST", `${PREFIX}/reset-password`, {
+    body: { token, newPassword: "owner-password-2" },
+  });
+  assert.equal(reset.status, 503, reset.body);
+  assert.equal(code(reset), "service-unavailable");
+  assert.deepEqual(Object.keys(JSON.parse(reset.body)).sort(), [
+    "code",
+    "error",
+    "requestId",
+  ]);
+  assert.ok(!reset.body.includes("store is down"), "no internals");
+  // Nothing changed: the old password signs in, the new one does not, the Atlas session lives.
+  assert.equal(
+    (await f.signIn(OWNER.email, OWNER.password, { address: "198.51.100.1" }))
+      .status,
+    200,
+  );
+  assert.notEqual(
+    (
+      await f.signIn(OWNER.email, "owner-password-2", {
+        address: "198.51.100.2",
+      })
+    ).status,
+    200,
+  );
+  assert.ok(await f.identity.authenticate({ sessionToken: session }));
+  // The link was not used up: with the store back, the same link resets and signs out.
+  f.faults.revoke = false;
+  const again = await f.call("POST", `${PREFIX}/reset-password`, {
+    body: { token, newPassword: "owner-password-2" },
+  });
+  assert.equal(again.status, 200, again.body);
+  await assert.rejects(
+    f.identity.authenticate({ sessionToken: session }),
+    (error) => error?.code === "authentication-required",
+  );
+  assert.equal(
+    (
+      await f.signIn(OWNER.email, "owner-password-2", {
+        address: "198.51.100.3",
+      })
+    ).status,
+    200,
+  );
+});
+
 test("reset: the answer is the same for an unknown address and for a Google person, who gets no email, no token and never a password account", async (t) => {
   const mail = recordingMail();
   const f = await setup({ mail: mail.port });
@@ -781,6 +847,91 @@ test("reset: the answer is the same for an unknown address and for a Google pers
     (await f.signIn("gina@example.test", "gina-password-1")).status,
     200,
   );
+});
+
+test("reset: the request answers no sooner than the fixed floor for every address, so its time does not tell which addresses have a password account (DG-398 B)", async (t) => {
+  const mail = recordingMail();
+  const f = await setup({ mail: mail.port });
+  t.after(() => f.engine.close());
+  assert.ok(PASSWORD_RESET_REQUEST_ANSWER_MS >= 500);
+  // The owner (a password account, one token and one email) and an unknown address.
+  for (const email of [OWNER.email, "nobody@example.test"]) {
+    const started = performance.now();
+    const answer = await f.call("POST", `${PREFIX}/request-password-reset`, {
+      body: { email },
+    });
+    const took = performance.now() - started;
+    assert.equal(answer.status, 200, answer.body);
+    assert.equal(answer.body, "{}");
+    // A timer may fire up to a millisecond early on some platforms.
+    assert.ok(
+      took >= PASSWORD_RESET_REQUEST_ANSWER_MS - 1,
+      `${email}: ${Math.round(took)} ms`,
+    );
+  }
+  assert.equal(mail.sent.length, 1, "only the password account");
+});
+
+test("logs: no invitation or reset token reaches a log line, on success or on failure, from Atlas or the engine (DG-398 B)", async (t) => {
+  const lines = [];
+  const methods = ["log", "info", "warn", "error", "debug"];
+  const saved = methods.map((m) => console[m]);
+  for (const m of methods)
+    console[m] = (...args) =>
+      lines.push(
+        args
+          .map((a) =>
+            a instanceof Error
+              ? `${a.stack}`
+              : typeof a === "string"
+                ? a
+                : JSON.stringify(a),
+          )
+          .join(" "),
+      );
+  t.after(() => methods.forEach((m, i) => (console[m] = saved[i])));
+  const mail = recordingMail();
+  const f = await setup({ mail: mail.port });
+  t.after(() => f.engine.close());
+  // An invitation: a wrong token, then the right one, then the used one again.
+  const invited = f.invitations.invite("lena@example.test");
+  const wrong = `${invited.id}.${newToken()}`;
+  for (const invitation of [wrong, invited.link, invited.link])
+    await accept(f, { invitation, password: "lena-password-12" });
+  // A reset that fails in the Atlas store (the engine logs that error), then one that works.
+  await f.atlasSession(OWNER.email, OWNER.password);
+  await f.call("POST", `${PREFIX}/request-password-reset`, {
+    body: { email: OWNER.email },
+  });
+  const token = /#reset=([A-Za-z0-9_-]+)/.exec(mail.sent[0].html)[1];
+  f.faults.revoke = true;
+  assert.equal(
+    (
+      await f.call("POST", `${PREFIX}/reset-password`, {
+        body: { token, newPassword: "owner-password-2" },
+      })
+    ).status,
+    503,
+  );
+  f.faults.revoke = false;
+  assert.equal(
+    (
+      await f.call("POST", `${PREFIX}/reset-password`, {
+        body: { token, newPassword: "owner-password-2" },
+      })
+    ).status,
+    200,
+  );
+  assert.ok(lines.length > 0, "the failure was logged");
+  const logged = lines.join("\n");
+  for (const secret of [
+    invited.token,
+    wrong.split(".")[1],
+    token,
+    "lena-password-12",
+    "owner-password-2",
+  ])
+    assert.ok(!logged.includes(secret), "a token or password was logged");
 });
 
 test("reset: without a usable system sender there is no Forgot password, both routes are 404 and nothing is sent or stored", async (t) => {

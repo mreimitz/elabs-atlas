@@ -640,3 +640,380 @@ test("a signed-out person on a personal sign-in deployment goes straight to the 
     false,
   );
 });
+
+// --- DG-398 B: invitation and reset links, and "Forgot password?" ----------------------------
+// The browser walk cannot reach the reset screens (its harness sends no mail and so offers no
+// reset); these component and request tests stand in for them.
+
+const INVITATION =
+  "0f1e2d3c-4b5a-4697-8899-aabbccddeeff." + "T".repeat(42) + "_";
+const RESET = "R".repeat(31) + "-";
+const NEW_PASSWORD = "a new password, long enough";
+
+test("links: only the exact invitation and reset fragments open their screens; a malformed one is invalid", () => {
+  assert.equal(ui.signInLinkFrom(""), null);
+  assert.equal(ui.signInLinkFrom("#signin-refused"), null);
+  assert.equal(ui.signInLinkFrom("#m/doc"), null);
+  assert.deepEqual(ui.signInLinkFrom(`#invitation=${INVITATION}`), {
+    kind: "invitation",
+    invitation: INVITATION,
+  });
+  assert.deepEqual(ui.signInLinkFrom(`#reset=${RESET}`), {
+    kind: "reset",
+    token: RESET,
+  });
+  // The reset link's token is URI-encoded by its builder; an encoded safe token reads the same.
+  assert.deepEqual(ui.signInLinkFrom(`#reset=${encodeURIComponent(RESET)}`), {
+    kind: "reset",
+    token: RESET,
+  });
+  for (const hash of [
+    "#invitation=",
+    `#invitation=${INVITATION.slice(0, -1)}`,
+    `#invitation=${INVITATION}x`,
+    `#invitation=${INVITATION.toUpperCase()}`,
+    "#invitation=not-an-id.token",
+    "#reset=",
+    "#reset=short",
+    `#reset=${"R".repeat(65)}`,
+    "#reset=%E0%A4%A",
+    `#reset=${RESET}%20`,
+  ])
+    assert.equal(ui.signInLinkFrom(hash), "invalid", hash);
+});
+
+test("links: a new password needs 12 to 128 characters and the same text twice", () => {
+  assert.equal(
+    ui.newPasswordError("x".repeat(11), "x".repeat(11)),
+    "password-short",
+  );
+  assert.equal(
+    ui.newPasswordError("x".repeat(129), "x".repeat(129)),
+    "password-long",
+  );
+  assert.equal(
+    ui.newPasswordError(NEW_PASSWORD, `${NEW_PASSWORD} `),
+    "password-mismatch",
+  );
+  assert.equal(ui.newPasswordError("x".repeat(12), "x".repeat(12)), null);
+  assert.equal(ui.newPasswordError("x".repeat(128), "x".repeat(128)), null);
+  assert.equal(ui.displayNameOf("  Ada\u0000 Lovelace\n "), "Ada  Lovelace");
+});
+
+test("invitation: the token goes only in the one POST body, never in an address", async () => {
+  const { fetch, calls } = stub([200, { email: "new@example.org" }]);
+  assert.deepEqual(
+    await ui.acceptInvitation(
+      { invitation: INVITATION, password: NEW_PASSWORD, name: " Ada\tL " },
+      fetch,
+    ),
+    { ok: true, email: "new@example.org" },
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "/api/identity/better-auth/invitation/accept");
+  assert.equal(calls[0].init.method, "POST");
+  assert.equal(calls[0].init.credentials, "same-origin");
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    invitation: INVITATION,
+    password: NEW_PASSWORD,
+    name: "Ada L",
+  });
+  // An empty name is left out: the engine then uses the address.
+  const blank = stub([200, { email: "new@example.org" }]);
+  await ui.acceptInvitation(
+    { invitation: INVITATION, password: NEW_PASSWORD, name: " \n " },
+    blank.fetch,
+  );
+  assert.deepEqual(Object.keys(JSON.parse(blank.calls[0].init.body)), [
+    "invitation",
+    "password",
+  ]);
+  // Opened without a login attempt, the page starts one and keeps the invitation in the
+  // fragment: the query (which the server sees and logs as a path) holds no part of it.
+  const url = ui.invitationLoginUrl(INVITATION);
+  assert.equal(url, `/api/auth/login?returnPath=%2F#invitation=${INVITATION}`);
+  const token = INVITATION.split(".")[1];
+  assert.ok(!url.split("#")[0].includes(token));
+  assert.ok(!url.split("#")[0].includes("invitation"));
+});
+
+test("invitation: each refusal reads in plain words", async () => {
+  for (const [answer, error] of [
+    [[400, { code: "invitation-invalid", error: "x" }], "invitation-invalid"],
+    [[400, { code: "invalid-request", error: "x" }], "invitation-invalid"],
+    [[404, { code: "not-found", error: "x" }], "invitation-invalid"],
+    [[409, { code: "conflict", error: "x" }], "address-taken"],
+    [[429, { code: "capacity-exceeded", error: "x" }], "too-many-tries"],
+    [[503, { code: "service-unavailable", error: "x" }], "account-unavailable"],
+    [[200, {}], "account-unavailable"],
+    [new TypeError("Failed to fetch"), "account-unavailable"],
+  ]) {
+    const { fetch } = stub(answer);
+    assert.deepEqual(
+      await ui.acceptInvitation(
+        { invitation: INVITATION, password: NEW_PASSWORD, name: "" },
+        fetch,
+      ),
+      { ok: false, error },
+      JSON.stringify(answer),
+    );
+  }
+  assert.equal(
+    ui.LINK_ERRORS["invitation-invalid"],
+    "This invitation link is not valid any more. Ask the person who invited you for a new one.",
+  );
+  assert.equal(
+    ui.LINK_ERRORS["address-taken"],
+    "This email address already has an Atlas account. Sign in instead.",
+  );
+  for (const sentence of Object.values(ui.LINK_ERRORS))
+    assert.doesNotMatch(
+      sentence,
+      /INVALID|APIError|BAD_REQUEST|conflict|engine|Better Auth|token/i,
+    );
+});
+
+test("invitation: the page draws the join form from its link, and the account-ready notice", () => {
+  const link = { kind: "invitation", invitation: INVITATION };
+  const page = html(ui.PersonalSignInPage, {
+    state: STATE,
+    methods: BOTH,
+    supportsPasskey: true,
+    link,
+  });
+  assert.match(page, /data-slot="personal-sign-in-invitation"/);
+  assert.match(page, /<h1[^>]*>Join Atlas<\/h1>/);
+  assert.match(page, /autoComplete="name"/);
+  assert.equal(page.match(/autoComplete="new-password"/g).length, 2);
+  assert.match(page, /type="submit"[^>]*>Join Atlas<\/button>/);
+  // No token in the markup, and none of the sign-in page's other ways in.
+  assert.ok(!page.includes(INVITATION.split(".")[1]));
+  assert.doesNotMatch(page, /data-method|current-password|Forgot/);
+  // Without a login attempt the page only says it is opening the invitation.
+  const opening = html(ui.PersonalSignInPage, {
+    state: null,
+    methods: BOTH,
+    link,
+    navigate: () => {},
+  });
+  assert.ok(opening.includes(ui.SIGN_IN_LINK_LABELS.opening));
+  assert.doesNotMatch(opening, /<form|<input|Start again/);
+  // A refusal and the account-ready notice.
+  const taken = html(ui.InvitationView, {
+    invitation: INVITATION,
+    state: STATE,
+    navigate: () => {},
+    onSignIn: () => {},
+    initialError: "address-taken",
+  });
+  assert.match(taken, /role="alert"[^>]*data-error="address-taken"/);
+  assert.ok(taken.includes(ui.LINK_ERRORS["address-taken"]));
+  const ready = html(ui.InvitationView, {
+    invitation: INVITATION,
+    state: STATE,
+    navigate: () => {},
+    onSignIn: () => {},
+    initialReady: true,
+  });
+  assert.match(ready, /data-slot="personal-sign-in-account-ready"/);
+  assert.match(ready, /<button[^>]*>Sign in<\/button>/);
+  assert.doesNotMatch(ready, /<form/);
+});
+
+test("links: a malformed link says so and offers only the ordinary sign-in", () => {
+  const page = html(ui.PersonalSignInPage, {
+    state: STATE,
+    methods: BOTH,
+    link: "invalid",
+  });
+  assert.match(page, /data-slot="personal-sign-in-invalid-link"/);
+  assert.ok(page.includes(ui.SIGN_IN_LINK_LABELS.invalid));
+  assert.match(page, /<button[^>]*>Sign in<\/button>/);
+  assert.doesNotMatch(page, /<form|<input/);
+});
+
+test("forgot password: offered only where the deployment sends reset links", () => {
+  const page = (methods) =>
+    html(ui.PersonalSignInPage, {
+      state: STATE,
+      methods,
+      supportsPasskey: true,
+    });
+  assert.match(
+    page({ ...BOTH, passwordReset: true }),
+    /data-slot="personal-sign-in-forgot-link"[^>]*>Forgot password\?<\/button>/,
+  );
+  for (const methods of [BOTH, { ...BOTH, passwordReset: false }])
+    assert.doesNotMatch(page(methods), /Forgot|personal-sign-in-forgot/);
+  // Opening the screen without reset links stays on the sign-in form.
+  const refused = html(ui.PersonalSignInPage, {
+    state: STATE,
+    methods: BOTH,
+    initialForgot: true,
+  });
+  assert.match(refused, /<h1[^>]*>Sign in to Atlas<\/h1>/);
+  const forgot = html(ui.PersonalSignInPage, {
+    state: STATE,
+    methods: { ...BOTH, passwordReset: true },
+    initialForgot: true,
+  });
+  assert.match(forgot, /data-slot="personal-sign-in-forgot"/);
+  assert.match(forgot, /<h1[^>]*>Reset your password<\/h1>/);
+  assert.match(forgot, /type="submit"[^>]*>Send reset link<\/button>/);
+  assert.match(forgot, /<button[^>]*>Back to sign in<\/button>/);
+  const sent = html(ui.ForgotPasswordView, {
+    onBack: () => {},
+    initialSent: true,
+  });
+  assert.match(sent, /data-slot="personal-sign-in-forgot-sent"/);
+  assert.ok(sent.includes(ui.SIGN_IN_LINK_LABELS.sent));
+  assert.doesNotMatch(sent, /<form|<input/);
+});
+
+test("forgot password: every answer, and no answer, ends in the same confirmation", async () => {
+  // The page shows `sent` after this resolves; it must resolve the same way whatever happens.
+  for (const answer of [
+    [200, {}],
+    [400, { code: "invalid-request", error: "x" }],
+    [404, { code: "not-found", error: "x" }],
+    [429, { code: "capacity-exceeded", error: "x" }],
+    [503, { code: "service-unavailable", error: "x" }],
+    new TypeError("Failed to fetch"),
+  ]) {
+    const { fetch, calls } = stub(answer);
+    assert.equal(
+      await ui.requestPasswordReset(" someone@example.org ", fetch),
+      undefined,
+      JSON.stringify(answer),
+    );
+    assert.equal(
+      calls[0].url,
+      "/api/identity/better-auth/request-password-reset",
+    );
+    assert.equal(calls[0].init.method, "POST");
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+      email: "someone@example.org",
+    });
+  }
+  // The confirmation names no address and says nothing about whether one exists.
+  assert.doesNotMatch(
+    ui.SIGN_IN_LINK_LABELS.sent,
+    /@|not found|no account|unknown/i,
+  );
+});
+
+test("reset: the token goes only in the POST body; refusals read in plain words", async () => {
+  const { fetch, calls } = stub([200, {}]);
+  assert.deepEqual(
+    await ui.resetPassword({ token: RESET, newPassword: NEW_PASSWORD }, fetch),
+    { ok: true },
+  );
+  assert.equal(calls[0].url, "/api/identity/better-auth/reset-password");
+  assert.ok(!calls[0].url.includes(RESET));
+  assert.equal(calls[0].init.method, "POST");
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    token: RESET,
+    newPassword: NEW_PASSWORD,
+  });
+  for (const [answer, error] of [
+    [[400, { code: "invalid-request", error: "x" }], "reset-invalid"],
+    [[404, { code: "not-found", error: "x" }], "reset-invalid"],
+    [[429, { code: "capacity-exceeded", error: "x" }], "too-many-tries"],
+    // The one-unit rollback (DG-398): the password is unchanged, and the page says so.
+    [[503, { code: "service-unavailable", error: "x" }], "reset-failed"],
+    [new TypeError("Failed to fetch"), "reset-failed"],
+  ]) {
+    const stubbed = stub(answer);
+    assert.deepEqual(
+      await ui.resetPassword(
+        { token: RESET, newPassword: NEW_PASSWORD },
+        stubbed.fetch,
+      ),
+      { ok: false, error },
+      JSON.stringify(answer),
+    );
+  }
+  assert.equal(
+    ui.LINK_ERRORS["reset-failed"],
+    "Your password was not changed. Try again in a few minutes.",
+  );
+});
+
+test("reset: the link opens the new-password form, then says the person is signed out everywhere", () => {
+  const page = html(ui.PersonalSignInPage, {
+    state: null,
+    methods: { ...BOTH, passwordReset: true },
+    link: { kind: "reset", token: RESET },
+  });
+  assert.match(page, /data-slot="personal-sign-in-reset"/);
+  assert.match(page, /<h1[^>]*>Choose a new password<\/h1>/);
+  assert.equal(page.match(/autoComplete="new-password"/g).length, 2);
+  assert.match(page, /type="submit"[^>]*>Change password<\/button>/);
+  assert.ok(!page.includes(RESET));
+  // A reset needs no login attempt: no "start again" in its place.
+  assert.doesNotMatch(page, /Start again|data-method|current-password/);
+  const failed = html(ui.ResetView, {
+    token: RESET,
+    onSignIn: () => {},
+    initialError: "reset-invalid",
+  });
+  assert.match(failed, /role="alert"[^>]*data-error="reset-invalid"/);
+  assert.ok(failed.includes(ui.LINK_ERRORS["reset-invalid"]));
+  const done = html(ui.ResetView, {
+    token: RESET,
+    onSignIn: () => {},
+    initialDone: true,
+  });
+  assert.match(done, /data-slot="personal-sign-in-reset-done"/);
+  assert.match(done, /<h1[^>]*>Password changed<\/h1>/);
+  assert.ok(
+    done.includes(
+      "Your password is changed and you are signed out of Atlas in every browser. Sign in with your new password.",
+    ),
+  );
+  assert.match(done, /<button[^>]*>Sign in<\/button>/);
+  assert.doesNotMatch(done, /<form|<input/);
+});
+
+test("reset: a set password drops the token from the address, a refused one keeps it (no DOM: a stubbed window)", async () => {
+  const entries = [];
+  const fakeWindow = {
+    location: { pathname: "/sign-in", search: "", hash: `#reset=${RESET}` },
+    history: {
+      state: { kept: true },
+      replaceState: (...args) => entries.push(args),
+    },
+  };
+  assert.equal(globalThis.window, undefined);
+  globalThis.window = fakeWindow;
+  try {
+    // Refused or failed: the token stays, so the person can correct and try again.
+    for (const answer of [
+      [400, { code: "invalid-request", error: "x" }],
+      [503, { code: "service-unavailable", error: "x" }],
+    ]) {
+      const { fetch } = stub(answer);
+      const outcome = await ui.finishReset(
+        { token: RESET, newPassword: NEW_PASSWORD },
+        { fetchImpl: fetch },
+      );
+      assert.equal(outcome.ok, false);
+      assert.deepEqual(entries, [], JSON.stringify(answer));
+    }
+    // Set: the current entry is replaced by the address without its fragment.
+    const { fetch } = stub([200, {}]);
+    assert.deepEqual(
+      await ui.finishReset(
+        { token: RESET, newPassword: NEW_PASSWORD },
+        { fetchImpl: fetch },
+      ),
+      { ok: true },
+    );
+    assert.deepEqual(entries, [[{ kept: true }, "", "/sign-in"]]);
+    assert.ok(!entries.flat().some((part) => String(part).includes(RESET)));
+  } finally {
+    delete globalThis.window;
+  }
+  // Without a browser there is nothing to drop, and nothing throws.
+  ui.forgetLink();
+});

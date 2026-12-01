@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   createHash,
   createHmac,
@@ -154,6 +155,12 @@ const PASSWORD_RESET_ENDPOINTS = Object.freeze([
 // A reset link works once, for 30 minutes (the engine's token in
 // auth.verification).
 export const PASSWORD_RESET_TTL_SECONDS = 1800;
+// DG-398 B: a reset request answers no sooner than this after it arrived,
+// whatever the address. The engine's work differs by address (an unknown one
+// is one lookup; a password account adds the token write, the gate's lookups
+// and the email), so without a floor the answer time would tell which
+// addresses have an account. The floor is well above that work.
+export const PASSWORD_RESET_REQUEST_ANSWER_MS = 500;
 // The engine's limiter per client address: three reset emails asked (the
 // engine's own default for that path, pinned here) and five reset attempts
 // a minute (Atlas's setting).
@@ -1373,13 +1380,23 @@ export const betterAuthRoutes = Object.freeze({
         reset
       )
         forwarded.set("content-type", "application/json");
-      const answer = await extras.engine.handle(
-        new Request(new URL(url.pathname + url.search, origin), {
-          method: req.method,
-          headers: forwarded,
-          ...(body ? { body } : {}),
-        }),
-      );
+      // The reset request's floor starts before the engine looks anything up.
+      const floor =
+        endpoint === "POST /request-password-reset"
+          ? delay(PASSWORD_RESET_REQUEST_ANSWER_MS)
+          : null;
+      let answer;
+      try {
+        answer = await extras.engine.handle(
+          new Request(new URL(url.pathname + url.search, origin), {
+            method: req.method,
+            headers: forwarded,
+            ...(body ? { body } : {}),
+          }),
+        );
+      } finally {
+        await floor;
+      }
       await sendEngineAnswer(req, res, answer, origin, {
         signIn: SIGN_IN_ENDPOINTS.includes(endpoint),
         fixed: reset,
@@ -2137,6 +2154,35 @@ export function passwordResetGate(config) {
 }
 
 /**
+ * DG-398 carry-over of deliverable A: the password change and the Atlas
+ * sign-out are one unit. The engine's reset (`POST /reset-password`) runs one
+ * transaction: it consumes the reset token, ends the engine sessions and
+ * writes the new password. Consuming the token fires this verification
+ * `delete.before` hook inside that transaction, with the token row (its
+ * `value` is the person's engine user ID); here Atlas ends every Atlas
+ * session of the person (`signOut.endSessions`, its own store transaction).
+ * A sign-out that throws aborts the engine transaction, so the token, the
+ * engine sessions and the old password stay as they were, and the route
+ * answers its plain 503. Should the engine's later writes fail after the
+ * sign-out committed, the person is signed out with the old password kept:
+ * the safe side. Only the reset path's own reset token counts; an expired
+ * one ends nothing (the engine refuses it right after this hook).
+ */
+export function passwordResetSignOutHook(signOut) {
+  return async (verification, context) => {
+    if (
+      context?.path !== "/reset-password" ||
+      typeof verification?.identifier !== "string" ||
+      !verification.identifier.startsWith("reset-password:")
+    )
+      return;
+    const expiresAt = new Date(verification.expiresAt).getTime();
+    if (!(expiresAt >= Date.now())) return;
+    await signOut?.endSessions(verification.value);
+  };
+}
+
+/**
  * DG-399: the engine's session hook for the local sign-ins. With single
  * sign-on on, a password or passkey sign-in starts an engine session only
  * for the owner account (the break-glass administrator), and only after
@@ -2517,15 +2563,14 @@ export function betterAuthOptions(
       // DG-398 (owner decision 2026-11-30): the self-service reset. The link
       // works once, for 30 minutes; a reset ends the person's engine
       // sessions and (owner decision 2026-11-30, password reset sessions)
-      // every Atlas session, after the engine committed the new password.
-      // Personal API keys keep working. The message goes through the mail
-      // port (fire and forget, so the answer is the same whether or not it
-      // was sent).
+      // every Atlas session. The Atlas sign-out runs inside the engine's
+      // reset transaction (the verification `delete.before` hook below,
+      // passwordResetSignOutHook), so a failed sign-out rolls the new
+      // password back. Personal API keys keep working. The message goes
+      // through the mail port (fire and forget, so the answer is the same
+      // whether or not it was sent).
       resetPasswordTokenExpiresIn: PASSWORD_RESET_TTL_SECONDS,
       revokeSessionsOnPasswordReset: true,
-      onPasswordReset: async ({ user }) => {
-        await signOut?.endSessions(user.id);
-      },
       sendResetPassword: async (data) => {
         messages?.passwordReset(data);
       },
@@ -2631,6 +2676,7 @@ export function betterAuthOptions(
       },
       verification: {
         create: { before: passwordResetGate(config) },
+        delete: { before: passwordResetSignOutHook(signOut) },
       },
     },
     // An engine error redirect lands on Atlas's own plain answer.

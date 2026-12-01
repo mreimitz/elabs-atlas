@@ -339,3 +339,172 @@ export async function addPasskey(
     return { ok: false, error: "unavailable" };
   }
 }
+
+// --- DG-398: the links the emails carry, and "Forgot password" ---------------------------------
+//
+// An invitation link is `/sign-in#invitation=<invitation id>.<token>` (admin-services.mjs), a
+// reset link `/sign-in#reset=<token>` (createEngineMessages in better-auth.mjs). The token stays
+// in the fragment: the browser never sends a fragment to the server, and the page sends the
+// token only in the one POST body that uses it, never in a query string and never to a log.
+
+/** The minimum and maximum password length the engine accepts (better-auth.mjs). */
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MAX_LENGTH = 128;
+
+const INVITATION_LINK =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$/;
+const RESET_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
+
+export type SignInLink =
+  | { readonly kind: "invitation"; readonly invitation: string }
+  | { readonly kind: "reset"; readonly token: string };
+
+/**
+ * The link the page address carries in its fragment: `null` when it carries none (the ordinary
+ * sign-in page), `"invalid"` when it names an invitation or reset whose value is malformed (a
+ * link cut short by a mail program, for example).
+ */
+export function signInLinkFrom(hash: string): SignInLink | "invalid" | null {
+  const match = /^#(invitation|reset)=(.*)$/s.exec(hash);
+  if (!match) return null;
+  let value: string;
+  try {
+    value = decodeURIComponent(match[2] ?? "");
+  } catch {
+    return "invalid";
+  }
+  if (match[1] === "invitation")
+    return INVITATION_LINK.test(value)
+      ? { kind: "invitation", invitation: value }
+      : "invalid";
+  return RESET_TOKEN.test(value) ? { kind: "reset", token: value } : "invalid";
+}
+
+export type LinkError =
+  | "missing-email"
+  | "password-short"
+  | "password-long"
+  | "password-mismatch"
+  | "invitation-invalid"
+  | "address-taken"
+  | "account-unavailable"
+  | "reset-invalid"
+  | "reset-failed"
+  | "too-many-tries";
+
+export const LINK_ERRORS: Readonly<Record<LinkError, string>> = {
+  "missing-email": "Enter your email address.",
+  "password-short": `Choose a password of at least ${PASSWORD_MIN_LENGTH} characters.`,
+  "password-long": `Choose a password of at most ${PASSWORD_MAX_LENGTH} characters.`,
+  "password-mismatch": "The two passwords do not match.",
+  "invitation-invalid":
+    "This invitation link is not valid any more. Ask the person who invited you for a new one.",
+  "address-taken":
+    "This email address already has an Atlas account. Sign in instead.",
+  "account-unavailable":
+    "Your account could not be created right now. Try again in a few minutes.",
+  "reset-invalid":
+    "This reset link is not valid any more. Ask for a new one with Forgot password.",
+  "reset-failed": "Your password was not changed. Try again in a few minutes.",
+  "too-many-tries": PERSONAL_SIGN_IN_ERRORS["too-many-tries"],
+};
+
+/** A new password and its repetition: the plain-word problem, or `null` when they will do. */
+export function newPasswordError(
+  password: string,
+  repeated: string,
+): LinkError | null {
+  if (password.length < PASSWORD_MIN_LENGTH) return "password-short";
+  if (password.length > PASSWORD_MAX_LENGTH) return "password-long";
+  if (password !== repeated) return "password-mismatch";
+  return null;
+}
+
+/** The display name as the engine accepts it: control characters become spaces, then trimmed. */
+export function displayNameOf(name: string): string {
+  // eslint-disable-next-line no-control-regex
+  return name.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+}
+
+/**
+ * Accepts an invitation: creates the person's account with the chosen password. On success the
+ * answer names the address to sign in with (the invitation's own).
+ */
+export async function acceptInvitation(
+  {
+    invitation,
+    password,
+    name,
+  }: { invitation: string; password: string; name: string },
+  fetchImpl: Fetch = defaultFetch,
+): Promise<
+  | { readonly ok: true; readonly email: string }
+  | { readonly ok: false; readonly error: LinkError }
+> {
+  const shown = displayNameOf(name);
+  try {
+    const response = await fetchImpl(
+      `${BETTER_AUTH_BASE}/invitation/accept`,
+      jsonPost({ invitation, password, ...(shown ? { name: shown } : {}) }),
+    );
+    if (response.ok) {
+      const body: unknown = await response.json();
+      const email =
+        body && typeof body === "object" && "email" in body ? body.email : null;
+      return typeof email === "string" && email
+        ? { ok: true, email }
+        : { ok: false, error: "account-unavailable" };
+    }
+    if (response.status === 409) return { ok: false, error: "address-taken" };
+    if (response.status === 429) return { ok: false, error: "too-many-tries" };
+    // 400 (an unknown, used, cancelled or wrong link; the page checked everything else) and
+    // 404 (this deployment does not admit by invitation).
+    if (response.status === 400 || response.status === 404)
+      return { ok: false, error: "invitation-invalid" };
+    return { ok: false, error: "account-unavailable" };
+  } catch {
+    return { ok: false, error: "account-unavailable" };
+  }
+}
+
+/**
+ * Asks for a reset link. The page shows the same confirmation whatever happens (owner decision
+ * 2026-11-30: the answer is the same whatever the address), so this resolves without a result
+ * and never throws; the server answers no sooner than its fixed floor for every address.
+ */
+export async function requestPasswordReset(
+  email: string,
+  fetchImpl: Fetch = defaultFetch,
+): Promise<void> {
+  try {
+    await fetchImpl(
+      `${BETTER_AUTH_BASE}/request-password-reset`,
+      jsonPost({ email: email.trim() }),
+    );
+  } catch {
+    // The same confirmation: nothing here may tell one address from another.
+  }
+}
+
+/** Sets the new password with the reset link's token. */
+export async function resetPassword(
+  { token, newPassword }: { token: string; newPassword: string },
+  fetchImpl: Fetch = defaultFetch,
+): Promise<
+  { readonly ok: true } | { readonly ok: false; readonly error: LinkError }
+> {
+  try {
+    const response = await fetchImpl(
+      `${BETTER_AUTH_BASE}/reset-password`,
+      jsonPost({ token, newPassword }),
+    );
+    if (response.ok) return { ok: true };
+    if (response.status === 429) return { ok: false, error: "too-many-tries" };
+    // One 400 for any refused token; 404 where this deployment offers no reset.
+    if (response.status === 400 || response.status === 404)
+      return { ok: false, error: "reset-invalid" };
+    return { ok: false, error: "reset-failed" };
+  } catch {
+    return { ok: false, error: "reset-failed" };
+  }
+}

@@ -125,6 +125,41 @@ test("admission policy: the Better Auth configuration carries its one form and r
     );
 });
 
+test("milestone: a deployment refuses to start without an admission form (by construction, supervisor decision 2026-12-01): unset resolves to the one form its sign-in method enforces, and any other value stops the start", () => {
+  for (const env of [
+    {},
+    { ATLAS_IDENTITY_PROVIDER: "entra" },
+    { ATLAS_IDENTITY_PROVIDER: "development" },
+    { ATLAS_IDENTITY_PROVIDER: "better-auth" },
+    { ATLAS_IDENTITY_PROVIDER: "better-auth", ...SSO_KEYS },
+  ]) {
+    // No deployment is without a form: unset is always one of the built forms.
+    const form = admissionPolicyFor(env);
+    assert.ok(ADMISSION_POLICIES.includes(form), JSON.stringify(env));
+    // Every value but that one form stops the start before anything listens.
+    for (const value of [
+      ...ADMISSION_POLICIES.filter((other) => other !== form),
+      "open",
+      "domain",
+      "none",
+      "everyone",
+    ])
+      assert.throws(
+        () => loadManagedConfig({ ...env, ATLAS_ADMISSION_POLICY: value }),
+        (error) =>
+          error instanceof ManagedConfigError &&
+          error.setting === "ATLAS_ADMISSION_POLICY",
+        `${JSON.stringify(env)} ${value}`,
+      );
+  }
+  // The Better Auth adapter itself has no "no form": a configuration without one is refused.
+  assert.throws(() =>
+    validateBetterAuthIdentityConfig(
+      betterAuthInput({ admissionPolicy: null }),
+    ),
+  );
+});
+
 // --- Contract E mail criterion 3: the invitation's delivery -----------------------------------
 
 const ORIGIN = "https://atlas.example.test";

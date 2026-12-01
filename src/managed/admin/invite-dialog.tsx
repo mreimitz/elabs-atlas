@@ -40,6 +40,7 @@ import type {
   AdminDirectoryEntry,
   AdminUser,
   EmailInvitation,
+  EmailInvitationCreated,
   InvitationEmailResult,
 } from "./guards";
 
@@ -112,10 +113,17 @@ export const INVITE_LABELS = {
   invitedToast: (name: string) => `${name} is invited`,
   inviteFailed: (name: string) => `${name} was not invited`,
   // Personal sign-in (DG-397 B3): the email field replaces the directory search.
-  emailDescription:
-    "Enter the Google email address of the person to invite. When they first sign in with Google using that address, Atlas creates their account. Atlas sends no email: tell them yourself.",
+  // DG-398: invitation admission. The person joins from the one-time invitation link (Atlas
+  // emails it, or shows it here to pass on) or, where Google sign-in is on, with Google.
+  emailDescription: (google: boolean) =>
+    google
+      ? "Enter the email address of the person to invite. They join from the invitation link, where they choose a password, or by signing in with Google using that address."
+      : "Enter the email address of the person to invite. They join from the invitation link, where they choose a password.",
   emailLabel: "Email address",
-  emailHint: "They must sign in with a Google account that uses this address.",
+  emailHint: (google: boolean) =>
+    google
+      ? "Atlas emails them the link, or shows it to you to pass on. With Google, they must use an account with this address."
+      : "Atlas emails them the link, or shows it to you to pass on.",
   emailInvalid: "Enter a full email address, like name@example.com.",
   emailDuplicate: "This address already has an open invitation.",
   emailRefused: "Atlas did not accept this address. Check it and try again.",
@@ -124,7 +132,47 @@ export const INVITE_LABELS = {
   emailInviteUnavailable:
     "Inviting by email address is not available on this server.",
   emailInvitedToast: (email: string) => `${email} is invited`,
+  // DG-398: an invitation whose link Atlas did not email (`delivery` copy-link or not-sent).
+  linkTitle: (email: string) => `${email} is invited`,
+  linkNoMail:
+    "Atlas sent no email. Copy this link and send it to them yourself. It works once: with it they choose a password and sign in.",
+  linkNotSent:
+    "The invitation email could not be sent. Copy this link and send it to them yourself. It works once: with it they choose a password and sign in.",
+  linkLabel: "Invitation link",
+  copyLink: "Copy link",
+  linkCopied: "Link copied",
+  linkCopyFailed:
+    "The link could not be copied. Select it and copy it yourself.",
 } as const;
+
+/**
+ * DG-398: what the dialog shows after an email invitation. `sent` (Atlas emailed the link), an
+ * older answer without `delivery`, or one without a link: the plain "invited" toast, as before.
+ * `copy-link` or `not-sent` with a link: the link to pass on, because nobody has told the person.
+ */
+export function emailInvitationOutcome(invitation: EmailInvitationCreated):
+  | { kind: "toast" }
+  | {
+      kind: "link";
+      email: string;
+      link: string;
+      delivery: "copy-link" | "not-sent";
+    } {
+  const { delivery, link } = invitation;
+  return (delivery === "copy-link" || delivery === "not-sent") && link
+    ? { kind: "link", email: invitation.email, link, delivery }
+    : { kind: "toast" };
+}
+
+/** Copy the one-time invitation link and say so; the link itself is never logged. */
+export async function copyInvitationLink(link: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(link);
+    toast.success(INVITE_LABELS.linkCopied);
+  } catch {
+    toast.error(INVITE_LABELS.linkCopyFailed);
+  }
+}
 
 /** An email address shape check: one @, something either side, a dot in the domain, no spaces. */
 export function emailAddressError(value: string): string | null {
@@ -372,7 +420,9 @@ export function InviteDialog({
   /** Personal sign-in: the open invitation the server recorded for the address. */
   onEmailInvited?: (invitation: EmailInvitation) => void;
 }) {
-  const personal = useSignInMethods() !== null;
+  const methods = useSignInMethods();
+  const personal = methods !== null;
+  const google = methods?.google === true;
   const id = useId();
   const guard = useCommandGuard();
   const { finish } = guard;
@@ -382,6 +432,9 @@ export function InviteDialog({
   const [invited, setInvited] = useState<readonly AdminUser[]>([]);
   const [notes, setNotes] = useState<readonly string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [passOn, setPassOn] = useState<ReturnType<
+    typeof emailInvitationOutcome
+  > | null>(null);
   const search = useDirectorySearch(text, open && !personal);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -393,6 +446,7 @@ export function InviteDialog({
     setInvited([]);
     setNotes([]);
     setError(null);
+    setPassOn(null);
     finish();
   }, [open, finish]);
 
@@ -465,6 +519,12 @@ export function InviteDialog({
       const invitation = await managedClient().inviteEmail(text.trim());
       guard.finish();
       onEmailInvited?.(invitation);
+      const outcome = emailInvitationOutcome(invitation);
+      // Nobody has told the person yet: the dialog stays open with the link to pass on.
+      if (outcome.kind === "link" && guard.alive()) {
+        setPassOn(outcome);
+        return;
+      }
       toast.success(INVITE_LABELS.emailInvitedToast(invitation.email));
       onOpenChange(false);
     } catch (caught) {
@@ -494,12 +554,48 @@ export function InviteDialog({
         if (next || guard.mayClose()) onOpenChange(next);
       }}
     >
-      {personal ? (
+      {personal && passOn?.kind === "link" ? (
+        <DialogShell
+          size="md"
+          {...common}
+          variant="read-only"
+          title={INVITE_LABELS.linkTitle(passOn.email)}
+          description={
+            passOn.delivery === "copy-link"
+              ? INVITE_LABELS.linkNoMail
+              : INVITE_LABELS.linkNotSent
+          }
+          closeLabel={INVITE_LABELS.done}
+          actions={[
+            {
+              label: (
+                <>
+                  <Copy aria-hidden="true" />
+                  {INVITE_LABELS.copyLink}
+                </>
+              ),
+              onClick: () => void copyInvitationLink(passOn.link),
+            },
+          ]}
+        >
+          <div className="flex flex-col gap-1" data-slot="admin-invite-pass-on">
+            <Label htmlFor={`${id}-link`}>{INVITE_LABELS.linkLabel}</Label>
+            <Input
+              id={`${id}-link`}
+              readOnly
+              data-slot="admin-invite-link"
+              value={passOn.link}
+              spellCheck={false}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </div>
+        </DialogShell>
+      ) : personal ? (
         <DialogShell
           size="md"
           {...common}
           title={INVITE_LABELS.title}
-          description={INVITE_LABELS.emailDescription}
+          description={INVITE_LABELS.emailDescription(google)}
           bodyClassName="flex flex-col gap-4"
           secondary={{ label: INVITE_LABELS.cancel, disabled: guard.pending }}
           primary={{
@@ -536,7 +632,7 @@ export function InviteDialog({
               }}
             />
             <Text variant="meta" tone="muted" id={`${id}-email-hint`}>
-              {INVITE_LABELS.emailHint}
+              {INVITE_LABELS.emailHint(google)}
             </Text>
           </div>
           {error ? (

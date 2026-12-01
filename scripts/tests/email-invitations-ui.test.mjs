@@ -357,6 +357,131 @@ test("Invite on a personal sign-in: an email field replaces the people search; o
   }
 });
 
+test("Invite with personal sign-in: a link Atlas did not email stays in the dialog with Copy link; an emailed one closes with the toast (DG-398)", async () => {
+  const LINK = `http://localhost/sign-in#invitation=${uuid()}.${"t".repeat(43)}`;
+  let answer;
+  script({
+    "GET /api/auth/csrf": csrf,
+    "POST /api/v1/admin/email-invitations": () => answer(),
+  });
+  const copied = [];
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text) => void copied.push(text) },
+  });
+  const run = async (body) => {
+    answer = () =>
+      respond(201, invitationOf({ email: "ok@example.com", ...body }));
+    const opened = [];
+    const created = [];
+    const view = await mount(
+      withMethods(
+        METHODS,
+        h(settings.InviteDialog, {
+          open: true,
+          onOpenChange: (next) => opened.push(next),
+          onInvited() {},
+          onEmailInvited: (item) => created.push(item),
+        }),
+      ),
+    );
+    await type(emailField(), "ok@example.com");
+    await click(primary());
+    await until(() => created.length === 1, "the invitation");
+    await settle();
+    return { opened, view };
+  };
+  try {
+    for (const [delivery, sentence] of [
+      ["copy-link", settings.INVITE_LABELS.linkNoMail],
+      ["not-sent", settings.INVITE_LABELS.linkNotSent],
+    ]) {
+      const { opened, view } = await run({ delivery, link: LINK });
+      try {
+        // Not closed, no "invited" toast: the dialog shows the link to pass on.
+        assert.deepEqual(opened, [], delivery);
+        const field = document.querySelector('[data-slot="admin-invite-link"]');
+        assert.ok(field, `${delivery}: the link field`);
+        assert.equal(field.value, LINK);
+        assert.equal(field.readOnly, true);
+        const text = document.body.textContent;
+        assert.ok(text.includes(sentence), delivery);
+        assert.ok(text.includes("It works once"), delivery);
+        assert.ok(text.includes("ok@example.com is invited"), delivery);
+        assert.equal(
+          emailField(),
+          null,
+          `${delivery}: the address field is gone`,
+        );
+        const copy = [...document.querySelectorAll("button")].find(
+          (button) => button.textContent.trim() === "Copy link",
+        );
+        assert.ok(copy, `${delivery}: Copy link`);
+        await click(copy);
+        await until(() => copied.length > 0, "the copy");
+        assert.deepEqual(copied.splice(0), [LINK]);
+        const done = document.querySelector('[data-slot="dialog-shell-close"]');
+        assert.equal(done.textContent.trim(), "Done");
+      } finally {
+        await view.unmount();
+      }
+    }
+    // Emailed: today's behaviour, the toast and the dialog closes, no link anywhere.
+    for (const body of [{ delivery: "sent" }, { delivery: "not-sent" }, {}]) {
+      const { opened, view } = await run(body);
+      try {
+        assert.equal(opened.at(-1), false, JSON.stringify(body));
+        assert.equal(
+          document.querySelector('[data-slot="admin-invite-link"]'),
+          null,
+        );
+      } finally {
+        await view.unmount();
+      }
+    }
+  } finally {
+    delete globalThis.navigator.clipboard;
+  }
+});
+
+test("Invite with personal sign-in: the words say the person joins from the invitation link, and with Google only where Google is on (DG-398)", async () => {
+  script({ "GET /api/auth/csrf": csrf });
+  for (const google of [true, false]) {
+    const view = await mount(
+      withMethods(
+        { google, passkey: true },
+        h(settings.InviteDialog, {
+          open: true,
+          onOpenChange() {},
+          onInvited() {},
+        }),
+      ),
+    );
+    try {
+      const text = document.body.textContent;
+      assert.ok(
+        text.includes(settings.INVITE_LABELS.emailDescription(google)),
+        `google ${google}`,
+      );
+      assert.ok(
+        text.includes(settings.INVITE_LABELS.emailHint(google)),
+        `google ${google}`,
+      );
+      assert.ok(
+        text.includes("They join from the invitation link"),
+        `google ${google}`,
+      );
+      assert.equal(text.includes("Google"), google, `google ${google}`);
+      // The old words: Google only, and no email from Atlas.
+      assert.ok(!text.includes("Enter the Google email address"));
+      assert.ok(!text.includes("Atlas sends no email"));
+      assert.ok(!text.includes("They must sign in with a Google account"));
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
 test("Invite without personal sign-in keeps the directory search and has no email field", async () => {
   script({ "GET /api/auth/csrf": csrf });
   const view = await mount(
@@ -372,6 +497,10 @@ test("Invite without personal sign-in keeps the directory search and has no emai
   try {
     assert.ok(document.querySelector('[data-slot="admin-invite-search"]'));
     assert.equal(emailField(), null);
+    // Organization sign-in keeps its own words.
+    assert.ok(
+      document.body.textContent.includes(settings.INVITE_LABELS.description),
+    );
   } finally {
     await view.unmount();
   }

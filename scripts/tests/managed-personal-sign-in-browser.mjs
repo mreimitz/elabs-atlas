@@ -19,11 +19,13 @@
  * 1. A signed-out visit goes straight to `/sign-in?state=…` (owner decision 2026-11-30): no
  *    sign-in screen and no click first, and no organization provider named.
  * 2. The form offers email, password, and the other methods the server's methods answer
- *    offers (Google only when it says so; a passkey because this browser can).
+ *    offers (Google only when it says so; a passkey because this browser can; "Forgot
+ *    password?" only when it says reset links are sent).
  * 3. A wrong password reads in plain words, no engine message.
  * 4. The right password brings the owner back to the address they were headed for.
  * 5. Settings → Personal → Passkey adds a passkey to the virtual authenticator.
- * 6. Settings → Access → Sign out returns straight to the sign-in form.
+ * 6. Settings → Access → Sign out returns straight to the sign-in form; an address nobody
+ *    invited is then refused there in plain words (DG-398 acceptance 4).
  * 7. "Sign in with a passkey" signs the owner in again; sign out again.
  * 8. `/sign-in` without a state offers only "Start again".
  * 10. Account deletion (contract D, criterion 5): the owner signs in with the password again,
@@ -33,9 +35,17 @@
  *    password then no longer signs in.
  * 9. (Runs after step 5, before the first sign-out.) The owner, an administrator, opens
  *    Settings → Users → Invite colleague: an email field replaces the people search; a
- *    malformed address is refused in the dialog, a good one is invited, the Users tab lists it,
+ *    malformed address is refused in the dialog, a good one is invited (without mail the dialog
+ *    then shows the link to pass on, and Done closes it), the Users tab lists it,
  *    a repeat is refused in plain words, and Revoke invitation removes it from the open list.
  *    The invited address is `atlas-b3-<time>@example.com`; nothing consumes it.
+ * 11. (Runs right after step 9; DG-398 acceptance 4.) The owner invites
+ *    `atlas-b4-<time>@example.com`; without mail the invite dialog stays open with the link to
+ *    pass on (read from its field) and says no email was sent and the link works once. A fresh
+ *    browser opens the link, which starts a login attempt and keeps the invitation in the
+ *    fragment, sets a name and a password, and lands signed in. Opened again in that signed-in
+ *    browser, the link still lands on the sign-in page, never on `/` with the token. The reset screens need a mail sender, which the
+ *    harness has not (`passwordReset` false): `personal-sign-in.test.mjs` covers them.
  * Each sign-in page is photographed in light, dark and phone width under `--evidence`
  * (default `.local/evidence/personal-sign-in`, ignored by Git).
  *
@@ -219,15 +229,15 @@ try {
     JSON.stringify(methods),
   );
 
-  const photograph = async (name) => {
-    await page.screenshot({ path: `${evidence}/${name}-light.png` });
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.screenshot({ path: `${evidence}/${name}-dark.png` });
-    await page.emulateMedia({ colorScheme: "light" });
-    const size = page.viewportSize();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({ path: `${evidence}/${name}-phone.png` });
-    await page.setViewportSize(size);
+  const photograph = async (name, on = page) => {
+    await on.screenshot({ path: `${evidence}/${name}-light.png` });
+    await on.emulateMedia({ colorScheme: "dark" });
+    await on.screenshot({ path: `${evidence}/${name}-dark.png` });
+    await on.emulateMedia({ colorScheme: "light" });
+    const size = on.viewportSize();
+    await on.setViewportSize({ width: 390, height: 844 });
+    await on.screenshot({ path: `${evidence}/${name}-phone.png` });
+    await on.setViewportSize(size);
   };
 
   // Signed out, the gate itself starts the login attempt: the form, no screen and no click.
@@ -277,6 +287,13 @@ try {
   check(
     "a passkey is offered in a browser that can use one",
     (await signInPage.locator('[data-method="passkey"]').count()) === 1,
+  );
+  check(
+    "Forgot password is offered exactly when the server sends reset links",
+    (await signInPage
+      .locator('[data-slot="personal-sign-in-forgot-link"]')
+      .count()) === (methods.passwordReset === true ? 1 : 0),
+    `passwordReset: ${methods.passwordReset}`,
   );
   await photograph("02-personal-sign-in");
 
@@ -343,6 +360,9 @@ try {
   check("a malformed address is refused in the dialog", true);
   await invite.locator('[data-slot="admin-invite-email"]').fill(invitee);
   await invite.getByRole("button", { name: "Invite", exact: true }).click();
+  // Without mail (DG-398) the dialog stays open with the link to pass on; Done closes it.
+  await expect(invite.locator('[data-slot="admin-invite-link"]')).toBeVisible();
+  await invite.getByRole("button", { name: "Done" }).click();
   await expect(invite).toHaveCount(0);
   const listed = admin.locator('[data-slot="admin-email-invitation"]', {
     hasText: invitee,
@@ -368,12 +388,95 @@ try {
   // The confirmation must be gone before Escape, or Escape closes it instead of
   // Settings, and Settings' overlay then covers the account menu.
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+  // 11. An invitation link signs a new person in (DG-398 acceptance 4).
+  const joiner = `atlas-b4-${Date.now()}@example.com`;
+  const joinerPassword = `joins-${Date.now()}-by-invitation`;
+  await admin.getByRole("button", { name: "Invite colleague" }).click();
+  await invite.locator('[data-slot="admin-invite-email"]').fill(joiner);
+  await invite.getByRole("button", { name: "Invite", exact: true }).click();
+  // Without mail the dialog stays open with the link to pass on, as the administrator sees it.
+  const passOn = invite.locator('[data-slot="admin-invite-link"]');
+  await expect(passOn).toBeVisible();
+  // The link carries a one-time token: never printed, only opened.
+  const link = await passOn.inputValue();
+  const told = await invite.innerText();
+  check(
+    "without mail, the invite dialog shows the link to pass on, says no email was sent and that it works once",
+    link.startsWith(`${origin}/sign-in#invitation=`) &&
+      told.includes("Atlas sent no email") &&
+      told.includes("It works once") &&
+      (await invite.getByRole("button", { name: "Copy link" }).count()) === 1,
+  );
+  await photograph("11-invitation-link");
+  await invite.getByRole("button", { name: "Done" }).click();
+  await expect(invite).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(admin).toHaveCount(0);
+  if (link) {
+    const token = link.split("#invitation=")[1].split(".")[1];
+    const guest = await browser.newContext({ baseURL: origin });
+    const joining = await guest.newPage();
+    try {
+      await joining.goto(link);
+      await joining.waitForURL(
+        /\/sign-in\?state=[A-Za-z0-9_-]{43}#invitation=[^#]+$/,
+      );
+      const join = joining.locator('[data-slot="personal-sign-in-invitation"]');
+      await expect(join.getByLabel("Your name")).toBeVisible();
+      check(
+        "the invitation link opens the join form through a login attempt, its token only in the fragment",
+        !new URL(joining.url()).search.includes(token) &&
+          (await join.innerText()).includes("Join Atlas"),
+      );
+      await photograph("11-join-by-invitation", joining);
+      await join.getByLabel("Your name").fill("Invited Colleague");
+      await join.getByLabel("Password", { exact: true }).fill(joinerPassword);
+      await join.getByLabel("Repeat the password").fill(joinerPassword);
+      await joining.keyboard.press("Enter");
+      await expect(
+        joining.locator('[data-settings-account] button[aria-haspopup="menu"]'),
+      ).toBeVisible({ timeout: 30_000 });
+      check(
+        "the invited person sets a password and lands signed in, the token gone from the address",
+        new URL(joining.url()).pathname === "/" &&
+          !joining.url().includes(token) &&
+          (await joining.locator('[data-slot="personal-sign-in"]').count()) ===
+            0,
+      );
+      await photograph("11-joined", joining);
+      // Opened again in this signed-in browser, the login start still answers with the sign-in
+      // page: the token never lands on `/` or another route.
+      await joining.goto(link);
+      await joining.waitForURL(
+        /\/sign-in\?state=[A-Za-z0-9_-]{43}#invitation=[^#]+$/,
+      );
+      await expect(
+        joining.locator('[data-slot="personal-sign-in-invitation"]'),
+      ).toBeVisible();
+      check(
+        "a signed-in browser opening the link lands on the sign-in page, not on another route",
+        new URL(joining.url()).pathname === "/sign-in",
+      );
+    } finally {
+      await guest.close().catch(() => {});
+    }
+  }
 
   // 6. Sign out.
   await signOut();
   check("sign-out returns straight to the sign-in form", true);
+  // Nobody invited this address: it has no account, and the page says so in plain words.
+  await page
+    .getByLabel("Email address")
+    .fill(`atlas-not-invited-${Date.now()}@example.com`);
+  await page.getByLabel("Password").fill(password);
+  await page.keyboard.press("Enter");
+  await expect(
+    page.locator('[data-slot="personal-sign-in"]').getByRole("alert"),
+  ).toHaveText(WRONG_PASSWORD);
+  check("an address nobody invited is refused at sign-in in plain words", true);
+  await photograph("06-not-invited");
 
   // 7. Sign in with the passkey, then sign out.
   await page

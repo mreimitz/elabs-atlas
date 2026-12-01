@@ -4,6 +4,10 @@
  * it and this browser can use one; Google only when the server says Google is on. The
  * requests and their plain-word errors live in `personal-sign-in.ts`; this file draws them on
  * the sign-in sheet (`SignInFrame`).
+ *
+ * DG-398: the same page opens an invitation (`#invitation=…`) or a reset link (`#reset=…`) from
+ * its fragment, and offers "Forgot password?" where the deployment sends reset links
+ * (`passwordReset`); those screens live in `sign-in-link-forms.tsx`.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { CircleAlert, KeyRound } from "lucide-react";
@@ -28,11 +32,20 @@ import {
   PERSONAL_SIGN_IN_ERRORS,
   signInWithGoogle,
   signInWithPasskey,
+  signInLinkFrom,
   signInWithPassword,
   type AuthenticationCeremony,
   type PersonalSignInError,
+  type SignInLink,
   type SignInOutcome,
 } from "./personal-sign-in";
+import {
+  ForgotPasswordView,
+  InvalidLinkView,
+  InvitationView,
+  ResetView,
+  SIGN_IN_LINK_LABELS,
+} from "./sign-in-link-forms";
 import type { SignInMethods } from "./sign-in-methods";
 
 export const PERSONAL_SIGN_IN_LABELS = {
@@ -66,15 +79,10 @@ const leave = (url: string) => window.location.replace(url);
 const startAgain = () =>
   window.location.assign(loginUrl({ pathname: "/", search: "", hash: "" }));
 
-export function PersonalSignInPage({
-  state,
-  methods,
-  supportsPasskey,
-  ceremony = startAuthentication,
-  navigate = leave,
-  onStartAgain = startAgain,
-  initialError = null,
-}: {
+const linkInAddress = () =>
+  typeof window === "undefined" ? null : signInLinkFrom(window.location.hash);
+
+type PageProps = {
   /** The login attempt's state; `null` when the address carried none. */
   state: string | null;
   methods: SignInMethods;
@@ -84,6 +92,50 @@ export function PersonalSignInPage({
   navigate?: (url: string) => void;
   onStartAgain?: () => void;
   initialError?: PersonalSignInError | null;
+  /** Test seam: the invitation or reset link; by default the address's fragment (DG-398). */
+  link?: SignInLink | "invalid" | null;
+  /** Test seam: open on the "Forgot password?" screen. */
+  initialForgot?: boolean;
+};
+
+export function PersonalSignInPage({
+  link: given,
+  navigate = leave,
+  onStartAgain = startAgain,
+  ...rest
+}: PageProps) {
+  const [link] = useState(() =>
+    given === undefined ? linkInAddress() : given,
+  );
+  if (link === "invalid") return <InvalidLinkView onSignIn={onStartAgain} />;
+  if (link?.kind === "invitation")
+    return (
+      <InvitationView
+        invitation={link.invitation}
+        state={rest.state}
+        navigate={navigate}
+        onSignIn={onStartAgain}
+      />
+    );
+  if (link?.kind === "reset")
+    return <ResetView token={link.token} onSignIn={onStartAgain} />;
+  return (
+    <PasswordSignIn {...rest} navigate={navigate} onStartAgain={onStartAgain} />
+  );
+}
+
+function PasswordSignIn({
+  state,
+  methods,
+  supportsPasskey,
+  ceremony = startAuthentication,
+  navigate,
+  onStartAgain,
+  initialError = null,
+  initialForgot = false,
+}: Omit<PageProps, "link" | "navigate" | "onStartAgain"> & {
+  navigate: (url: string) => void;
+  onStartAgain: () => void;
 }) {
   const titleId = useId();
   const errorId = useId();
@@ -94,9 +146,10 @@ export function PersonalSignInPage({
   const [error, setError] = useState<PersonalSignInError | null>(initialError);
   const [passkeyOk] = useState(() => supportsPasskey ?? safeSupportsWebAuthn());
   const others = otherSignInMethods(methods, passkeyOk);
+  const [forgot, setForgot] = useState(initialForgot);
   useEffect(() => {
-    email.current?.focus();
-  }, []);
+    if (!forgot) email.current?.focus();
+  }, [forgot]);
   // The back/forward cache restores this page after a cancelled Google sign-in.
   useEffect(() => {
     const restore = () => setPending(false);
@@ -116,6 +169,10 @@ export function PersonalSignInPage({
     setPending(false);
     setError(outcome.error);
   };
+
+  // DG-398: only where the deployment sends reset links (`passwordReset` in the methods answer).
+  if (forgot && methods.passwordReset === true)
+    return <ForgotPasswordView onBack={() => setForgot(false)} />;
 
   return (
     <SignInFrame titleId={titleId} slot="personal-sign-in">
@@ -216,6 +273,17 @@ export function PersonalSignInPage({
               {PERSONAL_SIGN_IN_LABELS.submit}
             </Button>
           </form>
+          {methods.passwordReset === true ? (
+            <Button
+              variant="link"
+              className="mt-2 self-start px-0"
+              data-slot="personal-sign-in-forgot-link"
+              disabled={pending}
+              onClick={() => setForgot(true)}
+            >
+              {SIGN_IN_LINK_LABELS.forgot}
+            </Button>
+          ) : null}
           {others.length ? (
             <div
               className="mt-6 flex flex-col gap-3"

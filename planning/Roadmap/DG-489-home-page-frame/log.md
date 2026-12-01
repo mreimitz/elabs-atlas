@@ -13,3 +13,7 @@ Questions raised while writing the dispatch brief, answered by the supervisor (l
 - Row wording is built from the data the DG-488 reads carry; rows with no state image use a plain "<who> <did what> <title>" line. DG-488 is not extended. The missing pieces (minor version, the folder sharer, the move to Released, the product update's second line) go to a follow-up item allocated at dispatch.
 - The "Finish adding" row may make a minimal change to `src/managed/starter-content.tsx`, noted in this log when it lands.
 - The orphaned-folders row opens Settings plainly; DG-491 adds a settings tab address and points this row at it.
+
+## 2026-12-01 — dispatched
+
+Dependencies DG-487 and DG-488 are retired. Dispatched by the lead on main `a22e9950`, branch `wp/DG-489`. The builder ports the earlier work-in-progress commits (bf4f1d6b, 2635457c, 563e71c8). DG-482 is not retired yet, so Home's search opens today's palette. Row facts the reads lack go to DG-502.

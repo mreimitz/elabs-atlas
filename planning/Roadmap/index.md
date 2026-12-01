@@ -84,7 +84,6 @@
 * [Search modal: Open and Open tab, landing on the first finding](DG-484-search-open-and-open-tab/) - Browse search modal: open and open tab, landing on the first finding.
 * [Search modal: reference lookup (insert mode)](DG-485-search-reference-lookup/) - Browse search modal: reference lookup (insert mode).
 * [Search: comments in the ranked list](DG-486-search-comments-ranked/) - Browse search: comments in the ranked list.
-* [Home reads: what needs you and what changed since your last visit](DG-488-home-needs-and-since/) - Browse home reads: what needs you and what changed since your last visit.
 * [Home page: hero, slots and hairline seams](DG-489-home-page-frame/) - Browse home page: hero, slots and hairline seams.
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
 * [Home for a reader: featured lead, continue reading, products](DG-492-home-reader/) - Browse home for a reader: featured lead, continue reading, products.
@@ -95,6 +94,7 @@
 * [Search: write-path hardening of the part index](DG-498-search-part-index-hardening/) - Browse search: write-path hardening of the part index.
 * [Audit record export route for administrators](DG-499-audit-export-route/) - Browse audit record export route for administrators.
 * [Search: exact counts from stored closure targets](DG-500-search-exact-counts-from/) - Browse search: exact counts from stored closure targets.
+* [Home row details the reads do not carry yet](DG-502-home-row-details/) - Browse home row details the reads do not carry yet.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

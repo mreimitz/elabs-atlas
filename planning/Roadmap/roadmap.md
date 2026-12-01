@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T08:45:05Z"
+timestamp: "2026-12-01T08:50:01Z"
 status: "active"
 ---
 
@@ -117,8 +117,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-484-search-open-and-open-tab](DG-484-search-open-and-open-tab/item.md) — Search modal: Open and Open tab, landing on the first finding · `planned`
 * [DG-485-search-reference-lookup](DG-485-search-reference-lookup/item.md) — Search modal: reference lookup (insert mode) · `planned`
 * [DG-486-search-comments-ranked](DG-486-search-comments-ranked/item.md) — Search: comments in the ranked list · `planned`
-* [DG-488-home-needs-and-since](DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `active`
-* [DG-489-home-page-frame](DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `planned`
+* [DG-489-home-page-frame](DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `active`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `planned`
 * [DG-492-home-reader](DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `planned`
 * [DG-493-home-pins](DG-493-home-pins/item.md) — Pins: a person's own shortcuts on Home · `planned`
@@ -128,6 +127,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-498-search-part-index-hardening](DG-498-search-part-index-hardening/item.md) — Search: write-path hardening of the part index · `active`
 * [DG-499-audit-export-route](DG-499-audit-export-route/item.md) — Audit record export route for administrators · `planned`
 * [DG-500-search-exact-counts-from](DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `planned`
+* [DG-502-home-row-details](DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -489,6 +489,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-478-search-index-missing-content](completed/DG-478-search-index-missing-content/item.md) — Search: index story slides, diagram narration and flow labels · `done`
 * [DG-479-search-part-index](completed/DG-479-search-part-index/item.md) — Search: part index and word lexicon · `done`
 * [DG-487-home-recent-on-server](completed/DG-487-home-recent-on-server/item.md) — Home reads: recent work kept on the server · `done`
+* [DG-488-home-needs-and-since](completed/DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `done`
 * [DG-490-home-covers](completed/DG-490-home-covers/item.md) — Covers for documents and stories · `done`
 * [DG-496-workflow-rollback-after-add-only](completed/DG-496-workflow-rollback-after-add-only/item.md) — Rollback through the release workflow after an add-only migration · `done`
 * [DG-501-search-rebuild-unbuilt-rows](completed/DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `done`

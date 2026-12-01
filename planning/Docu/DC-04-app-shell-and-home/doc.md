@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-11-30T23:08:06Z"
+timestamp: "2026-12-01T08:45:25Z"
 status: "current"
 ---
 
@@ -536,6 +536,20 @@ Completed 2026-11-30. Roadmap item: [DG-487](/Roadmap/completed/DG-487-home-rece
 **Planned vs delivered:** Delivered as planned.
 
 **Known gaps:** The four Home walk steps ran on the pre-rebase head e513cd75 (35/35), not again after the rebase onto stack12, which changed only version comments and generated MCP references.
+
+**Where the code lives:**
+
+- Not recorded.
+
+### DG-488 — Home reads: what needs you and what changed since your last visit
+
+Completed 2026-12-01. Roadmap item: [DG-488](/Roadmap/completed/DG-488-home-needs-and-since/item.md).
+
+**Shipped:** Two server reads for Home, each reachable through the MCP inbox verbs needs and since. The first lists what waits on the person, one row per cause, and a row leaves only when its cause is done. The second lists what changed around the person since their last visit to Home, and the last-visit mark is stored on the server (migration 118, contract 1.44.0).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** Struck by the findings: the design-major kind, dismissing a row, folder shares in Since (no grant time), product follow. Row facts the reads lack (template version step, folder sharer, move to Released, product update second line) move to DG-502. Only Home in the browser moves the last-visit mark (owner exclusion home-mark).
 
 **Where the code lives:**
 

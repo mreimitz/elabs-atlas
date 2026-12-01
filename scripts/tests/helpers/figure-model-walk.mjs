@@ -11,7 +11,9 @@
  * 2. the illustration file (body `figure`) saved with `diagram_create`; read back, it holds the
  *    model and never the still;
  * 3. the canvas: the file opened at `#m/doc/<id>` draws the still derived from the model (the
- *    build's viewBox, parts and path geometry, never a frame's), with a size; light, dark, phone;
+ *    build's viewBox, parts and path geometry, never a frame's), with a size; light, dark, phone.
+ *    Its name is the title: on the still while the still shows, and on the live figure's host
+ *    (the title, then the key hint) once DG-474's live figure covers the still and hides it;
  * 4. the document: a document made with `document_create` embeds it (`::diagram{ref="ws/<id>"}`)
  *    and its reading view draws the still as the embed's picture;
  * 5. print: the document's PDF export (the print dialog stubbed) under print media has the figure
@@ -24,6 +26,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { parse as parseYaml } from "yaml";
 import { KIND_GUIDES } from "../../../server/managed/mcp/kind-guide.mjs";
+import { LIVE_KEY_HINT } from "../../../src/illustration/live/hint.mjs";
 
 /** The named frames a figure build answers, in order (docs/managed-mcp.md, contract 4.17.0). */
 const FRAMES = ["assembly-25", "assembly-50", "assembly-75", "click"];
@@ -83,6 +86,8 @@ async function drawnAgainst({ selector, still, frame }) {
   }
   const box = element.getBoundingClientRect();
   const drawn = geometry(root);
+  // DG-474: on the canvas, a live figure may cover the still; its host then carries the name.
+  const host = element.closest('[data-slot="illustration-figure"]');
   return {
     found: true,
     tag: element.tagName.toLowerCase(),
@@ -90,6 +95,9 @@ async function drawnAgainst({ selector, still, frame }) {
     viewBox: root.getAttribute("viewBox"),
     stillViewBox: source.getAttribute("viewBox"),
     label: element.getAttribute("aria-label") ?? element.getAttribute("alt"),
+    stillHidden: element.getAttribute("aria-hidden") === "true",
+    live: host?.dataset.live ?? null,
+    liveLabel: host?.getAttribute("aria-label") ?? null,
     parts: partsOf(root),
     stillParts: partsOf(source),
     paths: root.querySelectorAll("[data-part] path").length,
@@ -294,6 +302,13 @@ export async function runFigureModelWalk(origin, { admin, adminName }, deps) {
         frame,
       });
     };
+    // The canvas drawing's name: the still's own while it shows; once the live figure covers
+    // it (the still hidden from assistive technology), the live host's, the title then the hint.
+    const liveName = `${title}${/[.!?]$/.test(title) ? "" : "."} ${LIVE_KEY_HINT}`;
+    const namedAsTitle = (drawn) =>
+      drawn.live === "live" && drawn.stillHidden
+        ? drawn.label === null && drawn.liveLabel === liveName
+        : drawn.label === title;
     const canvasCheck = (where, drawn) =>
       check(
         `${who} (canvas, ${where}): the drawing is the still derived from the model (its viewBox, parts ${drawn.stillParts?.join(", ")} and path geometry; not the click frame), with a size`,
@@ -302,7 +317,7 @@ export async function runFigureModelWalk(origin, { admin, adminName }, deps) {
           drawn.size[0] > 0 &&
           drawn.size[1] > 0 &&
           drawn.viewBox === drawn.stillViewBox &&
-          drawn.label === title &&
+          namedAsTitle(drawn) &&
           drawn.stillParts.length > 0 &&
           JSON.stringify(drawn.parts) === JSON.stringify(drawn.stillParts) &&
           drawn.paths > 0 &&

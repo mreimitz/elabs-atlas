@@ -508,7 +508,7 @@ Template parameters: `convertService` (default `false`), `convertImage` (the `at
 
 ### Inviting colleagues
 
-Administrators can let in a colleague who is not in the eligibility group: _Settings → Administration → Users → Invite colleague_, search by name, then _Invite_. Then tell them: choose _Copy invitation_ on the person's row and send the message yourself, or _Send invitation email_ to have Atlas email the fixed invitation text from your own mailbox. The first time, Microsoft asks you to allow Atlas to send email for you; afterwards choose _Send invitation email_ again. Email works only with the default `delegated` directory access. The colleague signs in with their organization account as usual.
+Administrators can let in a colleague who is not in the eligibility group: _Settings → Administration → Users → Invite colleague_, search by name, then _Invite_. Then tell them: choose the person's row, then _Copy invitation_ in their details and send the message yourself, or _Send invitation email_ to have Atlas email the fixed invitation text from your own mailbox. The first time, Microsoft asks you to allow Atlas to send email for you; afterwards choose _Send invitation email_ again. Email works only with the default `delegated` directory access. The colleague signs in with their organization account as usual.
 
 - Only enabled members of your own tenant can be invited; guests and disabled accounts are refused, at invite time and at every sign-in.
 - _Cancel invitation_ removes the access again. Unless the person is also in the eligibility group, their sessions and API keys end at once.

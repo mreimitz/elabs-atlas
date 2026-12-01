@@ -165,6 +165,14 @@ export const ADMINISTRATION_SCHEMAS = deepFreeze({
         description:
           "Last known from stored evidence: the latest successful directory check persisted with the person's sessions against a recorded loss of eligibility. Never a live directory call per row.",
       },
+      email: {
+        description:
+          "The person's sign-in address where Atlas stores it (an account of Atlas's own sign-in), or null: unknown under Microsoft Entra and the development sign-in (DG-507).",
+        anyOf: [
+          { type: "string", minLength: 3, maxLength: 254 },
+          { type: "null" },
+        ],
+      },
       lastSignInAt: timeOrNull,
       administrator: {
         type: "object",
@@ -214,6 +222,7 @@ export const ADMINISTRATION_SCHEMAS = deepFreeze({
       "displayName",
       "status",
       "eligibility",
+      "email",
       "lastSignInAt",
       "administrator",
       "activeSessions",
@@ -844,6 +853,7 @@ export function createAdminServices(config) {
       displayName: record.displayName,
       status: record.suspendedAt === null ? "active" : "suspended",
       eligibility: record.eligibility,
+      email: record.email ?? null,
       lastSignInAt: record.lastSignInAt,
       administrator: {
         group: record.groupMember,

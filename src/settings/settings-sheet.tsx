@@ -444,7 +444,6 @@ export function SettingsSheet({
                 selfId={selfId}
                 paused={paused}
                 onSelfChanged={onRetrySession}
-                onOpenStatistics={() => open("statistics")}
               />
             </SettingsPanel>
             <SettingsPanel value="statistics" onShown={reveal}>

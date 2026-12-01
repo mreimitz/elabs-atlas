@@ -935,6 +935,7 @@ test("administration text and response models are strict", () => {
     displayName: "Erin",
     status: "active",
     eligibility: "unknown",
+    email: null,
     lastSignInAt: null,
     administrator: { group: false, atlas: true },
     activeSessions: 0,
@@ -944,6 +945,15 @@ test("administration text and response models are strict", () => {
     version: "3",
   };
   assert.equal(validateAdministrationModel("AdminUser", user), user);
+  // DG-507: the stored sign-in address, or null; never left out.
+  const withEmail = { ...user, email: "erin@example.test" };
+  assert.equal(validateAdministrationModel("AdminUser", withEmail), withEmail);
+  for (const email of [undefined, "", "ab", "x".repeat(255), 7])
+    assert.throws(
+      () => validateAdministrationModel("AdminUser", { ...user, email }),
+      undefined,
+      JSON.stringify(email),
+    );
   // DG-130: an active invitation names when and by whom.
   const invited = {
     ...user,

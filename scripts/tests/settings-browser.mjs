@@ -149,6 +149,25 @@ async function openSettings(page, account) {
   return dialog;
 }
 
+/** A person's row in the Users list. */
+const personRow = (dialog, name) =>
+  dialog.locator('[data-slot="admin-user"]', { hasText: name });
+
+/** Opens a person's details beside the Users list (DG-507); returns the panel. */
+async function openPerson(dialog, name) {
+  await personRow(dialog, name).locator("[data-user-open]").click();
+  const panel = dialog.getByRole("region", { name: `Details for ${name}` });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Starts one of the person's actions from their details panel. */
+async function personAction(dialog, name, action) {
+  const panel = await openPerson(dialog, name);
+  await panel.getByRole("button", { name: action, exact: true }).click();
+  return panel;
+}
+
 /** Heights per tab, screenshots, and the scroll ownership check. */
 async function measureTabs(page, dialog, label) {
   const names = await dialog.getByRole("tab").allInnerTexts();
@@ -347,10 +366,7 @@ async function sessionlessPreview(browser) {
       await expect(dialog.getByText("3 of 5 active keys")).toBeVisible();
       // Users: a tab in the reason is named in the field; a plain line suspends.
       await dialog.getByRole("tab", { name: "Users", exact: true }).click();
-      await dialog
-        .getByRole("button", { name: "Actions for Priya Raman" })
-        .click();
-      await page.getByRole("menuitem", { name: "Suspend…" }).click();
+      await personAction(dialog, "Priya Raman", "Suspend…");
       const suspend = page.getByRole("alertdialog", {
         name: "Suspend Priya Raman?",
       });
@@ -365,9 +381,9 @@ async function sessionlessPreview(browser) {
       await suspend.getByRole("button", { name: "Suspend" }).click();
       await expect(suspend).toBeHidden();
       await expect(
-        dialog
-          .locator('[data-slot="admin-user"]', { hasText: "Priya Raman" })
-          .getByText("Suspended", { exact: true }),
+        personRow(dialog, "Priya Raman").locator(
+          '[data-slot="admin-user-dot"][data-dot="off"]',
+        ),
       ).toBeVisible();
       check(`${label}: suspending works against the sample server`, true);
       await shot(page, `${label}-users-after-suspend`);
@@ -1954,29 +1970,34 @@ async function managedAdministrator(browser) {
     (await dialog.locator('[data-slot="admin-user"]').count()) === 1,
   );
   await dialog.getByLabel("Search people").fill("");
-  check(
-    `${label}: no actions on yourself`,
-    (await dialog
-      .getByRole("button", { name: "Actions for Dana Example" })
-      .count()) === 0,
-  );
+  {
+    // Your own details offer Change role only (and the test email): nobody suspends themselves.
+    const own = await openPerson(dialog, "Dana Example");
+    const offered = await own
+      .locator("[data-user-action]")
+      .evaluateAll((all) => all.map((button) => button.dataset.userAction));
+    check(
+      `${label}: no actions on yourself but Change role`,
+      offered.join("|") === "change-role",
+      offered.join("|"),
+    );
+    await own.getByRole("button", { name: "Close details" }).click();
+    await expect(own).toBeHidden();
+  }
   // Name order (locale-aware: "Émile" with "E"), whatever the server's order; suspended
-  // people marked by status, icon and tint, never by colour alone (wave-2 review).
+  // people marked by a dot and the word, never by colour alone (DG-507; wave-2 review).
   const rows = await dialog
     .locator('[data-slot="admin-user"]')
     .evaluateAll((all) =>
       all.map((row) => ({
         name: row
-          .querySelector('[data-column="name"] [title]')
+          .querySelector('[data-column="person"] [title]')
           ?.getAttribute("title"),
         status: row.dataset.status,
-        crossedOut: Boolean(
-          row.querySelector(
-            '[data-slot="admin-user-status"] svg.lucide-user-x',
-          ),
+        dot: row.querySelector('[data-slot="admin-user-dot"]')?.dataset.dot,
+        word: /^Suspended/.test(
+          row.querySelector('[data-column="last-sign-in"]')?.textContent ?? "",
         ),
-        badge: row.textContent.includes("Suspended"),
-        background: getComputedStyle(row).backgroundColor,
       })),
     );
   report.measurements.push({ label: `${label} Users rows`, rows });
@@ -1991,18 +2012,12 @@ async function managedAdministrator(browser) {
   check(
     `${label}: suspended people are clearly marked`,
     suspendedRows.map((row) => row.name).join("|") === "Jonas Berg|Kim Novak" &&
-      suspendedRows.every(
-        (row) =>
-          row.crossedOut &&
-          row.badge &&
-          !activeRows.some((active) => active.background === row.background),
-      ) &&
-      activeRows.every((row) => !row.crossedOut),
+      suspendedRows.every((row) => row.dot === "off" && row.word) &&
+      activeRows.every((row) => row.dot !== "off" && !row.word),
     JSON.stringify(suspendedRows),
   );
   await shot(page, `${label}-users-sorted`);
-  await dialog.getByRole("button", { name: "Actions for Priya Raman" }).click();
-  await page.getByRole("menuitem", { name: "Suspend…" }).click();
+  await personAction(dialog, "Priya Raman", "Suspend…");
   const suspend = page.getByRole("alertdialog", {
     name: "Suspend Priya Raman?",
   });
@@ -2045,7 +2060,9 @@ async function managedAdministrator(browser) {
   const priyaRow = dialog.locator('[data-slot="admin-user"]', {
     hasText: "Priya Raman",
   });
-  await expect(priyaRow.getByText("Suspended", { exact: true })).toBeVisible();
+  await expect(
+    priyaRow.locator('[data-slot="admin-user-dot"][data-dot="off"]'),
+  ).toBeVisible();
   const suspendCall = log.commands.find(
     (c) => c.path.endsWith("/suspension") && c.method === "POST",
   );
@@ -2055,10 +2072,7 @@ async function managedAdministrator(browser) {
     suspendCall?.ifMatch,
   );
   await shot(page, `${label}-users-after-suspend`);
-  await dialog.getByRole("button", { name: "Actions for Lee Chen" }).click();
-  await page
-    .getByRole("menuitem", { name: "Sign out and revoke keys…" })
-    .click();
+  await personAction(dialog, "Lee Chen", "Sign out everywhere…");
   const signOut = page.getByRole("alertdialog", {
     name: "Sign out Lee Chen everywhere?",
   });
@@ -2070,77 +2084,62 @@ async function managedAdministrator(browser) {
   ).toBeVisible();
   check(`${label}: forced sign-out reports the counts`, true);
   await shot(page, `${label}-sign-out-result`);
-  // Status filter asks the server.
-  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
-  await page.getByRole("option", { name: "Suspended", exact: true }).click();
+  // The Suspended chip asks the server.
+  await dialog.locator('[data-chip="suspended"]').click();
   await page.waitForTimeout(400);
   check(
-    `${label}: status filter reloads from the server`,
+    `${label}: the Suspended chip reloads from the server`,
     log.v1.some((r) =>
       r.includes("/api/v1/admin/users?limit=50&status=suspended"),
     ),
   );
   await shot(page, `${label}-users-suspended-filter`);
 
-  // Roles: the Role column and the row menu's Change role.
-  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
-  await page.getByRole("option", { name: "Everyone", exact: true }).click();
-  const danaRow = dialog.locator('[data-slot="admin-user"]', {
-    hasText: "Dana Example",
-  });
+  // Roles: the Role column, where the role comes from in the details, and Change role there.
+  await dialog.locator('[data-chip="all"]').click();
+  const danaRow = personRow(dialog, "Dana Example");
   await expect(danaRow).toBeVisible();
-  check(
-    `${label}: the group administrator is marked in the Role column`,
-    (await danaRow
-      .locator('[data-column="role"]')
-      .getByText("Company group")
-      .count()) === 1,
-  );
-  // A suspended holder of the Atlas grant keeps the grant but the Status says Suspended: the
-  // table shows both, and the server does not count them as a current administrator.
-  const kimRow = dialog.locator('[data-slot="admin-user"]', {
-    hasText: "Kim Novak",
-  });
+  {
+    const dana = await openPerson(dialog, "Dana Example");
+    check(
+      `${label}: the group administrator's details say the company group gives the role`,
+      (await danaRow.locator('[data-column="role"]').textContent()) ===
+        "Administrator" &&
+        (await dana.getByText("Through the company group").isVisible()),
+    );
+  }
+  // A suspended holder of the Atlas grant keeps the grant but the status says Suspended: the
+  // details show both, and the server does not count them as a current administrator.
+  const kimRow = personRow(dialog, "Kim Novak");
   await expect(kimRow).toBeVisible();
+  const kim = await openPerson(dialog, "Kim Novak");
   check(
     `${label}: a suspended Atlas administrator shows the grant and the Suspended status`,
     (await kimRow.getAttribute("data-status")) === "suspended" &&
-      (await kimRow
-        .locator('[data-column="role"]')
-        .getByText("Granted in Atlas")
-        .isVisible()) &&
-      (await kimRow
+      (await kim.getByText("Granted in Atlas").isVisible()) &&
+      (await kim
         .locator('[data-slot="admin-user-status"]')
         .getByText("Suspended")
         .isVisible()),
   );
-  await kimRow.scrollIntoViewIfNeeded();
   await shot(page, `${label}-roles-inactive`);
-  await dialog.getByRole("button", { name: "Actions for Ana Ruiz" }).click();
-  await page.getByRole("menuitem", { name: "Change role…" }).click();
+  await personAction(dialog, "Ana Ruiz", "Change role…");
   const grantDialog = page.getByRole("alertdialog", {
     name: "Make Ana Ruiz an administrator?",
   });
   await grantDialog.getByRole("button", { name: "Make administrator" }).click();
   await expect(
-    dialog
-      .locator('[data-slot="admin-user"]', { hasText: "Ana Ruiz" })
+    personRow(dialog, "Ana Ruiz")
       .locator('[data-column="role"]')
       .getByText("Administrator"),
   ).toBeVisible();
   check(`${label}: granting adds an Atlas administrator`, true);
   await shot(page, `${label}-roles`);
 
-  // Folder handover: the Status filter, then the row menu; owner, reason, ticket, If-Match.
-  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
-  await page
-    .getByRole("option", { name: "Folders to hand over", exact: true })
-    .click();
-  await expect(
-    dialog.locator('[data-slot="admin-user"]', { hasText: "Jonas Berg" }),
-  ).toBeVisible();
-  await dialog.getByRole("button", { name: "Actions for Jonas Berg" }).click();
-  await page.getByRole("menuitem", { name: "Hand over folders…" }).click();
+  // Folder handover: the Needs new owner chip, then the details; owner, reason, ticket, If-Match.
+  await dialog.locator('[data-chip="handover"]').click();
+  await expect(personRow(dialog, "Jonas Berg")).toBeVisible();
+  await personAction(dialog, "Jonas Berg", "Hand over folders…");
   const handover = page.getByRole("dialog", {
     name: "Hand over folders of Jonas Berg",
   });
@@ -2237,8 +2236,7 @@ async function managedAdministrator(browser) {
     await page2.goto(`${base}/#home`);
     const d2 = await openSettings(page2, ACCOUNT_ROW);
     await d2.getByRole("tab", { name: "Users", exact: true }).click();
-    await d2.getByRole("button", { name: "Your role" }).click();
-    await page2.getByRole("menuitem", { name: "Change role…" }).click();
+    await personAction(d2, "Dana Example", "Change role…");
     const remove = page2.getByRole("alertdialog", {
       name: "Remove the administrator role from Dana Example?",
     });
@@ -2891,8 +2889,7 @@ async function managedAdminGuards(browser) {
   };
 
   // Suspend: held, then refused 409, then 412.
-  await dialog.getByRole("button", { name: "Actions for Priya Raman" }).click();
-  await page.getByRole("menuitem", { name: "Suspend…" }).click();
+  await personAction(dialog, "Priya Raman", "Suspend…");
   const suspend = page.getByRole("alertdialog", {
     name: "Suspend Priya Raman?",
   });
@@ -2944,10 +2941,7 @@ async function managedAdminGuards(browser) {
   );
 
   // Forced sign-out: held; Escape and Cancel do nothing until the counts arrive.
-  await dialog.getByRole("button", { name: "Actions for Lee Chen" }).click();
-  await page
-    .getByRole("menuitem", { name: "Sign out and revoke keys…" })
-    .click();
+  await personAction(dialog, "Lee Chen", "Sign out everywhere…");
   const signOut = page.getByRole("alertdialog", {
     name: "Sign out Lee Chen everywhere?",
   });
@@ -2973,12 +2967,8 @@ async function managedAdminGuards(browser) {
   check(`${label}: the forced sign-out then reports its counts`, true);
 
   // Handover: held, refused 409 (with a reload), then 412.
-  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
-  await page
-    .getByRole("option", { name: "Folders to hand over", exact: true })
-    .click();
-  await dialog.getByRole("button", { name: "Actions for Jonas Berg" }).click();
-  await page.getByRole("menuitem", { name: "Hand over folders…" }).click();
+  await dialog.locator('[data-chip="handover"]').click();
+  await personAction(dialog, "Jonas Berg", "Hand over folders…");
   const handover = page.getByRole("dialog", {
     name: "Hand over folders of Jonas Berg",
   });
@@ -3037,10 +3027,8 @@ async function managedAdminGuards(browser) {
 
   // Nothing to hand over: the person's folder list explains separation of duties.
   data.orphans = [];
-  await dialog.getByRole("combobox", { name: "Status", exact: true }).click();
-  await page.getByRole("option", { name: "Everyone", exact: true }).click();
-  await dialog.getByRole("button", { name: "Actions for Kim Novak" }).click();
-  await page.getByRole("menuitem", { name: "View folders owned…" }).click();
+  await dialog.locator('[data-chip="all"]').click();
+  await personAction(dialog, "Kim Novak", "View folders");
   const empty = page.getByRole("dialog", { name: "Folders of Kim Novak" });
   await expect(empty).toBeVisible();
   check(

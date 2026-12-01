@@ -41,6 +41,7 @@ const defs = {
       "displayName",
       "status",
       "eligibility",
+      "email",
       "lastSignInAt",
       "administrator",
       "activeSessions",
@@ -54,6 +55,12 @@ const defs = {
       displayName: { type: "string", minLength: 1, maxLength: 256 },
       status: { enum: ["active", "suspended"] },
       eligibility: { enum: ["eligible", "ineligible", "unknown"] },
+      email: {
+        oneOf: [
+          { type: "null" },
+          { type: "string", minLength: 3, maxLength: 254 },
+        ],
+      },
       lastSignInAt: nullableDateTime,
       administrator: {
         type: "object",
@@ -281,6 +288,7 @@ export function adminUser(overrides = {}) {
     displayName: "Priya Raman",
     status: "active",
     eligibility: "eligible",
+    email: null,
     lastSignInAt: "2026-10-03T08:15:00Z",
     administrator: { group: false, atlas: false },
     activeSessions: 1,

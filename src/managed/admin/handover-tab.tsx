@@ -1,8 +1,8 @@
 /**
  * Folder handover (DG-73, owner decisions of 2026-10-04), part of the Users table since DG-198:
  * team folders whose explicit owners have all left or were suspended by another administrator
- * (never anyone's Personal area), listed by name only. The Status filter "Folders to hand over"
- * lists the suspended people who left such folders, and the row action opens the dialog below.
+ * (never anyone's Personal area), listed by name only. The Needs new owner chip (DG-507) lists
+ * the suspended people who left such folders, and their details panel's action opens the dialog below.
  * An administrator hands each folder to an active, eligible colleague through the existing
  * orphan-owner recovery (`POST /api/v1/recovery/{id}/owner`, `RecoveryRequest`) under the
  * `If-Match` the list item carries. No folder content is read, and never to the administrator

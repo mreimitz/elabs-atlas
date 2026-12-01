@@ -102,6 +102,7 @@ function samplePeople(now: number): AdminUser[] {
     displayName,
     status: "active",
     eligibility: "eligible",
+    email: `${displayName.toLowerCase().replaceAll(" ", ".")}@example.com`,
     lastSignInAt: ago(26),
     administrator: { group: false, atlas: false },
     activeSessions: 1,
@@ -137,7 +138,12 @@ function samplePeople(now: number): AdminUser[] {
         invitedBy: { id: PREVIEW_SELF_ID, displayName: "Dana Example" },
       },
     }),
-    person(4, "Sam Okafor", { eligibility: "unknown", lastSignInAt: ago(72) }),
+    // Signed in through the company directory: Atlas does not know the address.
+    person(4, "Sam Okafor", {
+      eligibility: "unknown",
+      email: null,
+      lastSignInAt: ago(72),
+    }),
     person(5, "Mark Olsen", {
       eligibility: "ineligible",
       lastSignInAt: ago(24 * 40),
@@ -723,6 +729,7 @@ export function createPreviewServer(
         displayName: entry.name,
         status: "active",
         eligibility: "unknown",
+        email: entry.mail ?? null,
         lastSignInAt: null,
         administrator: { group: false, atlas: false },
         activeSessions: 0,

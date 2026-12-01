@@ -34,6 +34,8 @@ const TAG = `"${"a".repeat(43)}"`;
 const user = (changes = {}) => ({
   id: SUBJECT,
   displayName: "Bob",
+  // DG-507 (contract 1.52.0): the stored sign-in address, or null.
+  email: null,
   status: "active",
   eligibility: "eligible",
   lastSignInAt: null,

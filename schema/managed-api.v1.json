@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.51.0",
+    "version": "1.52.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -33707,6 +33707,13 @@
             "enum": ["eligible", "ineligible", "unknown"],
             "description": "Last known from stored evidence: the latest successful directory check persisted with the person's sessions against a recorded loss of eligibility. Never a live directory call per row."
           },
+          "email": {
+            "description": "The person's sign-in address where Atlas stores it (an account of Atlas's own sign-in), or null: unknown under Microsoft Entra and the development sign-in (DG-507).",
+            "anyOf": [
+              { "type": "string", "minLength": 3, "maxLength": 254 },
+              { "type": "null" }
+            ]
+          },
           "lastSignInAt": {
             "anyOf": [
               {
@@ -33791,6 +33798,7 @@
           "displayName",
           "status",
           "eligibility",
+          "email",
           "lastSignInAt",
           "administrator",
           "activeSessions",
@@ -49212,7 +49220,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.22.0"
+      "version": "4.23.0"
     },
     "limits": {
       "bodyBytes": 4259840,

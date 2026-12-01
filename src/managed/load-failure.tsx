@@ -26,7 +26,13 @@ export function LoadFailure({
       title={LOADER_LABELS.failed}
       description={message ?? undefined}
       actions={
-        <Button data-slot="loader-retry" onClick={() => onRetry()}>
+        <Button
+          data-slot="loader-retry"
+          // Settings keeps its one accent for the screen's own next step (Invite), so a muted
+          // failure retries from the gray plate.
+          variant={neutral ? "secondary" : undefined}
+          onClick={() => onRetry()}
+        >
           {LOADER_LABELS.retry}
         </Button>
       }
@@ -49,7 +55,7 @@ export function LoadFailureLine({
         {message ? `: ${message}` : ""}
       </Text>
       <Button
-        variant="outline"
+        variant="secondary"
         data-slot="loader-retry"
         onClick={() => onRetry()}
       >

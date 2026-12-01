@@ -1,29 +1,12 @@
 /**
- * The Users table (DG-198): Name, Role, Status, Directory, Last sign-in, Sessions and Keys, a
- * header that sorts, a status pill with its text, a checkbox column for bulk actions and a
- * `…` menu per row. Drawing only: the tab owns the data and the dialogs.
+ * The Users list (DG-198, redesigned in DG-507): three columns that always fit — Person (avatar,
+ * name, the email where known), Role, and Last sign-in with a status dot — and a header that
+ * sorts. Choosing a row opens the person's details beside the list; the checkbox column shows
+ * only in Select mode. Drawing only: the tab owns the data, the panel and the dialogs.
  */
+import { ArrowDown, ArrowUp } from "lucide-react";
 import {
-  ArrowDown,
-  ArrowUp,
-  Copy,
-  FolderOpen,
-  LogOut,
-  Mail,
-  MoreHorizontal,
-  MailX,
-  ShieldCheck,
-  UserCheck,
-  UserX,
-} from "lucide-react";
-import {
-  Badge,
-  Button,
   Checkbox,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Table,
   TableBody,
   TableCell,
@@ -33,7 +16,7 @@ import {
   cn,
 } from "@elabs-ai/components-ui";
 import { formatWhen } from "../session";
-import { ADMIN_LABELS, AdministratorBadges, PersonName } from "./common";
+import { PersonAvatar } from "../person-avatar";
 import { isAdministrator, type AdminUser, type Eligibility } from "./guards";
 import {
   personStatus,
@@ -41,9 +24,6 @@ import {
   type UserSort,
   type UserSortKey,
 } from "./users-model";
-
-/** The gap between a row's Actions button and its menu: the menu opens under the button. */
-export const ROW_MENU_SIDE_OFFSET = 2;
 
 /** "Oct 3", with the year only when it is not this year; the full time is the cell's title. */
 export function formatDay(iso: string, now: Date = new Date()): string {
@@ -58,17 +38,15 @@ export function formatDay(iso: string, now: Date = new Date()): string {
 
 export const TABLE_LABELS = {
   table: "People",
-  name: "Name",
+  person: "Person",
   role: "Role",
-  status: "Status",
-  directory: "Directory",
   lastSignIn: "Last sign-in",
-  sessions: "Sessions",
-  keys: "Keys",
-  actionsColumn: "Actions",
   selectAll: "Select everyone shown",
   selectPerson: (name: string) => `Select ${name}`,
+  you: "(you)",
   never: "Never",
+  suspended: "Suspended",
+  suspendedOn: (day: string) => `Suspended ${day}`,
   roles: { employee: "Employee", administrator: "Administrator" },
   statuses: {
     active: "Active",
@@ -76,25 +54,13 @@ export const TABLE_LABELS = {
     suspended: "Suspended",
   } satisfies Record<PersonStatus, string>,
   directories: {
-    eligible: "Eligible",
-    ineligible: "Not eligible",
-    unknown: "Unchecked",
+    eligible: "Allowed to sign in",
+    ineligible: "Not allowed to sign in",
+    unknown: "Not checked yet",
   } satisfies Record<Eligibility, string>,
-  actions: (name: string) => `Actions for ${name}`,
-  viewFolders: "View folders owned…",
-  changeRole: "Change role…",
-  suspend: "Suspend…",
-  reactivate: "Reactivate…",
-  signOut: "Sign out and revoke keys…",
-  handOver: "Hand over folders…",
-  copyInvitation: "Copy invitation",
-  resendInvitation: "Resend invitation",
-  revokeInvitation: "Revoke invitation…",
-  directoryManaged: "Managed in the company directory",
-  selfRole: "Your role",
-  invitedBy: (name: string, when: string) => `Invited by ${name} on ${when}`,
 } as const;
 
+/** What a person's details panel can start (each opens the dialog the row menu opened before). */
 export type RowAction =
   | "view-folders"
   | "change-role"
@@ -106,26 +72,51 @@ export type RowAction =
   | "resend-invitation"
   | "revoke-invitation";
 
-const STATUS_VARIANT = {
-  active: "success",
-  invited: "info",
-  suspended: "destructive",
-} as const;
+/** The dot before the Last sign-in cell: signed in, waiting for a first sign-in, or suspended. */
+export type SignInDot = "ok" | "wait" | "off";
 
-export function StatusPill({ user }: { user: AdminUser }) {
-  const status = personStatus(user);
+export function signInDot(
+  user: Pick<AdminUser, "status" | "lastSignInAt">,
+): SignInDot {
+  if (user.status === "suspended") return "off";
+  return user.lastSignInAt ? "ok" : "wait";
+}
+
+const DOT_CLASS: Record<SignInDot, string> = {
+  ok: "bg-success",
+  wait: "bg-muted-foreground/40",
+  off: "bg-destructive",
+};
+
+/** The Last sign-in cell: a dot, then the day, "Never", or "Suspended Oct 1". */
+export function LastSignIn({
+  user,
+}: {
+  user: Pick<AdminUser, "status" | "lastSignInAt" | "suspendedAt">;
+}) {
+  const dot = signInDot(user);
+  const text =
+    dot === "off"
+      ? user.suspendedAt
+        ? TABLE_LABELS.suspendedOn(formatDay(user.suspendedAt))
+        : TABLE_LABELS.suspended
+      : user.lastSignInAt
+        ? formatDay(user.lastSignInAt)
+        : TABLE_LABELS.never;
+  const when = dot === "off" ? user.suspendedAt : user.lastSignInAt;
   return (
-    <Badge
-      variant={STATUS_VARIANT[status]}
-      appearance="tint"
-      data-slot="admin-user-status"
-      data-status={status}
+    <span
+      className="inline-flex items-center gap-1.5 whitespace-nowrap"
+      title={when ? formatWhen(when) : undefined}
     >
-      {status === "suspended" ? (
-        <UserX aria-hidden="true" className="size-3 text-destructive" />
-      ) : null}
-      {TABLE_LABELS.statuses[status]}
-    </Badge>
+      <span
+        aria-hidden="true"
+        data-slot="admin-user-dot"
+        data-dot={dot}
+        className={cn("size-1.5 shrink-0 rounded-full", DOT_CLASS[dot])}
+      />
+      {text}
+    </span>
   );
 }
 
@@ -171,23 +162,29 @@ export function UsersTable({
   paused,
   sort,
   onSort,
+  selecting,
   selected,
   onSelect,
   onSelectAll,
-  onAction,
-  renderSelf,
+  currentId,
+  onOpen,
+  panelId,
 }: {
   users: readonly AdminUser[];
   selfId: string | null;
   paused: boolean;
   sort: UserSort;
   onSort: (key: UserSortKey) => void;
+  /** Select mode: the checkbox column shows. */
+  selecting: boolean;
   selected: ReadonlySet<string>;
   onSelect: (id: string, selected: boolean) => void;
   onSelectAll: (selected: boolean) => void;
-  onAction: (action: RowAction, user: AdminUser) => void;
-  /** What the signed-in administrator's own row shows instead of the menu. */
-  renderSelf: (user: AdminUser) => React.ReactNode;
+  /** The person whose details are open beside the list. */
+  currentId: string | null;
+  onOpen: (user: AdminUser) => void;
+  /** The details panel's id, for the row buttons' `aria-controls`. */
+  panelId?: string;
 }) {
   const selectable = users.filter((user) => user.id !== selfId);
   const all =
@@ -197,16 +194,18 @@ export function UsersTable({
     <Table aria-label={TABLE_LABELS.table} data-slot="admin-users-table">
       <TableHeader>
         <TableRow>
-          <TableHead className="w-0">
-            <Checkbox
-              aria-label={TABLE_LABELS.selectAll}
-              checked={all ? true : some ? "indeterminate" : false}
-              disabled={selectable.length === 0 || paused}
-              onCheckedChange={(next) => onSelectAll(next === true)}
-            />
-          </TableHead>
+          {selecting ? (
+            <TableHead className="w-0">
+              <Checkbox
+                aria-label={TABLE_LABELS.selectAll}
+                checked={all ? true : some ? "indeterminate" : false}
+                disabled={selectable.length === 0 || paused}
+                onCheckedChange={(next) => onSelectAll(next === true)}
+              />
+            </TableHead>
+          ) : null}
           <SortHead
-            label={TABLE_LABELS.name}
+            label={TABLE_LABELS.person}
             sortKey="name"
             sort={sort}
             onSort={onSort}
@@ -218,42 +217,11 @@ export function UsersTable({
             onSort={onSort}
           />
           <SortHead
-            label={TABLE_LABELS.status}
-            sortKey="status"
-            sort={sort}
-            onSort={onSort}
-          />
-          <SortHead
-            label={TABLE_LABELS.directory}
-            sortKey="directory"
-            sort={sort}
-            onSort={onSort}
-            className="@max-[44rem]:hidden"
-          />
-          <SortHead
             label={TABLE_LABELS.lastSignIn}
             sortKey="lastSignIn"
             sort={sort}
             onSort={onSort}
-            className="@max-2xl:hidden"
           />
-          <SortHead
-            label={TABLE_LABELS.sessions}
-            sortKey="sessions"
-            sort={sort}
-            onSort={onSort}
-            className="text-right @max-[44rem]:hidden"
-          />
-          <SortHead
-            label={TABLE_LABELS.keys}
-            sortKey="keys"
-            sort={sort}
-            onSort={onSort}
-            className="text-right @max-[44rem]:hidden"
-          />
-          <TableHead className="w-0">
-            <span className="sr-only">{TABLE_LABELS.actionsColumn}</span>
-          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -263,10 +231,12 @@ export function UsersTable({
             user={user}
             self={user.id === selfId}
             paused={paused}
+            selecting={selecting}
             selected={selected.has(user.id)}
             onSelect={(next) => onSelect(user.id, next)}
-            onAction={onAction}
-            renderSelf={renderSelf}
+            current={user.id === currentId}
+            onOpen={() => onOpen(user)}
+            panelId={panelId}
           />
         ))}
       </TableBody>
@@ -278,246 +248,94 @@ export function UserTableRow({
   user,
   self,
   paused,
+  selecting,
   selected,
   onSelect,
-  onAction,
-  renderSelf,
+  current,
+  onOpen,
+  panelId,
 }: {
   user: AdminUser;
   self: boolean;
   paused: boolean;
+  selecting: boolean;
   selected: boolean;
   onSelect: (selected: boolean) => void;
-  onAction: (action: RowAction, user: AdminUser) => void;
-  renderSelf: (user: AdminUser) => React.ReactNode;
+  current: boolean;
+  onOpen: () => void;
+  panelId?: string;
 }) {
   const status = personStatus(user);
-  const suspended = status === "suspended";
   return (
     <TableRow
       data-slot="admin-user"
       data-user-id={user.id}
       data-status={status}
       data-state={selected ? "selected" : undefined}
-      className={cn(suspended && "bg-destructive/5")}
+      data-current={current ? "true" : undefined}
+      // A click anywhere on the row opens the details; the Person button is its keyboard way.
+      onClick={(event) => {
+        if ((event.target as Element).closest("button, [role=checkbox]"))
+          return;
+        onOpen();
+      }}
+      className={cn("cursor-pointer", current && "bg-surface-muted")}
     >
-      <TableCell>
-        {self ? null : (
-          <Checkbox
-            aria-label={TABLE_LABELS.selectPerson(user.displayName)}
-            checked={selected}
-            disabled={paused}
-            onCheckedChange={(next) => onSelect(next === true)}
-          />
-        )}
-      </TableCell>
-      <TableCell data-column="name" className="max-w-40 @max-md:max-w-12">
-        <PersonName user={user} self={self} />
-      </TableCell>
-      <TableCell data-column="role">
-        <span className="flex flex-wrap items-center gap-1">
-          <span>
-            {isAdministrator(user)
-              ? TABLE_LABELS.roles.administrator
-              : TABLE_LABELS.roles.employee}
-          </span>
-          <span className="contents @max-md:hidden">
-            <AdministratorBadges user={user} />
-          </span>
-        </span>
-      </TableCell>
-      <TableCell data-column="status">
-        <div className="flex flex-col items-start gap-0.5">
-          <StatusPill user={user} />
-          {user.suspendedAt ? (
-            <span className="text-meta text-muted-foreground @max-md:hidden">
-              {ADMIN_LABELS.suspendedOn(formatWhen(user.suspendedAt))}
-            </span>
-          ) : null}
-          {user.invitation ? (
-            <span className="text-meta text-muted-foreground @max-md:hidden">
-              {TABLE_LABELS.invitedBy(
-                user.invitation.invitedBy.displayName,
-                formatWhen(user.invitation.invitedAt),
-              )}
-            </span>
-          ) : null}
-        </div>
-      </TableCell>
-      <TableCell data-column="directory" className="@max-[44rem]:hidden">
-        {TABLE_LABELS.directories[user.eligibility]}
-      </TableCell>
-      <TableCell
-        data-column="last-sign-in"
-        className="whitespace-nowrap @max-2xl:hidden"
-      >
-        {user.lastSignInAt ? (
-          <span title={formatWhen(user.lastSignInAt)}>
-            {formatDay(user.lastSignInAt)}
-          </span>
-        ) : (
-          TABLE_LABELS.never
-        )}
-      </TableCell>
-      <TableCell
-        data-column="sessions"
-        data-count={user.activeSessions}
-        className="text-right tabular-nums @max-[44rem]:hidden"
-      >
-        {user.activeSessions}
-      </TableCell>
-      <TableCell
-        data-column="keys"
-        data-count={user.activeApiKeys}
-        className="text-right tabular-nums @max-[44rem]:hidden"
-      >
-        {user.activeApiKeys}
-      </TableCell>
-      <TableCell className="text-right">
-        {/* Nobody suspends or force-signs-out themselves here: Access has their own sign-out. */}
-        {self ? (
-          <span className="flex items-center justify-end gap-1 @max-md:flex-col @max-md:items-end">
-            {renderSelf(user)}
-            <RowMenu
-              user={user}
-              status={status}
-              paused={paused}
-              onAction={onAction}
-              selfRow
+      {selecting ? (
+        <TableCell className="w-0">
+          {self ? null : (
+            <Checkbox
+              aria-label={TABLE_LABELS.selectPerson(user.displayName)}
+              checked={selected}
+              disabled={paused}
+              onCheckedChange={(next) => onSelect(next === true)}
             />
-          </span>
-        ) : (
-          <RowMenu
-            user={user}
-            status={status}
-            paused={paused}
-            onAction={onAction}
+          )}
+        </TableCell>
+      ) : null}
+      <TableCell data-column="person" className="max-w-0 w-full">
+        <button
+          type="button"
+          data-user-open=""
+          aria-expanded={current}
+          aria-controls={current ? panelId : undefined}
+          className="flex w-full min-w-0 items-center gap-2 rounded-sm text-left focus-ring"
+          onClick={onOpen}
+        >
+          <PersonAvatar
+            subjectId={user.id}
+            name={user.displayName}
+            className="shrink-0"
           />
-        )}
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate font-medium" title={user.displayName}>
+              {user.displayName}
+              {self ? (
+                <span className="font-normal text-muted-foreground">
+                  {" "}
+                  {TABLE_LABELS.you}
+                </span>
+              ) : null}
+            </span>
+            {user.email ? (
+              <span
+                data-slot="admin-user-email"
+                className="truncate text-meta text-muted-foreground"
+              >
+                {user.email}
+              </span>
+            ) : null}
+          </span>
+        </button>
+      </TableCell>
+      <TableCell data-column="role" className="whitespace-nowrap">
+        {isAdministrator(user)
+          ? TABLE_LABELS.roles.administrator
+          : TABLE_LABELS.roles.employee}
+      </TableCell>
+      <TableCell data-column="last-sign-in">
+        <LastSignIn user={user} />
       </TableCell>
     </TableRow>
   );
-}
-
-function RowMenu({
-  user,
-  status,
-  paused,
-  onAction,
-  selfRow = false,
-}: {
-  user: AdminUser;
-  status: PersonStatus;
-  paused: boolean;
-  onAction: (action: RowAction, user: AdminUser) => void;
-  /** Your own row: only Change role (you suspend nobody, yourself included). */
-  selfRow?: boolean;
-}) {
-  const managed = user.administrator.group;
-  const item = (
-    action: RowAction,
-    label: string,
-    icon: React.ReactNode,
-    disabledReason?: string,
-  ) => (
-    <DropdownMenuItem
-      key={action}
-      disabled={disabledReason !== undefined}
-      title={disabledReason}
-      onSelect={() => onAction(action, user)}
-    >
-      {icon}
-      <span className="flex flex-col">
-        {label}
-        {disabledReason ? (
-          <span className="text-meta text-muted-foreground">
-            {disabledReason}
-          </span>
-        ) : null}
-      </span>
-    </DropdownMenuItem>
-  );
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled={paused}
-          aria-label={
-            selfRow
-              ? TABLE_LABELS.selfRole
-              : TABLE_LABELS.actions(user.displayName)
-          }
-        >
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={ROW_MENU_SIDE_OFFSET}>
-        {selfRow
-          ? null
-          : item(
-              "view-folders",
-              TABLE_LABELS.viewFolders,
-              <FolderOpen aria-hidden="true" />,
-            )}
-        {item(
-          "change-role",
-          TABLE_LABELS.changeRole,
-          <ShieldCheck aria-hidden="true" />,
-          managed ? TABLE_LABELS.directoryManaged : undefined,
-        )}
-        {selfRow ? null : (
-          <>
-            {suspended(status)
-              ? item(
-                  "reactivate",
-                  TABLE_LABELS.reactivate,
-                  <UserCheck aria-hidden="true" />,
-                )
-              : item(
-                  "suspend",
-                  TABLE_LABELS.suspend,
-                  <UserX aria-hidden="true" />,
-                )}
-            {item(
-              "sign-out",
-              TABLE_LABELS.signOut,
-              <LogOut aria-hidden="true" />,
-            )}
-            {suspended(status)
-              ? item(
-                  "hand-over",
-                  TABLE_LABELS.handOver,
-                  <FolderOpen aria-hidden="true" />,
-                )
-              : null}
-            {status === "invited" ? (
-              <>
-                {item(
-                  "copy-invitation",
-                  TABLE_LABELS.copyInvitation,
-                  <Copy aria-hidden="true" />,
-                )}
-                {item(
-                  "resend-invitation",
-                  TABLE_LABELS.resendInvitation,
-                  <Mail aria-hidden="true" />,
-                )}
-                {item(
-                  "revoke-invitation",
-                  TABLE_LABELS.revokeInvitation,
-                  <MailX aria-hidden="true" />,
-                )}
-              </>
-            ) : null}
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function suspended(status: PersonStatus) {
-  return status === "suspended";
 }

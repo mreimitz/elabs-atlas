@@ -1,7 +1,8 @@
 /**
- * DG-198 in a browser DOM (jsdom): the Users table's row menu, the multi-person invite dialog,
- * Change role, the bulk bar and the person's folders dialog, driven through the real tab with a
- * scripted fetch. Nothing is written anywhere.
+ * DG-198 and its DG-507 redesign in a browser DOM (jsdom): the person's details panel (which
+ * replaced the row menu), the multi-person invite dialog, Change role, Select mode's bulk bar and
+ * the person's folders dialog, driven through the real tab with a scripted fetch. Nothing is
+ * written anywhere.
  */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -100,21 +101,30 @@ async function type(input, value) {
   });
 }
 const byLabel = (label) => document.querySelector(`[aria-label="${label}"]`);
-const openMenu = async (name) => {
-  const button = byLabel(`Actions for ${name}`);
-  button.focus();
-  await act(async () =>
-    button.dispatchEvent(
-      new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    ),
-  );
-  await settle();
-  return [...document.querySelectorAll('[role="menuitem"]')];
-};
-const itemText = (item) => item.textContent.trim();
 const rows = () => [...document.querySelectorAll('[data-slot="admin-user"]')];
 const row = (name) =>
   rows().find((element) => element.textContent.includes(name));
+const panel = () => document.querySelector('[data-slot="admin-user-panel"]');
+/** Opens a person's details panel through the row's Person button (DG-507). */
+const openPanel = async (rowElement) => {
+  const element = typeof rowElement === "string" ? row(rowElement) : rowElement;
+  await click(element.querySelector("[data-user-open]"));
+  await until(
+    () => panel()?.dataset.userId === element.dataset.userId,
+    "the details panel",
+  );
+};
+/** The panel's actions, in order, by kind. */
+const panelActions = () =>
+  [
+    ...panel().querySelectorAll(
+      '[role="group"][aria-label="Actions"] [data-user-action]',
+    ),
+  ].map((button) => button.dataset.userAction);
+const panelAction = (kind) =>
+  panel().querySelector(`[data-user-action="${kind}"]`);
+// The tab reads the folders that need a new owner as it opens (the Needs new owner chip).
+const noOrphans = () => respond(200, page([]));
 const cell = (name, column) =>
   row(name)?.querySelector(`[data-column="${column}"]`)?.textContent ?? "";
 const csrf = () => respond(200, { token: CSRF });
@@ -125,9 +135,7 @@ const invitation = {
 
 after(() => window.close());
 
-test("the row menu opens at its button (offset prop), items follow the person, group roles are disabled with a reason", async () => {
-  // The 4 px anchoring itself is measured by the browser walk; here the prop it relies on.
-  assert.ok(settings.ROW_MENU_SIDE_OFFSET <= 4);
+test("the details panel shows each person's actions without a menu; group roles are disabled with a reason", async () => {
   const people = [
     adminUser({ displayName: "Active Ann" }),
     adminUser({ displayName: "Invited Ivo", invitation, lastSignInAt: null }),
@@ -145,6 +153,7 @@ test("the row menu opens at its button (offset prop), items follow the person, g
     "GET /api/auth/csrf": csrf,
     "GET /api/v1/admin/users?limit=50&status=all": () =>
       respond(200, page(people)),
+    "GET /api/v1/admin/orphaned-folders?limit=50": noOrphans,
   });
   settings.configureManaged({
     client: settings.createManagedClient(scripted.fetcher),
@@ -154,43 +163,48 @@ test("the row menu opens at its button (offset prop), items follow the person, g
   );
   try {
     await until(() => rows().length === 4, "four rows");
-    const texts = async (name) => {
-      const items = await openMenu(name);
-      const found = items.map(itemText);
-      await act(async () =>
-        document.dispatchEvent(
-          new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        ),
-      );
-      await settle();
-      return found;
-    };
-    assert.deepEqual(await texts("Active Ann"), [
-      "View folders owned…",
-      "Change role…",
-      "Suspend…",
-      "Sign out and revoke keys…",
+    assert.equal(
+      document.querySelector('[data-slot="admin-user"] [aria-haspopup="menu"]'),
+      null,
+      "no row menu",
+    );
+    assert.equal(panel(), null, "no panel until a person is chosen");
+    await openPanel("Active Ann");
+    assert.equal(
+      row("Active Ann")
+        .querySelector("[data-user-open]")
+        .getAttribute("aria-expanded"),
+      "true",
+    );
+    assert.deepEqual(panelActions(), ["change-role", "sign-out", "suspend"]);
+    assert.ok(panelAction("view-folders"), "View folders sits in the panel");
+    await openPanel("Invited Ivo");
+    assert.deepEqual(panelActions(), [
+      "change-role",
+      "sign-out",
+      "suspend",
+      "copy-invitation",
+      "resend-invitation",
+      "revoke-invitation",
     ]);
-    assert.deepEqual(await texts("Invited Ivo"), [
-      "View folders owned…",
-      "Change role…",
-      "Suspend…",
-      "Sign out and revoke keys…",
-      "Copy invitation",
-      "Resend invitation",
-      "Revoke invitation…",
+    await openPanel("Gone Gus");
+    assert.deepEqual(panelActions(), [
+      "change-role",
+      "hand-over",
+      "sign-out",
+      "reactivate",
     ]);
-    assert.deepEqual(await texts("Gone Gus"), [
-      "View folders owned…",
-      "Change role…",
-      "Reactivate…",
-      "Sign out and revoke keys…",
-      "Hand over folders…",
-    ]);
-    const items = await openMenu("Group Gia");
-    const role = items.find((item) => itemText(item).startsWith("Change role"));
-    assert.equal(role.getAttribute("aria-disabled"), "true");
-    assert.match(itemText(role), /Managed in the company directory/);
+    // A click anywhere on the row opens it too, not only the Person button.
+    await click(row("Group Gia").querySelector('[data-column="role"]'));
+    await until(
+      () => panel()?.dataset.userId === row("Group Gia").dataset.userId,
+      "Group Gia's panel",
+    );
+    assert.equal(panelAction("change-role").disabled, true);
+    assert.match(panel().textContent, /Managed in the company directory/);
+    assert.match(panel().textContent, /Through the company group/);
+    await click(byLabel("Close details"));
+    await until(() => panel() === null, "the panel to close");
   } finally {
     await view.unmount();
   }
@@ -203,6 +217,7 @@ test("Change role: confirm, and the Role column updates without a reload", async
     "GET /api/auth/csrf": csrf,
     "GET /api/v1/admin/users?limit=50&status=all": () =>
       respond(200, page([person])),
+    "GET /api/v1/admin/orphaned-folders?limit=50": noOrphans,
     [`GET /api/v1/admin/users/${person.id}`]: () =>
       respond(200, person, { ETag: '"user-7"' }),
     [`PUT /api/v1/admin/users/${person.id}/administrator`]: () =>
@@ -216,9 +231,9 @@ test("Change role: confirm, and the Role column updates without a reload", async
   );
   try {
     await until(() => rows().length === 1, "the row");
-    assert.match(cell("Priya", "role"), /^Employee/);
-    const items = await openMenu("Priya Raman");
-    await click(items.find((item) => itemText(item) === "Change role…"));
+    assert.equal(cell("Priya", "role"), "Employee");
+    await openPanel("Priya Raman");
+    await click(panelAction("change-role"));
     await until(
       () =>
         document.body.textContent.includes(
@@ -233,10 +248,10 @@ test("Change role: confirm, and the Role column updates without a reload", async
     );
     await click(document.querySelector('[data-slot="dialog-shell-primary"]'));
     await until(
-      () => /^Administrator/.test(cell("Priya", "role")),
+      () => cell("Priya", "role") === "Administrator",
       "the Role column",
     );
-    assert.match(cell("Priya", "role"), /Granted in Atlas/);
+    assert.match(panel().textContent, /Granted in Atlas/);
     assert.equal(
       scripted.calls.filter((c) => c.key.startsWith("GET /api/v1/admin/users?"))
         .length,
@@ -361,6 +376,7 @@ test("Bulk: three people selected, one confirmation, one request, three suspende
     "GET /api/auth/csrf": csrf,
     "GET /api/v1/admin/users?limit=50&status=all": () =>
       respond(200, page(people)),
+    "GET /api/v1/admin/orphaned-folders?limit=50": noOrphans,
     ...Object.fromEntries(
       people.map((user) => [
         `GET /api/v1/admin/users/${user.id}`,
@@ -392,6 +408,12 @@ test("Bulk: three people selected, one confirmation, one request, three suspende
       "every Users row shows the person's avatar",
     );
     assert.equal(document.querySelector('[data-slot="admin-bulk-bar"]'), null);
+    assert.equal(
+      byLabel("Select Ann"),
+      null,
+      "no checkbox outside Select mode",
+    );
+    await click(document.querySelector('[data-slot="admin-select-mode"]'));
     for (const name of ["Ann", "Bo", "Cy"])
       await click(byLabel(`Select ${name}`));
     const bar = document.querySelector('[data-slot="admin-bulk-bar"]');
@@ -422,10 +444,12 @@ test("Bulk: three people selected, one confirmation, one request, three suspende
     await click(document.querySelector('[data-slot="dialog-shell-primary"]'));
     await until(
       () =>
-        ["Ann", "Bo", "Cy"].every((n) => /Suspended/.test(cell(n, "status"))),
+        ["Ann", "Bo", "Cy"].every((n) =>
+          /Suspended/.test(cell(n, "last-sign-in")),
+        ),
       "three suspended rows",
     );
-    assert.doesNotMatch(cell("Di", "status"), /Suspended/);
+    assert.doesNotMatch(cell("Di", "last-sign-in"), /Suspended/);
     const posts = scripted.calls.filter(
       (c) => c.key === "POST /api/v1/admin/bulk/suspension",
     );
@@ -433,7 +457,14 @@ test("Bulk: three people selected, one confirmation, one request, three suspende
     const sent = JSON.parse(posts[0].body);
     assert.equal(sent.reason, "Left the team");
     assert.equal(sent.people.length, 3);
+    // Select mode stays on with an empty selection; turning it off brings the chips back.
+    assert.match(
+      document.querySelector('[data-slot="admin-bulk-bar"]').textContent,
+      /0 selected/,
+    );
+    await click(document.querySelector('[data-slot="admin-select-mode"]'));
     assert.equal(document.querySelector('[data-slot="admin-bulk-bar"]'), null);
+    assert.ok(document.querySelector('[data-slot="admin-user-chips"]'));
   } finally {
     await view.unmount();
   }
@@ -473,8 +504,8 @@ test("Folders: a person with none shows the shared empty state; one with folders
   );
   try {
     await until(() => rows().length === 2, "two rows");
-    let items = await openMenu("Quiet Quin");
-    await click(items.find((item) => itemText(item) === "View folders owned…"));
+    await openPanel("Quiet Quin");
+    await click(panelAction("view-folders"));
     await until(
       () => document.querySelector('[data-slot="admin-person-folders"]'),
       "the folders dialog",
@@ -497,8 +528,8 @@ test("Folders: a person with none shows the shared empty state; one with folders
       "the dialog to close",
     );
     await settle();
-    items = await openMenu("Gone Gus");
-    await click(items.find((item) => itemText(item) === "Hand over folders…"));
+    await openPanel("Gone Gus");
+    await click(panelAction("hand-over"));
     await until(
       () => document.querySelector('[data-slot="admin-orphaned-folder"]'),
       "the folder",
@@ -642,7 +673,7 @@ test("Invite as administrator: each follow-up PUT carries the invite's ETag; a r
   }
 });
 
-test("Your own row offers Change role only; removing your own role warns and refreshes the session", async () => {
+test("Your own panel offers Change role only; removing your own role warns and refreshes the session", async () => {
   const me = adminUser({
     displayName: "Me Myself",
     administrator: { group: false, atlas: true },
@@ -654,6 +685,7 @@ test("Your own row offers Change role only; removing your own role warns and ref
     "GET /api/auth/csrf": csrf,
     "GET /api/v1/admin/users?limit=50&status=all": () =>
       respond(200, page([me, other])),
+    "GET /api/v1/admin/orphaned-folders?limit=50": noOrphans,
     [`GET /api/v1/admin/users/${me.id}`]: () =>
       respond(200, me, { ETag: '"me-1"' }),
     [`PUT /api/v1/admin/users/${me.id}/administrator`]: () =>
@@ -673,19 +705,18 @@ test("Your own row offers Change role only; removing your own role warns and ref
   );
   try {
     await until(() => rows().length === 2, "two rows");
-    assert.equal(byLabel("Actions for Me Myself"), null);
+    await click(document.querySelector('[data-slot="admin-select-mode"]'));
     assert.equal(byLabel("Select Me Myself"), null);
-    const button = byLabel("Your role");
-    button.focus();
-    await act(async () =>
-      button.dispatchEvent(
-        new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      ),
+    assert.ok(byLabel("Select Other Olga"));
+    await click(document.querySelector('[data-slot="admin-select-mode"]'));
+    await openPanel("Me Myself");
+    assert.deepEqual(panelActions(), ["change-role"]);
+    assert.equal(panelAction("view-folders"), null);
+    assert.ok(
+      panel().querySelector('[data-slot="admin-test-email"]'),
+      "the test email sits in your own panel",
     );
-    await settle();
-    const items = [...document.querySelectorAll('[role="menuitem"]')];
-    assert.deepEqual(items.map(itemText), ["Change role…"]);
-    await click(items[0]);
+    await click(panelAction("change-role"));
     await until(
       () =>
         document.body.textContent.includes(
@@ -704,7 +735,7 @@ test("Your own row offers Change role only; removing your own role warns and ref
     );
     await click(document.querySelector('[data-slot="dialog-shell-primary"]'));
     await until(() => refreshed === 1, "the session refresh");
-    assert.match(cell("Me Myself", "role"), /^Employee/);
+    assert.equal(cell("Me Myself", "role"), "Employee");
   } finally {
     await view.unmount();
   }
@@ -743,9 +774,9 @@ test("Folders matched by name: a notice shows when two loaded people share the n
     await until(() => rows().length === 3, "three rows");
     const notice = () =>
       document.querySelector('[data-slot="admin-same-name"]');
-    const open = async (label, itemName) => {
-      const items = await openMenu(label);
-      await click(items.find((item) => itemText(item) === itemName));
+    const open = async (rowElement) => {
+      await openPanel(rowElement);
+      await click(panelAction("view-folders"));
       await until(
         () => document.querySelector('[data-slot="dialog-shell-primary"]'),
         "the dialog",
@@ -763,31 +794,18 @@ test("Folders matched by name: a notice shows when two loaded people share the n
       );
       await until(() => !document.querySelector("[role=dialog]"), "closed");
     };
-    // The first Sam Twin row (the suspended one) is the one with a menu to reach by label.
+    // The suspended Sam Twin row, not the active one with the same name.
     const sam = rows().find(
       (r) => r.dataset.status === "suspended" && /Sam Twin/.test(r.textContent),
     );
-    sam.querySelector('[aria-haspopup="menu"]').focus();
-    await act(async () =>
-      sam
-        .querySelector('[aria-haspopup="menu"]')
-        .dispatchEvent(
-          new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-        ),
-    );
-    await settle();
-    await click(
-      [...document.querySelectorAll('[role="menuitem"]')].find(
-        (item) => itemText(item) === "View folders owned…",
-      ),
-    );
+    await open(sam);
     await until(() => notice(), "the same-name notice");
     assert.match(
       notice().textContent,
       /More than one person is named Sam Twin/,
     );
     await close();
-    await open("Solo Sue", "View folders owned…");
+    await open("Solo Sue");
     assert.equal(notice(), null);
     await close();
   } finally {
@@ -795,12 +813,16 @@ test("Folders matched by name: a notice shows when two loaded people share the n
   }
 });
 
-test("The table sits in a @container, so its narrow-width column rules apply; Name, Role, Status and Actions never hide", async () => {
-  const person = adminUser({ displayName: "Wide Wanda" });
+test("The list and the panel sit in a @container; the table has three columns: Person, Role, Last sign-in", async () => {
+  const person = adminUser({
+    displayName: "Wide Wanda",
+    email: "wanda@example.com",
+  });
   const scripted = scriptedFetch({
     "GET /api/auth/csrf": csrf,
     "GET /api/v1/admin/users?limit=50&status=all": () =>
       respond(200, page([person])),
+    "GET /api/v1/admin/orphaned-folders?limit=50": noOrphans,
   });
   settings.configureManaged({
     client: settings.createManagedClient(scripted.fetcher),
@@ -813,20 +835,35 @@ test("The table sits in a @container, so its narrow-width column rules apply; Na
     const table = document.querySelector('[data-slot="admin-users-table"]');
     assert.ok(
       table.closest(".\\@container"),
-      "a container ancestor makes the @max-* classes apply",
+      "a container ancestor makes the @2xl panel column apply (the Settings pane is about 735 px wide)",
+    );
+    assert.deepEqual(
+      [...table.querySelectorAll("thead th")].map((th) =>
+        th.textContent.trim(),
+      ),
+      ["Person", "Role", "Last sign-in"],
     );
     const cell = (column) =>
       rows()[0].querySelector(`[data-column="${column}"]`);
-    for (const column of ["directory", "last-sign-in", "sessions", "keys"])
-      assert.match(
-        cell(column).className,
-        /@max-(2xl|\[44rem\]):hidden/,
-        `${column} hides in a narrow table`,
-      );
-    for (const column of ["name", "role", "status"])
+    assert.deepEqual(
+      [...rows()[0].querySelectorAll("[data-column]")].map(
+        (td) => td.dataset.column,
+      ),
+      ["person", "role", "last-sign-in"],
+    );
+    for (const column of ["person", "role", "last-sign-in"])
       assert.doesNotMatch(cell(column).className, /hidden/);
-    assert.ok(rows()[0].querySelector('[aria-haspopup="menu"]'));
-    // Last sign-in is short with the full time in the title; the counts are right-aligned numbers.
+    assert.equal(
+      cell("person").querySelector('[data-slot="admin-user-email"]')
+        .textContent,
+      "wanda@example.com",
+    );
+    // Last sign-in is a dot and a short day, with the full time in the title.
+    assert.equal(
+      cell("last-sign-in").querySelector('[data-slot="admin-user-dot"]').dataset
+        .dot,
+      "ok",
+    );
     assert.match(
       cell("last-sign-in").textContent,
       /^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/,
@@ -835,8 +872,38 @@ test("The table sits in a @container, so its narrow-width column rules apply; Na
       cell("last-sign-in").querySelector("[title]").title,
       /\d{4}.*\d:\d{2}/,
     );
-    assert.match(cell("sessions").className, /text-right/);
-    assert.match(cell("keys").className, /text-right/);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("Load more under the list is a gray plate, never an outline button (one accent, no outlines)", async () => {
+  const person = adminUser({ displayName: "Paged Pat" });
+  const scripted = scriptedFetch({
+    "GET /api/auth/csrf": csrf,
+    "GET /api/v1/admin/users?limit=50&status=all": () =>
+      respond(200, page([person], "next-page")),
+    "GET /api/v1/admin/orphaned-folders?limit=50": noOrphans,
+  });
+  settings.configureManaged({
+    client: settings.createManagedClient(scripted.fetcher),
+  });
+  const view = await mount(
+    h(settings.AdminUsersTab, { selfId: null, paused: false }),
+  );
+  try {
+    await until(() => rows().length === 1, "one row");
+    const more = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent.trim() === "Load more",
+    );
+    assert.ok(more, "a later page shows Load more");
+    assert.match(more.className, /\bbg-secondary\b/);
+    assert.equal(
+      document.querySelectorAll('button[class*="button-outline-border"]')
+        .length,
+      0,
+      "no outline button anywhere in the Users tab",
+    );
   } finally {
     await view.unmount();
   }

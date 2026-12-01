@@ -395,7 +395,7 @@ export function ListFooter<T>({
             {state.error}
           </Text>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={() => void pager.retry()}
           >
@@ -405,7 +405,7 @@ export function ListFooter<T>({
       ) : null}
       {state.cursor && state.status !== "error" ? (
         <Button
-          variant="outline"
+          variant="secondary"
           className="self-start"
           disabled={state.status === "loading"}
           onClick={() => void pager.load(true)}

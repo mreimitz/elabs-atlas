@@ -72,6 +72,13 @@ function record(r) {
     eligibility: v.eligibility,
     groupMember: v.groupMember === true,
     activeSessions: Number(v.activeSessions),
+    // The contract's 3–254 characters; any other stored value is unknown, not a broken list.
+    email:
+      typeof v.email === "string" &&
+      v.email.length >= 3 &&
+      v.email.length <= 254
+        ? v.email
+        : null,
     // The active invitation (schema 20), or null.
     invitation:
       v.invitationAt == null
@@ -86,6 +93,12 @@ function record(r) {
 const ACTIVE_INVITATION =
   "LEFT JOIN LATERAL (SELECT i.invited_at,i.invited_by,b.display_name AS inviter_name FROM subject_invitations i JOIN subjects b ON b.id=i.invited_by WHERE i.subject_id=s.id AND i.cancelled_at IS NULL) inv ON true";
 
+// DG-507: the person's stored sign-in address, known only for Atlas's own
+// sign-in (the identity engine's user, whose ID is the subject's object ID;
+// better-auth.mjs signs a subject out by it). Under Microsoft Entra or the
+// development sign-in no engine user exists and the address is null.
+const ENGINE_USER = 'LEFT JOIN auth."user" u ON u.id=s.object_id';
+
 export function administrationRepositories(tx) {
   async function records({ tenantId, ids, adminGroupId = null, now }) {
     uuid(tenantId);
@@ -98,8 +111,9 @@ export function administrationRepositories(tx) {
         `SELECT s.id,s.tenant_id,s.object_id,s.display_name,s.admin_version,s.atlas_administrator,s.suspended_at,s.last_sign_in_at,${ELIGIBILITY} AS eligibility,
           ($3::text IS NOT NULL AND COALESCE((SELECT x.eligibility_group_ids FROM sessions x WHERE x.subject_id=s.id AND x.eligibility_checked_at IS NOT NULL ORDER BY x.eligibility_checked_at DESC LIMIT 1) @> jsonb_build_array($3::text),false)) AS group_member,
           (SELECT count(*) FROM sessions x WHERE x.subject_id=s.id AND x.revoked_at IS NULL AND x.absolute_expires_at>$4 AND x.idle_expires_at>$4) AS active_sessions,
-          inv.invited_at AS invitation_at,inv.invited_by AS invitation_by,inv.inviter_name AS invitation_by_name
-         FROM subjects s ${LAST_CHECK} ${ACTIVE_INVITATION} WHERE s.tenant_id=$1 AND s.id=ANY($2::uuid[])`,
+          inv.invited_at AS invitation_at,inv.invited_by AS invitation_by,inv.inviter_name AS invitation_by_name,
+          u.email AS email
+         FROM subjects s ${LAST_CHECK} ${ACTIVE_INVITATION} ${ENGINE_USER} WHERE s.tenant_id=$1 AND s.id=ANY($2::uuid[])`,
         [tenantId, ids, adminGroupId, now],
       )
     ).rows.map(record);

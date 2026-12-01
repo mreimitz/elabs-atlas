@@ -523,6 +523,12 @@ test("administration on PostgreSQL: roles, suspension, sign-out, orphaned folder
           [tenantId],
         )
       ).rows.map((r) => r.id);
+      // DG-507: Alice has an account of Atlas's own sign-in (the identity
+      // engine's user, whose ID is her object ID); nobody else here does.
+      await db.query(
+        `INSERT INTO auth."user" (id,name,email,"emailVerified") VALUES ($1,'Alice','alice@example.test',true)`,
+        [alice.objectId],
+      );
       inspected.length = 0;
       const seen = [];
       let cursor = null,
@@ -563,6 +569,19 @@ test("administration on PostgreSQL: roles, suspension, sign-out, orphaned folder
       assert.equal(byId.get(una.id).lastSignInAt, null);
       assert.equal(byId.get(una.id).activeSessions, 0);
       assert.equal(byId.get(una.id).activeApiKeys, 0);
+      // DG-507: the address where Atlas stores it, null otherwise.
+      assert.equal(byId.get(alice.actor.id).email, "alice@example.test");
+      assert.equal(byId.get(bob.actor.id).email, null);
+      assert.equal(byId.get(una.id).email, null);
+      // A stored address outside the contract's 3–254 characters is unknown,
+      // never a list that fails its own validation.
+      await db.query(`UPDATE auth."user" SET email=$2 WHERE id=$1`, [
+        alice.objectId,
+        `${"a".repeat(250)}@example.test`,
+      ]);
+      const { value: long } = await user(gail, alice.actor.id);
+      assert.equal(long.email, null);
+      await db.query(`DELETE FROM auth."user" WHERE id=$1`, [alice.objectId]);
       // Nothing about folders, documents or content.
       assert.doesNotMatch(JSON.stringify(seen), /team|roadmap|Confidential/i);
       const suspended = await get(gail, "/api/v1/admin/users?status=suspended");

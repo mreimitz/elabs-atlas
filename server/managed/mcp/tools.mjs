@@ -3966,7 +3966,7 @@ export function createManagedTools({
         example: {},
         title: "Administration: people",
         description:
-          "Administrators only (anyone else gets not-found): one page of people known to Atlas with status, eligibility, last sign-in and administrator role.",
+          "Administrators only (anyone else gets not-found): one page of people known to Atlas with status, eligibility, last sign-in, administrator role and the sign-in address where Atlas stores it.",
         properties: {
           status: {
             type: "string",

@@ -43,6 +43,8 @@ export interface AdminUser {
   status: AdminUserStatus;
   /** The last known directory answer from stored evidence, never a live lookup. */
   eligibility: Eligibility;
+  /** DG-507: the stored sign-in address (Atlas's own sign-in), or null when Atlas does not know it. */
+  email: string | null;
   lastSignInAt: string | null;
   /** Why the person is an administrator: the company group, an Atlas grant, both or neither. */
   administrator: { group: boolean; atlas: boolean };
@@ -116,19 +118,24 @@ function displayName(value: unknown, where: string): string {
 }
 
 export function parseAdminUser(value: unknown, where = "AdminUser"): AdminUser {
-  const v = shape(value, where, [
-    "id",
-    "displayName",
-    "status",
-    "eligibility",
-    "lastSignInAt",
-    "administrator",
-    "activeSessions",
-    "activeApiKeys",
-    "suspendedAt",
-    "invitation",
-    "version",
-  ]);
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "displayName",
+      "status",
+      "eligibility",
+      "lastSignInAt",
+      "administrator",
+      "activeSessions",
+      "activeApiKeys",
+      "suspendedAt",
+      "invitation",
+      "version",
+    ],
+    ["email"],
+  );
   const administrator = shape(v.administrator, `${where}.administrator`, [
     "group",
     "atlas",
@@ -138,6 +145,10 @@ export function parseAdminUser(value: unknown, where = "AdminUser"): AdminUser {
     displayName: displayName(v.displayName, `${where}.displayName`),
     status: oneOf(v.status, `${where}.status`, ADMIN_USER_STATUSES),
     eligibility: oneOf(v.eligibility, `${where}.eligibility`, ELIGIBILITIES),
+    // An answer from before contract 1.51.0 has no address: unknown.
+    email: nullable(v.email ?? null, `${where}.email`, (t, w) =>
+      string(t, w, { min: 3, max: 254 }),
+    ),
     lastSignInAt: nullable(v.lastSignInAt, `${where}.lastSignInAt`, (t, w) =>
       dateTime(t, w, 64),
     ),

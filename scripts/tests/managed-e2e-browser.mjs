@@ -86,7 +86,7 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  *    still allows him (the browser lands on `/#signin-refused`, the sign-in screen says his
  *    account can't use Atlas right now, without a reason, and no session exists); Alex
  *    reactivates Chris and Chris signs in.
- * 6. Alex grants Bea the Atlas administrator role (Users, row menu, Change role…): Bea's own Settings then shows
+ * 6. Alex grants Bea the Atlas administrator role (Users, Bea's details, Change role…): Bea's own Settings then shows
  *    Administration (Session v2 deploymentRole from the read service); Alex removes it again
  *    and Bea's Administration disappears.
  * 7. Alex signs Dana out everywhere: the answer counts the ended session and API keys, and
@@ -293,12 +293,12 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  * 23. Invitations (DG-130, owner decisions of 2026-10-11): Eve Newcomer, an enabled member
  *    outside the employees group, is refused at sign-in; the administrator finds her through
  *    Users → "Invite colleague", invites her (201) and sees the invitation message with this
- *    origin; her row shows Invited; Eve then signs in. The invited dialog and Eve's row menu
+ *    origin; her row shows Invited; Eve then signs in. The invited dialog and Eve's details
  *    offer "Send invitation email" (owner decision 2026-10-11). On the harness server, which
  *    sends no email (ATLAS_MAIL none, DG-403), both are clicked: each answers 200 not-sent
  *    with the sign-in link and says "Email isn't available here — copy the invitation
  *    instead."; the row's notice offers Copy invitation, the done view's does not (the dialog
- *    has its own). Only the administrator's own row offers "Email me a test invitation"
+ *    has its own). Only the administrator's own details offer "Email me a test invitation"
  *    (owner request 2026-10-12; not clicked). The administrator cancels the invitation (200):
  *    Eve's session ends and her next sign-in is refused again.
  * 24. Escape backs out one layer (DG-186), in the light and the dark theme: Escape closes the
@@ -1557,33 +1557,62 @@ const isOrphanList = (response) =>
   response.request().method() === "GET";
 
 /**
- * Chooses a value of one of the Users filters (Status, Role or Directory) inside an open
- * Settings dialog.
+ * Chooses one of the Users chips inside an open Settings dialog (DG-507): `all`, `active`,
+ * `suspended`, `administrators`, `not-signed-in` or `handover` (Needs new owner).
  */
-async function chooseUserFilter(page, dialog, filter, option) {
-  await dialog.getByRole("combobox", { name: filter, exact: true }).click();
-  await page.getByRole("option", { name: option, exact: true }).click();
+async function chooseUserChip(dialog, chip) {
+  await dialog.locator(`[data-chip="${chip}"]`).click({ timeout: 30000 });
 }
+
+/** The Needs new owner chip, shown only while some folder needs a new owner (DG-507). */
+const handoverChip = (dialog) => dialog.locator('[data-chip="handover"]');
 
 /**
- * Opens the "Folders to hand over" filter of the Users table inside an open Settings dialog
- * and returns the list response the section loaded (each choice of the filter loads the
- * list afresh) with its JSON body. Settings must show the Users tab.
+ * Opens the Users tab afresh inside an open Settings dialog and returns the list of folders
+ * that need a new owner, which the tab reads as it opens (DG-507), with its JSON body. When
+ * that list has folders, chooses the Needs new owner chip; without any, the chip is not shown.
  */
 async function openHandover(page, dialog) {
-  await dialog.getByRole("tab", { name: "Users", exact: true }).click();
-  const response = await responseTo(page, isOrphanList, () =>
-    chooseUserFilter(page, dialog, "Status", "Folders to hand over"),
-  );
-  return { status: response.status(), body: await response.json() };
+  const users = dialog.getByRole("tab", { name: "Users", exact: true });
+  // Leaving the tab and coming back mounts it afresh, so the list is read again.
+  if ((await users.getAttribute("aria-selected")) === "true")
+    await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+  const response = await responseTo(page, isOrphanList, () => users.click());
+  const body = await response.json();
+  if (response.status() === 200 && body?.items?.length > 0)
+    await chooseUserChip(dialog, "handover");
+  return { status: response.status(), body };
 }
 
-/** Opens a person's row menu in the Users table and picks one of its items. */
+/** A person's details panel beside the Users list (DG-507). */
+const personPanel = (dialog, name) =>
+  dialog.getByRole("region", { name: `Details for ${name}` });
+
+/** Opens a person's details beside the Users list, unless they are open already. */
+async function showPerson(dialog, name) {
+  const open = dialog
+    .locator('[data-slot="admin-user"]', { hasText: name })
+    .locator("[data-user-open]");
+  if ((await open.getAttribute("aria-expanded", { timeout: 30000 })) !== "true")
+    await open.click({ timeout: 30000 });
+  const panel = personPanel(dialog, name);
+  await expect(panel).toBeVisible({ timeout: 30000 });
+  return panel;
+}
+
+/** A row's Last sign-in dot reads suspended (DG-507: the row's one status mark). */
+const suspendedDot = (row) =>
+  row.locator('[data-slot="admin-user-dot"][data-dot="off"]');
+
+/** Opens a person's details beside the Users list and starts one of its actions. */
 async function rowAction(page, dialog, name, item) {
   await dialog
-    .getByRole("button", { name: `Actions for ${name}` })
+    .locator('[data-slot="admin-user"]', { hasText: name })
+    .locator("[data-user-open]")
     .click({ timeout: 30000 });
-  await page.getByRole("menuitem", { name: item, exact: true }).click();
+  await personPanel(dialog, name)
+    .getByRole("button", { name: item, exact: true })
+    .click({ timeout: 30000 });
 }
 
 /**
@@ -3500,16 +3529,15 @@ async function keysEndWithAccess(origin, { bea, alex, settings }) {
   // Alex's Users list loads afresh when the section opens.
   await settings.getByRole("tab", { name: "Personal", exact: true }).click();
   await settings.getByRole("tab", { name: "Users", exact: true }).click();
-  await verify("Alex: Users shows Bea's one active API key", () =>
+  await verify("Alex: Bea's details show her one active API key", async () =>
     expect(
-      userRow(settings, "Bea Author").locator('[data-column="keys"]'),
+      (await showPerson(settings, "Bea Author")).locator(
+        '[data-slot="admin-user-keys"]',
+      ),
     ).toHaveAttribute("data-count", "1", { timeout: 30000 }),
   );
   await shot(alex, "alex-users-bea-one-key");
-  await settings
-    .getByRole("button", { name: "Actions for Bea Author" })
-    .click({ timeout: 30000 });
-  await alex.getByRole("menuitem", { name: "Suspend…" }).click();
+  await rowAction(alex, settings, "Bea Author", "Suspend…");
   const suspend = alex.getByRole("alertdialog", {
     name: "Suspend Bea Author?",
   });
@@ -3529,12 +3557,11 @@ async function keysEndWithAccess(origin, { bea, alex, settings }) {
     () => suspend.getByRole("button", { name: "Suspend", exact: true }).click(),
   );
   const suspendedBody = await suspended.json();
-  await verify(
-    "Suspend: once done, focus returns to the row's Actions button",
-    () =>
-      expect(
-        settings.getByRole("button", { name: "Actions for Bea Author" }),
-      ).toBeFocused({ timeout: 30000 }),
+  // DG-507: Suspend… is gone once done (Reactivate… takes its place), so focus goes to the row.
+  await verify("Suspend: once done, focus returns to Bea's row", () =>
+    expect(
+      userRow(settings, "Bea Author").locator("[data-user-open]"),
+    ).toBeFocused({ timeout: 30000 }),
   );
   check(
     "Alex: suspension of Bea is accepted and leaves her no active key",
@@ -3544,11 +3571,13 @@ async function keysEndWithAccess(origin, { bea, alex, settings }) {
   await verify(
     "Alex: Bea shows as suspended with 0 active API keys",
     async () => {
+      await expect(suspendedDot(userRow(settings, "Bea Author"))).toBeVisible({
+        timeout: 30000,
+      });
       await expect(
-        userRow(settings, "Bea Author").getByText("Suspended", { exact: true }),
-      ).toBeVisible({ timeout: 30000 });
-      await expect(
-        userRow(settings, "Bea Author").locator('[data-column="keys"]'),
+        personPanel(settings, "Bea Author").locator(
+          '[data-slot="admin-user-keys"]',
+        ),
       ).toHaveAttribute("data-count", "0");
     },
   );
@@ -3561,10 +3590,7 @@ async function keysEndWithAccess(origin, { bea, alex, settings }) {
     "Bea: the suspension ended her session",
     (await sessionStatus(bea)).status === 401,
   );
-  await settings
-    .getByRole("button", { name: "Actions for Bea Author" })
-    .click();
-  await alex.getByRole("menuitem", { name: "Reactivate…" }).click();
+  await rowAction(alex, settings, "Bea Author", "Reactivate…");
   const reactivate = alex.getByRole("alertdialog", {
     name: "Reactivate Bea Author?",
   });
@@ -3580,12 +3606,10 @@ async function keysEndWithAccess(origin, { bea, alex, settings }) {
     () => reactivate.getByRole("button", { name: "Reactivate" }).click(),
   );
   check("Alex: reactivation of Bea is accepted", reactivated.status() === 200);
-  await verify(
-    "Reactivate: once done, focus returns to the row's Actions button",
-    () =>
-      expect(
-        settings.getByRole("button", { name: "Actions for Bea Author" }),
-      ).toBeFocused({ timeout: 30000 }),
+  await verify("Reactivate: once done, focus returns to Bea's row", () =>
+    expect(
+      userRow(settings, "Bea Author").locator("[data-user-open]"),
+    ).toBeFocused({ timeout: 30000 }),
   );
   await expect(alex.getByText("Bea Author is active again")).toBeVisible();
   await signIn(bea, origin, "Bea Author");
@@ -3748,23 +3772,27 @@ async function adminWalk(browser, origin, bea) {
         "Chris Colleague",
         "Dana Reviewer",
       ])
-        await expect(
-          userRow(settings, name).getByText("Active", { exact: true }),
-        ).toBeVisible({ timeout: 30000 });
+        await expect(userRow(settings, name)).toHaveAttribute(
+          "data-status",
+          "active",
+          { timeout: 30000 },
+        );
       await expect(settings.locator('[data-slot="admin-user"]')).toHaveCount(4);
       await expect(
-        userRow(settings, "Alex Admin").getByText("Company group"),
+        (await showPerson(settings, "Alex Admin")).getByText(
+          "Through the company group",
+        ),
       ).toBeVisible();
     },
   );
+  await personPanel(settings, "Alex Admin")
+    .getByRole("button", { name: "Close details" })
+    .click();
   await shot(alex, "alex-users");
   await adminListLoaderWalk(alex, settings);
 
   // Suspend Chris with a reason.
-  await settings
-    .getByRole("button", { name: "Actions for Chris Colleague" })
-    .click();
-  await alex.getByRole("menuitem", { name: "Suspend…" }).click();
+  await rowAction(alex, settings, "Chris Colleague", "Suspend…");
   // DG-188: Suspend is the shell's destructive confirm, an alert dialog.
   const suspend = alex.getByRole("alertdialog", {
     name: "Suspend Chris Colleague?",
@@ -3787,9 +3815,7 @@ async function adminWalk(browser, origin, bea) {
   await verify("Alex: Chris shows as suspended", async () => {
     await expect(alex.getByText("Chris Colleague is suspended")).toBeVisible();
     await expect(
-      userRow(settings, "Chris Colleague").getByText("Suspended", {
-        exact: true,
-      }),
+      suspendedDot(userRow(settings, "Chris Colleague")),
     ).toBeVisible();
   });
   await shot(alex, "alex-chris-suspended");
@@ -3827,10 +3853,7 @@ async function adminWalk(browser, origin, bea) {
   await shot(chris, "chris-sign-in-refused");
 
   // Reactivate Chris; he can sign in again.
-  await settings
-    .getByRole("button", { name: "Actions for Chris Colleague" })
-    .click();
-  await alex.getByRole("menuitem", { name: "Reactivate…" }).click();
+  await rowAction(alex, settings, "Chris Colleague", "Reactivate…");
   const reactivate = alex.getByRole("alertdialog", {
     name: "Reactivate Chris Colleague?",
   });
@@ -3849,9 +3872,10 @@ async function adminWalk(browser, origin, bea) {
     await expect(
       alex.getByText("Chris Colleague is active again"),
     ).toBeVisible();
-    await expect(
-      userRow(settings, "Chris Colleague").getByText("Active", { exact: true }),
-    ).toBeVisible();
+    await expect(userRow(settings, "Chris Colleague")).toHaveAttribute(
+      "data-status",
+      "active",
+    );
   });
   await shot(alex, "alex-chris-reactivated");
   await signIn(chris, origin, "Chris Colleague");
@@ -3887,9 +3911,10 @@ async function adminWalk(browser, origin, bea) {
       alex.getByText("Bea Author is now an administrator"),
     ).toBeVisible();
     await expect(
-      userRow(settings, "Bea Author")
-        .locator('[data-column="role"]')
-        .getByText("Granted in Atlas"),
+      userRow(settings, "Bea Author").locator('[data-column="role"]'),
+    ).toHaveText("Administrator");
+    await expect(
+      (await showPerson(settings, "Bea Author")).getByText("Granted in Atlas"),
     ).toBeVisible();
   });
   await shot(alex, "alex-roles-bea-granted");
@@ -3941,9 +3966,12 @@ async function adminWalk(browser, origin, bea) {
         ),
       ).toBeVisible();
       await expect(
-        userRow(settings, "Bea Author")
-          .locator('[data-column="role"]')
-          .getByText("Granted in Atlas"),
+        userRow(settings, "Bea Author").locator('[data-column="role"]'),
+      ).toHaveText("Employee");
+      await expect(
+        (await showPerson(settings, "Bea Author")).getByText(
+          "Granted in Atlas",
+        ),
       ).toHaveCount(0);
     },
   );
@@ -3965,12 +3993,7 @@ async function adminWalk(browser, origin, bea) {
 
   // Force sign-out of Dana: the answer counts what ended; Dana's browser is signed out.
   await settings.getByRole("tab", { name: "Users", exact: true }).click();
-  await settings
-    .getByRole("button", { name: "Actions for Dana Reviewer" })
-    .click({ timeout: 30000 });
-  await alex
-    .getByRole("menuitem", { name: "Sign out and revoke keys…" })
-    .click();
+  await rowAction(alex, settings, "Dana Reviewer", "Sign out everywhere…");
   const signOut = alex.getByRole("alertdialog", {
     name: "Sign out Dana Reviewer everywhere?",
   });
@@ -4004,9 +4027,11 @@ async function adminWalk(browser, origin, bea) {
       ),
     ).toBeVisible(),
   );
-  await verify("Alex: Dana has no active session left", () =>
+  await verify("Alex: Dana's details show no open session left", async () =>
     expect(
-      userRow(settings, "Dana Reviewer").locator('[data-column="sessions"]'),
+      (await showPerson(settings, "Dana Reviewer")).locator(
+        '[data-slot="admin-user-sessions"]',
+      ),
     ).toHaveAttribute("data-count", "0", { timeout: 30000 }),
   );
   await shot(alex, "alex-dana-signed-out");
@@ -4031,13 +4056,15 @@ async function adminWalk(browser, origin, bea) {
       ? "Alex: no team folder needs a new owner yet"
       : "Alex: Folder handover shows its list or its empty state",
     async () => {
-      const empty = settings.getByText("No team folder needs a new owner.");
+      // DG-507: the Needs new owner chip shows only while some folder needs a new owner.
       if (harnessStarted || listed.body.items.length === 0)
-        await expect(empty).toBeVisible({ timeout: 30000 });
+        await expect(handoverChip(settings)).toHaveCount(0, { timeout: 30000 });
       else
-        await expect(
-          settings.getByRole("list", { name: "Folders that need a new owner" }),
-        ).toBeVisible({ timeout: 30000 });
+        await expect(handoverChip(settings)).toHaveAttribute(
+          "aria-pressed",
+          "true",
+          { timeout: 30000 },
+        );
     },
   );
   await shot(alex, "alex-folder-handover");
@@ -4047,14 +4074,8 @@ async function adminWalk(browser, origin, bea) {
 /** Alex grants the Atlas administrator role to `name` (Settings → Users → Change role…). */
 async function grantAdministrator(alex, settings, name) {
   await settings.getByRole("tab", { name: "Users", exact: true }).click();
-  // Whatever filter an earlier step left on (adminWalk ends on "Folders to hand over"), the
-  // person's row is looked for among everyone.
-  const status = settings.getByRole("combobox", {
-    name: "Status",
-    exact: true,
-  });
-  if ((await status.textContent())?.trim() !== "Everyone")
-    await chooseUserFilter(alex, settings, "Status", "Everyone");
+  // Whatever chip an earlier step left on, the person's row is looked for among everyone.
+  await chooseUserChip(settings, "all");
   await rowAction(alex, settings, name, "Change role…");
   const grant = alex.getByRole("alertdialog", {
     name: `Make ${name} an administrator?`,
@@ -4107,10 +4128,7 @@ async function handoverWalk(origin, { bea, dana, alex, chris, settings }) {
   });
   const beaSettings = await openSettings(bea, "Bea Author");
   await beaSettings.getByRole("tab", { name: "Users", exact: true }).click();
-  await beaSettings
-    .getByRole("button", { name: "Actions for Alex Admin" })
-    .click({ timeout: 30000 });
-  await bea.getByRole("menuitem", { name: "Suspend…" }).click();
+  await rowAction(bea, beaSettings, "Alex Admin", "Suspend…");
   const suspend = bea.getByRole("alertdialog", { name: "Suspend Alex Admin?" });
   await expect(suspend.getByText("Checking their current state…")).toBeHidden({
     timeout: 30000,
@@ -4129,11 +4147,9 @@ async function handoverWalk(origin, { bea, dana, alex, chris, settings }) {
     suspendAnswer.status(),
   );
   await verify("Bea: Alex shows as suspended", () =>
-    expect(
-      userRow(beaSettings, "Alex Admin").getByText("Suspended", {
-        exact: true,
-      }),
-    ).toBeVisible({ timeout: 30000 }),
+    expect(suspendedDot(userRow(beaSettings, "Alex Admin"))).toBeVisible({
+      timeout: 30000,
+    }),
   );
   await shot(bea, "bea-suspended-alex");
   check(
@@ -4148,10 +4164,8 @@ async function handoverWalk(origin, { bea, dana, alex, chris, settings }) {
     beaList.status === 200 && beaList.body?.items?.length === 0,
     `${beaList.status} ${JSON.stringify(beaList.body?.items?.map((f) => f.name))}`,
   );
-  await verify("Bea: her Folder handover is empty", () =>
-    expect(
-      beaSettings.getByText("No team folder needs a new owner."),
-    ).toBeVisible({ timeout: 30000 }),
+  await verify("Bea: her Users list offers no Needs new owner chip", () =>
+    expect(handoverChip(beaSettings)).toHaveCount(0, { timeout: 30000 }),
   );
   await shot(bea, "bea-handover-own-suspension-not-offered");
   await closeSettings(bea, beaSettings);
@@ -4171,13 +4185,13 @@ async function handoverWalk(origin, { bea, dana, alex, chris, settings }) {
     `${danaList.status} ${JSON.stringify(danaList.body?.items)}`,
   );
   await verify(
-    "Dana: the filter lists Alex, who left Architecture behind",
+    "Dana: the Needs new owner chip lists Alex, who left Architecture behind",
     () =>
       expect(userRow(danaSettings, "Alex Admin")).toBeVisible({
         timeout: 30000,
       }),
   );
-  await rowAction(dana, danaSettings, "Alex Admin", "View folders owned…");
+  await rowAction(dana, danaSettings, "Alex Admin", "View folders");
   const viewFolders = dana.getByRole("dialog", {
     name: "Folders of Alex Admin",
   });
@@ -4210,24 +4224,28 @@ async function handoverWalk(origin, { bea, dana, alex, chris, settings }) {
   await openSettings(dana, "Dana Reviewer");
   await openHandover(dana, danaSettings);
   await dana.setViewportSize(PHONE);
-  const handOverButton = danaSettings.getByRole("button", {
-    name: "Actions for Alex Admin",
-  });
-  const handOverItem = dana.getByRole("menuitem", {
-    name: "Hand over folders…",
-    exact: true,
-  });
+  // DG-507: the row's Person button opens Alex's details; Hand over folders… is a button there.
+  const alexOpen = userRow(danaSettings, "Alex Admin").locator(
+    "[data-user-open]",
+  );
+  const handOverButton = personPanel(danaSettings, "Alex Admin").getByRole(
+    "button",
+    { name: "Hand over folders…", exact: true },
+  );
   const keyboardHandover = dana.getByRole("dialog", {
     name: "Hand over folders of Alex Admin",
   });
   await verify(
-    "Folder handover (phone width): Settings still lists Alex with his Actions button",
+    "Folder handover (phone width): Settings still lists Alex with his row button",
+    () => expect(alexOpen).toBeVisible({ timeout: 30000 }),
+  );
+  await alexOpen.focus();
+  await dana.keyboard.press("Enter");
+  await verify(
+    "Folder handover (keyboard): Enter on Alex's row opens his details with Hand over folders…",
     () => expect(handOverButton).toBeVisible({ timeout: 30000 }),
   );
   await handOverButton.focus();
-  await dana.keyboard.press("Enter");
-  await expect(handOverItem).toBeVisible({ timeout: 30000 });
-  await handOverItem.focus();
   await dana.keyboard.press("Enter");
   await verify(
     "Folder handover (keyboard): Dana opens it with Enter on Hand over folders…",
@@ -4266,16 +4284,13 @@ async function handoverWalk(origin, { bea, dana, alex, chris, settings }) {
   );
   await dana.keyboard.press("Escape");
   await verify(
-    "Folder handover (keyboard): Escape closes it, Settings stays open and focus returns to the row's Actions button",
+    "Folder handover (keyboard): Escape closes it, Settings stays open and focus returns to Hand over folders…",
     async () => {
       await expect(keyboardHandover).toBeHidden();
       await expect(danaSettings).toBeVisible();
       await expect(handOverButton).toBeFocused();
     },
   );
-  await dana.keyboard.press("Enter");
-  await expect(handOverItem).toBeVisible({ timeout: 30000 });
-  await handOverItem.focus();
   await dana.keyboard.press("Enter");
   await expect(keyboardHandover).toBeVisible({ timeout: 30000 });
   const handoverCancel = keyboardHandover.getByRole("button", {
@@ -4287,7 +4302,7 @@ async function handoverWalk(origin, { bea, dana, alex, chris, settings }) {
   );
   await dana.keyboard.press("Enter");
   await verify(
-    "Folder handover (keyboard): Enter on Cancel closes it unchanged and focus returns to the row's Actions button",
+    "Folder handover (keyboard): Enter on Cancel closes it unchanged and focus returns to Hand over folders…",
     async () => {
       await expect(keyboardHandover).toBeHidden();
       await expect(handOverButton).toBeFocused();
@@ -54759,9 +54774,18 @@ async function handoverEmptyWalk(origin, { admin, adminName }) {
     listed.status === 200 && Array.isArray(listed.body?.items),
     `${listed.status} ${listed.body?.items?.length} items`,
   );
-  let sentence = "No team folder needs a new owner.";
-  if (listed.body.items.length > 0) {
-    sentence = "Nobody loaded so far matches these filters.";
+  // DG-507: with nothing to hand over, the Needs new owner chip is not shown at all; the
+  // shared empty state is then the one a search that matches nobody shows.
+  let sentence;
+  if (listed.body.items.length === 0)
+    await verify(`${who}: no Needs new owner chip`, () =>
+      expect(handoverChip(settings)).toHaveCount(0),
+    );
+  if (
+    listed.body.items.length > 0 ||
+    (await handoverChip(settings).count()) === 0
+  ) {
+    sentence = "Nobody loaded so far matches this search.";
     await settings
       .getByRole("searchbox", { name: "Search people" })
       .fill("zz-nobody-has-this-name");
@@ -55866,8 +55890,9 @@ async function adminTabStatesWalk(origin, { admin, adminName }) {
       { timeout: 30000 },
     );
   /**
-   * Every tab in turn: the red text and alerts it shows. A suspended person's status pill is red
-   * by design (the handover step suspends Alex for good), so it is the one red text not counted.
+   * Every tab in turn: the red text and alerts it shows. The danger actions of a person's details
+   * panel (Suspend, Revoke invitation; DG-507) are red by design, so they are the one red text not
+   * counted.
    */
   const redOnTabs = async (settings) => {
     const found = [];
@@ -55879,7 +55904,7 @@ async function adminTabStatesWalk(origin, { admin, adminName }) {
           [...dialog.querySelectorAll(".text-destructive")].filter(
             (element) =>
               !element.closest(
-                '[data-slot="admin-user-status"][data-status="suspended"]',
+                '[data-slot="admin-user-panel"] [data-user-action]',
               ),
           ).length,
       );
@@ -56001,7 +56026,7 @@ async function adminTabStatesWalk(origin, { admin, adminName }) {
  * Step 21x4c (DG-188): the shell's rules on the migrated dialogs the other steps open without
  * measuring them in full (size, first focus, the body's Tab-stop rule and the footer's order;
  * `shellDialogProof`): Settings, Create an API key with its one-time secret, Revoke key, the
- * Users row dialogs (Suspend, Sign out and revoke keys, Change role, View folders owned), the
+ * Users details dialogs (Suspend, Sign out everywhere, Change role, View folders), the
  * Users bulk Suspend and Sign out, Publish… and Publish to Public… from the File menu of a
  * Personal diagram in a folder Chris reads, and Import file…'s Review references. Each dialog closes by its Cancel (or Close)
  * unchanged, except the key, which is created and revoked again. In the light and the dark
@@ -56154,12 +56179,7 @@ async function dialogShellWalk(origin, { admin, adminName }) {
       });
       await shellDialogProof(admin, name("Suspend"), suspend, "md", rules);
       await cancel(suspend);
-      await rowAction(
-        admin,
-        settings,
-        PEOPLE.chris,
-        "Sign out and revoke keys…",
-      );
+      await rowAction(admin, settings, PEOPLE.chris, "Sign out everywhere…");
       const signOut = admin.getByRole("alertdialog", {
         name: `Sign out ${PEOPLE.chris} everywhere?`,
       });
@@ -56180,7 +56200,7 @@ async function dialogShellWalk(origin, { admin, adminName }) {
       });
       await shellDialogProof(admin, name("Change role"), role, "sm", rules);
       await cancel(role);
-      await rowAction(admin, settings, PEOPLE.chris, "View folders owned…");
+      await rowAction(admin, settings, PEOPLE.chris, "View folders");
       const folders = admin.getByRole("dialog", {
         name: `Folders of ${PEOPLE.chris}`,
       });
@@ -56198,6 +56218,7 @@ async function dialogShellWalk(origin, { admin, adminName }) {
       await cancel(folders);
 
       // The bulk bar's Suspend… and Sign out… for Chris and Dana, each cancelled.
+      await settings.locator('[data-slot="admin-select-mode"]').click();
       for (const person of [PEOPLE.chris, PEOPLE.dana])
         await settings
           .getByRole("checkbox", { name: `Select ${person}` })
@@ -56231,6 +56252,7 @@ async function dialogShellWalk(origin, { admin, adminName }) {
         await settings
           .getByRole("checkbox", { name: `Select ${person}` })
           .uncheck();
+      await settings.locator('[data-slot="admin-select-mode"]').click();
       await closeSettings(admin, settings);
 
       // Publish… and Publish to Public… from the diagram's File menu, each cancelled.
@@ -60446,83 +60468,76 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
   await dialog.getByRole("button", { name: "Done" }).click();
   await verify(`${adminName}: Eve's and Fay's rows show Invited`, async () => {
     for (const person of ["Eve Newcomer", "Fay Newcomer"])
-      await expect(
-        userRow(settings, person).getByText("Invited", { exact: true }),
-      ).toBeVisible({ timeout: 30000 });
+      await expect(userRow(settings, person)).toHaveAttribute(
+        "data-status",
+        "invited",
+        { timeout: 30000 },
+      );
   });
+  // DG-507: the test email sits in the administrator's own details, nowhere else.
+  await settings
+    .locator('[data-slot="admin-user"]', { hasText: "(you)" })
+    .locator("[data-user-open]")
+    .click();
   await verify(
-    `${adminName}: only their own row offers a test invitation email`,
+    `${adminName}: only their own details offer a test invitation email`,
     async () => {
       const test = settings.locator('[data-slot="admin-test-email"]');
       await expect(test).toHaveCount(1);
       await expect(test).toHaveAccessibleName("Email me a test invitation");
       await expect(test).toBeEnabled();
       await expect(
-        test.locator("xpath=ancestor::tr[1]").getByText("You", { exact: true }),
-      ).toBeVisible();
+        test.locator('xpath=ancestor::section[@data-slot="admin-user-panel"]'),
+      ).toContainText("(you)");
     },
   );
 
-  // DG-198: the Status filter, the count and the row menu's anchoring.
-  await chooseUserFilter(admin, settings, "Status", "Invited");
+  // DG-507: the Not signed in yet chip, its count, and the details beside the list.
+  await chooseUserChip(settings, "not-signed-in");
   await verify(
-    `${adminName}: Status = Invited shows only Eve and Fay and the count follows`,
+    `${adminName}: Not signed in yet shows Eve and Fay, only people who never signed in, and its count matches the rows`,
     async () => {
-      await expect(settings.locator('[data-slot="admin-user"]')).toHaveCount(2);
       await expect(userRow(settings, "Eve Newcomer")).toBeVisible();
       await expect(userRow(settings, "Fay Newcomer")).toBeVisible();
+      const rows = settings.locator('[data-slot="admin-user"]');
+      const shown = await rows.count();
       await expect(
-        settings.getByText("2 people", { exact: true }),
-      ).toBeVisible();
+        rows.locator('[data-slot="admin-user-dot"][data-dot="wait"]'),
+      ).toHaveCount(shown);
+      await expect(
+        settings.locator(
+          '[data-chip="not-signed-in"] [data-slot="admin-chip-count"]',
+        ),
+      ).toHaveText(String(shown));
     },
   );
-  await shot(admin, "admin-users-invited-filter");
-  await chooseUserFilter(admin, settings, "Status", "Everyone");
+  await shot(admin, "admin-users-not-signed-in-chip");
+  await chooseUserChip(settings, "all");
   await expect(settings.locator('[data-slot="admin-user"]')).not.toHaveCount(1);
-  const eveActions = settings.getByRole("button", {
-    name: "Actions for Eve Newcomer",
-  });
-  // The open menu hides the rest of the page, the Settings dialog too, from role queries:
-  // the button is measured through a handle taken before it opens.
-  const eveButton = await eveActions.elementHandle();
-  await eveActions.click();
-  const eveMenu = admin.getByRole("menu");
-  await expect(eveMenu).toBeVisible();
-  // The menu animates in: measure once two reads in a row agree.
-  const anchor = await (async () => {
-    let previous = null;
-    let latest = null;
-    for (let attempt = 0; attempt < 40; attempt += 1) {
-      const button = await eveButton.boundingBox();
-      const menu = await eveMenu.boundingBox();
-      latest = { button, menu };
-      const text = JSON.stringify(latest);
-      if (menu && text === previous) break;
-      previous = text;
-      await admin.waitForTimeout(50);
-    }
-    return latest;
-  })();
-  // A row too near the window's bottom for the menu below it gets the menu above it, as every
-  // menu does (a longer people list puts Eve's row there).
-  const roomBelow =
-    Boolean(anchor.button && anchor.menu) &&
-    anchor.button.y + anchor.button.height + anchor.menu.height <=
-      (admin.viewportSize()?.height ?? Infinity);
+  const eveOpen = userRow(settings, "Eve Newcomer").locator("[data-user-open]");
+  await eveOpen.click();
+  const evePanel = personPanel(settings, "Eve Newcomer");
+  await expect(evePanel).toBeVisible();
+  const beside = {
+    table: await settings
+      .locator('[data-slot="admin-users-table"]')
+      .boundingBox(),
+    panel: await evePanel.boundingBox(),
+  };
   check(
-    `${adminName}: the row menu opens at its Actions button (top edge within 4 px of the button's bottom edge, or bottom edge within 4 px of its top edge when there is no room below)`,
-    Boolean(anchor.button && anchor.menu) &&
-      (roomBelow
-        ? Math.abs(anchor.menu.y - (anchor.button.y + anchor.button.height)) <=
-          4
-        : Math.abs(anchor.menu.y + anchor.menu.height - anchor.button.y) <= 4),
-    JSON.stringify(anchor),
+    `${adminName}: Eve's details open beside the list at desktop width, her row marked open`,
+    Boolean(beside.table && beside.panel) &&
+      beside.panel.x >= beside.table.x + beside.table.width &&
+      (await eveOpen.getAttribute("aria-expanded")) === "true",
+    JSON.stringify(beside),
   );
-  await admin.keyboard.press("Escape");
+  await shot(admin, "admin-users-details-beside");
+  await evePanel.getByRole("button", { name: "Close details" }).click();
   await verify(
-    `${adminName}: Escape closes the row menu within 120 ms and settings stays open`,
+    `${adminName}: Close details hides the panel and focus returns to Eve's row`,
     async () => {
-      await expect(eveMenu).toHaveCount(0, { timeout: 120 });
+      await expect(evePanel).toHaveCount(0);
+      await expect(eveOpen).toBeFocused();
       await expect(settings).toBeVisible();
     },
   );
@@ -60533,21 +60548,20 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
     (await sessionStatus(eve)).status === 200,
   );
 
-  await settings
-    .getByRole("button", { name: "Actions for Eve Newcomer" })
-    .click();
+  await eveOpen.click();
+  const eveResend = evePanel.getByRole("button", {
+    name: "Resend invitation",
+    exact: true,
+  });
   await verify(
-    `${adminName}: Eve's row menu offers to resend the invitation`,
-    () =>
-      expect(
-        admin.getByRole("menuitem", { name: "Resend invitation" }),
-      ).toBeVisible(),
+    `${adminName}: Eve's details offer to resend the invitation`,
+    () => expect(eveResend).toBeVisible(),
   );
   if (harnessStarted) {
     const resent = admin.waitForResponse(answers("POST", invitationEmail), {
       timeout: 30000,
     });
-    await admin.getByRole("menuitem", { name: "Resend invitation" }).click();
+    await eveResend.click();
     const answer = await resent;
     const body = await answer.json().catch(() => null);
     check(
@@ -60568,11 +60582,13 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
             .first(),
         ).toBeVisible({ timeout: 30000 }),
     );
-    await settings
-      .getByRole("button", { name: "Actions for Eve Newcomer" })
-      .click();
   }
-  await admin.getByRole("menuitem", { name: "Revoke invitation…" }).click();
+  const eveRevoke = evePanel.getByRole("button", {
+    name: "Revoke invitation…",
+    exact: true,
+  });
+  await eveRevoke.focus();
+  await eveRevoke.click();
   const confirm = admin.getByRole("alertdialog", {
     name: "Revoke the invitation for Eve Newcomer?",
   });
@@ -60620,17 +60636,16 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
     cancelled.status() === 200,
     cancelled.status(),
   );
-  await verify(
-    "Revoke invitation: focus returns to the row's Actions button",
-    () =>
-      expect(
-        settings.getByRole("button", { name: "Actions for Eve Newcomer" }),
-      ).toBeFocused(),
+  // Revoke invitation… is gone with the invitation: focus goes to Eve's row instead.
+  await verify("Revoke invitation: focus returns to Eve's row", () =>
+    expect(eveOpen).toBeFocused(),
   );
   await verify(`${adminName}: Eve's row no longer shows Invited`, () =>
-    expect(
-      userRow(settings, "Eve Newcomer").getByText("Invited", { exact: true }),
-    ).toBeHidden({ timeout: 30000 }),
+    expect(userRow(settings, "Eve Newcomer")).not.toHaveAttribute(
+      "data-status",
+      "invited",
+      { timeout: 30000 },
+    ),
   );
   check(
     "Eve: the cancelled invitation ends her session",
@@ -60662,9 +60677,11 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
     cancelledFay.status(),
   );
   await verify(`${adminName}: Fay's row no longer shows Invited`, () =>
-    expect(
-      userRow(settings, "Fay Newcomer").getByText("Invited", { exact: true }),
-    ).toHaveCount(0, { timeout: 30000 }),
+    expect(userRow(settings, "Fay Newcomer")).not.toHaveAttribute(
+      "data-status",
+      "invited",
+      { timeout: 30000 },
+    ),
   );
   await bulkSuspendSteps(origin, admin, adminName, settings);
   return eve;
@@ -60677,6 +60694,8 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
  */
 async function bulkSuspendSteps(origin, admin, adminName, settings) {
   const names = ["Chris Colleague", "Dana Reviewer", "Eve Newcomer"];
+  // DG-507: the checkboxes show in Select mode only.
+  await settings.locator('[data-slot="admin-select-mode"]').click();
   for (const name of names)
     await settings.getByRole("checkbox", { name: `Select ${name}` }).check();
   const bar = settings.locator('[data-slot="admin-bulk-bar"]');
@@ -60709,10 +60728,14 @@ async function bulkSuspendSteps(origin, admin, adminName, settings) {
   await verify(`${adminName}: all three rows show Suspended`, async () => {
     for (const name of names)
       await expect(
-        userRow(settings, name).getByText("Suspended", { exact: true }),
+        userRow(settings, name).locator(
+          '[data-slot="admin-user-dot"][data-dot="off"]',
+        ),
       ).toBeVisible({ timeout: 30000 });
-    await expect(bar).toHaveCount(0);
+    await expect(bar.getByText("0 selected")).toBeVisible();
   });
+  await settings.locator('[data-slot="admin-select-mode"]').click();
+  await expect(bar).toHaveCount(0);
   await shot(admin, "admin-bulk-suspended");
   for (const name of names) {
     await rowAction(admin, settings, name, "Reactivate…");
@@ -60735,9 +60758,9 @@ async function bulkSuspendSteps(origin, admin, adminName, settings) {
       done.status() === 200,
       done.status(),
     );
-    await expect(
-      userRow(settings, name).getByText("Suspended", { exact: true }),
-    ).toBeHidden({ timeout: 30000 });
+    await expect(suspendedDot(userRow(settings, name))).toBeHidden({
+      timeout: 30000,
+    });
   }
 }
 
@@ -63680,10 +63703,11 @@ async function statsWalk(browser, origin, { ownerName }) {
           settings.locator('[data-slot="personal-activity-totals"]'),
         ).toBeVisible({ timeout: 30000 }),
     );
-    await settings.getByRole("tab", { name: "Users", exact: true }).click();
-    await settings.locator('[data-slot="admin-statistics-open"]').click();
+    await settings
+      .getByRole("tab", { name: "Statistics", exact: true })
+      .click();
     await verify(
-      `Statistics: the Users tab opens Administration › Statistics, with the platform totals ${tag}`,
+      `Statistics: Administration › Statistics shows the platform totals ${tag}`,
       async () => {
         await expect(
           settings.getByRole("tab", { name: "Statistics", exact: true }),

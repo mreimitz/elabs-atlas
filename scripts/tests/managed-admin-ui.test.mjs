@@ -585,10 +585,11 @@ function row(user, props = {}) {
           user,
           self: false,
           paused: false,
+          selecting: false,
           selected: false,
           onSelect: () => {},
-          onAction: () => {},
-          renderSelf: () => null,
+          current: false,
+          onOpen: () => {},
           ...props,
         }),
       ),
@@ -596,7 +597,23 @@ function row(user, props = {}) {
   );
 }
 
-test("a person's row: status, directory eligibility, administrator source, facts", () => {
+// The person's details beside the list (DG-507): what the row's columns no longer show.
+function panel(user, props = {}) {
+  return renderToStaticMarkup(
+    h(ui.UserPanel, {
+      user,
+      self: false,
+      paused: false,
+      onAction: () => {},
+      onClose: () => {},
+      ...props,
+    }),
+  );
+}
+const actions = (html) =>
+  [...html.matchAll(/data-user-action="([a-z-]+)"/g)].map((m) => m[1]);
+
+test("a person's row and details: status, directory eligibility, administrator source, facts", () => {
   const user = adminUser({
     displayName: "Priya <b>Raman</b>",
     administrator: { group: true, atlas: true },
@@ -604,52 +621,82 @@ test("a person's row: status, directory eligibility, administrator source, facts
     activeApiKeys: 2,
   });
   const html = row(user);
+  const details = panel(user);
   assert.match(html, /Priya &lt;b&gt;Raman&lt;\/b&gt;/);
-  assert.match(html, />Active</);
-  assert.match(html, /data-column="directory"[^>]*>Eligible</);
-  assert.match(html, /Company group/);
-  assert.match(html, /Granted in Atlas/);
+  assert.match(html, /data-column="role"[^>]*>Administrator</);
   assert.match(
     html,
-    /data-column="last-sign-in"[^>]*>(?!Never)<span title="[^"]*\d{4}[^"]*">\w+ \d/,
+    /data-column="last-sign-in"[^>]*><span[^>]*title="[^"]*\d{4}[^"]*"><span[^>]*data-dot="ok"[^>]*><\/span>\w+ \d/,
   );
-  assert.match(html, /data-column="sessions" data-count="1"[^>]*>1</);
-  assert.match(html, /data-column="keys" data-count="2"[^>]*>2</);
   assert.match(
-    html,
-    /aria-label="Actions for Priya &lt;b&gt;Raman&lt;\/b&gt;"/,
+    details,
+    /aria-label="Details for Priya &lt;b&gt;Raman&lt;\/b&gt;"/,
+  );
+  assert.match(
+    details,
+    /data-slot="admin-user-status" data-status="active">Active</,
+  );
+  assert.match(details, />Allowed to sign in</);
+  assert.match(details, /Through the company group/);
+  assert.match(
+    details,
+    /data-count="1" data-slot="admin-user-sessions">1 open</,
+  );
+  assert.match(details, /data-count="2" data-slot="admin-user-keys"[^>]*>2</);
+  // The company group gives the role: Change role is disabled with the reason beside it.
+  assert.match(
+    details,
+    /data-user-action="change-role" disabled=""[^>]*>Change role…<\/button><p[^>]*>Managed in the company directory/,
   );
 
-  const suspended = row(
-    adminUser({
-      status: "suspended",
-      suspendedAt: "2026-10-02T12:00:00Z",
-      lastSignInAt: null,
-      eligibility: "unknown",
-    }),
+  const gone = adminUser({
+    status: "suspended",
+    suspendedAt: "2026-10-02T12:00:00Z",
+    lastSignInAt: null,
+    eligibility: "unknown",
+  });
+  const suspended = row(gone);
+  assert.match(
+    suspended,
+    /data-column="last-sign-in"[^>]*>.*data-dot="off"[^>]*><\/span>Suspended \w+ \d/,
   );
-  assert.match(suspended, />Suspended</);
-  assert.match(suspended, /Suspended .*2026/);
-  assert.match(suspended, /data-column="last-sign-in"[^>]*>Never</);
-  assert.match(suspended, /data-column="directory"[^>]*>Unchecked</);
-  assert.doesNotMatch(suspended, /Company group|Granted in Atlas/);
-  // Clearly marked (wave-2 review), never by colour alone: the row says its status, starts
-  // with a crossed-out person and is tinted; an active row is a plain card.
-  const card = (html) => html.match(/<tr[^>]*data-slot="admin-user"[^>]*>/)[0];
+  assert.match(panel(gone), /data-status="suspended">Suspended</);
+  assert.match(panel(gone), /Since .*2026/);
+  assert.match(panel(gone), />Not checked yet</);
+  assert.doesNotMatch(
+    panel(gone),
+    /Through the company group|Granted in Atlas/,
+  );
+  assert.match(
+    row(adminUser({ lastSignInAt: null })),
+    /data-dot="wait"[^>]*><\/span>Never</,
+  );
+  assert.match(
+    panel(adminUser({ administrator: { group: false, atlas: true } })),
+    /Granted in Atlas/,
+  );
+  // A state shows once, as the row's dot: no tint, no status badge, no crossed-out icon.
+  const card = (markup) =>
+    markup.match(/<tr[^>]*data-slot="admin-user"[^>]*>/)[0];
   assert.match(card(suspended), /data-status="suspended"/);
-  assert.match(card(suspended), /bg-destructive\/5/);
-  assert.match(suspended, /lucide-user-x[^"]*text-destructive/);
+  assert.doesNotMatch(card(suspended), /destructive/);
+  assert.doesNotMatch(suspended, /lucide-user-x/);
   assert.match(card(html), /data-status="active"/);
-  assert.doesNotMatch(card(html), /destructive/);
 
   // Nobody acts on themselves here; while writes are paused nothing is offered.
-  const self = row(adminUser({ displayName: "Me" }), { self: true });
-  assert.match(self, />You</);
-  assert.doesNotMatch(self, /Actions for Me/);
-  // Your own row offers one thing, Change role (your role is the one you may reconsider).
-  assert.match(self, /aria-label="Your role"/);
-  const paused = row(adminUser({ displayName: "Kim" }), { paused: true });
-  assert.match(paused, /disabled=""[^>]*aria-label="Actions for Kim"/);
+  const me = adminUser({ displayName: "Me" });
+  assert.match(row(me, { self: true }), />Me<span[^>]*> \(you\)<\/span>/);
+  // Your own panel offers one thing, Change role (your role is the one you may reconsider).
+  assert.deepEqual(actions(panel(me, { self: true })), ["change-role"]);
+  const paused = panel(adminUser({ displayName: "Kim" }), { paused: true });
+  assert.deepEqual(actions(paused), [
+    "view-folders",
+    "change-role",
+    "sign-out",
+    "suspend",
+  ]);
+  for (const kind of ["change-role", "sign-out", "suspend"])
+    assert.match(paused, new RegExp(`data-user-action="${kind}" disabled=""`));
 });
 
 test("people read in name order: locale-aware, and stable across pages", () => {
@@ -1058,13 +1105,25 @@ test("invitations: search, invite and cancel send CSRF and the person's If-Match
 });
 
 test("invitations: a row shows who invited and when, the message and refusals read plainly", () => {
-  const html = row(
-    adminUser({ displayName: "Noor", invitation, lastSignInAt: null }),
-  );
-  assert.match(html, />Invited</);
-  assert.match(html, /data-status="invited"/);
+  const noor = adminUser({
+    displayName: "Noor",
+    invitation,
+    lastSignInAt: null,
+  });
+  assert.match(row(noor), /data-status="invited"/);
+  const html = panel(noor);
+  assert.match(html, /data-status="invited">Invited</);
   assert.match(html, /Invited by Dana Example on /);
-  assert.doesNotMatch(row(adminUser()), /Invited/);
+  assert.deepEqual(actions(html), [
+    "view-folders",
+    "change-role",
+    "sign-out",
+    "suspend",
+    "copy-invitation",
+    "resend-invitation",
+    "revoke-invitation",
+  ]);
+  assert.doesNotMatch(panel(adminUser()), /Invited/);
 
   assert.equal(
     ui.invitationMessage("https://atlas.example.com"),

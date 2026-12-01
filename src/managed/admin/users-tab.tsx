@@ -1,15 +1,16 @@
 /**
- * Settings → Administration → Users (DG-73, owner decisions of 2026-10-04; a sortable, filterable
- * table with row actions, an invite dialog and bulk actions, DG-198): everyone Atlas
- * knows (people who signed in, and colleagues given folder access before their first sign-in),
- * with status, last known directory eligibility and last sign-in, in name order. Administrators
- * can suspend someone in Atlas (ends their sessions and API keys even while the directory
- * still allows them), reactivate them, or sign them out and revoke their keys without
- * suspending. Every command sends the `If-Match` of the person as the dialog read them, and
- * no command dialog can be dismissed while its request is in flight (wave-2 review).
+ * Settings → Administration → Users (DG-73, owner decisions of 2026-10-04; DG-198; redesigned in
+ * DG-507, owner-approved concept of 2026-11-30): everyone Atlas knows (people who signed in, and
+ * colleagues given folder access before their first sign-in) in three columns, filtered by
+ * counted chips and a search over name and email. Choosing a person opens their details and
+ * every action beside the list; "Select" shows checkboxes for the bulk actions. Administrators
+ * can suspend someone in Atlas (ends their sessions and API keys even while the directory still
+ * allows them), reactivate them, or sign them out and revoke their keys without suspending.
+ * Every command sends the `If-Match` of the person as the dialog read them, and no command
+ * dialog can be dismissed while its request is in flight (wave-2 review).
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChartColumn, MailPlus, Search } from "lucide-react";
+import { Mail, MailPlus, Search } from "lucide-react";
 import {
   Alert,
   AlertDescription,
@@ -17,17 +18,11 @@ import {
   Dialog,
   DialogSection,
   Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Text,
+  cn,
   toast,
 } from "@elabs-ai/components-ui";
 import { DialogShell } from "../../shell/dialog-shell";
-import { Mail } from "lucide-react";
 import { PageEmptyState } from "../page-grid";
 import { managedClient } from "../store";
 import { usePager } from "../pager";
@@ -60,23 +55,22 @@ import {
 } from "./suspension-reason";
 import { type AdminUser } from "./guards";
 import {
-  USER_DIRECTORY_FILTERS,
-  USER_ROLE_FILTERS,
-  USER_STATUS_FILTERS,
+  USER_CHIPS,
+  chipCount,
+  chipCounts,
+  chipServerStatus,
   filterUsers,
-  serverStatus,
   sharesName,
   sortUsers,
-  type UserDirectoryFilter,
-  type UserRoleFilter,
+  type UserChip,
   type UserSort,
   type UserSortKey,
-  type UserStatusFilter,
 } from "./users-model";
 import { useSignInMethods } from "../sign-in/sign-in-methods";
 import { EmailInvitationsList, useEmailInvitations } from "./email-invitations";
 import { LoadFailure } from "../load-failure";
 import { UsersTable, type RowAction } from "./users-table";
+import { UserPanel } from "./users-panel";
 
 export { SUSPENSION_REASON_MAX, reasonError };
 
@@ -84,53 +78,36 @@ export const USERS_LABELS = {
   title: "Users",
   description:
     "Everyone Atlas knows: people who have signed in, and colleagues given access to a folder before their first sign-in. Suspending someone ends their sessions and API keys at once, even while the company directory still allows them.",
-  /** DG-217: the link to Administration › Statistics. */
-  statistics: "Statistics",
   filter: "Search people",
-  filterPlaceholder: "Search by name…",
-  status: "Status",
-  statuses: {
+  filterPlaceholder: "Search people",
+  chips: "Show",
+  chipLabels: {
     all: "Everyone",
     active: "Active",
-    invited: "Invited",
     suspended: "Suspended",
-    handover: "Folders to hand over",
-  } satisfies Record<UserStatusFilter, string>,
-  role: "Role",
-  roles: {
-    all: "Any role",
-    employee: "Employee",
-    administrator: "Administrator",
-  } satisfies Record<UserRoleFilter, string>,
-  directory: "Directory",
-  directories: {
-    all: "Any directory",
-    eligible: "Eligible",
-    ineligible: "Not eligible",
-    unknown: "Not checked yet",
-  } satisfies Record<UserDirectoryFilter, string>,
+    administrators: "Administrators",
+    "not-signed-in": "Not signed in yet",
+    handover: "Needs new owner",
+  } satisfies Record<UserChip, string>,
+  select: "Select",
   list: "People",
   count: (shown: number) => `${shown} ${shown === 1 ? "person" : "people"}`,
-  noMatch: "Nobody loaded so far matches these filters.",
+  noMatch: "Nobody loaded so far matches this search.",
   empty: "Nobody here yet.",
   emptyFor: {
     all: "Nobody here yet.",
     active: "No active people.",
-    invited: "Nobody is invited.",
     suspended: "No suspended people.",
+    administrators: "No administrators loaded so far.",
+    "not-signed-in": "Everyone loaded so far has signed in.",
     handover: "No team folder needs a new owner.",
-  } satisfies Record<UserStatusFilter, string>,
+  } satisfies Record<UserChip, string>,
   selected: (count: number) => `${count} selected`,
   bulkSuspend: "Suspend…",
   bulkSignOut: "Sign out…",
-  bulkClear: "Clear selection",
   bulkBar: "Actions for the selected people",
   bulkSuspendBlocked: "Only people who are not suspended can be suspended.",
   loadingFolders: "Reading the folders that need a new owner…",
-  actions: (name: string) => `Actions for ${name}`,
-  suspend: "Suspend…",
-  reactivate: "Reactivate…",
-  signOut: "Sign out and revoke keys…",
   // Suspend.
   suspendTitle: (name: string) => `Suspend ${name}?`,
   suspendDescription:
@@ -242,16 +219,19 @@ type Action =
   | { kind: "sign-out"; user: AdminUser }
   | { kind: "cancel-invitation"; user: AdminUser };
 
+type ServerStatus = "all" | "active" | "suspended";
+
 /**
- * One cursor-paged list of people for the server's status filter. DG-190: a page the server
- * holds open shows "Could not load" and Retry at 8 seconds (`createAdminPager`).
+ * One cursor-paged list of people for the server's status filter; `null` loads nothing (the
+ * chip's list is the everyone list). DG-190: a page the server holds open shows "Could not
+ * load" and Retry at 8 seconds (`createAdminPager`).
  */
-function useUserList(status: "all" | "active" | "suspended" | "invited") {
+function useUserList(status: ServerStatus | null) {
   const pager = useMemo(
     () =>
       createAdminPager<AdminUser>((cursor, signal) =>
         managedClient().listAdminUsers({
-          status,
+          status: status ?? "all",
           cursor,
           limit: ADMIN_PAGE_LIMIT,
           signal,
@@ -261,9 +241,10 @@ function useUserList(status: "all" | "active" | "suspended" | "invited") {
   );
   const state = usePager<AdminUser>(pager);
   useEffect(() => {
+    if (status === null) return;
     void pager.load();
     return () => pager.abort();
-  }, [pager]);
+  }, [pager, status]);
   return { pager, state };
 }
 
@@ -271,26 +252,24 @@ export function AdminUsersTab({
   selfId,
   paused,
   onSelfChanged,
-  onOpenStatistics,
 }: {
   selfId: string | null;
   paused: boolean;
   /** The signed-in administrator's own role changed: read the session again. */
   onSelfChanged?: () => void;
-  /** DG-217: opens Administration › Statistics, the tab beside this one. */
-  onOpenStatistics?: () => void;
 }) {
   const id = useId();
-  const [status, setStatus] = useState<UserStatusFilter>("all");
-  const [role, setRole] = useState<UserRoleFilter>("all");
-  const [directory, setDirectory] = useState<UserDirectoryFilter>("all");
+  const panelId = `${id}-panel`;
+  const [chip, setChip] = useState<UserChip>("all");
   const [needle, setNeedle] = useState("");
   const [sort, setSort] = useState<UserSort>({
     key: "name",
     direction: "ascending",
   });
+  const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [action, setActionState] = useState<Action | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [action, setAction] = useState<Action | null>(null);
   const [folders, setFolders] = useState<{
     person: AdminUser;
     mode: "view" | "hand-over";
@@ -300,28 +279,35 @@ export function AdminUsersTab({
     kind: "suspend" | "sign-out";
     people: AdminUser[];
   } | null>(null);
-  // The person whose actions menu opened the dialog: the menu is gone when the dialog closes,
-  // so focus goes back to that row's menu button.
-  const actedOn = useRef<string | null>(null);
-  const setAction = (next: Action | null) => {
-    if (next) actedOn.current = next.user.id;
-    setActionState(next);
-  };
-  const backToActions = (event: Event) => {
-    const row = [
+  // The control that opened a dialog (a panel action): focus goes back there when the dialog
+  // closes, or to the person's row when that control is gone (Suspend became Reactivate).
+  const returnTo = useRef<{ element: HTMLElement | null; userId: string }>(
+    null,
+  );
+  const backToPerson = (event: Event) => {
+    const target = returnTo.current;
+    if (!target) return;
+    const { element, userId } = target;
+    const usable =
+      element?.isConnected && !(element as HTMLButtonElement).disabled;
+    const fallback = [
       ...document.querySelectorAll<HTMLElement>("[data-user-id]"),
-    ].find((element) => element.dataset.userId === actedOn.current);
-    const button = row?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
-    if (!button) return;
+    ]
+      .find((row) => row.dataset.userId === userId && row.tagName === "TR")
+      ?.querySelector<HTMLElement>("[data-user-open]");
+    const focus = usable ? element : fallback;
+    if (!focus) return;
     event.preventDefault();
-    button.focus();
+    focus.focus();
   };
   const [inviting, setInviting] = useState(false);
   const personal = useSignInMethods() !== null;
   const emailInvitations = useEmailInvitations(personal);
-  const server = serverStatus(status);
-  const { pager, state } = useUserList(server);
-  const orphans = useOrphanedFolders(status === "handover");
+  const server = chipServerStatus(chip);
+  const everyone = useUserList("all");
+  const byStatus = useUserList(server === "all" ? null : server);
+  const { pager, state } = server === "all" ? everyone : byStatus;
+  const orphans = useOrphanedFolders(true);
   // Coming back to the window re-reads the first page quietly (a person who just signed in),
   // keeping the loaded list and its scroll position, at most every few seconds.
   const lastRead = useRef(Date.now());
@@ -352,29 +338,62 @@ export function AdminUsersTab({
     };
   }, [pager, server, paused]);
 
-  const filters = { needle, status, role, directory };
   const shown = useMemo(
-    () => sortUsers(filterUsers(state.items, filters, orphans.folders), sort),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.items, needle, status, role, directory, orphans.folders, sort],
+    () =>
+      sortUsers(
+        filterUsers(state.items, { needle, chip }, orphans.folders),
+        sort,
+      ),
+    [state.items, needle, chip, orphans.folders, sort],
   );
+  const counts = useMemo(
+    () => chipCounts(everyone.state.items, orphans.folders),
+    [everyone.state.items, orphans.folders],
+  );
+  const more = Boolean(everyone.state.cursor);
+  // "Needs new owner" shows only while folders wait for one (or while it is the chosen chip).
+  const chips = USER_CHIPS.filter(
+    (option) =>
+      option !== "handover" ||
+      orphans.folders.length > 0 ||
+      chip === "handover",
+  );
+  const current =
+    (currentId &&
+      (state.items.find((user) => user.id === currentId) ??
+        everyone.state.items.find((user) => user.id === currentId))) ||
+    null;
   const selectedPeople = shown.filter(
     (user) => selected.has(user.id) && user.id !== selfId,
   );
-  const filtering = needle !== "" || role !== "all" || directory !== "all";
+  const filtering = needle.trim() !== "";
   const list = listState(state, () => void pager.retry());
   const handoverWaiting =
-    status === "handover" &&
+    chip === "handover" &&
     (orphans.status === "loading" || orphans.status === "idle") &&
     orphans.folders.length === 0;
 
+  const replace = (user: AdminUser) => {
+    everyone.pager.replace(user);
+    byStatus.pager.replace(user);
+  };
+  const reloadPeople = () => {
+    void everyone.pager.load();
+    if (server !== "all") void byStatus.pager.load();
+  };
   const reload = () => {
-    void pager.load();
+    reloadPeople();
     orphans.reload();
   };
-  const onRowAction = (kind: RowAction, user: AdminUser) => {
-    // Every dialog a row's menu opens hands focus back to that row (`backToActions`).
-    actedOn.current = user.id;
+  const onPanelAction = (kind: RowAction, user: AdminUser) => {
+    // Every dialog an action opens hands focus back to that action (`backToPerson`).
+    returnTo.current = {
+      element:
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null,
+      userId: user.id,
+    };
     switch (kind) {
       case "view-folders":
         return setFolders({ person: user, mode: "view" });
@@ -416,8 +435,13 @@ export function AdminUsersTab({
         ? new Set(shown.filter((user) => user.id !== selfId).map((u) => u.id))
         : new Set(),
     );
+  const toggleSelecting = () => {
+    // Leaving Select clears the selection.
+    setSelected(new Set());
+    setSelecting((on) => !on);
+  };
   const replaceMany = (users: readonly AdminUser[]) => {
-    for (const user of users) pager.replace(user);
+    for (const user of users) replace(user);
   };
   const suspendBlocked = selectedPeople.some(
     (user) => user.status === "suspended",
@@ -434,7 +458,33 @@ export function AdminUsersTab({
           {ADMIN_LABELS.paused}
         </Text>
       ) : null}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-48 flex-1">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            id={`${id}-filter`}
+            type="search"
+            aria-label={USERS_LABELS.filter}
+            className="pl-8"
+            autoComplete="off"
+            value={needle}
+            placeholder={USERS_LABELS.filterPlaceholder}
+            onChange={(event) => setNeedle(event.target.value)}
+          />
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          data-slot="admin-select-mode"
+          aria-pressed={selecting}
+          disabled={paused && !selecting}
+          onClick={toggleSelecting}
+        >
+          {USERS_LABELS.select}
+        </Button>
         <Button
           type="button"
           data-slot="admin-invite-open"
@@ -444,67 +494,13 @@ export function AdminUsersTab({
           <MailPlus aria-hidden="true" />
           {INVITE_LABELS.open}
         </Button>
-        {onOpenStatistics ? (
-          // Reading only: open while writes are paused too.
-          <Button
-            type="button"
-            variant="outline"
-            data-slot="admin-statistics-open"
-            onClick={() => onOpenStatistics()}
-          >
-            <ChartColumn aria-hidden="true" />
-            {USERS_LABELS.statistics}
-          </Button>
-        ) : null}
-        <div className="flex min-w-48 flex-1 flex-col gap-1">
-          <Label htmlFor={`${id}-filter`}>{USERS_LABELS.filter}</Label>
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              id={`${id}-filter`}
-              type="search"
-              className="pl-8"
-              autoComplete="off"
-              value={needle}
-              placeholder={USERS_LABELS.filterPlaceholder}
-              onChange={(event) => setNeedle(event.target.value)}
-            />
-          </div>
-        </div>
-        <FilterSelect
-          id={`${id}-status`}
-          label={USERS_LABELS.status}
-          value={status}
-          values={USER_STATUS_FILTERS}
-          labels={USERS_LABELS.statuses}
-          onChange={setStatus}
-        />
-        <FilterSelect
-          id={`${id}-role`}
-          label={USERS_LABELS.role}
-          value={role}
-          values={USER_ROLE_FILTERS}
-          labels={USERS_LABELS.roles}
-          onChange={setRole}
-        />
-        <FilterSelect
-          id={`${id}-directory`}
-          label={USERS_LABELS.directory}
-          value={directory}
-          values={USER_DIRECTORY_FILTERS}
-          labels={USERS_LABELS.directories}
-          onChange={setDirectory}
-        />
       </div>
-      {selectedPeople.length > 0 ? (
+      {selecting ? (
         <div
           role="group"
           aria-label={USERS_LABELS.bulkBar}
           data-slot="admin-bulk-bar"
-          className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-muted px-3 py-2"
+          className="flex min-h-7 flex-wrap items-center gap-2"
         >
           <Text role="status" variant="caption">
             {USERS_LABELS.selected(selectedPeople.length)}
@@ -512,8 +508,8 @@ export function AdminUsersTab({
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            disabled={paused || suspendBlocked}
+            variant="secondary"
+            disabled={paused || selectedPeople.length === 0 || suspendBlocked}
             title={suspendBlocked ? USERS_LABELS.bulkSuspendBlocked : undefined}
             onClick={() => setBulk({ kind: "suspend", people: selectedPeople })}
           >
@@ -522,21 +518,13 @@ export function AdminUsersTab({
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            disabled={paused}
+            variant="secondary"
+            disabled={paused || selectedPeople.length === 0}
             onClick={() =>
               setBulk({ kind: "sign-out", people: selectedPeople })
             }
           >
             {USERS_LABELS.bulkSignOut}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => setSelected(new Set())}
-          >
-            {USERS_LABELS.bulkClear}
           </Button>
           {suspendBlocked ? (
             <Text variant="meta" tone="muted">
@@ -544,10 +532,44 @@ export function AdminUsersTab({
             </Text>
           ) : null}
         </div>
-      ) : null}
+      ) : (
+        <div
+          role="group"
+          aria-label={USERS_LABELS.chips}
+          data-slot="admin-user-chips"
+          className="flex flex-wrap gap-1.5"
+        >
+          {chips.map((option) => (
+            <button
+              key={option}
+              type="button"
+              data-chip={option}
+              aria-pressed={chip === option}
+              className={cn(
+                "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm focus-ring",
+                chip === option
+                  ? "bg-foreground text-background"
+                  : "bg-surface-muted hover:bg-muted",
+              )}
+              onClick={() => setChip(option)}
+            >
+              {USERS_LABELS.chipLabels[option]}
+              <span
+                data-slot="admin-chip-count"
+                className={cn(
+                  "tabular-nums",
+                  chip === option ? "opacity-80" : "text-muted-foreground",
+                )}
+              >
+                {chipCount(counts[option], more)}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
       {personal &&
       emailInvitations.items &&
-      (status === "all" || status === "invited") ? (
+      (chip === "all" || chip === "not-signed-in") ? (
         <EmailInvitationsList
           items={emailInvitations.items}
           paused={paused}
@@ -561,10 +583,11 @@ export function AdminUsersTab({
           </Text>
         ) : (
           <>
-            <Text variant="caption" tone="muted" role="status">
+            {/* The chips show the counts; this line tells a screen reader what the search left. */}
+            <span className="sr-only" role="status">
               {USERS_LABELS.count(shown.length)}
-            </Text>
-            {status === "handover" && orphans.status === "error" ? (
+            </span>
+            {chip === "handover" && orphans.status === "error" ? (
               <div data-slot="admin-load-failure">
                 <LoadFailure
                   neutral
@@ -573,41 +596,81 @@ export function AdminUsersTab({
                 />
               </div>
             ) : null}
-            {shown.length === 0 ? (
-              <PageEmptyState
-                title={
-                  filtering
-                    ? USERS_LABELS.noMatch
-                    : USERS_LABELS.emptyFor[status]
-                }
-              />
-            ) : (
-              <div
-                className="@container [&_td]:px-1.5 [&_th]:px-1.5 @max-md:[&_td]:px-1 @max-md:[&_td]:text-meta @max-md:[&_th]:px-1"
-                data-slot="admin-users-table-box"
-              >
-                <UsersTable
-                  users={shown}
-                  selfId={selfId}
-                  paused={paused}
-                  sort={sort}
-                  onSort={sortBy}
-                  selected={selected}
-                  onSelect={select}
-                  onSelectAll={selectAll}
-                  onAction={onRowAction}
-                  renderSelf={(user) => (
-                    <TestEmailButton subjectId={user.id} disabled={paused} />
+            <div className="@container" data-slot="admin-users-layout">
+              <div className="grid gap-4 @2xl:grid-cols-[minmax(0,1fr)_18rem] @2xl:items-start">
+                <div className="min-w-0">
+                  {shown.length === 0 ? (
+                    <PageEmptyState
+                      title={
+                        filtering
+                          ? USERS_LABELS.noMatch
+                          : USERS_LABELS.emptyFor[chip]
+                      }
+                    />
+                  ) : (
+                    <div
+                      className="[&_td]:px-1.5 [&_th]:px-1.5"
+                      data-slot="admin-users-table-box"
+                    >
+                      <UsersTable
+                        users={shown}
+                        selfId={selfId}
+                        paused={paused}
+                        sort={sort}
+                        onSort={sortBy}
+                        selecting={selecting}
+                        selected={selected}
+                        onSelect={select}
+                        onSelectAll={selectAll}
+                        currentId={current?.id ?? null}
+                        onOpen={(user) => setCurrentId(user.id)}
+                        panelId={panelId}
+                      />
+                    </div>
                   )}
-                />
+                  {state.cursor ? (
+                    <Text variant="caption" tone="muted">
+                      {filtering || chip !== "all"
+                        ? ADMIN_LABELS.partial
+                        : ADMIN_LABELS.sortedPartial}
+                    </Text>
+                  ) : null}
+                  <ListFooter state={state} pager={pager} />
+                </div>
+                {current ? (
+                  <div className="order-first @2xl:order-none">
+                    <UserPanel
+                      id={panelId}
+                      user={current}
+                      self={current.id === selfId}
+                      paused={paused}
+                      onAction={onPanelAction}
+                      onClose={() => {
+                        const closed = current.id;
+                        setCurrentId(null);
+                        // Focus goes back to the person's row once the panel is gone.
+                        requestAnimationFrame(() =>
+                          [
+                            ...document.querySelectorAll<HTMLElement>(
+                              "tr[data-user-id]",
+                            ),
+                          ]
+                            .find((row) => row.dataset.userId === closed)
+                            ?.querySelector<HTMLElement>("[data-user-open]")
+                            ?.focus(),
+                        );
+                      }}
+                      selfExtra={
+                        <TestEmailButton
+                          subjectId={current.id}
+                          disabled={paused}
+                        />
+                      }
+                    />
+                  </div>
+                ) : null}
               </div>
-            )}
-            {state.cursor ? (
-              <Text variant="caption" tone="muted">
-                {filtering ? ADMIN_LABELS.partial : ADMIN_LABELS.sortedPartial}
-              </Text>
-            ) : null}
-            <ListFooter state={state} pager={pager} />
+            </div>
           </>
         ))}
       <InviteDialog
@@ -615,17 +678,19 @@ export function AdminUsersTab({
         onOpenChange={setInviting}
         onEmailInvited={emailInvitations.reload}
         onInvited={(users) => {
-          const known = new Set(state.items.map((item) => item.id));
+          const known = new Set(everyone.state.items.map((item) => item.id));
           if (users.every((user) => known.has(user.id))) replaceMany(users);
-          else void pager.load();
+          else reloadPeople();
         }}
       />
       <PersonFoldersDialog
         person={folders?.person ?? null}
         mode={folders?.mode ?? "view"}
         selfId={selfId}
-        sharesName={folders ? sharesName(folders.person, state.items) : false}
-        onCloseAutoFocus={backToActions}
+        sharesName={
+          folders ? sharesName(folders.person, everyone.state.items) : false
+        }
+        onCloseAutoFocus={backToPerson}
         onOpenChange={(open) => {
           if (!open) setFolders(null);
         }}
@@ -639,7 +704,7 @@ export function AdminUsersTab({
           if (!open) setRoleChange(null);
         }}
         onDone={(user) => {
-          pager.replace(user);
+          replace(user);
           if (user.id === selfId) onSelfChanged?.();
         }}
       />
@@ -660,83 +725,50 @@ export function AdminUsersTab({
         }}
         onDone={() => {
           setSelected(new Set());
-          void pager.load();
+          reloadPeople();
         }}
       />
       <CancelInvitationDialog
-        onCloseAutoFocus={backToActions}
+        onCloseAutoFocus={backToPerson}
         user={action?.kind === "cancel-invitation" ? action.user : null}
         onOpenChange={(open) => {
           if (!open) setAction(null);
         }}
-        onDone={(user) => pager.replace(user)}
+        onDone={replace}
       />
       <SuspendDialog
-        onCloseAutoFocus={backToActions}
+        onCloseAutoFocus={backToPerson}
         user={action?.kind === "suspend" ? action.user : null}
         selfId={selfId}
         onOpenChange={(open) => {
           if (!open) setAction(null);
         }}
-        onDone={(user) => pager.replace(user)}
+        onDone={replace}
       />
       <ReactivateDialog
-        onCloseAutoFocus={backToActions}
+        onCloseAutoFocus={backToPerson}
         user={action?.kind === "reactivate" ? action.user : null}
         onOpenChange={(open) => {
           if (!open) setAction(null);
         }}
-        onDone={(user) => pager.replace(user)}
+        onDone={replace}
       />
       <SignOutDialog
-        onCloseAutoFocus={backToActions}
+        onCloseAutoFocus={backToPerson}
         user={action?.kind === "sign-out" ? action.user : null}
         onOpenChange={(open) => {
           if (!open) setAction(null);
         }}
-        onDone={(user) => pager.replace(user)}
+        onDone={replace}
       />
     </DialogSection>
   );
 }
 
-function FilterSelect<T extends string>({
-  id,
-  label,
-  value,
-  values,
-  labels,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: T;
-  values: readonly T[];
-  labels: Record<T, string>;
-  onChange: (next: T) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <Label htmlFor={id}>{label}</Label>
-      <Select value={value} onValueChange={(next) => onChange(next as T)}>
-        <SelectTrigger id={id} className="w-44">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {values.map((option) => (
-            <SelectItem key={option} value={option}>
-              {labels[option]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
 /**
  * Owner request 2026-10-12: the administrator emails themselves the invitation colleagues
- * receive, to see it in their own mail program. One request at a time.
+ * receive, to see it in their own mail program. One request at a time. A bare icon in the
+ * administrator's own details panel; its name is in the tooltip.
  */
 function TestEmailButton({
   subjectId,
@@ -749,10 +781,13 @@ function TestEmailButton({
   return (
     <Button
       type="button"
-      variant="outline"
-      size="sm"
+      variant="ghost"
+      size="icon"
       className="shrink-0"
       title={USERS_LABELS.testEmail}
+      aria-label={
+        sending ? USERS_LABELS.testEmailSending : USERS_LABELS.testEmail
+      }
       data-slot="admin-test-email"
       disabled={disabled || sending}
       onClick={() => {
@@ -764,10 +799,6 @@ function TestEmailButton({
       }}
     >
       <Mail aria-hidden="true" />
-      {/* Icon only in a narrow table, so the row menu stays reachable; the words stay for readers. */}
-      <span className="sr-only">
-        {sending ? USERS_LABELS.testEmailSending : USERS_LABELS.testEmail}
-      </span>
     </Button>
   );
 }

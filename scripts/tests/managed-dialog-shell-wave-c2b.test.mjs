@@ -11,7 +11,8 @@
  *   (`onCloseAutoFocus`), which a menu-opened dialog needs because its menu is gone by then;
  * - the action host hands Propose changes' focus back to the menu's trigger when the
  *   request names no `onClosed` (the document File menu), and Suspend, opened from a person's
- *   actions menu, returns focus to that row's "Actions for <name>" button.
+ *   details panel (DG-507), returns focus to that panel's action, or to the person's row when
+ *   the panel is gone.
  */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -253,14 +254,21 @@ test("the action host returns Propose changes' focus to the trigger of the menu 
   }
 });
 
-test("Suspend, chosen from a person's actions menu, returns focus to that row's actions button", async () => {
+test("Suspend, chosen in a person's details panel, returns focus to that Suspend button", async () => {
   const person = adminUser({ displayName: "Priya Raman" });
   const scripted = scriptedFetch({
     "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
     "GET /api/v1/admin/users?limit=50&status=all": () =>
       respond(200, page([person])),
+    "GET /api/v1/admin/orphaned-folders?limit=50": () => respond(200, page([])),
     [`GET /api/v1/admin/users/${person.id}`]: () =>
       respond(200, person, { ETag: '"user-7"' }),
+    [`POST /api/v1/admin/users/${person.id}/suspension`]: () =>
+      respond(
+        200,
+        { ...person, status: "suspended", suspendedAt: "2026-10-24T10:00:00Z" },
+        { ETag: '"user-8"' },
+      ),
   });
   settings.configureManaged({
     client: settings.createManagedClient(scripted.fetcher),
@@ -268,29 +276,26 @@ test("Suspend, chosen from a person's actions menu, returns focus to that row's 
   const view = await mount(
     h(settings.AdminUsersTab, { selfId: null, paused: false }),
   );
-  const actions = () =>
-    document.querySelector('[aria-label="Actions for Priya Raman"]');
+  const opener = () =>
+    document.querySelector('[data-slot="admin-user"] [data-user-open]');
+  const suspend = () =>
+    document.querySelector(
+      '[data-slot="admin-user-panel"] [data-user-action="suspend"]',
+    );
   try {
-    await until(() => actions() !== null, "the person's row");
-    actions().focus();
-    await act(async () =>
-      actions().dispatchEvent(
-        new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-      ),
-    );
-    await settle();
-    const suspend = [...document.querySelectorAll('[role="menuitem"]')].find(
-      (element) => element.textContent.trim() === "Suspend…",
-    );
-    assert.ok(suspend, "the actions menu offers Suspend…");
-    await click(suspend);
+    await until(() => opener() !== null, "the person's row");
+    await click(opener());
+    await until(() => suspend() !== null, "the details panel");
+    // A pointer click focuses the button in a browser; jsdom needs it said.
+    suspend().focus();
+    await click(suspend());
     await until(
       () => document.querySelector('[data-slot="admin-suspend"]') !== null,
       "the Suspend dialog",
     );
     assert.notEqual(
       document.activeElement,
-      actions(),
+      suspend(),
       "focus is in the dialog",
     );
     await click(document.querySelector('[data-slot="dialog-shell-secondary"]'));
@@ -299,10 +304,39 @@ test("Suspend, chosen from a person's actions menu, returns focus to that row's 
       "the Suspend dialog to close",
     );
     await settle();
-    assert.equal(
-      document.activeElement?.getAttribute("aria-label"),
-      "Actions for Priya Raman",
+    assert.equal(document.activeElement, suspend());
+    // Once suspended, Suspend… has become Reactivate…: focus goes to the person's row instead.
+    await click(suspend());
+    await until(
+      () => document.querySelector('[data-slot="admin-suspend"] input'),
+      "the Suspend dialog again",
     );
+    await act(async () => {
+      const input = document.querySelector('[data-slot="admin-suspend"] input');
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set.call(input, "Left the team");
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await until(
+      () =>
+        !document.querySelector('[data-slot="dialog-shell-primary"]')?.disabled,
+      "the fresh read",
+    );
+    await click(document.querySelector('[data-slot="dialog-shell-primary"]'));
+    await until(
+      () => document.querySelector('[data-slot="admin-suspend"]') === null,
+      "the Suspend dialog to close after suspending",
+    );
+    await settle();
+    assert.equal(suspend(), null);
+    assert.ok(
+      document.querySelector(
+        '[data-slot="admin-user-panel"] [data-user-action="reactivate"]',
+      ),
+    );
+    assert.equal(document.activeElement, opener());
   } finally {
     await view.unmount();
   }

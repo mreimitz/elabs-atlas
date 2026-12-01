@@ -169,18 +169,25 @@ export { SignInMethodsProvider } from "../../../src/managed/sign-in/sign-in-meth
 export { toast } from "@elabs-ai/components-ui";
 export { cancelInvitationRefusal } from "../../../src/managed/admin/users-tab";
 export {
-  StatusPill,
+  LastSignIn,
   TABLE_LABELS,
   UserTableRow,
   UsersTable,
-  ROW_MENU_SIDE_OFFSET,
   formatDay,
+  signInDot,
 } from "../../../src/managed/admin/users-table";
 export {
+  PANEL_LABELS,
+  UserPanel,
+} from "../../../src/managed/admin/users-panel";
+export {
+  chipCount,
+  chipCounts,
+  chipServerStatus,
   filterUsers,
   foldersLeftBy,
+  matchesNeedle,
   personStatus,
-  serverStatus,
   sortUsers,
 } from "../../../src/managed/admin/users-model";
 export {

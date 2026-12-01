@@ -3751,9 +3751,9 @@ async function adminWalk(browser, origin, bea) {
   // DG-190: Updates and GitHub backup need the deployment's operations service, which this one
   // does not have (the server answers its route 404): neither tab is offered.
   check(
-    "Alex: Settings adds Users (Roles and Folder handover are its table), Statistics, Feedback (DG-308), Announcements (DG-312) and Audit (DG-499), and no Updates or GitHub backup tab",
+    "Alex: Settings adds Users (Roles and Folder handover are its table), Statistics, Feedback (DG-308), Announcements (DG-312), Sign-in (the single sign-on settings, DG-399) and Audit (DG-499), and no Updates or GitHub backup tab",
     names.join("|") ===
-      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Audit",
+      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit",
     names.join("|"),
   );
   await verify("Alex: Settings shows no red error text", async () => {

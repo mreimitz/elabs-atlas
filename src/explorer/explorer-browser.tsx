@@ -84,10 +84,12 @@ import {
   ITEM_ATTR,
   ItemCard,
   ItemIcon,
+  ItemSharedMark,
   itemTime,
   useCountWhenVisible,
   useFolderCount,
   useItemFacts,
+  useItemSharing,
   type ItemProps,
 } from "./explorer-item-parts";
 import { EXPLORER_LABELS, SORT_KEY_LABELS } from "./explorer-labels";
@@ -1098,6 +1100,7 @@ function ItemRow({
   const countRef = useCountWhenVisible<HTMLTableRowElement>(item, ref);
   const { dragProps, dropping, dropProps } = useItemDrag(item);
   const entries = useItemEntries(item);
+  const sharing = useItemSharing(item);
   // A folder's kind says how many items it holds once that is known, as its card does.
   const kind =
     item.kind === "folder" ? EXPLORER_LABELS.folderSummary(count) : facts.kind;
@@ -1122,7 +1125,8 @@ function ItemRow({
           <span className="truncate font-medium" title={facts.name}>
             {facts.name}
           </span>
-          {facts.restricted ? (
+          {/* DG-508: in Personal the restricted lock gives way to the shared mark. */}
+          {facts.restricted && !sharing.personal ? (
             <Lock
               aria-label={EXPLORER_LABELS.restricted}
               className="size-3.5 shrink-0"
@@ -1134,6 +1138,7 @@ function ItemRow({
               className="size-3.5 shrink-0"
             />
           ) : null}
+          <ItemSharedMark item={item} mark={sharing.mark} />
           {/* DG-319: its first tags beside the name, on one line; the name truncates first. */}
           <TagList
             tags={itemTags(item)}

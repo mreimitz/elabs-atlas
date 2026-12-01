@@ -134,7 +134,13 @@ import {
   setDragging,
   type DragItem,
 } from "./drop-move";
-import { useFolderActions, type FolderActions } from "./folder-actions";
+import {
+  documentRequests,
+  folderRequests,
+  useFolderActions,
+  type FolderActions,
+} from "./folder-actions";
+import { SharedMark, sharedMark } from "./shared-mark";
 import { DROP_HIGHLIGHT, useFolderDrop } from "./folder-drop";
 import {
   MenuEntryItems,
@@ -162,6 +168,7 @@ import {
 import { homeMenuHandlers } from "./home-menu-handlers"; // DG-315
 import { approvesOwnProposal, withProposeLabel } from "./self-approval"; // DG-315
 import { NAV_LABELS } from "./nav-labels";
+import { openAction } from "./action-host";
 import {
   NAV_AREA_ICONS,
   NAV_AREA_LABELS,
@@ -446,6 +453,24 @@ function StatusRow({
       </button>
     </div>
   );
+}
+
+/**
+ * The end padding of a tree row's button: room for what sits over its end (the "…" button, a
+ * colleague's avatar, DG-508's shared mark, wider with "+N").
+ */
+function markPadding(
+  hasMenu: boolean,
+  hasOwner: boolean,
+  mark: { extra: number | null } | null,
+): string | false {
+  if (mark) {
+    const wide = mark.extra !== null;
+    if (hasMenu) return wide ? "pe-16" : "pe-14";
+    return wide ? "pe-10" : "pe-8";
+  }
+  if (hasMenu && hasOwner) return "pe-14";
+  return (hasMenu || hasOwner) && "pe-8";
 }
 
 const MENU_BUTTON =
@@ -1174,6 +1199,10 @@ function FolderNode({
     if (current) nameRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [current]);
   const FolderIcon = navFolderIcon(folder);
+  // DG-508: in Personal the shared folder carries the shared mark, and the lock goes ("restricted"
+  // there says nothing: the Personal root itself is restricted); Shared and Public keep the lock.
+  const inPersonal = own.personal === true;
+  const mark = inPersonal ? sharedMark(folder.sharing) : null;
   // Show in Explorer shows a project or a product without sub-products selected in its folder
   // (one item, DG-315).
   const show = useShowInExplorer(
@@ -1251,7 +1280,7 @@ function FolderNode({
               className={cn(
                 "w-full ps-7 text-start",
                 // The "…" button and the owner's avatar sit over the row's end.
-                hasMenu && owner ? "pe-14" : (hasMenu || owner) && "pe-8",
+                markPadding(hasMenu, Boolean(owner), mark),
                 dropping && DROP_HIGHLIGHT,
               )}
               onKeyDown={(event) => {
@@ -1308,7 +1337,7 @@ function FolderNode({
                   {name}
                 </span>
                 {from ? <span className="sr-only"> ({from})</span> : null}
-                {folder.accessMode === "restricted" ? (
+                {folder.accessMode === "restricted" && !inPersonal ? (
                   <Lock
                     aria-label={NAV_LABELS.restricted}
                     className="ms-auto size-3.5 shrink-0"
@@ -1328,6 +1357,16 @@ function FolderNode({
                     ? NAV_LABELS.ownerCardPersonal
                     : NAV_LABELS.ownerCardFolder
                 }
+                className={cn(
+                  "absolute top-1 group-data-[collapsible=icon]:hidden",
+                  hasMenu ? "end-7" : "end-1",
+                )}
+              />
+            ) : null}
+            {mark ? (
+              <SharedMark
+                mark={mark}
+                onOpen={() => openAction(folderRequests.access(folder))}
                 className={cn(
                   "absolute top-1 group-data-[collapsible=icon]:hidden",
                   hasMenu ? "end-7" : "end-1",
@@ -1423,6 +1462,10 @@ function FolderContents({
           );
         // DG-157: only a Markdown document (kind "doc") has Media; a library entry does not.
         const media = draft !== null && doc.kind === "doc";
+        // DG-508: in Personal, an item shared on its own carries the mark ("+N" inside a shared
+        // folder); the private-draft lock stays.
+        const mark =
+          actions.personal === true && draft ? sharedMark(draft.sharing) : null;
         // DG-153: a document with a menu offers Show in Explorer first (its folder, it selected).
         const entries = menu
           ? [
@@ -1459,7 +1502,7 @@ function FolderContents({
               <RowButton
                 asChild
                 isActive={active}
-                className={cn(menu && "pe-8", media && "ps-7")}
+                className={cn(markPadding(menu, false, mark), media && "ps-7")}
               >
                 <a
                   href={toHash({
@@ -1515,6 +1558,17 @@ function FolderContents({
                   ) : null}
                 </a>
               </RowButton>
+              {mark && draft ? (
+                <SharedMark
+                  mark={mark}
+                  onOpen={() => openAction(documentRequests.access(draft))}
+                  className={cn(
+                    "absolute group-data-[collapsible=icon]:hidden",
+                    top ? "top-1" : "top-0.5",
+                    menu ? "end-7" : "end-1",
+                  )}
+                />
+              ) : null}
               {menu ? (
                 <RowActionsMenu onOpen={readWatch}>
                   <DropdownMenuTrigger asChild>

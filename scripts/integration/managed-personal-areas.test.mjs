@@ -1517,4 +1517,176 @@ test("Personal and Shared areas on PostgreSQL", async (t) => {
       assert.deepEqual(teamList.json.items, []);
     },
   );
+  await t.test(
+    "DG-508: Personal listings carry the sharing summary, named by one people read",
+    async () => {
+      const olive = await employee("Olive"),
+        dana = await employee("Dana"),
+        priya = await employee("Priya"),
+        max = await employee("Max"),
+        sam = await employee("Sam");
+      // Read services over the same store that count the batched name reads.
+      let nameReads = 0;
+      const bound = (target) =>
+        new Proxy(target, {
+          get(object, key) {
+            const value = Reflect.get(object, key, object);
+            return typeof value === "function" ? value.bind(object) : value;
+          },
+        });
+      const counted = createManagedReadServices({
+        ...settings,
+        store: {
+          read: (fn) =>
+            store.read((tx) =>
+              fn(
+                new Proxy(tx, {
+                  get(object, key) {
+                    const value = Reflect.get(object, key, object);
+                    if (key !== "readModels")
+                      return typeof value === "function"
+                        ? value.bind(object)
+                        : value;
+                    return new Proxy(value, {
+                      get(models, name) {
+                        const inner = Reflect.get(models, name, models);
+                        if (name !== "subjects")
+                          return typeof inner === "function"
+                            ? inner.bind(models)
+                            : inner;
+                        return {
+                          ...bound(inner),
+                          displayNames: (input) => {
+                            nameReads++;
+                            return inner.displayNames(input);
+                          },
+                        };
+                      },
+                    });
+                  },
+                }),
+              ),
+            ),
+        },
+      });
+      const root = (await ensure(olive)).value;
+      const plan = (await child(olive, root.id, "Plan", "inherited")).value;
+      const extra = (await child(olive, plan.id, "Extra", "inherited")).value;
+      const quiet = (await child(olive, root.id, "Quiet", "inherited")).value;
+      await setGrants(
+        olive,
+        plan.id,
+        [olive],
+        [
+          grant(olive, "folder-owner"),
+          grant(dana, "reader"),
+          grant(priya, "reader"),
+          grant(max, "reader"),
+        ],
+        "inherited",
+      );
+      await setGrants(
+        olive,
+        extra.id,
+        [olive],
+        [grant(olive, "folder-owner"), grant(sam, "reader")],
+        "inherited",
+      );
+      const yaml = 'diagram: "1"\nnodes:\n  - id: a\nedges: []\n';
+      const created = await post("/api/v1/documents", olive, {
+        folderId: plan.id,
+        title: "Plan overview",
+        kind: "diagram",
+        yaml,
+        schemaVersion: "1",
+        dependencySelections: [],
+      });
+      assert.equal(created.status, 201, created.body);
+
+      // The Personal area: one name read for the root and every child.
+      const area = await counted.personal({
+        actor: olive.actor,
+        position: null,
+        limit: 10,
+      });
+      assert.equal(nameReads, 1);
+      const byId = new Map(area.items.map((item) => [item.id, item]));
+      for (const item of area.items) validateManagedModel("Folder", item);
+      // The names are two distinct people of the item, its own grants before
+      // inherited ones. Which two of equal standing is not asserted: the store
+      // orders grants by id, not by when they were added.
+      const folderPeople = ["Dana", "Priya", "Max"];
+      const twoOf = (sharing, first, rest) => {
+        const { names, ...counts } = sharing;
+        assert.equal(names.length, 2, JSON.stringify(names));
+        assert.notEqual(names[0], names[1]);
+        assert.ok(first.includes(names[0]), JSON.stringify(names));
+        assert.ok(rest.includes(names[1]), JSON.stringify(names));
+        return counts;
+      };
+      assert.deepEqual(area.root.value.sharing, {
+        people: 0,
+        everyone: false,
+        own: 0,
+        inherited: false,
+      });
+      assert.deepEqual(
+        twoOf(byId.get(plan.id).sharing, folderPeople, folderPeople),
+        { people: 3, everyone: false, own: 3, inherited: false },
+      );
+      assert.equal(byId.get(quiet.id).sharing.people, 0);
+      assert.equal(byId.get(quiet.id).sharing.names, undefined);
+
+      // The flat folder list: again one read; Extra adds Sam of its own.
+      const all = await counted.scan({
+        actor: olive.actor,
+        collection: "folders",
+        filters: {},
+        position: null,
+        limit: 100,
+      });
+      assert.equal(nameReads, 2);
+      assert.deepEqual(
+        twoOf(
+          all.items.find((f) => f.id === extra.id).sharing,
+          ["Sam"],
+          folderPeople,
+        ),
+        { people: 4, everyone: false, own: 1, inherited: true },
+      );
+
+      // A folder's documents: a shared draft inherits the folder's people.
+      const docs = await counted.scan({
+        actor: olive.actor,
+        collection: "documents",
+        filters: { folderId: plan.id },
+        position: null,
+        limit: 100,
+      });
+      assert.equal(nameReads, 3);
+      assert.deepEqual(
+        twoOf(docs.items[0].sharing, folderPeople, folderPeople),
+        { people: 3, everyone: false, own: 0, inherited: true },
+      );
+
+      // Over HTTP: the owner's Personal answer carries it; a reader who may
+      // not change the sharing never sees it.
+      const personal = await get("/api/v1/personal", olive);
+      assert.equal(personal.status, 200, personal.body);
+      validateManagedModel("PersonalArea", personal.json);
+      assert.deepEqual(
+        twoOf(
+          personal.json.children.items.find((f) => f.id === plan.id).sharing,
+          folderPeople,
+          folderPeople,
+        ),
+        { people: 3, everyone: false, own: 3, inherited: false },
+      );
+      const asReader = await get(`/api/v1/folders/${plan.id}`, dana);
+      assert.equal(asReader.status, 200, asReader.body);
+      assert.equal(asReader.json.sharing, undefined);
+      const asOwner = await get(`/api/v1/folders/${plan.id}`, olive);
+      assert.equal(asOwner.json.sharing.people, 3);
+    },
+  );
 });

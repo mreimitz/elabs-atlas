@@ -13,8 +13,9 @@ import { inputObject } from "./schemas.mjs";
 // (activity verb recent with kind and by) to 4.18.0, DG-488 (inbox verbs needs and since, the
 // Home reads) to 4.19.0, DG-481 (find search ranked, with each item's match, facts and
 // evidence, a stage and a hint) to 4.20.0, DG-504 (folder_create, comment_create, comment_reply
-// and story's creates pass their idempotencyKey to the service the HTTP route keys) to 4.21.0.
-export const MCP_CONTRACT_VERSION = "4.21.0";
+// and story's creates pass their idempotencyKey to the service the HTTP route keys) to 4.21.0, DG-508 (workspace_tree, personal_get,
+// folder_list, folder_get and document_list carry each item's sharing summary) to 4.22.0.
+export const MCP_CONTRACT_VERSION = "4.22.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

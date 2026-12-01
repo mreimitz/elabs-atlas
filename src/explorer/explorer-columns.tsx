@@ -36,8 +36,10 @@ import { catalogItemHref, useBrowserListing } from "./explorer-catalog";
 import {
   ITEM_ATTR,
   ItemIcon,
+  ItemSharedMark,
   useCountWhenVisible,
   useItemFacts,
+  useItemSharing,
 } from "./explorer-item-parts";
 import {
   columnFocusId,
@@ -487,6 +489,7 @@ function ColumnRow({
   onActivate: () => void;
 }) {
   const facts = useItemFacts(item);
+  const sharing = useItemSharing(item);
   // A folder row in view loads its contents as a card or list row does, so the detail panel
   // and the next column have them at hand (the row itself shows no count).
   const countRef = useCountWhenVisible<HTMLDivElement>(item);
@@ -521,12 +524,13 @@ function ColumnRow({
         <span className="shrink-0 text-xs text-muted-foreground">
           <ViewCount documentId={documentIdOf(item)} />
         </span>
-        {facts.restricted ? (
+        {facts.restricted && !sharing.personal ? (
           <Lock
             aria-label={EXPLORER_LABELS.restricted}
             className="size-3.5 shrink-0"
           />
         ) : null}
+        <ItemSharedMark item={item} mark={sharing.mark} />
         {opensColumn(item) ? (
           <ChevronRight
             aria-hidden="true"

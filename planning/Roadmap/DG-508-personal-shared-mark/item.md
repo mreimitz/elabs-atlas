@@ -20,9 +20,9 @@ Owner, 2026-11-30: there is no way to see in Personal, at folder and document le
 
 ## Milestones
 
-- [ ] Server: a per-item sharing summary (shared or not, count of extra people) in the folder listing, inside the existing policy checks
-- [ ] Side bar and explorer show the mark, the folder header line and +N; a walk check covers a shared folder and an item with its own extra people
-- [ ] MCP: the listing tools return the same sharing summary; docs/managed-mcp.md rows and contract version bumped
+- [x] Server: a per-item sharing summary (shared or not, count of extra people) in the folder listing, inside the existing policy checks
+- [x] Side bar and explorer show the mark, the folder header line and +N; a walk check covers a shared folder and an item with its own extra people
+- [x] MCP: the listing tools return the same sharing summary; docs/managed-mcp.md rows and contract version bumped
 
 ## Linked research
 

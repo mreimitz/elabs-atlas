@@ -35,6 +35,7 @@ import { watchFolderCount } from "./explorer-count-loads";
 import {
   catalogFolderKind,
   folderItemCount,
+  inPersonalArea,
   itemFacts,
   itemTags,
   type ExplorerItem,
@@ -42,6 +43,13 @@ import {
   type ItemFacts,
 } from "./explorer-items";
 import { useProposedRevisions } from "./explorer-proposed";
+import { openAction } from "../managed/action-host";
+import { documentRequests, folderRequests } from "../managed/folder-actions";
+import {
+  SharedMark,
+  sharedMark,
+  type SharedMarkModel,
+} from "../managed/shared-mark";
 import { EXPLORER_LABELS } from "./explorer-labels";
 import { explorerActions } from "./explorer-store";
 import { ItemActionsMenu } from "./item-actions-menu";
@@ -81,6 +89,61 @@ export function useItemFacts(item: ExplorerItem): ItemFacts {
   // DG-154: a draft waiting in Reviews reads Proposed (`explorer-proposed.ts`).
   const proposed = useProposedRevisions(item.kind === "document");
   return itemFacts(item, session?.subject.id ?? null, proposed);
+}
+
+/**
+ * DG-508: an item's place in Personal. `personal`: it sits in the person's Personal area, where
+ * the restricted lock is not shown (private is the normal state there); `mark`: the shared mark
+ * its row or card shows (only on the folder or item shared on itself), `null` for none.
+ */
+export function useItemSharing(item: ExplorerItem): {
+  personal: boolean;
+  mark: SharedMarkModel | null;
+} {
+  const known = useKnownFolders();
+  const personalRootId = useManagedNav((s) =>
+    s.personal.area?.status === "ready" ? s.personal.area.root.id : null,
+  );
+  const folderId =
+    item.kind === "folder"
+      ? item.folder.id
+      : item.kind === "document"
+        ? (item.draft?.folderId ?? null)
+        : null;
+  const personal = inPersonalArea(folderId, known, personalRootId);
+  if (!personal) return { personal, mark: null };
+  const sharing =
+    item.kind === "folder"
+      ? item.folder.sharing
+      : item.kind === "document"
+        ? item.draft?.sharing
+        : undefined;
+  return { personal, mark: sharedMark(sharing) };
+}
+
+/** DG-508: the item's shared mark, opening its access dialog. */
+export function ItemSharedMark({
+  item,
+  mark,
+  className,
+}: {
+  item: ExplorerItem;
+  mark: SharedMarkModel | null;
+  className?: string;
+}) {
+  if (!mark) return null;
+  const open = () => {
+    if (item.kind === "folder") openAction(folderRequests.access(item.folder));
+    else if (item.kind === "document" && item.draft)
+      openAction(documentRequests.access(item.draft));
+  };
+  return (
+    <SharedMark
+      mark={mark}
+      onOpen={open}
+      className={cn("h-5 hover:bg-accent", className)}
+    />
+  );
 }
 
 /** A contract `date-time` as the explorer shows it (date and time), `null` when unknown. */
@@ -204,6 +267,7 @@ export function ItemCard({
   const countRef = useCountWhenVisible<HTMLDivElement>(item, ref);
   const { dragProps, dropping, dropProps } = useItemDrag(item);
   const entries = useItemEntries(item);
+  const sharing = useItemSharing(item);
   const summary =
     item.kind === "catalog-entry" ? catalogEntrySummary(item.entry) : "";
   // A product folder's one-line summary goes under its name (owner decision 2026-10-31).
@@ -225,7 +289,7 @@ export function ItemCard({
         {EXPLORER_LABELS.privateDraft}
       </Badge>
     ) : null,
-    facts.restricted ? (
+    facts.restricted && !sharing.personal ? (
       <Badge key="restricted" variant="secondary">
         <Lock aria-hidden="true" className="size-3" />
         {EXPLORER_LABELS.restricted}
@@ -338,7 +402,16 @@ export function ItemCard({
           <ViewCount documentId={documentIdOf(item)} separator />
         </Text>
       }
-      action={actions}
+      action={
+        sharing.mark ? (
+          <span className="flex shrink-0 items-center">
+            <ItemSharedMark item={item} mark={sharing.mark} />
+            {actions}
+          </span>
+        ) : (
+          actions
+        )
+      }
     />
   );
 }

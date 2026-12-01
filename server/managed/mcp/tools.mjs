@@ -1258,6 +1258,8 @@ export function createManagedTools({
           headRevisionId: document.headRevisionId,
           publicationId: document.publicationId,
           access: document.canEdit === false ? "viewer" : "author",
+          // DG-508: who else can open it, for whoever may change that.
+          ...(document.sharing ? { sharing: document.sharing } : {}),
         });
     for (const item of library) {
       const known = documents.get(item.id);
@@ -1326,6 +1328,7 @@ export function createManagedTools({
       const known = byId.get(folder.id);
       if (known) {
         if (folder.ownerDisplay) known.owner = folder.ownerDisplay;
+        if (folder.sharing && !known.sharing) known.sharing = folder.sharing;
         continue;
       }
       byId.set(folder.id, {
@@ -1337,6 +1340,8 @@ export function createManagedTools({
         ...(folder.slot ? { slot: folder.slot } : {}),
         // DG-260: a project folder carries its project's profile.
         ...(folder.profile ? { profile: folder.profile } : {}),
+        // DG-508: who else can open it, for whoever may change that.
+        ...(folder.sharing ? { sharing: folder.sharing } : {}),
         // DG-256 (RS-22 contract §11): a product folder is marked.
         ...(folder.product
           ? {
@@ -1472,7 +1477,7 @@ export function createManagedTools({
       example: {},
       title: "Personal area",
       description:
-        "The person's own Personal area: its root folder with etag and one page of its subfolders (created on first use). List its documents with document_list and folderId.",
+        "The person's own Personal area: its root folder with etag and one page of its subfolders (created on first use). List its documents with document_list and folderId. Items the person may share carry sharing {people, everyone, own, inherited, names?}: who else can open it (own: grants on the item itself; names: its first two people; groups unnamed).",
       properties: paging(),
       // DG-343: not read-only: the first call creates the Personal area.
       annotations: CREATES_PERSONAL_AREA,
@@ -1542,7 +1547,7 @@ export function createManagedTools({
       example: {},
       title: "List folders",
       description:
-        "One page of every folder the person can read, at any depth. parentId gives the tree (null: a top folder, or a parent they cannot see).",
+        "One page of every folder the person can read, at any depth. parentId gives the tree (null: a top folder, or a parent they cannot see). Items the person may share carry sharing {people, everyone, own, inherited, names?}: who else can open it (own: grants on the item itself; names: its first two people; groups unnamed).",
       properties: paging(),
       run: ({ actor, args }) =>
         pageOf(reads, actor, "folders.list", {}, args, ({ position, limit }) =>

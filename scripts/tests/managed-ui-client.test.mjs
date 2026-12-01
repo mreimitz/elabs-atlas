@@ -224,6 +224,39 @@ test("DG-300: a Shared item with its placement parses (the Shared listing is not
   }
 });
 
+test("DG-508: a listed item's sharing summary parses, and a summary the contract refuses is refused", () => {
+  const sharing = {
+    people: 3,
+    everyone: false,
+    own: 2,
+    inherited: true,
+    names: ["Dana", "Priya"],
+  };
+  const body = { ...folder(), sharing };
+  assert.equal(managedValidator("Folder")(body), true);
+  assert.deepEqual(guards.parseFolder(body).sharing, sharing);
+  const counts = { people: 0, everyone: true, own: 1, inherited: false };
+  assert.deepEqual(
+    guards.parseFolder({ ...folder(), sharing: counts }).sharing,
+    counts,
+  );
+  for (const bad of [
+    { ...sharing, names: [] },
+    { ...sharing, names: ["a", "b", "c"] },
+    { ...sharing, names: [""] },
+    { ...sharing, people: -1 },
+    { ...sharing, picks: ["x"] },
+    { people: 1, everyone: false, own: 1 },
+  ]) {
+    const refusedBody = { ...folder(), sharing: bad };
+    assert.equal(managedValidator("Folder")(refusedBody), false);
+    assert.throws(
+      () => guards.parseFolder(refusedBody),
+      guards.ManagedResponseError,
+    );
+  }
+});
+
 test("one canonical lowercase UUID rule for guards, client and route", async () => {
   const upper = folder();
   upper.id = upper.id.replace(/0/g, "A").replace(/^A/, "a").toUpperCase();
@@ -330,6 +363,8 @@ test("guards pin each object's exact key set to the contract", () => {
       "sharedPlacement",
       // DG-319: the item's tags.
       "tags",
+      // DG-508: the sharing summary, for whoever may change its sharing.
+      "sharing",
     ],
     Document: [
       "publishedAs",
@@ -341,6 +376,8 @@ test("guards pin each object's exact key set to the contract", () => {
       "sharedPlacement",
       // DG-319: the item's tags.
       "tags",
+      // DG-508: the sharing summary, for whoever may change its sharing.
+      "sharing",
     ],
     Revision: ["author"],
     DeletedDocumentItem: ["updatedAt"],

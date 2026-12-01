@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.50.0",
+    "version": "1.51.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -30275,9 +30275,50 @@
         ],
         "additionalProperties": false
       },
+      "SharingSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["people", "everyone", "own", "inherited"],
+        "description": "DG-508: who else can open this item, for whoever may change its sharing (the access dialog's own rule: a folder owner, or a document's folder owner or Co-owner). Computed from the grants the item's own policy check loaded: its own grants and those it inherits up to its restricted boundary. The caller's own grant never counts; a group counts once.",
+        "properties": {
+          "people": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Distinct people and groups other than the caller who can open the item; Everyone signed in is not counted."
+          },
+          "everyone": {
+            "type": "boolean",
+            "description": "Whether Everyone signed in can open the item."
+          },
+          "own": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "People, groups and Everyone signed in granted on the item itself, other than the caller (the \"+N\" of an item inside a shared folder)."
+          },
+          "inherited": {
+            "type": "boolean",
+            "description": "Whether anyone other than the caller reaches the item through a parent folder."
+          },
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "description": "The display names of the item's first two people other than the caller (its own grants first), read once per response from Atlas's people records; groups are never named (they count in `people`). Absent when nobody is named or that read failed."
+          }
+        }
+      },
       "Folder": {
         "type": "object",
         "properties": {
+          "sharing": {
+            "$ref": "#/components/schemas/SharingSummary",
+            "description": "DG-508: who else can open this item. Present on the Personal area, folder and folder list responses (and their MCP tools) only when the caller may change the item's sharing; absent otherwise."
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -30650,6 +30691,10 @@
       "Document": {
         "type": "object",
         "properties": {
+          "sharing": {
+            "$ref": "#/components/schemas/SharingSummary",
+            "description": "DG-508: who else can open this item. Present on document list responses (and their MCP tools) only when the caller may change the item's sharing; absent otherwise."
+          },
           "tags": {
             "type": "array",
             "items": {
@@ -49167,7 +49212,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.21.0"
+      "version": "4.22.0"
     },
     "limits": {
       "bodyBytes": 4259840,

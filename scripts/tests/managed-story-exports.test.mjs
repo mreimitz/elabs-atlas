@@ -2166,7 +2166,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // without Google.
   // 1.49.0 (DG-401) email and password name the first administrator.
   // 1.50.0 (DG-504 milestone 2) the optional Idempotency-Key of the five creates.
-  assert.equal(contract.info.version, "1.50.0");
+  // 1.51.0 (DG-508) the sharing summary on listed folders and documents.
+  assert.equal(contract.info.version, "1.51.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

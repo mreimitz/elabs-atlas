@@ -93400,6 +93400,208 @@ async function setupPasswordWalk(browser) {
   }
 }
 
+/**
+ * DG-508 (owner decision 4, 2026-11-30): the shared mark in Personal. The administrator shares a
+ * folder in Personal with Chris, gives one diagram in it Dana of its own, and leaves a second
+ * one shared only through the folder. The side bar marks the folder (no restricted lock), the
+ * mark opens the folder's access dialog, and the explorer says "Shared with 1" once in its
+ * header, marks the diagram "+1" and leaves the other diagram unmarked.
+ */
+async function personalSharedMarkWalk(
+  origin,
+  { admin: owner, adminName: ownerName, readerName, extraName },
+) {
+  const by = ownerName.split(" ")[0];
+  const suffix = randomUUID().slice(0, 8);
+  const folderName = `DG-508 shared ${suffix}`;
+  const extraTitle = `DG-508 extra ${suffix}`;
+  const plainTitle = `DG-508 folder only ${suffix}`;
+  const session = (await sessionStatus(owner)).body;
+  const rootId = await personalRootId(owner);
+  const principal = (displayName) =>
+    folderPrincipal(owner, rootId, displayName);
+  const self = await principal(session?.subject?.displayName ?? ownerName);
+  const reader = await principal(readerName);
+  const extra = await principal(extraName);
+  check(
+    `Setup: ${by}'s principal search finds ${by}, ${readerName} and ${extraName}`,
+    Boolean(self && reader && extra),
+  );
+  const shared = await api(owner, "POST", "/api/v1/folders", {
+    parentId: rootId,
+    name: folderName,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [
+      { principal: self, role: "folder-owner" },
+      { principal: reader, role: "reader" },
+    ],
+  });
+  const folderId = shared.body?.id;
+  const diagram = (title) =>
+    apiAgain(owner, "POST", "/api/v1/documents", {
+      folderId,
+      title,
+      kind: "diagram",
+      yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - id: a\n`,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+  const extraDoc = await diagram(extraTitle);
+  const plainDoc = await diagram(plainTitle);
+  const extraId = extraDoc.body?.id;
+  const plainId = plainDoc.body?.id;
+  const before = await api(owner, "GET", `/api/v1/documents/${extraId}/access`);
+  const own = await api(
+    owner,
+    "PUT",
+    `/api/v1/documents/${extraId}/access`,
+    { grants: [{ principal: extra, role: "reader" }] },
+    { "If-Match": before.etag },
+  );
+  check(
+    `Setup: ${by} shares "${folderName}" in Personal with ${readerName}, and "${extraTitle}" in it with ${extraName} too`,
+    shared.status === 201 &&
+      extraDoc.status === 201 &&
+      plainDoc.status === 201 &&
+      own.status === 200,
+    `${outcome(shared)}, ${outcome(extraDoc)}, ${outcome(plainDoc)}, ${outcome(own)}`,
+  );
+  // The listing carries the summary the marks read: the folder shared on itself, the extra
+  // diagram with one of its own beside the folder's, the other through the folder only.
+  // A diagram in a shared folder is a shared draft, not a private one: read both views.
+  const listed = [];
+  for (const view of ["mine", "shared-drafts"])
+    listed.push(
+      ...((
+        await allItems(
+          owner,
+          `/api/v1/documents?view=${view}&folderId=${folderId}`,
+        )
+      ).items ?? []),
+    );
+  const summaryOf = (id) =>
+    listed.find((doc) => doc.id === id)?.sharing ?? null;
+  const folderRead = await api(owner, "GET", `/api/v1/folders/${folderId}`);
+  check(
+    `${by}: the listing says the folder is shared with 1 on itself, "${extraTitle}" has 1 of its own of 2, "${plainTitle}" none of its own`,
+    folderRead.body?.sharing?.people === 1 &&
+      folderRead.body?.sharing?.own === 1 &&
+      summaryOf(extraId)?.people === 2 &&
+      summaryOf(extraId)?.own === 1 &&
+      summaryOf(extraId)?.inherited === true &&
+      summaryOf(plainId)?.own === 0 &&
+      summaryOf(plainId)?.inherited === true,
+    JSON.stringify({
+      folder: folderRead.body?.sharing,
+      extra: summaryOf(extraId),
+      plain: summaryOf(plainId),
+    }),
+  );
+
+  try {
+    await freshHome(owner, origin, ownerName);
+    await expandSidebar(owner);
+    const row = folderRow(owner, folderId).first();
+    const sidebar = owner.locator('[data-slot="sidebar-container"]');
+    const rowItem = sidebar
+      .locator("li", {
+        has: owner.locator(`[data-managed-folder="${folderId}"]`),
+      })
+      .last();
+    const folderMark = rowItem.locator('[data-shared-mark="shared"]').first();
+    await verify(
+      `${by}: the side bar marks "${folderName}" as shared, with ${readerName}'s name, and shows no restricted lock`,
+      async () => {
+        await expect(row).toBeVisible({ timeout: 30000 });
+        await expect(folderMark).toBeVisible({ timeout: 30000 });
+        await expect(folderMark).toHaveAttribute(
+          "aria-label",
+          `Shared with ${readerName}`,
+        );
+        await expect(
+          rowItem.getByLabel("Restricted folder", { exact: true }),
+        ).toHaveCount(0);
+      },
+    );
+    await folderMark.click();
+    const access = owner.getByRole("dialog", {
+      name: new RegExp(folderName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    });
+    await verify(
+      `${by}: the mark opens the folder's access dialog, listing ${readerName}`,
+      async () => {
+        await expect(access).toBeVisible({ timeout: 30000 });
+        await expect(
+          access.locator('[data-slot="managed-grant"]', {
+            hasText: readerName,
+          }),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    await shot(owner, "personal-shared-mark-access");
+    await owner.keyboard.press("Escape");
+    await expect(access).toBeHidden({ timeout: 30000 });
+
+    await row.hover();
+    await sidebar
+      .getByRole("button", { name: `Actions for folder ${folderName}` })
+      .click();
+    await owner.getByRole("menuitem", { name: "Show in Explorer" }).click();
+    await showsFolder(owner, folderName);
+    await chooseLayout(owner, "List view");
+    const listRow = (id) =>
+      owner.locator(`${EXPLORER_BROWSER} tr[data-explorer-item="${id}"]`);
+    await verify(
+      `${by} (explorer): the header says "Shared with 1" once; "${extraTitle}" is marked +1 with ${extraName}'s name, "${plainTitle}" carries no mark`,
+      async () => {
+        const header = owner.locator(`${EXPLORER} [data-shared-header]`);
+        await expect(header).toHaveCount(1, { timeout: 30000 });
+        await expect(header).toHaveText("Shared with 1");
+        const extraMark = listRow(extraId).locator(
+          '[data-shared-mark="extra"]',
+        );
+        await expect(extraMark).toBeVisible({ timeout: 30000 });
+        await expect(extraMark).toHaveText("+1");
+        await expect(extraMark).toHaveAttribute(
+          "aria-label",
+          new RegExp(`^\\+1 of its own\\. Shared with .*${extraName}`),
+        );
+        await expect(listRow(plainId)).toBeVisible();
+        await expect(
+          listRow(plainId).locator("[data-shared-mark]"),
+        ).toHaveCount(0);
+      },
+    );
+    await shot(owner, "personal-shared-mark-explorer");
+    await closeExplorer(owner);
+  } finally {
+    for (const id of [extraId, plainId].filter(Boolean)) {
+      const now = await api(owner, "GET", `/api/v1/documents/${id}`);
+      await api(owner, "DELETE", `/api/v1/documents/${id}`, undefined, {
+        "If-Match": now.etag,
+      });
+    }
+    if (folderId) {
+      const ended = await api(
+        owner,
+        "DELETE",
+        `/api/v1/folders/${folderId}`,
+        undefined,
+        {
+          "If-Match": (await api(owner, "GET", `/api/v1/folders/${folderId}`))
+            .etag,
+        },
+      );
+      check(
+        `Cleanup: ${by} deletes "${folderName}"`,
+        ended.status === 200 || ended.status === 204,
+        outcome(ended),
+      );
+    }
+  }
+}
+
 function walkSteps(origin) {
   const step = (fn, run, needs) => ({ name: fn.name, run, needs });
   const chris = async (w) => ({
@@ -94174,6 +94376,16 @@ function walkSteps(origin) {
     // share at the top, New folder…, drag, Move in Shared with me…, Delete folder… returns it to
     // the top; no remove entry; the administrator never sees his folder.
     adminAndReader(sharedWithMeTreeWalk),
+    // DG-508: in Personal, the shared folder carries the shared mark (it opens the access
+    // dialog), the explorer's header says "Shared with N" once, an item with people of its own
+    // shows "+N", one shared only through its folder nothing.
+    step(personalSharedMarkWalk, async (w) =>
+      personalSharedMarkWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+        extraName: (await dana(w))[1],
+      }),
+    ),
     // DG-284: reading a composed document: one heading index in Web, Contents and the phone
     // tree; the place kept across Web, Pages and tabs; table regions, Page X of Y, Fit width.
     admin(workspaceReadingWalk),

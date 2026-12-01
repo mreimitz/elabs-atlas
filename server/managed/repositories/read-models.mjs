@@ -2888,6 +2888,28 @@ export function readModelRepositories(
         return subject(v.id, v.tenantId);
       },
       /**
+       * DG-508: the display names of up to 200 people of one tenant by
+       * object id, in ONE statement (a listing's sharing names): a person's
+       * own Atlas name (`subject_profiles`) else the directory name the
+       * subject carries, at most 256 characters. A `Map` of lower-case
+       * object id to name; anyone without a subject is left out.
+       */
+      async displayNames({ tenantId, objectIds }) {
+        uuid(tenantId);
+        if (!Array.isArray(objectIds) || objectIds.length > 200)
+          throw new TypeError("objectIds");
+        objectIds.forEach(uuid);
+        const names = new Map();
+        if (!objectIds.length) return names;
+        const { rows } = await tx.query(
+          "SELECT s.object_id,left(COALESCE(p.display_name,s.display_name),256) AS name FROM subjects s LEFT JOIN subject_profiles p ON p.tenant_id=s.tenant_id AND p.subject_id=s.id WHERE s.tenant_id=$1 AND s.object_id=ANY($2::uuid[])",
+          [tenantId, objectIds],
+        );
+        for (const row of rows)
+          names.set(String(row.object_id).toLowerCase(), row.name);
+        return names;
+      },
+      /**
        * DG-337: the session recheck's two reads in one statement
        * (`SESSION_SUBJECT_SQL`): the session row exactly as the identity
        * repository's `sessions.getValid({id, version, now})` returns it

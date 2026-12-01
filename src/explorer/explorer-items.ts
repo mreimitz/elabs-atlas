@@ -608,6 +608,22 @@ export function resolveExplorerFolder(
     : null;
 }
 
+/**
+ * DG-508: whether the folder `folderId` is in the person's Personal area (its root or below it),
+ * where a shared item carries the shared mark and the restricted lock gives way to it.
+ */
+export function inPersonalArea(
+  folderId: string | null | undefined,
+  known: readonly ManagedFolder[],
+  personalRootId: string | null,
+): boolean {
+  if (!folderId || personalRootId === null) return false;
+  const folder = known.find((f) => f.id === folderId);
+  return folder
+    ? explorerBreadcrumb(folder, known).some((f) => f.id === personalRootId)
+    : false;
+}
+
 /** The folder's path from its area root down to itself (the parents the caller can read). */
 export function explorerBreadcrumb(
   folder: ManagedFolder,

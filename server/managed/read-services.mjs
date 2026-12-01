@@ -42,6 +42,11 @@ import {
 } from "./folder-services.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import {
+  documentSharing,
+  folderSharing,
+  nameSharing,
+} from "./sharing-summary.mjs";
+import {
   curatedRootSlot,
   CURATED_ROOT_SLOTS,
   DESIGN_AREA_CHILDREN,
@@ -1104,6 +1109,30 @@ export function createManagedReadServices(config) {
     await attachProfiles(tx, actor, page.items ?? []);
     return page;
   }
+  /**
+   * DG-508: `dto` with the sharing summary of `sharing-summary.mjs` (present
+   * only for whoever may change that item's sharing); returns `dto`.
+   */
+  function withSharing(dto, sharing) {
+    if (dto && sharing) dto.sharing = sharing;
+    return dto;
+  }
+  const sharedFolder = (dto, facts, actor, now) =>
+    withSharing(dto, folderSharing({ facts, actor, now, folderId: dto.id }));
+  /**
+   * DG-508: the people names of every sharing summary on `dtos`, from ONE
+   * batched people read for the whole response, after its other reads (a
+   * read model without it, an older test double, names nobody).
+   */
+  async function nameListing(tx, dtos) {
+    const subjects = tx.readModels?.subjects;
+    if (typeof subjects?.displayNames !== "function") return;
+    await nameSharing(
+      dtos.map((dto) => dto?.sharing),
+      (objectIds) =>
+        subjects.displayNames({ tenantId: settings.tenantId, objectIds }),
+    );
+  }
   async function policyScan(tx, scan) {
     try {
       return await scanPage(tx, scan);
@@ -1764,12 +1793,14 @@ export function createManagedReadServices(config) {
           policyDecision(facts, actor, now, "folder.read", resource),
         );
         const row = facts.folders[id];
+        const value = await withProfile(
+          tx,
+          actor,
+          sharedFolder(folderDto(row, facts, actor, now), facts, actor, now),
+        );
+        await nameListing(tx, [value]);
         return {
-          value: await withProfile(
-            tx,
-            actor,
-            folderDto(row, facts, actor, now),
-          ),
+          value,
           etag: aggregateEtag({
             tenantId: settings.tenantId,
             kind: "folder",
@@ -1846,15 +1877,28 @@ export function createManagedReadServices(config) {
                   }),
             load: (c) => folderFacts(tx, actor, now, ledger, c.id),
             decide: (f, r) => policyDecision(f, actor, now, "folder.read", r),
-            toItem: (c, f) => folderDto(f.folders[c.id], f, actor, now),
+            toItem: (c, f) =>
+              sharedFolder(
+                folderDto(f.folders[c.id], f, actor, now),
+                f,
+                actor,
+                now,
+              ),
           });
           // DG-319: the area's folders carry their tags.
           await attachTags(tx, "folder", page.items ?? []);
+          const rootDto = sharedFolder(
+            folderDto(row, facts, actor, now),
+            facts,
+            actor,
+            now,
+          );
+          await nameListing(tx, [rootDto, ...(page.items ?? [])]);
           // A Personal area has no fixed children: its root completes it.
           return areaPage(
             {
               root: {
-                value: folderDto(row, facts, actor, now),
+                value: rootDto,
                 etag: aggregateEtag({
                   tenantId: settings.tenantId,
                   kind: "folder",
@@ -2235,8 +2279,11 @@ export function createManagedReadServices(config) {
                 if (e.code === "not-found") return undefined;
                 throw e;
               }
-              return project.projectAuthoringDocument(
-                documentModel(facts.documents[c.id], facts, view),
+              return withSharing(
+                project.projectAuthoringDocument(
+                  documentModel(facts.documents[c.id], facts, view),
+                ),
+                documentSharing({ facts, actor, now, documentId: c.id }),
               );
             }
             if (namespace === "publications") {
@@ -2258,7 +2305,12 @@ export function createManagedReadServices(config) {
                 reviewProposal(facts.proposals[c.id], facts, actor, now),
               );
             // One folder projection for list and single reads.
-            return folderDto(facts.folders[c.id], facts, actor, now);
+            return sharedFolder(
+              folderDto(facts.folders[c.id], facts, actor, now),
+              facts,
+              actor,
+              now,
+            );
           };
           const page = await policyScan(tx, {
             ledger,
@@ -2330,11 +2382,17 @@ export function createManagedReadServices(config) {
             skipMissing: namespace === "proposals",
           });
           // DG-260: project folders carry their profile (one read a page).
-          if (namespace === "folders")
-            return withFolderProfiles(tx, actor, page);
+          if (namespace === "folders") {
+            await withFolderProfiles(tx, actor, page);
+            await nameListing(tx, page.items ?? []);
+            return page;
+          }
           // DG-319: documents and Public library items carry their tags.
           if (namespace === "documents" || collection === "library")
             await attachTags(tx, "document", page.items ?? []);
+          // DG-508: one people read names the page's sharing summaries.
+          if (namespace === "documents")
+            await nameListing(tx, page.items ?? []);
           return page;
         },
       );

@@ -55,8 +55,10 @@ import { useBrowserListing } from "./explorer-catalog";
 import {
   SHARED_EVERYONE_ID,
   explorerBreadcrumb,
+  inPersonalArea,
   itemTags,
 } from "./explorer-items";
+import { sharedHeaderText } from "../managed/shared-mark";
 import { distinctTags, TAG_LABELS, tagKey } from "../managed/item-tags";
 import { useSharedBrowserListing } from "./shared-actions";
 import {
@@ -569,6 +571,23 @@ export function ExplorerToolbar({
       </BreadcrumbList>
     </Breadcrumb>
   );
+  // DG-508: a shared Personal folder says so once, beside its path ("Shared with 4"); its
+  // items carry a mark only when they have people of their own.
+  const sharedHeader =
+    media ||
+    blocks ||
+    shared ||
+    !inPersonalArea(folder.id, known, personalRootId)
+      ? null
+      : sharedHeaderText(folder.sharing);
+  const sharedLine = sharedHeader ? (
+    <span
+      data-shared-header=""
+      className="shrink-0 truncate text-xs text-muted-foreground"
+    >
+      {sharedHeader}
+    </span>
+  ) : null;
   const newMenu = (
     <>
       {newItems.length > 0 ? (
@@ -617,8 +636,9 @@ export function ExplorerToolbar({
               <SortMenu />
             </PhoneBarButtons>
           </div>
-          <div className="flex h-9 min-w-0 items-center border-t border-border px-4">
+          <div className="flex h-9 min-w-0 items-center gap-2 border-t border-border px-4">
             {breadcrumb}
+            {sharedLine}
           </div>
         </div>
       </TooltipProvider>
@@ -630,6 +650,7 @@ export function ExplorerToolbar({
         className="flex h-header shrink-0 items-center gap-2 border-b border-border px-4"
       >
         {breadcrumb}
+        {sharedLine}
         {newMenu}
         {tagMenu}
         <SortMenu />

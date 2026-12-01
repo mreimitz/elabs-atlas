@@ -26,6 +26,21 @@ export type DocumentKind =
   | "document-design";
 export type Visibility = "shared" | "private";
 
+/**
+ * DG-508: who else can open a listed folder or document, sent only to whoever may change its
+ * sharing (the access dialog's own rule). `people` counts distinct people and groups other than
+ * the caller, `everyone` is Everyone signed in, `own` the grants on the item itself, `inherited`
+ * whether anyone reaches it through a parent. `names`: up to two people's display names, own
+ * grants first; groups are never named.
+ */
+export interface SharingSummary {
+  people: number;
+  everyone: boolean;
+  own: number;
+  inherited: boolean;
+  names?: string[];
+}
+
 export interface ManagedFolder {
   id: string;
   parentId: string | null;
@@ -68,6 +83,8 @@ export interface ManagedFolder {
   sharedPlacement?: SharedPlacement;
   /** Optional (DG-319): the folder's tags in their order; absent when it has none. */
   tags?: string[];
+  /** Optional (DG-508): the sharing summary, for whoever may change this folder's sharing. */
+  sharing?: SharingSummary;
 }
 
 /** DG-300 `components.schemas.SharedPlacement`: the caller's own place for a Shared item. */
@@ -221,6 +238,8 @@ export interface ManagedDocument {
   sharedPlacement?: SharedPlacement;
   /** Optional (DG-319): the document's tags in their order; absent when it has none. */
   tags?: string[];
+  /** Optional (DG-508): the sharing summary, for whoever may change this document's sharing. */
+  sharing?: SharingSummary;
 }
 
 export interface Diagnostic {
@@ -623,7 +642,8 @@ export const PLANNED_OPTIONAL = {
     // accepted here, read by the Shared with me tree.
     "sharedPlacement",
     // DG-319: the folder's tags.
-    "tags",
+    "tags", // DG-508: the sharing summary, for whoever may change its sharing.
+    "sharing",
   ],
   Document: [
     "publishedAs",
@@ -634,7 +654,8 @@ export const PLANNED_OPTIONAL = {
     // DG-301: the caller's placement of a single shared document.
     "sharedPlacement",
     // DG-319: the document's tags.
-    "tags",
+    "tags", // DG-508: the sharing summary, for whoever may change its sharing.
+    "sharing",
   ],
   Revision: ["author"],
   DeletedDocumentItem: ["updatedAt"],
@@ -769,7 +790,36 @@ export function parseFolder(value: unknown, where = "Folder"): ManagedFolder {
       `${where}.sharedPlacement`,
     );
   if ("tags" in v) folder.tags = tagList(v.tags, `${where}.tags`);
+  if ("sharing" in v)
+    folder.sharing = parseSharingSummary(v.sharing, `${where}.sharing`);
   return { ...folder, ...itemFields(v, where) };
+}
+
+/** DG-508 `components.schemas.SharingSummary`. */
+export function parseSharingSummary(
+  value: unknown,
+  where: string,
+): SharingSummary {
+  const v = shape(
+    value,
+    where,
+    ["people", "everyone", "own", "inherited"],
+    ["names"],
+  );
+  const summary: SharingSummary = {
+    people: integer(v.people, `${where}.people`, 0, Number.MAX_SAFE_INTEGER),
+    everyone: boolean(v.everyone, `${where}.everyone`),
+    own: integer(v.own, `${where}.own`, 0, Number.MAX_SAFE_INTEGER),
+    inherited: boolean(v.inherited, `${where}.inherited`),
+  };
+  if ("names" in v) {
+    const names = array(v.names, `${where}.names`, 2, (name, w) =>
+      string(name, w, { min: 1, max: 256 }),
+    );
+    if (!names.length) fail(`${where}.names`);
+    summary.names = names;
+  }
+  return summary;
 }
 
 /** DG-300 `components.schemas.SharedPlacement`. */
@@ -1057,6 +1107,8 @@ export function parseDocument(
       `${where}.sharedPlacement`,
     );
   if ("tags" in v) document.tags = tagList(v.tags, `${where}.tags`);
+  if ("sharing" in v)
+    document.sharing = parseSharingSummary(v.sharing, `${where}.sharing`);
   return { ...document, ...itemFields(v, where) };
 }
 

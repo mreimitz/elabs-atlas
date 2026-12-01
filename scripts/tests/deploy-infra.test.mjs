@@ -1254,7 +1254,8 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
       query,
       /^(ContainerAppConsoleLogs_CL|ContainerAppSystemLogs_CL) \| /,
     );
-  // Every JSON line an alert looks for is still written by the code.
+  // Every JSON line an alert or the dashboard looks for is still written by
+  // the code.
   const sources = [
     "scripts/backup-nightly.mjs",
     "scripts/migrate-managed.mjs",
@@ -1262,6 +1263,9 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
     "server/managed/http.mjs",
     "server/managed/routes/auth.mjs",
     "server/managed/identity.mjs",
+    "server/managed/app.mjs",
+    "server/managed/start.mjs",
+    "server/managed/db-telemetry.mjs",
   ].map(read);
   const lines = [...monitoring.matchAll(/"(\w+)":"([a-z-]+)"/g)].map((m) => [
     m[1],
@@ -1272,9 +1276,13 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
     "backup:pushed",
     "backup:unchanged",
     "dbRoles:failed",
+    "event:db-telemetry",
     "event:directory-check",
     "event:login-refused",
+    "event:request-complete",
     "event:request-failed",
+    "event:request-failed",
+    "event:server-started",
     "migration:failed",
     "outcome:unavailable",
   ]);
@@ -1301,4 +1309,37 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
   );
   // The contract documents the switch.
   assert.match(contract, /alertEmails/);
+});
+
+test("monitoring dashboard (DG-81): the workbook holds exactly the documented log queries, the app's name in place of 'atlas'", () => {
+  const monitoring = infra["modules/monitoring.bicep"];
+  const start = contract.indexOf("### Queries for the logs");
+  const documented = [
+    ...contract
+      .slice(start, contract.indexOf("\n### ", start + 1))
+      .matchAll(/```kusto\n([\s\S]*?)\n```/g),
+  ].map((m) => m[1]);
+  assert.equal(documented.length, 5);
+  const panels = [
+    ...monitoring.matchAll(
+      /^ {4}query: replace\('''([\s\S]*?)''', 'ContainerAppName_s == \\'atlas\\'', 'ContainerAppName_s == \\'\$\{appName\}\\''\)$/gm,
+    ),
+  ].map((m) => m[1]);
+  assert.deepEqual(panels, documented);
+  // Every query that names the app names it the documented way, so the
+  // replacement reaches it.
+  for (const query of documented.filter((q) =>
+    q.includes("ContainerAppName_s"),
+  ))
+    assert.match(query, /ContainerAppName_s == 'atlas'/);
+  // One shared workbook on the workspace, deployed with the alerts.
+  const workbook = declaration(monitoring, "workbook").body;
+  assert.match(
+    workbook,
+    /^resource workbook 'Microsoft\.Insights\/workbooks@[\d-]+' = \{/,
+  );
+  assert.match(workbook, /kind: 'shared'/);
+  assert.match(workbook, /sourceId: logAnalyticsWorkspaceId/);
+  assert.match(workbook, /serializedData: string\(workbookContent\)/);
+  assert.match(monitoring, /map\(workbookQueries, panel => \{/);
 });

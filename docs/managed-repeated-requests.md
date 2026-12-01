@@ -1,0 +1,160 @@
+# What a repeated write does
+
+A write can arrive twice. A person presses again after an answer was lost, a proxy or a client
+retries, or an MCP client calls a tool again after a timeout. This page records, for every write
+operation of `schema/managed-api.v1.json`, what the second arrival does. It is the review of step
+4 of DG-81 (2026-12-01). `scripts/tests/managed-repeated-requests.test.mjs` holds it to the
+contract: every POST, PUT, PATCH and DELETE operation is either protected by a declared header or
+listed below exactly once, so a new write cannot be added without saying what its repeat does.
+
+## Protected by the contract
+
+- **`Idempotency-Key`.** The operations that declare the header keep the first answer under the
+  key and answer a repeat with it, so the write happens once: `submitFeedback`,
+  `sendAnnouncement`, `approveProposal`, `approveFolderPublication` and `promoteImage` (the test
+  reads this list from the contract and compares it with this one). Every other route refuses the
+  header (400), so a client cannot believe it is protected when it is not.
+- **`If-Match`.** An operation that requires the resource's ETag (every edit, save, rename, move,
+  trash, restore and grant change) answers a repeat with 412 `precondition-failed`, because the
+  first arrival changed the ETag. The client reloads and sees the change already made. The test
+  derives this group from the contract and does not list it here.
+- **MCP.** Every hosted MCP write tool takes an optional `idempotencyKey` argument (DG-343,
+  `server/managed/mcp/retry-keys.mjs`), except a tool or facade verb whose repeat is harmless
+  (`retry: false` or `idempotent: true`); a repeat with the same key and arguments answers the first
+  result again with `replayed: true`. A tool call without a key is as unprotected as the HTTP
+  operation it reaches. `docs/managed-mcp.md` lists the argument per tool.
+
+## Safe to repeat
+
+A repeat leaves the same state, or only plans, reads or signs in again.
+
+- `uploadThemeArtwork`: identical bytes are stored once; a repeat answers `created: false`.
+- `setDocumentTags`: sets the same tags.
+- `setFolderTags`: sets the same tags.
+- `resendFeedback`: makes the same submission due again; it is filed once.
+- `sendFeedbackFixNotices`: a submission is emailed at most once (its emailed time is recorded
+  first).
+- `previewAnnouncement`: writes nothing.
+- `retryAnnouncement`: sends only the batches that certainly failed or never started.
+- `acquireDocumentLock`: extends the caller's own lock.
+- `releaseDocumentLock`: a released lock answers 204 again.
+- `requestDocumentLockTakeover`: the latest request replaces the earlier one.
+- `takeOverDocumentLock`: confirms a lock already handed over.
+- `markCommentThreadRead`: the thread stays read.
+- `muteCommentThread`: sets the same muted state.
+- `editCommentEntry`: sets the same text.
+- `deleteCommentEntry`: the entry stays a placeholder.
+- `runDueJobs`: a second call the same day answers both lists empty.
+- `putSetupOrganization`: stores the same value.
+- `putSetupSignIn`: stores the same value.
+- `putSetupMail`: stores the same value.
+- `startSetupSignInTest`: starts the test sign-in again; nothing is stored.
+- `setDesignDefault`: sets the same default.
+- `moveSharedItem`: the same body gives the same placement.
+- `previewFolderGrants`: writes nothing.
+- `listDocumentUnreadableParts`: writes nothing.
+- `previewfoldersMove`: writes nothing.
+- `previewdocumentsMove`: writes nothing.
+- `editRevisionSummary`: sets the same summary.
+- `importMarkdownFolder`: the receipt is keyed by folder and path; an unchanged text appends no
+  revision.
+- `signOutUser`: the sessions and keys are already revoked.
+- `bulkSignOutUsers`: the sessions are already revoked.
+- `addStarterContent`: built to be sent again; a repeat resumes the caller's own run.
+- `readReference`: writes nothing (target only).
+- `validateYaml`: writes nothing (target only).
+- `resolveCatalog`: writes nothing (target only).
+- `logout`: the session is already ended.
+- `betterAuthSignOut`: the engine session is already ended.
+- `betterAuthSignInEmail`: signs in again.
+- `betterAuthSignInSocial`: starts the sign-in again.
+- `betterAuthSignInSso`: starts the sign-in again.
+- `betterAuthPasskeySignIn`: signs in again with a fresh challenge; a used challenge is refused.
+- `betterAuthPasskeyRegistrationOptions`: issues a new challenge; nothing is stored.
+- `markAllInboxRead`: the entries stay read.
+- `markInboxEntryRead`: an entry already read stays read.
+- `markHomeSeen`: moves the mark to the repeat's own time, never backwards.
+- `setDocumentWatch`: sets the same choice.
+- `setNotificationSettings`: sets the same settings.
+- `visitDocument`: moves the visit mark; the repeat reports no changes.
+- `previewFolderPublication`: writes nothing.
+- `continueFolderPublication`: a finished or stopped publication is answered as it is.
+- `followProject`: following again changes nothing.
+- `unfollowProject`: an unfollowed project stays unfollowed.
+
+## Refused when repeated
+
+The first arrival changed the state the second one needs, so the repeat is a 4xx and writes
+nothing. The client shows the refusal; the change was made once.
+
+- `updateCommentThread`: resolving a resolved thread, or reopening an open one, is 409.
+- `acceptCommentSuggestion`: a resolved suggestion is 409.
+- `rejectCommentSuggestion`: a resolved suggestion is 409.
+- `answerDocumentLockTakeover`: a request that is no longer pending is 409.
+- `exchangeSetupToken`: the token works once.
+- `completeSetup`: works once; afterwards every setup route is 404.
+- `setTemplateReviewStories`: set once; a second choice is 409.
+- `createMediaFolder`: the name is taken (409 `media-name-taken`).
+- `createBlock`: the title is taken (409 `block-title-taken`).
+- `inviteUser`: a person already invited is 409.
+- `inviteEmail`: a second open invitation for the address is 409.
+- `cancelEmailInvitation`: an already cancelled invitation is 404.
+- `bulkSuspendUsers`: an already suspended person is 409.
+- `betterAuthSamlAcs`: the request ID is consumed; a replayed assertion is refused.
+- `betterAuthResetPassword`: the token works once.
+- `betterAuthAcceptInvitation`: the link works once.
+- `betterAuthPasskeyRegistration`: a used challenge is 400 and stores nothing.
+- `revokeApiKey`: an already revoked key is 404.
+- `replaceComponentOccurrences`: the selection is stale after the first replace (409).
+- `submitProposal`: a revision is in at most one open proposal (409 `revision-already-proposed`).
+- `createFolderPublication`: one open or publishing publication per folder (unique index); a
+  direct publication that already finished in one call is planned and published again with the
+  same content.
+- `applyToProject`: a caller with an open application is 409.
+- `decideApplication`: an application no longer open is 409.
+
+## Repeated: a second record or email
+
+A repeat does the work twice. None of these takes a key today; the most harmful come first.
+
+Emails a person receives twice:
+
+- `sendShareEmail`: the sharing email goes out again to every recipient.
+- `sendDocumentShareEmail`: as `sendShareEmail`, for one document.
+- `sendInvitationEmail`: a second invitation email, unless the repeat falls inside the limit of one
+  email per person per 10 minutes, which is kept in memory per process.
+- `betterAuthRequestPasswordReset`: a second reset email.
+- `testFeedbackSettings`: a second test email to the administrator.
+- `testAnnouncement`: a second test email to the administrator.
+- `testSetupMail`: a second test email.
+
+Records others see:
+
+- `createCommentThread`: a second thread with the same text.
+- `replyToCommentThread`: a second reply.
+- `uploadCommentPicture`: a second picture.
+- `createDocument`: a second document with the same title.
+- `createStory`: a second story.
+- `createFolder`: a second folder.
+- `createProject`: a second project below the caller's Personal root; a Public slug is refused
+  (409 `project-slug-taken`).
+- `createProduct`: a second product below the caller's Personal root; a Public slug is refused
+  (409 `product-slug-taken`).
+- `createProductFromCatalog`: as `createProduct`; an entry a Public product binds is refused.
+- `importStoryTemplate`: each call creates a new document.
+- `importFile`: a second document.
+- `uploadMedia`: a second picture, named with " (2)".
+
+Records only the caller sees:
+
+- `createDesignDraft`: a second draft of the design; a new theme's taken name is refused.
+- `createPrivateCopy`: a second private copy.
+- `createSharedArrangementFolder`: a second folder in Shared with me.
+- `createApiKey`: a second key, up to five.
+- `createExportRecord`: a second export record.
+- `createStoryPdf`: a second export record and PDF.
+- `createExport`: a second export (target only).
+- `authorizeExportDownload`: a second download authorization (target only).
+
+Closing this group means an optional `Idempotency-Key` on these operations: a change to the HTTP
+contract, its schema and the browser client, outside DG-81.

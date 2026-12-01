@@ -454,7 +454,7 @@ The app needs one Entra application (single tenant) with these settings ([manage
 
 ## Monitoring and alerts
 
-DG-81 slices 1 and 3. `infra/azure/modules/monitoring.bicep`, deployed by `main.bicep` only when `alertEmails` is not empty. With the defaults nothing is created and nothing is billed: `alertEmails` is `[]` and `budgetAmount` is `0`.
+DG-81 slices 1, 3 and 4. `infra/azure/modules/monitoring.bicep`, deployed by `main.bicep` only when `alertEmails` is not empty. With the defaults nothing is created and nothing is billed: `alertEmails` is `[]` and `budgetAmount` is `0`.
 
 | Parameter                            | Default | Effect                                                                                                                                           |
 | ------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -472,9 +472,10 @@ What the module creates (with recipients set):
 - **Six log alerts** (`alert-<p>-<key>`) on the Log Analytics workspace. The environment writes with the destination `log-analytics` (`environment.bicep`), so the tables are `ContainerAppConsoleLogs_CL` (what the app and the jobs print) and `ContainerAppSystemLogs_CL` (what the platform reports), message column `Log_s`. Each rule matches a JSON fragment the code writes; the test checks that every fragment is still written by the file it names.
 - **PostgreSQL diagnostic settings** `diag-<p>-postgres`: the server's `PostgreSQLLogs` and all metrics into the same workspace.
 - **Metric alert** `alert-<p>-postgres-storage` on `storage_percent`.
+- **Workbook** `Atlas operations (<p>)` (slice 4): a shared dashboard on the workspace with the five queries of [Queries for the logs](#queries-for-the-logs), verbatim, the app's name in place of `atlas`; `scripts/tests/deploy-infra.test.mjs` keeps the two equal. A workbook costs nothing; its queries are billed as any other workspace query.
 - **Budget** `budget-<p>` (only with an amount and a start): notices at 80 % actual and 100 % forecast spend.
 
-API versions: action group `2023-01-01`, scheduled query rules `2026-03-01`, metric alerts `2026-01-01`, budgets `2026-06-01`, diagnostic settings `2021-05-01-preview` (the linter's suggested `2016-09-01` is the tenant-level setting, so the rule is disabled on that one line).
+API versions: action group `2023-01-01`, workbook `2023-06-01`, scheduled query rules `2026-03-01`, metric alerts `2026-01-01`, budgets `2026-06-01`, diagnostic settings `2021-05-01-preview` (the linter's suggested `2016-09-01` is the tenant-level setting, so the rule is disabled on that one line).
 
 ### The alerts
 
@@ -488,7 +489,9 @@ API versions: action group `2023-01-01`, scheduled query rules `2026-03-01`, met
 | `probe-failed`          | 2        | System lines of the app containing `probe` and `failed` or `unhealthy`                                                                                                                                                   | any in 15 minutes                                          | [Runbook 9e](managed-runbooks.md#9e-probe-failed)          |
 | `postgres-storage`      | 2        | Metric `storage_percent` of the PostgreSQL server, hourly average                                                                                                                                                        | above `alertPostgresStoragePercent`                        | [Runbook 9f](managed-runbooks.md#9f-postgres-storage)      |
 
-Every alert resolves itself when its condition clears.
+Every alert resolves itself when its condition clears. Each alert's description ends with its runbook section (`Runbook: docs/managed-runbooks.md, 9c.`), which the alert email carries.
+
+**Failure injection** (slice 4, `scripts/tests/monitoring-alerts.test.mjs`): the six log alert rules, read from the module with the default thresholds, run against synthetic workspace rows through a small evaluator of exactly the query language they use. A healthy day fires nothing; each injected failure (a failed backup, migration or role job, no backup for 26 hours, a burst of 5xx answers written by the app's own logger, refused sign-ins, directory checks without an answer, a failed probe) fires its own alert and no other; near misses (one short of a threshold, another app, outside the window, revocations, 4xx answers) fire nothing; every alert names the runbook section for it. It proves the rules' logic, not Azure's evaluation of them or the delivery of the email.
 
 ### Queries for the logs
 
@@ -617,6 +620,8 @@ Every automatic retry in the app has a fixed bound, and every limit below is a c
 
 The app never retries a call to the render or convert service. A busy or unreachable service is reported to the caller as retryable, with `Retry-After` on the HTTP routes.
 
+What a write does when a client sends it twice is recorded per operation in [What a repeated write does](managed-repeated-requests.md).
+
 | Retry                                                                       | Bound                                                            | Constant                                                                 |
 | --------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | A transaction waiting for the policy row lock                               | 3 attempts, a random pause of up to 50 ms × attempt between them | `POLICY_LOCK_ATTEMPTS` (`server/managed/postgres.mjs`)                   |
@@ -651,7 +656,7 @@ The engine's own limiter also covers its sign-in paths, per client address. The 
 
 ### Not verified
 
-Nothing here has been deployed. Not checked on Azure: that the scheduled query rules accept the queries and the `P2D` window with an hourly check, how `skipQueryValidation` behaves before the custom tables exist, the exact wording of a failed probe in `ContainerAppSystemLogs_CL`, the `ContainerJobName_s` and `RevisionName_s` columns, the delivery of an alert email, and the budget's notices. These are in pilot acceptance (DG-456), with the recipients, the budget amount, named owners and escalation, and log retention.
+Nothing here has been deployed. Not checked on Azure: that the workbook renders its five panels, that the scheduled query rules accept the queries and the `P2D` window with an hourly check, how `skipQueryValidation` behaves before the custom tables exist, the exact wording of a failed probe in `ContainerAppSystemLogs_CL`, the `ContainerJobName_s` and `RevisionName_s` columns, the delivery of an alert email, and the budget's notices. These are in pilot acceptance (DG-456), with the recipients, the budget amount, named owners and escalation, and log retention.
 
 ## Evidence and limits
 

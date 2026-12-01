@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+* **Slice 4 built (supervisor go on a22e9950)**: failure injection for every log alert (synthetic rows, each alert's own query and threshold, near misses fire nothing); an operations workbook over the five documented queries; each alert description names its runbook section; runbook section 10 as placeholders for the owner; the review of repeated writes with a test that every contract write is decided. Moved to DG-456 G-OPS: recipients, the delivery exercise, named owners and escalation, the deployed monitoring run. Nothing deployed.
+
 * **Slice 3 built (supervisor go on 8b1d9805)**: the render and convert services log the forwarded `X-Request-Id` (same pattern, an invalid one dropped); retry and rate-limit bounds documented and pinned by a test (new exported constants `APPROVE_ATTEMPTS`, `NAMESPACE_ATTEMPTS`, `IMAGE_SOURCE_READS`, `REFRESH_RETRY_MS`, `PHOTO_RETRY_MS`, `PASSKEY_RATE_LIMIT`, `RELAUNCH_DELAYS_MS`; values unchanged); `directory-unavailable` alert, off by default like slice 1. The recovery-test alert is deferred: no production signal exists until a scheduled restore drill logs one (DG-80). Dashboards were out of scope. Nothing deployed.
 
 ## 2026-11-30

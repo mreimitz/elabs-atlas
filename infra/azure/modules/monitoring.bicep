@@ -89,7 +89,7 @@ var logAlerts = [
   {
     key: 'job-failed'
     severity: 1
-    description: 'A backup, migration or database-role job wrote its failure line. Runbook: docs/managed-runbooks.md.'
+    description: 'A backup, migration or database-role job wrote its failure line. Runbook: docs/managed-runbooks.md, 9a.'
     query: 'ContainerAppConsoleLogs_CL | where ${kqlAny(jobFailedLines)} | project TimeGenerated, ContainerJobName_s, Log_s'
     frequency: 'PT15M'
     window: 'PT15M'
@@ -99,7 +99,7 @@ var logAlerts = [
   {
     key: 'backup-stale'
     severity: 1
-    description: 'No nightly git backup wrote pushed or unchanged in the last 26 hours. Runbook: docs/managed-runbooks.md.'
+    description: 'No nightly git backup wrote pushed or unchanged in the last 26 hours. Runbook: docs/managed-runbooks.md, 9b.'
     query: 'ContainerAppConsoleLogs_CL | where TimeGenerated > ago(26h) | where ${kqlAny(backupDoneLines)}'
     frequency: 'PT1H'
     window: 'P2D'
@@ -109,7 +109,7 @@ var logAlerts = [
   {
     key: 'server-errors'
     severity: 2
-    description: 'The app answered ${serverErrorThreshold} or more requests with 5xx (request-failed) within 15 minutes.'
+    description: 'The app answered ${serverErrorThreshold} or more requests with 5xx (request-failed) within 15 minutes. Runbook: docs/managed-runbooks.md, 9c.'
     query: 'ContainerAppConsoleLogs_CL | where ContainerAppName_s == \'${appName}\' | where Log_s contains \'"event":"request-failed"\''
     frequency: 'PT5M'
     window: 'PT15M'
@@ -119,7 +119,7 @@ var logAlerts = [
   {
     key: 'login-refused'
     severity: 2
-    description: '${loginRefusedThreshold} or more sign-ins were refused (login-refused) within 15 minutes.'
+    description: '${loginRefusedThreshold} or more sign-ins were refused (login-refused) within 15 minutes. Runbook: docs/managed-runbooks.md, 9d.'
     query: 'ContainerAppConsoleLogs_CL | where ContainerAppName_s == \'${appName}\' | where Log_s contains \'"event":"login-refused"\''
     frequency: 'PT5M'
     window: 'PT15M'
@@ -132,7 +132,7 @@ var logAlerts = [
     // 'lost' outcomes are revocations, not faults.
     key: 'directory-unavailable'
     severity: 2
-    description: '${directoryUnavailableThreshold} or more session directory checks got no usable answer from the directory (directory-check, outcome unavailable) within 15 minutes.'
+    description: '${directoryUnavailableThreshold} or more session directory checks got no usable answer from the directory (directory-check, outcome unavailable) within 15 minutes. Runbook: docs/managed-runbooks.md, 9g.'
     query: 'ContainerAppConsoleLogs_CL | where ContainerAppName_s == \'${appName}\' | where Log_s contains \'"event":"directory-check"\' and Log_s contains \'"outcome":"unavailable"\''
     frequency: 'PT5M'
     window: 'PT15M'
@@ -142,7 +142,7 @@ var logAlerts = [
   {
     key: 'probe-failed'
     severity: 2
-    description: 'The platform reported a failed health probe of the app (system log).'
+    description: 'The platform reported a failed health probe of the app (system log). Runbook: docs/managed-runbooks.md, 9e.'
     query: 'ContainerAppSystemLogs_CL | where ContainerAppName_s == \'${appName}\' | where Log_s contains \'probe\' and (Log_s contains \'failed\' or Log_s contains \'unhealthy\')'
     frequency: 'PT5M'
     window: 'PT15M'
@@ -194,6 +194,123 @@ resource logAlertRules 'Microsoft.Insights/scheduledQueryRules@2026-03-01' = [
   }
 ]
 
+// The operations dashboard (DG-81 slice 4): one workbook on the workspace
+// with the queries of docs/managed-deployment.md ("Queries for the logs"),
+// copied verbatim with the app's name in place of 'atlas'
+// (scripts/tests/deploy-infra.test.mjs keeps the two equal). A shared
+// workbook is free; it is deployed with the rest of this module.
+var workbookQueries = [
+  {
+    name: 'requests'
+    title: 'Requests, writes, conflicts and errors per 15 minutes'
+    hours: 24
+    query: replace('''ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == 'atlas' and Log_s contains '"event":"request-complete"'
+| extend r = parse_json(Log_s)
+| extend status = toint(r.status), method = tostring(r.method)
+| summarize requests = count(),
+            writes = countif(method in ('POST', 'PUT', 'PATCH', 'DELETE')),
+            conflicts = countif(status in (409, 412)),
+            errors = countif(status >= 500),
+            p95ms = percentile(toint(r.durationMs), 95)
+  by bin(TimeGenerated, 15m)
+| order by TimeGenerated desc''', 'ContainerAppName_s == \'atlas\'', 'ContainerAppName_s == \'${appName}\'')
+  }
+  {
+    name: 'request-failed'
+    title: 'The routes behind the 5xx answers (request-failed)'
+    hours: 24
+    query: replace('''ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == 'atlas' and Log_s contains '"event":"request-failed"'
+| extend r = parse_json(Log_s)
+| project TimeGenerated, requestId = tostring(r.requestId), route = tostring(r.route), status = toint(r.status), code = tostring(r.code), Log_s
+| order by TimeGenerated desc''', 'ContainerAppName_s == \'atlas\'', 'ContainerAppName_s == \'${appName}\'')
+  }
+  {
+    name: 'backup'
+    title: 'The last nightly backups'
+    hours: 72
+    query: replace('''ContainerAppConsoleLogs_CL
+| where Log_s contains '"backup":'
+| project TimeGenerated, Log_s
+| order by TimeGenerated desc
+| take 5''', 'ContainerAppName_s == \'atlas\'', 'ContainerAppName_s == \'${appName}\'')
+  }
+  {
+    name: 'versions'
+    title: 'The version each replica started with (server-started)'
+    hours: 168
+    query: replace('''ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == 'atlas' and Log_s contains '"event":"server-started"'
+| extend r = parse_json(Log_s)
+| project TimeGenerated, RevisionName_s, releaseVersion = tostring(r.releaseVersion), releaseCommit = tostring(r.releaseCommit)
+| order by TimeGenerated desc''', 'ContainerAppName_s == \'atlas\'', 'ContainerAppName_s == \'${appName}\'')
+  }
+  {
+    name: 'db-telemetry'
+    title: 'Database size and its growing tables, once a day (db-telemetry)'
+    hours: 720
+    query: replace('''ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == 'atlas' and Log_s contains '"event":"db-telemetry"'
+| extend r = parse_json(Log_s)
+| project TimeGenerated,
+          databaseMB = tolong(r.databaseBytes) / 1048576,
+          revisionMB = tolong(r.revisionBytes) / 1048576, revisionRows = tolong(r.revisionRows),
+          uploadMB = tolong(r.uploadBytes) / 1048576, uploadRows = tolong(r.uploadRows),
+          auditMB = tolong(r.auditBytes) / 1048576, auditRows = tolong(r.auditRows),
+          outboxMB = tolong(r.outboxBytes) / 1048576, outboxRows = tolong(r.outboxRows)
+| order by TimeGenerated desc''', 'ContainerAppName_s == \'atlas\'', 'ContainerAppName_s == \'${appName}\'')
+  }
+]
+
+var workbookContent = {
+  version: 'Notebook/1.0'
+  items: concat(
+    [
+      {
+        type: 1
+        name: 'intro'
+        content: {
+          json: '## Atlas operations\n\nThe queries of docs/managed-deployment.md ("Queries for the logs"). The alerts and what to do when one fires: docs/managed-runbooks.md, section 9.'
+        }
+      }
+    ],
+    map(workbookQueries, panel => {
+      type: 3
+      name: panel.name
+      content: {
+        version: 'KqlItem/1.0'
+        title: panel.title
+        query: panel.query
+        size: 0
+        timeContext: {
+          durationMs: panel.hours * 3600000
+        }
+        queryType: 0
+        resourceType: 'microsoft.operationalinsights/workspaces'
+        visualization: 'table'
+      }
+    })
+  )
+  fallbackResourceIds: [
+    logAnalyticsWorkspaceId
+  ]
+  '$schema': 'https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json'
+}
+
+resource workbook 'Microsoft.Insights/workbooks@2023-06-01' = {
+  name: guid(resourceGroup().id, namePrefix, 'atlas-operations-workbook')
+  location: location
+  tags: tags
+  kind: 'shared'
+  properties: {
+    displayName: 'Atlas operations (${namePrefix})'
+    category: 'workbook'
+    sourceId: logAnalyticsWorkspaceId
+    serializedData: string(workbookContent)
+  }
+}
+
 resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2025-08-01' existing = {
   name: postgresServerName
 }
@@ -227,7 +344,7 @@ resource postgresStorageAlert 'Microsoft.Insights/metricAlerts@2026-01-01' = {
   location: 'global'
   tags: tags
   properties: {
-    description: 'Database storage is above ${postgresStoragePercent} percent. Runbook: docs/managed-runbooks.md.'
+    description: 'Database storage is above ${postgresStoragePercent} percent. Runbook: docs/managed-runbooks.md, 9f.'
     severity: 2
     enabled: true
     scopes: [
@@ -290,4 +407,5 @@ resource budget 'Microsoft.Consumption/budgets@2026-06-01' = if (budgetAmount > 
 
 output actionGroupId string = actionGroup.id
 output logAlertNames string[] = [for (alert, i) in logAlerts: logAlertRules[i].name]
+output workbookName string = workbook.name
 output budgetDeployed bool = budgetAmount > 0 && !empty(budgetStartDate)

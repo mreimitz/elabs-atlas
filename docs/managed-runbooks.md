@@ -304,6 +304,51 @@ Session eligibility checks got no usable answer from the directory (`directory-c
 
 Not verified on Azure: an Entra-authenticated login holding the role, and the connection string above against a real server. The PostgreSQL suite proves the role's limits through a test login (`scripts/integration/managed-db-roles.test.mjs`).
 
+## 10. Ownership and maintenance
+
+DG-81 step 5. This section names each operating role and what it does. **The owner fills in the names, recipients, response times and cadences** (pilot acceptance, DG-456, gate G-OPS). Until a placeholder is filled, nobody holds that role, and no one is paged by an alert.
+
+| Role              | What it holds                                                                                                                            | Who                         |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Service owner     | Decides releases and accepted risks; owns these runbooks and the open items in [managed-deployment.md](managed-deployment.md#open-items) | _Not named (DG-456, G-OPS)_ |
+| Incident owner    | Receives the alerts (`alertEmails`), works section 9, escalates                                                                          | _Not named (DG-456, G-OPS)_ |
+| Backup owner      | Watches the backup alerts (9a, 9b), runs restore drills (section 8), keeps the restore inventory current                                 | _Not named (DG-456, G-OPS)_ |
+| Maintenance owner | Releases, base image and dependency patches (10e), secret rotation (10d)                                                                 | _Not named (DG-456, G-OPS)_ |
+
+### 10a. Incidents
+
+- **What raises one:** an alert email (section 9; `alert-<prefix>-<key>`), a failed release, or a person's report.
+- **Severity:** the alert's own. Severity 1: `job-failed` and `backup-stale`. Severity 2: `server-errors`, `login-refused`, `directory-unavailable`, `probe-failed` and the storage alert.
+- **Response time per severity:** _owner sets (DG-456, G-OPS)_.
+- **Escalation path** when the incident owner cannot resolve it (the Azure subscription's owner, the Entra tenant's administrators, the database's administrator): _owner names (DG-456, G-OPS)_.
+- **Afterwards:** record what happened, when it was noticed, the cause and the fix as a finding under `docs/findings/`.
+
+### 10b. Backups
+
+- **What runs:** the nightly git backup job `atlas-backup` (parameter `backupSchedule`, default `0 2 * * *`) and the server's own automatic backups (point-in-time restore; the 35-day retention is a placeholder until G-RETENTION is decided). What each one holds and how to restore it: section 8 and its restore inventory.
+- **Daily check:** none by hand; alerts 9a and 9b fire on a failed or missing run once recipients are set.
+- **Restore drill cadence:** _owner sets (DG-456, G-OPS)_. A scheduled drill that writes a line the workspace can alert on is DG-80's work; until it exists, a drill is a manual run of section 8.
+
+### 10c. Releases and maintenance
+
+- **Releases:** only through the release task ([Release workflow](managed-deployment.md#release-workflow)). Which release serves, and which one to roll back to: `scripts/deploy/current-release.sh` (the script that reads both from the Container App, [managed-deployment.md](managed-deployment.md#release-workflow)).
+- **Maintenance window:** the templates set none. The PostgreSQL server has no custom maintenance window, so Azure applies its own schedule for minor-version and platform updates. Atlas has no maintenance mode (section 8).
+- **Release and maintenance cadence:** _owner sets (DG-456, G-OPS)_.
+
+### 10d. Secret rotation
+
+Every secret is in [Key Vault secrets](managed-deployment.md#key-vault-secrets). Written procedures exist for the cursor keys, the API key pepper and the Entra client secret (section 6). The database role passwords, the backup deploy key and the render and convert service tokens have no written rotation procedure yet.
+
+- **Entra client secret:** rotate before the expiry set at registration (section 6).
+- **Rotation cadence for the others:** _owner sets (DG-456, G-OPS)_.
+
+### 10e. Patch cadence
+
+- **Base images:** every Dockerfile (the app, the operations image, the render and convert services) pins its base image by digest. A security patch is a digest bump, shipped in a release.
+- **Dependencies:** the lockfile pins every package. No automated dependency-update tool is configured. The design system packages are updated with `/update-brand-ui`.
+- **Database engine:** PostgreSQL 16 minor versions are applied by Azure (10c).
+- **Patch cadence and who watches advisories:** _owner sets (DG-456, G-OPS)_.
+
 ## What these runbooks do not cover
 
 - Fleet-wide session revocation, a group-level "revoke" route, reading audit rows through Atlas (DG-499; today through the reader role above), and break-glass access to content: not implemented.

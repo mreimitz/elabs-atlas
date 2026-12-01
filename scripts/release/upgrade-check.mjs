@@ -25,7 +25,9 @@
  *      (`previous-migrate`), and its grants phase must complete
  *      (`previous-grants`); a refusal is a check failure, gated by version
  *      like the others. A previous release older than DG-496 refuses any
- *      newer schema, so the flag is given only once it contains DG-496.
+ *      newer schema; the release task still passes the flag whenever the
+ *      previous ops tag exists (DG-497), so against such a release the check
+ *      fails, which is reported below 1.0.0 and blocks from 1.0.0.
  *   4. The PREVIOUS release's runtime image starts against that database and
  *      is probed from inside the namespace: `/health/live`, `/health/ready`
  *      and `GET /api/version`, plus the previous release's own dependency

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T16:57:05Z"
+timestamp: "2026-12-01T17:34:17Z"
 status: "current"
 ---
 
@@ -2745,6 +2745,21 @@ Completed 2026-11-30. Roadmap item: [DG-479](/Roadmap/completed/DG-479-search-pa
 - `server/managed/search-text.mjs`
 - `server/managed/migrations/`
 - `src/spec/search-parts.ts`
+
+### DG-497 — The release task proves a workflow rollback by default
+
+Completed 2026-12-01. Roadmap item: [DG-497](/Roadmap/completed/DG-497-release-proves-workflow-rollback/item.md).
+
+**Shipped:** pnpm release proves a workflow rollback by default: it names the previous atlas-ops image from --previous-image, reads its tag in the registry, pulls it and passes --previous-ops to the upgrade check; a tag the registry reports absent (a first release) skips the check with a stated reason in the log and release-run.json, and a failed read or pull stops the release before the upgrade check and the push. Landed as b26f1461; unit release-path and release-upgrade-check 56/56; live upgrade check 94777-707c6eec passed at 1.0.0 with the previous release's own ops image (041012ee, schema 119) on a database the new release (3a30036d) migrated to 120 with a real add-only migration; main f02c1d19 full gate green (supervisor).
+
+**Planned vs delivered:** The live proof built the previous and new images locally and ran the upgrade check as step 5 passes them, rather than reading and pulling them from a registry: the Docker Desktop engine here cannot reach a loopback registry, and the production registry's newest release (2026-11-25) predates DG-496, so a rollback to it cannot pass. The registry read and pull run live moved to DG-456. The upgrade check's note now says the release task passes --previous-ops whenever the tag exists.
+
+**Known gaps:** A release-task run against a real registry, with a previous release that contains DG-496 (DG-456).
+
+**Where the code lives:**
+
+- `scripts/release/release.mjs`
+- `scripts/release/upgrade-check.mjs`
 
 ### DG-500 — Search: exact counts from stored closure targets
 

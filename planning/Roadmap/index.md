@@ -82,7 +82,6 @@
 * [Pins: a person's own shortcuts on Home](DG-493-home-pins/) - Browse pins: a person's own shortcuts on home.
 * [Featured publications and the announcement line on Home](DG-494-home-featured-and-announcement/) - Browse featured publications and the announcement line on home.
 * [Your published work on Home](DG-495-home-published-work/) - Browse your published work on home.
-* [The release task proves a workflow rollback by default](DG-497-release-proves-workflow-rollback/) - Browse the release task proves a workflow rollback by default.
 * [Search: write-path hardening of the part index](DG-498-search-part-index-hardening/) - Browse search: write-path hardening of the part index.
 * [Audit record export route for administrators](DG-499-audit-export-route/) - Browse audit record export route for administrators.
 * [Home row details the reads do not carry yet](DG-502-home-row-details/) - Browse home row details the reads do not carry yet.

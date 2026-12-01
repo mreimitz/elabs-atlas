@@ -363,6 +363,7 @@
 * [Covers for documents and stories](DG-490-home-covers/) - Browse covers for documents and stories.
 * [Home for a reader: featured lead, continue reading, products](DG-492-home-reader/) - Browse home for a reader: featured lead, continue reading, products.
 * [Rollback through the release workflow after an add-only migration](DG-496-workflow-rollback-after-add-only/) - Browse rollback through the release workflow after an add-only migration.
+* [The release task proves a workflow rollback by default](DG-497-release-proves-workflow-rollback/) - Browse the release task proves a workflow rollback by default.
 * [Search: exact counts from stored closure targets](DG-500-search-exact-counts-from/) - Browse search: exact counts from stored closure targets.
 * [Search: rows without vectors are rebuilt without a restart](DG-501-search-rebuild-unbuilt-rows/) - Browse search: rows without vectors are rebuilt without a restart.
 * [The organization's name set at setup everywhere it is shown](DG-505-organization-name-everywhere/) - Browse the organization's name set at setup everywhere it is shown.

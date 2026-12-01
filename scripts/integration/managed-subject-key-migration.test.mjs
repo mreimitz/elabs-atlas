@@ -139,13 +139,29 @@ const cookies = (result) => ({
 const refusedBy = (code, constraint) => (error) =>
   error?.code === code && error?.constraint === constraint;
 
-// Every base table's row count and a digest of its rows (subjects by its
-// columns before the migration), except schema_migrations.
-async function fingerprint(client, tables) {
+// Each table's columns before the migration, in table order. The fingerprint
+// reads only these, so a later migration that adds a column (DG-396's two on
+// subjects, migration 111's parts_built_at on search_index_state) leaves it
+// unchanged, while a migration that changes, drops or retypes an existing
+// column's value still changes it or fails the read.
+async function columnsBefore(client, tables) {
+  const out = {};
+  for (const table of tables)
+    out[table] = (
+      await client.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=$1 ORDER BY ordinal_position",
+        [table],
+      )
+    ).rows.map((r) => r.column_name);
+  return out;
+}
+
+// Every base table's row count and a digest of its rows over the columns it
+// had before the migration, except schema_migrations.
+async function fingerprint(client, tables, oldColumns) {
   const out = {};
   for (const table of tables) {
-    const columns =
-      table === "subjects" ? OLD_COLUMNS.map((c) => `t.${c}`).join(",") : "t.*";
+    const columns = oldColumns[table].map((c) => `t."${c}"`).join(",");
     const r = (
       await client.query(
         `SELECT count(*)::int AS n, md5(coalesce(string_agg(x, E'\\n' ORDER BY x), '')) AS digest FROM (SELECT ROW(${columns})::text AS x FROM public.${table} t) rows`,
@@ -284,7 +300,13 @@ test("subject key migration: add-only, the previous release keeps signing in, co
       ),
     );
   const tables = await baseTables(a.client);
-  const before = await fingerprint(a.client, tables);
+  const oldColumns = await columnsBefore(a.client, tables);
+  assert.deepEqual(
+    oldColumns.subjects,
+    OLD_COLUMNS,
+    "subjects has the previous release's columns before the migration",
+  );
+  const before = await fingerprint(a.client, tables, oldColumns);
   assert.equal(before.subjects.n, 3);
   assert.ok(before.sessions.n >= 1);
   const dumpedBefore = dump(a.name);
@@ -306,7 +328,7 @@ test("subject key migration: add-only, the previous release keeps signing in, co
     "the two columns are added after every existing one",
   );
   // Add-only: no table lost, every pre-existing table's rows unchanged.
-  assert.deepEqual(await fingerprint(a.client, tables), before);
+  assert.deepEqual(await fingerprint(a.client, tables, oldColumns), before);
   assert.deepEqual(
     (
       await a.client.query(
@@ -489,12 +511,12 @@ test("subject key migration: add-only, the previous release keeps signing in, co
   const b = await database("b");
   closers.push(() => b.client.end());
   restore(b.name, dumpedBefore);
-  assert.deepEqual(await fingerprint(b.client, tables), before);
+  assert.deepEqual(await fingerprint(b.client, tables, oldColumns), before);
   assert.deepEqual(
     await migrateManaged({ connectionString: b.url, ssl: false }),
     migratedFrom(previous.migrations.length),
   );
-  assert.deepEqual(await fingerprint(b.client, tables), before);
+  assert.deepEqual(await fingerprint(b.client, tables, oldColumns), before);
   assert.equal(
     (
       await b.client.query(

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-01T17:02:03Z"
+timestamp: "2026-12-01T17:08:02Z"
 status: "active"
 ---
 
@@ -121,7 +121,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-502-home-row-details](DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `planned`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-504-idempotency-key-repeated-writes](DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `active`
-* [DG-511-access-dialog-the-corner](DG-511-access-dialog-the-corner/item.md) — Access dialog: the corner Close stays until a new owner is staged · `active`
+* [DG-512-make-owner-inherited-row](DG-512-make-owner-inherited-row/item.md) — Access dialog: Make owner on an inherited person's row · `planned`
 * [DG-61-product-ci](DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -502,6 +502,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-508-personal-shared-mark](completed/DG-508-personal-shared-mark/item.md) — Shared mark in Personal · `done`
 * [DG-509-email-password-setting-at-start](completed/DG-509-email-password-setting-at-start/item.md) — Stored email-and-password setting applied at server start · `done`
 * [DG-510-sharing-names-on-large](completed/DG-510-sharing-names-on-large/item.md) — Sharing names on large pages · `done`
+* [DG-511-access-dialog-the-corner](completed/DG-511-access-dialog-the-corner/item.md) — Access dialog: the corner Close stays until a new owner is staged · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Access dialog: the corner Close stays until a new owner is staged"
 description: "The access dialog shows its corner Close in every area, Public, Catalog and Design included, while the owner search is open; it hides the corner Close only once a new owner is staged, so that choice has one way out."
 tags: ["roadmap", "DG-511"]
-timestamp: "2026-12-01T15:44:17Z"
-status: "active"
+timestamp: "2026-12-01T16:57:05Z"
+status: "done"
 mcp: "n/a: UI only, no hosted capability changes"
 ---
 

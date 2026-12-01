@@ -2859,6 +2859,20 @@ Completed 2026-12-01. Roadmap item: [DG-510](/Roadmap/completed/DG-510-sharing-n
 - `server/managed/read-services.mjs`
 - `server/managed/composition.mjs`
 
+### DG-511 — Access dialog: the corner Close stays until a new owner is staged
+
+Completed 2026-12-01. Roadmap item: [DG-511](/Roadmap/completed/DG-511-access-dialog-the-corner/item.md).
+
+**Shipped:** The access dialog keeps its corner Close in every area, Public, Catalog and Design included, while the owner search is open; it hides the corner Close only while a new owner is staged, so that choice has one way out (Cancel, Keep the current owner or Done). The DG-506 Public mount test proves it (fails without the fix) and publicOwnerHandoverWalk checks the Close before and after staging. Landed as ccfb861d.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/managed/access-dialog.tsx`
+
 ### DG-56 — Folder access and ownership management UI
 
 Completed 2026-10-26. Roadmap item: [DG-56](/Roadmap/completed/DG-56-sharing-permissions-ui/item.md).

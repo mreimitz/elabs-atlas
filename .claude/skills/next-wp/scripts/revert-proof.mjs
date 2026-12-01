@@ -9,12 +9,16 @@
 // Without explicit files it runs every Node test file the branch added or changed. Browser
 // tests (tests/*.mjs), the hosted walk and the DB integration suites (scripts/integration/)
 // need a running server or database and are listed, not run.
+// Dependencies: the head's node_modules comes from the reviewed worktree or the main checkout
+// when its recorded lockfile equals the head's pnpm-lock.yaml, else from an offline install
+// into the scratch tree, else every verdict is "inconclusive" (see revert-proof-deps.mjs).
 // Exit 1 when any added test is not proven.
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isTestFile } from "../../../hooks/lib/test-weakening.mjs";
+import { chooseDependencies } from "./revert-proof-deps.mjs";
 
 const args = process.argv.slice(2);
 const dash = args.indexOf("--");
@@ -107,14 +111,55 @@ const report = {
   head,
   fixFiles: fixFiles.map(([, f]) => f),
   manual,
+  dependencies: { source: "none" },
   tests: [],
 };
+class NoDependencies extends Error {}
+// A copy-on-write clone (APFS, about 20 s for 800 MB, no extra disk) rather than a symlink:
+// tests that check where a package resolves reject a path outside the tree. A symlink is the
+// fallback when the clone fails.
+function linkNodeModules(from, to) {
+  const clone = spawnSync("cp", ["-cR", from, to], { stdio: "ignore" });
+  if (clone.status === 0) return;
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.symlinkSync(from, to);
+}
 try {
   git(cwd, "worktree", "add", "--quiet", "--detach", tree, head);
-  for (const shared of ["node_modules", ".managed"])
-    if (fs.existsSync(path.join(mainCheckout, shared)))
-      fs.symlinkSync(path.join(mainCheckout, shared), path.join(tree, shared));
+  if (fs.existsSync(path.join(mainCheckout, ".managed")))
+    fs.symlinkSync(
+      path.join(mainCheckout, ".managed"),
+      path.join(tree, ".managed"),
+    );
+  const deps = chooseDependencies({
+    tree,
+    candidates: [...new Set([cwd, mainCheckout])].map((dir) => ({
+      source: dir === cwd ? "worktree" : "main",
+      dir,
+    })),
+  });
+  report.dependencies = {
+    source: deps.source,
+    ...(deps.reason ? { reason: deps.reason } : {}),
+  };
+  if (deps.dir) linkNodeModules(deps.dir, path.join(tree, "node_modules"));
 
+  if (deps.source === "none") {
+    for (const file of testFiles) {
+      const old = titlesAt(base, file);
+      const added = [...titlesAt(head, file)].filter((t) => !old.has(t));
+      for (const title of added.length
+        ? added
+        : ["(no new test titles; whole file)"])
+        report.tests.push({
+          file,
+          title,
+          verdict: "inconclusive",
+          reason: deps.reason,
+        });
+    }
+    throw new NoDependencies();
+  }
   const atHead = new Map(testFiles.map((file) => [file, runTests(tree, file)]));
   for (const [status, file] of fixFiles) {
     if (status === "A") fs.rmSync(path.join(tree, file), { force: true });
@@ -152,6 +197,8 @@ try {
                 : "inconclusive",
       });
   }
+} catch (error) {
+  if (!(error instanceof NoDependencies)) throw error;
 } finally {
   try {
     git(cwd, "worktree", "remove", "--force", tree);
@@ -166,6 +213,9 @@ if (own.includes("--json")) {
 } else {
   console.log(
     `revert-proof ${base.slice(0, 10)}..${head.slice(0, 10)}: reverted ${report.fixFiles.length} non-test file(s)`,
+  );
+  console.log(
+    `  dependencies: ${report.dependencies.source}${report.dependencies.reason ? ` (${report.dependencies.reason})` : ""}`,
   );
   if (!report.tests.length) console.log("  no Node test files to run");
   for (const test of report.tests)

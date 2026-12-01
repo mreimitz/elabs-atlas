@@ -138,6 +138,9 @@ rounds 2–3 the previous findings to recheck. The reviewer checks, per
   `scripts/revert-proof.mjs` checks out the head in a throwaway worktree, reverts every non-test
   change to the base, and runs the tests (`proven`, `passes-without-fix`, `fails-at-head`,
   `inconclusive`). Browser, walk and DB tests are listed, not run; the reviewer judges those.
+  Dependencies come from the reviewed worktree's `node_modules`, else the main checkout's, when pnpm's
+  recorded lockfile equals the head's `pnpm-lock.yaml`; otherwise an offline install, otherwise every
+  verdict is `inconclusive` (the report names the source).
   A revert proof never runs a test that can reach real Docker, a database, Azure or the network:
   reverting removes any injection seam the branch added, so the test hits the real thing (the
   owner's dev database was recreated this way on 2026-11-24). The lead first checks what the

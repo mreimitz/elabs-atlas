@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-01T08:45:04Z"
+timestamp: "2026-12-01T08:50:30Z"
 status: "current"
 ---
 
@@ -2604,6 +2604,21 @@ Completed 2026-11-29. Roadmap item: [DG-469](/Roadmap/completed/DG-469-stale-emb
 
 - `src/managed/stale-pins.ts`
 - `server/managed/document-resolution.mjs`
+
+### DG-477 — Folder listings in alphabetical order
+
+Completed 2026-12-01. Roadmap item: [DG-477](/Roadmap/completed/DG-477-folder-listings-in-alphabetical/item.md).
+
+**Shipped:** A folder's documents list A to Z by title (numbers by value, case ignored) on every page, keyset-paged on (title, id) with migration 108's collation and partial indexes; an old cursor is refused with 400 invalid-cursor. Home, the explorer, the side bar tree and the reference picker follow the server order; MCP document_list and library_list page the same order (API 1.28.0, MCP 4.16.0). DB suite managed-folder-title-order and walk step referencePickerWalk (a 52-diagram folder across Load more) prove it.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `scripts/integration/managed-folder-title-order.test.mjs`
+- `src/spec/natural-order.ts`
 
 ### DG-478 — Search: index story slides, diagram narration and flow labels
 

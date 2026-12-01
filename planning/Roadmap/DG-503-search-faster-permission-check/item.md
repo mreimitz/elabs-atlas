@@ -23,7 +23,7 @@ DG-480 landed with its search statements at 15 ms but the whole search at about 
 
 - [x] The closure walk reads documents through an index, with no sequential scan
 - [x] The role map and folder facts are reused warm within an epoch without a structured clone
-- [ ] The page check needs fewer savepoint round trips
+- [x] The page check needs fewer savepoint round trips
 - [ ] The policy page costs at most about 5 ms and a one-word search meets DG-480's 20 ms median, measured with scripts/search-timing.mjs
 - [x] The same documents are allowed and denied as before, proven by the existing policy and search tests
 - [ ] The publication-bound slow path of DG-500's scope SQL is timed on a fixture with pinned parts and one document published many times, so its index lookup cannot answer, and bounded if it breaks DG-500's target (each statements median at most DG-500's before p95), still excluding at least what it excludes now (lead 2026-12-01, from the DG-500 review)

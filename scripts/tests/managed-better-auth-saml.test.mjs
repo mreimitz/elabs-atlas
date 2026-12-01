@@ -355,6 +355,8 @@ test("saml: the relay state cookie comes back on the provider's cross-site post 
   const cookies = [].concat(begun.start.headers["Set-Cookie"] ?? []);
   const relay = cookies.find((line) => /relay_state=/.test(line));
   assert.ok(relay, cookies.join("\n"));
+  // The name the ACS requires before the engine (DG-399 B2).
+  assert.ok(relay.startsWith("__Secure-atlas-engine.relay_state="), relay);
   assert.match(relay, /SameSite=None/i);
   assert.match(relay, /Secure/);
   assert.match(relay, /HttpOnly/);
@@ -370,9 +372,10 @@ test("saml: an administrator group gives the administrator group, one group valu
   assert.equal(landing(first.acs), `${PREFIX}/bridge`);
   assert.equal(f.db.atlasSsoMember[0].administrator, true);
   const result = await f.identity.completeLogin(await bridge(f, first));
+  // Sorted, as the PostgreSQL session store requires.
   assert.deepEqual(result.actor.groupIds, [
-    SSO_MEMBER_GROUP,
     BETTER_AUTH_OWNER_GROUP,
+    SSO_MEMBER_GROUP,
   ]);
   f.at("198.51.100.201");
   const second = await samlSignIn(f, { groups: ["other", "atlas-users"] });
@@ -711,9 +714,37 @@ test("saml: the ACS takes only the provider's form with both fields, and only wi
     assert.equal(answer.status, 400, label);
   }
   assert.equal(f.handled.includes(ACS_PATH), false);
-  // Another browser (no relay state cookie) cannot use this response.
-  const elsewhere = await f.postAcs(undefined, { SAMLResponse, RelayState });
-  await assertRefused(f, elsewhere, "no relay state cookie", "invalid_state");
+  // Another browser (no relay state cookie) cannot use this response. Since DG-399 B2 Atlas
+  // refuses it with 400 before the engine (before, the engine refused it after reading it).
+  for (const [label, other] of [
+    ["no cookie at all", undefined],
+    [
+      "other cookies only",
+      "__Host-atlas_login=x; __Secure-atlas-engine.state=y",
+    ],
+    ["an empty relay state cookie", "__Secure-atlas-engine.relay_state="],
+    ["a look-alike name", "__Secure-atlas-engine.relay_state_x=y"],
+  ]) {
+    const elsewhere = await f.postAcs(other, { SAMLResponse, RelayState });
+    assert.equal(elsewhere.status, 400, `${label}: ${elsewhere.body}`);
+    assert.equal(JSON.parse(elsewhere.body).code, "invalid-request", label);
+    assert.equal(f.handled.includes(ACS_PATH), false, label);
+    assertNoRows(f, label);
+  }
+  // A relay state cookie that is not this sign-in's still reaches the engine, which refuses it.
+  const forged = await f.postAcs(
+    `__Secure-atlas-engine.relay_state=${"0f".repeat(48)}`,
+    {
+      SAMLResponse,
+      RelayState,
+    },
+  );
+  await assertRefused(
+    f,
+    forged,
+    "a forged relay state cookie",
+    "invalid_state",
+  );
   // An oversized body is 413 before the engine.
   const big = await f.postAcs(cookie, {
     SAMLResponse: "A".repeat(800000),

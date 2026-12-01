@@ -104,6 +104,38 @@ test("methods: the passwordReset key is read when present, and only as a boolean
     assert.equal(ui.parseSignInMethods(200, body), null, JSON.stringify(body));
 });
 
+// DG-399 (contract 1.48.0): the answer also says whether single sign-on is configured. An
+// answer without the key (before 1.48.0) still reads, and reads as no single sign-on; a wrong
+// type or another key does not read.
+test("methods: the sso key is read when present, only as a boolean, and its absence is no single sign-on", async () => {
+  for (const sso of [true, false])
+    assert.deepEqual(
+      await ui.loadSignInMethods(
+        stub([200, { google: false, passkey: true, passwordReset: false, sso }])
+          .fetch,
+      ),
+      { google: false, passkey: true, passwordReset: false, sso },
+    );
+  assert.deepEqual(ui.parseSignInMethods(200, { ...BOTH, sso: true }), {
+    ...BOTH,
+    sso: true,
+  });
+  const older = ui.parseSignInMethods(200, { ...BOTH, passwordReset: true });
+  assert.deepEqual(older, { ...BOTH, passwordReset: true });
+  assert.equal(
+    older.sso === true,
+    false,
+    "an older answer is no single sign-on",
+  );
+  for (const body of [
+    { ...BOTH, sso: "yes" },
+    { ...BOTH, sso: null },
+    { ...BOTH, sso: true, saml: true },
+    { passkey: true, sso: true },
+  ])
+    assert.equal(ui.parseSignInMethods(200, body), null, JSON.stringify(body));
+});
+
 // Review round 1 of DG-397 B2: a server that never answers cannot hold the
 // gate on "Checking your session…"; the question gives up after 5 s.
 test("methods: the question is bounded by a five-second timeout, and a timeout is no methods", async () => {

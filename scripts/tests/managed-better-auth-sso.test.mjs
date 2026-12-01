@@ -307,10 +307,17 @@ test("sso: an administrator group gives the administrator group, a later sign-in
   assert.equal(landing(f, first.callback), `${PREFIX}/bridge`);
   assert.equal(f.db.atlasSsoMember[0].administrator, true);
   const result = await f.identity.completeLogin(await bridge(f, first));
+  // Sorted and unique, as the PostgreSQL session store requires (this
+  // memory store does not check it): unsorted, an administrator's sign-in
+  // failed there as identity-unavailable.
   assert.deepEqual(result.actor.groupIds, [
-    SSO_MEMBER_GROUP,
     BETTER_AUTH_OWNER_GROUP,
+    SSO_MEMBER_GROUP,
   ]);
+  assert.ok(
+    result.actor.groupIds.every((id, i, ids) => i === 0 || ids[i - 1] < id),
+    "the session's group IDs are sorted ascending and unique",
+  );
   // The administrator evidence of the composition reads this group.
   assert.equal(f.identity.administratorGroupId, BETTER_AUTH_OWNER_GROUP);
   const second = await ssoSignIn(f, person({ groups: ["atlas-users"] }));
@@ -438,6 +445,67 @@ test("sso: the routes exist only with single sign-on, and only the two Atlas all
     }),
   });
   assert.equal(crossSite.status, 403);
+});
+
+// DG-399 B2 (contract 1.48.0): the methods answer says single sign-on is configured, so the
+// pages stop promising invitation links; without it the key is false.
+test("sso: GET methods says sso true with single sign-on configured and false without it", async (t) => {
+  for (const [sso, expected] of [
+    [true, { google: false, passkey: true, passwordReset: false, sso: true }],
+    [false, { google: false, passkey: true, passwordReset: false, sso: false }],
+  ]) {
+    const f = await setup(t, { sso });
+    const answer = await f.call("GET", `${PREFIX}/methods`);
+    assert.equal(answer.status, 200, answer.body);
+    assert.equal(answer.body, JSON.stringify(expected), String(sso));
+    assert.equal(answer.headers["Cache-Control"], "no-store");
+  }
+});
+
+// DG-399 B2 (carry-over from the B1 review): only SAML mode makes one cookie (the relay state)
+// SameSite=None, because the provider posts its response cross-site. In OIDC mode the provider
+// redirects back with a top-level GET, so every cookie the engine sets through a whole sign-in
+// stays SameSite=Lax.
+test("sso: in OIDC mode every cookie the engine sets through a sign-in stays SameSite=Lax", async (t) => {
+  const f = await setup(t);
+  const login = await f.identity.beginLogin({ returnPath: "/" });
+  const state = new URL(login.authorizationUrl).searchParams.get("state");
+  const cookies = jar();
+  const lines = [];
+  const take = (answer) => {
+    const set = [].concat(answer.headers["Set-Cookie"] ?? []);
+    lines.push(...set);
+    cookies.take(set);
+  };
+  const start = await f.post(`${PREFIX}/sign-in/sso`, {
+    providerId: "oidc",
+    callbackURL: `${PREFIX}/bridge?state=${state}`,
+  });
+  assert.equal(start.status, 200, start.body);
+  take(start);
+  const granted = f.provider.authorize(JSON.parse(start.body).url, person());
+  const callback = await f.call(
+    "GET",
+    `${SSO_CALLBACK_PATH}?code=${granted.code}&state=${granted.state}`,
+    { headers: { cookie: [cookies.header()] } },
+  );
+  assert.equal(landing(f, callback), `${PREFIX}/bridge`);
+  take(callback);
+  const bridged = await f.call("GET", `${PREFIX}/bridge?state=${state}`, {
+    headers: {
+      cookie: [
+        cookies.header({ "__Host-atlas_login": login.cookies[0].value }),
+      ],
+    },
+  });
+  assert.equal(bridged.status, 303, bridged.body);
+  take(bridged);
+  // The start sets the engine's state cookie and the callback its session.
+  assert.equal(lines.length >= 2, true, JSON.stringify(lines));
+  for (const line of lines) {
+    assert.match(line, /;\s*SameSite=Lax(;|$)/i, line);
+    assert.doesNotMatch(line, /SameSite=None/i, line);
+  }
 });
 
 // DG-399 (supervisor condition): deliverable A is OIDC only, yet the plugin

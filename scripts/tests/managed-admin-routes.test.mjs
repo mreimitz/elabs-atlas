@@ -1008,6 +1008,35 @@ test("a non-administrator gets 404 on a route whose services this deployment lac
   );
 });
 
+// DG-399 B2 (contract 1.48.0): single sign-on without Google sign-in takes no email invitation.
+// The services refuse it with their own code (managed-administration.test.mjs); the route answers
+// a plain 409 with that stable code, and the administrator gate still answers anyone else 404.
+test("DG-399 B2 email invitations under single sign-on: the services' refusal is 409 email-invitations-off; a non-administrator still gets 404", async (t) => {
+  const stub = services();
+  stub.admin.inviteEmail = async () => {
+    throw new StoreError("email-invitations-off");
+  };
+  const port = await serve(t, dependencies(stub));
+  const body = json({ email: "ivy@example.test" });
+  const refused = await call(port, "/api/v1/admin/email-invitations", {
+    method: "POST",
+    headers: unsafeHeaders("admin", body.headers),
+    body: body.body,
+  });
+  expectError(refused, 409, "email-invitations-off");
+  assert.match(refused.json.error, /single sign-on/);
+  assert.equal(refused.body.includes("ivy@example.test"), false);
+  expectError(
+    await call(port, "/api/v1/admin/email-invitations", {
+      method: "POST",
+      headers: unsafeHeaders("employee", body.headers),
+      body: body.body,
+    }),
+    404,
+    "not-found",
+  );
+});
+
 test("DG-382 render service status: the administrator's read, never a URL, token or upstream text", async (t) => {
   const stub = services();
   const read =

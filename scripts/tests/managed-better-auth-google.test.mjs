@@ -146,12 +146,18 @@ function fakeAdmission(open = []) {
   };
 }
 
-function setup({ google = GOOGLE, admission = fakeAdmission() } = {}) {
+function setup({ google = GOOGLE, admission = fakeAdmission(), sso } = {}) {
   setups += 1;
   const ownAddress = `198.51.100.${setups}`;
-  const db = { user: [], session: [], account: [], verification: [] };
+  const db = {
+    user: [],
+    session: [],
+    account: [],
+    verification: [],
+    ...(sso ? { atlasSsoMember: [] } : {}),
+  };
   const config = validateBetterAuthIdentityConfig(
-    betterAuthInput(google ? { google } : {}),
+    betterAuthInput({ ...(google ? { google } : {}), ...(sso ? { sso } : {}) }),
   );
   const engine = createBetterAuthEngine({
     config,
@@ -333,6 +339,51 @@ test("google: a sign-in through the engine callback ends in an Atlas session wit
   const subject = [...f.base.state.subjects.values()][0];
   assert.equal(subject.identityProvider, "better-auth");
   assert.equal(subject.objectId, engineUser.id);
+});
+
+// DG-399 B2 (the lead's decision): with single sign-on configured and Google
+// on, an email invitation still admits through a Google sign-in, so
+// administrators keep inviting people outside the mapped groups.
+test("google with single sign-on configured: an invited address is admitted through Google and its invitation is consumed", async (t) => {
+  const profile = {
+    current: { sub: "google-sub-sso", email: "gil@example.test", name: "Gil" },
+  };
+  const calls = stubGoogle(t, profile);
+  const f = setup({
+    admission: fakeAdmission(["gil@example.test"]),
+    sso: {
+      issuer: "https://idp.example.test",
+      clientId: "atlas-sso-test",
+      clientSecret: "sso-secret",
+      admissionGroups: ["atlas-users"],
+      administratorGroups: ["atlas-admins"],
+    },
+  });
+  t.after(() => f.engine.close());
+  assert.ok(f.config.sso, "single sign-on is configured");
+  assert.equal(f.config.admissionPolicy, "directory-groups");
+  const first = await googleSignIn(f);
+  assert.equal(first.callback.status, 302, first.callback.body);
+  assert.equal(
+    new URL(first.callback.headers.Location, ORIGIN).pathname,
+    `${PREFIX}/bridge`,
+  );
+  assert.deepEqual(calls, [TOKEN_ENDPOINT]);
+  // Admitted: one engine user with the ID the admission recorded the
+  // invitation for, a Google account, and no single sign-on member row.
+  assert.equal(f.db.user.length, 1);
+  assert.equal(f.admission.admitted.length, 1);
+  assert.equal(f.db.user[0].id, f.admission.admitted[0].id);
+  assert.equal(f.admission.admitted[0].email, "gil@example.test");
+  assert.equal(f.db.account.length, 1);
+  assert.equal(f.db.account[0].providerId, "google");
+  assert.equal(f.db.atlasSsoMember.length, 0);
+  // Consumed: the same invitation admits nobody a second time.
+  assert.equal(
+    await f.admission.admit({ email: "gil@example.test" }),
+    false,
+    "the invitation is consumed",
+  );
 });
 
 // DG-397 B3 (owner decision 2026-11-30): only the owner and people with an
@@ -616,12 +667,13 @@ test("google: an email that already signs in with a password is refused with a p
 });
 
 // DG-398 (1.36.0) added `passwordReset` to the exact answer: false here, where no mail port is
-// attached (managed-better-auth-invitation.test.mjs covers true).
-test("B2: GET methods names exactly google, passkey and passwordReset, no-store; Google follows the keys", async (t) => {
+// attached (managed-better-auth-invitation.test.mjs covers true). DG-399 (1.48.0) added `sso`:
+// false here, where no single sign-on is configured (the SSO and SAML tests cover true).
+test("B2: GET methods names exactly google, passkey, passwordReset and sso, no-store; Google follows the keys", async (t) => {
   stubGoogle(t, { current: {} });
   for (const [google, expected] of [
-    [GOOGLE, { google: true, passkey: true, passwordReset: false }],
-    [null, { google: false, passkey: true, passwordReset: false }],
+    [GOOGLE, { google: true, passkey: true, passwordReset: false, sso: false }],
+    [null, { google: false, passkey: true, passwordReset: false, sso: false }],
   ]) {
     const f = setup({ google });
     t.after(() => f.engine.close());

@@ -45,6 +45,7 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import {
   BETTER_AUTH_OWNER_GROUP,
+  BETTER_AUTH_SSO_MEMBER_GROUP,
   validateBetterAuthIdentityConfig,
   validateDevelopmentBetterAuthIdentityConfig,
 } from "../../server/managed/identity-config.mjs";
@@ -69,10 +70,12 @@ import {
   invitationTokenHash,
 } from "../../server/managed/admin-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
+import { administratorEvidenceFrom } from "../../server/managed/composition.mjs";
 import { createMail } from "../../server/managed/mail.mjs";
 import { betterAuthInput } from "../tests/helpers/better-auth-fake.mjs";
 import { readRuntimeGrants } from "../tests/helpers/runtime-grants.mjs";
 import { startOidcProvider } from "../tests/helpers/oidc-provider.mjs";
+import { keyWithCertificate } from "../tests/helpers/saml-certificate.mjs";
 import {
   IDP_ENTITY_ID,
   SAML_TEST_ORIGIN,
@@ -471,6 +474,33 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
           {
             create: plannedSso.toBeCreated.map((x) => x.table),
             add: plannedSso.toBeAdded.map((x) => [
+              x.table,
+              Object.keys(x.fields),
+            ]),
+          },
+          { create: [], add: [] },
+        );
+        // DG-399 B2: and with SAML, whose request and used assertion IDs live
+        // in the engine's verification table, the engine plans nothing either.
+        const withSaml = validateBetterAuthIdentityConfig(
+          betterAuthInput({
+            sso: {
+              protocol: "saml",
+              entryPoint: "https://idp.example.test/sso",
+              idpCert: keyWithCertificate("Atlas test IdP").pem,
+              idpEntityId: IDP_ENTITY_ID,
+              admissionGroups: ["atlas-users"],
+            },
+          }),
+        );
+        assert.equal(withSaml.sso.protocol, "saml");
+        const plannedSaml = await getMigrations(
+          betterAuthOptions(withSaml, pool, { passkey, sso }),
+        );
+        assert.deepEqual(
+          {
+            create: plannedSaml.toBeCreated.map((x) => x.table),
+            add: plannedSaml.toBeAdded.map((x) => [
               x.table,
               Object.keys(x.fields),
             ]),
@@ -1950,6 +1980,147 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
         refused,
       );
       await oidc.ssoIdentity.settleBackgroundRechecks?.();
+
+      // DG-399 milestone 4, on PostgreSQL as the runtime role: the provider's
+      // group claim (OIDC) or attribute (SAML) maps to admission and to the
+      // administrator role, decided again at every sign-in. Its proof without
+      // the fix: drop the administrator decision in resolveSsoUser
+      // (better-auth.mjs) and the administrator half fails.
+      await st.test(
+        "milestone 4: group or claim mapping to admission and to the administrator role",
+        async () => {
+          const ADMIN = "administrator half of milestone 4";
+          const ADMISSION = "admission half of milestone 4";
+          const evidenceOf = (mode) =>
+            administratorEvidenceFrom({
+              tenantId: mode.ssoConfig.tenantId,
+              identity: mode.ssoIdentity,
+            });
+          const oidcEvidence = evidenceOf(oidc);
+          assert.equal(oidcEvidence.configured, true, ADMIN);
+
+          // OIDC: a claim naming only an administrator group admits the
+          // person and makes them an administrator.
+          const ada = {
+            sub: "oidc-sub-admin-db",
+            email: "ada.admin@example.test",
+            name: "Ada Admin",
+            groups: ["atlas-admins"],
+          };
+          const adaTokens = await admit(oidc, await oidcSignIn(ada));
+          const [adaRow, ...moreAda] = await person(ada.email);
+          assert.equal(moreAda.length, 0, ADMISSION);
+          assert.equal(
+            adaRow.administrator,
+            true,
+            `${ADMIN}: the administrator group in the claim is recorded on the member row`,
+          );
+          const adaActor = await oidc.ssoIdentity.authenticate(adaTokens);
+          assert.equal(
+            adaActor.objectId,
+            adaRow.id,
+            `${ADMISSION}: an administrator group alone admits`,
+          );
+          // Sorted, as the session store persists them.
+          assert.deepEqual(
+            adaActor.groupIds,
+            [BETTER_AUTH_OWNER_GROUP, BETTER_AUTH_SSO_MEMBER_GROUP],
+            `${ADMIN}: the session carries the administrator group`,
+          );
+          assert.equal(
+            (await oidcEvidence.check({ actor: adaActor, now: clock() }))
+              ?.administrator,
+            true,
+            `${ADMIN}: Atlas's administrator seam names the person an administrator`,
+          );
+
+          // The next sign-in with only an admission group: still admitted,
+          // no longer an administrator.
+          const demotedTokens = await admit(
+            oidc,
+            await oidcSignIn({ ...ada, groups: ["atlas-users"] }),
+          );
+          const [demotedRow, ...moreDemoted] = await person(ada.email);
+          assert.equal(moreDemoted.length, 0, ADMISSION);
+          assert.equal(demotedRow.id, adaRow.id, ADMISSION);
+          assert.equal(
+            demotedRow.administrator,
+            false,
+            `${ADMIN}: a sign-in without the administrator group clears the role`,
+          );
+          const demoted = await oidc.ssoIdentity.authenticate(demotedTokens);
+          assert.equal(
+            demoted.objectId,
+            adaRow.id,
+            `${ADMISSION}: an admission group admits`,
+          );
+          assert.deepEqual(
+            demoted.groupIds,
+            [BETTER_AUTH_SSO_MEMBER_GROUP],
+            `${ADMIN}: the new session lacks the administrator group`,
+          );
+          assert.equal(
+            await oidcEvidence.check({ actor: demoted, now: clock() }),
+            null,
+            `${ADMIN}: Atlas's administrator seam no longer names the person`,
+          );
+
+          // And back: the administrator group at a later sign-in restores it.
+          const restoredTokens = await admit(oidc, await oidcSignIn(ada));
+          assert.equal(
+            (await person(ada.email))[0].administrator,
+            true,
+            `${ADMIN}: the administrator group at a later sign-in restores the role`,
+          );
+          assert.notEqual(
+            await oidcEvidence.check({
+              actor: await oidc.ssoIdentity.authenticate(restoredTokens),
+              now: clock(),
+            }),
+            null,
+            ADMIN,
+          );
+
+          // SAML: the assertion's group attribute maps the same way.
+          const sam = {
+            nameId: "saml-admin-db",
+            email: "sam.admin@example.test",
+            name: "Sam Admin",
+            groups: ["atlas-admins"],
+          };
+          const samTokens = await admit(saml, await samlSignIn(sam));
+          const [samRow, ...moreSam] = await person(sam.email);
+          assert.equal(moreSam.length, 0, ADMISSION);
+          assert.equal(
+            samRow.administrator,
+            true,
+            `${ADMIN}: the SAML attribute's administrator group is recorded on the member row`,
+          );
+          const samActor = await saml.ssoIdentity.authenticate(samTokens);
+          assert.equal(samActor.objectId, samRow.id, ADMISSION);
+          assert.equal(
+            (await evidenceOf(saml).check({ actor: samActor, now: clock() }))
+              ?.administrator,
+            true,
+            `${ADMIN}: a SAML administrator is an administrator to Atlas`,
+          );
+
+          // A claim naming no mapped group admits nobody and writes nothing.
+          await refusedSignIn(`${ADMISSION}: no mapped group`, () =>
+            oidcSignIn({
+              sub: "oidc-sub-unmapped-db",
+              email: "una.unmapped@example.test",
+              name: "Una Unmapped",
+              groups: ["atlas-admins-not", "Atlas-Users"],
+            }),
+          );
+          assert.deepEqual(
+            await person("una.unmapped@example.test"),
+            [],
+            ADMISSION,
+          );
+        },
+      );
 
       // Passwords off: another person's password sign-in is refused and
       // recorded nowhere; the owner's is the break-glass, audited.

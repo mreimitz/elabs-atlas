@@ -494,8 +494,10 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // the ranked search answer: stage, counts, timeline, tagCounts, evidence.
   // 1.46.0 (DG-401 slice C2) the setup test's callback returns to /setup;
   // 1.47.0 (DG-504 milestone 1) the optional Idempotency-Key of the three
-  // email writes.
-  assert.equal(contract.info.version, "1.47.0");
+  // email writes; 1.48.0 (DG-399 B2) the methods answer names sso, and
+  // inviteEmail answers 409 email-invitations-off under single sign-on
+  // without Google.
+  assert.equal(contract.info.version, "1.48.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

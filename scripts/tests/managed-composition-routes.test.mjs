@@ -552,6 +552,8 @@ test("administration shares one administrator group seam and one credential revo
     "clock",
     "credentialRevocations",
     "directory",
+    // DG-399 B2: whether an email invitation is usable under single sign-on.
+    "googleSignIn",
     // DG-397: the composed identity's kind, recorded for an invitee.
     "identityProvider",
     // DG-309: the invitation email limit is shared with the feedback fix
@@ -772,6 +774,35 @@ test("personal API keys and hosted MCP share the composition's one credential re
 // engine), any other path there answers 404 without reaching the engine,
 // and the mount sits before managedRoute: an unauthenticated POST without a
 // CSRF token is answered by the engine, not refused as a managed route.
+// DG-399 B2: with single sign-on an email invitation is usable only through
+// a Google sign-in, so administration learns whether Google is configured
+// (both keys set) from composition; without it an invitation is refused.
+test("administration is told googleSignIn true with Google keys and false without", async (t) => {
+  const { betterAuthInput, fakeBetterAuthEngine } =
+    await import("./helpers/better-auth-fake.mjs");
+  for (const [google, expected] of [
+    [{ clientId: "atlas-test.apps.example", clientSecret: "g-secret" }, true],
+    [undefined, false],
+  ]) {
+    const { calls, seams } = recordingSeams();
+    const composed = composeManagedServices({
+      services: {
+        identity: betterAuthInput(google ? { google } : {}),
+        identityProvider: "better-auth",
+        cursorKeys,
+      },
+      seams: { ...seams, identityEngine: fakeBetterAuthEngine() },
+    });
+    t.after(() => composed.close());
+    const admin = calls.find((call) => call.name === "admin").config;
+    assert.equal(
+      admin.googleSignIn,
+      expected,
+      google ? "Google keys set" : "no Google keys",
+    );
+  }
+});
+
 test("better-auth routes over HTTP: allowlisted paths reach the adapter, others 404, mounted before managed routes", async (t) => {
   const { betterAuthInput, fakeBetterAuthEngine } =
     await import("./helpers/better-auth-fake.mjs");

@@ -139,10 +139,25 @@ export const INVITE_LABELS = {
   linkNotSent:
     "The invitation email could not be sent. Copy this link and send it to them yourself. It works once: with it they choose a password and sign in.",
   linkLabel: "Invitation link",
+  // DG-399 B2: Atlas keeps only the link's hash, so this view is the one chance to copy it.
+  linkOnce:
+    "This link is shown only this once. Atlas does not keep it in readable form.",
   copyLink: "Copy link",
   linkCopied: "Link copied",
   linkCopyFailed:
     "The link could not be copied. Select it and copy it yourself.",
+  // DG-399 B2: the dialog closed before the answer with the link arrived; it cannot be shown again.
+  linkLost: (email: string) =>
+    `${email} is invited, but the dialog closed before Atlas could show the invitation link, and it cannot be shown again. Cancel the invitation in the list and invite them again to get a new link.`,
+  // DG-399 B2 (contract 1.48.0): with single sign-on, directory groups decide who gets in.
+  ssoDescription:
+    "People sign in to Atlas through your organization's single sign-on. Their directory groups decide who gets access and who is an administrator, so there is no invitation to send here. To let someone in, ask your directory administrator to add them to a group that has access.",
+  ssoGoogleDescription:
+    "People sign in to Atlas through your organization's single sign-on, and their directory groups decide who gets access. To let in someone outside those groups, enter their email address: they sign in with Google using that address.",
+  ssoGoogleHint:
+    "Atlas sends no email and no link. Tell them to sign in with Google using this address.",
+  emailInvitationsOff:
+    "This server admits people through single sign-on, so it takes no email invitations. Their directory groups decide access.",
 } as const;
 
 /**
@@ -189,6 +204,9 @@ export function emailAddressError(value: string): string | null {
 /** The sentence for a refused email invitation: 409, 400, 404, 503, anything else as is. */
 export function emailInviteRefusalMessage(error: unknown): string {
   if (isManagedApiError(error)) {
+    // DG-399 B2 (contract 1.48.0): single sign-on without Google takes no email invitation.
+    if (error.status === 409 && error.code === "email-invitations-off")
+      return INVITE_LABELS.emailInvitationsOff;
     if (error.status === 409) return INVITE_LABELS.emailDuplicate;
     if (error.status === 400) return INVITE_LABELS.emailRefused;
     if (error.status === 404) return INVITE_LABELS.emailNotAdministrator;
@@ -423,8 +441,18 @@ export function InviteDialog({
   const methods = useSignInMethods();
   const personal = methods !== null;
   const google = methods?.google === true;
+  // DG-399 B2 (contract 1.48.0): single sign-on admits by directory groups, so there is no
+  // invitation link. Only where Google sign-in is on too can an email invitation be used (the
+  // person signs in with Google using that address); otherwise the dialog only explains.
+  const sso = methods?.sso === true;
   const id = useId();
   const guard = useCommandGuard();
+  // Whether the dialog is still shown when an answer arrives: it can be closed (by its parent)
+  // or unmounted while a request is in flight.
+  const shown = useRef(open);
+  useEffect(() => {
+    shown.current = open;
+  }, [open]);
   const { finish } = guard;
   const [text, setText] = useState("");
   const [chosen, setChosen] = useState<readonly AdminDirectoryEntry[]>([]);
@@ -521,8 +549,14 @@ export function InviteDialog({
       onEmailInvited?.(invitation);
       const outcome = emailInvitationOutcome(invitation);
       // Nobody has told the person yet: the dialog stays open with the link to pass on.
-      if (outcome.kind === "link" && guard.alive()) {
-        setPassOn(outcome);
+      if (outcome.kind === "link") {
+        if (guard.alive() && shown.current) {
+          setPassOn(outcome);
+          return;
+        }
+        // DG-399 B2: the dialog is gone and the link cannot be shown again; saying "invited"
+        // would hide that nobody can pass it on.
+        toast.error(INVITE_LABELS.linkLost(invitation.email));
         return;
       }
       toast.success(INVITE_LABELS.emailInvitedToast(invitation.email));
@@ -586,16 +620,38 @@ export function InviteDialog({
               data-slot="admin-invite-link"
               value={passOn.link}
               spellCheck={false}
+              aria-describedby={`${id}-link-once`}
               onFocus={(event) => event.currentTarget.select()}
             />
+            <Text
+              variant="meta"
+              tone="muted"
+              id={`${id}-link-once`}
+              data-slot="admin-invite-link-once"
+            >
+              {INVITE_LABELS.linkOnce}
+            </Text>
           </div>
         </DialogShell>
+      ) : personal && sso && !google ? (
+        <DialogShell
+          size="md"
+          {...common}
+          variant="read-only"
+          title={INVITE_LABELS.title}
+          description={INVITE_LABELS.ssoDescription}
+          closeLabel={INVITE_LABELS.done}
+        />
       ) : personal ? (
         <DialogShell
           size="md"
           {...common}
           title={INVITE_LABELS.title}
-          description={INVITE_LABELS.emailDescription(google)}
+          description={
+            sso
+              ? INVITE_LABELS.ssoGoogleDescription
+              : INVITE_LABELS.emailDescription(google)
+          }
           bodyClassName="flex flex-col gap-4"
           secondary={{ label: INVITE_LABELS.cancel, disabled: guard.pending }}
           primary={{
@@ -632,7 +688,9 @@ export function InviteDialog({
               }}
             />
             <Text variant="meta" tone="muted" id={`${id}-email-hint`}>
-              {INVITE_LABELS.emailHint(google)}
+              {sso
+                ? INVITE_LABELS.ssoGoogleHint
+                : INVITE_LABELS.emailHint(google)}
             </Text>
           </div>
           {error ? (

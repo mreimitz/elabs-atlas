@@ -165,6 +165,8 @@ export {
 } from "../../../src/managed/admin/invite-dialog";
 export { EMAIL_INVITATION_LABELS } from "../../../src/managed/admin/email-invitations";
 export { SignInMethodsProvider } from "../../../src/managed/sign-in/sign-in-methods";
+// DG-399 B2: the dialog tests watch which toast an answer ends in.
+export { toast } from "@elabs-ai/components-ui";
 export { cancelInvitationRefusal } from "../../../src/managed/admin/users-tab";
 export {
   StatusPill,

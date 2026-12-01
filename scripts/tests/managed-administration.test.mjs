@@ -1057,6 +1057,68 @@ test("administration text and response models are strict", () => {
   ]);
 });
 
+// DG-399 B2 (contract 1.48.0): with single sign-on an email invitation never carries a link, and
+// only a Google sign-in with that address could use it. Without Google sign-in nothing ever could,
+// so the services refuse it with email-invitations-off before any store work (no row, no audit).
+// With Google, or under invitation admission, the request reaches the store as before.
+test("DG-399 B2: email invitations under single sign-on without Google are refused before any store work", async () => {
+  const tenantId = "00000000-0000-4000-8000-000000000001",
+    actor = { id: "00000000-0000-4000-8000-000000000003", tenantId };
+  let touched = 0;
+  const reached = new Error("store reached");
+  const store = {
+    read: async () => {
+      touched++;
+      throw reached;
+    },
+    transaction: async () => {
+      touched++;
+      throw reached;
+    },
+  };
+  const invite = (config) =>
+    createAdminServices({
+      store,
+      tenantId,
+      identityProvider: "better-auth",
+      ...config,
+    }).inviteEmail({
+      actor,
+      input: { email: "ivy@example.test" },
+      requestId: "r",
+    });
+  for (const googleSignIn of [false, undefined]) {
+    await assert.rejects(
+      invite({ admissionPolicy: "directory-groups", googleSignIn }),
+      (e) => e.name === "StoreError" && e.code === "email-invitations-off",
+      String(googleSignIn),
+    );
+    // Refused whatever the address: the configuration decides, not the input.
+    await assert.rejects(
+      createAdminServices({
+        store,
+        tenantId,
+        identityProvider: "better-auth",
+        admissionPolicy: "directory-groups",
+        googleSignIn,
+      }).inviteEmail({ actor, input: {}, requestId: "r" }),
+      (e) => e.code === "email-invitations-off",
+    );
+  }
+  assert.equal(touched, 0, "no store work, so no row and no audit record");
+  for (const config of [
+    { admissionPolicy: "directory-groups", googleSignIn: true },
+    { admissionPolicy: "invitation", googleSignIn: false },
+    { admissionPolicy: "invitation", googleSignIn: true },
+  ])
+    await assert.rejects(
+      invite(config),
+      (e) => e === reached,
+      JSON.stringify(config),
+    );
+  assert.equal(touched, 3);
+});
+
 test("administration services refuse malformed requests before any store work", async () => {
   const tenantId = "00000000-0000-4000-8000-000000000001",
     subjectId = "00000000-0000-4000-8000-000000000002",

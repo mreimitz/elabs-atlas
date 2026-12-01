@@ -287,6 +287,11 @@ test("the email shape check and the refusal sentences", async () => {
     await refusal(503, "service-unavailable"),
     settings.INVITE_LABELS.emailInviteUnavailable,
   );
+  // DG-399 B2 (contract 1.48.0): single sign-on without Google takes no email invitation.
+  assert.equal(
+    await refusal(409, "email-invitations-off"),
+    settings.INVITE_LABELS.emailInvitationsOff,
+  );
 });
 
 test("Invite on a personal sign-in: an email field replaces the people search; one Invite action; refusals in plain words; success closes", async () => {
@@ -407,6 +412,16 @@ test("Invite with personal sign-in: a link Atlas did not email stays in the dial
         const text = document.body.textContent;
         assert.ok(text.includes(sentence), delivery);
         assert.ok(text.includes("It works once"), delivery);
+        // DG-399 B2: the link is shown only this once (Atlas keeps only its hash).
+        assert.equal(
+          settings.INVITE_LABELS.linkOnce,
+          "This link is shown only this once. Atlas does not keep it in readable form.",
+        );
+        const once = document.querySelector(
+          '[data-slot="admin-invite-link-once"]',
+        );
+        assert.equal(once?.textContent, settings.INVITE_LABELS.linkOnce);
+        assert.equal(field.getAttribute("aria-describedby"), once.id);
         assert.ok(text.includes("ok@example.com is invited"), delivery);
         assert.equal(
           emailField(),
@@ -480,6 +495,157 @@ test("Invite with personal sign-in: the words say the person joins from the invi
       await view.unmount();
     }
   }
+});
+
+// DG-399 B2: the dialog can be closed by its parent, or unmounted, while the invitation request
+// is in flight. When the answer then carries a link to pass on, nobody can see it any more, and
+// it cannot be shown again: the answer ends in an error toast naming that, never "invited".
+test("Invite with personal sign-in: a link answer that arrives after the dialog closed or unmounted is an error toast, not the invited toast (DG-399)", async () => {
+  const LINK = `http://localhost/sign-in#invitation=${uuid()}.${"t".repeat(43)}`;
+  const toasts = [];
+  const { success, error } = settings.toast;
+  settings.toast.success = (message) => void toasts.push(["success", message]);
+  settings.toast.error = (message) => void toasts.push(["error", message]);
+  let release;
+  script({
+    "GET /api/auth/csrf": csrf,
+    "POST /api/v1/admin/email-invitations": () =>
+      new Promise((resolve) => {
+        release = (body) =>
+          resolve(
+            respond(201, invitationOf({ email: "ok@example.com", ...body })),
+          );
+      }),
+  });
+  const dialog = (open, created) =>
+    withMethods(
+      METHODS,
+      h(settings.InviteDialog, {
+        open,
+        onOpenChange() {},
+        onInvited() {},
+        onEmailInvited: (item) => created.push(item),
+      }),
+    );
+  try {
+    for (const ending of ["closed", "unmounted"])
+      for (const delivery of ["copy-link", "not-sent"]) {
+        const what = `${ending}, ${delivery}`;
+        toasts.length = 0;
+        release = undefined;
+        const created = [];
+        const host = document.createElement("div");
+        document.body.append(host);
+        const reactRoot = createRoot(host);
+        await act(async () => reactRoot.render(dialog(true, created)));
+        await settle();
+        await type(emailField(), "ok@example.com");
+        await click(primary());
+        await until(() => typeof release === "function", "the request");
+        if (ending === "closed")
+          await act(async () => reactRoot.render(dialog(false, created)));
+        else await act(async () => reactRoot.unmount());
+        await act(async () => release({ delivery, link: LINK }));
+        await until(() => toasts.length > 0, `${what}: a toast`);
+        await settle();
+        assert.deepEqual(
+          toasts,
+          [["error", settings.INVITE_LABELS.linkLost("ok@example.com")]],
+          what,
+        );
+        // The parent still learns of the invitation, so its list shows it.
+        assert.equal(created.length, 1, what);
+        if (ending === "closed") {
+          // Opened again, the dialog starts afresh: no stale link view.
+          await act(async () => reactRoot.render(dialog(true, created)));
+          await settle();
+          assert.equal(
+            document.querySelector('[data-slot="admin-invite-link"]'),
+            null,
+            what,
+          );
+          assert.ok(emailField(), what);
+          await act(async () => reactRoot.unmount());
+        }
+        host.remove();
+      }
+    // Still open: the link view, and no toast at all.
+    toasts.length = 0;
+    release = undefined;
+    const created = [];
+    const view = await mount(dialog(true, created));
+    try {
+      await type(emailField(), "ok@example.com");
+      await click(primary());
+      await until(() => typeof release === "function", "the request");
+      await act(async () => release({ delivery: "copy-link", link: LINK }));
+      await until(
+        () => document.querySelector('[data-slot="admin-invite-link"]'),
+        "the link view",
+      );
+      assert.deepEqual(toasts, []);
+    } finally {
+      await view.unmount();
+    }
+  } finally {
+    settings.toast.success = success;
+    settings.toast.error = error;
+  }
+});
+
+// DG-399 B2 (contract 1.48.0): with single sign-on, directory groups decide who gets in and
+// there is no invitation link. Without Google the dialog only explains; with Google an email
+// invitation still lets someone in by signing in with Google, so the field stays, with words
+// that promise no link.
+test("Invite with single sign-on: the dialog says directory groups decide access and promises no invitation link (DG-399)", async () => {
+  const scripted = script({ "GET /api/auth/csrf": csrf });
+  for (const google of [false, true]) {
+    const view = await mount(
+      withMethods(
+        { google, passkey: true, passwordReset: false, sso: true },
+        h(settings.InviteDialog, {
+          open: true,
+          onOpenChange() {},
+          onInvited() {},
+        }),
+      ),
+    );
+    try {
+      const text = document.body.textContent;
+      const what = `google ${google}`;
+      assert.ok(text.includes("single sign-on"), what);
+      assert.ok(text.includes("directory groups decide"), what);
+      assert.ok(!text.includes("invitation link"), what);
+      assert.ok(!text.includes("Copy link"), what);
+      assert.equal(
+        document.querySelector('[data-slot="admin-invite-search"]'),
+        null,
+        what,
+      );
+      if (google) {
+        assert.ok(
+          text.includes(settings.INVITE_LABELS.ssoGoogleDescription),
+          what,
+        );
+        assert.ok(text.includes(settings.INVITE_LABELS.ssoGoogleHint), what);
+        assert.ok(emailField(), what);
+        assert.equal(primary().textContent.trim(), "Invite", what);
+      } else {
+        assert.ok(text.includes(settings.INVITE_LABELS.ssoDescription), what);
+        // No email invitation offered: no field, no Invite action, only Done.
+        assert.equal(emailField(), null, what);
+        assert.equal(primary(), null, what);
+        const done = document.querySelector('[data-slot="dialog-shell-close"]');
+        assert.equal(done?.textContent.trim(), "Done", what);
+      }
+    } finally {
+      await view.unmount();
+    }
+  }
+  assert.equal(
+    scripted.calls.filter((c) => c.key.startsWith("POST")).length,
+    0,
+  );
 });
 
 test("Invite without personal sign-in keeps the directory search and has no email field", async () => {

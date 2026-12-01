@@ -445,14 +445,20 @@ test("DG-397 B2 Better Auth answers are the shapes the server sends", () => {
   const answer = methods.responses[200].content["application/json"].schema;
   assert.equal(answer.additionalProperties, false);
   // Since 1.36.0 (DG-398) the answer also names passwordReset, whether "Forgot password"
-  // works on this deployment.
-  assert.deepEqual(answer.required, ["google", "passkey", "passwordReset"]);
+  // works on this deployment; since 1.48.0 (DG-399 B2) sso, whether single sign-on is configured.
+  assert.deepEqual(answer.required, [
+    "google",
+    "passkey",
+    "passwordReset",
+    "sso",
+  ]);
   assert.deepEqual(Object.keys(answer.properties), [
     "google",
     "passkey",
     "passwordReset",
+    "sso",
   ]);
-  for (const name of ["google", "passkey", "passwordReset"])
+  for (const name of ["google", "passkey", "passwordReset", "sso"])
     assert.equal(answer.properties[name].type, "boolean", name);
 
   const error = byId.betterAuthError;
@@ -5327,8 +5333,11 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // 1.43.0 is slice C1's; DG-488's 1.44.0 landed on top, and DG-480's 1.45.0
   // (ranked search; 1.33.0 became DG-399 A's) after it; 1.46.0 is slice
   // C2's (the test's callback returns to /setup), and DG-504's 1.47.0
-  // (optional Idempotency-Key on the email writes) is the file's version.
-  assert.equal(contract.info.version, "1.47.0");
+  // (optional Idempotency-Key on the email writes) follows, and DG-399 B2's
+  // 1.48.0 (the methods answer names sso; inviteEmail answers 409
+  // email-invitations-off under single sign-on without Google) is the
+  // file's version.
+  assert.equal(contract.info.version, "1.48.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -5831,6 +5840,47 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
     assert.ok(auth.operations.includes(operationId), operationId);
   // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
   // since DG-488).
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.19.0");
+});
+
+// DG-399 deliverable B2 (contract 1.48.0, the version the DG-401 test pins): the methods answer
+// names sso, inviteEmail documents 409 email-invitations-off, and the ACS answers 400 before the
+// engine without the relay-state cookie. All three stay excluded from MCP with their families;
+// the MCP tool contract is unchanged.
+test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and the ACS's 400 without the relay-state cookie", () => {
+  const byId = Object.fromEntries(operations.map((op) => [op.operationId, op]));
+  const answer =
+    byId.betterAuthSignInMethods.responses[200].content["application/json"]
+      .schema;
+  assert.equal(answer.properties.sso.type, "boolean");
+  assert.match(
+    answer.properties.sso.description,
+    /^Since contract 1\.48\.0 \(DG-399\)/,
+  );
+  assert.ok(answer.required.includes("sso"));
+  const invite = byId.inviteEmail;
+  assert.ok(invite.responses[409]);
+  assert.match(invite.description, /409 email-invitations-off/);
+  assert.match(
+    schemas.Error.properties.code.description,
+    /409 email-invitations-off when a deployment with single sign-on and without Google sign-in/,
+  );
+  const acs = byId.betterAuthSamlAcs;
+  assert.match(
+    acs.description,
+    /without the engine's relay-state cookie .*400 invalid-request before the engine/,
+  );
+  const auth = contract["x-managed-mcp"].exclusions.excluded.find(
+    (entry) => entry.family === "auth",
+  );
+  for (const operationId of ["betterAuthSignInMethods", "betterAuthSamlAcs"])
+    assert.ok(auth.operations.includes(operationId), operationId);
+  const admin = contract["x-managed-mcp"].exclusions.excluded.find(
+    (entry) => entry.family === "admin",
+  );
+  assert.ok(admin.operations.includes("inviteEmail"));
+  for (const tool of contract["x-managed-mcp"].tools)
+    assert.equal(tool.operations.includes("inviteEmail"), false, tool.name);
   assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.19.0");
 });
 

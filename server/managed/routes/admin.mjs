@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { json, logSafely } from "../http.mjs";
-import { validateAdministrationModel } from "../admin-services.mjs";
+import {
+  EMAIL_INVITATIONS_OFF,
+  validateAdministrationModel,
+} from "../admin-services.mjs";
 import { defineRoutes } from "./table.mjs";
 import {
   TransportError,
@@ -229,6 +232,14 @@ const unavailable = () =>
 export function adminError(error) {
   if (error?.name === "StoreError" && error.code === "forbidden")
     return conflict();
+  // DG-399 B2 (contract 1.48.0): single sign-on without Google sign-in
+  // takes no email invitation; its own code, so the page can say why.
+  if (error?.name === "StoreError" && error.code === EMAIL_INVITATIONS_OFF)
+    return new TransportError(
+      409,
+      EMAIL_INVITATIONS_OFF,
+      "This deployment admits people through single sign-on: directory groups decide access, and it takes no email invitation.",
+    );
   return writeError(error);
 }
 

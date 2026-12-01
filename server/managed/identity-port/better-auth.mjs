@@ -199,6 +199,12 @@ export const PASSKEY_RATE_LIMIT = Object.freeze({ window: 10, max: 3 });
 // plugin's challenge (five minutes).
 const PASSKEY_CONTEXT_TTL_MS = 300000;
 const PASSKEY_CHALLENGE_COOKIE = "__Secure-atlas-engine.better-auth-passkey";
+/**
+ * DG-399 B2: the engine's SAML relay-state cookie (`cookiePrefix`
+ * atlas-engine, secure cookies). The assertion consumer service needs it to
+ * bind the provider's post to the browser that started the sign-in.
+ */
+const SAML_RELAY_STATE_COOKIE = "__Secure-atlas-engine.relay_state";
 // The server-set engine request header naming the Atlas subject of a
 // registration; HTTP never reaches the registration endpoint.
 const PASSKEY_SUBJECT_HEADER = "x-atlas-passkey-subject";
@@ -445,8 +451,11 @@ export function createBetterAuthDirectory({ config, engine, clock }) {
     const verifiedAt = clock();
     // The owner holds the deployment's administrator group (its one group
     // without single sign-on), so the shared layer can verify persisted
-    // owner evidence during an outage.
-    const groupIds =
+    // owner evidence during an outage. Sorted, as every directory's evidence
+    // is: the session and API key stores persist only a sorted, unique list
+    // (repositories `eligibilityValues`), so an administrator's two groups
+    // in any other order would fail the sign-in.
+    const groupIds = (
       basis === "owner"
         ? [BETTER_AUTH_OWNER_GROUP]
         : basis === "sso"
@@ -456,7 +465,8 @@ export function createBetterAuthDirectory({ config, engine, clock }) {
                 ? [BETTER_AUTH_OWNER_GROUP]
                 : []),
             ]
-          : [];
+          : []
+    ).sort();
     return {
       tenantId: config.tenantId,
       objectId: objectId.toLowerCase(),
@@ -953,6 +963,21 @@ function passkeyRegistrationBody(raw) {
     : { response: input.response };
 }
 
+/** Whether the request carries a non-empty cookie named `name`. */
+function hasCookie(req, name) {
+  for (const header of req.headersDistinct?.cookie ?? [])
+    for (const pair of header.split(";")) {
+      const at = pair.indexOf("=");
+      if (
+        at > 0 &&
+        pair.slice(0, at).trim() === name &&
+        pair.slice(at + 1).trim()
+      )
+        return true;
+    }
+  return false;
+}
+
 /** Only the plugin's challenge cookie of a request, for the engine. */
 function challengeCookie(req) {
   for (const header of req.headersDistinct?.cookie ?? [])
@@ -1291,6 +1316,9 @@ export const betterAuthRoutes = Object.freeze({
           // DG-398: whether the page offers "Forgot password" (a usable
           // system sender; owner decision 2026-11-30).
           passwordReset: extras.engine.passwordReset?.() === true,
+          // DG-399 (contract 1.48.0): single sign-on (OIDC or SAML) is
+          // configured, so directory groups decide admission, not invitations.
+          sso: extras.sso === true,
         });
         res.writeHead(200, {
           "Content-Type": "application/json; charset=utf-8",
@@ -1362,7 +1390,14 @@ export const betterAuthRoutes = Object.freeze({
       if (endpoint === "POST /sign-in/social") body = socialBody(body);
       if (endpoint === "POST /sign-in/sso")
         body = ssoBody(body, saml ? SAML_PROVIDER_ID : SSO_PROVIDER_ID);
-      if (acs) body = samlAcsBody(body, singleHeader(req, "content-type"));
+      if (acs) {
+        body = samlAcsBody(body, singleHeader(req, "content-type"));
+        // DG-399 B2: without the relay-state cookie the post did not come
+        // back to the browser that started this sign-in; the engine would
+        // refuse it anyway, so it never sees the request.
+        if (!hasCookie(req, SAML_RELAY_STATE_COOKIE))
+          throw new IdentityError("invalid-request");
+      }
       if (endpoint === "POST /request-password-reset")
         body = resetRequestBody(body);
       if (endpoint === "POST /reset-password") body = resetBody(body);

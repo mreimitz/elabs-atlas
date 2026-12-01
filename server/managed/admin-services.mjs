@@ -690,6 +690,14 @@ export const invitationTokenHash = (token) =>
   createHash("sha256").update(token, "utf8").digest("hex");
 
 /**
+ * DG-399 B2 (contract 1.48.0): the store code of an email invitation refused
+ * because the deployment admits by directory groups (single sign-on) and has
+ * no Google sign-in, so the invitation could never be used. HTTP 409
+ * `email-invitations-off` (`routes/admin.mjs`).
+ */
+export const EMAIL_INVITATIONS_OFF = "email-invitations-off";
+
+/**
  * DG-398: a new email invitation's link token (256 random bits, base64url),
  * or null when there is no link: no public origin to link to, or a
  * deployment that does not admit by invitation (`admissionPolicy`; single
@@ -792,6 +800,10 @@ export function createAdminServices(config) {
     // DG-398: the deployment's admission form; an email invitation carries
     // a link only under `invitation`.
     admissionPolicy,
+    // DG-399 B2: whether Google sign-in is configured. With single sign-on
+    // (`admissionPolicy` directory-groups) an email invitation has no link,
+    // and only a Google sign-in with that address can ever use it.
+    googleSignIn = false,
     // DG-397 (DG-396 carry-over 4): the composed identity's kind, recorded
     // as `identity_provider` of a person an invitation creates. Absent: the
     // repository default (`entra`).
@@ -1076,6 +1088,14 @@ export function createAdminServices(config) {
         });
       },
       async inviteEmail({ actor, input, requestId }) {
+        // DG-399 B2 (contract 1.48.0): with single sign-on and no Google
+        // sign-in, nothing could ever use the invitation (no link, no accept
+        // route, no Google): refuse it before any store work, so no row and
+        // no audit record. It is a fact of the configuration, which the
+        // public methods answer (`sso`) states too; over HTTP the
+        // administrator gate still answers anyone else 404 first.
+        if (admissionPolicy === "directory-groups" && googleSignIn !== true)
+          throw new StoreError(EMAIL_INVITATIONS_OFF);
         const email = emailInvitationAddress(input);
         const audit = commandAudit(
           actor,

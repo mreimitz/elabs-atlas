@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-01T15:15:22Z"
+timestamp: "2026-12-01T15:21:54Z"
 status: "current"
 ---
 
@@ -597,6 +597,22 @@ Completed 2026-12-01. Roadmap item: [DG-492](/Roadmap/completed/DG-492-home-read
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-508 — Shared mark in Personal
+
+Completed 2026-12-01. Roadmap item: [DG-508](/Roadmap/completed/DG-508-personal-shared-mark/item.md).
+
+**Shipped:** Personal marks what others can open: one shared mark on a folder or item shared on itself, +N for an item with people of its own inside a shared folder, and the explorer header says Shared with N; folder and document listings (HTTP and the five MCP listing tools) carry an optional sharing summary for whoever may change the item's sharing (contract 1.51.0, MCP 4.22.0). Landed as 8cc30aad on main (stack34, supervisor's landing gate and walk).
+
+**Planned vs delivered:** Group names are never shown (no local store, one directory call per group); groups count only in the people total.; Names are the item's own grants first, then inherited ones, in stored grant order, not the order people were added.
+
+**Known gaps:** displayNames throws above 200 ids and nameSharing swallows that, so names silently disappear on a page of more than 100 shared items; counts stay.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `server/managed/mcp/`
+- `src/managed/`
 
 ### DG-68 — Shell polish
 

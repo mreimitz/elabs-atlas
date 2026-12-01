@@ -365,6 +365,7 @@
 * [Search: rows without vectors are rebuilt without a restart](DG-501-search-rebuild-unbuilt-rows/) - Browse search: rows without vectors are rebuilt without a restart.
 * [Who has access: inherited people shown, one General access choice](DG-506-access-dialog-inherited-and-general-access/) - Browse who has access: inherited people shown, one general access choice.
 * [Users administration in Settings: list, filters and detail panel](DG-507-users-admin-settings-redesign/) - Browse users administration in settings: list, filters and detail panel.
+* [Shared mark in Personal](DG-508-personal-shared-mark/) - Browse shared mark in personal.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.

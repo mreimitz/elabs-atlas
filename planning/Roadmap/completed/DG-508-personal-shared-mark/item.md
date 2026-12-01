@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Shared mark in Personal"
 description: "In Personal, a shared folder or item carries a small shared mark on itself only; a folder header says it once; an item with extra people of its own shows +N."
 tags: ["roadmap", "DG-508"]
-timestamp: "2026-12-01T11:19:42Z"
-status: "planned"
+timestamp: "2026-12-01T15:21:54Z"
+status: "done"
 mcp: "in-item"
 ---
 
